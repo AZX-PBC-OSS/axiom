@@ -4,7 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AccessibilityInfo, Platform } from 'react-native';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import {
   FormProvider,
@@ -15,7 +16,7 @@ import {
 } from '@azx-pbc/axiom-react';
 import type { OptionLoader, OptionRequest, QueryDefer } from '@azx-pbc/axiom-react';
 import { evaluate, isRecord } from '@azx-pbc/axiom-runtime';
-import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, CompiledRule, CompiledSchema } from '@azx-pbc/axiom-runtime';
 import {
   ErrorSummary,
   FormFocusProvider,
@@ -23,12 +24,15 @@ import {
   HostCopyContext,
   RenderedForm,
   hostCopy,
+  nativeDefer,
 } from '@azx-pbc/axiom-native';
+import type { HostPositionResult } from '@azx-pbc/axiom-native';
 import { wrapNodeSqliteForDeviceStore } from '../../../test/offline/device-sqlite-adapter.js';
 import App from '../App';
 import CacheScreen from '../src/offline/CacheScreen';
 import { openMigratedStore, SqliteDeviceStore } from '../src/offline/store';
 import type { ClosableOfflineStore, DeviceSqliteDatabase } from '../src/offline/store';
+import { DEVICE_OPTION_SOURCES, statesSource } from '../src/options';
 
 /**
  * Mounted end-to-end user journeys on the React Native renderer:
@@ -47,7 +51,11 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 afterAll(() => {
   rmSync(scratchRoot, { recursive: true, force: true });
@@ -195,6 +203,177 @@ describe('multi-step wizard user journey (home-inspection)', () => {
     if (!isRecord(parsed)) throw new Error('expected canonical report object');
     expect(parsed['reportHash']).toMatch(/^[0-9a-f]{64}$/u);
     expect(parsed['status']).toBe('DEFERRED');
+  });
+
+  it('keeps Next and checkpoint locking aligned when an earlier step breaks while revisiting a clean visited step', async () => {
+    const copy = hostCopy('en');
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+
+    // Step 1 is clean, so the reader can reach step 2 and mark it visited.
+    fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+    expect(screen.getByTestId('step:step_safety')).toBeDefined();
+
+    // Return to step 1 and clear the required property ref so step 1 blocks unvisited steps ahead.
+    fireEvent.click(
+      screen.getByRole('button', { name: new RegExp(copy.stepAnnouncement(1, 4, 'Intake'), 'u') }),
+    );
+    const propertyRef = inputIn('f_property_ref');
+    fireEvent.change(propertyRef, { target: { value: '' } });
+    fireEvent.blur(propertyRef);
+    await act(async () => {});
+
+    // Step 2 was already visited, so the checkpoint bar lets the reader revisit it.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: new RegExp(copy.stepAnnouncement(2, 4, 'Safety checks'), 'u'),
+      }),
+    );
+    expect(screen.getByTestId('step:step_safety')).toBeDefined();
+
+    // Unvisited step 3 is locked by broken step 1: both its checkpoint and Next must refuse entry.
+    const measures = screen.getByRole('button', {
+      name: new RegExp(copy.stepAnnouncement(3, 4, 'Measures'), 'u'),
+    });
+    expect(measures.getAttribute('aria-disabled')).toBe('true');
+
+    const next = screen.getByRole('button', { name: copy.stepNext() });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(next);
+    await act(async () => {});
+    expect(screen.queryByTestId('step:step_measures')).toBeNull();
+  });
+
+  it('announces step transitions via AccessibilityInfo on iOS', async () => {
+    const copy = hostCopy('en');
+    const announceSpy = vi.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('home-inspection'));
+      announceSpy.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+      await act(async () => {});
+
+      expect(announceSpy).toHaveBeenCalledWith(copy.stepAnnouncement(2, 4, 'Safety checks'));
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true });
+    }
+  });
+
+  it('does not replay stale row focus after an unrelated permission republish or natural-key edit, and announces assigned row moves by target position', async () => {
+    const copy = hostCopy('en');
+    const labels: Readonly<Record<string, string>> = {
+      'l.section': 'Section',
+      'l.gate': 'Enable item list',
+      'l.items': 'Items',
+      'l.name': 'Item name',
+    };
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_gate', primitive: 'boolean', control: 'switch', labelKey: 'l.gate' },
+      {
+        fieldId: 'f_items',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        labelKey: 'l.items',
+        fields: [
+          { fieldId: 'f_item_name', primitive: 'string', control: 'text', labelKey: 'l.name' },
+        ],
+      },
+    ];
+    const gateRule: CompiledRule = {
+      ruleId: 'r_items_enabled',
+      kind: 'enabled',
+      scope: 'field',
+      fieldId: 'f_items',
+      evaluateOn: 'client',
+      expr: {
+        kind: 'compare',
+        op: '==',
+        args: [
+          { kind: 'path', path: 'f_gate' },
+          { kind: 'literal', domain: 'boolean', value: true },
+        ],
+      },
+    };
+    const schema: CompiledSchema = {
+      schemaId: 's_row_focus_and_assigned_move',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields,
+      rules: [gateRule],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_gate', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_items', colSpan: 1 },
+          ],
+        },
+      ],
+    };
+
+    const assignedView = render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_gate: true, f_items: [{ f_item_name: 'first' }] }}
+          access={[
+            { fieldId: 'f_gate', access: 'read_write' },
+            { fieldId: 'f_items', access: 'read_write' },
+            { fieldId: 'f_item_name', access: 'read_write' },
+          ]}
+          idFactory={seededIdFactory('row-focus')}
+        >
+          <RenderedForm fields={schema.fields} translate={(key) => labels[key] ?? key} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    // Appending moves focus once to the new row's first member input.
+    fireEvent.click(screen.getByRole('button', { name: copy.addRow() }));
+    const itemInputs = [...document.querySelectorAll('[data-testid^="row:f_items:"] input')].filter(
+      (element): element is HTMLInputElement => element instanceof HTMLInputElement,
+    );
+    expect(itemInputs[1]).toBeDefined();
+    expect(document.activeElement).toBe(itemInputs[1]);
+
+    // Moving an assigned row from position 1 to position 2 announces its post-move positional name.
+    fireEvent.click(screen.getByRole('button', { name: copy.rankMoveDown('Items 1') }));
+    expect(screen.getByText(copy.rankMoved('Items 2', 2, 2))).toBeDefined();
+
+    // Toggling the gate switch republishes the array view without stealing focus back to the row.
+    const gate = document.querySelector('input[role="switch"]');
+    if (!(gate instanceof HTMLInputElement)) throw new Error('expected gate switch input');
+    gate.focus();
+    expect(document.activeElement).toBe(gate);
+    fireEvent.click(gate);
+    await act(async () => {});
+    expect(document.activeElement).toBe(gate);
+    assignedView.unmount();
+
+    // Editing another row's natural key after a reorder must not steal focus back to the moved row.
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+    fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+    await act(async () => {});
+    expect(screen.getByTestId('step:step_measures')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: copy.rankMoveDown('kitchen') }));
+    await act(async () => {});
+    const kitchenUp = screen.getByRole('button', { name: copy.rankMoveUp('kitchen') });
+    expect(document.activeElement).toBe(kitchenUp);
+
+    const garageLabel = inputIn('f_measure_label', 'garage');
+    garageLabel.focus();
+    fireEvent.change(garageLabel, { target: { value: 'garage2' } });
+    await act(async () => {});
+    expect(document.activeElement).not.toBe(kitchenUp);
   });
 });
 
@@ -444,13 +623,20 @@ describe('RTL (ar) and locale-independent completion journey', () => {
 
     unmount();
 
-    // Verify CacheScreen also renders RTL automatically when opened with locale="ar".
+    // Verify CacheScreen keeps Arabic RTL on its host chrome while resolving an English-only
+    // artifact's RenderedForm content to English LTR.
     const dbFile = path.join(scratchRoot, 'rtl-cache.db');
     const cacheView = render(<CacheScreen openStore={openSqliteFileStore(dbFile)} locale="ar" />);
     await screen.findByRole('button', { name: arCopy.cacheSubmit() });
-    const cacheRtl = cacheView.container.querySelector('[dir="rtl"]');
+    const cacheRtl = cacheView.container.querySelector('[lang="ar"][dir="rtl"]');
     if (!(cacheRtl instanceof HTMLElement)) throw new Error('expected RTL root on CacheScreen');
     expect(cacheRtl.style.direction).toBe('rtl');
+    const artifactRoot = screen.getByTestId('control:f_customer_name:').closest('[lang][dir]');
+    if (!(artifactRoot instanceof HTMLElement)) {
+      throw new Error('expected artifact locale root inside CacheScreen');
+    }
+    expect(artifactRoot.getAttribute('lang')).toBe('en');
+    expect(artifactRoot.getAttribute('dir')).toBe('ltr');
     cacheView.unmount();
   });
 });
@@ -520,10 +706,13 @@ describe('incremental scalar and async control journeys', () => {
     fireEvent.change(timeInput, { target: { value: '09:30' } });
     expect(valueOf('f_time')).toBe('"09:30"');
 
-    // Invalid time keeps draft intact and announces format hint assertively.
+    // Invalid time keeps draft intact and announces format hint politely without interrupting.
     fireEvent.change(timeInput, { target: { value: '25:99' } });
     expect(timeInput.value).toBe('25:99');
-    expect(screen.getByText(copy.timeFormat()).getAttribute('aria-live')).toBe('assertive');
+    const timeHint = screen.getByText(copy.timeFormat());
+    expect(timeHint.getAttribute('aria-live')).toBe('polite');
+    expect(timeHint.getAttribute('role')).not.toBe('alert');
+    expect(timeInput.getAttribute('aria-describedby')).toContain(timeHint.id);
 
     // Emptying clears committed value back to null.
     fireEvent.change(timeInput, { target: { value: '' } });
@@ -538,16 +727,30 @@ describe('incremental scalar and async control journeys', () => {
     }
     fireEvent.blur(instantInput);
     expect(instantInput.value).toBe('2026-09-01T09:30');
-    expect(screen.getByText(copy.instantFormat()).getAttribute('aria-live')).toBe('assertive');
+    const instantHint = screen.getByText(copy.instantFormat());
+    expect(instantHint.getAttribute('aria-live')).toBe('polite');
+    expect(instantHint.getAttribute('role')).not.toBe('alert');
+    expect(instantInput.getAttribute('aria-describedby')).toContain(instantHint.id);
 
-    fireEvent.change(instantInput, { target: { value: '2026-09-01T09:30:00.000Z' } });
+    // Invalid calendar instant is refused politely and never written.
+    fireEvent.change(instantInput, { target: { value: '2026-02-30T09:30:00.000Z' } });
+    expect(screen.getByText(copy.instantFormat())).toBeDefined();
+    expect(valueOf('f_at')).toBe('null');
+
+    // Whole-second UTC instant commits canonically as `.000Z`.
+    fireEvent.change(instantInput, { target: { value: '2026-09-01T09:30:00Z' } });
     expect(valueOf('f_at')).toBe('"2026-09-01T09:30:00.000Z"');
+    fireEvent.blur(instantInput);
+    expect(instantInput.value).toBe('2026-09-01T09:30:00.000Z');
+
+    fireEvent.change(instantInput, { target: { value: '2026-09-01T09:30:00.500Z' } });
+    expect(valueOf('f_at')).toBe('"2026-09-01T09:30:00.500Z"');
 
     fireEvent.change(instantInput, { target: { value: '' } });
     expect(valueOf('f_at')).toBe('null');
   });
 
-  it('edits decimal sliders with exact steppers and supports manual coordinate entry plus Clear without GPS', async () => {
+  it('edits decimal sliders with exact steppers and supports lenient manual coordinate entry, GPS race guards, external reset, and Clear', async () => {
     const copy = hostCopy('en');
     const doc = compileOrThrow({
       schemaId: 's_slider_coord_journey',
@@ -595,7 +798,7 @@ describe('incremental scalar and async control journeys', () => {
       },
     });
 
-    render(
+    const firstView = render(
       <HostCopyContext.Provider value={copy}>
         <HostActionsContext.Provider value={{}}>
           <FormProvider
@@ -631,51 +834,145 @@ describe('incremental scalar and async control journeys', () => {
     fireEvent.click(decrease);
     expect(valueOf('f_gain')).toBe('"0.75"');
 
-    // Manual coordinate entry works even when `capturePosition` is absent.
+    // Manual coordinate entry paints the manual-only hint when `capturePosition` is absent.
+    expect(screen.getByText(copy.positionManualHint())).toBeDefined();
     const latInput = screen.getByTestId('coordinate:f_site:latitude');
     const lngInput = screen.getByTestId('coordinate:f_site:longitude');
     fireEvent.change(latInput, { target: { value: '95' } });
-    expect(
-      screen
-        .getByText(copy.coordinateOutOfRange('Latitude', '-90', '90'))
-        .getAttribute('aria-live'),
-    ).toBe('assertive');
+    const rangeHint = screen.getByText(copy.coordinateOutOfRange('Latitude', '-90', '90'));
+    expect(rangeHint.getAttribute('aria-live')).toBe('polite');
+    expect(rangeHint.getAttribute('role')).not.toBe('alert');
+    expect(latInput.getAttribute('aria-describedby')).toContain(rangeHint.id);
 
-    fireEvent.change(latInput, { target: { value: '51.5' } });
+    // Trailing fractional zero (`51.50`) and leading point (`.5`, `-.5`) canonicalise without refusal.
     fireEvent.change(lngInput, { target: { value: '-0.12' } });
+    fireEvent.change(latInput, { target: { value: '51.50' } });
+    expect(screen.queryByText(copy.coordinateNotDecimal('Latitude'))).toBeNull();
     expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '51.5', longitude: '-0.12' });
+    fireEvent.blur(latInput);
+    if (!(latInput instanceof HTMLInputElement)) throw new Error('expected latitude input');
+    expect(latInput.value).toBe('51.5');
+
+    fireEvent.change(lngInput, { target: { value: '.5' } });
+    expect(screen.queryByText(copy.coordinateNotDecimal('Longitude'))).toBeNull();
+    expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '51.5', longitude: '0.5' });
+
+    // Negative fraction keystrokes (`-`, `-0`, `-0.`, `-0.5`) stay silent mid-entry; blurring an
+    // incomplete `-0` refuses politely while keeping the field absent.
+    fireEvent.change(lngInput, { target: { value: '-' } });
+    expect(screen.queryByText(copy.coordinateNotDecimal('Longitude'))).toBeNull();
+    fireEvent.change(lngInput, { target: { value: '-0' } });
+    expect(screen.queryByText(copy.coordinateNotDecimal('Longitude'))).toBeNull();
+    expect(valueOf('f_site')).toBe('null');
+    fireEvent.blur(lngInput);
+    expect(valueOf('f_site')).toBe('null');
+    expect(screen.getByText(copy.coordinateNotDecimal('Longitude')).getAttribute('aria-live')).toBe(
+      'polite',
+    );
+    fireEvent.change(lngInput, { target: { value: '-0.' } });
+    expect(screen.queryByText(copy.coordinateNotDecimal('Longitude'))).toBeNull();
+    fireEvent.change(lngInput, { target: { value: '-.5' } });
+    expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '51.5', longitude: '-0.5' });
 
     fireEvent.click(screen.getByRole('button', { name: copy.positionClear('Site pin') }));
     expect(valueOf('f_site')).toBe('null');
+    firstView.unmount();
+
+    // Deferred GPS capture settling (both granted and failure) after manual typing must not
+    // overwrite the reader's typed coordinates or paint a stale error, and external form.reset()
+    // retires an incomplete manual draft.
+    let resolveCapture: ((result: HostPositionResult) => void) | undefined;
+    let rejectCapture: ((reason: Error) => void) | undefined;
+    function ResetButton(): ReactElement {
+      const form = useForm();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            form.reset();
+          }}
+        >
+          Reset coordinates
+        </button>
+      );
+    }
+    const capturePosition = vi
+      .fn<() => Promise<HostPositionResult>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<HostPositionResult>((resolve) => {
+            resolveCapture = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<HostPositionResult>((_resolve, reject) => {
+            rejectCapture = reject;
+          }),
+      );
+
+    render(
+      <HostCopyContext.Provider value={copy}>
+        <HostActionsContext.Provider value={{ capturePosition }}>
+          <FormProvider
+            compiled={doc}
+            initialValues={{}}
+            access={[
+              { fieldId: 'f_gain', access: 'read_write' },
+              { fieldId: 'f_site', access: 'read_write' },
+            ]}
+            idFactory={seededIdFactory('coord-gps-race')}
+          >
+            <RenderedForm
+              translate={(key) =>
+                ({ 'l.section': 'Calibration', 'l.gain': 'Gain', 'l.site': 'Site pin' })[key] ?? key
+              }
+            />
+            <ResetButton />
+            <FieldValueProbe fieldId="f_site" />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(screen.getByText(copy.positionIdleHint())).toBeDefined();
+    const gpsLat = screen.getByTestId('coordinate:f_site:latitude');
+    const gpsLng = screen.getByTestId('coordinate:f_site:longitude');
+    const captureBtn = screen.getByRole('button', { name: copy.positionCapture('Site pin') });
+
+    // 1. Start GPS capture, type manual coordinates before it resolves, then settle as granted.
+    fireEvent.click(captureBtn);
+    fireEvent.change(gpsLat, { target: { value: '12.5' } });
+    fireEvent.change(gpsLng, { target: { value: '-3.25' } });
+    expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '12.5', longitude: '-3.25' });
+    await act(async () => {
+      resolveCapture?.({ outcome: 'granted', latitude: 40, longitude: -70 });
+    });
+    expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '12.5', longitude: '-3.25' });
+
+    // 2. Start a second GPS capture, type a manual edit before it rejects, then settle as failure.
+    fireEvent.click(captureBtn);
+    fireEvent.change(gpsLat, { target: { value: '14' } });
+    await act(async () => {
+      rejectCapture?.(new Error('GPS lost'));
+    });
+    expect(JSON.parse(valueOf('f_site'))).toEqual({ latitude: '14', longitude: '-3.25' });
+    expect(screen.queryByText(copy.positionFailed())).toBeNull();
+
+    // 3. Leave an incomplete draft, then call form.reset(): the stale draft retires cleanly.
+    if (!(gpsLat instanceof HTMLInputElement) || !(gpsLng instanceof HTMLInputElement)) {
+      throw new Error('expected coordinate inputs');
+    }
+    fireEvent.change(gpsLat, { target: { value: '12.' } });
+    expect(gpsLat.value).toBe('12.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset coordinates' }));
+    expect(gpsLat.value).toBe('');
+    expect(gpsLng.value).toBe('');
+    expect(valueOf('f_site')).toBe('null');
   });
 
-  it('enforces unavailable items in AsyncListEntry and AsyncRankEntry and filters combobox options locally and via host search', async () => {
+  it('allows deselecting unavailable held items in async multiselect and rank, refuses search without defer, and debounces host combobox search with nativeDefer', async () => {
     const copy = hostCopy('en');
-    const immediateDefer: QueryDefer = (callback) => {
-      callback();
-      return () => undefined;
-    };
-    const queries: string[] = [];
-    const searchLoader: OptionLoader = async (request: OptionRequest) => {
-      queries.push(request.query);
-      const catalog = [
-        { value: 'CA', labelKey: 'California' },
-        { value: 'OR', labelKey: 'Oregon' },
-        { value: 'TX', labelKey: 'Texas' },
-      ];
-      const needle = request.query.trim().toLowerCase();
-      return {
-        items:
-          needle === ''
-            ? catalog
-            : catalog.filter(
-                (item) =>
-                  item.labelKey.toLowerCase().includes(needle) ||
-                  item.value.toLowerCase().includes(needle),
-              ),
-        nextCursor: null,
-      };
-    };
     const gatedLoader: OptionLoader = async () => ({
       items: [
         {
@@ -725,7 +1022,7 @@ describe('incremental scalar and async control journeys', () => {
           fieldId: 'f_async_combo',
           primitive: 'string',
           control: 'combobox',
-          optionSource: { kind: 'host', sourceId: 's_states' },
+          optionSource: { kind: 'host', sourceId: 'us_states' },
           labelKey: 'l.async_combo',
         },
       ],
@@ -769,20 +1066,22 @@ describe('incremental scalar and async control journeys', () => {
       'l.async_combo': 'State',
     };
 
-    render(
+    // Part 1: Unavailable held values stay deselectable in AsyncListEntry and AsyncRankEntry,
+    // while available held values work identically and unselected unavailable items stay disabled.
+    const heldView = render(
       <HostCopyContext.Provider value={copy}>
         <FormProvider
           compiled={doc}
-          initialValues={{ f_multi: [], f_rank: [] }}
+          initialValues={{ f_multi: ['blocked', 'open'], f_rank: ['blocked'], f_async_combo: 'CA' }}
           access={[
             { fieldId: 'f_multi', access: 'read_write' },
             { fieldId: 'f_rank', access: 'read_write' },
             { fieldId: 'f_static_combo', access: 'read_write' },
             { fieldId: 'f_async_combo', access: 'read_write' },
           ]}
-          optionSources={{ s_gated: gatedLoader, s_states: searchLoader }}
-          defer={immediateDefer}
-          idFactory={seededIdFactory('async-combo')}
+          optionSources={{ s_gated: gatedLoader, ...DEVICE_OPTION_SOURCES }}
+          defer={nativeDefer}
+          idFactory={seededIdFactory('async-held')}
         >
           <RenderedForm translate={(key) => labels[key] ?? key} />
           <FieldValueProbe fieldId="f_multi" />
@@ -793,32 +1092,45 @@ describe('incremental scalar and async control journeys', () => {
       </HostCopyContext.Provider>,
     );
 
-    // AsyncListEntry disables unavailable item, displays reason, and refuses toggle.
     const multiControl = screen.getByTestId('control:f_multi:');
-    const blockedMulti = await within(multiControl).findByRole('checkbox', {
+    const heldBlockedMulti = await within(multiControl).findByRole('checkbox', {
       name: 'Features: Legacy tier',
     });
-    expect(blockedMulti.getAttribute('aria-disabled')).toBe('true');
-    expect(blockedMulti.textContent).toContain('Sold out for this region');
-    fireEvent.click(blockedMulti);
-    expect(valueOf('f_multi')).toBe('[]');
-    fireEvent.click(within(multiControl).getByRole('checkbox', { name: 'Features: Current tier' }));
+    expect(heldBlockedMulti.getAttribute('aria-checked')).toBe('true');
+    expect(heldBlockedMulti.getAttribute('aria-disabled')).toBeNull();
+    expect(heldBlockedMulti.textContent).toContain('Sold out for this region');
+    // Removing the unavailable held option succeeds, and once removed the chip disables.
+    fireEvent.click(heldBlockedMulti);
+    expect(valueOf('f_multi')).toBe('["open"]');
+    expect(heldBlockedMulti.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(heldBlockedMulti);
     expect(valueOf('f_multi')).toBe('["open"]');
 
-    // AsyncRankEntry disables unavailable item, displays reason, and refuses append.
+    // Control case: an available held code is deselectable with the same gesture.
+    const openMulti = within(multiControl).getByRole('checkbox', {
+      name: 'Features: Current tier',
+    });
+    fireEvent.click(openMulti);
+    expect(valueOf('f_multi')).toBe('[]');
+
+    // AsyncRankEntry follows the same add-vs-remove rule on its chip.
     const rankControl = screen.getByTestId('control:f_rank:');
-    const blockedRank = await within(rankControl).findByRole('checkbox', {
+    const heldBlockedRank = await within(rankControl).findByRole('checkbox', {
       name: 'Priority: Legacy tier',
     });
-    expect(blockedRank.getAttribute('aria-disabled')).toBe('true');
-    expect(blockedRank.textContent).toContain('Sold out for this region');
-    fireEvent.click(blockedRank);
+    expect(heldBlockedRank.getAttribute('aria-checked')).toBe('true');
+    expect(heldBlockedRank.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(heldBlockedRank);
     expect(valueOf('f_rank')).toBe('[]');
-    fireEvent.click(within(rankControl).getByRole('checkbox', { name: 'Priority: Current tier' }));
-    expect(valueOf('f_rank')).toBe('["open"]');
+    expect(heldBlockedRank.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(heldBlockedRank);
+    expect(valueOf('f_rank')).toBe('[]');
 
-    // Static combobox filters locally by label/code and reports no matches cleanly.
+    // Static combobox mounts a persistent polite live region and reports no matches cleanly.
     const staticCombo = screen.getByTestId('control:f_static_combo:');
+    const staticLiveRegion = staticCombo.querySelector('[aria-live="polite"]');
+    expect(staticLiveRegion).not.toBeNull();
+    expect(staticLiveRegion?.textContent).toBe('');
     const staticSearch = within(staticCombo).getByRole('textbox', {
       name: copy.searchOptions('Color'),
     });
@@ -827,24 +1139,209 @@ describe('incremental scalar and async control journeys', () => {
     fireEvent.click(within(staticCombo).getByRole('radio', { name: 'Color: Cobalt' }));
     expect(valueOf('f_static_combo')).toBe('"blue"');
     fireEvent.change(staticSearch, { target: { value: 'zzzz' } });
-    expect(within(staticCombo).getByText(copy.noMatches())).toBeDefined();
+    expect(staticLiveRegion?.textContent).toBe(copy.noMatches());
 
-    // Host-sourced combobox invokes `pages.search` through `defer` and filters options.
+    heldView.unmount();
+
+    // Part 2: Real `nativeDefer` 250 ms debounce, cancellation, `statesSource` query filtering,
+    // and zero-match search with a held value (never paints held radio above "no matches").
+    vi.useFakeTimers();
+    const observedQueries: string[] = [];
+    const trackedStates: OptionLoader = async (request: OptionRequest) => {
+      observedQueries.push(request.query);
+      return statesSource(request);
+    };
+    const debouncedView = render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_async_combo: 'CA' }}
+          access={[
+            { fieldId: 'f_multi', access: 'read_write' },
+            { fieldId: 'f_rank', access: 'read_write' },
+            { fieldId: 'f_static_combo', access: 'read_write' },
+            { fieldId: 'f_async_combo', access: 'read_write' },
+          ]}
+          optionSources={{ s_gated: gatedLoader, us_states: trackedStates }}
+          defer={nativeDefer}
+          idFactory={seededIdFactory('async-debounced')}
+        >
+          <RenderedForm translate={(key) => labels[key] ?? key} />
+          <FieldValueProbe fieldId="f_async_combo" />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     const asyncCombo = screen.getByTestId('control:f_async_combo:');
-    expect(
-      await within(asyncCombo).findByRole('radio', { name: 'State: California' }),
-    ).toBeDefined();
+    expect(within(asyncCombo).getByRole('radio', { name: 'State: California' })).toBeDefined();
     const asyncSearch = within(asyncCombo).getByRole('textbox', {
       name: copy.searchOptions('State'),
     });
-    fireEvent.change(asyncSearch, { target: { value: 'ore' } });
-    await waitFor(() => {
-      expect(within(asyncCombo).queryByRole('radio', { name: 'State: California' })).toBeNull();
-      expect(within(asyncCombo).getByRole('radio', { name: 'State: Oregon' })).toBeDefined();
+    const asyncLiveRegion = asyncCombo.querySelector('[aria-live="polite"]');
+    expect(asyncLiveRegion).not.toBeNull();
+    expect(asyncLiveRegion?.textContent).toBe('');
+
+    // Rapid edits cancel the earlier 250 ms wait so only the settled query reaches `statesSource`.
+    fireEvent.change(asyncSearch, { target: { value: 'al' } });
+    await act(async () => {
+      vi.advanceTimersByTime(100);
     });
-    expect(queries).toContain('ore');
-    fireEvent.click(within(asyncCombo).getByRole('radio', { name: 'State: Oregon' }));
-    expect(valueOf('f_async_combo')).toBe('"OR"');
+    fireEvent.change(asyncSearch, { target: { value: 'ore' } });
+    await act(async () => {
+      vi.advanceTimersByTime(249);
+    });
+    expect(observedQueries).not.toContain('al');
+    expect(observedQueries).not.toContain('ore');
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(observedQueries).toEqual(['', 'ore']);
+    expect(within(asyncCombo).queryByRole('radio', { name: 'State: California' })).toBeNull();
+    expect(within(asyncCombo).getByRole('radio', { name: 'State: Oregon' })).toBeDefined();
+
+    // Searching with zero matches while holding `'CA'` hides the held radio instead of painting it
+    // right above "No options match that search.", while preserving the committed value `'CA'`.
+    fireEvent.change(asyncSearch, { target: { value: 'zzzzz' } });
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(asyncLiveRegion?.textContent).toBe(copy.noMatches());
+    expect(within(asyncCombo).queryByRole('radio', { name: 'State: California' })).toBeNull();
+    expect(valueOf('f_async_combo')).toBe('"CA"');
+
+    // Clearing the search restores California as the selected radio.
+    fireEvent.change(asyncSearch, { target: { value: '' } });
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(within(asyncCombo).getByRole('radio', { name: 'State: California' })).toBeDefined();
+    expect(asyncLiveRegion?.textContent).toBe('');
+    debouncedView.unmount();
+    vi.useRealTimers();
+
+    // Part 3: Paginated source without `FormProvider.defer` refuses search loudly before moving
+    // pages or invoking the loader, and never paints a false "No options match that search.".
+    const pagedCalls: string[] = [];
+    const pagedLoader: OptionLoader = async (request) => {
+      pagedCalls.push(`${request.query}|${request.cursor ?? 'p1'}`);
+      if (request.cursor === 'p2') {
+        return { items: [{ value: 'OR', labelKey: 'Oregon' }], nextCursor: null };
+      }
+      return { items: [{ value: 'CA', labelKey: 'California' }], nextCursor: 'p2' };
+    };
+    const noDeferView = render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_async_combo: 'CA' }}
+          access={[
+            { fieldId: 'f_multi', access: 'read_write' },
+            { fieldId: 'f_rank', access: 'read_write' },
+            { fieldId: 'f_static_combo', access: 'read_write' },
+            { fieldId: 'f_async_combo', access: 'read_write' },
+          ]}
+          optionSources={{ s_gated: gatedLoader, us_states: pagedLoader }}
+          idFactory={seededIdFactory('async-no-defer')}
+        >
+          <RenderedForm translate={(key) => labels[key] ?? key} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const noDeferControl = screen.getByTestId('control:f_async_combo:');
+    expect(
+      await within(noDeferControl).findByRole('radio', { name: 'State: California' }),
+    ).toBeDefined();
+    expect(
+      within(noDeferControl).getByRole('button', { name: copy.loadMoreOptions() }),
+    ).toBeDefined();
+
+    const caughtErrors: unknown[] = [];
+    const onError = (event: ErrorEvent): void => {
+      event.preventDefault();
+      caughtErrors.push(event.error);
+    };
+    window.addEventListener('error', onError);
+    try {
+      const noDeferSearch = within(noDeferControl).getByRole('textbox', {
+        name: copy.searchOptions('State'),
+      });
+      fireEvent.change(noDeferSearch, { target: { value: 'ore' } });
+    } finally {
+      window.removeEventListener('error', onError);
+    }
+
+    expect(caughtErrors).toHaveLength(1);
+    const firstError = caughtErrors[0];
+    expect(firstError).toBeInstanceOf(Error);
+    if (firstError instanceof Error) {
+      expect(firstError.message).toMatch(/defer/u);
+    }
+    expect(pagedCalls).toEqual(['|p1']);
+    expect(within(noDeferControl).queryByText(copy.noMatches())).toBeNull();
+    expect(within(noDeferControl).getByRole('radio', { name: 'State: California' })).toBeDefined();
+    noDeferView.unmount();
+
+    // Part 4: Paginated host search with `defer` queries the loader across pages.
+    const immediateDefer: QueryDefer = (callback) => {
+      callback();
+      return () => undefined;
+    };
+    const pagedSearchLoader: OptionLoader = async (request) => {
+      if (request.query === 'ore') {
+        if (request.cursor === 'p2') {
+          return { items: [{ value: 'OR2', labelKey: 'Oregon South' }], nextCursor: null };
+        }
+        return { items: [{ value: 'OR', labelKey: 'Oregon' }], nextCursor: 'p2' };
+      }
+      return { items: [{ value: 'CA', labelKey: 'California' }], nextCursor: 'p2' };
+    };
+    render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{}}
+          access={[
+            { fieldId: 'f_multi', access: 'read_write' },
+            { fieldId: 'f_rank', access: 'read_write' },
+            { fieldId: 'f_static_combo', access: 'read_write' },
+            { fieldId: 'f_async_combo', access: 'read_write' },
+          ]}
+          optionSources={{ s_gated: gatedLoader, us_states: pagedSearchLoader }}
+          defer={immediateDefer}
+          idFactory={seededIdFactory('async-paged-search')}
+        >
+          <RenderedForm translate={(key) => labels[key] ?? key} />
+          <FieldValueProbe fieldId="f_async_combo" />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const pagedControl = screen.getByTestId('control:f_async_combo:');
+    expect(
+      await within(pagedControl).findByRole('radio', { name: 'State: California' }),
+    ).toBeDefined();
+    fireEvent.change(
+      within(pagedControl).getByRole('textbox', { name: copy.searchOptions('State') }),
+      {
+        target: { value: 'ore' },
+      },
+    );
+    expect(await within(pagedControl).findByRole('radio', { name: 'State: Oregon' })).toBeDefined();
+    fireEvent.click(within(pagedControl).getByRole('button', { name: copy.loadMoreOptions() }));
+    expect(
+      await within(pagedControl).findByRole('radio', { name: 'State: Oregon South' }),
+    ).toBeDefined();
+    fireEvent.click(within(pagedControl).getByRole('radio', { name: 'State: Oregon South' }));
+    expect(valueOf('f_async_combo')).toBe('"OR2"');
   });
 
   it('registers non-text controls for ErrorSummary focus jumps and gates wizard steps behind a closed gateId', async () => {

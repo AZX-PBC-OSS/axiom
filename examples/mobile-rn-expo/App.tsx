@@ -159,9 +159,10 @@ function AppShell({
   );
   const locale = chosenLocale ?? localeOfAdmission(admission) ?? hostLocale;
   const chromeCopy = hostChrome(locale);
+  const normalizedLocale = (locale ?? 'en').replaceAll('_', '-');
   const localeAttributes: LocaleAttributes = {
-    lang: locale ?? 'en',
-    dir: directionOf(locale ?? 'en'),
+    lang: normalizedLocale,
+    dir: directionOf(normalizedLocale),
   };
   const split = sizeClass !== 'compact';
   // The detail pane, not the screen, is the container an authored form is painted in, so a

@@ -1,21 +1,13 @@
-import type { FormProviderProps, OptionLoader, QueryDefer } from '@azx-pbc/axiom-react';
+import type { FormProviderProps, OptionLoader } from '@azx-pbc/axiom-react';
 import type {
   AccessEntry,
   AccessSource,
   CompiledField,
   CompiledSchema,
 } from '@azx-pbc/axiom-runtime';
-import { type HostCopy, renderNativeFormError } from '@azx-pbc/axiom-native';
+import { type HostCopy, nativeDefer, renderNativeFormError } from '@azx-pbc/axiom-native';
 import { DEVICE_OPTION_SOURCES } from './options';
 import type { VectorDocument } from './schema';
-
-/** Host timer handed to `FormProvider.defer` so async combobox searches debounce cleanly. */
-const nativeDefer: QueryDefer = (callback, delayMs) => {
-  const handle = setTimeout(callback, delayMs);
-  return (): void => {
-    clearTimeout(handle);
-  };
-};
 
 /**
  * The `FormProvider` configuration every mount of an artifact shares.
@@ -82,7 +74,7 @@ export function sharedFormProps({
  * included, because a member is its own field reference and an unmentioned one resolves just as
  * read-only as an unmentioned top-level field.
  */
-function editableAccess(artifact: CompiledSchema): readonly AccessEntry[] {
+export function editableAccess(artifact: CompiledSchema): readonly AccessEntry[] {
   const entries: AccessEntry[] = [];
   const visit = (fields: readonly CompiledField[]): void => {
     for (const field of fields) {

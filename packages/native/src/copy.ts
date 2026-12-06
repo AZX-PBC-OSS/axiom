@@ -31,14 +31,22 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  *
  * The sentences the reference renderer also paints are **its** words, not this example's:
  * `required`, `cardinality`, `mediaConstraint`, `rowCount`, `invalidValue`, `unavailableOption`,
- * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
- * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
- * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
- * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
- * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, `signed`,
- * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
- * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
- * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
+ * `emptyOptions`, `noMatches`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`,
+ * `notEditable`, `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`,
+ * `stepAnnouncement`, `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`,
+ * `stepStateBlocked`), the row controls (`rowsEmpty`, `nestedListRefused`, `rowAdded`,
+ * `rowRemoved`, `rowAtPosition`, `requiredMarker`, `addRow`, `removeRow`, `rowRemoveFailed`,
+ * `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, the ranking and stepper
+ * controls (`rankMoveUp`, `rankMoveDown`, `rankRemove`, `rankMoved`, `integerStep`), the address
+ * and coordinate labels (`addressLine1`, `addressLine2`, `addressCity`, `addressRegion`,
+ * `addressPostalCode`, `addressCountry`, `coordinateLatitude`, `coordinateLongitude`,
+ * `coordinateRange`, `coordinateOutOfRange`, `coordinateNotDecimal`), the device capture actions
+ * (`signed`, `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`,
+ * `attachMedia`, `removeMedia`, `mediaFailed`, `scanBarcode`, `barcodeScanning`, `barcodeFailed`,
+ * `positionCapture`, `positionRequesting`, `positionIdleHint`, `positionManualHint`,
+ * `positionDenied`, `positionUnavailable`, `positionTimedOut`, `positionFailed`,
+ * `positionInvalidReading`), `formRenderError`, `durationUnit`, and `buffer` must read exactly as
+ * `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
  * holds every shared key to the reference catalogue. A change to a sentence belongs in both
@@ -54,15 +62,17 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  * start and end instants, keeping the date and clock self-consistent across midnight without
  * inventing a timezone.
  *
- * This example owns twenty-one keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns twenty-seven keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the nineteen offline cache screen keys (`cacheLoading`,
- * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`,
- * `cacheSubmit`, `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`,
- * `cacheSavedExisting`, `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`,
- * `cacheDraftDiscard`, `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`,
- * `cachePublishRefusal`).
+ * prerequisite fields), `searchOptions` (combobox search label and placeholder), `stepPrevious`
+ * and `stepNext` (wizard step navigation buttons), `positionClear` (clears a recorded coordinate),
+ * `timeFormat` and `instantFormat` (inline format hints for buffered time and UTC instant entry),
+ * and the nineteen offline cache screen keys (`cacheLoading`, `cacheOpenFailed`,
+ * `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
+ * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
+ * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`,
+ * `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`, `cachePublishRefusal`).
  *
  * The two ports below follow the same rule. A buffered entry refuses with a stable reason key,
  * which the host translates here; and a boolean or a list has no locale-neutral spelling, so the
@@ -232,6 +242,10 @@ export interface HostCopy {
   readonly positionCapture: (label: string) => string;
   /** Shown while the device is waiting for a position reading. */
   readonly positionRequesting: () => string;
+  /** Instructional hint when both GPS capture and manual coordinate entry are available. */
+  readonly positionIdleHint: () => string;
+  /** Instructional hint when only manual coordinate entry is available. */
+  readonly positionManualHint: () => string;
   /** Shown when location permission was denied. */
   readonly positionDenied: () => string;
   /** Shown when the device cannot provide a position reading. */
@@ -2089,6 +2103,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'The barcode could not be scanned. Enter the code manually instead.',
     positionCapture: (label) => `Use my location for ${label}`,
     positionRequesting: () => 'Requesting your location…',
+    positionIdleHint: () => 'Use your current location, or enter the coordinates below.',
+    positionManualHint: () => 'Enter the coordinates below.',
     positionDenied: () => 'Location permission was denied. Enter the coordinates below instead.',
     positionUnavailable: () =>
       'This device cannot provide a location. Enter the coordinates below instead.',
@@ -2300,6 +2316,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'No se pudo escanear el código de barras. Introduce el código manualmente.',
     positionCapture: (label) => `Usar mi ubicación para ${label}`,
     positionRequesting: () => 'Solicitando tu ubicación…',
+    positionIdleHint: () => 'Usa tu ubicación actual o introduce las coordenadas abajo.',
+    positionManualHint: () => 'Introduce las coordenadas abajo.',
     positionDenied: () => 'Se denegó el permiso de ubicación. Introduce las coordenadas abajo.',
     positionUnavailable: () =>
       'Este dispositivo no puede proporcionar una ubicación. Introduce las coordenadas abajo.',
@@ -2507,6 +2525,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'Não foi possível ler o código de barras. Introduza o código manualmente.',
     positionCapture: (label) => `Usar a minha localização para ${label}`,
     positionRequesting: () => 'A pedir a tua localização…',
+    positionIdleHint: () => 'Usa a tua localização atual ou introduz as coordenadas abaixo.',
+    positionManualHint: () => 'Introduz as coordenadas abaixo.',
     positionDenied: () =>
       'A permissão de localização foi recusada. Introduz as coordenadas abaixo.',
     positionUnavailable: () =>
@@ -2753,6 +2773,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'تعذّر مسح الرمز الشريطي. أدخل الرمز يدويًا.',
     positionCapture: (label) => `استخدم موقعي الحالي لـ ${label}`,
     positionRequesting: () => 'جارٍ طلب موقعك…',
+    positionIdleHint: () => 'استخدم موقعك الحالي أو أدخل الإحداثيات أدناه.',
+    positionManualHint: () => 'أدخل الإحداثيات أدناه.',
     positionDenied: () => 'تم رفض إذن الموقع. أدخل الإحداثيات أدناه.',
     positionUnavailable: () => 'لا يمكن لهذا الجهاز تحديد الموقع. أدخل الإحداثيات أدناه.',
     positionTimedOut: () => 'انتهت مهلة طلب الموقع. أدخل الإحداثيات أدناه.',
@@ -2954,6 +2976,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => "Le code-barres n'a pas pu être scanné. Saisissez le code manuellement.",
     positionCapture: (label) => `Utiliser ma position pour ${label}`,
     positionRequesting: () => 'Demande de votre position…',
+    positionIdleHint: () =>
+      'Utilisez votre position actuelle ou saisissez les coordonnées ci-dessous.',
+    positionManualHint: () => 'Saisissez les coordonnées ci-dessous.',
     positionDenied: () =>
       "L'autorisation de localisation a été refusée. Saisissez les coordonnées ci-dessous.",
     positionUnavailable: () =>
@@ -3176,6 +3201,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Der Barcode konnte nicht gescannt werden. Geben Sie den Code stattdessen manuell ein.',
     positionCapture: (label) => `Meinen Standort für ${label} verwenden`,
     positionRequesting: () => 'Standort wird abgefragt…',
+    positionIdleHint: () =>
+      'Verwenden Sie Ihren aktuellen Standort oder geben Sie die Koordinaten unten ein.',
+    positionManualHint: () => 'Geben Sie die Koordinaten unten ein.',
     positionDenied: () =>
       'Der Standortzugriff wurde abgelehnt. Geben Sie die Koordinaten unten ein.',
     positionUnavailable: () =>
@@ -3401,6 +3429,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Non è stato possibile scansionare il codice a barre. Inserisci il codice manualmente.',
     positionCapture: (label) => `Usa la mia posizione per ${label}`,
     positionRequesting: () => 'Richiesta della posizione…',
+    positionIdleHint: () => 'Usa la posizione attuale oppure inserisci le coordinate qui sotto.',
+    positionManualHint: () => 'Inserisci le coordinate qui sotto.',
     positionDenied: () =>
       "L'accesso alla posizione è stato negato. Inserisci le coordinate qui sotto.",
     positionUnavailable: () =>
@@ -3648,6 +3678,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'Не удалось отсканировать штрихкод. Введите код вручную.',
     positionCapture: (label) => `Использовать моё местоположение: ${label}`,
     positionRequesting: () => 'Запрашиваем местоположение…',
+    positionIdleHint: () => 'Используйте текущее местоположение или укажите координаты ниже.',
+    positionManualHint: () => 'Укажите координаты ниже.',
     positionDenied: () => 'Доступ к местоположению запрещён. Укажите координаты ниже.',
     positionUnavailable: () =>
       'Это устройство не может определить местоположение. Укажите координаты ниже.',
@@ -3850,6 +3882,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => '无法扫描条形码。请手动输入代码。',
     positionCapture: (label) => `使用我的位置填写${label}`,
     positionRequesting: () => '正在获取位置……',
+    positionIdleHint: () => '可以使用当前位置，也可以在下方填写坐标。',
+    positionManualHint: () => '请在下方填写坐标。',
     positionDenied: () => '位置权限已被拒绝。请在下方填写坐标。',
     positionUnavailable: () => '此设备无法提供位置。请在下方填写坐标。',
     positionTimedOut: () => '获取位置超时。请在下方填写坐标。',

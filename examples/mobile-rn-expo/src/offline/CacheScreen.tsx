@@ -1,4 +1,10 @@
-import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  seededIdFactory,
+  useForm,
+  useFormatMessage,
+  useLocaleAttributes,
+} from '@azx-pbc/axiom-react';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { assertNever, directionOf, evaluate, toEvaluationRecord } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
@@ -91,7 +97,10 @@ export interface CacheScreenProps {
    * signed-in principal is supplied by the host.
    */
   readonly principal?: string;
-  /** Locale used for loading and fallback copy before an artifact states `defaultLocale`. */
+  /**
+   * Preferred host locale for loading, failure, draft-choice, and form chrome; falls back to the
+   * artifact's `defaultLocale` when omitted.
+   */
   readonly locale?: string;
   /** The host's loaders for the option sources its artifacts name, as the bundled form uses. */
   readonly optionSources?: Readonly<Record<string, OptionLoader>>;
@@ -477,24 +486,41 @@ function CacheSession({
     void openIntoSession();
   }, [openIntoSession]);
 
+  // Resolve host chrome consistently with host-first precedence across every screen branch so
+  // loading, failure, draft-choice, and ready chrome never flip language mid-visit.
+  const chromeLocale =
+    state.kind === 'loading'
+      ? hostLocale
+      : state.kind === 'failed'
+        ? (hostLocale ?? state.artifactLocale)
+        : (hostLocale ?? state.artifact.defaultLocale);
+  const lang = (chromeLocale ?? 'en').replaceAll('_', '-');
+  const dir = directionOf(lang);
+  const localeProps = { lang, dir };
+  const frame = (content: ReactElement): ReactElement => (
+    <View {...localeProps} accessibilityLanguage={lang} style={{ direction: dir }}>
+      {content}
+    </View>
+  );
+
   if (state.kind === 'loading') {
-    const copy = hostCopy(hostLocale);
-    return <ThemedText>{copy.cacheLoading()}</ThemedText>;
+    const copy = hostCopy(chromeLocale);
+    return frame(<ThemedText>{copy.cacheLoading()}</ThemedText>);
   }
   if (state.kind === 'failed') {
-    const copy = hostCopy(state.artifactLocale ?? hostLocale);
+    const copy = hostCopy(chromeLocale);
     const notice = failureNoticeOf(state.failure, copy);
-    return (
+    return frame(
       <FailureNotice
         testID={notice.testID}
         headline={notice.headline}
         {...(notice.body === undefined ? {} : { body: notice.body })}
         retry={copy.cacheRetry()}
         onRetry={onRetry}
-      />
+      />,
     );
   }
-  const locale = hostLocale ?? state.artifact.defaultLocale;
+  const locale = chromeLocale;
   const copy = hostCopy(locale);
   // Derive this from the opener rather than waiting for the effect: a session that has not taken
   // over from the opener it was built with must not write through the handle it holds.
@@ -519,7 +545,7 @@ function CacheSession({
     const draft = state.draft;
     const store = state.store;
     const draftId = state.draftId;
-    return (
+    return frame(
       <>
         {replacementNotice}
         <DraftChoice
@@ -557,10 +583,10 @@ function CacheSession({
             return true;
           }}
         />
-      </>
+      </>,
     );
   }
-  return (
+  return frame(
     <>
       {replacementNotice}
       <CachedForm
@@ -572,7 +598,7 @@ function CacheSession({
         actions={actions}
         onDiagnostic={report}
       />
-    </>
+    </>,
   );
 }
 
@@ -755,37 +781,32 @@ function CachedForm({
   const idScope = useMemo(() => rowIdScope(state.artifact.schemaId), [state.artifact.schemaId]);
   const copy = hostCopy(locale);
   const styles = useCacheStyles();
-  const dir = directionOf(locale ?? 'en');
-  const lang = (locale ?? 'en').replaceAll('_', '-');
-  const localeProps = { lang, dir };
   return (
     <HostActionsContext.Provider value={actions}>
       <HostCopyContext.Provider value={copy}>
-        <View {...localeProps} accessibilityLanguage={lang} style={{ direction: dir }}>
-          <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-            <FormProvider
-              compiled={state.artifact}
-              initialValues={chosenValues}
-              idFactory={seededIdFactory(idScope)}
-              env={{ ...state.vector.env, lookup: state.lookup }}
-              {...(rowManifest === undefined ? {} : { rowManifest })}
-              {...sharedFormProps({
-                artifact: state.artifact,
-                vector: state.vector,
-                copy,
-                ...(optionSources === undefined ? {} : { optionSources }),
-              })}
-            >
-              <CachedBody
-                state={state}
-                principal={principal}
-                locale={locale}
-                storeOpening={storeOpening}
-                onDiagnostic={onDiagnostic}
-              />
-            </FormProvider>
-          </ScrollView>
-        </View>
+        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+          <FormProvider
+            compiled={state.artifact}
+            initialValues={chosenValues}
+            idFactory={seededIdFactory(idScope)}
+            env={{ ...state.vector.env, lookup: state.lookup }}
+            {...(rowManifest === undefined ? {} : { rowManifest })}
+            {...sharedFormProps({
+              artifact: state.artifact,
+              vector: state.vector,
+              copy,
+              ...(optionSources === undefined ? {} : { optionSources }),
+            })}
+          >
+            <CachedBody
+              state={state}
+              principal={principal}
+              locale={locale}
+              storeOpening={storeOpening}
+              onDiagnostic={onDiagnostic}
+            />
+          </FormProvider>
+        </ScrollView>
       </HostCopyContext.Provider>
     </HostActionsContext.Provider>
   );
@@ -809,12 +830,20 @@ function CachedBody({
   readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
   const translate = useFormatMessage(locale);
+  const artifactLocale = useLocaleAttributes(locale);
   const styles = useCacheStyles();
+  const artifactLocaleProps = { lang: artifactLocale.lang, dir: artifactLocale.dir };
   return (
     <>
-      <Text style={styles.heading}>
-        {translate(state.artifact.titleKey ?? state.artifact.schemaId)}
-      </Text>
+      <View
+        {...artifactLocaleProps}
+        accessibilityLanguage={artifactLocale.lang}
+        style={{ direction: artifactLocale.dir }}
+      >
+        <Text style={styles.heading}>
+          {translate(state.artifact.titleKey ?? state.artifact.schemaId)}
+        </Text>
+      </View>
       <CachedSubmit
         state={state}
         principal={principal}

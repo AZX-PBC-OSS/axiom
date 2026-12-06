@@ -112,7 +112,12 @@ const DELIVERY_STATES: readonly { readonly code: string; readonly name: string }
   { code: 'TX', name: 'Texas' },
 ];
 
-/** The loader registered for `us_states`: filters the five delivery states by `request.query`. */
+/**
+ * The loader registered for `us_states`.
+ *
+ * Returns all five delivery states for an empty query (used by the `laptop` select fixture) and
+ * filters by state name or code when a host-sourced `combobox` submits `request.query`.
+ */
 export const statesSource: OptionLoader = async (request) => {
   const needle = request.query.trim().toLowerCase();
   const matching =

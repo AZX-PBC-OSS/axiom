@@ -9,6 +9,7 @@ import { FIXTURES } from '../artifacts';
 import { sharedFormProps } from '../form-config';
 import CacheScreen from '../offline/CacheScreen';
 import type { CacheDiagnostic } from '../offline/CacheScreen';
+import { draftIdOf } from '../offline/drafts';
 import { DEVICE_OPTION_SOURCES, availabilityItems } from '../options';
 import { readArtifact } from '../schema';
 import type { VectorDocument } from '../schema';
@@ -508,6 +509,97 @@ describe('the cached screen answers a copy the offline gate refuses', () => {
     fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheRetry() }));
     expect(await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() })).toBeDefined();
     expect(attempts).toBe(2);
+  });
+});
+
+describe('the cached screen locale attribution and host-first chrome across all branches', () => {
+  it('attributes the loading branch in Arabic RTL while the store is opening', () => {
+    const neverResolves = new Promise<ReturnType<typeof closableStore>>(() => undefined);
+    const { container, unmount } = render(
+      <CacheScreen openStore={() => neverResolves} principal="user:ana" locale="ar" />,
+    );
+
+    const rtl = container.querySelector('[lang="ar"][dir="rtl"]');
+    if (!(rtl instanceof HTMLElement)) throw new Error('expected RTL wrapper on loading branch');
+    expect(rtl.style.direction).toBe('rtl');
+    expect(rtl.textContent).toContain(hostCopy('ar').cacheLoading());
+    unmount();
+  });
+
+  it('keeps Arabic host-first failure copy and RTL attribution when an English-only artifact fails admission', async () => {
+    const backing = new MemoryOfflineStore();
+    const { container } = render(
+      <CacheScreen
+        openStore={async () => closableStore(backing, { readDatasets: async () => [] })}
+        principal="user:ana"
+        locale="ar_EG"
+      />,
+    );
+
+    const alert = await screen.findByTestId('cache-refusal:table_missing');
+    const rtl = container.querySelector('[lang="ar-EG"][dir="rtl"]');
+    if (!(rtl instanceof HTMLElement)) throw new Error('expected RTL wrapper on failure branch');
+    expect(rtl.style.direction).toBe('rtl');
+    expect(alert.textContent).toContain(hostCopy('ar').cacheOffline());
+    expect(screen.getByRole('button', { name: hostCopy('ar').cacheRetry() })).toBeDefined();
+  });
+
+  it('attributes the draft-choice branch in Arabic RTL before the form mounts', async () => {
+    const backing = new MemoryOfflineStore();
+    const artifact = schedulingArtifact();
+    await backing.saveDraft({
+      draftId: draftIdOf(artifact.schemaId, 'user:ana'),
+      schemaId: artifact.schemaId,
+      schemaVersion: artifact.schemaVersion,
+      values: { f_customer_name: 'Nadia' },
+      rowKeys: {},
+      updatedAt: '2026-09-02T09:30:00.000Z',
+    });
+
+    const { container } = render(
+      <CacheScreen
+        openStore={async () => closableStore(backing)}
+        principal="user:ana"
+        locale="ar"
+      />,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: hostCopy('ar').cacheDraftResume() }),
+    ).toBeDefined();
+    const rtl = container.querySelector('[lang="ar"][dir="rtl"]');
+    if (!(rtl instanceof HTMLElement)) throw new Error('expected RTL wrapper on draft branch');
+    expect(rtl.style.direction).toBe('rtl');
+    expect(rtl.textContent).toContain(hostCopy('ar').cacheDraftTitle());
+  });
+
+  it('separates Arabic host chrome from English-only artifact content when ready', async () => {
+    const backing = new MemoryOfflineStore();
+    const { container } = render(
+      <CacheScreen
+        openStore={async () => closableStore(backing)}
+        principal="user:ana"
+        locale="ar"
+      />,
+    );
+
+    expect(await screen.findByRole('button', { name: hostCopy('ar').cacheSubmit() })).toBeDefined();
+    const hostChromeRoot = container.querySelector('[lang="ar"][dir="rtl"]');
+    if (!(hostChromeRoot instanceof HTMLElement)) {
+      throw new Error('expected RTL wrapper for Arabic host chrome');
+    }
+    expect(hostChromeRoot.style.direction).toBe('rtl');
+
+    // The scheduling artifact only declares English messages, so RenderedForm resolves to `en` LTR
+    // instead of voicing English field labels with an Arabic speech engine.
+    const formControl = screen.getByTestId('control:f_customer_name:');
+    const artifactFrame = formControl.closest('[lang][dir]');
+    if (!(artifactFrame instanceof HTMLElement)) {
+      throw new Error('expected resolved locale frame around RenderedForm');
+    }
+    expect(artifactFrame.getAttribute('lang')).toBe('en');
+    expect(artifactFrame.getAttribute('dir')).toBe('ltr');
+    expect(artifactFrame.style.direction).toBe('ltr');
   });
 });
 

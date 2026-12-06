@@ -1,4 +1,5 @@
 import { AccessibilityInfo, findNodeHandle } from 'react-native';
+import type { InputChainTarget } from '../input-chain.js';
 
 /**
  * React Native platform OS names accepted by the focus/announcement helpers without importing
@@ -44,24 +45,57 @@ function announcesLiveRegion(os: NativePlatformOS): boolean {
 }
 
 /**
- * Moves focus to `target`, in the way `os` moves focus.
+ * Whether `os` can programmatically move focus to a non-text view or control.
+ *
+ * Web focuses DOM elements via `focus()`. iOS and macOS move accessibility focus via
+ * `AccessibilityInfo.setAccessibilityFocus` on the native tag. Android's `setAccessibilityFocus`
+ * is a no-op and `ReactNativeElement.focus()` is inert by default for non-text views, so Android
+ * keeps non-text summary reasons as plain text rather than offering a no-op shortcut.
+ */
+export function canFocusView(os: NativePlatformOS): boolean {
+  return os === 'web' || movesAccessibilityFocus(os);
+}
+
+/**
+ * Moves focus to `target`, in the way `os` moves focus, returning whether focus moved.
  *
  * The Web target calls the host element's own `focus`, which is what a browser and
- * `react-native-web` both implement. A device has no such method on a plain view, so iOS asks for
- * accessibility focus by native tag and tolerates a null handle; Android is left to the
- * announcement its caller makes. Nothing is claimed for a platform that cannot do it.
+ * `react-native-web` both implement. On native devices, `ReactNativeElement.focus()` is inert for
+ * non-text views unless imperative focus is enabled, so iOS and macOS ask for accessibility focus
+ * by native tag and tolerate a null handle; Android returns `false` and leaves the news to the
+ * caller's announcement. Nothing is claimed for a platform that cannot do it.
  */
-export function focusTarget(target: FocusTarget, os: NativePlatformOS): void {
-  if (target === null) return;
+export function focusTarget(target: FocusTarget, os: NativePlatformOS): boolean {
+  if (target === null) return false;
   if (os === 'web') {
     const focus = Reflect.get(target, 'focus');
-    if (typeof focus === 'function') Reflect.apply(focus, target, []);
-    return;
+    if (typeof focus !== 'function') return false;
+    Reflect.apply(focus, target, []);
+    return true;
   }
-  if (!movesAccessibilityFocus(os)) return;
+  if (!movesAccessibilityFocus(os)) return false;
   const handle = findNodeHandle(target);
-  if (handle === null || handle === undefined) return;
+  if (handle === null || handle === undefined) return false;
   AccessibilityInfo.setAccessibilityFocus(handle);
+  return true;
+}
+
+/**
+ * Wraps a mounted non-text control ref for `InputChainRegistry`.
+ *
+ * Routes through `focusTarget` so iOS/macOS use `AccessibilityInfo.setAccessibilityFocus` instead
+ * of short-circuiting on React Native's inert host `focus()`, Web keeps DOM `focus()`/`blur()`,
+ * and Android honestly reports `false`.
+ */
+export function focusableHandle(instance: object, os: NativePlatformOS): InputChainTarget {
+  return {
+    focus: (): boolean => focusTarget(instance, os),
+    blur: (): void => {
+      if (os !== 'web') return;
+      const nativeBlur = Reflect.get(instance, 'blur');
+      if (typeof nativeBlur === 'function') Reflect.apply(nativeBlur, instance, []);
+    },
+  };
 }
 
 /**

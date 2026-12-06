@@ -25,22 +25,14 @@ import {
   AxiomDecimal,
   AxiomError,
   COUNTRY_CODE_PATTERN,
-  DECIMAL_TEXT_PATTERN,
-  TIME_PATTERN,
   WriteRefusedError,
-  asDecimalString,
   assertNever,
   canonicalDecimal,
   canonicalizeRestricted,
-  compareDecimalTexts,
-  formatClockTime,
   isRecord,
   mediaAcceptMatches,
   optionCodeValue,
-  parseClockTime,
-  parseInstant,
   sameWireValue,
-  tryParsePlainDate,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, OptionItem, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
@@ -57,10 +49,10 @@ import {
 } from 'react-native';
 import type { PressableInstance } from 'react-native';
 import { useControlComponents } from './controls.js';
+import { parseCoordinateMember, parseInstantDraft, parseTimeDraft } from './draft-parsers.js';
 import { paintsStaticValue } from './field-editability.js';
 import { useInputChain } from './input-chain.js';
-import type { InputChainTarget } from './input-chain.js';
-import { focusTarget } from './render/focus.js';
+import { canFocusView, focusableHandle } from './render/focus.js';
 import { controlA11yProps, toNativeProps } from './render/native.js';
 import type { NativeNodeProps } from './render/native.js';
 import { useNativeTheme } from './theme.js';
@@ -195,25 +187,7 @@ function assertNeverControl(value: never): never {
   throw new Error(`unreachable control: ${JSON.stringify(value)}`);
 }
 
-/** Wraps any mounted native control ref so `ErrorSummary` can focus it on Web and iOS. */
-function focusableHandle(instance: object): InputChainTarget {
-  return {
-    focus: (): void => {
-      const nativeFocus = Reflect.get(instance, 'focus');
-      if (typeof nativeFocus === 'function') {
-        Reflect.apply(nativeFocus, instance, []);
-        return;
-      }
-      focusTarget(instance, Platform.OS);
-    },
-    blur: (): void => {
-      const nativeBlur = Reflect.get(instance, 'blur');
-      if (typeof nativeBlur === 'function') Reflect.apply(nativeBlur, instance, []);
-    },
-  };
-}
-
-/** Registers a non-text interactive control with the form's focus registry. */
+/** Registers a non-text interactive control with the form's focus registry where the platform can move focus. */
 function useFocusableControl(
   fieldId: string,
   rowKey?: string | number,
@@ -222,7 +196,11 @@ function useFocusableControl(
   const { setInputRef } = useInputChain(fieldId, rowKey, subOrder);
   return useCallback(
     (instance: object | null): void => {
-      setInputRef(instance === null ? null : focusableHandle(instance));
+      setInputRef(
+        instance === null || !canFocusView(Platform.OS)
+          ? null
+          : focusableHandle(instance, Platform.OS),
+      );
     },
     [setInputRef],
   );
@@ -239,16 +217,6 @@ function hostItemUnavailableReason(
   return item.unavailableMessageKey !== undefined
     ? translate(item.unavailableMessageKey, item.unavailableParams)
     : copy.unavailableOption(label);
-}
-
-/** Invokes `pages.search` outside component bodies so React Compiler compiles with zero bailouts. */
-function trySearchOptions(search: (query: string) => void, query: string): boolean {
-  try {
-    search(query);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Prefix-first case-insensitive filtering over option labels and codes for combobox search. */
@@ -530,7 +498,11 @@ function Entry({
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const setSwitchRef = useCallback(
     (instance: object | null): void => {
-      setInputRef(instance === null ? null : focusableHandle(instance));
+      setInputRef(
+        instance === null || !canFocusView(Platform.OS)
+          ? null
+          : focusableHandle(instance, Platform.OS),
+      );
     },
     [setInputRef],
   );
@@ -804,7 +776,7 @@ function Entry({
           style={styles.danger}
           {...(refusalId === undefined ? {} : { nativeID: refusalId })}
           accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
+          accessibilityLiveRegion="polite"
         >
           {refusal}
         </Text>
@@ -944,7 +916,7 @@ function ChoiceEntry({
   const searchA11y = controlA11yProps(
     {
       ...a11y.props,
-      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+      accessibilityLabel: copy.searchOptions(node.label),
     },
     a11y,
   );
@@ -1002,9 +974,9 @@ function ChoiceEntry({
           );
         })}
       </View>
-      {searchable && visibleOptions.length === 0 ? (
+      {searchable ? (
         <Text style={styles.description} accessibilityLiveRegion="polite">
-          {copy.noMatches()}
+          {visibleOptions.length === 0 ? copy.noMatches() : ''}
         </Text>
       ) : null}
     </View>
@@ -1090,7 +1062,7 @@ function BooleanChoiceEntry({
   const searchA11y = controlA11yProps(
     {
       ...a11y.props,
-      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+      accessibilityLabel: copy.searchOptions(node.label),
     },
     a11y,
   );
@@ -1148,9 +1120,9 @@ function BooleanChoiceEntry({
           );
         })}
       </View>
-      {searchable && visibleOptions.length === 0 ? (
+      {searchable ? (
         <Text style={styles.description} accessibilityLiveRegion="polite">
-          {copy.noMatches()}
+          {visibleOptions.length === 0 ? copy.noMatches() : ''}
         </Text>
       ) : null}
     </View>
@@ -1208,10 +1180,11 @@ function AsyncChoice({
   const copy = useHostCopy();
   const display = useHostValueDisplay();
   const [query, setQuery] = useState('');
-  const [localFilterFallback, setLocalFilterFallback] = useState(false);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const items = deduplicateOptionItems(pages.items);
+  const searchable = node.control === 'combobox';
+  const hasSearchQuery = searchable && query.trim() !== '';
   const heldValue =
     field.value === undefined || field.value === null || field.withheld === true
       ? undefined
@@ -1222,44 +1195,29 @@ function AsyncChoice({
     heldValue === undefined || heldInItems
       ? undefined
       : pages.offered.find((item) => sameWireValue(item.value, heldValue));
-  // Keep a committed choice visible while the domain may still hold it on a page not yet loaded
-  // (or while pages are still loading / failed), and keep any value this basis already offered in
-  // `pages.offered` even if the current page window omits it. Once the full domain has resolved
-  // without offering the value, it is withdrawn rather than painted as a bookable choice.
+  // Keep a committed choice visible while unfiltered and the domain may still hold it on a page
+  // not yet loaded (or while pages are still loading / failed), and keep any value this basis
+  // already offered in `pages.offered` even if the current page window omits it. During an active
+  // combobox search, render only the query's matching page items so a zero-match search never
+  // paints the committed radio right above "No options match that search."
   const keepUnloadedHeld =
     heldValue !== undefined &&
     !heldInItems &&
     heldOffered === undefined &&
     pages.readable &&
     (!pages.resolved || pages.error !== undefined || pages.hasMore);
-  const displayedItems: readonly OptionItem[] =
-    heldOffered !== undefined
+  const visibleItems: readonly OptionItem[] = hasSearchQuery
+    ? items
+    : heldOffered !== undefined
       ? [...items, heldOffered]
       : keepUnloadedHeld
         ? [...items, { value: heldValue, labelKey: '' }]
         : items;
-  const searchable = node.control === 'combobox';
-  const hasSearchQuery = searchable && query.trim() !== '';
-  const visibleItems =
-    searchable && localFilterFallback
-      ? filterOptionsByQuery(
-          displayedItems,
-          query,
-          (item) =>
-            item.labelKey === ''
-              ? renderValueText(item.value, display, node.declaration.primitive)
-              : translate(item.labelKey),
-          (item) =>
-            typeof item.value === 'string' || typeof item.value === 'number'
-              ? String(item.value)
-              : canonicalizeRestricted(item.value),
-        )
-      : displayedItems;
   const selected = visibleItems.findIndex((item) => sameWireValue(item.value, field.value));
   const searchA11y = controlA11yProps(
     {
       ...a11y.props,
-      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+      accessibilityLabel: copy.searchOptions(node.label),
     },
     a11y,
   );
@@ -1274,9 +1232,10 @@ function AsyncChoice({
           editable={field.mayWrite}
           value={query}
           onChangeText={(next) => {
+            // Invoke `pages.search` before updating the local query so a missing `FormProvider.defer`
+            // port fails loudly before moving pages, mutating query state, or calling the loader.
+            pages.search(next);
             setQuery(next);
-            const delegated = trySearchOptions(pages.search, next);
-            setLocalFilterFallback(!delegated);
           }}
           onBlur={field.onBlur}
           returnKeyType="next"
@@ -1334,11 +1293,6 @@ function AsyncChoice({
           hasSearchQuery={hasSearchQuery}
         />
       </View>
-      {searchable && localFilterFallback && hasSearchQuery && visibleItems.length === 0 ? (
-        <Text style={styles.description} accessibilityLiveRegion="polite">
-          {copy.noMatches()}
-        </Text>
-      ) : null}
     </View>
   );
 }
@@ -1394,6 +1348,13 @@ function OptionPagesStatus({
     empty && !hasSearchQuery
       ? missingDependencyLabels(node, fields, form.getValues(), translate)
       : [];
+  const emptyText = empty
+    ? hasSearchQuery
+      ? copy.noMatches()
+      : missing.length > 0
+        ? copy.optionsNeedDependencies(missing)
+        : copy.emptyOptions()
+    : '';
   return (
     <>
       {pages.hasMore ? (
@@ -1410,15 +1371,9 @@ function OptionPagesStatus({
         </Pressable>
       ) : null}
       {pages.loading ? <Text style={styles.description}>{copy.loadingOptions()}</Text> : null}
-      {empty ? (
-        <Text style={styles.description} accessibilityLiveRegion="polite">
-          {hasSearchQuery
-            ? copy.noMatches()
-            : missing.length > 0
-              ? copy.optionsNeedDependencies(missing)
-              : copy.emptyOptions()}
-        </Text>
-      ) : null}
+      <Text style={styles.description} accessibilityLiveRegion="polite">
+        {emptyText}
+      </Text>
       {pages.error === undefined ? null : (
         <Text style={styles.danger} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {copy.optionsFailed()}
@@ -2326,39 +2281,6 @@ const LATITUDE_HIGH = '90';
 const LONGITUDE_LOW = '-180';
 const LONGITUDE_HIGH = '180';
 
-type CoordinateMemberParse =
-  | { readonly kind: 'empty' }
-  | { readonly kind: 'partial' }
-  | { readonly kind: 'invalid' }
-  | { readonly kind: 'range' }
-  | { readonly kind: 'value'; readonly value: string };
-
-/**
- * Reads one manual latitude or longitude entry against its exact decimal-degree bounds.
- *
- * A leading minus or trailing decimal point stays a partial draft while typing so character-by-character
- * entry never erases or accuses the user mid-keystroke; complete decimals are canonicalised through
- * `AxiomDecimal` and range-checked with `compareDecimalTexts`.
- */
-function parseCoordinateMember(raw: string, low: string, high: string): CoordinateMemberParse {
-  const text = raw.trim();
-  if (text === '') return { kind: 'empty' };
-  if (text === '-' || text === '.' || text === '-.' || /^-?\d+\.$/u.test(text)) {
-    return { kind: 'partial' };
-  }
-  if (text === '-0' || !DECIMAL_TEXT_PATTERN.test(text)) return { kind: 'invalid' };
-  let canonical: string;
-  try {
-    canonical = canonicalDecimal(new AxiomDecimal(text));
-  } catch {
-    return { kind: 'invalid' };
-  }
-  const value = asDecimalString(canonical);
-  if (compareDecimalTexts(value, asDecimalString(low)) < 0) return { kind: 'range' };
-  if (compareDecimalTexts(value, asDecimalString(high)) > 0) return { kind: 'range' };
-  return { kind: 'value', value };
-}
-
 interface CoordinateDraft {
   readonly latitude: string;
   readonly longitude: string;
@@ -2463,12 +2385,7 @@ function CoordinateMemberInput({
         ref={setInputRef}
       />
       {refusal === undefined ? null : (
-        <Text
-          style={styles.danger}
-          nativeID={refusalId}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
+        <Text style={styles.danger} nativeID={refusalId} accessibilityLiveRegion="polite">
           {refusal}
         </Text>
       )}
@@ -2573,6 +2490,8 @@ function PositionEntry({
       return;
     }
     if (hasRecordedValue) {
+      // Clear a previously complete coordinate when either member becomes incomplete so the
+      // committed record and the inputs on screen stay in agreement, matching AddressEntry.
       setScopedDraft({
         key: field.bindingKey,
         sessionWriter: field.setValue,
@@ -2677,6 +2596,9 @@ function PositionEntry({
   return (
     <View style={styles.stack}>
       {hasRecordedValue ? <ReadOnlyValue field={field} styles={styles} /> : null}
+      <Text style={styles.description}>
+        {capturePosition === undefined ? copy.positionManualHint() : copy.positionIdleHint()}
+      </Text>
       <CoordinateMemberInput
         fieldId={field.fieldId}
         {...(rowKey === undefined ? {} : { rowKey })}
@@ -2904,7 +2826,7 @@ interface RankOption {
   readonly key: string;
   readonly value: WireValue;
   readonly label: string;
-  readonly available?: boolean;
+  readonly available: boolean;
   readonly availability?: string;
 }
 
@@ -2978,6 +2900,7 @@ function RankEntry({
       key: String(option.code),
       value,
       label,
+      available: true,
       ...(availability === undefined ? {} : { availability }),
     };
   });
@@ -3018,6 +2941,7 @@ function SourceRankEntry({
     key: `${String(index)}:${canonicalizeRestricted(value)}`,
     value,
     label: renderValueText(value, display, node.declaration.items?.primitive),
+    available: true,
   }));
   return (
     <RankEditor
@@ -3135,19 +3059,20 @@ function RankEditor({
       <View style={styles.row}>
         {domain.map((item, index) => {
           const selected = isChosen(item.value);
-          const itemAvailable = item.available !== false;
+          // Gate adding an unavailable item, never removing one already held.
+          const interactive = field.mayWrite && (item.available || selected);
           return (
             <OptionChip
               key={item.key}
               role="checkbox"
               selected={selected}
-              enabled={field.mayWrite && itemAvailable}
+              enabled={interactive}
               label={item.label}
               {...(item.availability === undefined ? {} : { answer: item.availability })}
               a11y={a11y}
               {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
               onPress={() => {
-                if (itemAvailable) toggle(item.value);
+                if (item.available || selected) toggle(item.value);
               }}
               styles={styles}
             />
@@ -3259,18 +3184,20 @@ function AsyncListEntry({
           availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
           itemUnavailable;
         const itemAvailable = item.available !== false;
+        // Gate adding an unavailable item, never removing an already-held value that blocks submit.
+        const interactive = field.mayWrite && (itemAvailable || selected);
         return (
           <OptionChip
             key={canonicalizeRestricted(item.value)}
             role="checkbox"
             selected={selected}
-            enabled={field.mayWrite && itemAvailable}
+            enabled={interactive}
             label={label}
             {...(answer === undefined ? {} : { answer })}
             a11y={a11y}
             {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
             onPress={() => {
-              if (itemAvailable) toggle(item.value);
+              if (itemAvailable || selected) toggle(item.value);
             }}
             styles={styles}
           />
@@ -4038,111 +3965,11 @@ function AddressEntry({
   );
 }
 
-type TemporalParse =
-  | { readonly kind: 'empty' }
-  | { readonly kind: 'partial' }
-  | { readonly kind: 'invalid' }
-  | { readonly kind: 'value'; readonly value: string };
-
 interface TemporalDraft {
   readonly key: string;
   readonly sessionWriter: FieldProps['setValue'];
   readonly text: string;
-  readonly committed: boolean;
-}
-
-/** Whether `text` is a valid non-empty prefix of `HH:MM` or `HH:MM:SS`. */
-function isTimePrefix(text: string): boolean {
-  switch (text.length) {
-    case 1:
-      return /^[0-2]$/u.test(text);
-    case 2:
-      return /^(?:[01][0-9]|2[0-3])$/u.test(text);
-    case 3:
-      return /^(?:[01][0-9]|2[0-3]):$/u.test(text);
-    case 4:
-      return /^(?:[01][0-9]|2[0-3]):[0-5]$/u.test(text);
-    case 5:
-      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u.test(text);
-    case 6:
-      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]:$/u.test(text);
-    case 7:
-      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5]$/u.test(text);
-    default:
-      return false;
-  }
-}
-
-/** Parses a local time draft without throwing on intermediate keystrokes. */
-function parseTimeDraft(raw: string): TemporalParse {
-  const trimmed = raw.trim();
-  if (trimmed === '') return { kind: 'empty' };
-  if (TIME_PATTERN.test(trimmed)) {
-    const parts = trimmed.split(':');
-    const canonical = formatClockTime({
-      hours: Number(parts[0]),
-      minutes: Number(parts[1]),
-      seconds: parts[2] === undefined ? 0 : Number(parts[2]),
-    });
-    try {
-      parseClockTime(canonical);
-      return { kind: 'value', value: canonical };
-    } catch {
-      return { kind: 'invalid' };
-    }
-  }
-  return isTimePrefix(trimmed) ? { kind: 'partial' } : { kind: 'invalid' };
-}
-
-/** Whether `text` is a valid non-empty prefix of `YYYY-MM-DDTHH:mm:ss.sssZ`. */
-function isInstantPrefix(text: string): boolean {
-  if (text.length === 0 || text.length > 24) return false;
-  for (let index = 0; index < text.length; index += 1) {
-    const ch = text[index] ?? '';
-    if (index === 4 || index === 7) {
-      if (ch !== '-') return false;
-    } else if (index === 10) {
-      if (ch !== 'T') return false;
-    } else if (index === 13 || index === 16) {
-      if (ch !== ':') return false;
-    } else if (index === 19) {
-      if (ch !== '.' && ch !== 'Z') return false;
-      if (ch === 'Z' && text.length > 20) return false;
-    } else if (index === 23) {
-      if (ch !== 'Z') return false;
-    } else if (!/^[0-9]$/u.test(ch)) {
-      return false;
-    }
-  }
-  if (text.length >= 6 && !/^[01]$/u.test(text[5] ?? '')) return false;
-  if (text.length >= 7) {
-    const month = Number(text.slice(5, 7));
-    if (month < 1 || month > 12) return false;
-  }
-  if (text.length >= 9 && !/^[0-3]$/u.test(text[8] ?? '')) return false;
-  if (text.length >= 10 && tryParsePlainDate(text.slice(0, 10)) === undefined) return false;
-  if (text.length >= 12 && !/^[0-2]$/u.test(text[11] ?? '')) return false;
-  if (text.length >= 13) {
-    const hour = Number(text.slice(11, 13));
-    if (hour > 23) return false;
-  }
-  if (text.length >= 15 && !/^[0-5]$/u.test(text[14] ?? '')) return false;
-  if (text.length >= 18 && !/^[0-5]$/u.test(text[17] ?? '')) return false;
-  return true;
-}
-
-const WHOLE_SECOND_INSTANT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/u;
-
-/** Parses a UTC instant draft without throwing on intermediate keystrokes. */
-function parseInstantDraft(raw: string): TemporalParse {
-  const trimmed = raw.trim();
-  if (trimmed === '') return { kind: 'empty' };
-  const candidate = WHOLE_SECOND_INSTANT.test(trimmed) ? `${trimmed.slice(0, -1)}.000Z` : trimmed;
-  try {
-    return { kind: 'value', value: parseInstant(candidate) };
-  } catch {
-    return isInstantPrefix(trimmed) ? { kind: 'partial' } : { kind: 'invalid' };
-  }
+  readonly blurred: boolean;
 }
 
 /**
@@ -4183,7 +4010,7 @@ function TemporalEntry({
   const parse = kind === 'time' ? parseTimeDraft : parseInstantDraft;
   const parsed = parse(text);
   const showFormatError =
-    parsed.kind === 'invalid' || (parsed.kind === 'partial' && scoped?.committed === true);
+    parsed.kind === 'invalid' || (parsed.kind === 'partial' && scoped?.blurred === true);
   const formatErrorText = showFormatError
     ? kind === 'time'
       ? copy.timeFormat()
@@ -4209,7 +4036,7 @@ function TemporalEntry({
       setDraft(
         raw === next.value
           ? undefined
-          : { key: field.bindingKey, sessionWriter: field.setValue, text: raw, committed: false },
+          : { key: field.bindingKey, sessionWriter: field.setValue, text: raw, blurred: false },
       );
       return;
     }
@@ -4217,7 +4044,7 @@ function TemporalEntry({
       key: field.bindingKey,
       sessionWriter: field.setValue,
       text: raw,
-      committed: false,
+      blurred: false,
     });
   };
   const commit = (): void => {
@@ -4236,7 +4063,7 @@ function TemporalEntry({
       key: field.bindingKey,
       sessionWriter: field.setValue,
       text,
-      committed: true,
+      blurred: true,
     });
   };
   return (
@@ -4269,8 +4096,7 @@ function TemporalEntry({
         <Text
           style={styles.danger}
           {...(formatErrorId === undefined ? {} : { nativeID: formatErrorId })}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
+          accessibilityLiveRegion="polite"
         >
           {formatErrorText}
         </Text>

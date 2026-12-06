@@ -680,8 +680,11 @@ function WizardView({
     announceUpdate(announcement, Platform.OS, true);
   }, [current, announcement]);
   const hasPrevious = currentIndex > 0;
-  const hasNext = currentIndex >= 0 && currentIndex < total - 1;
-  const canMoveNext = hasNext && wizard.canAdvance;
+  const nextStep = currentIndex >= 0 ? wizard.steps[currentIndex + 1] : undefined;
+  const canMoveNext =
+    nextStep !== undefined &&
+    wizard.canAdvance &&
+    !isStepLocked(wizard.steps, nextStep, currentIndex);
   return (
     <WizardUiContext.Provider value={uiState}>
       <View>
@@ -1204,16 +1207,28 @@ function RecordsView({
     else setLocalRefusal(next);
   };
   const [status, setStatus] = useState<string | undefined>(undefined);
-  const [rowFocus, setRowFocus] = useState<RowFocusTarget | undefined>(undefined);
+  const [rowFocus, setRowFocus] = useState<
+    { readonly id: number; readonly target: RowFocusTarget } | undefined
+  >(undefined);
+  const nextRowFocusId = useRef(0);
+  const handledRowFocusId = useRef<number | undefined>(undefined);
   const removeButtons = useRef<Map<string, PressableInstance> | null>(null);
   const moveUpButtons = useRef<Map<string, PressableInstance> | null>(null);
   const moveDownButtons = useRef<Map<string, PressableInstance> | null>(null);
   const addButton = useRef<PressableInstance | null>(null);
   const props = toNativeProps(node);
   const firstMemberId = firstFieldMemberId(node.members);
+  const requestRowFocus = (target: RowFocusTarget): void => {
+    nextRowFocusId.current += 1;
+    setRowFocus({ id: nextRowFocusId.current, target });
+  };
   useEffect(() => {
-    if (rowFocus === undefined) return;
-    if (rowFocus.kind === 'appended') {
+    // Consume each row-focus request at most once so subsequent `array.rows` republishes
+    // (permission toggles or natural-key edits) never replay stale focus movement.
+    if (rowFocus === undefined || handledRowFocusId.current === rowFocus.id) return;
+    handledRowFocusId.current = rowFocus.id;
+    const { target } = rowFocus;
+    if (target.kind === 'appended') {
       const last = array.rows[array.rows.length - 1];
       if (last !== undefined) {
         if (firstMemberId !== undefined && chain !== undefined) {
@@ -1225,10 +1240,10 @@ function RecordsView({
       }
       return;
     }
-    if (rowFocus.kind === 'move') {
-      const key = String(rowFocus.rowKey);
+    if (target.kind === 'move') {
+      const key = String(target.rowKey);
       const preferred =
-        rowFocus.direction === 'up'
+        target.direction === 'up'
           ? (moveUpButtons.current?.get(key) ?? moveDownButtons.current?.get(key) ?? null)
           : (moveDownButtons.current?.get(key) ?? moveUpButtons.current?.get(key) ?? null);
       focusTarget(preferred, Platform.OS);
@@ -1238,9 +1253,9 @@ function RecordsView({
     // native tag; Android's accessibility-focus call is a no-op, so there the polite live region
     // that states how many rows remain is what tells the reader the removal landed.
     focusTarget(
-      rowFocus.kind === 'add'
+      target.kind === 'add'
         ? addButton.current
-        : (removeButtons.current?.get(String(rowFocus.rowKey)) ?? null),
+        : (removeButtons.current?.get(String(target.rowKey)) ?? null),
       Platform.OS,
     );
   }, [rowFocus, array.rows, firstMemberId, chain]);
@@ -1256,11 +1271,11 @@ function RecordsView({
     const liveRegionChanged = status !== announcement;
     setStatus(announcement);
     announceUpdate(announcement, Platform.OS, liveRegionChanged);
-    setRowFocus(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+    requestRowFocus(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
   };
   const moveRow = (
     rowKey: string | number,
-    rowName: string,
+    rawRowName: string | undefined,
     index: number,
     delta: -1 | 1,
   ): void => {
@@ -1272,7 +1287,10 @@ function RecordsView({
       setRefusal(error);
       return;
     }
-    const announcement = copy.rankMoved(rowName, target + 1, array.rows.length);
+    // Compute fallback positional names against the post-move index so assigned rows are announced
+    // with their updated position name rather than their pre-move position.
+    const movedRowName = renderRowName(node.label, rawRowName, target);
+    const announcement = copy.rankMoved(movedRowName, target + 1, array.rows.length);
     const liveRegionChanged = status !== announcement;
     setStatus(announcement);
     announceUpdate(announcement, Platform.OS, liveRegionChanged);
@@ -1284,7 +1302,7 @@ function RecordsView({
           : delta === -1
             ? 'up'
             : 'down';
-    setRowFocus({ kind: 'move', rowKey, direction: focusDirection });
+    requestRowFocus({ kind: 'move', rowKey, direction: focusDirection });
   };
   const appendRow = (): void => {
     setRefusal(undefined);
@@ -1300,7 +1318,7 @@ function RecordsView({
     const liveRegionChanged = status !== announcement;
     setStatus(announcement);
     announceUpdate(announcement, Platform.OS, liveRegionChanged);
-    setRowFocus({ kind: 'appended' });
+    requestRowFocus({ kind: 'appended' });
   };
   const canReorder = array.mutations.move && array.rows.length > 1;
   return (
@@ -1351,7 +1369,7 @@ function RecordsView({
                         moveUpButtons.current.set(key, instance);
                       }}
                       onPress={() => {
-                        if (canMoveUp) moveRow(row.rowKey, rowName, index, -1);
+                        if (canMoveUp) moveRow(row.rowKey, row.rowName, index, -1);
                       }}
                     >
                       <Text style={styles.body}>{copy.rankMoveUp(rowName)}</Text>
@@ -1375,7 +1393,7 @@ function RecordsView({
                         moveDownButtons.current.set(key, instance);
                       }}
                       onPress={() => {
-                        if (canMoveDown) moveRow(row.rowKey, rowName, index, 1);
+                        if (canMoveDown) moveRow(row.rowKey, row.rowName, index, 1);
                       }}
                     >
                       <Text style={styles.body}>{copy.rankMoveDown(rowName)}</Text>
@@ -1613,8 +1631,6 @@ export function RenderedForm({
   const sessionFields = useFormFields();
   const sessionLocale = useLocaleAttributes(locale);
   const declarations = fields ?? sessionFields;
-  const resolvedLocale = locale === undefined ? sessionLocale.lang : locale.replaceAll('_', '-');
-  const resolvedDirection = locale === undefined ? sessionLocale.dir : directionOf(locale);
   const nodes = useMemo(
     () => renderLayout({ layout, fields: declarations, translate }),
     [layout, declarations, translate],
@@ -1623,8 +1639,8 @@ export function RenderedForm({
     <LayoutTree
       nodes={nodes}
       translate={translate}
-      locale={resolvedLocale}
-      direction={resolvedDirection}
+      locale={sessionLocale.lang}
+      direction={sessionLocale.dir}
       {...(components === undefined ? {} : { components })}
       {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
       {...(themeOverride === undefined ? {} : { theme: themeOverride })}
