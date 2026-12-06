@@ -1,5 +1,10 @@
 import { AccessibilityInfo, findNodeHandle } from 'react-native';
-import type { PlatformOSType } from 'react-native';
+
+/**
+ * React Native platform OS names accepted by the focus/announcement helpers without importing
+ * `react-native`'s ambient global declarations into emitted `.d.ts` files.
+ */
+export type NativePlatformOS = 'ios' | 'android' | 'windows' | 'macos' | 'web' | 'native';
 
 /**
  * Focus and announcement at the two places React Native's platforms genuinely differ.
@@ -24,7 +29,7 @@ export type FocusTarget = object | null;
  * and the Web target has no native tags; both announce instead. macOS inherits iOS's
  * implementation.
  */
-export function movesAccessibilityFocus(os: PlatformOSType): boolean {
+export function movesAccessibilityFocus(os: NativePlatformOS): boolean {
   return os === 'ios' || os === 'macos';
 }
 
@@ -34,7 +39,7 @@ export function movesAccessibilityFocus(os: PlatformOSType): boolean {
  * `accessibilityLiveRegion` is Android-only. The Web target maps it to `aria-live`, which the
  * browser's screen reader announces. Every other platform needs an explicit announcement.
  */
-function announcesLiveRegion(os: PlatformOSType): boolean {
+function announcesLiveRegion(os: NativePlatformOS): boolean {
   return os === 'android' || os === 'web';
 }
 
@@ -46,7 +51,7 @@ function announcesLiveRegion(os: PlatformOSType): boolean {
  * accessibility focus by native tag and tolerates a null handle; Android is left to the
  * announcement its caller makes. Nothing is claimed for a platform that cannot do it.
  */
-export function focusTarget(target: FocusTarget, os: PlatformOSType): void {
+export function focusTarget(target: FocusTarget, os: NativePlatformOS): void {
   if (target === null) return;
   if (os === 'web') {
     const focus = Reflect.get(target, 'focus');
@@ -69,7 +74,7 @@ export function focusTarget(target: FocusTarget, os: PlatformOSType): void {
  */
 export function announceUpdate(
   message: string,
-  os: PlatformOSType,
+  os: NativePlatformOS,
   liveRegionChanged: boolean,
 ): void {
   if (message === '') return;

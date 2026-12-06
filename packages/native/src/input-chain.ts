@@ -1,21 +1,19 @@
 import { fieldKey } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext } from 'react';
 import type { Context } from 'react';
-import type { TextInputInstance } from 'react-native';
 
 /**
  * A focusable native control registered with `InputChainRegistry`.
  *
- * Built-in text controls pass their `TextInput` ref; custom host controls may pass any target
- * implementing `focus` (and optionally `blur`) so the return-key chain and `ErrorSummary` jump
- * targets can reach them.
+ * Kept structural rather than referencing `TextInputInstance` from `react-native` so the published
+ * declarations stay free of `react-native`'s ambient DOM-conflicting globals in web,
+ * `react-native-web`, and monorepo TypeScript builds. Built-in `TextInput` refs and custom host
+ * controls exposing `focus` (and optionally `blur`) satisfy this shape directly.
  */
-export type InputChainTarget =
-  | TextInputInstance
-  | {
-      readonly focus?: () => void;
-      readonly blur?: () => void;
-    };
+export interface InputChainTarget {
+  readonly focus?: () => void;
+  readonly blur?: () => void;
+}
 
 /**
  * Per-form focus registry.
