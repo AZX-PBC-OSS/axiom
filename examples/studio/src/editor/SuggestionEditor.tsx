@@ -1,6 +1,7 @@
 import type {
   AuthoringDocument,
   AuthoringSuggestionOperation,
+  AuthoredMessage,
   SuggestionOperationSpec,
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
@@ -8,8 +9,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { useStudioCopy } from '../copy.js';
-import { fieldById, fieldLabel } from './commands.js';
+import { documentNames, useStudioCopy } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
+import type { StudioCopy } from '../copy.js';
+import { fieldById, fieldLabel, messageText } from './commands.js';
 import { TextRow } from './rows.js';
 import { suggestionTargetsOf } from '../studio/rule-context.js';
 import type { SuggestionTarget } from '../studio/rule-context.js';
@@ -34,6 +37,12 @@ import { InlineNote } from '../ui/InlineNote.js';
  * hook and a test can address one alternative's controls.
  */
 
+/** One alternative's label as the editor shows it: the sentence this language holds, or its key. */
+function displayLabel(document: AuthoringDocument, locale: string, label: AuthoredMessage): string {
+  if (typeof label === 'string') return label;
+  return 'text' in label ? label.text : messageText(document, label.key, locale);
+}
+
 /** The three writes that name one declaration: set an answer, clear it, or remove it. */
 type FieldWrite = Extract<
   AuthoringSuggestionOperation,
@@ -41,13 +50,9 @@ type FieldWrite = Extract<
 >;
 
 /** The three kinds the rail authors, in the order the menu offers them. */
-const WRITE_KINDS = [
-  { kind: 'value', label: 'Set the answer' },
-  { kind: 'null', label: 'Clear the answer' },
-  { kind: 'remove', label: 'Remove the answer' },
-] as const;
+const WRITE_KINDS = ['value', 'null', 'remove'] as const;
 
-type WriteKind = (typeof WRITE_KINDS)[number]['kind'];
+type WriteKind = (typeof WRITE_KINDS)[number];
 
 /** Whether an operation is one this editor states. */
 function isFieldWrite(operation: SuggestionOperationSpec): operation is FieldWrite {
@@ -98,7 +103,7 @@ function operationKeys(operations: readonly SuggestionOperationSpec[]): readonly
 type PendingFocus =
   | { readonly kind: 'alternative-name'; readonly index: number }
   | { readonly kind: 'write-remove'; readonly alternative: number; readonly index: number }
-  | { readonly kind: 'alternative-remove'; readonly index: number; readonly name: string };
+  | { readonly kind: 'alternative-remove'; readonly index: number };
 
 function isButton(element: Element): element is HTMLButtonElement {
   return element instanceof HTMLButtonElement;
@@ -113,28 +118,35 @@ function buttonsBelow(root: ParentNode): readonly HTMLButtonElement[] {
   return [...root.querySelectorAll('button')].filter(isButton);
 }
 
-/** The button whose visible text is exactly `text`. */
-function buttonWithText(root: ParentNode, text: string): HTMLButtonElement | undefined {
-  return buttonsBelow(root).find((button) => (button.textContent ?? '').trim() === text);
-}
-
-/** One alternative's group, by the position the list renders it in. */
+/**
+ * One alternative's group, by the position the list renders it in.
+ *
+ * The handles below address a row by the identity its markup states, never by the words it shows:
+ * a translated label is data the author reads, so looking a control up by its text would make
+ * keyboard focus restoration depend on the language the page happens to speak.
+ */
 function alternativeGroup(root: ParentNode, index: number): HTMLFieldSetElement | undefined {
-  return [...root.querySelectorAll('fieldset.studio-suggestion')].filter(isFieldset)[index];
+  return [...root.querySelectorAll('fieldset[data-suggestion]')]
+    .filter(isFieldset)
+    .find((group) => group.getAttribute('data-suggestion') === String(index));
 }
 
-/** The remove controls for one alternative's writes, in document order. */
+/** The button one structural handle marks, in document order. */
+function handleBelow(root: ParentNode, handle: string): HTMLButtonElement | undefined {
+  return buttonsBelow(root).find((button) => button.hasAttribute(handle));
+}
+
+/** Every enabled control that removes one write of one alternative. */
 function writeRemoveButtons(root: ParentNode): readonly HTMLButtonElement[] {
   return buttonsBelow(root).filter(
-    (button) =>
-      !button.disabled && (button.getAttribute('aria-label') ?? '').startsWith('Remove item '),
+    (button) => !button.disabled && button.hasAttribute('data-suggestion-write-remove'),
   );
 }
 
-/** The remove controls for the alternatives themselves, in document order. */
+/** Every control that removes one alternative. */
 function alternativeRemoveButtons(root: ParentNode): readonly HTMLButtonElement[] {
   return buttonsBelow(root).filter((button) =>
-    button.classList.contains('studio-suggestion__remove'),
+    button.hasAttribute('data-suggestion-alternative-remove'),
   );
 }
 
@@ -149,12 +161,11 @@ function alternativeRemoveButtons(root: ParentNode): readonly HTMLButtonElement[
  * `<body>` is a lost cursor rather than a decision.
  */
 function resolveFocus(root: HTMLElement, pending: PendingFocus): HTMLElement {
+  const add = (): HTMLElement | undefined => handleBelow(root, 'data-suggestion-add-alternative');
   if (pending.kind === 'alternative-name') {
     const group = alternativeGroup(root, pending.index);
     const name = group?.querySelector('input');
-    return name instanceof HTMLInputElement
-      ? name
-      : (buttonWithText(root, 'Add an alternative') ?? root);
+    return name instanceof HTMLInputElement ? name : (add() ?? root);
   }
   if (pending.kind === 'write-remove') {
     const group = alternativeGroup(root, pending.alternative);
@@ -163,22 +174,12 @@ function resolveFocus(root: HTMLElement, pending: PendingFocus): HTMLElement {
     return (
       removes[pending.index] ??
       removes[pending.index - 1] ??
-      buttonWithText(group, 'Add a write') ??
+      handleBelow(group, 'data-suggestion-add-write') ??
       root
     );
   }
   const removes = alternativeRemoveButtons(root);
-  const named = removes.find(
-    (button) =>
-      (button.getAttribute('aria-label') ?? (button.textContent ?? '').trim()) === pending.name,
-  );
-  return (
-    named ??
-    removes[pending.index] ??
-    removes[pending.index - 1] ??
-    buttonWithText(root, 'Add an alternative') ??
-    root
-  );
+  return removes[pending.index] ?? removes[pending.index - 1] ?? add() ?? root;
 }
 
 /** The ref one write states: the declaration, and the row when the declaration sits in a table. */
@@ -273,7 +274,7 @@ function withTarget(
 }
 
 /** The visible name that distinguishes a whole value, a row member and one scalar element. */
-function targetOptionLabel(target: SuggestionTarget): string {
+function targetOptionLabel(target: SuggestionTarget, words: StudioCopy['suggestions']): string {
   const address = target.address;
   switch (address.kind) {
     case 'whole':
@@ -281,7 +282,7 @@ function targetOptionLabel(target: SuggestionTarget): string {
     case 'row':
       return `${address.container.label} · ${target.label}`;
     case 'arrayElement':
-      return `${target.label} · One entry`;
+      return `${target.label} · ${words.oneEntry}`;
     default:
       return assertNever(address);
   }
@@ -291,21 +292,22 @@ function targetOptionLabel(target: SuggestionTarget): string {
 function describeUneditable(
   document: AuthoringDocument,
   locale: string,
+  words: StudioCopy['suggestions'],
   operation: SuggestionOperationSpec,
 ): string {
   const label = (fieldId: string): string => {
     const field = fieldById(document, fieldId);
-    return field === undefined ? 'a list' : fieldLabel(document, field, locale);
+    return field === undefined ? words.unlabelledField : fieldLabel(document, field, locale);
   };
   switch (operation.kind) {
     case 'append':
-      return `Adds a row to ${label(operation.fieldId)}.`;
+      return words.appendsRow(label(operation.fieldId));
     case 'removeRow':
-      return `Removes row ${String(operation.rowKey)} from ${label(operation.fieldId)}.`;
+      return words.removesRow(String(operation.rowKey), label(operation.fieldId));
     case 'value':
     case 'null':
     case 'remove':
-      return 'Writes an answer this panel does not edit.';
+      return words.uneditedWrite;
     default:
       return assertNever(operation);
   }
@@ -327,6 +329,7 @@ function AlternativeRow(props: {
   const copy = useStudioCopy();
   const { alternative, targets } = props;
   const operations = alternative.operations;
+  const labelText = displayLabel(props.document, props.locale, alternative.label);
   const keys = operationKeys(operations);
   const replaceOperation = (index: number, operation: SuggestionOperationSpec): void => {
     props.onChange({
@@ -371,10 +374,10 @@ function AlternativeRow(props: {
     <fieldset className="studio-suggestion" data-suggestion={String(props.index)}>
       <legend>{copy.suggestions.name(props.index + 1)}</legend>
       <TextRow
-        label="Name"
-        value={alternative.label}
-        help="The words a person reads on the button that applies this."
-        onCommit={(label) => props.onChange({ ...alternative, label })}
+        label={copy.suggestions.nameLabel}
+        value={labelText}
+        help={copy.suggestions.nameHelp}
+        onCommit={(label) => props.onChange({ label: { text: label }, operations })}
       />
       {operations.length === 0 ? null : (
         <ol className="studio-suggestion__operations">
@@ -388,13 +391,14 @@ function AlternativeRow(props: {
                   data-suggestion-operation=""
                 >
                   <InlineNote tone="info">
-                    {describeUneditable(props.document, props.locale, operation)}
+                    {describeUneditable(props.document, props.locale, copy.suggestions, operation)}
                   </InlineNote>
                   <IconButton
-                    label={`Remove item ${String(index + 1)} from alternative ${String(props.index + 1)}`}
+                    label={copy.suggestions.removeItem(index + 1, props.index + 1)}
                     icon={Trash2}
                     variant="ghost"
                     disabled={operations.length === 1}
+                    data-suggestion-write-remove=""
                     onClick={() => removeOperation(index)}
                   />
                 </li>
@@ -409,7 +413,7 @@ function AlternativeRow(props: {
                 data-suggestion-operation=""
               >
                 <div className="studio-suggestion__row">
-                  <Field label="Write">
+                  <Field label={copy.suggestions.writeLabel}>
                     {(control: FieldControl) => (
                       <select
                         {...control}
@@ -417,25 +421,21 @@ function AlternativeRow(props: {
                         value={operation.kind}
                         onChange={(event) => {
                           const kind = WRITE_KINDS.find(
-                            (entry) => entry.kind === event.currentTarget.value,
+                            (entry) => entry === event.currentTarget.value,
                           );
                           if (kind === undefined) return;
-                          replaceOperation(index, withKind(operation, kind.kind, target));
+                          replaceOperation(index, withKind(operation, kind, target));
                         }}
                       >
-                        {WRITE_KINDS.map((entry) => (
-                          <option
-                            key={entry.kind}
-                            value={entry.kind}
-                            disabled={!allowsKind(target, entry.kind)}
-                          >
-                            {entry.label}
+                        {WRITE_KINDS.map((kind) => (
+                          <option key={kind} value={kind} disabled={!allowsKind(target, kind)}>
+                            {copy.suggestions.writeKind[kind]}
                           </option>
                         ))}
                       </select>
                     )}
                   </Field>
-                  <Field label="Answer">
+                  <Field label={copy.suggestions.answerLabel}>
                     {(control: FieldControl) => (
                       <select
                         {...control}
@@ -451,25 +451,26 @@ function AlternativeRow(props: {
                       >
                         {targets.map((entry) => (
                           <option key={entry.targetId} value={entry.targetId}>
-                            {targetOptionLabel(entry)}
+                            {targetOptionLabel(entry, copy.suggestions)}
                           </option>
                         ))}
                       </select>
                     )}
                   </Field>
                   <IconButton
-                    label={`Remove item ${String(index + 1)} from alternative ${String(props.index + 1)}`}
+                    label={copy.suggestions.removeItem(index + 1, props.index + 1)}
                     icon={Trash2}
                     variant="ghost"
                     disabled={operations.length === 1}
+                    data-suggestion-write-remove=""
                     onClick={() => removeOperation(index)}
                   />
                 </div>
                 {address.kind === 'whole' ? null : (
                   <TextRow
-                    label="Row"
+                    label={copy.suggestions.rowLabel}
                     value={rowKey === undefined ? '' : String(rowKey)}
-                    help={`The ${address.container.label} row this write names.`}
+                    help={copy.suggestions.rowHelp(address.container.label)}
                     readOnly={!address.allowsLiteralRowKey}
                     onCommit={(text) =>
                       replaceOperation(index, {
@@ -484,9 +485,9 @@ function AlternativeRow(props: {
                 )}
                 {operation.kind === 'value' ? (
                   <TextRow
-                    label="Value"
+                    label={copy.suggestions.valueLabel}
                     value={operation.value}
-                    help="The answer this write sets, in the words a check is written in."
+                    help={copy.suggestions.valueHelp}
                     onCommit={(value) => replaceOperation(index, { ...operation, value })}
                   />
                 ) : null}
@@ -500,6 +501,7 @@ function AlternativeRow(props: {
           <Button
             variant="ghost"
             leadingIcon={Plus}
+            data-suggestion-add-write=""
             onClick={() =>
               props.onChange({
                 ...alternative,
@@ -514,13 +516,13 @@ function AlternativeRow(props: {
               })
             }
           >
-            Add a write
+            {copy.suggestions.addWrite}
           </Button>
         )}
         <Button
-          className="studio-suggestion__remove"
           variant="danger"
           leadingIcon={Trash2}
+          data-suggestion-alternative-remove=""
           onClick={props.onRemove}
         >
           {copy.suggestions.remove(props.index + 1)}
@@ -578,24 +580,33 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
     pendingFocus.current = {
       kind: 'alternative-remove',
       index,
-      name: copy.suggestions.remove(index + 1),
     };
   };
   const addAlternative = (): void => {
     if (first === undefined) return;
     const index = props.suggestions.length;
-    const labels = new Set(props.suggestions.map((suggestion) => suggestion.label));
+    // The author sees one language while the store files the new name under the document's
+    // default. Check both so a translation cannot hide a collision with the name being written.
+    const documentLocale =
+      props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
+    const labelLocales = new Set([props.locale, documentLocale]);
+    const labels = new Set(
+      props.suggestions.flatMap((suggestion) =>
+        [...labelLocales].map((locale) => displayLabel(props.document, locale, suggestion.label)),
+      ),
+    );
+    const generated = documentNames(props.document);
     let labelIndex = index + 1;
-    let label = copy.suggestions.name(labelIndex);
+    let label = generated.alternative(labelIndex);
     while (labels.has(label)) {
       labelIndex += 1;
-      label = copy.suggestions.name(labelIndex);
+      label = generated.alternative(labelIndex);
     }
     const accepted = props.onCommit(
       [
         ...props.suggestions,
         {
-          label,
+          label: { text: label },
           operations: [
             { kind: 'value', ref: refFor(first, undefined), value: first.defaultExpression },
           ],
@@ -616,9 +627,7 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
       tabIndex={-1}
     >
       {first === undefined ? (
-        <InlineNote tone="info">
-          There is no answer an alternative could write yet. Add a question first.
-        </InlineNote>
+        <InlineNote tone="info">{copy.suggestions.noTargets}</InlineNote>
       ) : null}
       {props.suggestions.map((alternative, index) => (
         <AlternativeRow
@@ -641,8 +650,13 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
         />
       ))}
       {first === undefined ? null : (
-        <Button variant="ghost" leadingIcon={Plus} onClick={addAlternative}>
-          Add an alternative
+        <Button
+          variant="ghost"
+          leadingIcon={Plus}
+          data-suggestion-add-alternative=""
+          onClick={addAlternative}
+        >
+          {copy.suggestions.addAlternative}
         </Button>
       )}
     </div>

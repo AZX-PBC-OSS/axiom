@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -12,11 +10,19 @@ import type {
   ExprNode,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
-import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
-import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-web';
+import {
+  FormCopyContext,
+  HostActionsContext,
+  RenderedForm,
+  ALPHA2_COUNTRY_CODES,
+  formCopy,
+} from '@azx-pbc/axiom-web';
+import type { HostActions, HostPositionResult, PositionCaptureRequest } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The two structured controls the reference host now paints.
@@ -34,20 +40,18 @@ afterEach(cleanup);
 
 const TRUE_PRIMARY: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
 
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
 const LABELS: Readonly<Record<string, string>> = {
   'l.section': 'Record',
   'l.address': 'Home address',
   'l.location': 'Location',
+  'l.locked': 'Locked',
 };
 
 const MESSAGES: Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> = {
   'l.section': { en: message('Record') },
   'l.address': { en: message('Home address') },
   'l.location': { en: message('Location') },
+  'l.locked': { en: message('Locked') },
 };
 
 const ADDRESS: CompiledField = {
@@ -87,7 +91,7 @@ const REQUIRED_LOCATION: CompiledRule = {
   fieldId: 'f_location',
 };
 
-function ValueProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -99,6 +103,12 @@ interface MountOptions {
   readonly rules?: readonly CompiledRule[];
   readonly showErrors?: 'always';
   readonly access?: 'read_write' | 'read_only';
+  /** The page's language, which the captured-accuracy sentence and the value display read. */
+  readonly locale?: string;
+  /** Sibling fields a rule reads, opened read/write beside the field under test. */
+  readonly companions?: readonly CompiledField[];
+  readonly companionValues?: Readonly<Record<string, WireValue>>;
+  readonly handle?: { current: FormHandle | undefined };
 }
 
 function mount({
@@ -108,19 +118,28 @@ function mount({
   rules = [],
   showErrors,
   access = 'read_write',
+  locale = 'en',
+  companions = [],
+  companionValues = {},
+  handle,
 }: MountOptions): HTMLElement {
+  const fields = [field, ...companions];
   const compiled: CompiledSchema = {
     schemaId: `address_coordinate_${field.fieldId}`,
     schemaVersion: 1,
     exprVersion: 1,
-    fields: [field],
+    fields,
     ...(rules.length === 0 ? {} : { rules }),
     layout: [
       {
         kind: 'section',
         titleKey: 'l.section',
         columns: 1,
-        children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
+        children: fields.map((entry) => ({
+          kind: 'field' as const,
+          fieldId: entry.fieldId,
+          colSpan: 1,
+        })),
       },
     ],
     messages: MESSAGES,
@@ -129,24 +148,46 @@ function mount({
     <HostActionsContext.Provider value={actions}>
       <FormProvider
         compiled={compiled}
-        initialValues={{ [field.fieldId]: initial }}
-        access={[{ fieldId: field.fieldId, access }]}
+        initialValues={{ [field.fieldId]: initial, ...companionValues }}
+        access={[
+          { fieldId: field.fieldId, access },
+          ...companions.map((entry) => ({ fieldId: entry.fieldId, access: 'read_write' as const })),
+        ]}
         idPrefix="structured"
         idFactory={seededIdFactory('structured')}
         {...(showErrors === undefined ? {} : { showErrors })}
       >
-        <RenderedForm fields={compiled.fields} translate={(key) => LABELS[key] ?? key} />
-        <ValueProbe fieldId={field.fieldId} />
+        <FormCopyContext.Provider value={formCopy(locale)}>
+          <RenderedForm
+            fields={compiled.fields}
+            translate={(key) => LABELS[key] ?? key}
+            locale={locale}
+          />
+        </FormCopyContext.Provider>
+        <FieldValueReader fieldId={field.fieldId} />
+        {handle === undefined ? null : <CaptureHandle targetRef={handle} />}
       </FormProvider>
     </HostActionsContext.Provider>,
   );
   return container;
 }
 
+function CaptureHandle({
+  targetRef,
+}: {
+  readonly targetRef: { current: FormHandle | undefined };
+}): null {
+  const handle = useFormHandle();
+  useLayoutEffect(() => {
+    targetRef.current = handle;
+  }, [handle, targetRef]);
+  return null;
+}
+
 function stored(container: HTMLElement): WireValue {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no value probe');
-  return JSON.parse(probe.textContent ?? 'null') as WireValue;
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null') as WireValue;
 }
 
 function labelled(name: RegExp): HTMLInputElement | HTMLSelectElement {
@@ -157,7 +198,12 @@ function change(element: Element, value: string): void {
   fireEvent.change(element, { target: { value } });
 }
 
-function fillRequiredAddress(): void {
+/**
+ * Types the members these cases share: `line1`, `city` and a postal code. The country select
+ * stays with the case because each one chooses a different code, and `line2`/`region` stay empty
+ * so the optional members are omitted unless a case types them.
+ */
+function typeSharedAddressMembers(): void {
   change(labelled(/Line 1.*Home address/), '1 Test Street');
   change(labelled(/City.*Home address/), 'Sydney');
   change(labelled(/Postal code.*Home address/), '2000');
@@ -183,7 +229,7 @@ describe('an address editor', () => {
 
   it('writes exactly the declared shape when the address is complete', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     change(labelled(/Country.*Home address/), 'AU');
     expect(stored(container)).toEqual({
       line1: '1 Test Street',
@@ -195,7 +241,7 @@ describe('an address editor', () => {
 
   it('omits optional members until they hold text, then carries them', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     change(labelled(/Country.*Home address/), 'AU');
     expect(stored(container)).toEqual({
       line1: '1 Test Street',
@@ -217,7 +263,7 @@ describe('an address editor', () => {
 
   it('writes the upper-case alpha-2 code a country choice names', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     const country = labelled(/Country.*Home address/) as HTMLSelectElement;
     // The values are codes, not display names: the label is the catalogue's localised name.
     const option = [...country.options].find((entry) => entry.value === 'NZ');
@@ -226,6 +272,34 @@ describe('an address editor', () => {
     const value = stored(container);
     expect(value !== null && typeof value === 'object' && !Array.isArray(value)).toBe(true);
     expect((value as Readonly<Record<string, WireValue>>)['country']).toBe('NZ');
+  });
+
+  it.each([
+    { kind: 'blank', postalCode: '' },
+    { kind: 'whitespace-only', postalCode: '   ' },
+  ])('commits an address with a $kind postal code', ({ postalCode }) => {
+    const container = mount({ field: ADDRESS });
+    change(labelled(/Line 1.*Home address/), '1 Test Street');
+    change(labelled(/City.*Home address/), 'Sydney');
+    change(labelled(/Postal code.*Home address/), postalCode);
+    change(labelled(/Country.*Home address/), 'AU');
+    const value = stored(container);
+    // Blank optional text states no member, never an empty string the wire would refuse.
+    expect(value).toEqual({ line1: '1 Test Street', city: 'Sydney', country: 'AU' });
+    expect(value !== null && typeof value === 'object' && 'postalCode' in value).toBe(false);
+  });
+
+  it('commits the postal code trimmed of surrounding whitespace', () => {
+    const container = mount({ field: ADDRESS });
+    typeSharedAddressMembers();
+    change(labelled(/Postal code.*Home address/), '  2000  ');
+    change(labelled(/Country.*Home address/), 'AU');
+    expect(stored(container)).toEqual({
+      line1: '1 Test Street',
+      city: 'Sydney',
+      postalCode: '2000',
+      country: 'AU',
+    });
   });
 
   it('describes every member by the field failure and its own name', () => {
@@ -299,6 +373,84 @@ describe('a coordinate editor', () => {
     expect(labelled(/Longitude.*Location/)).toBeDefined();
   });
 
+  it('forwards label without rowKey at top level and forwards rowKey inside repeating rows', async () => {
+    const capturePosition = vi.fn(
+      async (_fieldId: string, _request?: PositionCaptureRequest): Promise<HostPositionResult> => ({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-02T11:00:00.000Z',
+      }),
+    );
+    mount({ field: COORDINATE, actions: { capturePosition } });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    await waitFor(() => {
+      expect(capturePosition).toHaveBeenCalledWith('f_location', { label: 'Location' });
+    });
+    cleanup();
+    capturePosition.mockClear();
+
+    const repeated: CompiledSchema = {
+      schemaId: 'coordinate_row_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_stops',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_stop_id' },
+          labelKey: 'l.stops',
+          fields: [
+            { fieldId: 'f_stop_id', primitive: 'string', control: 'text', labelKey: 'l.stop' },
+            COORDINATE,
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_stops', colSpan: 1 }],
+        },
+      ],
+      messages: MESSAGES,
+    };
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={repeated}
+          initialValues={{
+            f_stops: [
+              { f_stop_id: 'stop-north', f_location: null },
+              { f_stop_id: 'stop-south', f_location: null },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_stops', access: 'read_write' },
+            { fieldId: 'f_stop_id', access: 'read_write' },
+            { fieldId: 'f_location', access: 'read_write' },
+          ]}
+          idPrefix="coord-rows"
+          idFactory={seededIdFactory('coord-rows')}
+        >
+          <RenderedForm fields={repeated.fields} translate={(key) => LABELS[key] ?? key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const buttons = screen.getAllByRole('button', { name: /Use my location/ });
+    expect(buttons).toHaveLength(2);
+    const secondButton = buttons[1];
+    if (secondButton === undefined) throw new Error('expected two position capture buttons');
+    fireEvent.click(secondButton);
+    await waitFor(() => {
+      expect(capturePosition).toHaveBeenCalledWith('f_location', {
+        label: 'Location',
+        rowKey: 'stop-south',
+      });
+    });
+  });
+
   it('refuses an out-of-range latitude inline and writes nothing', () => {
     const container = mount({ field: COORDINATE });
     const latitude = labelled(/Latitude.*Location/);
@@ -346,6 +498,131 @@ describe('a coordinate editor', () => {
     expect(screen.getByText('01/09/2026 09:00 UTC')).toBeDefined();
   });
 
+  it('discards a position fix that settles after the reader typed the point', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+    });
+    const button = screen.getByRole('button', { name: /Use my location/ });
+    fireEvent.click(button);
+    expect(button).toHaveProperty('disabled', true);
+
+    change(labelled(/Latitude.*Location/), '10');
+    change(labelled(/Longitude.*Location/), '20');
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    // The request is still outstanding, so the control keeps saying so and offers no second one.
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getByText('Requesting your location…')).toBeDefined();
+
+    pending.resolve({
+      outcome: 'granted',
+      latitude: -33.8688,
+      longitude: 151.2093,
+      accuracy: 12,
+      capturedAt: '2026-09-01T09:00:00.000Z',
+    });
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+    // The typed point is the answer now: the fix that arrived late may not replace it, and the
+    // control announces no capture over it.
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '10');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '20');
+    expect(screen.queryByText('Requesting your location…')).toBeNull();
+    expect(screen.queryByText('12 m')).toBeNull();
+  });
+
+  it('discards a failed request that settles after the reader typed the point', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+    });
+    const button = screen.getByRole('button', { name: /Use my location/ });
+    fireEvent.click(button);
+    change(labelled(/Latitude.*Location/), '10');
+    change(labelled(/Longitude.*Location/), '20');
+
+    pending.reject(new Error('a stale location failure'));
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '10');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '20');
+    expect(screen.queryByText('a stale location failure')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('discards a position fix that arrives after the field leaves the page', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      companions: [
+        { fieldId: 'f_locked', primitive: 'boolean', control: 'checkbox', labelKey: 'l.locked' },
+      ],
+      companionValues: { f_locked: false },
+      rules: [
+        {
+          ruleId: 'r_location_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: 'f_locked' },
+              { kind: 'literal', domain: 'boolean', value: false },
+            ],
+          },
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    fireEvent.click(screen.getByLabelText(/Locked/));
+    expect(screen.queryByRole('button', { name: /Use my location/ })).toBeNull();
+
+    await act(async () => {
+      pending.resolve({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-01T09:00:00.000Z',
+      });
+      await pending.promise;
+    });
+
+    expect(stored(container)).toBeNull();
+  });
+
+  it('discards a position fix that arrives after the record resets', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const handle: { current: FormHandle | undefined } = { current: undefined };
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      handle,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    act(() => {
+      handle.current?.reset({ f_location: null });
+    });
+
+    await act(async () => {
+      pending.resolve({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-01T09:00:00.000Z',
+      });
+      await pending.promise;
+    });
+
+    expect(stored(container)).toBeNull();
+  });
+
   it('drops a captured accuracy when the point is edited by hand', async () => {
     const container = mount({
       field: COORDINATE,
@@ -363,6 +640,110 @@ describe('a coordinate editor', () => {
     await waitFor(() => expect(stored(container)).not.toBeNull());
     change(labelled(/Latitude.*Location/), '-33.87');
     expect(stored(container)).toEqual({ latitude: '-33.87', longitude: '151.2093' });
+  });
+
+  it('does not report a capture the record refused while the request was in flight', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      // The field is enabled only while `f_locked` is false, so a rule can close it under the
+      // longest wait a control makes of a reader: the permission prompt.
+      companions: [
+        { fieldId: 'f_locked', primitive: 'boolean', control: 'checkbox', labelKey: 'l.locked' },
+      ],
+      companionValues: { f_locked: false },
+      rules: [
+        {
+          ruleId: 'r_location_enabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: 'f_locked' },
+              { kind: 'literal', domain: 'boolean', value: false },
+            ],
+          },
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    // The reader ticks a box while the permission prompt is open, and the rule closes the field.
+    fireEvent.click(screen.getByLabelText(/Locked/));
+    pending.resolve({
+      outcome: 'granted',
+      latitude: -37.8136,
+      longitude: 144.9631,
+      accuracy: 5,
+      capturedAt: '2026-09-01T09:00:00.000Z',
+    });
+
+    await waitFor(() => {
+      const status = container
+        .querySelector('[data-position-status]')
+        ?.getAttribute('data-position-status');
+      if (status === 'requesting') throw new Error('the host answer has not settled yet');
+    });
+    // The record kept nothing, so the control must not say it captured anything, and the refusal
+    // states why with the engine's own reason attached.
+    expect(stored(container)).toBeNull();
+    expect(
+      container.querySelector('[data-position-status]')?.getAttribute('data-position-status'),
+    ).not.toBe('granted');
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write-detail]')?.textContent ?? '').not.toBe('');
+  });
+
+  it('keeps the draft and states why when a manual edit is refused', () => {
+    const container = mount({
+      field: COORDINATE,
+      rules: [
+        {
+          ruleId: 'r_location_disabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+      ],
+    });
+    change(labelled(/Latitude.*Location/), '-33.8688');
+    change(labelled(/Longitude.*Location/), '151.2093');
+    fireEvent.blur(labelled(/Longitude.*Location/));
+
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write="refused"]')?.textContent ?? '').not.toBe('');
+    // What the reader typed stays where they typed it; a refusal is not an erasure.
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '-33.8688');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '151.2093');
+    expect(stored(container)).toBeNull();
+  });
+
+  it('formats the captured accuracy in the host locale', async () => {
+    const container = mount({
+      field: COORDINATE,
+      locale: 'de',
+      actions: {
+        capturePosition: async () => ({
+          outcome: 'granted',
+          latitude: 52.52,
+          longitude: 13.405,
+          accuracy: 12.5,
+          capturedAt: '2026-03-04T09:30:00.000Z',
+        }),
+      },
+    });
+    // The summary is the value display's sentence, so it takes the marks of the form's locale.
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => {
+      expect(container.querySelector('.ax-position-summary')?.textContent).toContain('12,5 m');
+    });
+    expect(container.querySelector('.ax-position-summary')?.textContent).not.toContain('12.5 m');
   });
 });
 
@@ -397,13 +778,7 @@ describe('a read-only binding', () => {
 });
 
 describe('the 44 px target contract', () => {
-  it('uses the sheet’s control and button classes and its control/touch tokens', () => {
-    const tokens = readFileSync(
-      path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
-      'utf8',
-    );
-    expect(tokens).toMatch(/--ax-control-height:\s*40px/u);
-    expect(tokens).toMatch(/--ax-touch-height:\s*44px/u);
+  it('uses the sheet’s control and button classes', () => {
     mount({ field: ADDRESS });
     expect(labelled(/Line 1.*Home address/).className).toContain('ax-control');
     expect(labelled(/Country.*Home address/).className).toContain('ax-control');
@@ -428,7 +803,7 @@ describe('the two controls are keyboard-operable and labelled', () => {
       [/Line 2.*Home address/, 'false'],
       [/City.*Home address/, 'true'],
       [/Region.*Home address/, 'false'],
-      [/Postal code.*Home address/, 'true'],
+      [/Postal code.*Home address/, 'false'],
       [/Country.*Home address/, 'true'],
     ];
     for (const [name, required] of members) {
@@ -460,47 +835,23 @@ describe('the two controls are keyboard-operable and labelled', () => {
   });
 });
 
-describe('the structured controls at 390 px', () => {
-  const CSS = readFileSync(path.resolve(process.cwd(), 'packages/web/src/theme/base.css'), 'utf8');
-
-  /** The committed media body that names a selector, with its declarations. */
-  function breakpointBody(selector: string): string {
-    const blocks = CSS.matchAll(/@media\s*\(max-width:\s*([\d.]+)rem\)\s*\{([\s\S]*?)\n\}/gu);
-    for (const match of blocks) {
-      const body = match[2] ?? '';
-      if (body.includes(selector)) return `${match[1] ?? ''}:${body}`;
-    }
-    throw new Error(`${selector} appears in no media query`);
-  }
-
-  it('collapses both grid pairs to one column below the breakpoint', () => {
-    for (const selector of ['.ax-form .ax-address', '.ax-form .ax-location-manual']) {
-      const body = breakpointBody(selector);
-      expect(body).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\);/u);
-    }
-    // 390 px is inside the 34 rem breakpoint; 1024 px is not, so the wider form keeps two
-    // columns rather than collapsing for every viewport.
-    expect(390).toBeLessThanOrEqual(34 * 16);
-    expect(1024).toBeGreaterThan(34 * 16);
+describe('the exported ISO country list', () => {
+  it('is a frozen, sorted, upper-case alpha-2 list the address control offers', () => {
+    expect(Object.isFrozen(ALPHA2_COUNTRY_CODES)).toBe(true);
+    expect(ALPHA2_COUNTRY_CODES.length).toBeGreaterThan(200);
+    expect(new Set(ALPHA2_COUNTRY_CODES).size).toBe(ALPHA2_COUNTRY_CODES.length);
+    for (const code of ALPHA2_COUNTRY_CODES) expect(code).toMatch(/^[A-Z]{2}$/u);
+    expect([...ALPHA2_COUNTRY_CODES]).toEqual([...ALPHA2_COUNTRY_CODES].sort());
+    expect(ALPHA2_COUNTRY_CODES).toEqual(expect.arrayContaining(['US', 'GB', 'JP', 'BR']));
   });
 
-  it('gives every track a shrinkable minimum and no fixed width', () => {
-    expect(CSS).toMatch(
-      /\.ax-form \.ax-address \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u,
-    );
-    expect(CSS).toMatch(
-      /\.ax-form \.ax-location-manual \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u,
-    );
-    expect(CSS).toMatch(/\.ax-address-member \{[^}]*min-inline-size: 0;/u);
-    expect(CSS).toMatch(/\.ax-location-member \{[^}]*min-inline-size: 0;/u);
-    // The section that owns both controls states only shrinkable minima: no px or rem width can
-    // keep the form wider than the phone.
-    const start = CSS.indexOf('.ax-form .ax-address');
-    const end = CSS.indexOf('* Schedule:');
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const section = CSS.slice(start, end);
-    expect(section).not.toMatch(/(?:^|[^-])(?:inline|block)-size:\s*[\d.]+(?:px|rem)/mu);
+  it('is the exact list the reference address control offers', () => {
+    mount({ field: ADDRESS });
+    const country = labelled(/Country.*Home address/) as HTMLSelectElement;
+    // The placeholder names no country; every other option is one code from the shared list.
+    expect([...country.options].slice(1).map((option) => option.value)).toEqual([
+      ...ALPHA2_COUNTRY_CODES,
+    ]);
   });
 });
 

@@ -1275,7 +1275,8 @@ function addressPartsOf(value: WireValue | undefined): AddressParts {
  *
  * Empty optional members are omitted rather than written as empty strings: the wire refuses a
  * present empty member. The required members are trimmed for the same reason: whitespace is a
- * draft, not an address line.
+ * draft, not an address line. A postal code a country never issued stays unstated, matching the
+ * optional `postalCode` the wire declares (`MODEL-2.1.25`).
  */
 function addressRecordOf(parts: AddressParts): WireRecord | undefined {
   const line1 = parts.line1.trim();
@@ -1284,17 +1285,26 @@ function addressRecordOf(parts: AddressParts): WireRecord | undefined {
   const region = parts.region.trim();
   const postalCode = parts.postalCode.trim();
   const country = parts.country;
-  if (line1 === '' || city === '' || postalCode === '' || !COUNTRY_CODE_PATTERN.test(country)) {
+  if (line1 === '' || city === '' || !COUNTRY_CODE_PATTERN.test(country)) {
     return undefined;
   }
   return {
     line1,
     city,
-    postalCode,
     country,
     ...(line2 === '' ? {} : { line2 }),
     ...(region === '' ? {} : { region }),
+    ...(postalCode === '' ? {} : { postalCode }),
   };
+}
+
+/**
+ * Whether the wire requires one address member, so its sub-input states a required marker. A
+ * postal code a country never issued is not a failure: `line1`, `city` and `country` are the
+ * required three.
+ */
+function isRequiredAddressMember(member: keyof AddressParts): boolean {
+  return member === 'line1' || member === 'city' || member === 'country';
 }
 
 /**
@@ -1339,9 +1349,9 @@ function AddressControl({
       id={id}
       label={labelText}
       value={shown[key]}
-      required={key === 'line1' || key === 'city' || key === 'postalCode' || key === 'country'}
+      required={isRequiredAddressMember(key)}
       disabled={field.disabled}
-      aria-required={key === 'line1' || key === 'city' || key === 'postalCode' || key === 'country'}
+      aria-required={isRequiredAddressMember(key)}
       {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
       onChange={(event: ChangeEvent<HTMLInputElement>) => {
         change(key, event.currentTarget.value);

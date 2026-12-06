@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { ErrorSummary, HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The adapter's stable hooks, on a representative document.
@@ -17,10 +18,6 @@ import { ErrorSummary, HostActionsContext, RenderedForm } from '@azx-pbc/axiom-w
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const MESSAGES = {
   'l.section': { en: message('Details') },

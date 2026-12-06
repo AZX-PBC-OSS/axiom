@@ -281,6 +281,271 @@ describe('the form handle', () => {
     expect((refusal as AxiomError).code).toBe('SIGNATURE_COVER_EXCLUDED');
     expect(onValid).not.toHaveBeenCalled();
     expect(summaryOf(log)?.isSubmitting).toBe(false);
+    // The attempt was refused, so the summary states it whether or not a host asked to handle
+    // the refusal: the announcement is the record's fact, not the callback's copy of it.
+    expect(summaryOf(log)?.verdictStated).toBe(true);
+    expect(summaryOf(log)?.verdictSequence).toBe(1);
+  });
+
+  it('routes an export refusal to onExportRefused and resolves', async () => {
+    const recorder = createRecorder();
+    const log: SummaryLog = { summaries: new Map() };
+    render(
+      <Harness
+        recorder={recorder}
+        access={HOOKS_ACCESS}
+        log={log}
+        values={{ ...HOOKS_VALUES, f_signature: { ...WITHHELD_SIGNATURE } }}
+      />,
+    );
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const onValid = vi.fn();
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+
+    await act(async () => {
+      await handleOf(recorder).handleSubmit(onValid, undefined, { onExportRefused });
+    });
+
+    expect(onValid).not.toHaveBeenCalled();
+    expect(onExportRefused).toHaveBeenCalledTimes(1);
+    const [refusal] = onExportRefused.mock.calls[0] ?? [];
+    expect(refusal).toBeInstanceOf(AxiomError);
+    expect(refusal?.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    expect(summaryOf(log)).toMatchObject({
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+      verdictStated: true,
+      verdictSequence: 1,
+    });
+
+    await act(async () => {
+      await handleOf(recorder).handleSubmit(onValid, undefined, { onExportRefused });
+    });
+    expect(onValid).not.toHaveBeenCalled();
+    expect(onExportRefused).toHaveBeenCalledTimes(2);
+    expect(summaryOf(log)).toMatchObject({
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+      verdictStated: true,
+      verdictSequence: 2,
+    });
+  });
+
+  it('treats an explicitly undefined export-refusal channel as the default', async () => {
+    const recorder = createRecorder();
+    render(
+      <Harness
+        recorder={recorder}
+        access={HOOKS_ACCESS}
+        values={{ ...HOOKS_VALUES, f_signature: { ...WITHHELD_SIGNATURE } }}
+      />,
+    );
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const onValid = vi.fn();
+
+    // A host that spreads an optional prop states `onExportRefused: undefined` rather than
+    // omitting it; the option is the channel's absence, so the refusal rejects as it does when
+    // the option is never stated at all.
+    await act(async () => {
+      await expect(
+        handleOf(recorder).handleSubmit(onValid, undefined, { onExportRefused: undefined }),
+      ).rejects.toBeInstanceOf(AxiomError);
+    });
+
+    expect(onValid).not.toHaveBeenCalled();
+  });
+
+  it('propagates an error thrown by onExportRefused', async () => {
+    const recorder = createRecorder();
+    const log: SummaryLog = { summaries: new Map() };
+    render(
+      <Harness
+        recorder={recorder}
+        access={HOOKS_ACCESS}
+        log={log}
+        values={{ ...HOOKS_VALUES, f_signature: { ...WITHHELD_SIGNATURE } }}
+      />,
+    );
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const failure = new Error('the host could not show the refusal');
+    let thrown: unknown;
+
+    await act(async () => {
+      try {
+        await handleOf(recorder).handleSubmit(vi.fn(), undefined, {
+          onExportRefused: () => {
+            throw failure;
+          },
+        });
+      } catch (error) {
+        thrown = error;
+      }
+    });
+
+    // The host's own failure is the host's: it is not swallowed, and the session still settles.
+    expect(thrown).toBe(failure);
+    expect(summaryOf(log)?.isSubmitting).toBe(false);
+  });
+
+  it('rejects a throwing onValid without treating it as an export refusal', async () => {
+    const recorder = createRecorder();
+    const log: SummaryLog = { summaries: new Map() };
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} log={log} />);
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const failure = new Error('the server rejected the submission');
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+    let thrown: unknown;
+
+    await act(async () => {
+      try {
+        await handleOf(recorder).handleSubmit(
+          () => {
+            throw failure;
+          },
+          undefined,
+          { onExportRefused },
+        );
+      } catch (error) {
+        thrown = error;
+      }
+    });
+
+    expect(thrown).toBe(failure);
+    expect(onExportRefused).not.toHaveBeenCalled();
+    // The export passed and the handler failed, so nothing was refused: no verdict is stated.
+    expect(summaryOf(log)).toMatchObject({ isSubmitting: false, verdictStated: false });
+  });
+
+  it('rejects a rejected onValid without treating it as an export refusal', async () => {
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} />);
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const failure = new Error('the server rejected the submission');
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+
+    await act(async () => {
+      await expect(
+        handleOf(recorder).handleSubmit(
+          async () => {
+            throw failure;
+          },
+          undefined,
+          { onExportRefused },
+        ),
+      ).rejects.toBe(failure);
+    });
+
+    expect(onExportRefused).not.toHaveBeenCalled();
+  });
+
+  it('rejects a throwing onInvalid without treating it as an export refusal', async () => {
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} />);
+    const failure = new Error('the host could not paint the failures');
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+    let thrown: unknown;
+
+    await act(async () => {
+      try {
+        await handleOf(recorder).handleSubmit(
+          vi.fn(),
+          () => {
+            throw failure;
+          },
+          { onExportRefused },
+        );
+      } catch (error) {
+        thrown = error;
+      }
+    });
+
+    expect(thrown).toBe(failure);
+    expect(onExportRefused).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rejected onInvalid without treating it as an export refusal', async () => {
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} />);
+    const failure = new Error('the host could not paint the failures');
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+
+    await act(async () => {
+      await expect(
+        handleOf(recorder).handleSubmit(
+          vi.fn(),
+          async () => {
+            throw failure;
+          },
+          { onExportRefused },
+        ),
+      ).rejects.toBe(failure);
+    });
+
+    expect(onExportRefused).not.toHaveBeenCalled();
+    expect(handleOf(recorder).getState()).toMatchObject({
+      isSubmitting: false,
+      verdictStated: true,
+      verdictSequence: 1,
+    });
+  });
+
+  it('forwards the export-refusal channel through the deprecated submitHandler', async () => {
+    const recorder = createRecorder();
+    render(
+      <Harness
+        recorder={recorder}
+        access={HOOKS_ACCESS}
+        values={{ ...HOOKS_VALUES, f_signature: { ...WITHHELD_SIGNATURE } }}
+      />,
+    );
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const onExportRefused = vi.fn<(error: AxiomError) => void>();
+    const submit = handleOf(recorder).submitHandler(vi.fn(), undefined, { onExportRefused });
+
+    await act(async () => {
+      await submit();
+    });
+
+    expect(onExportRefused).toHaveBeenCalledTimes(1);
+    expect(onExportRefused.mock.calls[0]?.[0]).toBeInstanceOf(AxiomError);
+  });
+
+  it('states a repeated refusal as a fresh announcement and retires it on an edit', async () => {
+    const recorder = createRecorder();
+    const log: SummaryLog = { summaries: new Map() };
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} log={log} />);
+
+    await act(async () => {
+      await handleOf(recorder).handleSubmit(vi.fn(), vi.fn());
+    });
+    const first = summaryOf(log);
+    expect(first).toMatchObject({ verdictStated: true, verdictSequence: 1 });
+
+    await act(async () => {
+      await handleOf(recorder).handleSubmit(vi.fn(), vi.fn());
+    });
+    const second = summaryOf(log);
+    expect(second?.verdictSequence).toBe(2);
+    // The same record kept the same verdict, so the sequence moving is what re-rendered the
+    // consumer: it is the fact a live region announces the second refusal from.
+    expect(second).not.toBe(first);
+
+    act(() => {
+      write(recorder, 'f_note', 'answered');
+    });
+    expect(summaryOf(log)).toMatchObject({ verdictStated: false, verdictSequence: 2 });
   });
 
   it('clears a typed write_only value on reset', async () => {

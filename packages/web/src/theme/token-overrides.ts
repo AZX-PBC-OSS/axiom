@@ -1,7 +1,12 @@
 /**
  * Fail-closed validator for host-controlled `--ax-*` token overrides.
- * Validates the full map before any write and rejects unknown keys and values that do not match
- * the token's grammar.
+ *
+ * A host restates a token either as a concrete literal or as a reference to one of its own CSS
+ * custom properties, `var(--ui-primary)` or `var(--ui-primary, <literal fallback>)`. The reference
+ * grammar is closed rather than delegated to CSS: one non-empty custom-property name, an optional
+ * literal fallback, no nested function, no declaration delimiter, and no loop through the token
+ * being restated or the sheet's own font alias. The whole map is validated before any
+ * write, so a refused entry leaves the target untouched.
  */
 
 /** The colour roles. Each is a `#rgb` / `#rrggbb` spelling, the form the sheet declares. */
@@ -102,7 +107,7 @@ const FONT_TOKENS = ['--ax-font-mono', '--ax-font-sans'] as const;
 const SCRIM_TOKENS = ['--ax-overlay-scrim'] as const;
 
 /** Every token a host may restate. */
-export const THEME_TOKEN_NAMES: readonly string[] = [
+export const THEME_TOKEN_NAMES: readonly ThemeTokenName[] = [
   ...COLOUR_TOKENS,
   ...SCRIM_TOKENS,
   ...LENGTH_TOKENS,
@@ -241,9 +246,7 @@ function isFontStack(value: string): boolean {
 }
 
 /** The mono stack may alias sans; any variable on sans can cycle through the default mono alias. */
-function isMonoFontStack(value: string): boolean {
-  return value === 'var(--ax-font-sans)' || isFontStack(value);
-}
+const SHEET_ALIASES: ReadonlyMap<string, string> = new Map([['--ax-font-mono', '--ax-font-sans']]);
 
 /** The grammar one token accepts, keyed by name so the allow-list is one lookup. */
 type Grammar = (value: string) => boolean;
@@ -259,8 +262,7 @@ const GRAMMARS: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
   ...NUMBER_TOKENS.map((token): readonly [string, Grammar] => [token, isNumber]),
   ...DURATION_TOKENS.map((token): readonly [string, Grammar] => [token, isDuration]),
   ...EASING_TOKENS.map((token): readonly [string, Grammar] => [token, isEasing]),
-  ['--ax-font-sans', isFontStack],
-  ['--ax-font-mono', isMonoFontStack],
+  ...FONT_TOKENS.map((token): readonly [string, Grammar] => [token, isFontStack]),
 ]);
 
 /** The grammar one token accepts, or `undefined` when the token is unknown. */
@@ -268,7 +270,7 @@ function grammarOf(token: string): Grammar | undefined {
   return GRAMMARS.get(token);
 }
 
-/** The grammar one token accepts, in the words a refusal uses. */
+/** The grammar one token accepts, in the words a refusal uses after `is not`. */
 function grammarName(accepts: Grammar): string {
   if (accepts === isScrim) return 'a hex, rgb() or rgba() colour with an alpha channel';
   if (accepts === isColour) return 'a #rgb or #rrggbb colour';
@@ -282,6 +284,118 @@ function grammarName(accepts: Grammar): string {
   return 'a comma-separated font stack or a font token reference';
 }
 
+/** The grammar one token accepts, without a leading article so `not a usable …` reads cleanly. */
+function usableGrammarName(accepts: Grammar): string {
+  if (accepts === isDuration) return 'duration such as 0, 120ms or 0.2s';
+  return grammarName(accepts).replace(/^a\s+/u, '');
+}
+
+/**
+ * What a host value that opens with `var(` turned out to be.
+ *
+ * `absent` is every value that is not a reference at all, which the token's own grammar then
+ * judges. The other two arms are the reference and the reason a reference-shaped value is not
+ * safe to write.
+ */
+type VariableReference =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'malformed'; readonly reason: string }
+  | { readonly kind: 'reference'; readonly name: string; readonly fallback?: string };
+
+const VAR_PREFIX = /^var\(/iu;
+const VAR_REFERENCE = /^var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([\s\S]*?)\s*)?\)$/iu;
+/** A custom-property value is not a declaration: no declaration delimiter or CSS comment may ride in it. */
+const VAR_DELIMITER = /[;{}]|\/\*|\*\//u;
+const VAR_URL = /url\(/iu;
+
+/** Whether every opening parenthesis is closed, without a close arriving first. */
+function balancedParens(value: string): boolean {
+  let depth = 0;
+  for (const character of value) {
+    if (character === '(') depth += 1;
+    if (character === ')') depth -= 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Read one `var(--name)` or `var(--name, literal)` reference, or say why it is not safe to write.
+ *
+ * CSS resolves a custom property reference lazily, so a value that only looks like one is still a
+ * value the sheet may carry. The grammar is therefore closed: one non-empty custom property name,
+ * an optional literal fallback, and no nested function call.
+ */
+function variableReferenceOf(value: string): VariableReference {
+  if (!VAR_PREFIX.test(value)) return { kind: 'absent' };
+  if (VAR_DELIMITER.test(value)) {
+    return {
+      kind: 'malformed',
+      reason: 'a var() value cannot carry a declaration delimiter or comment',
+    };
+  }
+  if (VAR_URL.test(value)) {
+    return { kind: 'malformed', reason: 'a var() value cannot name a url()' };
+  }
+  if ((value.match(/var\(/giu) ?? []).length > 1) {
+    return {
+      kind: 'malformed',
+      reason: 'a var() fallback must be a literal, so a nested var() is refused',
+    };
+  }
+  if (!balancedParens(value)) {
+    return { kind: 'malformed', reason: 'its parentheses are not balanced' };
+  }
+  const match = VAR_REFERENCE.exec(value);
+  if (match === null) {
+    return {
+      kind: 'malformed',
+      reason:
+        'a var() reference must name a custom property such as var(--ui-primary), optionally with a literal fallback',
+    };
+  }
+  const name = match[1] ?? '';
+  if (name === '') {
+    return { kind: 'malformed', reason: 'its custom property name is empty' };
+  }
+  if (match[2] === undefined) return { kind: 'reference', name };
+  const fallback = match[2].trim();
+  if (fallback === '') {
+    return { kind: 'malformed', reason: 'an empty fallback would leave the token with no value' };
+  }
+  return { kind: 'reference', name, fallback };
+}
+
+/**
+ * The first overridden token whose references close a loop, in the map's own order.
+ *
+ * Every reference is an edge, including one with a fallback: CSS builds the dependency graph before
+ * fallback substitution, so a fallback does not rescue a consumer of the cyclic custom property.
+ * The sheet's own alias is an edge too while the host has not replaced it: `--ax-font-mono` defaults
+ * to `var(--ax-font-sans)`, and an override that points sans back at mono would leave both empty.
+ */
+function cycleTokenOf(
+  references: ReadonlyMap<string, string>,
+  overriddenTokens: ReadonlySet<string>,
+): string | undefined {
+  const edges = new Map<string, string>(references);
+  for (const [token, target] of SHEET_ALIASES) {
+    // Any override replaces the sheet's declaration, including a literal or a reference with a
+    // fallback. Only an untouched alias remains an edge in the graph.
+    if (!overriddenTokens.has(token)) edges.set(token, target);
+  }
+  for (const start of references.keys()) {
+    const seen = new Set<string>();
+    let cursor: string | undefined = start;
+    while (cursor !== undefined) {
+      if (seen.has(cursor)) return start;
+      seen.add(cursor);
+      cursor = edges.get(cursor);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Validate a whole override map without touching the document.
  *
@@ -290,6 +404,9 @@ function grammarName(accepts: Grammar): string {
  */
 export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOverrideValidation {
   const properties: Record<string, string> = {};
+  // CSS counts a reference as a dependency even when it carries a fallback. Only literal values
+  // add no edge; the fallback itself is literal because nested references were refused above.
+  const references = new Map<string, string>();
   if (tokens === undefined) return { kind: 'valid', properties };
   for (const [token, raw] of Object.entries<string | undefined>(tokens)) {
     if (raw === undefined) continue;
@@ -316,6 +433,39 @@ export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOv
         },
       };
     }
+    const reference = variableReferenceOf(value);
+    if (reference.kind === 'malformed') {
+      return {
+        kind: 'invalid',
+        refusal: {
+          token,
+          reason: `${token} was restated as ${JSON.stringify(value)}, which cannot be read as a token value: ${reference.reason}.`,
+        },
+      };
+    }
+    if (reference.kind === 'reference') {
+      if (reference.name === token) {
+        return {
+          kind: 'invalid',
+          refusal: {
+            token,
+            reason: `${token} was restated as ${JSON.stringify(value)}, which refers to itself, so it is not a usable ${usableGrammarName(accepts)}.`,
+          },
+        };
+      }
+      if (reference.fallback !== undefined && !accepts(reference.fallback)) {
+        return {
+          kind: 'invalid',
+          refusal: {
+            token,
+            reason: `${token} was restated as ${JSON.stringify(value)}, whose fallback is not ${grammarName(accepts)}.`,
+          },
+        };
+      }
+      references.set(token, reference.name);
+      properties[token] = value;
+      continue;
+    }
     if (!accepts(value)) {
       return {
         kind: 'invalid',
@@ -326,6 +476,17 @@ export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOv
       };
     }
     properties[token] = value;
+  }
+  const cycle = cycleTokenOf(references, new Set(Object.keys(properties)));
+  if (cycle !== undefined) {
+    const cycleGrammar = grammarOf(cycle);
+    return {
+      kind: 'invalid',
+      refusal: {
+        token: cycle,
+        reason: `${cycle} was restated as ${JSON.stringify(properties[cycle])}, which closes a var() loop, so every token in it would be left with no value and it is not a usable ${cycleGrammar === undefined ? 'token value' : usableGrammarName(cycleGrammar)}.`,
+      },
+    };
   }
   return { kind: 'valid', properties };
 }

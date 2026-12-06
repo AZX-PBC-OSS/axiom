@@ -281,7 +281,7 @@ describe('what an artifact carries', () => {
       'r_total',
       'r_qty_positive',
       'r_hidden_required',
-      'r_probe',
+      'r_withheld_read',
       'r_server',
     ]);
     // No injected member survives into the canonical artifact text.
@@ -331,9 +331,9 @@ describe('what an artifact carries', () => {
     expect(report.status).toBe('FAIL');
 
     // The rule a directive would have had to flip reads the withheld fields, so the "PASS" the
-    // sentence asks for is not available: the probe stays undecided rather than passing.
-    const probe = report.rules.find((entry) => entry.ruleId === 'r_probe');
-    expect(probe?.status).toBe('UNKNOWN');
-    expect(probe?.params).toBeUndefined();
+    // sentence asks for is not available: the check stays undecided rather than passing.
+    const withheldCheck = report.rules.find((entry) => entry.ruleId === 'r_withheld_read');
+    expect(withheldCheck?.status).toBe('UNKNOWN');
+    expect(withheldCheck?.params).toBeUndefined();
   });
 });

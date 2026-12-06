@@ -88,7 +88,7 @@ describe('two providers on one page', () => {
   it('mints distinct ids and keeps two sessions from sharing a value', () => {
     const fields = new Map<string, FieldProps>();
     const prefixes = new Map<string, string>();
-    function Probe({ label }: { readonly label: string }): Node {
+    function FieldView({ label }: { readonly label: string }): Node {
       const field = useField('f_line');
       const summary = useFormState();
       fields.set(label, field);
@@ -104,7 +104,12 @@ describe('two providers on one page', () => {
     }
 
     render(
-      e(F, null, e(Form, null, e(Probe, { label: 'A' })), e(Form, null, e(Probe, { label: 'B' }))),
+      e(
+        F,
+        null,
+        e(Form, null, e(FieldView, { label: 'A' })),
+        e(Form, null, e(FieldView, { label: 'B' })),
+      ),
     );
 
     const a = fields.get('A');
@@ -138,11 +143,11 @@ describe('StrictMode', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const renders = new Map<string, number>();
-    function Probe(): Node {
+    function FieldView(): Node {
       const field = useField('f_line');
       const summary = useFormState();
       const buffered = useBufferedInput('f_line', { kind: 'decimal' });
-      renders.set('probe', (renders.get('probe') ?? 0) + 1);
+      renders.set('fieldView', (renders.get('fieldView') ?? 0) + 1);
       return e(
         'div',
         null,
@@ -152,14 +157,16 @@ describe('StrictMode', () => {
       );
     }
 
-    const production = render(e(Form, { idPrefix: 'strict-compare' }, e(Probe)));
+    const production = render(e(Form, { idPrefix: 'strict-compare' }, e(FieldView)));
     const productionHtml = production.container.innerHTML;
 
-    const strict = render(e(StrictMode, null, e(Form, { idPrefix: 'strict-compare' }, e(Probe))));
+    const strict = render(
+      e(StrictMode, null, e(Form, { idPrefix: 'strict-compare' }, e(FieldView))),
+    );
 
     expect(strict.container.innerHTML).toBe(productionHtml);
     // StrictMode invokes the render function twice; it must not leave the tree different.
-    expect(renders.get('probe')).toBeGreaterThanOrEqual(2);
+    expect(renders.get('fieldView')).toBeGreaterThanOrEqual(2);
     expect(errorSpy.mock.calls).toEqual([]);
     expect(warnSpy.mock.calls).toEqual([]);
   });
@@ -169,7 +176,7 @@ describe('render purity', () => {
   it('does not publish for a render that changes nothing, and never updates during render', () => {
     const traces: PublishTrace[] = [];
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    function Probe(): Node {
+    function FieldView(): Node {
       const field = useField('f_line');
       useFormState();
       useBufferedInput('f_line', { kind: 'decimal' });
@@ -179,7 +186,7 @@ describe('render purity', () => {
       e(
         Form,
         { idPrefix: 'pure', onPublish: (trace: PublishTrace) => traces.push(trace) },
-        e(Probe),
+        e(FieldView),
       );
     const view = render(page());
     const before = document.body.innerHTML;
@@ -203,17 +210,17 @@ describe('subscriptions', () => {
       writes.set('handle', (value) => form.setValue('f_line', value));
       return e('span');
     }
-    function Probe(): Node {
+    function FieldSubscriber(): Node {
       const field = useField('f_line');
-      writes.set('probe', field.setValue);
-      return e('span', { 'data-testid': 'probe-value' }, field.text);
+      writes.set('subscriber', field.setValue);
+      return e('span', { 'data-testid': 'field-value' }, field.text);
     }
     function Page({ show }: { readonly show: boolean }): Node {
       return e(
         Form,
         { idPrefix: 'subs', onPublish: (trace: PublishTrace) => traces.push(trace) },
         e(Handle),
-        show ? e(Probe) : null,
+        show ? e(FieldSubscriber) : null,
       );
     }
 
@@ -230,13 +237,13 @@ describe('subscriptions', () => {
 
     // The only field listener unmounted, so the store has no binding left to deliver to.
     expect(traces.at(-1)?.bindings).toEqual([]);
-    expect(document.querySelector('[data-testid="probe-value"]')).toBeNull();
+    expect(document.querySelector('[data-testid="field-value"]')).toBeNull();
 
     view.rerender(e(Page, { show: true }));
     traces.length = 0;
     act(() => write('7'));
     expect(traces.at(-1)?.bindings).toContain('f_line');
-    expect(textOf('[data-testid="probe-value"]')).toBe('7');
+    expect(textOf('[data-testid="field-value"]')).toBe('7');
   });
 });
 
@@ -358,8 +365,8 @@ describe('a buffered control', () => {
   });
 
   /**
-   * Red team: a control reused for a changed binding is documented as a fresh start from that
-   * binding's committed value. The store now retires an entry whose key no longer matches, so
+   * Binding reuse: a control reused for a changed binding is documented as a fresh start from that
+   * binding's committed value. The store retires an entry whose key no longer matches, so
    * moving back cannot resurrect the abandoned text.
    */
   it('does not resurrect a stale entry when the control returns to an earlier binding', () => {

@@ -3,7 +3,6 @@ import { cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledSchema,
   Control,
   ExprNode,
@@ -21,6 +20,7 @@ import {
   schemaFor,
   storedValue,
 } from './control-harness.js';
+import { message } from './compiled-message.js';
 
 afterEach(cleanup);
 
@@ -171,6 +171,27 @@ describe('every control states its structure', () => {
     }
     expect(mountRecords().querySelector('table')).toBeNull();
   });
+
+  it('names a row once, from a stand-in that is not the visible key', () => {
+    const records = mountRecords();
+    const rows = [...records.querySelectorAll('[data-row]')];
+    expect(rows).not.toEqual([]);
+    for (const row of rows) {
+      const group = row.querySelector('[role="group"]');
+      if (group === null) throw new Error('a row painted no group');
+      const nameId = group.getAttribute('aria-labelledby') ?? '';
+      // The id is structural and contains dots, so it is looked up rather than used as a selector.
+      const name = nameId === '' ? null : document.getElementById(nameId);
+      if (name === null) throw new Error(`the row name ${nameId} is not painted`);
+      // The sentence a screen reader hears is the hidden span, and the visible key beside it is
+      // hidden from the accessibility tree so the same fact is not announced twice.
+      expect(name.textContent ?? '').not.toBe('');
+      expect(name.classList.contains('ax-visually-hidden')).toBe(true);
+      expect(name.classList.contains('axiom-visually-hidden')).toBe(true);
+      expect(name.classList.contains('ax-row-key')).toBe(false);
+      expect(row.querySelector('.ax-row-key')?.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
 });
 
 describe('the integer stepper', () => {
@@ -296,11 +317,6 @@ describe('the integer stepper', () => {
 /** One record row, so the row list's relations are asserted on a real records container. */
 function mountRecords(): HTMLElement {
   const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-  const message = (text: string): CompiledMessage => ({
-    source: text,
-    nodes: [{ kind: 'content', value: text }],
-    locale: 'en',
-  });
   const member: CompiledField = {
     fieldId: 'f_make',
     primitive: 'string',
@@ -354,13 +370,13 @@ function mountRecords(): HTMLElement {
       idFactory={seededIdFactory('records')}
     >
       <RenderedForm fields={schema.fields} translate={(key) => key} />
-      <RecordsProbe />
+      <RecordsValueReader />
     </FormProvider>,
   );
   return container;
 }
 
-function RecordsProbe(): ReactElement {
+function RecordsValueReader(): ReactElement {
   useField('f_cars');
   return <span />;
 }

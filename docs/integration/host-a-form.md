@@ -46,13 +46,17 @@ export function RecordPage(props: {
       valueDisplay={displayValue}
     >
       <h2>Record details</h2>
-      <TextField fieldId="f_note" />
+      <TextField fieldId="f_note" translate={translate} />
       <SubmitRow />
     </FormProvider>
   );
 }
 
-function TextField(props: { readonly fieldId: string }): ReactNode {
+export function TextField(props: {
+  readonly fieldId: string;
+  /** The host's catalogue, by message key; the description beside the control is its text. */
+  readonly translate: (key: string) => string;
+}): ReactNode {
   const field = useField(props.fieldId);
   if (!field.visible) return null;
   // One labelled wrapper in every branch: a static value keeps the same visible and accessible
@@ -67,7 +71,7 @@ function TextField(props: { readonly fieldId: string }): ReactNode {
   const help =
     field.a11y.descriptionId === undefined ||
     field.descriptor.descriptionKey === undefined ? null : (
-      <p id={field.a11y.descriptionId}>{translate(field.descriptor.descriptionKey)}</p>
+      <p id={field.a11y.descriptionId}>{props.translate(field.descriptor.descriptionKey)}</p>
     );
   const failure = field.showError ? (
     <p aria-live="polite" id={field.a11y.errorId}>
@@ -236,9 +240,11 @@ function bindingOf(blocker: Extract<FormBlocker, { kind: 'rule' | 'required' }>)
 declare function submitToHostApi(values: Readonly<Record<string, unknown>>): Promise<void>;
 ```
 
-Here is how the three core hooks divide responsibilities:
+Here is how the core hooks divide responsibilities:
 
-- **`useField(fieldId)`** returns the evaluated state for a single binding: `value`, `text`, `visible`, `enabled`, `mayWrite`, `disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, `hints`, `a11y`, and stable setters. Each call subscribes only to its own field, preventing sibling controls from re-rendering on keystrokes. Pass `valueDisplay` on `FormProvider` to format non-editable booleans and lists into localized strings (without it, they render as empty strings).
+- **`useField(fieldId)`** returns the evaluated state for a single binding: `value`, `text`, `visible`, `enabled`, `mayWrite`, `disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, `hints`, `a11y`, and stable setters. Each call subscribes only to its own field, preventing sibling controls from re-rendering on keystrokes. Pass `valueDisplay` on `FormProvider` to format non-editable booleans and lists into localized strings (without it, a headless control renders them as empty strings and the reference renderers fall back to their own copy catalogue).
+- **`useFormFields()`** returns the session's compiled field declarations, the same array `useFields()` answers under either `FormProvider` or `<PreviewFormProvider>`. A renderer reads it when its `fields` prop is omitted, which is how the Web `RenderedForm` and `ErrorSummary` paint a compiled schema and a draft preview with one component.
+- **`useFormValueDisplay()`** returns the `valueDisplay` prop the enclosing provider was given. A host with a zone-aware service label states it once there instead of cloning a copy context: on Web the reference renderers consult it before `FormCopy.display` and then a `timeslot`'s UTC window, and on React Native they consult it before `HostCopy.display`.
 - **`useForm()`** returns imperative session actions (`handleSubmit`, `reset`, `exportSubmission`, and atomic batch/proposal methods) and never triggers re-renders.
 - **`useFormState()`** subscribes to form-level summary state (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`, and `undeterminedChecks`).
 
@@ -661,13 +667,13 @@ Sometimes the server holds a field's value without sending it to the browser: a 
 
 Check `field.withheld` and `field.withheldReason` on every binding instead of inferring withheld state from `field.value === undefined` (which is also true for genuinely blank fields):
 
-| `withheldReason`                               | How to render it                                                                                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).          |
-| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                    |
-| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.  |
-| `write_only` (already stored)                  | Display a deferral notice with no required marker and no editable input, since the UI cannot show what a new write would overwrite. |
-| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                 |
+| `withheldReason`                               | How to render it                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).                                                                |
+| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                                                                          |
+| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.                                                        |
+| `write_only` (already stored)                  | Display a deferral notice with no required marker. Keep an empty editable input when `field.mayWrite` is `true`, so the reader can replace the value blind; otherwise render static text. |
+| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                                                                       |
 
 ```typescript
 import type { FieldProps } from '@azx-pbc/axiom-react';
@@ -677,14 +683,15 @@ export type Settlement = 'hidden' | 'settled' | 'editable';
 
 /**
  * `hidden` means paint nothing, `settled` means paint static text, the host's deferral sentence
- * and no required mark, and `editable` means paint the control the binding names. A masked or
- * stored `write_only` value is never editable, and a redacted one only when the access answer
- * still permits a write.
+ * and no required mark, and `editable` means paint the control the binding names. A masked value
+ * is never editable; a redacted or stored `write_only` value is editable exactly when the access
+ * answer still permits a write, so a blind replacement never has to disclose what it replaces.
  */
 export function settlementOf(field: FieldProps): Settlement {
   if (!field.visible || field.withheldReason === 'hidden') return 'hidden';
   if (field.withheld !== true) return 'editable';
-  return field.withheldReason === 'redacted' && field.mayWrite ? 'editable' : 'settled';
+  const replaceable = field.withheldReason === 'redacted' || field.withheldReason === 'write_only';
+  return replaceable && field.mayWrite ? 'editable' : 'settled';
 }
 
 /** The required mark a control carries. The runtime has already answered for a withheld value. */
@@ -757,6 +764,8 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 
 Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` to scope validated tokens declaratively on a React subtree without modifying `document.documentElement`. It is intentionally a pure wrapper: valid tokens merge over the wrapper's `style`, and removing a token removes that wrapper declaration rather than tracking and restoring earlier imperative writes.
 
+A token may also bind to one of your own CSS custom properties, so a design system stays the single source of the palette instead of a mirrored list of hex values: `tokens: { '--ax-accent': 'var(--ui-primary)', '--ax-radius-md': 'var(--ui-radius, 0.5rem)' }`. The reference grammar is closed: one non-empty custom-property name, an optional fallback that satisfies the token's own literal grammar, no nested `var()` or `url()`, no declaration delimiters, no unbalanced parentheses, and no loop through the restated token or the sheet's font alias. A refused reference leaves the whole map unwritten, exactly like any other invalid value.
+
 Corner radii and focus-ring geometry are customizable the same way: restate `--ax-radius-sm` / `--ax-radius-md` / `--ax-radius-lg` / `--ax-radius-full` or `--ax-focus-ring-width` / `--ax-focus-ring-offset` through the `tokens` map or `<ThemeScope>`, and every control, card, dialog and pill in the reference stylesheet follows. Focus rings follow them too, except under `forced-colors: active`, where the platform owns the ring and paints its own outline whatever the geometry tokens say:
 
 ```js
@@ -790,11 +799,9 @@ Pass `components` to `RenderedForm` or `LayoutTree` to replace specific controls
 
 ```tsx
 import type { ReactElement } from 'react';
-import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
 
-declare const artifact: CompiledSchema;
 declare const translate: (key: string) => string;
 
 function CustomDate({
@@ -821,17 +828,15 @@ function CustomDate({
 }
 
 export function FormBody(): ReactElement {
-  return (
-    <RenderedForm
-      fields={artifact.fields}
-      translate={translate}
-      components={{ date: CustomDate }}
-    />
-  );
+  // Omit `fields` and the form reads the session's declarations; pass it when the host holds an
+  // array of its own.
+  return <RenderedForm translate={translate} components={{ date: CustomDate }} />;
 }
 ```
 
-Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget.
+Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget. A slot that paints its own group caption (a `fieldset` and `legend`, as a custom `address` control usually does) keeps that caption: the adapter does not add a second outer `<label>` for it.
+
+A custom address control can reuse Axiom's ISO 3166-1 alpha-2 table instead of restating it: `ALPHA2_COUNTRY_CODES` is exported from `@azx-pbc/axiom-web` as a frozen, alphabetically sorted list of upper-case codes. `postalCode` is optional in the wire shape `{ line1, line2?, city, region?, postalCode?, country }`, and the built-in address control treats it that way: a blank postal code commits a record without the key, the postal code input is never marked required even when the enclosing field is, and display formatting omits the segment rather than rendering a dangling separator.
 
 Pass `layout` to wrap or replace structural containers (`section`, `group`, `wizard`, `step`, `record`, `records`, `heading`, `callout`, `divider`, `summary_card`, `error_summary`). Each layout slot receives `node`, `translate`, `level`, and the default rendering as `children`.
 
@@ -925,7 +930,7 @@ export function mountBrandAccent(panel: HTMLElement): void {
 }
 ```
 
-Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact. A brand restates the accent role and the information role together (`--ax-info` / `--ax-info-soft` track the accent by design) but never touches the semantic status colours: `--ax-ok` / `--ax-ok-soft` keep their distinct green, so success states stay recognizable under any brand.
+Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact. A brand restates the accent role, and the information role with it (`--ax-info` / `--ax-info-soft` track the accent by design), but never touches the semantic status colours: `--ax-ok` / `--ax-ok-soft` keep their distinct green, so success states stay recognizable under any brand. A brand whose accent sits in the success green's own hue family is the one exception: it leaves `--ax-info` / `--ax-info-soft` to the shipped sheet, whose information hue is distinct from success and meets the same AA contrast, so a green brand never makes information and success the same colour.
 
 ### Example: compact density for field tablets
 
@@ -969,11 +974,32 @@ The reference web adapter accepts four capture callbacks via host actions: signa
 
 `scanBarcode` is optional in the same way: an editable `barcode` binding renders a text input for manual entry, and the scan button beside it appears only when your app provides the callback. It receives the field ID (plus an optional `label` naming the field), resolves with the decoded code, and the adapter treats `undefined` or an empty string as a cancel. If the callback throws or rejects, the adapter shows the localized failure copy in a `role="alert"` node and leaves the text input editable.
 
-`@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take a `store(blob)` callback returning a `media_ref`, request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
+`@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take an async `store` callback with an `AbortSignal`: `MediaCapture` supplies `CapturedMedia`, while `SignatureCapture` supplies its PNG `Blob`. The callback resolves to a `media_ref` or `undefined`; the signal aborts when the reader abandons the capture or leaves the panel. The panels request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
 
 Audio attachments play back inline: when your app supplies `mediaSrc` and a reference's MIME type is `audio/*`, the rendered preview includes an `<audio controls>` player so recorded speech notes and other audio play in place. Omitting `mediaSrc` keeps the stored reference visible without a player.
 
+Media lines (`mediaLine`, `mediaDisplayLine`) state the reference's host-supplied name when there is one, then its friendly type and human size. The closed `media_ref` wire shape carries no display name, so a stored reference shows the type and size only: the internal storage `id` never appears in a visible line, a `title`, or an accessible label. A reference your app passes to either helper with a `name` or `filename` before it crosses the wire shows that name; adding such a member to the stored record is refused by the metaschema.
+
 `instant`/`datetime` fields render as `datetime-local` inputs in the browser's local time zone and convert to canonical UTC instants at the wire boundary. Your app defines any business-level time zone semantics.
+
+### Error summary companion
+
+`RenderedForm` renders the compiled layout tree. The compiled layout grammar has no
+`error_summary` declaration, so a host that mounts `<RenderedForm>` alone paints no announcement
+and gets no focus handoff when a submit is refused.
+
+Mount the adapter's `ErrorSummary` above the form, with the same `translate` the body receives:
+`<ErrorSummary translate={translate} />`. Both components read `fields` from the session through
+`useFormFields()` when the prop is omitted, and an explicit `fields` array still wins. `ErrorSummary`
+derives the same blocking list the session uses, paints it as `role="alert"` once a failure is
+decided, links each entry to the control it names, accepts host-stated `extraItems`, and after a
+refused submit moves focus to the first control marked `aria-invalid="true"` (or to the summary
+itself when no control can take it).
+
+A host constructing `RenderNode[]` itself may include an `error_summary` node in a custom
+`LayoutTree`. That node renders the presentation tree's list but does not perform the refused-submit
+focus handoff, so that custom composition owns the focus behaviour and must not also mount the
+standalone companion beside it.
 
 ---
 

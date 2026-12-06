@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { FormProvider } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A record inside a record is a valid artifact and must not throw inside a render.
@@ -15,10 +16,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'theme_nested_container',

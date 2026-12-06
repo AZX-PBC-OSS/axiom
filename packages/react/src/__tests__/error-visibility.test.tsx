@@ -92,7 +92,7 @@ function createLog(): Log {
   return { fields: new Map(), summaries: new Map(), handles: new Map() };
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
@@ -104,12 +104,12 @@ function FieldProbe({
   return <span data-testid={fieldId} />;
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function HandleProbe({ log }: { readonly log: Log }): ReactElement {
+function HandleReader({ log }: { readonly log: Log }): ReactElement {
   log.handles.set('current', useForm());
   return <span data-testid="handle" />;
 }
@@ -152,10 +152,10 @@ function Harness({
       access={ACCESS}
       {...(showErrors === undefined ? {} : { showErrors })}
     >
-      <HandleProbe log={log} />
-      <SummaryProbe log={log} />
+      <HandleReader log={log} />
+      <SummaryReader log={log} />
       {fields.map((fieldId) => (
-        <FieldProbe key={fieldId} fieldId={fieldId} log={log} />
+        <FieldReader key={fieldId} fieldId={fieldId} log={log} />
       ))}
     </FormProvider>
   );

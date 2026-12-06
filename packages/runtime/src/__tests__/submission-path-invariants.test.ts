@@ -1046,13 +1046,13 @@ const accessSchema: CompiledSchema = {
   ],
   rules: [
     {
-      ruleId: 'r_probe',
+      ruleId: 'r_visible',
       kind: 'validate',
       scope: 'field',
       fieldId: 'f_visible',
       severity: 'block',
       evaluateOn: 'client',
-      messageKey: 'validate.probe',
+      messageKey: 'validate.visible',
       expr: {
         kind: 'compare',
         op: '==',
@@ -1072,7 +1072,7 @@ const accessSchema: CompiledSchema = {
       scope: 'record',
       severity: 'block',
       evaluateOn: 'client',
-      messageKey: 'validate.probe',
+      messageKey: 'validate.lookup',
       expr: {
         kind: 'call',
         op: 'in_set',
@@ -1109,10 +1109,10 @@ describe('access never leaks through the verdict', () => {
     expect(canonical).not.toContain(SENTINEL_MASKED);
     expect(canonical).not.toContain(SENTINEL_WRITE_ONLY);
     expect(verdict.report.lookups ?? []).toEqual([]);
-    const probe = verdict.report.rules.find((result) => result.ruleId === 'r_probe');
-    expect(probe?.status).toBe('FAIL');
+    const visibleRule = verdict.report.rules.find((result) => result.ruleId === 'r_visible');
+    expect(visibleRule?.status).toBe('FAIL');
     // The verdict is the payload the host would quote; its arguments drop the withheld reads.
-    expect(probe?.params).toBeUndefined();
+    expect(visibleRule?.params).toBeUndefined();
   });
 
   it('round-trips a write_only value only when sessionWrites names it', () => {

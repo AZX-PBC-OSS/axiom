@@ -690,7 +690,7 @@ function untypedDocument(value: unknown): AuthoringDocument {
 }
 
 /** One draft with a watch field, so every slot below names a declaration the report resolves. */
-function slotProbeDocument(
+function slotDocument(
   rules: readonly unknown[],
   layout: readonly unknown[] = [],
 ): AuthoringDocument {
@@ -727,7 +727,7 @@ describe('the rule slots the runtime reads', () => {
     // The runtime folds `rule.reasons` only for `kind: 'screen'`; a `validate` rule that states
     // one is a malformed draft. Enumerating it would invent a read of `f_watched` and, when the
     // reason does not parse, name a slot the artifact never reads as unparseable.
-    const document = slotProbeDocument([
+    const document = slotDocument([
       validateRule('r_validate', 'present(f_watched)', {
         reasons: [{ code: 'BAD', messageKey: 'rule.r_validate', when: 'f_watched >' }],
       }),
@@ -756,7 +756,7 @@ describe('the rule slots the runtime reads', () => {
 
     // The slot list mirrors the same decision: one implementation, two views.
     const validate = document.rules?.[0];
-    if (validate === undefined) throw new Error('the probe states the validate rule');
+    if (validate === undefined) throw new Error('the fixture states the validate rule');
     expect(ruleExpressionSlots(validate, '$.rules[0]').map((slot) => slot.path)).not.toContain(
       '$.rules[0].reasons[0].when',
     );
@@ -765,7 +765,7 @@ describe('the rule slots the runtime reads', () => {
 
 describe('a slot that holds no source text', () => {
   it('names a rule slot that is not a string instead of handing it to the parser', () => {
-    const document = slotProbeDocument([validateRule('r_null', null)]);
+    const document = slotDocument([validateRule('r_null', null)]);
 
     expect(() => referencesOf(document, 'f_watched')).not.toThrow();
     const report = referencesOf(document, 'f_watched');
@@ -782,7 +782,7 @@ describe('a slot that holds no source text', () => {
   });
 
   it('names a layout slot that is not a string instead of dropping it', () => {
-    const document = slotProbeDocument(
+    const document = slotDocument(
       [],
       [
         {

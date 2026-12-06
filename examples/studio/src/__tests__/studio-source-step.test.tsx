@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The Studio's source door and the capability control, through the page that mounts them.
@@ -43,10 +44,9 @@ function openWithPage(): void {
   addShortText('Supervisor comment');
 }
 
-function moveFieldIntoStep(): void {
+async function moveFieldIntoStep(): Promise<void> {
   fireEvent.click(screen.getByRole('tab', { name: /^(Source|Code)$/u }));
-  const area = document.querySelector('#source-text') as HTMLTextAreaElement;
-  const doc = JSON.parse(area.value) as {
+  const doc = JSON.parse(sourceEditorText()) as {
     layout: { kind: string; fieldId?: string; children?: unknown[] }[];
   };
   const findStep = (
@@ -71,25 +71,26 @@ function moveFieldIntoStep(): void {
   if (!placed.some((child) => child.kind === 'field' && child.fieldId === 'f_short_text')) {
     step.children = [...placed, { kind: 'field', fieldId: 'f_short_text' }];
   }
-  fireEvent.change(area, { target: { value: JSON.stringify(doc) } });
+  await replaceSourceEditorText(JSON.stringify(doc));
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
 }
 
 describe('the source door and a page', () => {
-  it('keeps the field a step places when the source is applied', () => {
+  it('keeps the field a step places when the source is applied', async () => {
     openWithPage();
-    moveFieldIntoStep();
+    await moveFieldIntoStep();
 
-    const source = (document.querySelector('#source-text') as HTMLTextAreaElement).value;
-    const written = JSON.parse(source) as { layout: { kind: string; children?: unknown[] }[] };
+    const written = JSON.parse(sourceEditorText()) as {
+      layout: { kind: string; children?: unknown[] }[];
+    };
     const wizard = written.layout.find((node) => node.kind === 'wizard');
     const step = wizard?.children?.[0] as { children?: { fieldId?: string }[] } | undefined;
     expect(step?.children?.map((child) => child.fieldId)).toEqual(['f_short_text']);
   });
 
-  it('writes a has_cap rule for a page whose step holds a field', () => {
+  it('writes a has_cap rule for a page whose step holds a field', async () => {
     openWithPage();
-    moveFieldIntoStep();
+    await moveFieldIntoStep();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Questions' }));
 
     const section = document.querySelector('#capability-section') as HTMLSelectElement | null;

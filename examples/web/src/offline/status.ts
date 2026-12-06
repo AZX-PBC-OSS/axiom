@@ -183,7 +183,7 @@ export function mountStatusLine(options: StatusLineOptions = {}): StatusLine {
     line.setAttribute('data-unreadable', String(view.unreadable));
     line.setAttribute('data-offline-shell', view.shell);
     line.setAttribute('data-queue', view.queue);
-    // The container carries the same facts so an external probe may read either element.
+    // The container carries the same facts so external observers may read either element.
     root.setAttribute('data-online', String(view.online));
     root.setAttribute('data-pending', String(view.pending));
     root.setAttribute('data-failed', String(view.failed));

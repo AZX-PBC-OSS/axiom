@@ -1628,7 +1628,6 @@ export const REPORT_V1: Schema = {
       "required": [
         "line1",
         "city",
-        "postalCode",
         "country"
       ],
       "properties": {
@@ -2627,7 +2626,6 @@ export const SCENARIOS_V1: Schema = {
       "required": [
         "line1",
         "city",
-        "postalCode",
         "country"
       ],
       "properties": {
@@ -7025,7 +7023,6 @@ export const SCHEMA_V1: Schema = {
       "required": [
         "line1",
         "city",
-        "postalCode",
         "country"
       ],
       "properties": {

@@ -154,7 +154,7 @@ describe('the typed secondary doors', () => {
       expectTypeOf(member).toEqualTypeOf<TypedValueState<Shape, 'f_row_name'>>();
       return null;
     }
-    function WatchProbe(): ReactElement {
+    function WatchReader(): ReactElement {
       const note = useWatch(def, 'f_note');
       if (note.kind !== 'value') {
         return <span data-testid="watch">{note.kind}</span>;
@@ -164,7 +164,7 @@ describe('the typed secondary doors', () => {
 
     expect(() => render(<ValidProvider>{<Types />}</ValidProvider>)).not.toThrow();
     expect(
-      render(<ValidProvider>{<WatchProbe />}</ValidProvider>).getByTestId('watch').textContent,
+      render(<ValidProvider>{<WatchReader />}</ValidProvider>).getByTestId('watch').textContent,
     ).toBe('hello');
   });
 
@@ -196,14 +196,14 @@ describe('the typed secondary doors', () => {
       expectTypeOf(rows).toEqualTypeOf<FieldArray>();
       return null;
     }
-    function ArrayProbe(): ReactElement {
+    function ArrayReader(): ReactElement {
       const array = useFieldArray(def, 'f_rows');
       return <span data-testid="array">{array.rows.map((row) => row.bindingKey).join(',')}</span>;
     }
 
     expect(() => render(<ValidProvider>{<Types />}</ValidProvider>)).not.toThrow();
     expect(
-      render(<ValidProvider>{<ArrayProbe />}</ValidProvider>).getByTestId('array').textContent,
+      render(<ValidProvider>{<ArrayReader />}</ValidProvider>).getByTestId('array').textContent,
     ).toBe('f_rows@string:row_1');
   });
 
@@ -243,7 +243,7 @@ describe('the typed secondary doors', () => {
       expectTypeOf(member).toEqualTypeOf<FieldValue>();
       return null;
     }
-    function MoneyProbe(): ReactElement {
+    function MoneyReader(): ReactElement {
       const total = useFieldValue(def, 'f_total');
       if (total.kind !== 'money') {
         return <span data-testid="money">other</span>;
@@ -255,7 +255,7 @@ describe('the typed secondary doors', () => {
 
     expect(() => render(<ValidProvider>{<Types />}</ValidProvider>)).not.toThrow();
     expect(
-      render(<ValidProvider>{<MoneyProbe />}</ValidProvider>).getByTestId('money').textContent,
+      render(<ValidProvider>{<MoneyReader />}</ValidProvider>).getByTestId('money').textContent,
     ).toBe('1250:AUD:2');
   });
 
@@ -368,7 +368,7 @@ describe('the binding key parser', () => {
       return <span data-testid="focus">{`${field.fieldId}:${JSON.stringify(field.value)}`}</span>;
     }
 
-    function FocusProbe(): ReactElement {
+    function FocusReader(): ReactElement {
       const summary = useFormState(def);
       const key = summary.firstErrorBindingKey;
       if (key === undefined) {
@@ -386,7 +386,7 @@ describe('the binding key parser', () => {
     }
 
     expect(
-      render(<InvalidProvider>{<FocusProbe />}</InvalidProvider>).getByTestId('focus').textContent,
+      render(<InvalidProvider>{<FocusReader />}</InvalidProvider>).getByTestId('focus').textContent,
     ).toBe('f_note:""');
   });
 
@@ -402,7 +402,7 @@ describe('the binding key parser', () => {
       return <span data-testid="rowbind">{bound.bindingKey}</span>;
     }
 
-    function RowProbe(): ReactElement {
+    function RowReader(): ReactElement {
       const array = useFieldArray(def, 'f_rows');
       const first = array.rows[0];
       if (first === undefined) {
@@ -420,7 +420,7 @@ describe('the binding key parser', () => {
     }
 
     expect(
-      render(<ValidProvider>{<RowProbe />}</ValidProvider>).getByTestId('rowbind').textContent,
+      render(<ValidProvider>{<RowReader />}</ValidProvider>).getByTestId('rowbind').textContent,
     ).toBe('f_rows@string:row_1');
   });
 });

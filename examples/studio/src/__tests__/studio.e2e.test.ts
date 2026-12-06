@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compilePreview,
   createEmptySchema,
   documentIndex,
   exportMissingTranslations,
@@ -25,16 +26,18 @@ import {
 } from '../editor/commands.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 import type { TrayContainerItem, TrayFieldItem } from '../editor/tray-items.js';
+import { studioCopy } from '../copy.js';
 import { STUDIO_FIXTURES } from '../fixtures/index.js';
 import type { StudioFixture } from '../fixtures/index.js';
 import { STUDIO_TABLES, STUDIO_LOOKUP, STUDIO_TABLE_DOCUMENTS } from '../fixtures/tables.js';
 import { openDraft } from '../studio/authoring.js';
 import { commandsForInspectorChange } from '../studio/inspector-commands.js';
 import { buildDraft, publishDraft, reviewedDocument } from '../studio/publish.js';
-import { previewDraft } from '../studio/preview.js';
 import { readableRulesOf } from '../studio/rule-context.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from '../studio/scenarios.js';
 import { outstandingCount } from '../studio/translations.js';
+
+const FIELD_TYPES = studioCopy('en').editor.canvas.fieldTypes;
 
 const SHORT_TEXT_TILE: TrayFieldItem = (() => {
   const item = TRAY_ITEMS.find(
@@ -244,7 +247,7 @@ describe('the media tray tiles', () => {
     const field = store.getState().document.fields.find((entry) => entry.fieldId === added.fieldId);
     expect(field?.primitive).toBe('string');
     expect(field?.control).toBe('barcode');
-    expect(field === undefined ? '' : fieldTypeLabel(field)).toBe('Barcode');
+    expect(field === undefined ? '' : fieldTypeLabel(field, FIELD_TYPES)).toBe('Barcode');
   });
 
   it('adds an audio recording whose capture admits only audio', () => {
@@ -272,7 +275,7 @@ describe('the media tray tiles', () => {
     const declared = store
       .getState()
       .document.fields.find((entry) => entry.fieldId === added.fieldId);
-    expect(declared === undefined ? '' : fieldTypeLabel(declared)).toBe('Audio');
+    expect(declared === undefined ? '' : fieldTypeLabel(declared, FIELD_TYPES)).toBe('Audio');
 
     expect(
       store.dispatch({
@@ -284,7 +287,9 @@ describe('the media tray tiles', () => {
     const extensionDeclared = store
       .getState()
       .document.fields.find((entry) => entry.fieldId === added.fieldId);
-    expect(extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared)).toBe('Audio');
+    expect(
+      extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared, FIELD_TYPES),
+    ).toBe('Audio');
   });
 
   it.each([
@@ -323,7 +328,7 @@ describe('the media tray tiles', () => {
       // The draft keeps the author's spelling and the compiler canonicalises it later. A valid
       // declaration must not change from Audio to Photo merely because it was imported mixed-case
       // or captures a list rather than one reference.
-      expect(fieldTypeLabel(field)).toBe('Audio');
+      expect(fieldTypeLabel(field, FIELD_TYPES)).toBe('Audio');
     },
   );
 });
@@ -349,23 +354,26 @@ describe('the feedback capability fixture', () => {
 });
 
 describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) => {
-  it('loads the fixture complete in every declared locale, and previews it strictly', () => {
+  it('loads the fixture complete in every declared locale, and builds and previews it', () => {
     const store = openDraft(fixture.document);
     const initial = store.getState().document;
     expect(initial.schemaId).toBe(fixture.document.schemaId);
 
-    // The gap list and the strict build read one completeness walk, and the fixture states no
-    // gap: every declared locale carries text for every key, so the preview opens on the form.
+    // The gap list and the preview read one completeness walk, and the fixture states no gap:
+    // every declared locale carries text for every key, so the preview compiles for every one.
     expect(outstandingCount(initial)).toBe(0);
     expect(exportMissingTranslations(initial)).toEqual([]);
 
-    const before = previewDraft(initial, { tables: STUDIO_TABLES });
-    expect(before.handle.ok).toBe(true);
-    if (before.handle.ok) {
-      expect(before.handle.translationGaps).toEqual([]);
-      expect(before.handle.state.fields.length).toBeGreaterThan(0);
+    for (const locale of initial.locales ?? []) {
+      const preview = compilePreview(initial, { locale, tables: STUDIO_TABLES });
+      expect(preview.ok, `${locale} produced no preview`).toBe(true);
+      if (preview.ok) {
+        expect(preview.translationGaps).toEqual([]);
+        expect(preview.state.fields.length).toBeGreaterThan(0);
+      }
     }
-    expect(before.artifact.ok).toBe(true);
+    const built = buildDraft(initial, { tables: STUDIO_TABLES });
+    expect(built.ok).toBe(true);
   });
 
   it('adds and edits a field, places a multi-column group, and authors the rule in both modes', () => {
@@ -658,16 +666,16 @@ describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) =
     }
   });
 
-  it('a draft declared in a locale it has not translated still previews but does not build', () => {
+  it('previews a draft declared in a locale it has not translated, and does not build it', () => {
     // The studio's own starting point: an empty document is a draft with no fields, which no
-    // compile admits, and the preview says so rather than showing a blank form.
+    // compile admits.
     const empty = createEmptySchema({
       schemaId: 'studio_empty',
       defaultLocale: 'en',
       locales: ['en', 'es'],
     });
-    const preview = previewDraft(empty);
-    expect(preview.artifact.ok).toBe(false);
+    expect(compilePreview(empty).ok).toBe(false);
+    expect(buildDraft(empty).ok).toBe(false);
     expect(serializeDocument(empty)).toContain('studio_empty');
   });
 });

@@ -66,8 +66,8 @@ function visibleRule(
 }
 
 /** The rule asking the relevance question, so the answer reaches the report as an outcome. */
-const PROBE: CompiledRule = {
-  ruleId: 'r_probe',
+const RELEVANCE_CHECK: CompiledRule = {
+  ruleId: 'r_check_relevance',
   kind: 'validate',
   scope: 'field',
   fieldId: 'f_a',
@@ -78,10 +78,10 @@ const PROBE: CompiledRule = {
 } as CompiledRule;
 
 function relevance(rules: readonly CompiledRule[], input: EvaluationInput): Outcome {
-  const report = evaluate({ ...SCHEMA, rules: [PROBE, ...rules] }, input, {});
-  const probe = report.rules.find((result) => result.ruleId === PROBE.ruleId);
-  if (probe === undefined) throw new Error('the probe rule produced no result');
-  return probe.status;
+  const report = evaluate({ ...SCHEMA, rules: [RELEVANCE_CHECK, ...rules] }, input, {});
+  const result = report.rules.find((entry) => entry.ruleId === RELEVANCE_CHECK.ruleId);
+  if (result === undefined) throw new Error('the relevance check rule produced no result');
+  return result.status;
 }
 
 function isRelevant(
@@ -152,17 +152,17 @@ describe('a visible rule decides relevance', () => {
 
   it('hides what a hidden container holds', () => {
     const rules = [visibleRule('f_address', { kind: 'literal', domain: 'boolean', value: false })];
-    const memberProbe: CompiledRule = {
-      ...PROBE,
-      ruleId: 'r_probe_member',
+    const memberCheck: CompiledRule = {
+      ...RELEVANCE_CHECK,
+      ruleId: 'r_check_member',
       expr: {
         kind: 'call',
         op: 'is_relevant',
         args: [{ kind: 'path', path: 'f_address.f_street' }],
       },
     } as CompiledRule;
-    const report = evaluate({ ...SCHEMA, rules: [...rules, memberProbe] }, { values: {} }, {});
-    expect(report.rules.find((result) => result.ruleId === memberProbe.ruleId)?.status).toBe(
+    const report = evaluate({ ...SCHEMA, rules: [...rules, memberCheck] }, { values: {} }, {});
+    expect(report.rules.find((result) => result.ruleId === memberCheck.ruleId)?.status).toBe(
       'FAIL',
     );
   });
@@ -172,9 +172,9 @@ describe('a visible rule decides relevance', () => {
     // makes the same rules answer relevance: the expression seam and the
     // projection must not disagree about a member a hidden array carries.
     const hiding = visibleRule('f_lines', { kind: 'literal', domain: 'boolean', value: false });
-    const memberProbe: CompiledRule = {
-      ...PROBE,
-      ruleId: 'r_probe_item_member',
+    const memberCheck: CompiledRule = {
+      ...RELEVANCE_CHECK,
+      ruleId: 'r_check_item_member',
       expr: {
         kind: 'call',
         op: 'is_relevant',
@@ -182,11 +182,11 @@ describe('a visible rule decides relevance', () => {
       },
     } as CompiledRule;
     const report = evaluate(
-      { ...SCHEMA, rules: [hiding, memberProbe] },
+      { ...SCHEMA, rules: [hiding, memberCheck] },
       { values: { f_lines: [{ f_row: 'r_1', f_line_note: 'one' }] } },
       {},
     );
-    expect(report.rules.find((result) => result.ruleId === memberProbe.ruleId)?.status).toBe(
+    expect(report.rules.find((result) => result.ruleId === memberCheck.ruleId)?.status).toBe(
       'FAIL',
     );
   });
@@ -256,9 +256,9 @@ describe('a visible rule decides relevance', () => {
     // An item-scope rule asking `is_relevant` pulls its field's `visible` rule into the same
     // pass. That rule is a field-scope rule, so its result names no row even
     // though a row was in force when it was evaluated.
-    const itemProbe: CompiledRule = {
-      ...PROBE,
-      ruleId: 'r_probe_row',
+    const itemCheck: CompiledRule = {
+      ...RELEVANCE_CHECK,
+      ruleId: 'r_check_row',
       scope: 'item',
       fieldId: 'f_lines',
       expr: {
@@ -269,7 +269,7 @@ describe('a visible rule decides relevance', () => {
     } as CompiledRule;
     const hide = visibleRule('f_b', { kind: 'path', path: 'f_flag' });
     const report = evaluate(
-      { ...SCHEMA, rules: [itemProbe, hide] },
+      { ...SCHEMA, rules: [itemCheck, hide] },
       {
         values: {
           f_flag: false,
@@ -282,7 +282,7 @@ describe('a visible rule decides relevance', () => {
     expect(visible).toHaveLength(1);
     expect(visible[0]?.rowKey).toBeUndefined();
     expect(visible[0]?.status).toBe('FAIL');
-    const rows = report.rules.filter((result) => result.ruleId === itemProbe.ruleId);
+    const rows = report.rules.filter((result) => result.ruleId === itemCheck.ruleId);
     expect(rows.map((result) => result.rowKey)).toEqual(['r1', 'r2']);
     expect(rows.map((result) => result.status)).toEqual(['FAIL', 'FAIL']);
   });
@@ -312,7 +312,7 @@ describe('a circular pair of visible rules', () => {
       expr: 'not is_relevant(f_a)',
     },
     {
-      ruleId: 'r_probe',
+      ruleId: 'r_check_relevance',
       kind: 'validate',
       scope: 'field',
       fieldId: 'f_a',

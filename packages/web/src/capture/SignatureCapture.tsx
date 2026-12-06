@@ -40,8 +40,13 @@ export interface SignatureCaptureProps {
   readonly error?: string;
   readonly disabled?: boolean;
   readonly messages?: Partial<CaptureMessages>;
-  /** Writes the PNG and answers the closed `media_ref`; storage is never the panel's. */
-  readonly store: (image: Blob) => Promise<WireRecord | undefined>;
+  /**
+   * Writes the PNG and answers the closed `media_ref`; storage is never the panel's.
+   *
+   * The signal aborts the moment the reader clears the pad, switches mode, cancels, or leaves, so
+   * a host can stop an upload of a signature the record will never carry.
+   */
+  readonly store: (image: Blob, signal: AbortSignal) => Promise<WireRecord | undefined>;
   /** Called after the host stored the image, with the reference it wrote. */
   readonly onCaptured?: (reference: WireRecord) => void;
   readonly onCancel?: () => void;
@@ -122,6 +127,18 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   const distanceRef = useRef<number>(0);
   const mountedRef = useRef(true);
   const uploadUrlRef = useRef<string | undefined>(undefined);
+  /**
+   * The signing attempt that owns the pad, advanced by every gesture that abandons one.
+   *
+   * Encoding and storing both answer later than they are asked. A clear, a mode switch or a
+   * cancel between the press and the answer means the canvas no longer holds that signature, so
+   * the attempt it belonged to may not paint a result over what the reader did next.
+   */
+  const attemptRef = useRef(0);
+  /** A synchronous guard: a second press must not reach `store` before the first repaint. */
+  const inFlightRef = useRef(false);
+  /** The store request this pad may still be waiting on, so abandoning it can stop it. */
+  const saveRef = useRef<AbortController | null>(null);
 
   const [mode, setMode] = useState<SignatureMode>('draw');
   const [typedName, setTypedName] = useState('');
@@ -134,6 +151,9 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      const controller = saveRef.current;
+      saveRef.current = null;
+      controller?.abort();
       if (uploadUrlRef.current !== undefined) {
         URL.revokeObjectURL(uploadUrlRef.current);
         uploadUrlRef.current = undefined;
@@ -254,7 +274,21 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   const effectiveContent: ContentKind =
     mode === 'type' ? (typedName.trim() === '' ? 'empty' : 'type') : content;
 
+  const abandonAttempt = (): void => {
+    attemptRef.current += 1;
+    inFlightRef.current = false;
+    const controller = saveRef.current;
+    saveRef.current = null;
+    controller?.abort();
+    setSaving(false);
+  };
+
+  /** Whether an answer from `attempt` still owns this pad. */
+  const ownsAttempt = (attempt: number): boolean =>
+    mountedRef.current && attempt === attemptRef.current;
+
   const clearAll = (): void => {
+    abandonAttempt();
     if (uploadUrlRef.current !== undefined) {
       URL.revokeObjectURL(uploadUrlRef.current);
       uploadUrlRef.current = undefined;
@@ -278,6 +312,8 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     if (mode !== 'draw' || disabled) return;
+    // New ink is a new signing intent. Do not let the previous canvas finish storing over it.
+    if (inFlightRef.current) abandonAttempt();
     lastPointRef.current = { x: event.clientX, y: event.clientY };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -349,6 +385,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       URL.revokeObjectURL(uploadUrlRef.current);
       uploadUrlRef.current = undefined;
     }
+    if (inFlightRef.current) abandonAttempt();
     const url = URL.createObjectURL(file);
     uploadUrlRef.current = url;
     const image = new Image();
@@ -392,7 +429,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
 
   const confirm = async (): Promise<void> => {
     setRefusal(undefined);
-    if (captured !== undefined) return;
+    if (inFlightRef.current || captured !== undefined) return;
     if (mode === 'draw') {
       const pad = padRef.current;
       if (pad === null || pad.isEmpty() || distanceRef.current < minimumStrokePixels) {
@@ -413,16 +450,20 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       setRefusal({ sentence: messages.signatureCanvasUnavailable });
       return;
     }
-    const blob = await canvasBlob(canvas);
-    if (!mountedRef.current) return;
-    if (blob === undefined) {
-      setRefusal({ sentence: messages.signatureCanvasUnavailable });
-      return;
-    }
+    const attempt = attemptRef.current;
+    inFlightRef.current = true;
     setSaving(true);
+    const controller = new AbortController();
+    saveRef.current = controller;
     try {
-      const reference = await store(blob);
-      if (!mountedRef.current) return;
+      const blob = await canvasBlob(canvas);
+      if (!ownsAttempt(attempt)) return;
+      if (blob === undefined) {
+        setRefusal({ sentence: messages.signatureCanvasUnavailable });
+        return;
+      }
+      const reference = await store(blob, controller.signal);
+      if (!ownsAttempt(attempt)) return;
       if (reference === undefined) {
         setRefusal({ sentence: messages.signatureStoreFailed() });
         return;
@@ -430,14 +471,18 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       setCaptured(reference);
       onCaptured?.(reference);
     } catch (caught) {
-      if (!mountedRef.current) return;
+      if (!ownsAttempt(attempt)) return;
       const detail = detailOf(caught);
       setRefusal({
         sentence: messages.signatureStoreFailed(),
         ...(detail === undefined ? {} : { detail }),
       });
     } finally {
-      if (mountedRef.current) setSaving(false);
+      if (ownsAttempt(attempt)) {
+        inFlightRef.current = false;
+        saveRef.current = null;
+        setSaving(false);
+      }
     }
   };
 
@@ -540,7 +585,12 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
             autoComplete="name"
             value={typedName}
             placeholder={messages.signatureTypedPlaceholder}
-            onChange={(event) => setTypedName(event.target.value)}
+            onChange={(event) => {
+              // The encoder has already taken the old name. Editing it abandons that PNG rather
+              // than committing a signature the reader has just replaced.
+              if (inFlightRef.current) abandonAttempt();
+              setTypedName(event.target.value);
+            }}
           />
         </div>
       ) : null}
@@ -595,7 +645,14 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
         >
           {saving ? messages.signatureSaving : messages.signatureUse}
         </button>
-        <button type="button" className="ax-button ax-button--secondary" onClick={onCancel}>
+        <button
+          type="button"
+          className="ax-button ax-button--secondary"
+          onClick={() => {
+            abandonAttempt();
+            onCancel?.();
+          }}
+        >
           {messages.cancel}
         </button>
       </div>

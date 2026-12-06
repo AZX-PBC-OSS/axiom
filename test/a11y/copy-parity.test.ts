@@ -30,7 +30,7 @@ import { STUDIO_CHROME_LOCALES, studioCopy } from '../../examples/studio/src/cop
  * translation.
  */
 
-/** Every sentence `FormCopy` states. A key added to the interface has no probe until it is listed. */
+/** Every sentence `FormCopy` states. A key added to the interface has no case until it is listed. */
 const COPY_KEYS = [
   'required',
   'cardinality',
@@ -140,7 +140,7 @@ const COPY_KEYS = [
 type CopyKey = (typeof COPY_KEYS)[number];
 
 /** One call per sentence, so the catalogue's words are compared rather than its function names. */
-const PROBES = {
+const COPY_CASES = {
   required: (copy) => copy.required('Amount', 'kitchen'),
   cardinality: (copy) => copy.cardinality('Rows', 'minItems', 1, 2) ?? '<none>',
   mediaConstraint: (copy) => copy.mediaConstraint('Photo', 'accept', ['image/png'], 'image/gif'),
@@ -293,6 +293,12 @@ const NATIVE_SHARED = [
   'notEditable',
   'rowKey',
   'sectionToggle',
+  'stepsLabel',
+  'stepAnnouncement',
+  'stepStateCurrent',
+  'stepStateComplete',
+  'stepStateUnvisited',
+  'stepStateBlocked',
   'rowsEmpty',
   'nestedListRefused',
   'rowRemoved',
@@ -303,6 +309,8 @@ const NATIVE_SHARED = [
   'rowRemoveFailed',
   'rowAddFailed',
   'rowRefused',
+  'loadingOptions',
+  'optionsFailed',
   'rankMoveUp',
   'rankMoveDown',
   'rankRemove',
@@ -312,6 +320,7 @@ const NATIVE_SHARED = [
   'addressRegion',
   'addressPostalCode',
   'addressCountry',
+  'signed',
   'captureSignature',
   'captureFailed',
   'signerFailed',
@@ -330,6 +339,7 @@ const NATIVE_SHARED = [
   'positionTimedOut',
   'positionFailed',
   'positionInvalidReading',
+  'durationUnit',
   'buffer',
   'display',
 ] as const satisfies readonly (keyof HostCopy & CopyKey)[];
@@ -350,6 +360,7 @@ const NATIVE_OWNED = [
   'cacheLoading',
   'cacheOpenFailed',
   'cacheOpenFailedDetail',
+  'cacheReopenFailed',
   'cacheOffline',
   'cacheRetry',
   'cacheSubmit',
@@ -361,9 +372,84 @@ const NATIVE_OWNED = [
   'cacheDraftBody',
   'cacheDraftResume',
   'cacheDraftDiscard',
+  'cacheDraftDiscardFailed',
+  'cacheDraftReadFailed',
   'cacheRefusal',
   'cachePublishRefusal',
 ] as const satisfies readonly (keyof HostCopy)[];
+
+/**
+ * The sentences `FormCopy` states and the native example deliberately does not.
+ *
+ * A key belongs here only when the native renderer paints no surface that would say it, and never
+ * as a placeholder for an omission still to be filled: the list is the whole of the difference
+ * between the two catalogues, so a case below asserts that nothing in `COPY_KEYS` sits outside
+ * `NATIVE_SHARED`, `NATIVE_OWNED` and this table.
+ *
+ * - A picker's chrome is a browser's. A device paints every offered option as a visible radio, so
+ *   it has no placeholder, no combobox hint, no matches line, no freeform tag entry, no
+ *   deprecated suffix, and no country dropdown to name or expand (`selectPlaceholder`,
+ *   `comboboxHint`, `noMatches`, `freeformTagsHint`, `freeformTagsCount`, `deprecatedSuffix`,
+ *   `addressCountryPlaceholder`, `countryName`).
+ * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
+ *   tally line of its own for unanswered fields, held values, refused writes, added rows or a
+ *   row's heading: a control shows the value it holds, the summary names each failing field, and
+ *   a row is named by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`,
+ *   `notAnswered`, `unanswered`, `rowAdded`, `rowHeading`).
+ * - A captured file or coordinate states its failure through `mediaFailed` and the position
+ *   sentences, and its value through the display port, which formats a coordinate, a byte size
+ *   and a media type itself (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`,
+ *   `coordinateLatitude`, `coordinateLongitude`, `coordinateRange`, `coordinateOutOfRange`,
+ *   `coordinateNotDecimal`, `positionIdleHint`, `positionManualHint`, `positionAccuracyLabel`,
+ *   `positionCapturedAtLabel`, `positionMetres`, `positionCapturedAt`).
+ * - A quantity is an amount entry with a unit choice and a ranking is a list reordered by move
+ *   controls, so the browser's stepper and picker sentences are not said (`rankAdd`, `rankEmpty`,
+ *   `rankAddTo`, `rankMoved`, `rankRemoved`, `quantityAmount`, `quantityUnit`, `quantityStep`,
+ *   `integerStep`, `percentageSign`, `memberScope`).
+ */
+const NATIVE_OMITS = [
+  'mediaTypeName',
+  'invalidSelection',
+  'withheldValue',
+  'unanswered',
+  'notAnswered',
+  'rowAdded',
+  'selectPlaceholder',
+  'comboboxHint',
+  'noMatches',
+  'deprecatedSuffix',
+  'freeformTagsHint',
+  'freeformTagsCount',
+  'summaryHeading',
+  'mediaTooLarge',
+  'mediaServerRefused',
+  'rowHeading',
+  'writeRefused',
+  'rankAdd',
+  'rankEmpty',
+  'rankAddTo',
+  'rankMoved',
+  'rankRemoved',
+  'quantityAmount',
+  'quantityUnit',
+  'quantityStep',
+  'integerStep',
+  'percentageSign',
+  'addressCountryPlaceholder',
+  'memberScope',
+  'countryName',
+  'coordinateLatitude',
+  'coordinateLongitude',
+  'coordinateRange',
+  'coordinateOutOfRange',
+  'coordinateNotDecimal',
+  'positionIdleHint',
+  'positionManualHint',
+  'positionAccuracyLabel',
+  'positionCapturedAtLabel',
+  'positionMetres',
+  'positionCapturedAt',
+] as const satisfies readonly Exclude<CopyKey, keyof HostCopy>[];
 
 /** A refusal with one reason, so a per-reason sentence can be read without a fixture. */
 const OFFLINE_REFUSAL: OfflineRefusal = {
@@ -386,7 +472,7 @@ const PUBLISH_REFUSAL: PublishRefusal = {
  *
  * The key is the stable identity a headless layer states, so the catalogue is closed over this
  * list in both directions: a missing sentence is a compile error in the tables, and a table that
- * still falls back to printing the key fails the probes below.
+ * still falls back to printing the key fails the cases below.
  */
 const BUFFER_REASONS = [
   'buffer.decimal.one_point',
@@ -420,12 +506,13 @@ const BUFFER_PARAMS = {
 } as const;
 
 /** One call for every sentence the native example owns rather than shares with the reference. */
-const NATIVE_OWNED_PROBES = {
+const NATIVE_OWNED_CASES = {
   screenUnavailable: (copy) => copy.screenUnavailable('s_verify'),
   optionsNeedDependencies: (copy) => copy.optionsNeedDependencies(['Start date', 'End date']),
   cacheLoading: (copy) => copy.cacheLoading(),
   cacheOpenFailed: (copy) => copy.cacheOpenFailed(),
   cacheOpenFailedDetail: (copy) => copy.cacheOpenFailedDetail(),
+  cacheReopenFailed: (copy) => copy.cacheReopenFailed(),
   cacheOffline: (copy) => copy.cacheOffline(),
   cacheRetry: (copy) => copy.cacheRetry(),
   cacheSubmit: (copy) => copy.cacheSubmit(),
@@ -437,6 +524,8 @@ const NATIVE_OWNED_PROBES = {
   cacheDraftBody: (copy) => copy.cacheDraftBody('2026-09-01'),
   cacheDraftResume: (copy) => copy.cacheDraftResume(),
   cacheDraftDiscard: (copy) => copy.cacheDraftDiscard(),
+  cacheDraftDiscardFailed: (copy) => copy.cacheDraftDiscardFailed(),
+  cacheDraftReadFailed: (copy) => copy.cacheDraftReadFailed(),
   cacheRefusal: (copy) => copy.cacheRefusal(OFFLINE_REFUSAL),
   cachePublishRefusal: (copy) => copy.cachePublishRefusal(PUBLISH_REFUSAL),
 } satisfies Readonly<Record<(typeof NATIVE_OWNED)[number], (copy: HostCopy) => string>>;
@@ -478,8 +567,8 @@ describe('the form copy catalogue', () => {
       const copy = formCopy(locale);
       const invariants = INVARIANT_IN_ENGLISH[locale];
       for (const key of COPY_KEYS) {
-        const english = PROBES[key](reference);
-        const translated = PROBES[key](copy);
+        const english = COPY_CASES[key](reference);
+        const translated = COPY_CASES[key](copy);
         const allowed = invariants.has(key);
         expect(
           translated === english,
@@ -522,19 +611,19 @@ describe('every buffer refusal in every locale', () => {
 /**
  * The other arm of every sentence that reads an optional argument.
  *
- * `PROBES` reads each sentence once, which leaves the arms a second argument selects unread: a
+ * `COPY_CASES` reads each sentence once, which leaves the arms a second argument selects unread: a
  * named row, the other cardinality bound, each withholding an access can state, a count of zero,
  * an absent limit, the other stepping direction, a money with no mark and where each locale puts
  * it. A catalogue that answered English on one of those arms, or printed `undefined` where an
  * argument is absent, would pass a gate that only ever called the first arm. Each variant is
  * therefore called in all nine locales and compared with English sentence for sentence.
  */
-interface VariantProbe {
+interface VariantCase {
   /** The key this variant reads, named so the invariant lists below apply to its parent. */
   readonly key: CopyKey;
   /** Which arm of the sentence, so a failure names it rather than a tuple index. */
   readonly arm: string;
-  readonly probe: (copy: FormCopy) => string;
+  readonly render: (copy: FormCopy) => string;
   /** Whether the sentence restates its own argument, which no locale translates. */
   readonly echoes?: true;
   /**
@@ -548,193 +637,193 @@ interface VariantProbe {
 }
 
 /** Whether one variant's sentence is the English sentence by contract in one locale. */
-function isInvariantIn(variant: VariantProbe, locale: (typeof FORM_COPY_LOCALES)[number]): boolean {
+function isInvariantIn(variant: VariantCase, locale: (typeof FORM_COPY_LOCALES)[number]): boolean {
   if (variant.echoes === true) return true;
   if (variant.englishIn !== undefined) return variant.englishIn.includes(locale);
   return locale === 'en' ? false : INVARIANT_IN_ENGLISH[locale].has(variant.key);
 }
 
-const VARIANT_PROBES = [
-  { key: 'required', arm: 'no row', probe: (copy) => copy.required('Amount') },
+const VARIANT_CASES = [
+  { key: 'required', arm: 'no row', render: (copy) => copy.required('Amount') },
   {
     key: 'required',
     arm: 'a name that looks generated',
-    probe: (copy) => copy.required('Amount', 'row_1'),
+    render: (copy) => copy.required('Amount', 'row_1'),
   },
   {
     key: 'cardinality',
     arm: 'maxItems',
-    probe: (copy) => copy.cardinality('Rows', 'maxItems', 3, 2) ?? '<none>',
+    render: (copy) => copy.cardinality('Rows', 'maxItems', 3, 2) ?? '<none>',
   },
   {
     key: 'cardinality',
     arm: 'one entry on either side of the bound',
-    probe: (copy) => copy.cardinality('Rows', 'maxItems', 1, 1) ?? '<none>',
+    render: (copy) => copy.cardinality('Rows', 'maxItems', 1, 1) ?? '<none>',
   },
   {
     key: 'mediaConstraint',
     arm: 'minimum bytes',
-    probe: (copy) => copy.mediaConstraint('Photo', 'minBytes', 5_000, 2_000),
+    render: (copy) => copy.mediaConstraint('Photo', 'minBytes', 5_000, 2_000),
   },
   {
     key: 'mediaConstraint',
     arm: 'maximum megabytes',
-    probe: (copy) => copy.mediaConstraint('Photo', 'maxBytes', 5_000_000, 12_000_000),
+    render: (copy) => copy.mediaConstraint('Photo', 'maxBytes', 5_000_000, 12_000_000),
   },
   {
     key: 'rowCount',
     arm: 'a ceiling reason',
-    probe: (copy) => copy.rowCount('Rows', 3, 4, 'names', 'ceiling', 4),
+    render: (copy) => copy.rowCount('Rows', 3, 4, 'names', 'ceiling', 4),
   },
   {
     key: 'rowCount',
     arm: 'a ceiling reason with no ceiling stated',
-    probe: (copy) => copy.rowCount('Rows', 3, 4, 'names', 'ceiling'),
+    render: (copy) => copy.rowCount('Rows', 3, 4, 'names', 'ceiling'),
   },
   {
     key: 'rowCount',
     arm: 'an integer reason',
-    probe: (copy) => copy.rowCount('Rows', 3, 2, 'names', 'integer'),
+    render: (copy) => copy.rowCount('Rows', 3, 2, 'names', 'integer'),
   },
-  { key: 'notEditable', arm: 'masked', probe: (copy) => copy.notEditable('Amount', 'masked') },
-  { key: 'notEditable', arm: 'hidden', probe: (copy) => copy.notEditable('Amount', 'hidden') },
+  { key: 'notEditable', arm: 'masked', render: (copy) => copy.notEditable('Amount', 'masked') },
+  { key: 'notEditable', arm: 'hidden', render: (copy) => copy.notEditable('Amount', 'hidden') },
   {
     key: 'notEditable',
     arm: 'read_only',
-    probe: (copy) => copy.notEditable('Amount', 'read_only'),
+    render: (copy) => copy.notEditable('Amount', 'read_only'),
   },
   {
     key: 'notEditable',
     arm: 'read_write',
-    probe: (copy) => copy.notEditable('Amount', 'read_write'),
+    render: (copy) => copy.notEditable('Amount', 'read_write'),
   },
-  { key: 'notAnswered', arm: 'no row', probe: (copy) => copy.notAnswered('Amount') },
+  { key: 'notAnswered', arm: 'no row', render: (copy) => copy.notAnswered('Amount') },
   {
     key: 'notAnswered',
     arm: 'a name that looks generated',
-    probe: (copy) => copy.notAnswered('Amount', 'row_1'),
+    render: (copy) => copy.notAnswered('Amount', 'row_1'),
   },
   {
     key: 'notAnswered',
     arm: 'a named row',
-    probe: (copy) => copy.notAnswered('Amount', 'kitchen'),
+    render: (copy) => copy.notAnswered('Amount', 'kitchen'),
   },
   {
     key: 'rowKey',
     arm: 'no display name',
-    probe: (copy) => copy.rowKey('Amount'),
+    render: (copy) => copy.rowKey('Amount'),
   },
   {
     key: 'rowKey',
     arm: 'a name that looks generated',
-    probe: (copy) => copy.rowKey('Amount', 'row_1'),
+    render: (copy) => copy.rowKey('Amount', 'row_1'),
   },
   {
     key: 'signed',
     arm: 'a time with no covered count',
-    probe: (copy) => copy.signed('2026-09-01T09:30', undefined),
+    render: (copy) => copy.signed('2026-09-01T09:30', undefined),
   },
-  { key: 'signed', arm: 'a count with no time', probe: (copy) => copy.signed(undefined, 2) },
-  { key: 'signed', arm: 'neither', probe: (copy) => copy.signed(undefined, undefined) },
+  { key: 'signed', arm: 'a count with no time', render: (copy) => copy.signed(undefined, 2) },
+  { key: 'signed', arm: 'neither', render: (copy) => copy.signed(undefined, undefined) },
   {
     key: 'signed',
     arm: 'an instant the sentence cannot read',
-    probe: (copy) => copy.signed('not-an-instant', 2),
+    render: (copy) => copy.signed('not-an-instant', 2),
   },
   {
     key: 'mediaServerRefused',
     arm: 'a refused file',
-    probe: (copy) => copy.mediaServerRefused(),
+    render: (copy) => copy.mediaServerRefused(),
   },
-  { key: 'rowRemoved', arm: 'no rows remain', probe: (copy) => copy.rowRemoved(0) },
+  { key: 'rowRemoved', arm: 'no rows remain', render: (copy) => copy.rowRemoved(0) },
   {
     key: 'rowHeading',
     arm: 'a row with no key',
-    probe: (copy) => copy.rowHeading(2, ''),
+    render: (copy) => copy.rowHeading(2, ''),
   },
   {
     key: 'sectionToggle',
     arm: 'an untitled section, collapsed',
-    probe: (copy) => copy.sectionToggle(undefined, false),
+    render: (copy) => copy.sectionToggle(undefined, false),
   },
   {
     key: 'sectionToggle',
     arm: 'a titled section, collapsed',
-    probe: (copy) => copy.sectionToggle('Notes', false),
+    render: (copy) => copy.sectionToggle('Notes', false),
   },
   {
     key: 'sectionToggle',
     arm: 'an untitled section, expanded',
-    probe: (copy) => copy.sectionToggle(undefined, true),
+    render: (copy) => copy.sectionToggle(undefined, true),
   },
   {
     key: 'rankRemoved',
     arm: 'nothing remains',
-    probe: (copy) => copy.rankRemoved('Option', 0),
+    render: (copy) => copy.rankRemoved('Option', 0),
   },
   {
     key: 'rowCount',
     arm: 'one row expected and one present',
-    probe: (copy) => copy.rowCount('Rows', 1, 1, 'names'),
+    render: (copy) => copy.rowCount('Rows', 1, 1, 'names'),
   },
   {
     key: 'mediaConstraint',
     arm: 'a bound stated in bytes',
-    probe: (copy) => copy.mediaConstraint('Photo', 'maxBytes', 500, 120),
+    render: (copy) => copy.mediaConstraint('Photo', 'maxBytes', 500, 120),
   },
   {
     key: 'positionFailed',
     arm: 'a failed reading',
-    probe: (copy) => copy.positionFailed(),
+    render: (copy) => copy.positionFailed(),
   },
   {
     key: 'positionCapturedAt',
     arm: 'a value that is not an instant',
-    probe: (copy) => copy.positionCapturedAt('not-an-instant'),
+    render: (copy) => copy.positionCapturedAt('not-an-instant'),
     echoes: true,
   },
   {
     key: 'countryName',
     arm: 'a well-formed code the table does not carry',
-    probe: (copy) => copy.countryName('ZZ'),
+    render: (copy) => copy.countryName('ZZ'),
     echoes: true,
   },
   {
     key: 'countryName',
     arm: 'a code of the wrong shape',
-    probe: (copy) => copy.countryName('de'),
+    render: (copy) => copy.countryName('de'),
     echoes: true,
   },
   {
     key: 'undeterminedOption',
     arm: 'a deferred availability',
-    probe: (copy) => copy.undeterminedOption('Amount', 'gold', 'deferred'),
+    render: (copy) => copy.undeterminedOption('Amount', 'gold', 'deferred'),
   },
   {
     key: 'quantityStep',
     arm: 'decrease',
-    probe: (copy) => copy.quantityStep('Area', 'decrease'),
+    render: (copy) => copy.quantityStep('Area', 'decrease'),
   },
   {
     key: 'integerStep',
     arm: 'increase',
-    probe: (copy) => copy.integerStep('Count', 'increase'),
+    render: (copy) => copy.integerStep('Count', 'increase'),
   },
   {
     key: 'durationUnit',
     arm: 'minutes',
-    probe: (copy) => copy.durationUnit('minutes'),
+    render: (copy) => copy.durationUnit('minutes'),
     englishIn: ['fr'],
   },
   {
     key: 'durationUnit',
     arm: 'seconds',
-    probe: (copy) => copy.durationUnit('seconds'),
+    render: (copy) => copy.durationUnit('seconds'),
   },
   {
     key: 'positionMetres',
     arm: 'a fractional accuracy radius',
-    probe: (copy) => copy.positionMetres('12.5'),
+    render: (copy) => copy.positionMetres('12.5'),
     // Arabic and Chinese localize the metre symbol (`م`, `米`); the five comma-decimal Latin
     // locales and Russian localize the decimal separator (`12,5`).
     englishIn: [],
@@ -742,25 +831,25 @@ const VARIANT_PROBES = [
   {
     key: 'display',
     arm: 'a money with no fraction',
-    probe: (copy) => copy.display({ minor: '1234', currency: 'AUD', scale: 0 }) ?? '<none>',
+    render: (copy) => copy.display({ minor: '1234', currency: 'AUD', scale: 0 }) ?? '<none>',
     englishIn: ['zh'],
   },
   {
     key: 'display',
     arm: 'a money whose currency has no mark',
-    probe: (copy) => copy.display({ minor: '123400', currency: 'XYZ', scale: 2 }) ?? '<none>',
+    render: (copy) => copy.display({ minor: '123400', currency: 'XYZ', scale: 2 }) ?? '<none>',
     englishIn: ['zh'],
   },
   {
     key: 'display',
     arm: 'a negative money with no fraction',
-    probe: (copy) => copy.display({ minor: '-400', currency: 'JPY', scale: 0 }) ?? '<none>',
+    render: (copy) => copy.display({ minor: '-400', currency: 'JPY', scale: 0 }) ?? '<none>',
     englishIn: ['zh'],
   },
   {
     key: 'display',
     arm: 'an address with both optional members',
-    probe: (copy) =>
+    render: (copy) =>
       copy.display({
         line1: '12 Main St',
         line2: 'Apt 4',
@@ -773,27 +862,33 @@ const VARIANT_PROBES = [
   {
     key: 'display',
     arm: 'an address with neither optional member',
-    probe: (copy) =>
+    render: (copy) =>
       copy.display({ line1: '12 Main St', city: 'Austin', postalCode: '78701', country: 'US' }) ??
       '<none>',
   },
   {
     key: 'display',
+    arm: 'an address with no postal code',
+    render: (copy) =>
+      copy.display({ line1: '12 Main St', city: 'Austin', country: 'US' }) ?? '<none>',
+  },
+  {
+    key: 'display',
     arm: 'a half-shaped address',
-    probe: (copy) => copy.display({ line1: '12 Main St' }) ?? '<none>',
+    render: (copy) => copy.display({ line1: '12 Main St' }) ?? '<none>',
     echoes: true,
   },
   {
     key: 'display',
     arm: 'a coordinate with an accuracy radius',
-    probe: (copy) =>
+    render: (copy) =>
       copy.display({ latitude: '51.5', longitude: '-0.12', accuracy: '5' }) ?? '<none>',
     englishIn: ['es', 'pt', 'fr', 'de', 'it'],
   },
   {
     key: 'display',
     arm: 'a coordinate with no accuracy radius',
-    probe: (copy) => copy.display({ latitude: '51.5', longitude: '-0.12' }) ?? '<none>',
+    render: (copy) => copy.display({ latitude: '51.5', longitude: '-0.12' }) ?? '<none>',
     // With no radius the pair is the separator and nothing else, and Russian separates with the
     // same comma; its metre symbol is the only word the radius arm adds.
     englishIn: ['es', 'pt', 'fr', 'de', 'it', 'ru'],
@@ -801,53 +896,53 @@ const VARIANT_PROBES = [
   {
     key: 'display',
     arm: 'a civil date',
-    probe: (copy) => copy.display('2026-09-01') ?? '<none>',
+    render: (copy) => copy.display('2026-09-01') ?? '<none>',
   },
   {
     key: 'display',
     arm: 'a UTC instant',
-    probe: (copy) => copy.display('2026-03-04T09:30:00.000Z') ?? '<none>',
+    render: (copy) => copy.display('2026-03-04T09:30:00.000Z') ?? '<none>',
   },
   {
     key: 'display',
     arm: 'a decimal amount',
-    probe: (copy) => copy.display('1234.5') ?? '<none>',
+    render: (copy) => copy.display('1234.5') ?? '<none>',
     englishIn: ['ar', 'zh'],
   },
   {
     key: 'display',
     arm: 'a measured quantity',
-    probe: (copy) => copy.display({ value: '1234.5', unit: 'sqm' }) ?? '<none>',
+    render: (copy) => copy.display({ value: '1234.5', unit: 'sqm' }) ?? '<none>',
     englishIn: ['ar', 'zh'],
   },
   {
     key: 'display',
     arm: 'a decided duration',
-    probe: (copy) => copy.display({ amount: 90, unit: 'minutes' }) ?? '<none>',
+    render: (copy) => copy.display({ amount: 90, unit: 'minutes' }) ?? '<none>',
     englishIn: ['fr'],
   },
-  { key: 'display', arm: 'a boolean', probe: (copy) => copy.display(true) ?? '<none>' },
+  { key: 'display', arm: 'a boolean', render: (copy) => copy.display(true) ?? '<none>' },
   {
     key: 'display',
     arm: 'a list holding a withheld entry',
-    probe: (copy) => copy.display([true, null]) ?? '<none>',
+    render: (copy) => copy.display([true, null]) ?? '<none>',
   },
   {
     key: 'display',
     arm: 'a record the port has no spelling for',
-    probe: (copy) => copy.display({}) ?? '<none>',
+    render: (copy) => copy.display({}) ?? '<none>',
     echoes: true,
   },
-] as const satisfies readonly VariantProbe[];
+] as const satisfies readonly VariantCase[];
 
 describe('every arm of a sentence, in every locale', () => {
-  it.each(VARIANT_PROBES.map((variant) => [variant.key, variant.arm, variant] as const))(
+  it.each(VARIANT_CASES.map((variant) => [variant.key, variant.arm, variant] as const))(
     '%s (%s) states a sentence in every locale',
     (_key, _arm, variant) => {
-      const english = variant.probe(formCopy('en'));
+      const english = variant.render(formCopy('en'));
       expect(english, `${variant.key}:${variant.arm} states nothing in English`).not.toBe('');
       for (const locale of FORM_COPY_LOCALES) {
-        const sentence = variant.probe(formCopy(locale));
+        const sentence = variant.render(formCopy(locale));
         const where = `${locale}:${variant.key} (${variant.arm})`;
         expect(sentence, `${where} states nothing`).not.toBe('');
         expect(sentence, `${where} prints a missing argument`).not.toMatch(/undefined|\[object/iu);
@@ -889,12 +984,12 @@ describe('a two-value native list', () => {
 /**
  * The counts whose categories English does not have.
  *
- * The one probe per key reads the count at two, where Arabic falls back to `other` if its `two`
+ * The one case per key reads the count at two, where Arabic falls back to `other` if its `two`
  * arm is missing and Russian falls back likewise if its `few` arm is. These cases read zero and
  * two as whole sentences in the two languages that select them, so a missing arm is a failure
  * rather than a sentence that happens to contain the right number.
  */
-const COUNT_PROBES = {
+const COUNT_CASES = {
   unanswered: (copy, count) => copy.unanswered(count),
   freeformTagsCount: (copy, count) => copy.freeformTagsCount(count),
   rowRemoved: (copy, count) => copy.rowRemoved(count),
@@ -932,7 +1027,7 @@ describe('the zero and two arms of a count', () => {
     ['ar', 'cardinalityMaxItems', 11, 'Rows يسمح بـ 11 صفًا كحد أقصى. فيه 11 صفًا.'],
     ['ru', 'cardinality', 2, 'Rows: нужно не меньше 2 строк. Сейчас в записи 2 строки.'],
   ] as const)('%s:%s(%i) selects the arm, not the fallback', (locale, key, count, sentence) => {
-    expect(COUNT_PROBES[key](formCopy(locale), count)).toBe(sentence);
+    expect(COUNT_CASES[key](formCopy(locale), count)).toBe(sentence);
   });
 
   it.each(FORM_COPY_LOCALES)(
@@ -988,17 +1083,53 @@ describe('the native example copy', () => {
     }
   });
 
+  it('accounts for every sentence in the reference catalogue exactly once', () => {
+    const lists = [
+      ['NATIVE_SHARED', NATIVE_SHARED],
+      ['NATIVE_OWNED', NATIVE_OWNED],
+      ['NATIVE_OMITS', NATIVE_OMITS],
+    ] as const satisfies readonly (readonly [string, readonly string[]])[];
+    const seen = new Set<string>();
+    const statedTwice: string[] = [];
+    for (const [name, keys] of lists) {
+      for (const key of keys) {
+        if (seen.has(key)) statedTwice.push(`${name}:${key}`);
+        seen.add(key);
+      }
+    }
+    // Two lists stating one key state two different facts about it: a sentence shared with the
+    // reference and omitted from this example cannot both be true.
+    expect(statedTwice, 'stated in more than one list').toEqual([]);
+    expect(
+      [...COPY_KEYS].filter((key) => !seen.has(key)),
+      'a key the native example silently drops',
+    ).toEqual([]);
+    // The omission list is a claim about the table, so it is read against it: a key that is
+    // omitted and declared would be a sentence this example paints in English.
+    const english = hostCopy('en');
+    expect(
+      NATIVE_OMITS.filter((key) => key in english),
+      'declared omitted and declared in the native table',
+    ).toEqual([]);
+  });
+
   it('matches the reference arity and sentence for every shared key', () => {
     for (const locale of FORM_COPY_LOCALES) {
       const reference = formCopy(locale);
       const native = hostCopy(locale);
       // Native's table overlays its own functions on the reference. Only the shared keys are
-      // called through the probes below, so this view exists to reuse the one probe table
+      // called through the cases below, so this view exists to reuse the one case table
       // without casting the catalogue to a type it does not satisfy.
       const mixed: FormCopy = { ...reference, ...native };
       for (const key of NATIVE_SHARED) {
         expect(native[key].length, `${locale}:${key} arity`).toBe(reference[key].length);
-        expect(PROBES[key](mixed), `${locale}:${key}`).toBe(PROBES[key](reference));
+        expect(COPY_CASES[key](mixed), `${locale}:${key}`).toBe(COPY_CASES[key](reference));
+      }
+      // The shared case reads hours; the other two units are separate cells in every table.
+      for (const unit of ['hours', 'minutes', 'seconds'] as const) {
+        expect(native.durationUnit(unit), `${locale}:durationUnit:${unit}`).toBe(
+          reference.durationUnit(unit),
+        );
       }
       // Byte-size media constraints (bytes, kilobytes, and fractional megabytes) and localized
       // display formatting must agree across web and native in every shipped locale.
@@ -1042,7 +1173,9 @@ describe('the native example copy', () => {
       const invariants = INVARIANT_IN_ENGLISH[locale];
       for (const key of NATIVE_SHARED) {
         const allowed = invariants.has(key);
-        expect(PROBES[key](mixed) === PROBES[key](reference), `${locale}:${key}`).toBe(allowed);
+        expect(COPY_CASES[key](mixed) === COPY_CASES[key](reference), `${locale}:${key}`).toBe(
+          allowed,
+        );
       }
       expect(
         native.screenUnavailable('s_verify'),
@@ -1058,9 +1191,9 @@ describe('the native example copy', () => {
       const native = hostCopy(locale);
       for (const key of NATIVE_OWNED) {
         expect(
-          NATIVE_OWNED_PROBES[key](native),
+          NATIVE_OWNED_CASES[key](native),
           `${locale}:${key} is the English sentence`,
-        ).not.toBe(NATIVE_OWNED_PROBES[key](english));
+        ).not.toBe(NATIVE_OWNED_CASES[key](english));
       }
     }
   });
@@ -1139,6 +1272,20 @@ describe('display parity across all primitives and all nine locales', () => {
         status: 'CAPTURED',
       },
       primitive: 'media_ref',
+    },
+    {
+      name: 'signature_ref',
+      value: {
+        id: 'sig_parity_1',
+        mediaRefId: 'm_sig_1',
+        signerRole: 'RESPONDENT',
+        signedAt: '2026-09-01T09:30:00.000Z',
+        schemaVersion: 1,
+        coveredTargets: [{ fieldId: 'f_a' }, { fieldId: 'f_b' }],
+        dataHash: 'c'.repeat(64),
+        status: 'SIGNED',
+      },
+      primitive: 'signature_ref',
     },
     {
       name: 'string[]',
@@ -1343,14 +1490,16 @@ describe('display parity across all primitives and all nine locales', () => {
         expect(nativeUntyped, `${locale}:${label} untyped parity`).toBe(webUntyped);
       }
 
-      expect(renderValueText(mediaItems, web, 'array', 'media_ref')).toContain('site.jpg');
-      expect(renderValueText(mediaItems, web, 'array', 'media_ref')).toContain('m_photo_2');
+      const mediaSummary = renderValueText(mediaItems, web, 'array', 'media_ref');
+      expect(mediaSummary).toContain('site.jpg');
+      expect(mediaSummary).toContain('PDF');
+      expect(mediaSummary).not.toContain('m_photo_2');
       expect(renderValueText(quantityItems, web, 'array', 'quantity')).toContain('sqm');
       expect(renderValueText(quantityItems, web, 'array', 'quantity')).toContain('kg');
     }
   });
 
-  it('summarizes declared record[] with duration-overlapping keys as row counts and formats untyped timeslot[] items across all nine locales', () => {
+  it('summarizes declared record[] with duration-overlapping keys as row counts, and states a timeslot window the reference renderer leaves as wire text', () => {
     const overlappingRows: WireValue = [
       { amount: 2, unit: 'hours', note: 'work' },
       { amount: 3, unit: 'minutes', note: 'prep' },
@@ -1387,33 +1536,31 @@ describe('display parity across all primitives and all nine locales', () => {
       expect(webOverlapping, `${locale}:overlapping record[] web`).toBe(expectedTwoRows);
       expect(nativeOverlapping, `${locale}:overlapping record[] native`).toBe(expectedTwoRows);
 
-      // Untyped timeslot[] must format its items identically across web and native rather than "1 row".
-      const webOneSlotTyped = renderValueText(singleTimeslot, web, 'array', 'timeslot');
-      const webOneSlotUntyped = renderValueText(singleTimeslot, web);
-      const nativeOneSlotUntyped = renderValueText(singleTimeslot, native);
-      expect(webOneSlotUntyped, `${locale}:untyped timeslot[1] web != 1 row`).not.toBe(
-        expectedOneRow,
+      // A browser hands a timeslot to its schedule picker and leaves `display` without a window
+      // arm, so its text is the wire's ISO pair. A device paints the option's own label instead,
+      // and a host that offers none gets the clean fallback below rather than that ISO pair.
+      expect(renderValueText(singleTimeslot, web), `${locale}:web timeslot`).toContain(
+        '2026-09-09T09:00:00.000Z',
       );
-      expect(webOneSlotUntyped, `${locale}:untyped timeslot[1] matches typed`).toBe(
-        webOneSlotTyped,
-      );
-      expect(nativeOneSlotUntyped, `${locale}:untyped timeslot[1] native parity`).toBe(
-        webOneSlotUntyped,
-      );
-      expect(webOneSlotUntyped).toContain('2026-09-09');
 
-      const webTwoSlotsTyped = renderValueText(twoTimeslots, web, 'array', 'timeslot');
-      const webTwoSlotsUntyped = renderValueText(twoTimeslots, web);
-      const nativeTwoSlotsUntyped = renderValueText(twoTimeslots, native);
-      expect(webTwoSlotsUntyped, `${locale}:untyped timeslot[2] web != 2 rows`).not.toBe(
-        expectedTwoRows,
+      const dayText = formCopy(locale).display('2026-09-09') ?? '';
+      const secondDayText = formCopy(locale).display('2026-09-10') ?? '';
+      const nativeOneSlot = renderValueText(singleTimeslot, native);
+      expect(nativeOneSlot, `${locale}:timeslot[1] is a row count`).not.toBe(expectedOneRow);
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no service day`).toContain(dayText);
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain('09:00–10:00 UTC');
+      expect(nativeOneSlot, `${locale}:timeslot[1] prints the wire window`).not.toMatch(
+        /\d{4}-\d{2}-\d{2}T/u,
       );
-      expect(webTwoSlotsUntyped, `${locale}:untyped timeslot[2] matches typed`).toBe(
-        webTwoSlotsTyped,
-      );
-      expect(nativeTwoSlotsUntyped, `${locale}:untyped timeslot[2] native parity`).toBe(
-        webTwoSlotsUntyped,
-      );
+      // The declared item primitive must not change the answer: a timeslot is a timeslot whether
+      // the caller knows the array's item type or not.
+      expect(renderValueText(singleTimeslot, native, 'array', 'timeslot')).toBe(nativeOneSlot);
+
+      const nativeTwoSlots = renderValueText(twoTimeslots, native);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] is a row count`).not.toBe(expectedTwoRows);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] first day`).toContain(dayText);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second day`).toContain(secondDayText);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain('14:00–15:00 UTC');
     }
   });
 });

@@ -2,9 +2,22 @@
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearDraft, writeDraft } from '../../draft';
-import { queueLineText, submissionValuesOf } from '../receipt';
+import { recordingQueue } from '../../__tests__/recording-queue';
+import { connectReceipts, queueLineText, submissionValuesOf } from '../receipt';
+import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
+import type { SubmissionQueue } from '../queue';
 import { QUEUED_SUBMISSION_VERSION } from '../types';
 import type { QueuedSubmission } from '../types';
+
+/** Every bridge a case opened, so the teardown closes it whether or not the case passed. */
+const bridges: ReceiptBridge[] = [];
+
+/** Connects a bridge the teardown owns: an observer left running races the next case. */
+function connected(options: ReceiptBridgeOptions): ReceiptBridge {
+  const bridge = connectReceipts(options);
+  bridges.push(bridge);
+  return bridge;
+}
 
 const NAME = 'request-info';
 
@@ -43,8 +56,14 @@ function queued(overrides: Partial<QueuedSubmission> = {}): QueuedSubmission {
 }
 
 afterEach(() => {
+  // Disconnect before the DOM moves: the observer watches `document.body`, so removing the
+  // receipt below would otherwise schedule one last `sync()` against a dead queue.
+  for (const bridge of bridges.splice(0)) bridge.disconnect();
+  document.body.replaceChildren();
   clearDraft(NAME);
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('the record the queue sends', () => {
@@ -102,5 +121,126 @@ describe('the receipt queue line', () => {
     ],
   ] as const)('states the queue state honestly', (record, online, expected) => {
     expect(queueLineText(record, online)).toBe(expected);
+  });
+});
+
+/** The report the case's fixture seals, as the receipt section carries it. */
+function reportText(): string {
+  return JSON.stringify({
+    schemaId: reportVersion().schemaId,
+    schemaVersion: reportVersion().schemaVersion,
+    reportHash: 'a'.repeat(64),
+    status: 'PASS',
+  });
+}
+
+/** One receipt section shaped as the workspace paints it, with its report body. */
+function mountReceipt(text: string, offlineMode?: 'queued' | 'simulated'): HTMLElement {
+  document.body.innerHTML = '';
+  const section = document.createElement('section');
+  section.setAttribute('data-receipt', '');
+  if (offlineMode !== undefined) section.setAttribute('data-offline-mode', offlineMode);
+  const origin = document.createElement('p');
+  origin.setAttribute('data-report-origin', 'offline');
+  const hash = document.createElement('code');
+  hash.setAttribute('data-receipt-hash', '');
+  hash.textContent = 'a'.repeat(64);
+  const body = document.createElement('pre');
+  body.setAttribute('data-testid', 'report');
+  body.textContent = text;
+  section.append(origin, hash, body);
+  document.body.append(section);
+  return section;
+}
+
+/** The bridge options one receipt case opens with, minus the queue it is asked about. */
+function bridgeOptions(queue: SubmissionQueue, isOnline: () => boolean): ReceiptBridgeOptions {
+  return {
+    queue,
+    apiBase: '/api',
+    isOnline,
+    now: () => new Date('2026-09-12T10:00:00.000Z'),
+    createClientId: () => 'client-1',
+  };
+}
+
+describe('a receipt the bridge reconciles', () => {
+  it('queues a submission the server never received, even while the browser is online', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText());
+    const { queue, held, flushes } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => true));
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.nextAttemptAt).not.toBeNull();
+    await Promise.resolve();
+    expect(flushes()).toBe(1);
+  });
+
+  it('queues the same receipt when the browser reports itself offline', () => {
+    // The control for the case above: the same receipt, the same report, only the browser's own
+    // connectivity answer differs, so the difference is the `isOnline` gate and not a receipt
+    // the bridge could not read.
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText());
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.nextAttemptAt).toBeNull();
+  });
+
+  it('does not queue a deliberate offline evaluation the reader chose', () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText(), 'simulated');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => true));
+    bridge.sync();
+
+    expect(held).toHaveLength(0);
+  });
+
+  it('prefers the receipt section’s principal over the URL query', () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-principal', 'auditor');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.principal).toBe('auditor');
+  });
+
+  it('stops observing receipts after disconnect', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText());
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.disconnect();
+
+    mountReceipt(reportText());
+    // Flush the observer callback, its scheduled sync, and the enqueue promise before asserting
+    // that the disconnected bridge did none of that work.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(held).toHaveLength(0);
+  });
+
+  it('refuses to enqueue the fixture seed when the draft was not persisted', () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-draft-persisted', 'false');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    // The queue would otherwise send a record the reader never wrote.
+    expect(held).toHaveLength(0);
+    expect(section.getAttribute('data-queue-receipt')).toBe('failed');
   });
 });

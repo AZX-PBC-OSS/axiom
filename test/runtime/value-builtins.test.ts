@@ -77,7 +77,7 @@ function compileRefusal(source: string): { code: string; detail: string } {
 const AUD = 'money { "minor": "%s", "currency": "AUD", "scale": 2 }';
 const aud = (minor: string): string => AUD.replace('%s', minor);
 
-/** A bookable slot, typed so spreading it into a malformed probe keeps its members. */
+/** A bookable slot, typed so spreading it into a malformed input keeps its members. */
 const SLOT = {
   slotId: 'slot_0900',
   localDate: '2026-11-20',

@@ -33,7 +33,7 @@ function schema(
   schemaVersion = 1,
 ): CompiledSchema {
   return {
-    schemaId: 'red_team_t0004',
+    schemaId: 'signature_row_targets',
     schemaVersion,
     exprVersion: 1,
     // `verifySignature` is checked against the field the signature was captured at, so every
@@ -346,7 +346,7 @@ describe('a coverage refusal names the row it refused', () => {
     // integer row `1` and the text row `"1"` one string, and the refusal then named one row twice
     // instead of the two it refused.
     const compiled: CompiledSchema = {
-      schemaId: 'red_team_t0004',
+      schemaId: 'signature_row_targets',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [

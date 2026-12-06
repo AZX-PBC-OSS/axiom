@@ -7,7 +7,7 @@ import type {
   FieldRef,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { ErrorSummary, HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { ErrorSummary, HostActionsContext, RenderedForm, browserDefer } from '@azx-pbc/axiom-web';
 import type { FormWidth, HostActions } from '@azx-pbc/axiom-web';
 import type { ReactElement, ReactNode } from 'react';
 import { useMemo } from 'react';
@@ -52,6 +52,7 @@ export function FormStory(props: FormStoryProps): ReactElement {
         idPrefix="story"
         idFactory={seededIdFactory('story')}
         showErrors={props.showErrors ?? 'always'}
+        defer={browserDefer}
         {...(props.access === undefined ? {} : { access: props.access })}
         {...(props.redacted === undefined ? {} : { redacted: props.redacted })}
         {...(props.sessionWrites === undefined ? {} : { sessionWrites: props.sessionWrites })}
@@ -84,10 +85,10 @@ function emptyRecord(): WireRecord {
 }
 
 /** One line of the session's own verdict, so a deferred check is visible rather than implied. */
-export function SessionProbe(): ReactElement {
+export function SessionInspector(): ReactElement {
   const state = useFormState();
   return (
-    <dl className="sb-note" data-session-probe="" style={{ marginTop: '1.25rem' }}>
+    <dl className="sb-note" data-session-inspector="" style={{ marginTop: '1.25rem' }}>
       <dt>Verdict</dt>
       <dd data-verdict="">{state.verdict}</dd>
       <dt>Deferred checks</dt>

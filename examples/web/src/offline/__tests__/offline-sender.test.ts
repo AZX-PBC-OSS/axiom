@@ -158,12 +158,14 @@ describe('flushing a queued record', () => {
     expect(outcome).toEqual({
       kind: 'refused',
       reason: 'The server refused this submission. One of the answers was not accepted.',
+      detail: { status: 409, reason: 'signature_value_mismatch', fieldId: 'f_signature' },
     });
     if (outcome.kind !== 'refused') throw new Error('the refusal was not reported');
-    // The stable code stays on the signer's answer, which the host logs; the sentence a person
-    // reads does not repeat it.
-    expect(refusal.reason).toBe('signature_value_mismatch');
-    expect(outcome.reason).not.toContain(refusal.reason);
+    // The stable code and field stay beside the sentence as structured detail, so an operator
+    // can repair the record without the reader's copy naming engine vocabulary.
+    expect(outcome.detail.reason).toBe('signature_value_mismatch');
+    expect(outcome.detail.fieldId).toBe('f_signature');
+    expect(outcome.reason).not.toContain(outcome.detail.reason ?? '');
     expect(seen.some((request) => request.url.endsWith('/queue/submissions'))).toBe(false);
   });
 

@@ -8,9 +8,9 @@ import { useHostCopy } from './copy.js';
 /**
  * One `address` value, edited as the closed shape the wire declares.
  *
- * The form of the record, not the shape of a country, is the contract: `line1`, `city`,
- * `postalCode` and `country` are required members and `line2` and `region` are optional, and
- * `country` is an upper-case ISO alpha-2 code. The editor writes a record only when those four
+ * The form of the record, not the shape of a country, is the contract: `line1`, `city` and
+ * `country` are required members and `line2`, `region` and `postalCode` are optional, and
+ * `country` is an upper-case ISO alpha-2 code. The editor writes a record only when those three
  * are non-empty and the code is well formed. An incomplete value is a local draft the reader may
  * leave on the page; it never reaches the binding, so a half-typed address cannot overwrite a
  * stored one. Validation is structural only — no postal format and no geocoding — because
@@ -76,7 +76,9 @@ function draftOf(value: WireValue | undefined): AddressDraft {
  *
  * Empty optional members are omitted rather than written as empty strings: the wire refuses a
  * present empty member, so `{ line2: '' }` would be a record the engine rejects. The required
- * members are trimmed for the same reason: whitespace is a draft, not an address line.
+ * members are trimmed for the same reason: whitespace is a draft, not an address line. A postal
+ * code a country never issued stays unstated, matching the optional `postalCode` the wire
+ * declares (`MODEL-2.1.25`).
  */
 function recordOf(draft: AddressDraft): WireRecord | undefined {
   const line1 = draft.line1.trim();
@@ -85,16 +87,16 @@ function recordOf(draft: AddressDraft): WireRecord | undefined {
   const region = draft.region.trim();
   const postalCode = draft.postalCode.trim();
   const country = draft.country;
-  if (line1 === '' || city === '' || postalCode === '' || !COUNTRY_CODE_PATTERN.test(country)) {
+  if (line1 === '' || city === '' || !COUNTRY_CODE_PATTERN.test(country)) {
     return undefined;
   }
   return {
     line1,
     city,
-    postalCode,
     country,
     ...(line2 === '' ? {} : { line2 }),
     ...(region === '' ? {} : { region }),
+    ...(postalCode === '' ? {} : { postalCode }),
   };
 }
 
@@ -185,7 +187,7 @@ export function AddressEditor({
       label: copy.addressPostalCode(),
       autoComplete: 'postal-code',
       wide: false,
-      required: true,
+      required: false,
     },
   ];
   // A stored code the current list does not know is still shown, rather than silently changing

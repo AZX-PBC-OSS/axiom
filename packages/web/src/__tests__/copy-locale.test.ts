@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import { formCopy } from '../copy.js';
+import { humanSize } from '../media.js';
 
 /**
  * The locale mechanics three refusals depend on: the signature's civil time, money grouping and
  * a count's CLDR category.
  *
  * These are not sentences a translator writes, so the parity gate cannot see them by comparing a
- * probe against English. German and Russian read a grouped amount and a date differently from an
+ * sample against English. German and Russian read a grouped amount and a date differently from an
  * English-shaped formatter, and Russian selects a third row noun at five. The cases pin each
  * locale's answer against the vendored tables rather than against the host's ICU.
  */
@@ -151,7 +152,7 @@ describe('a count in a new locale', () => {
  *
  * Arabic and Russian are asserted as whole sentences, because their category changes the verb and
  * the adjective as well as the noun, and an arm that repeats another would still pass a noun-only
- * probe. The other seven are asserted by count and noun, which is where a `count === 1` branch
+ * check. The other seven are asserted by count and noun, which is where a `count === 1` branch
  * shows itself: Portuguese and French put zero in `one`, so a literal `1` in that arm prints the
  * wrong number before any other count is reached.
  */
@@ -466,6 +467,60 @@ describe('the chrome row summary', () => {
 
 describe('a byte count and a coordinate in the locale', () => {
   it.each([
+    ['en', 'Photo is 5.1 GB; the limit is 5 GB.'],
+    ['es', 'Photo pesa 5,1 GB; el límite es 5 GB.'],
+    ['pt', 'Photo pesa 5,1 GB; o limite é 5 GB.'],
+    ['fr', 'Photo pèse 5,1 Go ; la limite est 5 Go.'],
+    ['de', 'Photo: 5,1 GB; das Maximum ist 5 GB.'],
+    ['it', 'Photo: 5,1 GB; il massimo è 5 GB.'],
+    ['ru', 'Photo: 5,1 ГБ; максимум 5 ГБ.'],
+    ['ar', 'Photo حجمه 5.1 غيغابايت؛ الحد الأقصى 5 غيغابايت.'],
+    ['zh', 'Photo：5.1 GB，最大为 5 GB。'],
+  ] as const)('%s scales a gigabyte count and bound through one unit', (locale, sentence) => {
+    expect(
+      formCopy(locale).mediaConstraint('Photo', 'maxBytes', 5_000_000_000, 5_100_000_000),
+    ).toBe(sentence);
+  });
+
+  it.each([
+    ['en', '5.1 GB', '1.4 MB', '2 TB'],
+    ['es', '5,1 GB', '1,4 MB', '2 TB'],
+    ['pt', '5,1 GB', '1,4 MB', '2 TB'],
+    ['fr', '5,1 Go', '1,4 Mo', '2 To'],
+    ['ar', '5.1 غيغابايت', '1.4 ميغابايت', '2 تيرابايت'],
+    ['de', '5,1 GB', '1,4 MB', '2 TB'],
+    ['it', '5,1 GB', '1,4 MB', '2 TB'],
+    ['ru', '5,1 ГБ', '1,4 МБ', '2 ТБ'],
+    ['zh', '5.1 GB', '1.4 MB', '2 TB'],
+  ] as const)(
+    '%s quotes the same exact size in constraints and capture display',
+    (locale, gb, mb, tb) => {
+      const cases = [
+        [5_100_000_000, 5_000_000_000, gb],
+        [1_400_000, 5_000_000, mb],
+        [2_000_000_000_000, 1_000_000_000_000, tb],
+      ] as const;
+      for (const [bytes, limit, expected] of cases) {
+        expect(humanSize(bytes, locale)).toBe(expected);
+        expect(formCopy(locale).mediaConstraint('Photo', 'maxBytes', limit, bytes)).toContain(
+          expected,
+        );
+      }
+    },
+  );
+
+  it.each([
+    [999_999, '1 MB'],
+    [999_999_999, '1 GB'],
+    [999_999_999_999, '1 TB'],
+  ] as const)('promotes a rounded size across the %i-byte boundary', (bytes, expected) => {
+    expect(humanSize(bytes)).toBe(expected);
+    expect(formCopy('en').mediaConstraint('Photo', 'maxBytes', bytes - 1, bytes)).toBe(
+      `Photo is ${expected}; the limit is ${expected}.`,
+    );
+  });
+
+  it.each([
     ['en', 'Photo is 12.5 MB; the limit is 5 MB.'],
     ['es', 'Photo pesa 12,5 MB; el límite es 5 MB.'],
     ['pt', 'Photo pesa 12,5 MB; o limite é 5 MB.'],
@@ -574,5 +629,36 @@ describe('list separators in the display port', () => {
 
   it('joins a Chinese scalar list with the ideographic comma', () => {
     expect(formCopy('zh').display(['one', 'two'])).toBe('one、two');
+  });
+});
+
+describe('an address with no postal code in the display port', () => {
+  // A country that issues no postal codes states an address without one: the optional member
+  // leaves no empty segment and no dangling separator, in the postal order every locale keeps.
+  it.each([
+    ['en', '1 Main St, Springfield, United States'],
+    ['es', '1 Main St, Springfield, Estados Unidos'],
+    ['pt', '1 Main St, Springfield, Estados Unidos'],
+    ['fr', '1 Main St, Springfield, États-Unis'],
+    ['ar', '1 Main St، Springfield، الولايات المتحدة'],
+    ['de', '1 Main St, Springfield, Vereinigte Staaten'],
+    ['it', '1 Main St, Springfield, Stati Uniti'],
+    ['ru', '1 Main St, Springfield, Соединенные Штаты'],
+    ['zh', '1 Main St、Springfield、美国'],
+  ] as const)('%s formats the address cleanly without one', (locale, sentence) => {
+    expect(
+      formCopy(locale).display({ line1: '1 Main St', city: 'Springfield', country: 'US' }),
+    ).toBe(sentence);
+  });
+
+  it('refuses a postal code that is present but not text', () => {
+    expect(
+      formCopy('en').display({
+        line1: '1 Main St',
+        city: 'Doha',
+        postalCode: 12345,
+        country: 'QA',
+      }),
+    ).toBeUndefined();
   });
 });

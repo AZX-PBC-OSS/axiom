@@ -177,7 +177,7 @@ const TEXT_SCHEMA: CompiledSchema = {
   ],
 };
 
-function Probes({ log }: { readonly log: Log }): React.ReactElement {
+function LayoutReaders({ log }: { readonly log: Log }): React.ReactElement {
   const layout = useLayout();
   const section = useSection('sec_collapsed');
   const summary = useLayoutNode('layout[2]');
@@ -252,7 +252,7 @@ function Harness({
       access={ADVANCED_ACCESS}
       showErrors="touched"
     >
-      <Probes log={log} />
+      <LayoutReaders log={log} />
     </FormProvider>
   );
 }
@@ -457,7 +457,7 @@ describe('wizard steps', () => {
 });
 
 describe('a section holding an array', () => {
-  function ArrayProbe({ log }: { readonly log: Log }): React.ReactElement {
+  function ArrayReader({ log }: { readonly log: Log }): React.ReactElement {
     const section = useSection('sec_rows');
     const summary = useFormState();
     log.values.set('array-section', section);
@@ -468,7 +468,7 @@ describe('a section holding an array', () => {
   function renderArray(access: readonly AccessEntry[], log: Log): void {
     render(
       <FormProvider compiled={ARRAY_SCHEMA} initialValues={ARRAY_VALUES} access={access}>
-        <ArrayProbe log={log} />
+        <ArrayReader log={log} />
       </FormProvider>,
     );
   }
@@ -499,7 +499,7 @@ describe('a section holding an array', () => {
 });
 
 describe('layout messages', () => {
-  function TextProbe({ log }: { readonly log: Log }): React.ReactElement {
+  function TextReader({ log }: { readonly log: Log }): React.ReactElement {
     const french = useFormatMessage('fr');
     const money = useFormatMessage(undefined, hostFormat);
     const section = useSection('sec_text', french);
@@ -513,7 +513,7 @@ describe('layout messages', () => {
     const log = createLog();
     render(
       <FormProvider compiled={TEXT_SCHEMA} initialValues={ADVANCED_VALUES} access={ADVANCED_ACCESS}>
-        <TextProbe log={log} />
+        <TextReader log={log} />
       </FormProvider>,
     );
 

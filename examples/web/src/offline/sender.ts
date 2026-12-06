@@ -1,5 +1,5 @@
 import { openBearerSession } from '../demo-session';
-import type { QueuedSubmission, SendOutcome } from './types';
+import type { QueuedSubmission, RefusalDetail, SendOutcome } from './types';
 
 /**
  * One queued submission's trip to the server.
@@ -29,10 +29,24 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  *
  * The status number, the server's reason code and the field id are the engine's vocabulary for
  * the refusal, not the reader's. The queue stores this sentence and paints it in a live region,
- * so the code stays out of it; the raw response is still available to whoever logs it.
+ * so the codes stay out of it; the same answer also carries them as structured detail for the
+ * operator inspecting the row.
  */
-export function refusalText(_status: number, _body: unknown): string {
+export function refusalText(): string {
   return 'The server refused this submission. One of the answers was not accepted.';
+}
+
+/** The status, reason code and field id one refusal answer states, when it states them. */
+function refusalDetailOf(status: number, body: unknown): RefusalDetail {
+  const refused = isRecord(body) ? body['refused'] : undefined;
+  if (!isRecord(refused)) return { status };
+  const reason = typeof refused['reason'] === 'string' ? refused['reason'] : undefined;
+  const fieldId = typeof refused['fieldId'] === 'string' ? refused['fieldId'] : undefined;
+  return {
+    status,
+    ...(reason === undefined ? {} : { reason }),
+    ...(fieldId === undefined ? {} : { fieldId }),
+  };
 }
 
 /**
@@ -46,7 +60,11 @@ export function outcomeFromResponse(status: number, body: unknown): SendOutcome 
   if (status >= 200 && status < 300) {
     const report = isRecord(body) ? body['report'] : undefined;
     if (typeof report === 'string') return { kind: 'accepted', report };
-    return { kind: 'refused', reason: 'The server answered without a sealed report.' };
+    return {
+      kind: 'refused',
+      reason: 'The server answered without a sealed report.',
+      detail: { status },
+    };
   }
   if (status >= 500 || status === 408 || status === 429) {
     return {
@@ -54,7 +72,7 @@ export function outcomeFromResponse(status: number, body: unknown): SendOutcome 
       reason: 'The server is busy or unavailable. The submission will be retried.',
     };
   }
-  return { kind: 'refused', reason: refusalText(status, body) };
+  return { kind: 'refused', reason: refusalText(), detail: refusalDetailOf(status, body) };
 }
 
 /** The REST path one submission is posted to, under the served API root. */
@@ -71,7 +89,7 @@ function requestTimeout(): AbortSignal {
 type CaptureOutcome =
   | { readonly kind: 'captured'; readonly signature: Readonly<Record<string, unknown>> }
   | { readonly kind: 'retry'; readonly reason: string }
-  | { readonly kind: 'refused'; readonly reason: string };
+  | { readonly kind: 'refused'; readonly reason: string; readonly detail: RefusalDetail };
 
 async function captureForSignature(
   apiBase: string,
@@ -108,9 +126,10 @@ async function captureForSignature(
     return {
       kind: 'refused',
       reason: 'The signer answered without a signature. The submission was not sent.',
+      detail: { status: response.status },
     };
   }
-  return { kind: 'refused', reason: refusalText(response.status, body) };
+  return { kind: 'refused', reason: refusalText(), detail: refusalDetailOf(response.status, body) };
 }
 
 /** Posts one record and classifies the answer without throwing. */

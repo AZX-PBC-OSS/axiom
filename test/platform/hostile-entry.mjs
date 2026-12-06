@@ -23,7 +23,7 @@ const stdoutWrite = process.stdout.write.bind(process.stdout);
 const write = (line) => stdoutWrite(`${line}\n`);
 const require = createRequire(`${repoRoot}/package.json`);
 
-/** The floor every shipped entry claims: the Hermes V1 / ES2023 set the packages target. */
+/** The APIs above the ES2022 floor every shipped entry claims, removed before the entry loads. */
 const FLOOR_OBJECT_MEMBERS = [
   ['Object', 'groupBy'],
   ['Array', 'fromAsync'],
@@ -106,7 +106,7 @@ function armAmbient() {
 }
 
 const MINIMAL_SCHEMA = {
-  schemaId: 'platform_probe',
+  schemaId: 'platform_floor',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [{ fieldId: 'f_a', primitive: 'decimal', control: 'decimal' }],

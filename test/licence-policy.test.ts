@@ -37,16 +37,16 @@ const LANE_SEVERITIES = 'UNKNOWN,MEDIUM,HIGH,CRITICAL';
 const PINNED_TRIVY_VERSION = 'v0.76.2';
 
 /**
- * Whether Trivy is installed. Probed in `beforeAll`, not at module scope: collection-time work
+ * Whether Trivy is installed. Checked in `beforeAll`, not at module scope: collection-time work
  * has no hook budget and races the rest of the pool. Missing Trivy is always a hard failure,
  * never a skip, so this gate can never pass vacuously without executing the scanner.
  */
 let trivyAvailable = false;
-function probeTrivy(): boolean {
+function checkTrivyAvailable(): boolean {
   return spawnSync('trivy', ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0;
 }
 beforeAll(() => {
-  trivyAvailable = probeTrivy();
+  trivyAvailable = checkTrivyAvailable();
 }, 30_000);
 
 const MISSING_TRIVY_MESSAGE =
@@ -73,32 +73,36 @@ afterAll(async () => {
 async function dependencyFixture(licence: string): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), 'axiom-licence-'));
   fixtures.push(root);
-  await mkdir(path.join(root, 'node_modules/probe-dependency'), { recursive: true });
+  await mkdir(path.join(root, 'node_modules/sample-dependency'), { recursive: true });
   await mkdir(path.join(root, '.github'), { recursive: true });
   await writeFile(
-    path.join(root, 'node_modules/probe-dependency/package.json'),
-    JSON.stringify({ name: 'probe-dependency', version: '1.0.0', license: licence }),
+    path.join(root, 'node_modules/sample-dependency/package.json'),
+    JSON.stringify({ name: 'sample-dependency', version: '1.0.0', license: licence }),
     'utf8',
   );
   await writeFile(
     path.join(root, 'package.json'),
     JSON.stringify({
-      name: 'probe',
+      name: 'licence-fixture',
       version: '1.0.0',
-      dependencies: { 'probe-dependency': '*' },
+      dependencies: { 'sample-dependency': '*' },
     }),
     'utf8',
   );
   await writeFile(
     path.join(root, 'package-lock.json'),
     JSON.stringify({
-      name: 'probe',
+      name: 'licence-fixture',
       version: '1.0.0',
       lockfileVersion: 3,
       requires: true,
       packages: {
-        '': { name: 'probe', version: '1.0.0', dependencies: { 'probe-dependency': '*' } },
-        'node_modules/probe-dependency': { version: '1.0.0' },
+        '': {
+          name: 'licence-fixture',
+          version: '1.0.0',
+          dependencies: { 'sample-dependency': '*' },
+        },
+        'node_modules/sample-dependency': { version: '1.0.0' },
       },
     }),
     'utf8',

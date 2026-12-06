@@ -1,4 +1,10 @@
-import type { OptionItem } from '@azx-pbc/axiom-runtime';
+import {
+  type OptionItem,
+  civilFromDays,
+  daysFromCivil,
+  formatPlainDate,
+  tryParsePlainDate,
+} from '@azx-pbc/axiom-runtime';
 import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
 
 /**
@@ -11,30 +17,70 @@ import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
  * is the render tree's and not a second control.
  */
 
-/** The hours a day offers, in the order the source lists them. */
-const BOOKABLE_HOURS = ['09:00', '11:00', '14:00'] as const;
+/**
+ * The visit windows this service books, in the order it offers them.
+ *
+ * The hours are the service's own, stated in UTC because that is what the wire holds: this device
+ * has no zone database, so it publishes the clock its crews keep rather than copying the
+ * requested date's wall hours into a `Z` stamp and calling them a local time. The numeric ids are
+ * the service's window identities; a booking is one window on one day, so the slot id below pairs
+ * the window with the day it falls on and a display name cannot orphan a held slot.
+ */
+const BOOKABLE_WINDOWS = [
+  { id: '1', start: '09:00', end: '11:00' },
+  { id: '2', start: '11:00', end: '13:00' },
+  { id: '3', start: '14:00', end: '16:00' },
+] as const;
 
 /** One dependency's wire value as the civil date the source reads, or `undefined`. */
 function dateDependency(value: OptionRequest['dependsOn'][string]): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** The slots one window offers; an absent bound offers none rather than a guessed date. */
-export function availabilityItems(start: string): readonly OptionItem[] {
-  return BOOKABLE_HOURS.map((hour, index) => {
-    const from = Number(hour.slice(0, 2));
-    return {
+/**
+ * The most days one answer offers.
+ *
+ * A booking window is a visit, not a season: a reader who states a year of dates should not wait
+ * for a thousand radios, so the device answers with the first fortnight of the window it was
+ * given.
+ */
+const MAX_BOOKABLE_DAYS = 14;
+
+/** Every civil day of the requested window, oldest first, bounded to `MAX_BOOKABLE_DAYS`. */
+function bookableDays(start: string, end: string): readonly string[] {
+  const from = tryParsePlainDate(start);
+  const to = tryParsePlainDate(end);
+  if (from === undefined || to === undefined) return [];
+  const first = daysFromCivil(from.year, from.month, from.day);
+  const last = daysFromCivil(to.year, to.month, to.day);
+  const days: string[] = [];
+  for (let day = first; day <= last && days.length < MAX_BOOKABLE_DAYS; day += 1) {
+    days.push(formatPlainDate(civilFromDays(day)));
+  }
+  return days;
+}
+
+/**
+ * The slots a requested window offers; a window without a readable bound offers none rather than
+ * a guessed date.
+ *
+ * A visit can fall on any day of the window the form states, so the offer states every day of it
+ * and pairs each window id with the civil day in `slotId`. `labelKey` is left empty so the active
+ * locale's native display port formats the date and UTC clock range instead of hard-coding English
+ * prose or raw ISO dates.
+ */
+export function availabilityItems(start: string, end: string): readonly OptionItem[] {
+  return bookableDays(start, end).flatMap((day) =>
+    BOOKABLE_WINDOWS.map((window) => ({
       value: {
-        slotId: `slot_${String(index + 1)}`,
-        localDate: start,
-        start: `${start}T${hour}:00.000Z`,
-        end: `${start}T${String(from + 2).padStart(2, '0')}:00:00.000Z`,
+        slotId: `slot_${window.id}_${day}`,
+        localDate: day,
+        start: `${day}T${window.start}:00.000Z`,
+        end: `${day}T${window.end}:00.000Z`,
       },
-      // The artifact declares no message key for a host-offered slot, so the host states none
-      // and the control prints the value's own text.
       labelKey: '',
-    };
-  });
+    })),
+  );
 }
 
 /**
@@ -47,7 +93,7 @@ export const availabilitySource: OptionLoader = async (request) => {
   const start = dateDependency(request.dependsOn['f_start_date']);
   const end = dateDependency(request.dependsOn['f_end_date']);
   if (start === undefined || end === undefined) return { items: [], nextCursor: null };
-  return { items: availabilityItems(start), nextCursor: null };
+  return { items: availabilityItems(start, end), nextCursor: null };
 };
 
 /**

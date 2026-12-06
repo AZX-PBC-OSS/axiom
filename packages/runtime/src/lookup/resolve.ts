@@ -107,7 +107,7 @@ export function decideInputs(
 
 /**
  * `decide_keys(table, keys, asOf?)`: the key vector a decision table is
- * probed with, in declaration order. The language has no record literal, so a caller that
+ * queried with, in declaration order. The language has no record literal, so a caller that
  * holds the key values can name them directly instead of fabricating an input record.
  */
 export function decideKeyVector(

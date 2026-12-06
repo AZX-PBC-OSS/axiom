@@ -53,7 +53,7 @@ const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 };
 
 /** One laptop-shaped document whose option domains have three different wire types. */
-function probeDocument(): Json {
+function baseDocument(): Json {
   return {
     schemaId: 's_option_availability',
     schemaVersion: 1,
@@ -214,11 +214,11 @@ function withOption(
   return { ...document, fields: patch(document['fields'] as readonly unknown[]) };
 }
 
-/** The probe with its record array held inside a record rather than at the document root. */
+/** The base document with its record array held inside a record rather than at the document root. */
 function withLinesInRecord(document: Json): Json {
   const fields = document['fields'] as Json[];
   const lines = fields.find((field) => field['fieldId'] === 'f_lines');
-  if (lines === undefined) throw new Error('the probe lost its array');
+  if (lines === undefined) throw new Error('the fixture lost its array');
   return {
     ...document,
     fields: [
@@ -229,13 +229,13 @@ function withLinesInRecord(document: Json): Json {
 }
 
 /**
- * The probe with its member array held inside another array's row, so the member's rows need two
+ * The base document with its member array held inside another array's row, so the member's rows need two
  * keys to name.
  */
 function withNestedLines(document: Json): Json {
   const fields = document['fields'] as Json[];
   const lines = fields.find((field) => field['fieldId'] === 'f_lines');
-  if (lines === undefined) throw new Error('the probe lost its array');
+  if (lines === undefined) throw new Error('the fixture lost its array');
   return {
     ...document,
     fields: [
@@ -252,7 +252,7 @@ function withNestedLines(document: Json): Json {
 }
 
 /**
- * The probe plus an array of codes held inside another array's row, whose own options state a
+ * The base document plus an array of codes held inside another array's row, whose own options state a
  * condition.
  */
 function withNestedArrayOptions(document: Json): Json {
@@ -320,12 +320,12 @@ function diagnosticsOf(document: Json): readonly SchemaDiagnostic[] {
   return result.ok ? [] : result.diagnostics;
 }
 
-/** The one diagnostic a probe expects, so a case cannot pass on a different refusal. */
+/** The one diagnostic a test expects, so a case cannot pass on a different refusal. */
 function refusal(document: Json): SchemaDiagnostic {
   const diagnostics = diagnosticsOf(document);
   expect(diagnostics).toHaveLength(1);
   const [diagnostic] = diagnostics;
-  if (diagnostic === undefined) throw new Error('the probe compiled');
+  if (diagnostic === undefined) throw new Error('the document compiled unexpectedly');
   return diagnostic;
 }
 
@@ -390,7 +390,7 @@ function behaviourHashOf(schema: CompiledSchema): string {
 
 describe('a declared option’s availability', () => {
   it('compiles the condition, its reason and its arguments onto the field tree', () => {
-    const schema = compiledOf(probeDocument());
+    const schema = compiledOf(baseDocument());
     const option = optionOf(schema, 'f_ram', 'r128');
     expect(print(option.availableWhen)).toBe('f_cpu == "c40"');
     expect(option.unavailableMessageKey).toBe('msg.ram.reason');
@@ -400,7 +400,7 @@ describe('a declared option’s availability', () => {
   });
 
   it('recompiles to an identical artifact after the printer writes the conditions back', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const schema = compiledOf(document);
     const rewritten = withOption(
       withOption(document, 'f_speed', 60, {
@@ -416,9 +416,9 @@ describe('a declared option’s availability', () => {
   });
 
   it('moves the behaviour identity, so two artifacts that decide differently cannot share one', () => {
-    const withCondition = compiledOf(probeDocument());
+    const withCondition = compiledOf(baseDocument());
     const withoutCondition = compiledOf(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         availableWhen: undefined,
         unavailableMessageKey: undefined,
         unavailableParams: undefined,
@@ -432,7 +432,7 @@ describe('a declared option’s availability', () => {
   });
 
   it('evaluates a row member’s option in its own row’s scope', () => {
-    const schema = compiledOf(probeDocument());
+    const schema = compiledOf(baseDocument());
     const option = optionOf(schema, 'f_size', 'm');
     expect(print(option.availableWhen)).toBe('$it.f_code != "FREE"');
     // An alternative on a row member's option names the row the reader is looking at, and the
@@ -445,7 +445,7 @@ describe('a declared option’s availability', () => {
   });
 
   it('compiles a row option whose array is held inside a record', () => {
-    const schema = compiledOf(withLinesInRecord(probeDocument()));
+    const schema = compiledOf(withLinesInRecord(baseDocument()));
     const option = optionOf(schema, 'f_size', 'm');
     expect(print(option.availableWhen)).toBe('$it.f_code != "FREE"');
     expect(operationAt(option, 0, 0)).toMatchObject({
@@ -454,9 +454,9 @@ describe('a declared option’s availability', () => {
   });
 
   it('checks a closed code through a record nested in the option’s array row', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     const lines = (board['fields'] as Json[]).find((field) => field['fieldId'] === 'f_lines');
-    if (lines === undefined) throw new Error('the probe lost its array');
+    if (lines === undefined) throw new Error('the fixture lost its array');
     const key = (lines['fields'] as Json[]).find((field) => field['fieldId'] === 'f_code');
     lines['fields'] = [
       key,
@@ -497,11 +497,11 @@ describe('a declared option’s availability', () => {
   });
 
   it('checks a closed code in a row of an array held inside a record', () => {
-    const board = withOption(probeDocument(), 'f_size', 'm', {
+    const board = withOption(baseDocument(), 'f_size', 'm', {
       availableWhen: '$it.f_processor == "c48"',
     });
     const lines = (board['fields'] as Json[]).find((field) => field['fieldId'] === 'f_lines');
-    if (lines === undefined) throw new Error('the probe lost its array');
+    if (lines === undefined) throw new Error('the fixture lost its array');
     (lines['fields'] as Json[]).push({
       fieldId: 'f_processor',
       primitive: 'string',
@@ -522,12 +522,12 @@ describe('a declared option’s availability', () => {
   it.each(['$it', '$row'] as const)(
     'checks a reason select against an option field reached through %s in a record-held array row',
     (binder) => {
-      const board = withOption(probeDocument(), 'f_size', 'm', {
+      const board = withOption(baseDocument(), 'f_size', 'm', {
         unavailableMessageKey: 'msg.lines.reason',
         unavailableParams: { processor: `${binder}.f_processor` },
       });
       const lines = (board['fields'] as Json[]).find((field) => field['fieldId'] === 'f_lines');
-      if (lines === undefined) throw new Error('the probe lost its array');
+      if (lines === undefined) throw new Error('the fixture lost its array');
       (lines['fields'] as Json[]).push({
         fieldId: 'f_processor',
         primitive: 'string',
@@ -557,21 +557,21 @@ describe('a declared option’s availability', () => {
 
 describe('the option codes an availability condition is keyed against', () => {
   it('keys a boolean domain, whose codes are the strings its control maps', () => {
-    const schema = compiledOf(probeDocument());
+    const schema = compiledOf(baseDocument());
     const option = optionOf(schema, 'f_gift', 'false');
     expect(option.code).toBe('false');
     expect(print(option.availableWhen)).toBe('f_gift == true');
   });
 
   it('keys a duration domain, whose codes are the whole amounts it offers', () => {
-    const schema = compiledOf(probeDocument());
+    const schema = compiledOf(baseDocument());
     const option = optionOf(schema, 'f_speed', 60);
     expect(option.code).toBe(60);
     expect(print(option.availableWhen)).toBe('duration_minutes(f_speed) > 30');
   });
 
   it('keys an integer domain without converting its codes to text', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     (board['fields'] as Json[]).push({
       fieldId: 'f_rating',
       primitive: 'integer',
@@ -589,7 +589,7 @@ describe('the option codes an availability condition is keyed against', () => {
 
   it('refuses a condition that names a code its own domain does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpu == "c48"' }),
+      withOption(baseDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpu == "c48"' }),
     );
     expect(diagnostic.code).toBe('UNKNOWN_OPTION');
     expect(diagnostic.path).toBe('$.fields[2].options[1].availableWhen');
@@ -598,7 +598,7 @@ describe('the option codes an availability condition is keyed against', () => {
   });
 
   it('refuses an integer condition that names a code the field does not declare', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     (board['fields'] as Json[]).push({
       fieldId: 'f_rating',
       primitive: 'integer',
@@ -617,7 +617,7 @@ describe('the option codes an availability condition is keyed against', () => {
 
 describe('an option’s alternatives', () => {
   it('compiles through the same operation shapes a rule’s alternatives use', () => {
-    const schema = compiledOf(probeDocument());
+    const schema = compiledOf(baseDocument());
     const option = optionOf(schema, 'f_plan', 'gold');
     expect(option.suggests ?? []).toHaveLength(1);
     expect(alternativeAt(option, 0).labelKey).toBe('msg.alt.cpu');
@@ -630,7 +630,7 @@ describe('an option’s alternatives', () => {
 
   it('refuses an alternative that writes a field the document does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         suggests: [
           {
             labelKey: 'msg.alt.ram',
@@ -647,7 +647,7 @@ describe('an option’s alternatives', () => {
   });
 
   it('refuses an alternative that writes a field a compute owns', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     (board['fields'] as Json[]).push({
       fieldId: 'f_total',
       primitive: 'integer',
@@ -679,7 +679,7 @@ describe('an option’s alternatives', () => {
 
   it('refuses an alternative that writes a code the target domain does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         suggests: [
           {
             labelKey: 'msg.alt.cpu',
@@ -697,7 +697,7 @@ describe('an option’s alternatives', () => {
 
   it('refuses an alternative whose value expression does not produce the target’s type', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         suggests: [
           {
             labelKey: 'msg.alt.ram',
@@ -715,7 +715,7 @@ describe('an option’s alternatives', () => {
 
   it('refuses an alternative label the catalogue does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         suggests: [
           {
             labelKey: 'msg.alt.missing',
@@ -730,7 +730,7 @@ describe('an option’s alternatives', () => {
   });
 
   it('refuses an interpolated alternative label, which has no parameter block', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     board['messages'] = {
       ...(board['messages'] as Json),
       'msg.alt.interpolated': { en: 'Use the alternative for {cores} cores' },
@@ -756,7 +756,7 @@ describe('an availability member and the condition it belongs to', () => {
   const OPTION_PATH = '$.fields[2].options[1]';
 
   it('accepts all four members together', () => {
-    const board = withOption(probeDocument(), 'f_ram', 'r128', {
+    const board = withOption(baseDocument(), 'f_ram', 'r128', {
       suggests: [
         {
           labelKey: 'msg.alt.ram',
@@ -772,7 +772,7 @@ describe('an availability member and the condition it belongs to', () => {
   });
 
   it('accepts a condition without a declared reason, which a host states generically', () => {
-    const board = withOption(probeDocument(), 'f_ram', 'r128', {
+    const board = withOption(baseDocument(), 'f_ram', 'r128', {
       availableWhen: 'f_cpu == "c40"',
       unavailableMessageKey: undefined,
       unavailableParams: undefined,
@@ -784,7 +784,7 @@ describe('an availability member and the condition it belongs to', () => {
 
   it('refuses a reason that states nothing about when it applies', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         availableWhen: undefined,
         unavailableParams: undefined,
       }),
@@ -798,7 +798,7 @@ describe('an availability member and the condition it belongs to', () => {
 
   it('refuses arguments that state nothing about when they apply', () => {
     const diagnostics = diagnosticsOf(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         availableWhen: undefined,
         unavailableMessageKey: undefined,
       }),
@@ -820,7 +820,7 @@ describe('an availability member and the condition it belongs to', () => {
 
   it('refuses arguments with no sentence to fill', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { unavailableMessageKey: undefined }),
+      withOption(baseDocument(), 'f_ram', 'r128', { unavailableMessageKey: undefined }),
     );
     expect(diagnostic.code).toBe('SCHEMA_INVALID');
     expect(diagnostic.path).toBe(OPTION_PATH);
@@ -830,7 +830,7 @@ describe('an availability member and the condition it belongs to', () => {
 
   it('refuses alternatives that no condition makes reachable', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', {
+      withOption(baseDocument(), 'f_ram', 'r128', {
         availableWhen: undefined,
         unavailableMessageKey: undefined,
         unavailableParams: undefined,
@@ -852,7 +852,7 @@ describe('an availability member and the condition it belongs to', () => {
 describe('an availability declaration the compiler refuses', () => {
   it('refuses a condition that produces no outcome', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpu' }),
+      withOption(baseDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpu' }),
     );
     expect(diagnostic.code).toBe('TYPE_MISMATCH');
     expect(diagnostic.path).toBe('$.fields[2].options[1].availableWhen');
@@ -864,7 +864,7 @@ describe('an availability declaration the compiler refuses', () => {
 
   it('refuses a condition that reads a field the document does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpus == "c40"' }),
+      withOption(baseDocument(), 'f_ram', 'r128', { availableWhen: 'f_cpus == "c40"' }),
     );
     expect(diagnostic.code).toBe('UNKNOWN_IDENTIFIER');
     expect(diagnostic.path).toBe('$.fields[2].options[1].availableWhen');
@@ -874,7 +874,7 @@ describe('an availability declaration the compiler refuses', () => {
 
   it('refuses a reason message the catalogue does not declare', () => {
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { unavailableMessageKey: 'msg.ram.why' }),
+      withOption(baseDocument(), 'f_ram', 'r128', { unavailableMessageKey: 'msg.ram.why' }),
     );
     expect(diagnostic.code).toBe('UNRESOLVED_MESSAGE_KEY');
     expect(diagnostic.path).toBe('$.fields[2].options[1].unavailableMessageKey');
@@ -885,7 +885,7 @@ describe('an availability declaration the compiler refuses', () => {
     // The option keeps its reason and drops the arguments, which is the declaration an author
     // reaches by writing the sentence first.
     const diagnostic = refusal(
-      withOption(probeDocument(), 'f_ram', 'r128', { unavailableParams: undefined }),
+      withOption(baseDocument(), 'f_ram', 'r128', { unavailableParams: undefined }),
     );
     expect(diagnostic.code).toBe('MESSAGE_BINDING');
     expect(diagnostic.path).toBe('$.fields[2].options[1].unavailableMessageKey');
@@ -897,7 +897,7 @@ describe('an availability declaration the compiler refuses', () => {
   it.each(['host', 'field'] as const)(
     'refuses availability on a field whose codes come from a %s `optionSource`',
     (kind) => {
-      const board = probeDocument();
+      const board = baseDocument();
       const fields = board['fields'] as Json[];
       const ram = fields[2] as Json;
       fields[2] = {
@@ -947,9 +947,9 @@ describe('the table a condition reads', () => {
     return compiled.dataset.declaration;
   }
 
-  /** The probe document, with one option condition that reads the pinned table and no rule read. */
+  /** The base document, with one option condition that reads the pinned table and no rule read. */
   function tableDocument(members?: Readonly<Record<string, unknown>>): Json {
-    const board = probeDocument();
+    const board = baseDocument();
     board['datasets'] = [{ tableId: 't_codes', tableVersion: 1 }];
     board['rules'] = [];
     return withOption(
@@ -1040,7 +1040,7 @@ describe('an availability answer a binding cannot carry', () => {
     // A row of a nested array needs two keys to name, and v1 states one, so the device could not
     // key this answer to a row: the declaration is refused rather than compiled into a condition
     // no evaluation reaches.
-    const diagnostic = refusal(withNestedLines(probeDocument()));
+    const diagnostic = refusal(withNestedLines(baseDocument()));
     expect(diagnostic.code).toBe('INVALID_RULE_SCOPE');
     expect(diagnostic.path).toBe('$.fields[7].fields[1].fields[1].options[1].availableWhen');
     expect(diagnostic.detail).toContain('`f_lines`');
@@ -1051,7 +1051,7 @@ describe('an availability answer a binding cannot carry', () => {
   it('refuses a condition on the options of an array that itself sits in a row', () => {
     // A nested array's rows each hold their own domain, and the runtime keys an availability
     // answer by one row key: the outer row does not name which inner row the answer belongs to.
-    const diagnostic = refusal(withNestedArrayOptions(probeDocument()));
+    const diagnostic = refusal(withNestedArrayOptions(baseDocument()));
     expect(diagnostic.code).toBe('INVALID_RULE_SCOPE');
     expect(diagnostic.path).toBe('$.fields[8].fields[1].options[1].availableWhen');
     expect(diagnostic.detail).toContain('an array whose rows each hold their own domain');
@@ -1061,7 +1061,7 @@ describe('an availability answer a binding cannot carry', () => {
 
 describe('an option that declares no availability', () => {
   it('keeps the members it always carried and no others', () => {
-    const schema = compiledOf(withoutAvailability(probeDocument()));
+    const schema = compiledOf(withoutAvailability(baseDocument()));
     for (const fieldId of ['f_cpu', 'f_ram', 'f_plan', 'f_gift', 'f_size']) {
       for (const option of fieldOf(schema, fieldId).options ?? []) {
         expect(Object.keys(option).sort()).toEqual(['code', 'labelKey']);
@@ -1072,7 +1072,7 @@ describe('an option that declares no availability', () => {
   });
 
   it('keeps the declaration alive when its condition is the only reference to a field', () => {
-    const board = probeDocument();
+    const board = baseDocument();
     // `f_cores` is placed by no layout node, so the one option condition is the only consumer the
     // declaration has.
     board['layout'] = (board['layout'] as Json[]).filter((node) => node['fieldId'] !== 'f_cores');
@@ -1088,7 +1088,7 @@ describe('an option that declares no availability', () => {
   });
 
   it('keeps a declaration alive when only an option alternative writes it', () => {
-    const board = withoutAvailability(probeDocument());
+    const board = withoutAvailability(baseDocument());
     board['rules'] = [];
     board['layout'] = (board['layout'] as Json[]).filter((node) => node['fieldId'] !== 'f_cpu');
     const withWrite = withOption(board, 'f_ram', 'r128', {

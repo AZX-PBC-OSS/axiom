@@ -75,7 +75,7 @@ function createLog(): Log {
   return { fields: new Map(), summaries: new Map(), handles: new Map() };
 }
 
-function Probe({ log }: { readonly log: Log }): ReactElement {
+function FieldReader({ log }: { readonly log: Log }): ReactElement {
   log.fields.set('f_open', useField('f_open'));
   log.summaries.set('current', useFormState());
   log.handles.set('current', useForm());
@@ -96,7 +96,7 @@ function mount(rules: readonly CompiledRule[], value = 'nope'): Log {
       initialValues={{ f_open: value }}
       access={ACCESS}
     >
-      <Probe log={log} />
+      <FieldReader log={log} />
     </FormProvider>,
   );
   return log;

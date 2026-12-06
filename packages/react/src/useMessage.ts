@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { directionOf, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
+import { directionOf } from '@azx-pbc/axiom-runtime';
 import type { Direction } from '@azx-pbc/axiom-runtime';
 import { hostMessageFormatter, messageFormatter } from './store/messages.js';
 import type { FormatValue, MessageArgument, MessageFormatter } from './store/messages.js';
@@ -20,8 +20,8 @@ export function useMessage(
   key: string,
   params?: Readonly<Record<string, MessageArgument>>,
 ): string {
-  const { store } = useFormSession('useMessage');
-  return messageFormatter(store.compiled, undefined)(key, params);
+  const { store, candidate } = useFormSession('useMessage');
+  return messageFormatter(store.presentationFor(candidate), undefined)(key, params);
 }
 
 /**
@@ -38,10 +38,13 @@ export function useMessage(
  * key the artifact itself declared.
  */
 export function useFormatMessage(locale?: string, formatValue?: FormatValue): MessageFormatter {
-  const { store } = useFormSession('useFormatMessage');
+  const { store, candidate } = useFormSession('useFormatMessage');
+  // The catalogue is the one this render paints with, so a mount recompiled for another locale
+  // hands back a formatter bound to the new words rather than the previous mount's.
+  const presentation = store.presentationFor(candidate);
   return useMemo(
-    () => hostMessageFormatter(store.compiled, locale, formatValue),
-    [store, locale, formatValue],
+    () => hostMessageFormatter(presentation, locale, formatValue),
+    [presentation, locale, formatValue],
   );
 }
 
@@ -53,14 +56,16 @@ export function useFormatMessage(locale?: string, formatValue?: FormatValue): Me
  * artifact answers its one locale. The answer is the `dir` a host paints on the element that
  * holds the text; the library never mutates `document.documentElement`.
  *
- * Call it beside `useFormatMessage(locale)` so the direction and the words always describe the
- * same locale. Changing `locale` re-renders the caller and leaves the form session and its values
- * in place. Prefer `useLocaleAttributes` when the host also needs the resolved language tag.
+ * Call it beside `useFormatMessage(locale)` so both resolve the request through the same source
+ * catalogue. A preview that mixes translated and borrowed messages can still need per-message
+ * language attribution. Changing `locale` re-renders the caller and leaves the form session and
+ * its values in place. Prefer `useLocaleAttributes` when the host also needs the resolved tag.
  */
 export function useDirection(locale?: string): Direction {
-  const { store } = useFormSession('useDirection');
-  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0];
-  const resolution = resolveSchemaLocale(store.compiled, requested);
+  const { store, candidate } = useFormSession('useDirection');
+  const presentation = store.presentationFor(candidate);
+  const requested = locale ?? presentation.defaultLocale ?? presentation.locales?.[0];
+  const resolution = presentation.resolveLocale(requested);
   return directionOf(resolution.ok ? resolution.locale : (requested ?? ''));
 }
 
@@ -81,9 +86,10 @@ export interface LocaleAttributes {
 }
 
 export function useLocaleAttributes(locale?: string): LocaleAttributes {
-  const { store } = useFormSession('useLocaleAttributes');
-  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0] ?? 'en';
-  const resolution = resolveSchemaLocale(store.compiled, requested);
+  const { store, candidate } = useFormSession('useLocaleAttributes');
+  const presentation = store.presentationFor(candidate);
+  const requested = locale ?? presentation.defaultLocale ?? presentation.locales?.[0] ?? 'en';
+  const resolution = presentation.resolveLocale(requested);
   const resolved = resolution.ok ? resolution.locale : requested.replaceAll('_', '-');
   return { lang: resolved, dir: directionOf(resolved) };
 }

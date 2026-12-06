@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement, ReactNode } from 'react';
+import { useBindingAttempt } from '@azx-pbc/axiom-react';
 import {
   AxiomDecimal,
   DECIMAL_TEXT_PATTERN,
@@ -15,6 +16,7 @@ import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';
 import { useHostActions, useLocale } from './host.js';
 import type { HostPositionResult } from './host.js';
+import { usePendingTriggerFocus } from './pending-focus.js';
 
 /**
  * One `coordinate` value with two ways to answer it.
@@ -39,11 +41,15 @@ export interface CoordinateEditorProps {
   readonly controlId: string;
   /** The binding the host action acts on. */
   readonly fieldId: string;
+  /** The repeating-row key when this coordinate sits inside a repeating record. */
+  readonly rowKey?: string | number;
   /** The field's label and required marker, already translated for this page. */
   readonly legend: ReactNode;
   readonly label: string;
   readonly value: WireValue | undefined;
   readonly setValue: (value: WireValue) => boolean;
+  /** The binding's stable writer, retired when reset starts a fresh session. */
+  readonly sessionWriter: (value: WireValue) => void;
   readonly describedBy: string | undefined;
   readonly required: boolean;
   readonly invalid: boolean;
@@ -198,10 +204,12 @@ function ManualMember({
 export function CoordinateEditor({
   controlId,
   fieldId,
+  rowKey,
   legend,
   label,
   value,
   setValue,
+  sessionWriter,
   describedBy,
   required,
   invalid,
@@ -214,6 +222,21 @@ export function CoordinateEditor({
   const published = draftOf(value);
   const [draft, setDraft] = useState<CoordinateDraft | undefined>(undefined);
   const [state, setState] = useState<CaptureState>(IDLE);
+  const triggerRef = usePendingTriggerFocus(state.kind === 'requesting');
+  /**
+   * The point the reader has typed, advanced by every manual edit.
+   *
+   * A position fix is the longest wait this control makes of a reader, so typing while it is
+   * pending is ordinary. The request that was in flight when the edit happened describes a point
+   * the reader has already replaced, and its answer may neither write that point back nor
+   * announce a capture over it.
+   */
+  const manualEditVersion = useRef(0);
+  const asyncBinding = useBindingAttempt(sessionWriter, () => {
+    manualEditVersion.current += 1;
+    setDraft(undefined);
+    setState(IDLE);
+  });
   const shown = draft ?? published;
   const latitudeParse = parseCoordinateMember(shown.latitude, LATITUDE_LOW, LATITUDE_HIGH);
   const longitudeParse = parseCoordinateMember(shown.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
@@ -230,20 +253,20 @@ export function CoordinateEditor({
         ? copy.coordinateNotDecimal(copy.coordinateLongitude())
         : undefined;
   const change = (member: 'latitude' | 'longitude', text: string): void => {
+    manualEditVersion.current += 1;
     const next = { ...shown, [member]: text };
     setDraft(next);
     // A manual edit is a new point; a captured radius describes the old one and cannot travel.
-    setState(IDLE);
+    // A request that is still outstanding stays outstanding: its button must not look ready for
+    // a second request while the first is unanswered, even though its answer is now stale.
+    setState((current) => (current.kind === 'requesting' ? current : IDLE));
     const latitude = parseCoordinateMember(next.latitude, LATITUDE_LOW, LATITUDE_HIGH);
     const longitude = parseCoordinateMember(next.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
     if (latitude.kind === 'value' && longitude.kind === 'value') {
       const record: WireRecord = { latitude: latitude.value, longitude: longitude.value };
-      if (!sameWireValue(record, value)) {
-        const accepted = setValue(record);
-        if (!accepted) {
-          setState({ kind: 'failed', sentence: copy.writeRefused() });
-        }
-      }
+      // A refused point is the field's own refusal: the region beside the control states why the
+      // record kept its previous value, so the editor stays on the answer the reader typed.
+      if (!sameWireValue(record, value)) setValue(record);
       return;
     }
     // The stored value was a complete point and this edit no longer states one. Keeping it would
@@ -254,23 +277,27 @@ export function CoordinateEditor({
       parseCoordinateMember(published.latitude, LATITUDE_LOW, LATITUDE_HIGH).kind === 'value' &&
       parseCoordinateMember(published.longitude, LONGITUDE_LOW, LONGITUDE_HIGH).kind === 'value';
     if (storedComplete) {
-      const accepted = setValue(null);
-      if (!accepted) {
-        setState({ kind: 'failed', sentence: copy.writeRefused() });
-      }
+      setValue(null);
     }
   };
   const blur = (): void => {
-    if (
-      latitudeParse.kind === 'value' &&
-      longitudeParse.kind === 'value' &&
-      state.kind !== 'failed'
-    ) {
-      setDraft(undefined);
-    }
+    // A draft the record holds is the answer now, so the control may follow a reset again. A draft
+    // the record refused stays on screen so the reader can correct it rather than losing it.
+    const complete =
+      latitudeParse.kind === 'value' && longitudeParse.kind === 'value'
+        ? { latitude: latitudeParse.value, longitude: longitudeParse.value }
+        : undefined;
+    if (complete !== undefined && sameWireValue(complete, value)) setDraft(undefined);
     onBlur();
   };
-  const settle = (result: HostPositionResult): void => {
+  const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    if (editVersion !== manualEditVersion.current) {
+      // The reader typed the point while this request was pending. The request is over, so the
+      // control stops claiming to wait, and its fix cannot replace the typed answer.
+      setState(IDLE);
+      return;
+    }
     switch (result.outcome) {
       case 'granted': {
         const latitude = canonicalCoordinateText(result.latitude);
@@ -297,7 +324,9 @@ export function CoordinateEditor({
           ...(accuracyText === undefined ? {} : { accuracy: accuracyText }),
         });
         if (!accepted) {
-          setState({ kind: 'failed', sentence: copy.writeRefused() });
+          // The field's refusal region states why the record kept its previous point; the
+          // capture itself is over, so the editor returns to its idle state.
+          setState(IDLE);
           return;
         }
         setDraft(undefined);
@@ -319,7 +348,12 @@ export function CoordinateEditor({
         return;
     }
   };
-  const failure = (error: unknown): void => {
+  const failure = (error: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    if (editVersion !== manualEditVersion.current) {
+      setState(IDLE);
+      return;
+    }
     setState({
       kind: 'failed',
       sentence: copy.positionFailed(),
@@ -328,13 +362,21 @@ export function CoordinateEditor({
   };
   const capture = (): void => {
     if (capturePosition === undefined) return;
+    const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
     setState({ kind: 'requesting' });
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
-      void capturePosition(fieldId).then(settle, failure);
+      void capturePosition(fieldId, {
+        label,
+        ...(rowKey === undefined ? {} : { rowKey }),
+      }).then(
+        (result) => settle(result, editVersion, attempt),
+        (error: unknown) => failure(error, editVersion, attempt),
+      );
     } catch (error) {
-      failure(error);
+      failure(error, editVersion, attempt);
     }
   };
   const status = ((): ReactNode => {
@@ -406,6 +448,7 @@ export function CoordinateEditor({
       {capturePosition === undefined ? null : (
         <div className="ax-location-capture">
           <button
+            ref={triggerRef}
             type="button"
             className="ax-button ax-button--secondary"
             onClick={capture}

@@ -164,6 +164,7 @@ afterEach(() => {
   cleanup();
   restorePlatformStubs();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('no device is opened on mount', () => {
@@ -261,6 +262,63 @@ describe('a denied camera', () => {
   });
 });
 
+describe('a combined camera and microphone request that failed', () => {
+  async function failCombined(): Promise<void> {
+    const refused = platformWith({
+      getUserMedia: async () => {
+        throw new DOMException('missing', 'NotFoundError');
+      },
+      recorderMime: () => 'video/webm',
+    });
+    const { unmount } = render(
+      <MediaCapture
+        name="Site video"
+        accept={['video/*']}
+        platform={refused}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera and microphone' }));
+    const alert = await screen.findByRole('alert');
+    // The sentence names the pair: the browser answered for "camera and microphone", not for
+    // either device alone.
+    expect(alert.textContent).toContain('No camera or microphone was found on this device');
+    unmount();
+  }
+
+  it('does not record the failure against the camera', async () => {
+    await failCombined();
+    const getUserMedia = vi.fn(async () => fakeStream().stream);
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({ getUserMedia })}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    expect(await screen.findByLabelText('Live camera view')).not.toBeNull();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record the failure against the microphone', async () => {
+    await failCombined();
+    const getUserMedia = vi.fn(async () => fakeStream().stream);
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platformWith({ getUserMedia, recorderMime: () => 'audio/webm' })}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    expect(await screen.findByRole('button', { name: 'Start recording' })).not.toBeNull();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a file refused before the write', () => {
   it('names the file and the accepted type', async () => {
     const store = vi.fn(async () => MEDIA);
@@ -340,7 +398,27 @@ describe('a file that is accepted', () => {
     });
     const status = await screen.findByText('Saved.');
     expect(status.textContent).toBe('Saved.');
-    expect(screen.getByText('m_photo_1 · PNG · 2 KB')).toBeDefined();
+    expect(screen.getByText('PNG · 2 KB')).toBeDefined();
+  });
+
+  it('shows the host’s name for the stored reference and never its internal id', async () => {
+    const named: WireRecord = { ...MEDIA, id: 'm_internal_handle', name: 'site-photo.png' };
+    const store = vi.fn(async (_media: CapturedMedia) => named);
+    render(
+      <MediaCapture
+        name="Site photo"
+        accept={['image/png']}
+        platform={platformWith({})}
+        store={store}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: { files: [pngFile()] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this photo' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('site-photo.png · PNG · 2 KB')).toBeDefined();
+    expect(document.body.textContent).not.toContain('m_internal_handle');
   });
 });
 
@@ -363,6 +441,31 @@ describe('a granted camera', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Use this photo' }));
     await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
     expect(store.mock.calls[0]?.[0]).toMatchObject({ source: 'camera', mime: 'image/jpeg' });
+  });
+
+  it('names the live preview from the host copy table in every locale', async () => {
+    for (const locale of ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const) {
+      const fake = fakeStream();
+      render(
+        <LocaleContext.Provider value={locale}>
+          <MediaCapture
+            name="Cover photo"
+            accept={['image/*']}
+            platform={platformWith({ getUserMedia: async () => fake.stream })}
+            store={async () => MEDIA}
+          />
+        </LocaleContext.Provider>,
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: captureMessages(locale).startLive('image') }),
+      );
+      // The preview is the one thing the panel paints itself, so its name has to be a sentence
+      // the host's copy table can state: a literal here is a name no host can translate.
+      expect(
+        await screen.findByLabelText(captureMessages(locale).livePreview('image')),
+      ).toBeDefined();
+      cleanup();
+    }
   });
 
   it('stops every track when the panel unmounts', async () => {
@@ -414,6 +517,111 @@ describe('a recorder', () => {
       mime: 'audio/webm',
       source: 'recorder',
     });
+  });
+
+  it('persists the measured recording time rather than a count of timer ticks', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const store = vi.fn(async (_media: CapturedMedia) => MEDIA);
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture name="Voice note" accept={['audio/*']} platform={platform} store={store} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    const start = await screen.findByRole('button', { name: 'Start recording' });
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now');
+    clock.mockReturnValue(1_000);
+    fireEvent.click(start);
+    // A hidden tab can drop every tick it is throttled through; the elapsed clock still ran.
+    clock.mockReturnValue(13_000);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(screen.getByText('Recording · 0:12')).not.toBeNull();
+    recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    // The recorder's `stop` event lands in a later task, still under the same clock.
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.useRealTimers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this recording' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    expect(store.mock.calls[0]?.[0]).toMatchObject({ source: 'recorder', durationMs: 12_000 });
+    expect(screen.getByText('Recorded · 0:12')).not.toBeNull();
+  });
+
+  it('keeps a recorder failure when its final data and stop events arrive', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platform}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start recording' }));
+
+    act(() => {
+      recorder.recorder.onerror?.(new ErrorEvent('error'));
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Recording stopped unexpectedly',
+    );
+    // MediaRecorder reports an error, then flushes its final data and stop events. Neither later
+    // event may turn the failed recording into a capture the reader can store.
+    act(() => {
+      recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+      recorder.recorder.onstop?.(new Event('stop'));
+    });
+
+    expect(screen.getByRole('alert').textContent).toContain('Recording stopped unexpectedly');
+    expect(screen.queryByRole('button', { name: 'Use this recording' })).toBeNull();
+  });
+
+  it('does not restore a recording cancelled while its stop event was pending', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platform}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start recording' }));
+    recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Use microphone' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use this recording' })).toBeNull();
   });
 
   it('says the browser cannot record, and keeps the file path', () => {
@@ -573,14 +781,14 @@ describe('capture copy externalization', () => {
       name: 'Photo',
       reviewSize: '2 ko',
       tooLargeUnit: 'Mo',
-      storedLine: 'm_photo_1 · PNG · 2 ko',
+      storedLine: 'PNG · 2 ko',
     },
     {
       locale: 'ru',
       name: 'Фото',
       reviewSize: '2 КБ',
       tooLargeUnit: 'МБ',
-      storedLine: 'm_photo_1 · PNG · 2 КБ',
+      storedLine: 'PNG · 2 КБ',
     },
   ] as const)(
     'formats byte sizes in $locale for review, captured line, and size-limit alerts',
@@ -622,4 +830,44 @@ describe('capture copy externalization', () => {
       expect(await screen.findByText(storedLine)).toBeDefined();
     },
   );
+
+  it('formats known MIME types in the review file line via friendlyMediaType and omits unknown MIME types', () => {
+    const fileLabel = captureMessages('en').chooseFile('file');
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const { container, rerender } = render(
+      <MediaCapture name="Attachment" platform={platformWith({})} store={async () => MEDIA} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(fileLabel), {
+      target: {
+        files: [new File([new ArrayBuffer(2048)], 'contract.docx', { type: docxMime })],
+      },
+    });
+    const knownLine = container.querySelector('.ax-capture__file-line')?.textContent ?? '';
+    expect(knownLine).toBe('contract.docx · 2 KB · Word');
+    expect(knownLine).not.toContain('openxmlformats');
+
+    // Selecting a file with an unknown wire MIME type omits the type segment rather than echoing raw MIME.
+    rerender(
+      <MediaCapture
+        key="unknown"
+        name="Attachment"
+        platform={platformWith({})}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(fileLabel), {
+      target: {
+        files: [
+          new File([new ArrayBuffer(2048)], 'archive.custom', {
+            type: 'application/x-acme-custom',
+          }),
+        ],
+      },
+    });
+    const unknownLine = container.querySelector('.ax-capture__file-line')?.textContent ?? '';
+    expect(unknownLine).toBe('archive.custom · 2 KB');
+    expect(unknownLine).not.toContain('application/');
+    expect(unknownLine).not.toContain('x-acme-custom');
+  });
 });

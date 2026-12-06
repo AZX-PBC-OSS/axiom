@@ -7,6 +7,7 @@ import {
   signatureBinding,
   verifySignature,
 } from '@azx-pbc/axiom-runtime';
+import { exportSubmission as exportSubmissionFromEvaluateDoor } from '@azx-pbc/axiom-runtime/evaluate';
 import type { CompiledSchema, EvaluationInput } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -23,7 +24,9 @@ interface Declaration {
   readonly primitive?: string;
   readonly control?: string;
   readonly fields?: readonly Declaration[];
-  readonly rowKey?: { readonly mode: 'natural'; readonly fieldId: string };
+  readonly rowKey?:
+    | { readonly mode: 'natural'; readonly fieldId: string }
+    | { readonly mode: 'assigned' };
   readonly onHide?: string;
   readonly covers?: readonly string[];
 }
@@ -134,6 +137,17 @@ const HIDDEN: EvaluationInput = {
 const SHOWN: EvaluationInput = {
   values: { f_flag: true, f_note: 'captured', f_keep: 'kept' },
 };
+
+/** The refusal an export raised, failing loudly when it did not raise one. */
+function refusalOf(action: () => unknown): AxiomError {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof AxiomError) return error;
+    throw error;
+  }
+  throw new Error('the export succeeded when it should have been refused');
+}
 
 describe('a hidden field under the document policy', () => {
   const hiding = [hides('f_note')];
@@ -540,17 +554,6 @@ describe('the effective policy and the refusal it can raise', () => {
     values: { f_flag: false, f_note: SECRET, f_keep: 'kept' },
   });
 
-  /** The refusal this export raised, failing loudly when it did not raise one. */
-  const refusalOf = (action: () => unknown): AxiomError => {
-    try {
-      action();
-    } catch (error) {
-      if (error instanceof AxiomError) return error;
-      throw error;
-    }
-    throw new Error('the export succeeded when it should have been refused');
-  };
-
   it.each([
     { policy: 'exclude', expected: { f_flag: false, f_keep: 'kept' } },
     { policy: 'preserve', expected: { f_flag: false, f_note: SECRET, f_keep: 'kept' } },
@@ -627,5 +630,193 @@ describe('the effective policy and the refusal it can raise', () => {
     // The diagnostic says which target it covers, never the value behind it.
     expect(refusal.message).not.toContain(SECRET);
     expect(String(refusal)).not.toContain(SECRET);
+  });
+});
+
+/**
+ * An array whose row ids only the session holds (`[IDENT-2.1.4]`): no member of the record carries
+ * the key, so a row-addressed rule, access entry, redaction or covered target resolves only
+ * through the manifest `exportSubmission` forwards.
+ */
+describe('projecting a host-assigned array', () => {
+  const ASSIGNED_FIELDS: readonly Declaration[] = [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'assigned' },
+      fields: [
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      ],
+    },
+    {
+      fieldId: 'f_signature',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      // A declared target names a field, never one row of it, so the capture binds the whole
+      // list and a signature that travels beside a shortened list is refused below.
+      covers: ['f_rows'],
+    },
+  ];
+
+  const ROWS = [
+    { f_qty: 2, f_note: 'first' },
+    { f_qty: 3, f_note: 'second' },
+  ];
+
+  /** The session's manifest for the one assigned array, in array order. */
+  const assignedRowKeys = (fieldId: string): readonly string[] | undefined =>
+    fieldId === 'f_rows' ? ['row-a', 'row-b'] : undefined;
+
+  /** One row-scoped writer: `f_total` is `$it.f_qty * 2` for every row the manifest names. */
+  const rowTotalRule = {
+    ruleId: 'r_row_total',
+    kind: 'compute',
+    scope: 'item',
+    fieldId: 'f_rows',
+    targetFieldId: 'f_total',
+    evaluateOn: 'client',
+    expr: '$it.f_qty * 2',
+  };
+
+  /** The rows as the record holds them: no writer owns a member and none is withheld. */
+  const plainRows = {
+    f_rows: [
+      { f_qty: 2, f_note: 'first' },
+      { f_qty: 3, f_note: 'second' },
+    ],
+  };
+
+  /** The same rows beside the per-row totals their writer decided. */
+  const rowsWithTotals = {
+    f_rows: [
+      { f_qty: 2, f_total: 4, f_note: 'first' },
+      { f_qty: 3, f_total: 6, f_note: 'second' },
+    ],
+  };
+
+  it('carries a per-row computed value, and omits it when no manifest names the rows', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS, rules: [rowTotalRule] });
+    const input: EvaluationInput = { values: { f_rows: ROWS } };
+    expect(exportSubmission(schema, input, {}, { assignedRowKeys })).toEqual(rowsWithTotals);
+    // A stateless call without the manifest cannot name a row, so the sole writer's value is not
+    // the submission's to state: the member is omitted rather than paired by list position.
+    expect(exportSubmission(schema, input)).toEqual(plainRows);
+  });
+
+  it('applies a row-scoped access entry and the row-scoped session write that unlocks it', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS });
+    const input: EvaluationInput = {
+      values: { f_rows: ROWS },
+      access: [
+        { fieldId: 'f_note', access: 'read_write' },
+        { fieldId: 'f_note', rowKey: 'row-a', access: 'write_only' },
+      ],
+    };
+    expect(exportSubmission(schema, input, {}, { assignedRowKeys })).toEqual({
+      f_rows: [{ f_qty: 2 }, { f_qty: 3, f_note: 'second' }],
+    });
+    // The session wrote row-a, so that value is the device's own and travels.
+    expect(
+      exportSubmission(
+        schema,
+        { ...input, sessionWrites: [{ fieldId: 'f_note', rowKey: 'row-a' }] },
+        {},
+        { assignedRowKeys },
+      ),
+    ).toEqual(plainRows);
+    // Without the manifest the row entry addresses no row, and a member whose rows the answer
+    // cannot address is withheld everywhere rather than read as if the entry did not exist.
+    expect(exportSubmission(schema, input)).toEqual({
+      f_rows: [{ f_qty: 2 }, { f_qty: 3 }],
+    });
+  });
+
+  it('withholds a member the host redacted for one row', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS });
+    const input: EvaluationInput = {
+      values: { f_rows: ROWS },
+      redacted: [{ fieldId: 'f_note', rowKey: 'row-b' }],
+    };
+    expect(exportSubmission(schema, input, {}, { assignedRowKeys })).toEqual({
+      f_rows: [{ f_qty: 2, f_note: 'first' }, { f_qty: 3 }],
+    });
+    expect(exportSubmission(schema, input)).toEqual(plainRows);
+  });
+
+  it('refuses a signature whose covered list the projection shortens', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS });
+    const input: EvaluationInput = {
+      values: { f_rows: ROWS, f_signature: signature([{ fieldId: 'f_rows' }]) },
+      redacted: [{ fieldId: 'f_note', rowKey: 'row-b' }],
+    };
+    // The capture binds the whole list, so the row the projection carries without its redacted
+    // member is a value the digest was not computed over.
+    const refusal = refusalOf(() => exportSubmission(schema, input, {}, { assignedRowKeys }));
+    expect(refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    expect(refusal.path).toBe('$.values.f_signature');
+    expect(refusal.message).toContain('f_rows');
+
+    // No manifest names the rows, so no member is withheld and the signature travels unchanged.
+    expect(exportSubmission(schema, input)).toMatchObject({
+      ...plainRows,
+      f_signature: { coveredTargets: [{ fieldId: 'f_rows' }] },
+    });
+  });
+
+  it('refuses a stored blob that names a row whose member is withheld', () => {
+    // The wire contract admits a row key on a covered target, so the projection must decide one
+    // rather than assume every blob names a field: the member it binds is withheld, and exporting
+    // the blob would describe a value the submission does not carry.
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS });
+    const refusal = refusalOf(() =>
+      exportSubmission(
+        schema,
+        {
+          values: {
+            f_rows: ROWS,
+            f_signature: signature([{ fieldId: 'f_note', rowKey: 'row-b' }]),
+          },
+          redacted: [{ fieldId: 'f_note', rowKey: 'row-b' }],
+        },
+        {},
+        { assignedRowKeys },
+      ),
+    );
+    expect(refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    expect(refusal.message).toContain('f_note@string:row-b');
+  });
+
+  it('carries a signature over the covered list when every row member travels', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS, rules: [rowTotalRule] });
+    expect(
+      exportSubmission(
+        schema,
+        {
+          values: {
+            f_rows: ROWS,
+            f_signature: signature([{ fieldId: 'f_rows' }]),
+          },
+        },
+        {},
+        { assignedRowKeys },
+      ),
+    ).toMatchObject({
+      ...rowsWithTotals,
+      f_signature: { coveredTargets: [{ fieldId: 'f_rows' }] },
+    });
+  });
+
+  it('projects the same submission through the evaluate door', () => {
+    const schema = compileDocument({ fields: ASSIGNED_FIELDS, rules: [rowTotalRule] });
+    expect(
+      exportSubmissionFromEvaluateDoor(
+        schema,
+        { values: { f_rows: ROWS } },
+        {},
+        { assignedRowKeys },
+      ),
+    ).toEqual(rowsWithTotals);
   });
 });

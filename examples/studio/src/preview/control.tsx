@@ -1,4 +1,12 @@
-import { getInputHints, useBufferedInput, useField, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  errorKey,
+  getInputHints,
+  useBufferedInput,
+  useField,
+  useFields,
+  useFormHandle,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
 import type {
   BufferedFormat,
   FieldError,
@@ -6,12 +14,25 @@ import type {
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
 import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
-import { WriteRefusedError, isRecord } from '@azx-pbc/axiom-runtime';
+import {
+  WriteRefusedError,
+  isRecord,
+  optionCodeValue,
+  sameWireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { useStudioCopy } from '../copy.js';
 import type { StudioCopy } from '../copy.js';
-import { DEMO_SCAN_CODE, demoMediaReference } from './demo-actions.js';
+import {
+  DEMO_SCAN_CODE,
+  DEMO_SLOTS,
+  demoMediaReference,
+  demoSignature,
+  demoSlotLabel,
+  demoTimeslot,
+} from './demo-actions.js';
+import { withKeys } from './keys.js';
 
 /**
  * The one control painter of the reference preview.
@@ -19,8 +40,12 @@ import { DEMO_SCAN_CODE, demoMediaReference } from './demo-actions.js';
  * Each field is painted from its own binding (`useField`), so the label, the accessible name, the
  * failures and the write all come from the session the layout tree placed it in. The layout tree
  * decides *where* a control sits and how many columns it spans; this module decides what the
- * control is, and it deliberately paints a documented subset: everything else is named as a
- * host-owned control rather than dropped or guessed.
+ * control is.
+ *
+ * Every write goes through `attempt`, which answers a refused write beside the control instead of
+ * throwing it out of a DOM handler: a read-only grant that changed between the paint and the
+ * press is an answer to the interaction, and the browser would otherwise report an uncaught error
+ * and leave the control showing a value the record never took.
  *
  * A buffered control (an integer, a decimal, a date, a phone number) may hold text that is not a
  * value. The refusal is the bindings' stable reason key, translated here through the host
@@ -45,6 +70,7 @@ const PAINTED_CONTROLS: ReadonlySet<string> = new Set([
   'integer',
   'decimal',
   'money',
+  'percentage',
   'date',
   'datetime',
   'timeslot',
@@ -61,7 +87,25 @@ export function canPaintField(field: CompiledField): boolean {
   return PAINTED_CONTROLS.has(field.control ?? '');
 }
 
-/** A host-owned control stays named in the strict preview rather than disappearing. */
+/**
+ * One write attempt, answering the session's refusal as a value.
+ *
+ * A refused write is an answer to an interaction, not a defect: the record keeps the value it held
+ * and the control states why. Anything that is not a refusal is a programmer error and is thrown
+ * to the boundary that paints it.
+ */
+function attempt<T>(
+  write: () => T,
+): { readonly ok: true; readonly value: T } | { readonly ok: false } {
+  try {
+    return { ok: true, value: write() };
+  } catch (error) {
+    if (error instanceof WriteRefusedError) return { ok: false };
+    throw error;
+  }
+}
+
+/** A host-owned control stays named in the live preview rather than disappearing. */
 export function HostControlPlaceholder(props: {
   readonly fieldId: string;
   readonly locale: string;
@@ -70,13 +114,23 @@ export function HostControlPlaceholder(props: {
 }): ReactElement | null {
   const field = useField(props.fieldId, props.rowKey);
   const format = useFormatMessage(props.locale);
+  const copy = useStudioCopy();
   if (!field.visible) return null;
   const label =
     field.descriptor.labelKey === undefined ? field.fieldId : format(field.descriptor.labelKey, {});
+  const failures = field.announce ?? [];
   return (
-    <p data-preview-host-control={field.fieldId}>
-      <span>{label}</span> — <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
-    </p>
+    <div
+      data-preview-host-control={field.fieldId}
+      id={field.a11y.controlId}
+      tabIndex={-1}
+      aria-describedby={failures.length === 0 ? undefined : field.a11y.errorId}
+    >
+      <p>
+        <span>{label}</span>: <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
+      </p>
+      {failureListOf(failures, label, format, copy, field.a11y.errorId)}
+    </div>
   );
 }
 
@@ -103,26 +157,9 @@ function BarcodePreviewInput(props: {
   readonly element: PreviewElement;
   readonly field: FieldProps;
   readonly label: string;
-  readonly write: (value: WireValue | undefined) => void;
-  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+  readonly write: (value: WireValue | undefined) => boolean;
 }): ReactElement {
   const copy = useStudioCopy();
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const refusalId = `${props.element.id}@scan`;
-  const describedBy = [
-    props.element['aria-describedby'],
-    failure === undefined ? undefined : refusalId,
-  ]
-    .filter((entry): entry is string => entry !== undefined)
-    .join(' ');
-  const scan = (): void => {
-    if (writeOrRefuse(props.field, DEMO_SCAN_CODE)) {
-      setFailure(undefined);
-      props.onValueChange(props.field.fieldId, DEMO_SCAN_CODE);
-      return;
-    }
-    setFailure(copy.form.writeRefused());
-  };
   return (
     <>
       <input
@@ -133,22 +170,22 @@ function BarcodePreviewInput(props: {
         autoCorrect="off"
         autoCapitalize="none"
         spellCheck={false}
-        aria-describedby={describedBy === '' ? undefined : describedBy}
         value={props.field.text}
         onChange={(event) =>
           props.write(event.currentTarget.value === '' ? undefined : event.currentTarget.value)
         }
       />
       {props.field.mayWrite ? (
-        <button type="button" disabled={props.field.disabled} onClick={scan}>
+        <button
+          type="button"
+          disabled={props.field.disabled}
+          onClick={() => {
+            props.write(DEMO_SCAN_CODE);
+          }}
+        >
           {copy.form.scanBarcode(props.label)}
         </button>
       ) : null}
-      {failure === undefined ? null : (
-        <span aria-live="polite" id={refusalId}>
-          {failure}
-        </span>
-      )}
     </>
   );
 }
@@ -164,56 +201,294 @@ function MediaPreviewInput(props: {
   readonly element: PreviewElement;
   readonly field: FieldProps;
   readonly label: string;
-  readonly write: (value: WireValue | undefined) => void;
-  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+  readonly write: (value: WireValue | undefined) => boolean;
 }): ReactElement {
   const copy = useStudioCopy();
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const refusalId = `${props.element.id}@media`;
   const accept = props.field.descriptor.accept;
   const mime = mediaMimeOf(props.field.value);
-  const describedBy = [
-    props.element['aria-describedby'],
-    failure === undefined ? undefined : refusalId,
-  ]
-    .filter((entry): entry is string => entry !== undefined)
-    .join(' ');
-  const capture = (): void => {
-    const reference = demoMediaReference(accept);
-    if (writeOrRefuse(props.field, reference)) {
-      setFailure(undefined);
-      props.onValueChange(props.field.fieldId, reference);
-      return;
-    }
-    setFailure(copy.form.writeRefused());
-  };
   return (
     <>
       <output
         id={props.element.id}
+        tabIndex={-1}
         aria-invalid={props.element['aria-invalid']}
-        aria-describedby={describedBy === '' ? undefined : describedBy}
+        aria-describedby={props.element['aria-describedby']}
       >
         {props.field.maskedText ?? (mime === undefined ? '\u2014' : copy.form.mediaTypeName(mime))}
       </output>
       {props.field.mayWrite ? (
         <>
-          <button type="button" disabled={props.field.disabled} onClick={capture}>
+          <button
+            type="button"
+            disabled={props.field.disabled}
+            onClick={() => {
+              props.write(demoMediaReference(accept));
+            }}
+          >
             {copy.form.attachMedia()}
           </button>
           {props.field.value === undefined || props.field.value === null ? null : (
             <button
               type="button"
               disabled={props.field.disabled}
-              onClick={() => props.write(undefined)}
+              onClick={() => {
+                props.write(undefined);
+              }}
             >
               {copy.form.removeMedia(props.label)}
             </button>
           )}
         </>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * A list of captured media: each reference with the action that removes it, and an add action.
+ *
+ * The tray's Photos shape is an `array` of `media_ref`, so the control's value is a list the
+ * author grows one stand-in at a time. A `<select multiple>` has no options to offer here and
+ * would look like a control that does nothing; this list states what the record holds.
+ */
+function MediaListPreview(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly labelledBy: string;
+  readonly write: (value: WireValue | undefined) => boolean;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const entries = Array.isArray(props.field.value) ? props.field.value : [];
+  const accept = props.field.descriptor.accept;
+  const remove = (index: number): void => {
+    props.write(entries.filter((_entry, position) => position !== index));
+  };
+  return (
+    <>
+      <ul
+        id={props.element.id}
+        tabIndex={-1}
+        aria-labelledby={props.labelledBy}
+        aria-describedby={props.element['aria-describedby']}
+        aria-invalid={props.element['aria-invalid']}
+        data-preview-media-list=""
+      >
+        {withKeys(entries, (entry) => mediaIdOf(entry) ?? JSON.stringify(entry)).map(
+          ({ item, key, index }) => {
+            const mime = mediaMimeOf(item);
+            const name = mime === undefined ? '\u2014' : copy.form.mediaTypeName(mime);
+            return (
+              <li key={key}>
+                <span>{name}</span>
+                {props.field.mayWrite ? (
+                  <button
+                    type="button"
+                    disabled={props.field.disabled}
+                    onClick={() => remove(index)}
+                  >
+                    {copy.form.removeMedia(name)}
+                  </button>
+                ) : null}
+              </li>
+            );
+          },
+        )}
+      </ul>
+      {props.field.mayWrite ? (
+        <button
+          type="button"
+          disabled={props.field.disabled}
+          onClick={() => {
+            props.write([...entries, demoMediaReference(accept)]);
+          }}
+        >
+          {copy.form.attachMedia()}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A list of text answers: a written entry, the entries the record holds, and the action that
+ * removes one.
+ *
+ * A `tags` control on a scalar array states a free-entry list, which is the one shape with no
+ * declared option domain to render. A multi-select over no options is an empty box, so the
+ * entries themselves are the control.
+ */
+function FreeTextListPreview(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly write: (value: WireValue | undefined) => boolean;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const [draft, setDraft] = useState('');
+  const entries = Array.isArray(props.field.value) ? props.field.value : [];
+  const add = (): void => {
+    const text = draft.trim();
+    if (text === '') return;
+    if (props.write([...entries, text])) setDraft('');
+  };
+  return (
+    <>
+      <input
+        {...props.element}
+        type="text"
+        value={draft}
+        placeholder={copy.preview.listPlaceholder}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          // The entry is a list member, not a form submission.
+          event.preventDefault();
+          add();
+        }}
+      />
+      {props.field.mayWrite ? (
+        <button type="button" disabled={props.field.disabled} onClick={add}>
+          {copy.preview.listAdd}
+        </button>
+      ) : null}
+      <ul data-preview-list="">
+        {withKeys(entries, (entry) => String(entry)).map(({ item, key, index }) => {
+          const name = String(item);
+          return (
+            <li key={key}>
+              <span>{name}</span>
+              {props.field.mayWrite ? (
+                <button
+                  type="button"
+                  disabled={props.field.disabled}
+                  onClick={() => {
+                    props.write(entries.filter((_entry, position) => position !== index));
+                  }}
+                >
+                  {copy.preview.listRemove(name)}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * A bookable slot: the demo's two windows for the local day, written as a `timeslot` record.
+ *
+ * The value is the closed `{ slotId, localDate, start, end }` shape, never the option's text:
+ * the record carries the identity of the slot the reader picked, and the dates are the browser's
+ * own local day converted to the canonical UTC instants the wire states.
+ */
+function TimeslotPreviewInput(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly write: (value: WireValue | undefined) => boolean;
+}): ReactElement {
+  const current = slotIdOf(props.field.value);
+  return (
+    <select
+      {...props.element}
+      value={current ?? ''}
+      onChange={(event) => {
+        const chosen = DEMO_SLOTS.find((slot) => slot.slotId === event.currentTarget.value);
+        props.write(chosen === undefined ? undefined : demoTimeslot(chosen, new Date()));
+      }}
+    >
+      <option value="">{'\u2014'}</option>
+      {DEMO_SLOTS.map((slot) => (
+        <option key={slot.slotId} value={slot.slotId}>
+          {demoSlotLabel(slot)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * A signature: signing the record as the preview shows it, and clearing a captured signature.
+ *
+ * A signature is the host's ceremony rather than a user write: the runtime refuses the `user`
+ * origin on a `signature_ref` whatever the access overlay says, so the capture goes through the
+ * session's `system` origin. The digest is the runtime's own binding over the declared coverage
+ * and the values those fields hold now, so an artifact that verifies a stored signature accepts
+ * this one. The edition the digest binds is the session's own, so a preview session signs the
+ * draft the same way a compiled one signs the record.
+ */
+function SignaturePreviewInput(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly label: string;
+  readonly rowKey?: string | number;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const fields = useFields();
+  const form = useFormHandle();
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const failureId = `${props.element.id}@signature`;
+  const describedBy =
+    [props.element['aria-describedby'], failure === undefined ? undefined : failureId]
+      .filter((id): id is string => id !== undefined)
+      .join(' ') || undefined;
+  const signature = signatureOf(props.field.value);
+  const maySign = props.field.enabled && props.field.access === 'read_write';
+  const ref = {
+    fieldId: props.field.fieldId,
+    ...(props.rowKey === undefined ? {} : { rowKey: props.rowKey }),
+  };
+  const capture = (): void => {
+    const value = demoSignature({
+      covers: props.field.descriptor.covers ?? [],
+      fields,
+      values: form.getValues(),
+      schemaVersion: form.getReport().schemaVersion,
+      signedAt: new Date().toISOString(),
+    });
+    if (value === undefined) {
+      setFailure(copy.form.writeRefused());
+      return;
+    }
+    const written = attempt(() => form.batch([{ kind: 'value', ref, value, origin: 'system' }]));
+    const committed = written.ok && written.value.outcome !== 'refused';
+    setFailure(committed ? undefined : copy.form.writeRefused());
+    if (committed) props.onValueChange(props.field.fieldId, value);
+  };
+  const clear = (): void => {
+    const written = attempt(() => form.batch([{ kind: 'remove', ref, origin: 'system' }]));
+    const committed = written.ok && written.value.outcome !== 'refused';
+    setFailure(committed ? undefined : copy.form.writeRefused());
+    if (committed) props.onValueChange(props.field.fieldId, undefined);
+  };
+  return (
+    <>
+      <output
+        id={props.element.id}
+        tabIndex={-1}
+        aria-invalid={props.element['aria-invalid']}
+        aria-describedby={describedBy}
+      >
+        {props.field.maskedText ??
+          (signature === undefined
+            ? '\u2014'
+            : copy.form.signed(signature.signedAt, signature.covered))}
+      </output>
+      {maySign ? (
+        <>
+          <button type="button" disabled={props.field.disabled} onClick={capture}>
+            {copy.form.captureSignature(props.label)}
+          </button>
+          {signature === undefined ? null : (
+            <button type="button" disabled={props.field.disabled} onClick={clear}>
+              {copy.preview.clearSignature(props.label)}
+            </button>
+          )}
+        </>
+      ) : null}
       {failure === undefined ? null : (
-        <span aria-live="polite" id={refusalId}>
+        <span aria-live="polite" id={failureId}>
           {failure}
         </span>
       )}
@@ -228,23 +503,43 @@ function mediaMimeOf(value: WireValue | undefined): string | undefined {
   return typeof mime === 'string' ? mime : undefined;
 }
 
-/**
- * One demonstration capture, written through the binding.
- *
- * The refusal is an answer to the click, not a fault: a read-only grant that changed between the
- * paint and the press leaves the value as it was and says so beside the control.
- */
-function writeOrRefuse(field: FieldProps, value: WireValue): boolean {
-  try {
-    field.setValue(value);
-    return true;
-  } catch (error) {
-    if (error instanceof WriteRefusedError) return false;
-    throw error;
-  }
+/** The identity a stored media reference states, or `undefined` when it carries none. */
+function mediaIdOf(value: WireValue): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = value['id'];
+  return typeof id === 'string' ? id : undefined;
 }
 
-/** One field of the strict preview: its label, its control and the failures it shows. */
+/** The slot a stored `timeslot` names, or `undefined` when the value is not one. */
+function slotIdOf(value: WireValue | undefined): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const slotId = value['slotId'];
+  return typeof slotId === 'string' ? slotId : undefined;
+}
+
+/** What a stored signature states in the words a reader needs. */
+function signatureOf(
+  value: WireValue | undefined,
+): { readonly signedAt: string | undefined; readonly covered: number } | undefined {
+  if (!isRecord(value)) return undefined;
+  const signedAt = value['signedAt'];
+  const covered = value['coveredTargets'];
+  return {
+    signedAt: typeof signedAt === 'string' ? signedAt : undefined,
+    covered: Array.isArray(covered) ? covered.length : 0,
+  };
+}
+
+/** The DOM code for one recorded value, matched through the runtime's option mapping. */
+function selectedCode(field: FieldProps, value: WireValue | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const selected = (field.descriptor.options ?? []).find((option) =>
+    sameWireValue(optionCodeValue(field.descriptor, option.code), value),
+  );
+  return selected === undefined ? undefined : String(selected.code);
+}
+
+/** One field of the live preview: its label, its control and the failures it shows. */
 export function PreviewField(props: {
   readonly fieldId: string;
   readonly locale: string;
@@ -255,22 +550,38 @@ export function PreviewField(props: {
   const field = useField(props.fieldId, props.rowKey);
   const format = useFormatMessage(props.locale);
   const copy = useStudioCopy();
-  const write = (value: WireValue | undefined): void => {
-    if (value === undefined) field.removeValue();
-    else field.setValue(value);
-    props.onValueChange(props.fieldId, value);
+  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const refusalId = `${field.a11y.controlId}@refused`;
+  const write = (value: WireValue | undefined): boolean => {
+    const written = attempt(() => {
+      if (value === undefined) field.removeValue();
+      else field.setValue(value);
+    });
+    setRefusal(written.ok ? undefined : copy.form.writeRefused());
+    if (!written.ok) return false;
+    props.onValueChange(field.fieldId, value);
+    return true;
   };
   if (!field.visible) return null;
   const label =
     field.descriptor.labelKey === undefined ? field.fieldId : format(field.descriptor.labelKey, {});
   const hints = getInputHints(field.descriptor.control);
   const control = field.descriptor.control;
-  const buffered = bufferedFormat(control);
+  const failures = field.announce ?? [];
   const description =
     field.descriptor.descriptionKey === undefined
       ? undefined
       : format(field.descriptor.descriptionKey, {});
-  const element = {
+  const describedBy =
+    [
+      // A control that announces a failure is described by it instead of by its help text: a
+      // reader must hear the reason the value is wrong before the guidance it no longer needs.
+      failures.length > 0 ? field.a11y.errorId : field.a11y.descriptionId,
+      refusal === undefined ? undefined : refusalId,
+    ]
+      .filter((id): id is string => id !== undefined)
+      .join(' ') || undefined;
+  const element: PreviewElement = {
     id: field.a11y.controlId,
     name: field.fieldId,
     disabled: field.disabled,
@@ -282,23 +593,32 @@ export function PreviewField(props: {
     // this pointer, a failure is revealed only by writing into the control; visiting it and
     // leaving reveals nothing, which is the behaviour a host asking for `onBlur` did not choose.
     onBlur: field.onBlur,
-    'aria-describedby': field.showError
-      ? field.a11y.errorId
-      : description === undefined
-        ? undefined
-        : field.a11y.descriptionId,
+    'aria-describedby': describedBy,
   };
-  const selectable =
-    typeof field.value === 'string' ||
-    typeof field.value === 'number' ||
-    typeof field.value === 'boolean';
-  const selectValue = selectable ? String(field.value) : '';
+  const selectValue = selectedCode(field, field.value) ?? '';
+  const optionSelect =
+    control === 'select' || control === 'radio' || control === 'rating' || control === 'likert';
+  const listSelect = control === 'multiselect' || control === 'rank';
+  const tagsSelect = control === 'tags' && (field.descriptor.options ?? []).length > 0;
+  const mediaList = control === 'tags' && field.descriptor.items?.primitive === 'media_ref';
+  const freeTextList = control === 'tags' && !mediaList && !tagsSelect;
+  const buffered = bufferedFormatOf(field.descriptor);
+  // A list of captured media is a list, not a labelable control, so its label is the list's own
+  // name rather than a `for` that would point at an element the browser cannot associate.
+  const labelId = `${field.a11y.controlId}@label`;
   return (
-    <p data-preview-binding={field.fieldId}>
-      <label htmlFor={field.a11y.controlId}>
-        {label}
-        {control === 'datetime' ? ` ${copy.preview.utc}` : null}
-      </label>
+    <div data-preview-binding={field.fieldId}>
+      {mediaList ? (
+        <span className="ax-preview-label" id={labelId}>
+          {label}
+        </span>
+      ) : (
+        <label htmlFor={field.a11y.controlId}>
+          {label}
+          {control === 'datetime' ? ` ${copy.preview.utc}` : null}
+          {control === 'percentage' ? ` ${copy.form.percentageSign()}` : null}
+        </label>
+      )}
       {control === 'textarea' ? (
         <textarea
           {...element}
@@ -309,10 +629,7 @@ export function PreviewField(props: {
             write(event.currentTarget.value === '' ? undefined : event.currentTarget.value)
           }
         />
-      ) : control === 'select' ||
-        control === 'radio' ||
-        control === 'rating' ||
-        control === 'likert' ? (
+      ) : optionSelect ? (
         <select
           {...element}
           value={selectValue}
@@ -322,27 +639,39 @@ export function PreviewField(props: {
             );
             if (selected === undefined) {
               write(event.currentTarget.value === '' ? undefined : event.currentTarget.value);
-            } else if (field.descriptor.primitive === 'boolean') {
-              write(selected.code === 'true');
             } else {
-              write(selected.code);
+              write(optionCodeValue(field.descriptor, selected.code));
             }
           }}
         >
-          <option value="">—</option>
+          <option value="">{'\u2014'}</option>
           {(field.descriptor.options ?? []).map((option) => (
             <option key={String(option.code)} value={String(option.code)}>
               {option.labelKey === undefined ? String(option.code) : format(option.labelKey, {})}
             </option>
           ))}
         </select>
-      ) : control === 'multiselect' || control === 'tags' || control === 'rank' ? (
+      ) : listSelect || tagsSelect ? (
         <select
           {...element}
           multiple
-          value={Array.isArray(field.value) ? field.value.map((entry) => String(entry)) : []}
+          value={
+            Array.isArray(field.value)
+              ? field.value.flatMap((entry) => {
+                  const code = selectedCode(field, entry);
+                  return code === undefined ? [] : [code];
+                })
+              : []
+          }
           onChange={(event) => {
-            const chosen = [...event.currentTarget.selectedOptions].map((option) => option.value);
+            const options = field.descriptor.options ?? [];
+            const chosen = [...event.currentTarget.selectedOptions].map((option) => {
+              // DOM option values are text; the runtime maps the code to the declared wire value.
+              const declared = options.find((candidate) => String(candidate.code) === option.value);
+              return declared === undefined
+                ? option.value
+                : optionCodeValue(field.descriptor, declared.code);
+            });
             write(chosen);
           }}
         >
@@ -352,6 +681,20 @@ export function PreviewField(props: {
             </option>
           ))}
         </select>
+      ) : mediaList ? (
+        <MediaListPreview element={element} field={field} labelledBy={labelId} write={write} />
+      ) : freeTextList ? (
+        <FreeTextListPreview element={element} field={field} write={write} />
+      ) : control === 'timeslot' ? (
+        <TimeslotPreviewInput element={element} field={field} write={write} />
+      ) : control === 'signature_capture' ? (
+        <SignaturePreviewInput
+          element={element}
+          field={field}
+          label={label}
+          onValueChange={props.onValueChange}
+          {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
+        />
       ) : control === 'datetime' ? (
         <input
           {...element}
@@ -363,21 +706,9 @@ export function PreviewField(props: {
           onChange={(event) => write(fromDateTimeLocalInput(event.currentTarget.value))}
         />
       ) : control === 'barcode' ? (
-        <BarcodePreviewInput
-          element={element}
-          field={field}
-          label={label}
-          write={write}
-          onValueChange={props.onValueChange}
-        />
+        <BarcodePreviewInput element={element} field={field} label={label} write={write} />
       ) : control === 'media_capture' ? (
-        <MediaPreviewInput
-          element={element}
-          field={field}
-          label={label}
-          write={write}
-          onValueChange={props.onValueChange}
-        />
+        <MediaPreviewInput element={element} field={field} label={label} write={write} />
       ) : buffered === undefined ? (
         <input
           {...element}
@@ -400,47 +731,54 @@ export function PreviewField(props: {
         />
       ) : (
         <BufferedPreviewInput
-          describedBy={element['aria-describedby']}
+          describedBy={describedBy}
           field={field}
           format={buffered}
           onValueChange={props.onValueChange}
           {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
       )}
-      {!field.showError && description !== undefined ? (
+      {failures.length === 0 && description !== undefined ? (
         <span id={field.a11y.descriptionId}>{description}</span>
       ) : null}
-      {field.showError ? (
-        <span aria-live="polite" id={field.a11y.errorId}>
-          {failureTextsOf(field, label, format, copy).join(' ')}
+      {failureListOf(failures, label, format, copy, field.a11y.errorId)}
+      {refusal === undefined ? null : (
+        <span aria-live="polite" id={refusalId}>
+          {refusal}
         </span>
-      ) : null}
-    </p>
+      )}
+    </div>
   );
 }
 
 /**
- * The failures this preview reveals, in the artifact's order.
+ * The failures this preview reveals, in the draft's order.
  *
- * A deferred check is a handoff the device has not decided, so it is never painted as a failure —
- * even while another error makes the control invalid. Readiness is where the form reports it.
+ * Each failure states whether it stops a submission, so a warning reads as a note rather than as
+ * an error that has turned the control red. A deferred check is a handoff the device has not
+ * decided, so the session never announces it here.
  */
-function visibleErrorsOf(field: FieldProps): readonly FieldError[] {
-  return field.errors.filter((error) => error.kind !== 'deferred');
-}
-
-/** The localized text of one binding's revealed failures. */
-function failureTextsOf(
-  field: FieldProps,
+function failureListOf(
+  failures: readonly FieldError[],
   label: string,
   format: MessageFormatter,
   copy: StudioCopy,
-): readonly string[] {
-  return visibleErrorsOf(field).map((error) => failureTextOf(error, label, format, copy));
+  errorId?: string,
+): ReactElement | null {
+  if (failures.length === 0) return null;
+  return (
+    <span aria-live="polite" {...(errorId === undefined ? {} : { id: errorId })}>
+      {failures.map((failure) => (
+        <span key={errorKey(failure)} data-severity={failure.blocking ? 'block' : 'warn'}>
+          {failureTextOf(failure, label, format, copy)}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**
- * The artifact states a message key for a rule and a gate item, and none for the rest, so the
+ * The draft states a message key for a rule and a gate item, and none for the rest, so the
  * message-less kinds carry the studio's copy in the preview's locale.
  */
 function failureTextOf(
@@ -455,7 +793,9 @@ function failureTextOf(
     case 'gate':
       return format(error.messageKey, error.params ?? {});
     case 'required':
-      return copy.form.required(label, error.rowName);
+      return error.messageKey === undefined
+        ? copy.form.required(label, error.rowName)
+        : format(error.messageKey, error.params ?? {});
     case 'cardinality':
       return copy.form.cardinality(label, error.bound, error.count, error.limit) ?? '';
     case 'invalid-value':
@@ -491,12 +831,15 @@ function fromDateTimeLocalInput(text: string): string | undefined {
 }
 
 /** The text formats whose raw keystrokes are not yet a wire value. */
-function bufferedFormat(control: CompiledField['control']): BufferedFormat | undefined {
-  switch (control) {
+function bufferedFormatOf(descriptor: CompiledField): BufferedFormat | undefined {
+  switch (descriptor.control) {
     case 'integer':
       return { kind: 'integer' };
     case 'decimal':
       return { kind: 'decimal' };
+    case 'percentage':
+      // A percentage's canonical value is a plain number: the sign is the control's, not the wire's.
+      return descriptor.primitive === 'integer' ? { kind: 'integer' } : { kind: 'decimal' };
     case 'money':
       return { kind: 'money' };
     case 'date':
@@ -522,19 +865,28 @@ function BufferedPreviewInput(props: {
   const value = props.field.value;
   const readOnly = props.field.readOnly;
   const onValueChange = props.onValueChange;
+  const [refusal, setRefusal] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (!readOnly) onValueChange(props.field.fieldId, value);
   }, [props.field.fieldId, value, readOnly, onValueChange]);
   const refusalId = `${props.field.a11y.controlId}@buffer`;
-  const refusal =
+  const parseRefusal =
     buffer.parseKind === 'invalid' && buffer.parseError !== undefined
       ? copy.form.buffer(buffer.parseError, buffer.parseErrorParams)
       : undefined;
+  const reason = refusal ?? parseRefusal;
   // The control is described by the engine's text and, when the entry is refused, by the reason
   // and repair beside it: a screen reader must hear why, not only that the input is invalid.
-  const describedBy = [props.describedBy, refusal === undefined ? undefined : refusalId]
+  const describedBy = [props.describedBy, reason === undefined ? undefined : refusalId]
     .filter((id): id is string => id !== undefined)
     .join(' ');
+  // The buffer writes through the binding on a complete entry, so a refusal leaves this handler
+  // rather than the record: it is reported beside the control the entry belongs to.
+  const guard = (action: () => void): boolean => {
+    const written = attempt(action);
+    setRefusal(written.ok ? undefined : copy.form.writeRefused());
+    return written.ok;
+  };
   return (
     <>
       <input
@@ -552,18 +904,29 @@ function BufferedPreviewInput(props: {
         onChange={(event) => {
           const text = event.currentTarget.value;
           if (text !== '') {
-            buffer.setText(text);
+            guard(() => {
+              buffer.setText(text);
+            });
             return;
           }
-          props.field.removeValue();
-          buffer.reset();
-          props.onValueChange(props.field.fieldId, undefined);
+          if (
+            guard(() => {
+              props.field.removeValue();
+              buffer.reset();
+            })
+          ) {
+            props.onValueChange(props.field.fieldId, undefined);
+          }
         }}
-        onBlur={buffer.onBlur}
+        onBlur={() => {
+          // The buffer's blur operation owns both the commit and the visit; guarding that one
+          // operation avoids a second, unguarded commit through `buffer.onBlur`.
+          guard(buffer.onBlur);
+        }}
       />
-      {refusal === undefined ? null : (
+      {reason === undefined ? null : (
         <span aria-live="polite" id={refusalId}>
-          {refusal}
+          {reason}
         </span>
       )}
     </>

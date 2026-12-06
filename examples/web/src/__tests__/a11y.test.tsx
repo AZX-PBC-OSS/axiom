@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormProvider } from '@azx-pbc/axiom-react';
-import type { CompiledSchema, CompiledMessage } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { clearHostState, openFixture } from './open-fixture';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message';
 
 /**
  * The announced structure of the served page.
@@ -20,10 +21,6 @@ afterEach(() => {
   cleanup();
   clearHostState();
 });
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const UNTITLED: CompiledSchema = {
   schemaId: 's_untitled',

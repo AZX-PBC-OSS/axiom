@@ -118,8 +118,8 @@ export interface FieldA11y {
    * Whether an asynchronous answer this control is waiting for is in flight.
    *
    * It is true only while a submission that will settle a server-tier check on this binding is
-   * running. At rest a `deferred` check is a fact the device has not decided — reported as a
-   * `deferred` entry in `errors` — not a loading state, so `aria-busy` must not advertise a
+   * running. At rest a `deferred` check is a fact the device has not decided, reported as a
+   * `deferred` entry in `errors`, not a loading state, so `aria-busy` must not advertise a
    * control as permanently busy. It is not `isSubmitting`, which belongs to the form and is read
    * from `useFormState()`.
    */
@@ -130,8 +130,8 @@ export interface FieldA11y {
  * The evaluated state of one binding: everything a control renders, and nothing else.
  *
  * It is a projection of the engine's frozen per-binding state plus the session facts the engine
- * does not own — whether the control was touched, whether the value moved from its baseline,
- * and the host's display rules — so a component never holds a value tree of its own.
+ * does not own, including whether the control was touched, whether the value moved from its
+ * baseline, and the host's display rules, so a component never holds a value tree of its own.
  *
  * Painting guide: one affordance reads one answer. `mayWrite` is the only fillability answer;
  * when it is false, a write reaches `setValue` and is refused, so an affordance without a
@@ -161,7 +161,7 @@ export interface FieldProps {
   /**
    * The text this binding shows, whatever its domain.
    *
-   * `value` is the wire union — a money amount is an object, an authored empty value is `null` —
+   * `value` is the wire union: a money amount is an object, an authored empty value is `null`,
    * so a control that interpolated it rendered `[object Object]` or the word `null`. This is the
    * one display answer, the same text `renderFieldText(field)` returns: `maskedText` beside a
    * withheld value, a writer's value for a computed field, a money amount in its declared scale,
@@ -173,15 +173,15 @@ export interface FieldProps {
    * The value the device was delivered when the session was opened, or re-baselined by a reset.
    *
    * It is the baseline as this device may *read* it, so it is `undefined` for a value the access
-   * answer withholds — delivering the record's stored value here would disclose it. `dirty` is
-   * measured against the record's baseline rather than this projection, so a value that becomes
-   * readable is not an edit.
+   * answer withholds, because delivering the record's stored value here would disclose it.
+   * `dirty` is measured against the record's baseline rather than this projection, so a value
+   * that becomes readable is not an edit.
    */
   readonly initialValue: WireValue | undefined;
   readonly access: FieldAccess;
   /**
-   * Whether the binding is on the screen: neither it nor a container above it is `hidden` — a
-   * member is delivered only through its container — and no `visible` rule failed.
+   * Whether the binding is on the screen: neither it nor a container above it is `hidden`; a
+   * member is delivered only through its container, and no `visible` rule failed.
    */
   readonly visible: boolean;
   /** Whether a control may accept user input: access permits a write and `enabled` rules pass. */
@@ -189,16 +189,16 @@ export interface FieldProps {
   /**
    * Whether an interactive affordance may accept a user write at all.
    *
-   * It is the runtime's one fillability answer (`fillable`): the write predicate — the access
-   * permits a user write and every `enabled` rule passes — plus the facts the engine refuses
+   * It is the runtime's one fillability answer (`fillable`): the write predicate (the access
+   * permits a user write and every `enabled` rule passes) plus the facts the engine refuses
    * before it (no writer owns the value, the field is not a `signature_ref`) and visibility. A
    * checkbox, a `<select>`, a `Pressable` or any other affordance with no read-only state gates
    * on this: when it is false,
    * paint the value as static text (`text`) rather than an interactive control, or the write
    * reaches `setValue` and throws `WriteRefusedError`. A text input is the one exception only
    * when the answer is false for `read_only` access: it may stay focusable and copyable with
-   * `readOnly`. Every other false answer — masked, computed, a `signature_ref`, a failed
-   * `enabled` rule or a hidden binding — paints static or disabled.
+   * `readOnly`. Every other false answer, including masked, computed, a `signature_ref`, a failed
+   * `enabled` rule or a hidden binding, paints static or disabled.
    *
    * Not `enabled`: `enabled` states the access and `enabled` rules alone, so a writer-owned value
    * and a `signature_ref` are `enabled` but never `mayWrite`.
@@ -210,7 +210,7 @@ export interface FieldProps {
    * Not `!enabled`: a `read_only` binding is `!enabled` but stays focusable and copyable, so it
    * is announced by `readOnly`, not disabled. A field a failed `enabled` rule or an access that
    * withholds writing (other than `read_only`) stops is disabled. Neither attribute says whether
-   * a write would be accepted — `mayWrite` is that answer.
+   * a write would be accepted; `mayWrite` is that answer.
    */
   readonly disabled: boolean;
   /** Whether the resolved access is exactly `read_only` (`[ACCESS-1.2.1]`). */
@@ -301,7 +301,7 @@ export interface FieldProps {
    * Whether the user has visited this binding: it lost focus, or its value changed deliberately.
    *
    * A programmatic write the session accepts is a deliberate change too. `dirty` answers a
-   * different question — whether the record moved from the one the session opened with — so a
+   * different question, whether the record moved from the one the session opened with, so a
    * host can be touched without being dirty and dirty without being touched (`reset`).
    */
   readonly touched: boolean;
@@ -310,7 +310,7 @@ export interface FieldProps {
    *
    * The comparison is against what the record held, never against what access delivered: a
    * `masked` value the host widens, a `hidden` value, or a server-redacted one was always there,
-   * so an access change is not an edit. A computed value is not an edit either — a writer owns
+   * so an access change is not an edit. A computed value is not an edit either: a writer owns
    * it. A value this device may no longer read reports `false`, because it cannot compare what
    * it may not see and the submission projection would not carry it.
    */
@@ -321,7 +321,7 @@ export interface FieldProps {
    *
    * The record holds a value this device may not read, so there is nothing for a control to
    * bind: render this text, never an input, a `<select>` or a buffered control. It is the host's
-   * `maskedDisplay` for this field — the text `text` already carries — or `''` when the host
+   * `maskedDisplay` for this field, the text `text` already carries, or `''` when the host
    * supplied none; it is never derived from the value or its length. A masked binding is never a
    * buffer: `useBufferedInput` has no value to start from, and every keystroke would be refused.
    */
@@ -331,9 +331,13 @@ export interface FieldProps {
    *
    * Derived where `maskedText` is, from the value state the engine publishes: true exactly when
    * that state is `withheld`, so a host never infers it from `value === undefined` (which also
-   * states an absent value). A masked or stored `write_only` binding is never an edit target:
-   * render `maskedText` or `text`, never an input. Redaction is different when `mayWrite` permits
-   * a replacement, so read that answer rather than treating every withheld binding as static.
+   * states an absent value). A `masked` binding is never an edit target: render `maskedText` or
+   * `text`, never an input. A `write_only` binding with `mayWrite === true` is different even when
+   * it is withheld (a stored or redacted value the device cannot read): it stays an editable
+   * blind-write control, and the non-blocking `access` entry in `errors` is the deferral notice to
+   * render beside it. That entry retires once the session writes a value. A `deferred` entry does
+   * not: it is a server-tier rule the device cannot settle, whatever the control holds. Gate the
+   * affordance on `mayWrite`, never on `withheld`.
    */
   readonly withheld: boolean;
   /**

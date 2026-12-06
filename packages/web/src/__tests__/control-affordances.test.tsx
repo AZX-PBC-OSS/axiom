@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type { ValueDisplay } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledRule,
   CompiledSchema,
   ExprNode,
@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
+import { messagesOf } from './compiled-message.js';
 
 /**
  * The control-level findings from the adapter audit, one case each.
@@ -28,19 +29,6 @@ import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
 afterEach(cleanup);
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
-function messagesOf(
-  labels: Readonly<Record<string, string>>,
-): Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> {
-  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {};
-  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
-  messages['l.section'] = { en: message('Record') };
-  return messages;
-}
 
 function schemaOf(
   field: CompiledField,
@@ -61,7 +49,7 @@ function schemaOf(
         children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
       },
     ],
-    messages: messagesOf(labels),
+    messages: messagesOf({ ...labels, 'l.section': 'Record' }),
   };
 }
 
@@ -75,10 +63,11 @@ interface MountOptions {
   readonly labels?: Readonly<Record<string, string>>;
   readonly locale?: string;
   readonly copy?: FormCopy;
+  readonly valueDisplay?: ValueDisplay;
 }
 
 /** The stored value, so a test reads the record rather than the markup that agrees with it. */
-function ValueProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return (
     <output data-testid={`value:${fieldId}`}>{canonicalizeRestricted(field.value ?? null)}</output>
@@ -96,6 +85,7 @@ function mount(options: MountOptions): HTMLElement {
     labels = {},
     locale,
     copy,
+    valueDisplay,
   } = options;
   const compiled = schemaOf(field, labels, rules);
   const { container } = render(
@@ -111,13 +101,14 @@ function mount(options: MountOptions): HTMLElement {
           {...(redacted === undefined
             ? {}
             : { redacted: redacted.map((fieldId) => ({ fieldId })) })}
+          {...(valueDisplay === undefined ? {} : { valueDisplay })}
         >
           <RenderedForm
             fields={compiled.fields}
             translate={(key) => labels[key] ?? key}
             {...(locale === undefined ? {} : { locale })}
           />
-          <ValueProbe fieldId={field.fieldId} />
+          <FieldValueReader fieldId={field.fieldId} />
         </FormProvider>
       </HostActionsContext.Provider>
     </FormCopyContext.Provider>,
@@ -125,11 +116,11 @@ function mount(options: MountOptions): HTMLElement {
   return container;
 }
 
-/** The record as the probe serialised it, parsed without asserting its shape. */
+/** The record as the value reader serialised it, parsed without asserting its shape. */
 function stored(container: HTMLElement, fieldId: string): unknown {
-  const probe = container.querySelector(`[data-testid="value:${fieldId}"]`);
-  if (probe === null) throw new Error('no value probe');
-  const parsed: unknown = JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector(`[data-testid="value:${fieldId}"]`);
+  if (output === null) throw new Error('no value output');
+  const parsed: unknown = JSON.parse(output.textContent ?? 'null');
   return parsed;
 }
 
@@ -190,7 +181,7 @@ describe('a placeholder is a no-choice gesture', () => {
           idFactory={seededIdFactory('times')}
         >
           <RenderedForm fields={compiled.fields} translate={(key) => key} />
-          <ValueProbe fieldId="f_slot" />
+          <FieldValueReader fieldId="f_slot" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -468,6 +459,34 @@ describe('a number states its domain', () => {
     // The copy layer's own output: `$` before the amount with no gap, exactly as `formCopy`
     // renders the same wire value.
     expect(formatted).toBe('$1,200.00');
+  });
+
+  it('describes the committed amount with the port the provider was given', () => {
+    const container = mount({
+      field: {
+        fieldId: 'f_price',
+        primitive: 'money',
+        control: 'money',
+        labelKey: 'l.price',
+        currency: 'AUD',
+        scale: 2,
+      },
+      initial: { minor: '120000', currency: 'AUD', scale: 2 },
+      labels: { 'l.price': 'Price' },
+      valueDisplay: (value) =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? 'A$1,200.00'
+          : undefined,
+    });
+
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_price"] [data-value-display]').textContent,
+    ).toBe('A$1,200.00');
+    // The mark beside the entry still comes from the copy layer's table: the port words the
+    // amount, it does not restate the currency placement.
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_price"] .ax-money-prefix').textContent,
+    ).toBe('$');
   });
 
   it('places and groups a money amount exactly as the copy layer does', () => {
@@ -902,6 +921,42 @@ describe('an integer percentage names the percent', () => {
     expect(input.value).toBe('25.5');
     expect((input.getAttribute('aria-describedby') ?? '').split(' ')).toContain(refusal.id);
     expect(stored(container, 'f_share')).toBe(25);
+  });
+});
+
+describe('a time of day carried by the stored value', () => {
+  const TIME: CompiledField = {
+    fieldId: 'f_time',
+    primitive: 'time',
+    control: 'time',
+    labelKey: 'l.time',
+  };
+
+  it('shows a seconds segment only when the stored reading carries non-zero seconds', () => {
+    mount({ field: TIME, initial: '09:30:45', labels: { 'l.time': 'Start time' } });
+    const seconds = screen.getByRole('spinbutton', { name: 'Seconds' });
+    expect(seconds.getAttribute('aria-valuenow')).toBe('45');
+  });
+
+  it('keeps the stored seconds when another segment changes', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30:45',
+      labels: { 'l.time': 'Start time' },
+    });
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31:45');
+  });
+
+  it('paints no seconds segment for a reading whose seconds are zero', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30',
+      labels: { 'l.time': 'Start time' },
+    });
+    expect(screen.queryByRole('spinbutton', { name: 'Seconds' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31');
   });
 });
 

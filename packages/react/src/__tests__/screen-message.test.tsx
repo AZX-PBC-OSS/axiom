@@ -109,7 +109,7 @@ interface Log {
   readonly lines: string[];
 }
 
-function Probe({ log }: { readonly log: Log }): ReactElement {
+function MessageReader({ log }: { readonly log: Log }): ReactElement {
   const summary = useFormState();
   const translate = useFormatMessage();
   log.summaries.push(summary);
@@ -133,7 +133,7 @@ function mount(compiled: CompiledSchema): {
   const log: Log = { summaries: [], lines: [] };
   const { container } = render(
     <FormProvider compiled={compiled} initialValues={{ f_open: 'open' }} access={ACCESS}>
-      <Probe log={log} />
+      <MessageReader log={log} />
     </FormProvider>,
   );
   return { log, container };

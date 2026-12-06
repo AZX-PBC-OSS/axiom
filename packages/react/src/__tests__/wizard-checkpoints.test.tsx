@@ -165,53 +165,60 @@ const ACCESS: readonly AccessEntry[] = [
  * The published facts, in maps rather than mutable fields on a prop: a component reads the
  * wizard once per render and records it as a value, which the React Compiler rules accept.
  */
-interface Probe {
+interface WizardRecorder {
   readonly wizards: Map<string, Wizard>;
   readonly writes: Map<string, (fieldId: string, value: WireValue) => void>;
 }
 
-function createProbe(): Probe {
+function createRecorder(): WizardRecorder {
   return { wizards: new Map(), writes: new Map() };
 }
 
-function Probe({
-  probe,
+function WizardReader({
+  recorder,
   id = 'form',
 }: {
-  readonly probe: Probe;
+  readonly recorder: WizardRecorder;
   readonly id?: string;
 }): React.ReactElement {
   const wizard = useWizard();
   const form = useForm();
-  probe.wizards.set(id, wizard);
-  probe.writes.set(id, (fieldId, value) => {
+  recorder.wizards.set(id, wizard);
+  recorder.writes.set(id, (fieldId, value) => {
     form.setValue(fieldId, value);
   });
   return <p data-step={wizard.stepId ?? ''} />;
 }
 
 function Harness({
-  probe,
+  recorder,
   values,
+  initialStepId,
 }: {
-  readonly probe: Probe;
+  readonly recorder: WizardRecorder;
   readonly values: Readonly<Record<string, WireValue>>;
+  readonly initialStepId?: string;
 }): React.ReactElement {
   return (
-    <FormProvider compiled={SCHEMA} initialValues={values} access={ACCESS}>
-      <Probe probe={probe} />
+    <FormProvider
+      compiled={SCHEMA}
+      initialValues={values}
+      access={ACCESS}
+      {...(initialStepId === undefined ? {} : { initialStepId })}
+    >
+      <WizardReader recorder={recorder} />
     </FormProvider>
   );
 }
 
-function wizardOf(probe: Probe, id = 'form'): Wizard {
-  const wizard = probe.wizards.get(id);
+function wizardOf(recorder: WizardRecorder, id = 'form'): Wizard {
+  const wizard = recorder.wizards.get(id);
   if (wizard === undefined) throw new Error('the wizard never rendered');
   return wizard;
 }
 
-function write(probe: Probe, fieldId: string, value: WireValue, id = 'form'): void {
-  const write = probe.writes.get(id);
+function write(recorder: WizardRecorder, fieldId: string, value: WireValue, id = 'form'): void {
+  const write = recorder.writes.get(id);
   if (write === undefined) throw new Error('the form never rendered');
   write(fieldId, value);
 }
@@ -226,26 +233,58 @@ function problemsOf(wizard: Wizard, stepId: string): number | undefined {
 }
 
 function DualHarness({
-  probe,
+  recorder,
   values,
 }: {
-  readonly probe: Probe;
+  readonly recorder: WizardRecorder;
   readonly values: Readonly<Record<string, WireValue>>;
 }): React.ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={values} access={ACCESS}>
-      <Probe probe={probe} id="header" />
-      <Probe probe={probe} id="footer" />
+      <WizardReader recorder={recorder} id="header" />
+      <WizardReader recorder={recorder} id="footer" />
     </FormProvider>
   );
 }
 
 describe('the wizard checkpoint facts', () => {
-  it('states the current page, the unvisited pages, and why it cannot advance', () => {
-    const probe: Probe = createProbe();
-    render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+  it('seeds the shared cursor from the starting step the provider names', () => {
+    const seeded: WizardRecorder = createRecorder();
+    render(
+      <Harness recorder={seeded} values={{ f_note: 'seen', f_end: 'end' }} initialStepId="w_end" />,
+    );
+    expect(wizardOf(seeded).stepId).toBe('w_end');
 
-    const wizard = wizardOf(probe);
+    cleanup();
+    const hidden: WizardRecorder = createRecorder();
+    render(
+      <Harness
+        recorder={hidden}
+        values={{ f_note: 'seen', f_end: 'end' }}
+        initialStepId="w_hidden"
+      />,
+    );
+    // A declared but hidden page is seeded and reconciled to the nearest visible one.
+    expect(wizardOf(hidden).stepId).toBe('w_end');
+
+    cleanup();
+    const stale: WizardRecorder = createRecorder();
+    render(
+      <Harness
+        recorder={stale}
+        values={{ f_note: 'seen', f_end: 'end' }}
+        initialStepId="w_missing"
+      />,
+    );
+    // An id the layout does not declare is ignored rather than seeded.
+    expect(wizardOf(stale).stepId).toBe('w_intake');
+  });
+
+  it('states the current page, the unvisited pages, and why it cannot advance', () => {
+    const recorder: WizardRecorder = createRecorder();
+    render(<Harness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
+
+    const wizard = wizardOf(recorder);
     expect(wizard.steps.map((step) => [step.stepId, step.index, step.status])).toEqual([
       ['w_intake', 0, 'current'],
       ['w_details', 1, 'unvisited'],
@@ -264,101 +303,101 @@ describe('the wizard checkpoint facts', () => {
   });
 
   it('counts the numeric rule alongside the required value, and refuses next without throwing', () => {
-    const probe: Probe = createProbe();
-    render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+    const recorder: WizardRecorder = createRecorder();
+    render(<Harness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
 
-    act(() => write(probe, 'f_qty', '-5'));
-    act(() => write(probe, 'f_ref', 'REF-1'));
+    act(() => write(recorder, 'f_qty', '-5'));
+    act(() => write(recorder, 'f_ref', 'REF-1'));
 
-    const wizard = wizardOf(probe);
+    const wizard = wizardOf(recorder);
     expect(wizard.canAdvance).toBe(false);
     expect(wizard.blockedBy).toHaveLength(1);
     expect(problemsOf(wizard, 'w_intake')).toBe(1);
 
-    act(() => write(probe, 'f_ref', null));
+    act(() => write(recorder, 'f_ref', null));
     // Two problems: the required value and the numeric rule.
-    expect(problemsOf(wizardOf(probe), 'w_intake')).toBe(2);
-    expect(wizardOf(probe).blockedBy).toHaveLength(2);
+    expect(problemsOf(wizardOf(recorder), 'w_intake')).toBe(2);
+    expect(wizardOf(recorder).blockedBy).toHaveLength(2);
 
     // A refused move is silent: the cursor does not move and nothing is thrown.
     expect(() => {
-      act(() => wizardOf(probe).next());
+      act(() => wizardOf(recorder).next());
     }).not.toThrow();
-    expect(wizardOf(probe).stepId).toBe('w_intake');
+    expect(wizardOf(recorder).stepId).toBe('w_intake');
   });
 
   it('advances a clean page without requiring later pages, then completes it', () => {
-    const probe: Probe = createProbe();
-    render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+    const recorder: WizardRecorder = createRecorder();
+    render(<Harness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
 
-    act(() => write(probe, 'f_ref', 'REF-1'));
-    act(() => write(probe, 'f_qty', '5'));
-    expect(wizardOf(probe).canAdvance).toBe(true);
-    expect(wizardOf(probe).blockedBy).toEqual([]);
+    act(() => write(recorder, 'f_ref', 'REF-1'));
+    act(() => write(recorder, 'f_qty', '5'));
+    expect(wizardOf(recorder).canAdvance).toBe(true);
+    expect(wizardOf(recorder).blockedBy).toEqual([]);
 
-    act(() => wizardOf(probe).next());
-    expect(page(wizardOf(probe).stepId)).toBe('w_details');
-    expect(statusOf(wizardOf(probe), 'w_intake')).toBe('complete');
-    expect(statusOf(wizardOf(probe), 'w_details')).toBe('current');
+    act(() => wizardOf(recorder).next());
+    expect(page(wizardOf(recorder).stepId)).toBe('w_details');
+    expect(statusOf(wizardOf(recorder), 'w_intake')).toBe('complete');
+    expect(statusOf(wizardOf(recorder), 'w_details')).toBe('current');
     // Page two was not required for page one's advance, and it is untouched and clean.
-    expect(problemsOf(wizardOf(probe), 'w_details')).toBe(0);
+    expect(problemsOf(wizardOf(recorder), 'w_details')).toBe(0);
   });
 
   it('keeps a page’s values across Back and re-allows the forward move', () => {
-    const probe: Probe = createProbe();
-    render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+    const recorder: WizardRecorder = createRecorder();
+    render(<Harness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
 
-    act(() => write(probe, 'f_ref', 'REF-1'));
-    act(() => write(probe, 'f_qty', '5'));
-    act(() => wizardOf(probe).next());
-    act(() => wizardOf(probe).previous());
+    act(() => write(recorder, 'f_ref', 'REF-1'));
+    act(() => write(recorder, 'f_qty', '5'));
+    act(() => wizardOf(recorder).next());
+    act(() => wizardOf(recorder).previous());
 
-    expect(wizardOf(probe).stepId).toBe('w_intake');
-    expect(statusOf(wizardOf(probe), 'w_intake')).toBe('current');
-    expect(statusOf(wizardOf(probe), 'w_details')).toBe('complete');
+    expect(wizardOf(recorder).stepId).toBe('w_intake');
+    expect(statusOf(wizardOf(recorder), 'w_intake')).toBe('current');
+    expect(statusOf(wizardOf(recorder), 'w_details')).toBe('complete');
     // The page was clean when left, so it is clean now: the values are the session's.
-    expect(wizardOf(probe).canAdvance).toBe(true);
-    expect(wizardOf(probe).blockedBy).toEqual([]);
+    expect(wizardOf(recorder).canAdvance).toBe(true);
+    expect(wizardOf(recorder).blockedBy).toEqual([]);
   });
 
   it('shares one cursor and one checkpoint answer between two callers', () => {
-    const probe = createProbe();
-    render(<DualHarness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+    const recorder = createRecorder();
+    render(<DualHarness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
 
-    const header = wizardOf(probe, 'header');
-    const footer = wizardOf(probe, 'footer');
+    const header = wizardOf(recorder, 'header');
+    const footer = wizardOf(recorder, 'footer');
     expect(header.stepId).toBe('w_intake');
     expect(footer.stepId).toBe('w_intake');
     expect(header.steps).toEqual(footer.steps);
     expect(footer.canAdvance).toBe(false);
 
-    act(() => write(probe, 'f_ref', 'REF-1', 'footer'));
-    act(() => write(probe, 'f_qty', '5', 'footer'));
-    expect(wizardOf(probe, 'footer').canAdvance).toBe(true);
+    act(() => write(recorder, 'f_ref', 'REF-1', 'footer'));
+    act(() => write(recorder, 'f_qty', '5', 'footer'));
+    expect(wizardOf(recorder, 'footer').canAdvance).toBe(true);
 
     // One caller moves; the other reads the new cursor and the identical statuses.
-    act(() => wizardOf(probe, 'header').next());
-    expect(wizardOf(probe, 'footer').stepId).toBe('w_details');
-    expect(wizardOf(probe, 'header').steps).toEqual(wizardOf(probe, 'footer').steps);
-    expect(statusOf(wizardOf(probe, 'footer'), 'w_intake')).toBe('complete');
+    act(() => wizardOf(recorder, 'header').next());
+    expect(wizardOf(recorder, 'footer').stepId).toBe('w_details');
+    expect(wizardOf(recorder, 'header').steps).toEqual(wizardOf(recorder, 'footer').steps);
+    expect(statusOf(wizardOf(recorder, 'footer'), 'w_intake')).toBe('complete');
   });
 
   it('skips the hidden step in both directions', () => {
-    const probe: Probe = createProbe();
-    render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);
+    const recorder: WizardRecorder = createRecorder();
+    render(<Harness recorder={recorder} values={{ f_note: 'seen', f_end: 'end' }} />);
 
-    act(() => write(probe, 'f_ref', 'REF-1'));
-    act(() => write(probe, 'f_qty', '5'));
-    act(() => wizardOf(probe).next());
-    expect(wizardOf(probe).stepId).toBe('w_details');
+    act(() => write(recorder, 'f_ref', 'REF-1'));
+    act(() => write(recorder, 'f_qty', '5'));
+    act(() => wizardOf(recorder).next());
+    expect(wizardOf(recorder).stepId).toBe('w_details');
 
-    act(() => wizardOf(probe).next());
+    act(() => wizardOf(recorder).next());
     // The hidden page is not visited: next from Details lands on End.
-    expect(wizardOf(probe).stepId).toBe('w_end');
-    expect(statusOf(wizardOf(probe), 'w_details')).toBe('complete');
+    expect(wizardOf(recorder).stepId).toBe('w_end');
+    expect(statusOf(wizardOf(recorder), 'w_details')).toBe('complete');
 
-    act(() => wizardOf(probe).previous());
-    expect(wizardOf(probe).stepId).toBe('w_details');
+    act(() => wizardOf(recorder).previous());
+    expect(wizardOf(recorder).stepId).toBe('w_details');
   });
 });
 

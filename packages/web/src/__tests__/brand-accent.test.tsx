@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { applyBrandAccent } from '../theme/presets.js';
+import { applyBrandAccent, applyTheme } from '../theme/presets.js';
 import type { AccentBrand } from '../theme/presets.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The accent brand, measured before it is written.
@@ -68,6 +66,20 @@ const PASSING: AccentBrand = {
   onAccent: '#ffffff',
 };
 
+/**
+ * A corporate green brand: the hue the shipped `--ax-ok` already uses for success.
+ *
+ * It is a valid brand on its own terms (every pair it carries clears AA), and that is exactly the
+ * danger: branding information with it would paint a notice in the same colour as a saved state.
+ */
+const GREEN: AccentBrand = {
+  accent: '#157347',
+  accentHover: '#0f5132',
+  accentSoft: '#eaf7f0',
+  accentContrast: '#0f5132',
+  onAccent: '#ffffff',
+};
+
 describe('applyBrandAccent', () => {
   it('writes the accent role as scoped overrides and follows with information', () => {
     const element = root();
@@ -103,6 +115,50 @@ describe('applyBrandAccent', () => {
     const result = applyBrandAccent(element, { ...PASSING, focusRing: '#0f2fa0' });
     expect(result).toEqual({ kind: 'applied' });
     expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#0f2fa0');
+  });
+
+  it('leaves the information role to the sheet when the brand reads as success', () => {
+    const element = root();
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+    // Nothing is written for information, so the sheet's own distinct hue stays in force; the
+    // information and success roles cannot become the same colour, and the words are not the
+    // only thing telling a notice from a saved state.
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+    expect(element.style.getPropertyValue('--ax-ok')).toBe('');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('');
+  });
+
+  it('hands information back to the sheet when a brand turns success green', () => {
+    const element = root();
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+
+    // The second brand replaces the first: information must not keep the previous brand's blue
+    // once the new accent is the success green.
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+  });
+
+  it('keeps a host’s own information override when a green brand leaves the role alone', () => {
+    const element = root();
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+  });
+
+  it('leaves an information value a host wrote after the brand alone', () => {
+    const element = root();
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    // The host restated the role itself after the brand, so retiring the brand's information
+    // override must not take the host's value with it.
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
   });
 
   it('refuses an accent below the threshold and states the measured ratio', () => {
@@ -236,15 +292,28 @@ describe('applyBrandAccent', () => {
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#8ca4ff');
   });
 
-  it('pins the fallback surfaces to the sheet', () => {
-    const tokens = readFileSync(
-      path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
-      'utf8',
-    );
-    const light = /:root\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
-    const dark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
-    expect(light?.[1]?.toLowerCase()).toBe('#ffffff');
-    expect(dark?.[1]?.toLowerCase()).toBe('#161618');
+  it('measures the collision against the success ink of the scheme in force', () => {
+    // No stylesheet is loaded here, so the guard's own fallback palette is what it measures: the
+    // light success green in the light scheme and the dark one under `dark`. A fallback that
+    // drifted from the sheet would let a green brand collapse information onto success in every
+    // environment that renders without the sheet.
+    const dark = root();
+    dark.setAttribute('data-ax-scheme', 'dark');
+    expect(
+      applyBrandAccent(dark, {
+        accent: '#4ade80',
+        accentHover: '#86efac',
+        accentSoft: '#12301f',
+        accentContrast: '#bbf7d0',
+        onAccent: '#0b1f14',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(dark.style.getPropertyValue('--ax-accent')).toBe('#4ade80');
+    expect(dark.style.getPropertyValue('--ax-info')).toBe('');
+
+    const light = root();
+    expect(applyBrandAccent(light, GREEN)).toEqual({ kind: 'applied' });
+    expect(light.style.getPropertyValue('--ax-info')).toBe('');
   });
 });
 
@@ -285,5 +354,88 @@ describe('the WCAG contrast oracle', () => {
     });
     expect(result).toEqual({ kind: 'applied' });
     expect(wcagContrast('#ffffff', '#161618')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+function stubComputedSurface(value: string): void {
+  vi.stubGlobal('getComputedStyle', () => ({
+    getPropertyValue: (property: string) => (property === '--ax-surface' ? value : ''),
+  }));
+}
+
+describe('a brand measured on a host surface spelled outside hex', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['space-separated rgb()', 'rgb(75 85 99)'],
+    ['comma-separated rgb()', 'rgb(75, 85, 99)'],
+    ['color(srgb)', 'color(srgb 0.294 0.333 0.388)'],
+    ['oklch()', 'oklch(0.45 0.02 257)'],
+    ['hex equivalent', '#4b5563'],
+  ] as const)('refuses the brand on a dark %s surface (%s)', (_label, surface) => {
+    const element = root();
+    stubComputedSurface(surface);
+
+    const result = applyBrandAccent(element, PASSING);
+
+    expect(result.kind).toBe('refused');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it.each([
+    ['space-separated rgb()', 'rgb(255 255 255)'],
+    ['comma-separated rgb()', 'rgb(255, 255, 255)'],
+    ['color(srgb)', 'color(srgb 1 1 1)'],
+    ['oklch()', 'oklch(0.99 0 0)'],
+  ] as const)('applies the brand on a light %s surface (%s)', (_label, surface) => {
+    const element = root();
+    stubComputedSurface(surface);
+
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
+  });
+
+  it('resolves named surfaces through the host CSS engine and refuses unreadable ones fail-closed', () => {
+    const darkNamed = root();
+    darkNamed.style.setProperty('--ax-surface', 'darkslategray');
+    expect(applyBrandAccent(darkNamed, PASSING).kind).toBe('refused');
+
+    const lightNamed = root();
+    lightNamed.style.setProperty('--ax-surface', 'white');
+    expect(applyBrandAccent(lightNamed, PASSING)).toEqual({ kind: 'applied' });
+
+    // Translucent or unresolvable non-empty surfaces must fail closed rather than falling back
+    // to the scheme default #ffffff and approving an unmeasured surface.
+    for (const unreadable of [
+      'rgba(75, 85, 99, 0.5)',
+      'rgb(75 85 99 / 50%)',
+      'color-mix(in srgb, #111113 70%, white)',
+      'not-a-real-colour',
+    ]) {
+      const element = root();
+      stubComputedSurface(unreadable);
+      const result = applyBrandAccent(element, PASSING);
+      expect(result.kind, unreadable).toBe('refused');
+      if (result.kind !== 'refused') throw new Error(`expected refusal for ${unreadable}`);
+      expect(result.ratio).toBeUndefined();
+      expect(result.reason).toContain('--ax-surface');
+      expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    }
+  });
+
+  it('accepts explicit undefined for optional ThemeOptions members', () => {
+    const element = root();
+    expect(
+      applyTheme(element, {
+        scheme: undefined,
+        density: undefined,
+        tokens: undefined,
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.getAttribute('data-ax-scheme')).toBe('auto');
+    expect(element.getAttribute('data-ax-density')).toBe('comfortable');
   });
 });

@@ -6,14 +6,18 @@ import {
   DECIMAL_TEXT_PATTERN,
   INSTANT_PATTERN,
   MEDIA_EXTENSION_TYPES,
+  assertNever,
   isDurationUnit,
   isRecord,
   tryParsePlainDate,
 } from '@azx-pbc/axiom-runtime';
-import type { DurationUnit, FieldAccess } from '@azx-pbc/axiom-runtime';
+import type { DurationUnit, FieldAccess, Primitive } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
+import { hostCopyLocale } from './locale.js';
+import type { HostCopyLocale } from './locale.js';
+import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
 
 /**
  * The host's copy for the failures an artifact states no message key for.
@@ -28,10 +32,12 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * The sentences the reference renderer also paints are **its** words, not this example's:
  * `required`, `cardinality`, `mediaConstraint`, `rowCount`, `invalidValue`, `unavailableOption`,
  * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
- * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
- * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
+ * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
+ * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
+ * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
+ * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, `signed`,
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
- * `barcodeScanning`, `barcodeFailed`, `formRenderError`, and `buffer` must
+ * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
@@ -39,16 +45,23 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * tables; the gate fails until it is made.
  *
  * `display` is a value formatter rather than a sentence. It matches `@azx-pbc/axiom-web` across
- * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
- * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`.
+ * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, media
+ * references, signatures, civil dates, UTC instants, and row-array counts across all nine locales
+ * without calling `Intl`. A
+ * `timeslot` is the one value it formats and the reference renderer's `FormCopy` leaves to its
+ * schedule picker: a device paints the offered option's text, and the wire's ISO window is not
+ * prose. `display` therefore derives both the date words and the clock range from the window's UTC
+ * start and end instants, keeping the date and clock self-consistent across midnight without
+ * inventing a timezone.
  *
- * This example owns eighteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns twenty-one keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the sixteen offline cache screen keys (`cacheLoading`,
- * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
- * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
- * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`, `cacheRefusal`,
+ * prerequisite fields), and the nineteen offline cache screen keys (`cacheLoading`,
+ * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`,
+ * `cacheSubmit`, `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`,
+ * `cacheSavedExisting`, `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`,
+ * `cacheDraftDiscard`, `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`,
  * `cachePublishRefusal`).
  *
  * The two ports below follow the same rule. A buffered entry refuses with a stable reason key,
@@ -107,6 +120,10 @@ export interface HostCopy {
     optionLabel: string,
     cause: 'deferred' | 'unknown',
   ) => string;
+  /** A picker whose domain is still loading. */
+  readonly loadingOptions: () => string;
+  /** A picker whose domain failed to load; the loader's detail stays out of reader prose. */
+  readonly optionsFailed: () => string;
   /** The reader-controlled action that asks a host option source for its next page. */
   readonly loadMoreOptions: () => string;
   /** The visible handoff beside a value this device did not receive. */
@@ -117,6 +134,18 @@ export interface HostCopy {
   readonly rowKey: (label: string, rowName?: string) => string;
   /** The collapse toggle a collapsible section or group renders. */
   readonly sectionToggle: (title: string | undefined, expanded: boolean) => string;
+  /** The accessible name of the wizard's step navigation. */
+  readonly stepsLabel: () => string;
+  /** One checkpoint named by its place in the flow: position, total, and title. */
+  readonly stepAnnouncement: (position: number, total: number, title: string) => string;
+  /** The cursor's page, read after the title so the state is never colour alone. */
+  readonly stepStateCurrent: () => string;
+  /** A page the reader has visited and left clean. */
+  readonly stepStateComplete: () => string;
+  /** A page the reader has not reached. */
+  readonly stepStateUnvisited: () => string;
+  /** The count a blocked checkpoint states, visible and announced. */
+  readonly stepStateBlocked: (count: number) => string;
   /** A repeating record with no committed rows. */
   readonly rowsEmpty: () => string;
   /** An array declared inside another array's row, which v1 cannot address. */
@@ -150,6 +179,11 @@ export interface HostCopy {
   readonly addressRegion: () => string;
   readonly addressPostalCode: () => string;
   readonly addressCountry: () => string;
+  /**
+   * A captured signature as a person reads it: `Signed`, the time it was captured and how many
+   * fields it covers. The signature's id is an internal reference and is never this text.
+   */
+  readonly signed: (at: string | undefined, covered: number | undefined) => string;
   /** The host action that asks the signer for a signature over the record as shown. */
   readonly captureSignature: (label: string) => string;
   /** A capture the signer did not answer; the host's detail is rendered apart from it. */
@@ -199,6 +233,8 @@ export interface HostCopy {
    * replaced.
    */
   readonly formRenderError: () => string;
+  /** The localized unit label shown beside a duration entry (`minutes`, `hours`, `seconds`). */
+  readonly durationUnit: (unit: DurationUnit) => string;
   /** One refused buffered entry, from the stable reason key the layer states. */
   readonly buffer: (
     reason: BufferRefusalReason | ExtraBufferReason,
@@ -212,6 +248,14 @@ export interface HostCopy {
   readonly cacheOpenFailed: () => string;
   /** The sentence for a generic open failure, naming no code and no digest. */
   readonly cacheOpenFailedDetail: () => string;
+  /**
+   * A replacement store that could not take over, stated over the form it left standing.
+   *
+   * It is not `cacheOpenFailed`: the form is open and the answers are on screen, so the sentence
+   * says the store could not be reopened and that nothing typed was lost. The retry control sits
+   * beside it, so the sentence itself does not ask for one.
+   */
+  readonly cacheReopenFailed: () => string;
   /** The title shown when the offline gate refuses the held copy. */
   readonly cacheOffline: () => string;
   /** The retry control on the failed and refused branches. */
@@ -234,6 +278,20 @@ export interface HostCopy {
   readonly cacheDraftResume: () => string;
   /** The control that discards the saved answers and starts fresh. */
   readonly cacheDraftDiscard: () => string;
+  /**
+   * A discard the store refused, so the saved answers are still on the device.
+   *
+   * It is not the submit-write sentence: nothing was submitted, and the work at risk is the
+   * answers the reader asked to delete rather than the ones on screen.
+   */
+  readonly cacheDraftDiscardFailed: () => string;
+  /**
+   * The store could not answer whether saved answers exist, so the screen offers a retry.
+   *
+   * Opening an empty form here would overwrite them on the next submit, so the screen says the
+   * answers could not be read rather than quietly treating them as absent.
+   */
+  readonly cacheDraftReadFailed: () => string;
   /** A signature the device cannot perform, in words as well as read-only. */
   readonly signatureUnavailable: (label: string) => string;
   /** One offline-gate refusal, with per-reason action language and no code. */
@@ -850,6 +908,12 @@ function formatCivilDate(date: string, locale: HostCopyLocale): string {
   );
 }
 
+/** The clock a canonical instant states, dropping the seconds a whole minute does not need. */
+function instantClock(instant: string): string {
+  const clock = instant.slice(11, 16);
+  return instant.slice(17, 19) === '00' ? clock : `${clock}:${instant.slice(17, 19)}`;
+}
+
 function formatInstantText(instant: string, locale: HostCopyLocale): string {
   const dateText = formatDateParts(
     locale,
@@ -857,11 +921,7 @@ function formatInstantText(instant: string, locale: HostCopyLocale): string {
     Number(instant.slice(5, 7)),
     Number(instant.slice(8, 10)),
   );
-  const hours = instant.slice(11, 13);
-  const minutes = instant.slice(14, 16);
-  const seconds = instant.slice(17, 19);
-  const clock = seconds === '00' ? `${hours}:${minutes}` : `${hours}:${minutes}:${seconds}`;
-  return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${clock} UTC`;
+  return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(instant)} UTC`;
 }
 
 const DRAFT_UTC_INSTANT_PATTERN =
@@ -880,6 +940,26 @@ function formatDraftTimestamp(updatedAt: string, locale: HostCopyLocale): string
   }
   return updatedAt;
 }
+
+/**
+ * Localized duration-unit labels, matching `@azx-pbc/axiom-web`.
+ *
+ * These are the words a duration entry's unit affix shows: a bare unit name, not a count, so
+ * they carry no plural forms and no numeral.
+ */
+const DURATION_UNIT_LABELS: Readonly<
+  Record<HostCopyLocale, Readonly<Record<DurationUnit, string>>>
+> = Object.freeze({
+  en: Object.freeze({ hours: 'hours', minutes: 'minutes', seconds: 'seconds' }),
+  es: Object.freeze({ hours: 'horas', minutes: 'minutos', seconds: 'segundos' }),
+  pt: Object.freeze({ hours: 'horas', minutes: 'minutos', seconds: 'segundos' }),
+  fr: Object.freeze({ hours: 'heures', minutes: 'minutes', seconds: 'secondes' }),
+  ar: Object.freeze({ hours: 'ساعات', minutes: 'دقائق', seconds: 'ثوانٍ' }),
+  de: Object.freeze({ hours: 'Stunden', minutes: 'Minuten', seconds: 'Sekunden' }),
+  it: Object.freeze({ hours: 'ore', minutes: 'minuti', seconds: 'secondi' }),
+  ru: Object.freeze({ hours: 'часы', minutes: 'минуты', seconds: 'секунды' }),
+  zh: Object.freeze({ hours: '小时', minutes: '分钟', seconds: '秒' }),
+});
 
 /** Localized plural forms for duration units, matching `@azx-pbc/axiom-web`. */
 const DURATION_UNIT_FORMS: Readonly<
@@ -986,19 +1066,19 @@ const ROW_NOUNS: Readonly<Record<HostCopyLocale, PluralForms>> = Object.freeze({
 });
 
 /** Currency symbols shared with `@azx-pbc/axiom-web`; unknown codes print beside the amount. */
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = Object.freeze({
-  USD: '$',
-  AUD: '$',
-  CAD: '$',
-  NZD: '$',
-  SGD: '$',
-  HKD: '$',
-  EUR: '€',
-  GBP: '£',
-  JPY: '¥',
-  CNY: '¥',
-  INR: '₹',
-});
+const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map<string, string>([
+  ['USD', '$'],
+  ['AUD', '$'],
+  ['CAD', '$'],
+  ['NZD', '$'],
+  ['SGD', '$'],
+  ['HKD', '$'],
+  ['EUR', '€'],
+  ['GBP', '£'],
+  ['JPY', '¥'],
+  ['CNY', '¥'],
+  ['INR', '₹'],
+]);
 
 /** CLDR 48 currency mark placement and spacing per locale, matching `@azx-pbc/axiom-web`. */
 const MONEY_MARK: Readonly<
@@ -1046,7 +1126,7 @@ function moneyText(
   const amount = groupCanonicalNumericText(canonical, locale);
   const sign = amount.startsWith('-') ? '-' : '';
   const unsigned = sign === '' ? amount : amount.slice(1);
-  const symbol = CURRENCY_SYMBOLS[currency];
+  const symbol = CURRENCY_SYMBOLS.get(currency);
   const { side, gap } = MONEY_MARK[locale];
   const mark = symbol ?? currency;
   const space = symbol === undefined ? '\u00A0' : gap;
@@ -1060,23 +1140,22 @@ function addressTextFor(
 ): string | undefined {
   const line1 = value['line1'];
   const city = value['city'];
-  const postalCode = value['postalCode'];
   const country = value['country'];
-  if (
-    typeof line1 !== 'string' ||
-    typeof city !== 'string' ||
-    typeof postalCode !== 'string' ||
-    typeof country !== 'string'
-  ) {
+  if (typeof line1 !== 'string' || typeof city !== 'string' || typeof country !== 'string') {
     return undefined;
   }
+  // A postal code a country never issued is no segment at all; a present one that is not text
+  // is a malformed record, so the port refuses it rather than coercing a display.
+  const postalCode = value['postalCode'];
+  if (postalCode !== undefined && typeof postalCode !== 'string') return undefined;
   const parts = [line1];
   const line2 = value['line2'];
   if (typeof line2 === 'string') parts.push(line2);
   parts.push(city);
   const region = value['region'];
   if (typeof region === 'string') parts.push(region);
-  parts.push(postalCode, country);
+  if (postalCode !== undefined) parts.push(postalCode);
+  parts.push(country);
   return parts.filter((part) => part !== '').join(LIST_SEPARATOR[locale]);
 }
 
@@ -1104,33 +1183,289 @@ function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-/** Whether a record matches the wire shape of a `timeslot` value (`{ slotId, localDate, start, end }`). */
-function isTimeslotRecord(value: Readonly<Record<string, unknown>>): boolean {
+/**
+ * The short display name for one media type from the closed table, or empty text when unknown.
+ *
+ * Mirrors `@azx-pbc/axiom-web`'s `mediaTypeShortName`: raw MIME strings and unknown subtypes are
+ * never echoed to the reader.
+ */
+function friendlyMediaType(mime: string): string {
+  const named = namedMediaType(mime);
+  if (named === undefined) return '';
+  return named.shortName ?? named.name;
+}
+
+/**
+ * Formats a captured `media_ref` as `<name> · <type> · <size>` (omitting absent members).
+ *
+ * The wire `id` is an internal storage handle, never a human-facing label, so unnamed references
+ * state their friendly type and localized size rather than leaking `id`.
+ */
+function mediaRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  locale: HostCopyLocale,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'media_ref' && !isMediaRefRecord(value)) return undefined;
+  const rawName = value['name'];
+  const rawFilename = value['filename'];
+  const name =
+    typeof rawName === 'string' && rawName !== ''
+      ? rawName
+      : typeof rawFilename === 'string' && rawFilename !== ''
+        ? rawFilename
+        : '';
+  const mime = typeof value['mime'] === 'string' ? value['mime'] : '';
+  const type = mime === '' ? '' : friendlyMediaType(mime);
+  const byteSize = value['byteSize'];
+  const size =
+    typeof byteSize === 'number' && Number.isFinite(byteSize) ? bytesText(byteSize, locale) : '';
+  const line = [name, type, size].filter((part) => part !== '').join(' · ');
+  return line === '' ? MEDIA_NOUNS[locale].file : line;
+}
+
+/**
+ * A timeslot as a self-consistent UTC label: the start instant's UTC date, then its UTC clock
+ * range.
+ *
+ * `localDate` is the service-local civil date, so pairing it with digits marked `UTC` could shift
+ * a cross-midnight slot to a different day. Deriving both the date words and the clock digits from
+ * the UTC instants keeps the fallback honest without a timezone database; a host that knows its
+ * service's zone answers with its own `display` port or an option `labelKey`.
+ */
+function timeslotTextFor(
+  value: Readonly<Record<string, unknown>>,
+  locale: HostCopyLocale,
+): string | undefined {
+  if (!isValidTimeslotRecord(value)) return undefined;
+  const { start, end } = value;
+  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
+}
+
+/** The order a locale writes the three date parts in a numeric signature line. */
+type SignedDateOrder = 'day-first' | 'year-first' | 'day-dot';
+
+const SIGNED_DATE_ORDER: Readonly<Record<HostCopyLocale, SignedDateOrder>> = {
+  en: 'day-first',
+  es: 'day-first',
+  pt: 'day-first',
+  fr: 'day-first',
+  ar: 'day-first',
+  de: 'day-dot',
+  it: 'day-first',
+  ru: 'day-dot',
+  zh: 'year-first',
+};
+
+/**
+ * A captured instant as the short civil reading a signature line states: `02/09/2026 11:00 UTC`,
+ * `02.09.2026 11:00 UTC` or `2026/09/02 11:00 UTC`, by the locale's own order.
+ */
+function signedTimeText(iso: string, locale: HostCopyLocale): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/u.exec(iso);
+  if (match === null) return iso;
+  const year = match[1] ?? '';
+  const month = match[2] ?? '';
+  const day = match[3] ?? '';
+  const order = SIGNED_DATE_ORDER[locale];
+  let date: string;
+  switch (order) {
+    case 'year-first':
+      date = `${year}/${month}/${day}`;
+      break;
+    case 'day-dot':
+      date = `${day}.${month}.${year}`;
+      break;
+    case 'day-first':
+      date = `${day}/${month}/${year}`;
+      break;
+    default:
+      return assertNever(order);
+  }
+  return `${date} ${match[4] ?? ''}:${match[5] ?? ''} UTC`;
+}
+
+/** One locale's attestation formatter for a captured signature. */
+type SignedFormatter = (at: string | undefined, covered: number | undefined) => string;
+
+/** Per-locale signature attestation lines, matching `@azx-pbc/axiom-web` verbatim. */
+const SIGNED_COPY: Readonly<Record<HostCopyLocale, SignedFormatter>> = {
+  en: (at, covered) => {
+    const parts = ['Signed'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'en'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('en', covered, {
+          one: `${String(covered)} field covered`,
+          other: `${String(covered)} fields covered`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  es: (at, covered) => {
+    const parts = ['Firmado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'es'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('es', covered, {
+          one: `${String(covered)} campo cubierto`,
+          other: `${String(covered)} campos cubiertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  pt: (at, covered) => {
+    const parts = ['Assinado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'pt'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('pt', covered, {
+          one: `${String(covered)} campo coberto`,
+          other: `${String(covered)} campos cobertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ar: (at, covered) => {
+    const parts = ['موقّع'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ar'));
+    if (covered !== undefined) {
+      parts.push(
+        countedText('ar', covered, {
+          zero: 'حقول مغطاة',
+          one: 'حقل مغطى',
+          two: 'حقلان مغطيان',
+          few: 'حقول مغطاة',
+          many: 'حقلًا مغطى',
+          other: 'حقل مغطى',
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  fr: (at, covered) => {
+    const parts = ['Signé'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'fr'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('fr', covered, {
+          one: `${String(covered)} champ couvert`,
+          other: `${String(covered)} champs couverts`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  de: (at, covered) => {
+    const parts = ['Unterschrieben'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'de'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('de', covered, {
+          one: `${String(covered)} Feld umfasst`,
+          other: `${String(covered)} Felder umfasst`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  it: (at, covered) => {
+    const parts = ['Firmato'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'it'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('it', covered, {
+          one: `${String(covered)} campo coperto`,
+          other: `${String(covered)} campi coperti`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ru: (at, covered) => {
+    const parts = ['Подписано'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ru'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('ru', covered, {
+          one: `охвачено ${String(covered)} поле`,
+          few: `охвачено ${String(covered)} поля`,
+          many: `охвачено ${String(covered)} полей`,
+          other: `охвачено ${String(covered)} полей`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  zh: (at, covered) => {
+    const parts = ['已签名'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'zh'));
+    if (covered !== undefined) {
+      parts.push(countForm('zh', covered, { other: `覆盖 ${String(covered)} 个字段` }));
+    }
+    return parts.join(' · ');
+  },
+};
+
+/** Reads an own property without consulting the prototype chain. */
+function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** Whether a record matches the wire shape of a captured `signature_ref` value. */
+function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean {
   return (
-    typeof value['localDate'] === 'string' &&
-    typeof value['start'] === 'string' &&
-    typeof value['end'] === 'string'
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mediaRefId') === 'string' &&
+    typeof ownMember(value, 'signerRole') === 'string' &&
+    typeof ownMember(value, 'signedAt') === 'string' &&
+    typeof ownMember(value, 'dataHash') === 'string'
   );
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, or duration). */
+/**
+ * Formats a captured `signature_ref` through the locale's `signed` formatter.
+ *
+ * The wire `id` is an internal storage handle and is never output here.
+ */
+function signatureRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  signed: SignedFormatter,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'signature_ref' && !isSignatureRefRecord(value)) return undefined;
+  const rawSignedAt = ownMember(value, 'signedAt');
+  const signedAt = typeof rawSignedAt === 'string' && rawSignedAt !== '' ? rawSignedAt : undefined;
+  const rawTargets = ownMember(value, 'coveredTargets');
+  const covered = Array.isArray(rawTargets) ? rawTargets.length : undefined;
+  return signed(signedAt, covered);
+}
+
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, media, signature, or timeslot). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
+  primitive?: Primitive,
 ): string | undefined {
   return (
     moneyText(value, locale) ??
     addressTextFor(locale, value) ??
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
-    durationTextFor(value, locale)
+    durationTextFor(value, locale) ??
+    mediaRefTextFor(value, locale, primitive) ??
+    signatureRefTextFor(value, SIGNED_COPY[locale], primitive) ??
+    timeslotTextFor(value, locale)
   );
 }
 
 /**
  * The host's display text for booleans, lists, decimals, money amounts, addresses, coordinates,
- * quantities, durations, dates, UTC instants, and row-array counts, matching `@azx-pbc/axiom-web`
- * without touching `Intl`.
+ * quantities, durations, timeslots, dates, UTC instants, and row-array counts, without touching
+ * `Intl`.
  *
  * Plain string primitives (such as a year `"2026"` or reference `"1234567"`) are never re-grouped.
  */
@@ -1140,7 +1475,7 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
   const nouns = ROW_NOUNS[locale];
   const display: ValueDisplay = (value, primitive, itemPrimitive) => {
     if (isRecord(value) && primitive !== 'record') {
-      const structured = structuredRecordText(value, locale);
+      const structured = structuredRecordText(value, locale, primitive);
       if (structured !== undefined) return structured;
     }
     if (typeof value === 'string') {
@@ -1170,7 +1505,10 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
       // A declared repeating-record array (`itemPrimitive === 'record'`) always summarizes as a
       // row count even when row member keys overlap with structured primitives such as duration.
       // Untyped arrays format structured value lists (money[], quantity[], duration[], address[],
-      // coordinate[], media_ref[], and timeslot[]) per item instead of summarizing as rows.
+      // coordinate[], media_ref[], signature_ref[], and timeslot[]) per item instead of summarizing
+      // as rows, so a record this port can spell is never counted as an unreadable row. A record
+      // shaped like a timeslot stays one even when its window is unreadable: it is a slot the
+      // device cannot police, not a repeating record.
       const isRowArray =
         value.length > 0 &&
         (itemPrimitive === 'record'
@@ -1180,6 +1518,7 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
               (entry) =>
                 isRecord(entry) &&
                 !isMediaRefRecord(entry) &&
+                !isSignatureRefRecord(entry) &&
                 !isTimeslotRecord(entry) &&
                 structuredRecordText(entry, locale) === undefined,
             ));
@@ -1199,19 +1538,33 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
   return display;
 }
 
+/** The byte base this module's sizes use: 1000, not 1024, matching `@azx-pbc/axiom-web`. */
+const BYTE_BASE = 1000;
+
+interface ByteUnits {
+  readonly b: string;
+  readonly scaled: readonly [string, string, string, string];
+}
+
+const LATIN_BYTE_UNITS: ByteUnits = Object.freeze({
+  b: 'B',
+  scaled: ['KB', 'MB', 'GB', 'TB'] as const,
+});
+
 /** Byte-size unit symbols across all nine shipped locales, matching `@azx-pbc/axiom-web`. */
-const BYTE_UNITS: Readonly<
-  Record<HostCopyLocale, { readonly b: string; readonly kb: string; readonly mb: string }>
-> = Object.freeze({
-  en: { b: 'B', kb: 'KB', mb: 'MB' },
-  es: { b: 'B', kb: 'KB', mb: 'MB' },
-  pt: { b: 'B', kb: 'KB', mb: 'MB' },
-  fr: { b: 'o', kb: 'ko', mb: 'Mo' },
-  ar: { b: 'بايت', kb: 'كيلوبايت', mb: 'ميغابايت' },
-  de: { b: 'B', kb: 'KB', mb: 'MB' },
-  it: { b: 'B', kb: 'KB', mb: 'MB' },
-  ru: { b: 'Б', kb: 'КБ', mb: 'МБ' },
-  zh: { b: '字节', kb: 'KB', mb: 'MB' },
+const BYTE_UNITS: Readonly<Record<HostCopyLocale, ByteUnits>> = Object.freeze({
+  en: LATIN_BYTE_UNITS,
+  es: LATIN_BYTE_UNITS,
+  pt: LATIN_BYTE_UNITS,
+  de: LATIN_BYTE_UNITS,
+  it: LATIN_BYTE_UNITS,
+  fr: Object.freeze({ b: 'o', scaled: ['ko', 'Mo', 'Go', 'To'] as const }),
+  ru: Object.freeze({ b: 'Б', scaled: ['КБ', 'МБ', 'ГБ', 'ТБ'] as const }),
+  ar: Object.freeze({
+    b: 'بايت',
+    scaled: ['كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'] as const,
+  }),
+  zh: Object.freeze({ b: '字节', scaled: ['KB', 'MB', 'GB', 'TB'] as const }),
 });
 
 /**
@@ -1219,18 +1572,32 @@ const BYTE_UNITS: Readonly<
  *
  * The bound and the offending size pass through the same function, which is what makes
  * `Photo is 12 MB; the limit is 5 MB` compare two sizes rather than two integer byte counts.
+ * Scales from B through TB (base 1000), promotes 999.95 rounding carries into the next unit, and
+ * returns empty text for negative or non-finite counts, matching `@azx-pbc/axiom-web`.
  */
 function bytesText(bytes: number, locale: HostCopyLocale): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
   const units = BYTE_UNITS[locale];
-  if (bytes >= 1_000_000) return `${decimalText(bytes / 1_000_000, locale)} ${units.mb}`;
-  if (bytes >= 1_000) return `${decimalText(bytes / 1_000, locale)} ${units.kb}`;
-  return `${String(bytes)} ${units.b}`;
-}
-
-/** A byte quotient without a trailing `.0`, written with the locale's decimal and group marks. */
-function decimalText(value: number, locale: HostCopyLocale): string {
-  const text = Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-  return groupCanonicalNumericText(text, locale);
+  let value = bytes;
+  let unitIndex = 0;
+  while (unitIndex < units.scaled.length && value >= BYTE_BASE) {
+    value /= BYTE_BASE;
+    unitIndex += 1;
+  }
+  let rounded = Math.round(value * 10) / 10;
+  // Rounding can carry 999.95 into the next unit. Promote that carry before rendering so the
+  // reader never sees 1,000 of a unit when the larger unit states the same size more clearly.
+  if (rounded >= BYTE_BASE && unitIndex < units.scaled.length) {
+    rounded /= BYTE_BASE;
+    unitIndex += 1;
+  }
+  const unit =
+    unitIndex === 0
+      ? units.b
+      : (units.scaled[unitIndex - 1] ?? units.scaled[units.scaled.length - 1]);
+  const canonical = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const text = groupCanonicalNumericText(canonical, locale);
+  return `${text} ${unit}`;
 }
 
 /** The offending size and the declared bound, each in the sentence's own units. */
@@ -1250,12 +1617,11 @@ function mediaSizeParts(
  *
  * It is the same order and set as `@azx-pbc/axiom-web`'s `FORM_COPY_LOCALES`; the parity gate holds
  * the two lists equal, so a locale the reference renderer carries and this example does not is a
- * failing case rather than a silent English fallback.
+ * failing case rather than a silent English fallback. The tuple and the tag resolver that reads it
+ * live in `locale.ts`, because the confirmation panel's chrome is keyed by the same nine.
  */
-export const HOST_COPY_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
-
-/** One locale this catalogue carries. */
-export type HostCopyLocale = (typeof HOST_COPY_LOCALES)[number];
+export { HOST_COPY_LOCALES } from './locale.js';
+export type { HostCopyLocale } from './locale.js';
 
 /*
  * Media types as words, mirroring `@azx-pbc/axiom-web`'s `format/media-type` door.
@@ -1269,51 +1635,54 @@ type MediaNoun = 'image' | 'audio' | 'video' | 'file';
 
 interface MediaTypeName {
   readonly name: string;
+  /** The badge/line label when it differs from the sentence name (for example `TXT` vs `plain-text`). */
+  readonly shortName?: string;
   readonly noun: MediaNoun;
 }
 
-const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
-  'image/jpeg': { name: 'JPEG', noun: 'image' },
-  'image/png': { name: 'PNG', noun: 'image' },
-  'image/gif': { name: 'GIF', noun: 'image' },
-  'image/webp': { name: 'WebP', noun: 'image' },
-  'image/heic': { name: 'HEIC', noun: 'image' },
-  'image/heif': { name: 'HEIF', noun: 'image' },
-  'image/svg+xml': { name: 'SVG', noun: 'image' },
-  'image/bmp': { name: 'BMP', noun: 'image' },
-  'image/tiff': { name: 'TIFF', noun: 'image' },
-  'image/avif': { name: 'AVIF', noun: 'image' },
-  'audio/mpeg': { name: 'MP3', noun: 'audio' },
-  'audio/aac': { name: 'AAC', noun: 'audio' },
-  'audio/mp4': { name: 'M4A', noun: 'audio' },
-  'audio/ogg': { name: 'Ogg', noun: 'audio' },
-  'audio/opus': { name: 'Opus', noun: 'audio' },
-  'audio/wav': { name: 'WAV', noun: 'audio' },
-  'audio/x-wav': { name: 'WAV', noun: 'audio' },
-  'audio/webm': { name: 'WebM', noun: 'audio' },
-  'audio/flac': { name: 'FLAC', noun: 'audio' },
-  'video/mp4': { name: 'MP4', noun: 'video' },
-  'video/webm': { name: 'WebM', noun: 'video' },
-  'video/quicktime': { name: 'QuickTime', noun: 'video' },
-  'video/ogg': { name: 'Ogg', noun: 'video' },
-  'application/pdf': { name: 'PDF', noun: 'file' },
-  'application/zip': { name: 'ZIP', noun: 'file' },
-  'application/json': { name: 'JSON', noun: 'file' },
-  'application/xml': { name: 'XML', noun: 'file' },
-  'text/plain': { name: 'plain-text', noun: 'file' },
-  'text/csv': { name: 'CSV', noun: 'file' },
-  'application/msword': { name: 'Word', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
-    name: 'Word',
-    noun: 'file',
-  },
-  'application/vnd.ms-excel': { name: 'Excel', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
-    name: 'Excel',
-    noun: 'file',
-  },
-  'application/octet-stream': { name: 'binary', noun: 'file' },
-};
+const MEDIA_TYPES: ReadonlyMap<string, MediaTypeName> = new Map<string, MediaTypeName>([
+  ['image/jpeg', { name: 'JPEG', noun: 'image' }],
+  ['image/jpg', { name: 'JPEG', noun: 'image' }],
+  ['image/png', { name: 'PNG', noun: 'image' }],
+  ['image/gif', { name: 'GIF', noun: 'image' }],
+  ['image/webp', { name: 'WebP', noun: 'image' }],
+  ['image/heic', { name: 'HEIC', noun: 'image' }],
+  ['image/heif', { name: 'HEIF', noun: 'image' }],
+  ['image/svg+xml', { name: 'SVG', noun: 'image' }],
+  ['image/bmp', { name: 'BMP', noun: 'image' }],
+  ['image/tiff', { name: 'TIFF', noun: 'image' }],
+  ['image/avif', { name: 'AVIF', noun: 'image' }],
+  ['audio/mpeg', { name: 'MP3', noun: 'audio' }],
+  ['audio/aac', { name: 'AAC', noun: 'audio' }],
+  ['audio/mp4', { name: 'M4A', noun: 'audio' }],
+  ['audio/ogg', { name: 'Ogg', noun: 'audio' }],
+  ['audio/opus', { name: 'Opus', noun: 'audio' }],
+  ['audio/wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/x-wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/webm', { name: 'WebM', noun: 'audio' }],
+  ['audio/flac', { name: 'FLAC', noun: 'audio' }],
+  ['video/mp4', { name: 'MP4', noun: 'video' }],
+  ['video/webm', { name: 'WebM', noun: 'video' }],
+  ['video/quicktime', { name: 'QuickTime', noun: 'video' }],
+  ['video/ogg', { name: 'Ogg', noun: 'video' }],
+  ['application/pdf', { name: 'PDF', noun: 'file' }],
+  ['application/zip', { name: 'ZIP', noun: 'file' }],
+  ['application/json', { name: 'JSON', noun: 'file' }],
+  ['application/xml', { name: 'XML', noun: 'file' }],
+  ['text/plain', { name: 'plain-text', shortName: 'TXT', noun: 'file' }],
+  ['text/csv', { name: 'CSV', noun: 'file' }],
+  ['application/msword', { name: 'Word', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    { name: 'Word', noun: 'file' },
+  ],
+  ['application/vnd.ms-excel', { name: 'Excel', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    { name: 'Excel', noun: 'file' },
+  ],
+  ['application/octet-stream', { name: 'binary', shortName: 'Binary', noun: 'file' }],
+]);
 
 interface NounWords {
   readonly image: string;
@@ -1474,8 +1843,9 @@ const MEDIA_GENDER: Readonly<Record<HostCopyLocale, Readonly<Record<MediaNoun, '
   };
 
 function mediaTypeOf(entry: string): string {
-  const lower = entry.toLowerCase();
-  return lower.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(lower) ?? '') : lower;
+  const trimmed = entry.trim().toLowerCase();
+  const base = (trimmed.split(';')[0] ?? '').trim();
+  return base.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(base) ?? '') : base;
 }
 
 /**
@@ -1492,7 +1862,7 @@ const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SV
 
 function namedMediaType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
-  return type === '' ? undefined : MEDIA_TYPES[type];
+  return type === '' ? undefined : MEDIA_TYPES.get(type);
 }
 
 function mediaArticle(locale: HostCopyLocale, noun: MediaNoun, name: string): string {
@@ -1629,6 +1999,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
           : 'The check could not be answered here.';
       return `Could not check whether ${optionLabel} is available for ${label}. ${because}`;
     },
+    loadingOptions: () => 'Loading options…',
+    optionsFailed: () => 'The options did not load.',
     loadMoreOptions: () => 'Load more options',
     deferredValue: () => 'The server did not send this value. You can still answer the field.',
     notEditable: (label, access) => {
@@ -1652,6 +2024,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Hide' : 'Show'} this section`
         : `${expanded ? 'Hide' : 'Show'} ${title}`,
+    stepsLabel: () => 'Steps',
+    stepAnnouncement: (position, total, title) =>
+      `Step ${String(position)} of ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'current step',
+    stepStateComplete: () => 'complete',
+    stepStateUnvisited: () => 'not started',
+    stepStateBlocked: (count) =>
+      countForm('en', count, {
+        one: `${String(count)} problem to fix`,
+        other: `${String(count)} problems to fix`,
+      }),
     rowsEmpty: () => 'No rows yet.',
     nestedListRefused: () =>
       'This list contains another list, and this form cannot show that yet. Move the inner list to the top level.',
@@ -1668,6 +2051,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'The row was not removed.',
     rowAddFailed: () => 'The row was not added.',
     rowRefused: () => 'the form did not accept the change',
+    signed: SIGNED_COPY.en,
     captureSignature: (label) => `Sign ${label}`,
     captureFailed: () => 'No signature was captured.',
     signerFailed: () => 'The signature pad stopped responding.',
@@ -1690,6 +2074,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'This form cannot be submitted yet. One of its checks could not be decided, so try again when the connection returns.',
     formRenderError: () =>
       'This form could not be displayed. The answers already entered are still held.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.en[unit],
     buffer: (reason, params) => bufferText('en', reason, params),
     display: displayFor('en'),
     requiredMarker: () => 'required',
@@ -1706,6 +2091,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'This form cannot be opened from the cache.',
     cacheOpenFailedDetail: () =>
       'The saved copy could not be read. Try again, and check for an update if it keeps failing.',
+    cacheReopenFailed: () =>
+      'The cache could not be reopened. Your answers are still on this screen.',
     cacheOffline: () => 'This form cannot be opened offline.',
     cacheRetry: () => 'Try again',
     cacheSubmit: () => 'Submit',
@@ -1721,6 +2108,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `You have saved answers from ${formatDraftTimestamp(updatedAt, 'en')}. You can resume them or start fresh.`,
     cacheDraftResume: () => 'Resume saved answers',
     cacheDraftDiscard: () => 'Start fresh',
+    cacheDraftDiscardFailed: () =>
+      'Your saved answers could not be deleted. They are still on this device, so try again.',
+    cacheDraftReadFailed: () =>
+      'Your saved answers could not be read. Nothing was replaced on this device, so try again.',
     signatureUnavailable: (label) => `${label} cannot be signed on this device.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -1796,6 +2187,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `No se pudo comprobar si ${optionLabel} está disponible para ${label}. El servidor aún no ha respondido.`
         : `No se pudo comprobar si ${optionLabel} está disponible para ${label}. La comprobación no se pudo resolver aquí.`,
+    loadingOptions: () => 'Cargando opciones…',
+    optionsFailed: () => 'Las opciones no se cargaron.',
     loadMoreOptions: () => 'Cargar más opciones',
     deferredValue: () =>
       'Pendiente: el servidor retuvo este valor, así que aquí no se ha respondido.',
@@ -1820,6 +2213,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} sección`
         : `${title}: ${expanded ? 'ocultar' : 'mostrar'}`,
+    stepsLabel: () => 'Pasos',
+    stepAnnouncement: (position, total, title) =>
+      `Paso ${String(position)} de ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'página actual',
+    stepStateComplete: () => 'completada',
+    stepStateUnvisited: () => 'aún no visitada',
+    stepStateBlocked: (count) =>
+      countForm('es', count, {
+        one: `${String(count)} por corregir`,
+        other: `${String(count)} por corregir`,
+      }),
     rowsEmpty: () => 'No hay filas.',
     nestedListRefused: () =>
       'Esta lista contiene filas dentro de filas, y esta versión aún no puede mostrarlo. Mueve la lista interior al nivel superior del formulario.',
@@ -1836,6 +2240,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'La fila no se eliminó.',
     rowAddFailed: () => 'La fila no se añadió.',
     rowRefused: () => 'el registro rechazó el cambio',
+    signed: SIGNED_COPY.es,
     captureSignature: (label) => `Firmar ${label}`,
     captureFailed: () => 'No se capturó ninguna firma.',
     signerFailed: () => 'El panel de firma dejó de responder.',
@@ -1859,6 +2264,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Este formulario no se puede enviar (${screenId}).`,
     formRenderError: () =>
       'No se pudo mostrar este formulario. Las respuestas ya introducidas se conservan.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.es[unit],
     buffer: (reason, params) => bufferText('es', reason, params),
     display: displayFor('es'),
     requiredMarker: () => 'obligatorio',
@@ -1875,6 +2281,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Este formulario no se puede abrir desde la memoria.',
     cacheOpenFailedDetail: () =>
       'La copia guardada no se pudo leer. Inténtalo de nuevo y busca una actualización si sigue fallando.',
+    cacheReopenFailed: () =>
+      'No se pudo volver a abrir la memoria. Tus respuestas siguen en esta pantalla.',
     cacheOffline: () => 'Este formulario no se puede abrir sin conexión.',
     cacheRetry: () => 'Reintentar',
     cacheSubmit: () => 'Enviar',
@@ -1891,6 +2299,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Tienes respuestas guardadas de ${formatDraftTimestamp(updatedAt, 'es')}. Puedes continuar con ellas o empezar de nuevo.`,
     cacheDraftResume: () => 'Continuar con las respuestas guardadas',
     cacheDraftDiscard: () => 'Empezar de nuevo',
+    cacheDraftDiscardFailed: () =>
+      'No se pudieron borrar tus respuestas guardadas. Siguen en este dispositivo, así que inténtalo de nuevo.',
+    cacheDraftReadFailed: () =>
+      'No se pudieron leer tus respuestas guardadas. No se reemplazó nada en este dispositivo, así que inténtalo de nuevo.',
     signatureUnavailable: (label) => `${label} no se puede firmar en este dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -1966,6 +2378,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Não foi possível verificar se ${optionLabel} está disponível para ${label}. O servidor ainda não respondeu.`
         : `Não foi possível verificar se ${optionLabel} está disponível para ${label}. A verificação não pôde ser resolvida aqui.`,
+    loadingOptions: () => 'A carregar opções…',
+    optionsFailed: () => 'As opções não foram carregadas.',
     loadMoreOptions: () => 'Carregar mais opções',
     deferredValue: () =>
       'Pendente: o servidor retirou este valor, por isso não foi respondido aqui.',
@@ -1990,6 +2404,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} secção`
         : `${title}: ${expanded ? 'ocultar' : 'mostrar'}`,
+    stepsLabel: () => 'Passos',
+    stepAnnouncement: (position, total, title) =>
+      `Passo ${String(position)} de ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'página atual',
+    stepStateComplete: () => 'concluída',
+    stepStateUnvisited: () => 'ainda não visitada',
+    stepStateBlocked: (count) =>
+      countForm('pt', count, {
+        one: `${String(count)} por corrigir`,
+        other: `${String(count)} por corrigir`,
+      }),
     rowsEmpty: () => 'Nenhuma linha.',
     nestedListRefused: () =>
       'Esta lista contém linhas dentro de linhas, e esta versão ainda não o consegue mostrar. Move a lista interior para o nível superior do formulário.',
@@ -2006,6 +2431,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'A linha não foi removida.',
     rowAddFailed: () => 'A linha não foi adicionada.',
     rowRefused: () => 'o registo recusou a alteração',
+    signed: SIGNED_COPY.pt,
     captureSignature: (label) => `Assinar ${label}`,
     captureFailed: () => 'Nenhuma assinatura foi capturada.',
     signerFailed: () => 'O painel de assinatura deixou de responder.',
@@ -2029,6 +2455,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Este formulário não pode ser submetido (${screenId}).`,
     formRenderError: () =>
       'Não foi possível exibir este formulário. As respostas já introduzidas continuam guardadas.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.pt[unit],
     buffer: (reason, params) => bufferText('pt', reason, params),
     display: displayFor('pt'),
     requiredMarker: () => 'obrigatório',
@@ -2045,6 +2472,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Este formulário não pode ser aberto a partir da memória.',
     cacheOpenFailedDetail: () =>
       'A cópia guardada não pôde ser lida. Tenta de novo e procura uma atualização se continuar a falhar.',
+    cacheReopenFailed: () =>
+      'Não foi possível reabrir a memória. As tuas respostas continuam neste ecrã.',
     cacheOffline: () => 'Este formulário não pode ser aberto sem ligação.',
     cacheRetry: () => 'Tentar de novo',
     cacheSubmit: () => 'Enviar',
@@ -2061,6 +2490,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Tens respostas guardadas de ${formatDraftTimestamp(updatedAt, 'pt')}. Podes continuar com elas ou começar de novo.`,
     cacheDraftResume: () => 'Continuar com as respostas guardadas',
     cacheDraftDiscard: () => 'Começar de novo',
+    cacheDraftDiscardFailed: () =>
+      'Não foi possível apagar as tuas respostas guardadas. Continuam neste dispositivo, por isso tenta de novo.',
+    cacheDraftReadFailed: () =>
+      'Não foi possível ler as tuas respostas guardadas. Nada foi substituído neste dispositivo, por isso tenta de novo.',
     signatureUnavailable: (label) => `${label} não pode ser assinado neste dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2165,6 +2598,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `تعذّر التحقق من توفر ${optionLabel} في ${label}. لم يردّ الخادم بعد.`
         : `تعذّر التحقق من توفر ${optionLabel} في ${label}. لم يُحسم الفحص هنا.`,
+    loadingOptions: () => 'جارٍ تحميل الخيارات…',
+    optionsFailed: () => 'لم تُحمَّل الخيارات.',
     loadMoreOptions: () => 'تحميل المزيد من الخيارات',
     deferredValue: () => 'مؤجّل — حجب الخادم هذه القيمة، لذلك لم تُجب هنا.',
     notEditable: (label, access) => {
@@ -2188,6 +2623,22 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'إخفاء' : 'إظهار'} القسم`
         : `${title}: ${expanded ? 'إخفاء' : 'إظهار'}`,
+    stepsLabel: () => 'الخطوات',
+    stepAnnouncement: (position, total, title) =>
+      `الخطوة ${String(position)} من ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'الصفحة الحالية',
+    stepStateComplete: () => 'مكتملة',
+    stepStateUnvisited: () => 'لم تُزر بعد',
+    stepStateBlocked: (count) =>
+      countForm('ar', count, {
+        // The element is the subject of the phrase, so the dual is `عنصران`.
+        zero: `${String(count)} عناصر للإصلاح`,
+        one: 'عنصر واحد للإصلاح',
+        two: 'عنصران للإصلاح',
+        few: `${String(count)} عناصر للإصلاح`,
+        many: `${String(count)} عنصرًا للإصلاح`,
+        other: `${String(count)} عنصر للإصلاح`,
+      }),
     rowsEmpty: () => 'لا توجد صفوف.',
     nestedListRefused: () =>
       'هذه القائمة تحتوي على صفوف داخل صفوف، ولا يعرض هذا الإصدار ذلك بعد. انقل القائمة الداخلية إلى المستوى الأعلى من النموذج.',
@@ -2209,6 +2660,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'لم تُزل الصف.',
     rowAddFailed: () => 'لم تُضف الصف.',
     rowRefused: () => 'رفض السجل التغيير',
+    signed: SIGNED_COPY.ar,
     captureSignature: (label) => `توقيع ${label}`,
     captureFailed: () => 'لم يُلتقط أي توقيع.',
     signerFailed: () => 'توقّف لوح التوقيع عن الاستجابة.',
@@ -2227,6 +2679,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () => 'أعاد الجهاز موضعًا خارج النطاق الصالح. أدخل الإحداثيات أدناه.',
     screenUnavailable: (screenId) => `لا يمكن إرسال هذا النموذج (${screenId}).`,
     formRenderError: () => 'تعذّر عرض هذا النموذج. الإجابات المُدخلة ما زالت محفوظة.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.ar[unit],
     buffer: (reason, params) => bufferText('ar', reason, params),
     display: displayFor('ar'),
     requiredMarker: () => 'مطلوب',
@@ -2243,6 +2696,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'تعذّر فتح هذا النموذج من الذاكرة.',
     cacheOpenFailedDetail: () =>
       'تعذّرت قراءة النسخة المحفوظة. حاول مجددًا، وابحث عن تحديث إذا استمر الفشل.',
+    cacheReopenFailed: () => 'تعذّرت إعادة فتح الذاكرة. إجاباتك ما زالت على هذه الشاشة.',
     cacheOffline: () => 'تعذّر فتح هذا النموذج دون اتصال.',
     cacheRetry: () => 'حاول مجددًا',
     cacheSubmit: () => 'إرسال',
@@ -2256,6 +2710,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `لديك إجابات محفوظة من ${formatDraftTimestamp(updatedAt, 'ar')}. يمكنك متابعتها أو البدء من جديد.`,
     cacheDraftResume: () => 'متابعة الإجابات المحفوظة',
     cacheDraftDiscard: () => 'البدء من جديد',
+    cacheDraftDiscardFailed: () =>
+      'تعذّر حذف إجاباتك المحفوظة. ما زالت على هذا الجهاز، فحاول مجددًا.',
+    cacheDraftReadFailed: () =>
+      'تعذّرت قراءة إجاباتك المحفوظة. لم يُستبدل شيء على هذا الجهاز، فحاول مجددًا.',
     signatureUnavailable: (label) => `تعذّر توقيع ${label} على هذا الجهاز.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2333,6 +2791,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Impossible de vérifier si ${optionLabel} est disponible pour ${label}. Le serveur n'a pas encore répondu.`
         : `Impossible de vérifier si ${optionLabel} est disponible pour ${label}. La vérification n'a pas pu être tranchée ici.`,
+    loadingOptions: () => 'Chargement des options…',
+    optionsFailed: () => "Les options n'ont pas été chargées.",
     loadMoreOptions: () => 'Charger plus d’options',
     deferredValue: () =>
       "En attente : le serveur a retenu cette valeur, elle n'a donc pas été renseignée ici.",
@@ -2357,6 +2817,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Masquer' : 'Afficher'} la section`
         : `${title} : ${expanded ? 'masquer' : 'afficher'}`,
+    stepsLabel: () => 'Étapes',
+    stepAnnouncement: (position, total, title) =>
+      `Étape ${String(position)} sur ${String(total)} : ${title}`,
+    stepStateCurrent: () => 'page actuelle',
+    stepStateComplete: () => 'terminée',
+    stepStateUnvisited: () => 'pas encore visitée',
+    stepStateBlocked: (count) =>
+      countForm('fr', count, {
+        one: `${String(count)} à corriger`,
+        other: `${String(count)} à corriger`,
+      }),
     rowsEmpty: () => 'Aucune ligne.',
     nestedListRefused: () =>
       'Cette liste contient des lignes imbriquées, que cette version ne sait pas encore afficher. Déplacez la liste intérieure au niveau supérieur du formulaire.',
@@ -2373,6 +2844,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => "La ligne n'a pas été supprimée.",
     rowAddFailed: () => "La ligne n'a pas été ajoutée.",
     rowRefused: () => "l'enregistrement a refusé la modification",
+    signed: SIGNED_COPY.fr,
     captureSignature: (label) => `Signer ${label}`,
     captureFailed: () => "Aucune signature n'a été capturée.",
     signerFailed: () => 'Le pavé de signature ne répond plus.',
@@ -2396,6 +2868,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Ce formulaire ne peut pas être envoyé (${screenId}).`,
     formRenderError: () =>
       'Ce formulaire n’a pas pu être affiché. Les réponses déjà saisies sont conservées.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.fr[unit],
     buffer: (reason, params) => bufferText('fr', reason, params),
     display: displayFor('fr'),
     requiredMarker: () => 'obligatoire',
@@ -2412,6 +2885,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Ce formulaire ne peut pas être ouvert depuis la mémoire.',
     cacheOpenFailedDetail: () =>
       "La copie enregistrée n'a pas pu être lue. Réessayez, et cherchez une mise à jour si cela persiste.",
+    cacheReopenFailed: () =>
+      "La mémoire n'a pas pu être rouverte. Vos réponses sont toujours sur cet écran.",
     cacheOffline: () => 'Ce formulaire ne peut pas être ouvert hors connexion.',
     cacheRetry: () => 'Réessayer',
     cacheSubmit: () => 'Envoyer',
@@ -2427,6 +2902,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Vous avez des réponses enregistrées du ${formatDraftTimestamp(updatedAt, 'fr')}. Vous pouvez les reprendre ou recommencer.`,
     cacheDraftResume: () => 'Reprendre les réponses enregistrées',
     cacheDraftDiscard: () => 'Recommencer',
+    cacheDraftDiscardFailed: () =>
+      "Vos réponses enregistrées n'ont pas pu être supprimées. Elles sont toujours sur cet appareil, alors réessayez.",
+    cacheDraftReadFailed: () =>
+      "Vos réponses enregistrées n'ont pas pu être lues. Rien n'a été remplacé sur cet appareil, alors réessayez.",
     signatureUnavailable: (label) => `${label} ne peut pas être signé sur cet appareil.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2511,6 +2990,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `${optionLabel} konnte für ${label} noch nicht geprüft werden. Der Server hat noch nicht geantwortet.`
         : `${optionLabel} konnte für ${label} nicht geprüft werden. Die Prüfung ließ sich hier nicht entscheiden.`,
+    loadingOptions: () => 'Optionen werden geladen…',
+    optionsFailed: () => 'Die Optionen wurden nicht geladen.',
     loadMoreOptions: () => 'Weitere Optionen laden',
     deferredValue: () =>
       'Aufgeschoben: Der Server hat diesen Wert zurückgehalten, deshalb steht hier keine Antwort.',
@@ -2539,6 +3020,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: ausblenden`
           : `${title}: einblenden`,
+    stepsLabel: () => 'Schritte',
+    stepAnnouncement: (position, total, title) =>
+      `Schritt ${String(position)} von ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'aktuelle Seite',
+    stepStateComplete: () => 'abgeschlossen',
+    stepStateUnvisited: () => 'noch nicht geöffnet',
+    stepStateBlocked: (count) =>
+      countForm('de', count, {
+        one: `${String(count)} zu beheben`,
+        other: `${String(count)} zu beheben`,
+      }),
     rowsEmpty: () => 'Keine Zeilen.',
     nestedListRefused: () =>
       'Diese Liste enthält Zeilen innerhalb von Zeilen, und diese Version kann das noch nicht anzeigen. Verschieben Sie die innere Liste auf die oberste Ebene des Formulars.',
@@ -2555,6 +3047,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'Die Zeile wurde nicht entfernt.',
     rowAddFailed: () => 'Die Zeile wurde nicht hinzugefügt.',
     rowRefused: () => 'der Datensatz hat die Änderung abgelehnt',
+    signed: SIGNED_COPY.de,
     captureSignature: (label) => `${label} unterschreiben`,
     captureFailed: () => 'Es wurde keine Unterschrift erfasst.',
     signerFailed: () => 'Das Signaturfeld reagiert nicht mehr.',
@@ -2579,6 +3072,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Dieses Formular kann nicht abgesendet werden (${screenId}).`,
     formRenderError: () =>
       'Dieses Formular konnte nicht angezeigt werden. Die bereits eingegebenen Antworten bleiben erhalten.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.de[unit],
     buffer: (reason, params) => bufferText('de', reason, params),
     display: displayFor('de'),
     requiredMarker: () => 'erforderlich',
@@ -2595,6 +3089,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Dieses Formular kann nicht aus dem lokalen Speicher geöffnet werden.',
     cacheOpenFailedDetail: () =>
       'Die gespeicherte Kopie konnte nicht gelesen werden. Versuchen Sie es erneut und suchen Sie nach einer Aktualisierung, wenn es weiter fehlschlägt.',
+    cacheReopenFailed: () =>
+      'Der lokale Speicher konnte nicht erneut geöffnet werden. Ihre Antworten bleiben auf diesem Bildschirm.',
     cacheOffline: () => 'Dieses Formular kann offline nicht geöffnet werden.',
     cacheRetry: () => 'Erneut versuchen',
     cacheSubmit: () => 'Absenden',
@@ -2611,6 +3107,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Sie haben gespeicherte Antworten vom ${formatDraftTimestamp(updatedAt, 'de')}. Sie können sie fortsetzen oder neu beginnen.`,
     cacheDraftResume: () => 'Gespeicherte Antworten fortsetzen',
     cacheDraftDiscard: () => 'Neu beginnen',
+    cacheDraftDiscardFailed: () =>
+      'Ihre gespeicherten Antworten konnten nicht gelöscht werden. Sie liegen weiterhin auf diesem Gerät; versuchen Sie es erneut.',
+    cacheDraftReadFailed: () =>
+      'Ihre gespeicherten Antworten konnten nicht gelesen werden. Auf diesem Gerät wurde nichts ersetzt; versuchen Sie es erneut.',
     signatureUnavailable: (label) => `${label} kann auf diesem Gerät nicht unterschrieben werden.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2696,6 +3196,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Non è stato possibile verificare se ${optionLabel} è disponibile per ${label}. Il server non ha ancora risposto.`
         : `Non è stato possibile verificare se ${optionLabel} è disponibile per ${label}. Il controllo non è stato risolto qui.`,
+    loadingOptions: () => 'Caricamento delle opzioni…',
+    optionsFailed: () => 'Le opzioni non sono state caricate.',
     loadMoreOptions: () => 'Carica altre opzioni',
     deferredValue: () =>
       "Rinviato: il server ha trattenuto questo valore, quindi qui non c'è una risposta.",
@@ -2724,6 +3226,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: nascondi`
           : `${title}: mostra`,
+    stepsLabel: () => 'Passi',
+    stepAnnouncement: (position, total, title) =>
+      `Passo ${String(position)} di ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'pagina corrente',
+    stepStateComplete: () => 'completata',
+    stepStateUnvisited: () => 'non ancora aperta',
+    stepStateBlocked: (count) =>
+      countForm('it', count, {
+        one: `${String(count)} da correggere`,
+        other: `${String(count)} da correggere`,
+      }),
     rowsEmpty: () => 'Nessuna riga.',
     nestedListRefused: () =>
       'Questa lista contiene righe dentro righe e questa versione non è ancora in grado di mostrarle. Sposta la lista interna al primo livello del modulo.',
@@ -2740,6 +3253,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'La riga non è stata rimossa.',
     rowAddFailed: () => 'La riga non è stata aggiunta.',
     rowRefused: () => 'la registrazione ha rifiutato la modifica',
+    signed: SIGNED_COPY.it,
     captureSignature: (label) => `Firma ${label}`,
     captureFailed: () => 'Nessuna firma è stata acquisita.',
     signerFailed: () => 'Il riquadro della firma non risponde più.',
@@ -2764,6 +3278,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Questo modulo non può essere inviato (${screenId}).`,
     formRenderError: () =>
       'Non è stato possibile mostrare questo modulo. Le risposte già inserite sono conservate.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.it[unit],
     buffer: (reason, params) => bufferText('it', reason, params),
     display: displayFor('it'),
     requiredMarker: () => 'obbligatorio',
@@ -2780,6 +3295,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => "Questo modulo non può essere aperto dall'archivio locale.",
     cacheOpenFailedDetail: () =>
       'Non è stato possibile leggere la copia salvata. Riprova e cerca un aggiornamento se il problema continua.',
+    cacheReopenFailed: () =>
+      "Non è stato possibile riaprire l'archivio locale. Le tue risposte sono ancora su questa schermata.",
     cacheOffline: () => 'Questo modulo non può essere aperto senza connessione.',
     cacheRetry: () => 'Riprova',
     cacheSubmit: () => 'Invia',
@@ -2795,6 +3312,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Hai risposte salvate del ${formatDraftTimestamp(updatedAt, 'it')}. Puoi riprenderle o ricominciare.`,
     cacheDraftResume: () => 'Riprendi le risposte salvate',
     cacheDraftDiscard: () => 'Ricomincia',
+    cacheDraftDiscardFailed: () =>
+      'Non è stato possibile eliminare le tue risposte salvate. Sono ancora su questo dispositivo, quindi riprova.',
+    cacheDraftReadFailed: () =>
+      'Non è stato possibile leggere le tue risposte salvate. Nulla è stato sostituito su questo dispositivo, quindi riprova.',
     signatureUnavailable: (label) => `${label}: firma non disponibile su questo dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2902,6 +3423,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Не удалось проверить, доступен ли ${optionLabel} для ${label}. Сервер ещё не ответил.`
         : `Не удалось проверить, доступен ли ${optionLabel} для ${label}. Здесь проверку выполнить нельзя.`,
+    loadingOptions: () => 'Загружаем варианты…',
+    optionsFailed: () => 'Варианты не загрузились.',
     loadMoreOptions: () => 'Загрузить ещё варианты',
     deferredValue: () => 'Отложено: сервер не передал это значение, поэтому здесь ответа нет.',
     notEditable: (label, access) => {
@@ -2929,6 +3452,19 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: свернуть`
           : `${title}: развернуть`,
+    stepsLabel: () => 'Шаги',
+    stepAnnouncement: (position, total, title) =>
+      `Шаг ${String(position)} из ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'текущая страница',
+    stepStateComplete: () => 'завершена',
+    stepStateUnvisited: () => 'ещё не открыта',
+    stepStateBlocked: (count) =>
+      countForm('ru', count, {
+        one: `Исправить: ${String(count)}`,
+        few: `Исправить: ${String(count)}`,
+        many: `Исправить: ${String(count)}`,
+        other: `Исправить: ${String(count)}`,
+      }),
     rowsEmpty: () => 'Строк нет.',
     nestedListRefused: () =>
       'В этом списке есть строки внутри строк, а эта версия пока не умеет их показывать. Перенесите внутренний список на верхний уровень формы.',
@@ -2947,6 +3483,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'Строка не удалена.',
     rowAddFailed: () => 'Строка не добавлена.',
     rowRefused: () => 'запись отклонила изменение',
+    signed: SIGNED_COPY.ru,
     captureSignature: (label) => `Подписать: ${label}`,
     captureFailed: () => 'Подпись не получена.',
     signerFailed: () => 'Поле подписи перестало отвечать.',
@@ -2967,6 +3504,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Устройство вернуло координаты вне допустимого диапазона. Укажите координаты ниже.',
     screenUnavailable: (screenId) => `Эту форму нельзя отправить (${screenId}).`,
     formRenderError: () => 'Не удалось показать эту форму. Введённые ответы сохранены.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.ru[unit],
     buffer: (reason, params) => bufferText('ru', reason, params),
     display: displayFor('ru'),
     requiredMarker: () => 'обязательно',
@@ -2983,6 +3521,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Эту форму нельзя открыть из локального хранилища.',
     cacheOpenFailedDetail: () =>
       'Не удалось прочитать сохранённую копию. Повторите попытку и проверьте наличие обновлений, если ошибка останется.',
+    cacheReopenFailed: () =>
+      'Не удалось снова открыть локальное хранилище. Ваши ответы остаются на этом экране.',
     cacheOffline: () => 'Эту форму нельзя открыть без сети.',
     cacheRetry: () => 'Повторить',
     cacheSubmit: () => 'Отправить',
@@ -2998,6 +3538,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `У вас есть сохранённые ответы от ${formatDraftTimestamp(updatedAt, 'ru')}. Их можно продолжить или начать заново.`,
     cacheDraftResume: () => 'Продолжить сохранённые ответы',
     cacheDraftDiscard: () => 'Начать заново',
+    cacheDraftDiscardFailed: () =>
+      'Не удалось удалить сохранённые ответы. Они остаются на этом устройстве, поэтому повторите попытку.',
+    cacheDraftReadFailed: () =>
+      'Не удалось прочитать сохранённые ответы. На этом устройстве ничего не заменено, поэтому повторите попытку.',
     signatureUnavailable: (label) => `Подписать ${label} на этом устройстве нельзя.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -3075,6 +3619,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `无法确认${optionLabel}是否可用于${label}。服务器尚未答复。`
         : `无法确认${optionLabel}是否可用于${label}。此处无法完成这项检查。`,
+    loadingOptions: () => '正在加载选项……',
+    optionsFailed: () => '选项未加载。',
     loadMoreOptions: () => '加载更多选项',
     deferredValue: () => '已延后：服务器未提供该值，因此此处尚无答复。',
     notEditable: (label, access) => {
@@ -3102,6 +3648,13 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}：收起`
           : `${title}：展开`,
+    stepsLabel: () => '步骤',
+    stepAnnouncement: (position, total, title) =>
+      `第 ${String(position)} 步，共 ${String(total)} 步：${title}`,
+    stepStateCurrent: () => '当前页',
+    stepStateComplete: () => '已完成',
+    stepStateUnvisited: () => '未访问',
+    stepStateBlocked: (count) => countForm('zh', count, { other: `待修正 ${String(count)} 项` }),
     rowsEmpty: () => '没有行。',
     nestedListRefused: () => '该列表包含行内行，当前版本尚不支持显示。请将内层列表移到表单的顶层。',
     rowRemoved: (count) =>
@@ -3114,6 +3667,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => '未删除该行。',
     rowAddFailed: () => '未添加行。',
     rowRefused: () => '记录拒绝了该修改',
+    signed: SIGNED_COPY.zh,
     captureSignature: (label) => `签署${label}`,
     captureFailed: () => '未获取到签名。',
     signerFailed: () => '签名面板已停止响应。',
@@ -3132,6 +3686,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () => '设备返回的位置超出有效范围。请在下方填写坐标。',
     screenUnavailable: (screenId) => `无法提交此表单（${screenId}）。`,
     formRenderError: () => '无法显示此表单。已填写的答案仍会保留。',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.zh[unit],
     buffer: (reason, params) => bufferText('zh', reason, params),
     display: displayFor('zh'),
     requiredMarker: () => '必填',
@@ -3147,6 +3702,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheLoading: () => '正在打开已保存的表单……',
     cacheOpenFailed: () => '无法从本地存储打开此表单。',
     cacheOpenFailedDetail: () => '无法读取已保存的副本。请重试；如果仍然失败，请检查更新。',
+    cacheReopenFailed: () => '无法重新打开本地存储。你的回答仍在此屏幕上。',
     cacheOffline: () => '无法离线打开此表单。',
     cacheRetry: () => '重试',
     cacheSubmit: () => '提交',
@@ -3161,6 +3717,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `你在 ${formatDraftTimestamp(updatedAt, 'zh')} 保存过回答。可以继续，也可以重新开始。`,
     cacheDraftResume: () => '继续已保存的回答',
     cacheDraftDiscard: () => '重新开始',
+    cacheDraftDiscardFailed: () => '无法删除已保存的回答。它们仍在此设备上，请重试。',
+    cacheDraftReadFailed: () => '无法读取已保存的回答。此设备上的内容未被替换，请重试。',
     signatureUnavailable: (label) => `${label}无法在此设备上签名。`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -3194,27 +3752,6 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     },
   },
 };
-
-/**
- * The language subtag a host tag names.
- *
- * The shipped resolver, `@azx-pbc/axiom-web`'s `resolveLocale`, is the contract: trim, lowercase,
- * split on `-` or `_` and take the first non-empty segment. Those five lines are repeated here
- * because this example must not depend on the DOM renderer; `PT`, `es_MX` and `  es  ` therefore
- * read their language instead of falling through to English.
- */
-function hostCopyLocale(tag: string): HostCopyLocale | undefined {
-  const base =
-    tag
-      .trim()
-      .toLowerCase()
-      .split(/[-_]/u)
-      .find((segment) => segment !== '') ?? '';
-  for (const carried of HOST_COPY_LOCALES) {
-    if (carried === base) return carried;
-  }
-  return undefined;
-}
 
 /** The host copy for one locale, falling back to English for a locale it does not carry. */
 export function hostCopy(locale: string | undefined): HostCopy {

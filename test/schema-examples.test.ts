@@ -12,7 +12,7 @@ import type {
 
 /** A complete, minimal document: one field, one rule, one message. */
 const document = {
-  schemaId: 's_doc_probe',
+  schemaId: 's_doc_example',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
@@ -31,7 +31,7 @@ const document = {
   ],
 };
 
-function vector(source: SchemaVectorSource, id = 'docs/expr/probe.md#1'): SchemaVector {
+function vector(source: SchemaVectorSource, id = 'docs/expr/example.md#1'): SchemaVector {
   return { id, source };
 }
 
@@ -239,7 +239,7 @@ describe('schema vector submission projection', () => {
 describe('schema vector rule statuses over rows', () => {
   /** One record array addressed by one `item`-scoped rule, which reports once per row. */
   const rowScoped = {
-    schemaId: 's_rows_probe',
+    schemaId: 's_rows_example',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -306,7 +306,7 @@ describe('schema vector rule statuses over rows', () => {
 describe('schema vector gate and screen claims', () => {
   /** One gate folding one rule and one screen that refers, so both keyed sections exist. */
   const gated = {
-    schemaId: 's_gate_probe',
+    schemaId: 's_gate_example',
     schemaVersion: 1,
     exprVersion: 1,
     primaryGateId: 'r_gate',

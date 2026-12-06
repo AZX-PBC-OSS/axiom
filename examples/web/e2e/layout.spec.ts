@@ -126,9 +126,9 @@ async function expectProseReflows(page: Page, label: string): Promise<void> {
 /** A 44-byte PCM WAV header: enough for the server's content sniffer to confirm `audio/wav`. */
 const WAV = Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64');
 
-/** The capture probe: the served page whose host ports answer scan and capture. */
-async function openCaptureProbe(page: Page): Promise<void> {
-  await page.goto('/?probe=capture');
+/** The capture fixture: the served page whose host ports answer scan and capture. */
+async function openCaptureFixture(page: Page): Promise<void> {
+  await page.goto('/?fixture=capture');
   await expect(page.locator('[data-render-tree]')).toBeVisible();
 }
 
@@ -149,8 +149,8 @@ async function attachRecording(page: Page): Promise<void> {
   await expect(control.locator('audio.ax-media-audio')).toBeVisible();
 }
 
-async function openProbe(page: Page): Promise<void> {
-  await page.goto('/?probe=layout');
+async function openLayoutFixture(page: Page): Promise<void> {
+  await page.goto('/?fixture=layout');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('[data-render-tree]')).toBeVisible();
 }
@@ -192,12 +192,12 @@ test.describe('measured overflow at both viewport widths', () => {
     });
   }
 
-  test('the probe fits a phone and a desktop', async ({ page }) => {
+  test('the layout fixture fits a phone and a desktop', async ({ page }) => {
     for (const viewport of [PHONE, DESKTOP]) {
       await page.setViewportSize(viewport);
-      await openProbe(page);
-      await expectNoHorizontalOverflow(page, `probe at ${String(viewport.width)}px`);
-      await expectProseReflows(page, `probe at ${String(viewport.width)}px`);
+      await openLayoutFixture(page);
+      await expectNoHorizontalOverflow(page, `layout fixture at ${String(viewport.width)}px`);
+      await expectProseReflows(page, `layout fixture at ${String(viewport.width)}px`);
     }
   });
 });
@@ -206,7 +206,7 @@ test.describe('right-to-left', () => {
   test.use({ viewport: PHONE });
 
   test('reaches the document root and mirrors the layout', async ({ page }) => {
-    await openProbe(page);
+    await openLayoutFixture(page);
 
     // Left-to-right first: the logical start border is physically on the left.
     const row = page.locator('[data-records="f_rows"] [data-row]').first();
@@ -231,8 +231,39 @@ test.describe('right-to-left', () => {
     });
     expect(rtl).toEqual({ left: '0px', right: '2px' });
 
-    await expectNoHorizontalOverflow(page, 'probe in Arabic');
-    await expectProseReflows(page, 'probe in Arabic');
+    await expectNoHorizontalOverflow(page, 'layout fixture in Arabic');
+    await expectProseReflows(page, 'layout fixture in Arabic');
+  });
+
+  test('keeps the error summary clear of its rule in Arabic', async ({ page }) => {
+    await openFixture(page, 'signup');
+    await switchLocale(page, 'ar');
+    await closeSettings(page);
+
+    // A cleared required answer asks the workspace for its summary: the failure sentence is
+    // what a reader reading right to left needs beside the danger rule.
+    await input(page, 'f_full_name').fill('');
+    await input(page, 'f_full_name').blur();
+    const summary = page.locator('[data-error-summary]');
+    await expect(summary).toBeVisible();
+
+    const measured = await summary.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        paddingInlineStart: style.paddingInlineStart,
+        paddingLeft: style.paddingLeft,
+        paddingRight: style.paddingRight,
+        borderLeftWidth: style.borderLeftWidth,
+        borderRightWidth: style.borderRightWidth,
+      };
+    });
+    // The rule moved to the right with the text, and the 12px gap moved with it; physical left
+    // padding would leave the two-pixel border alone against the Arabic heading.
+    expect(measured.borderRightWidth).toBe('2px');
+    expect(measured.borderLeftWidth).toBe('0px');
+    expect(measured.paddingInlineStart).toBe('12px');
+    expect(measured.paddingRight).toBe('12px');
+    expect(measured.paddingLeft).toBe('0px');
   });
 
   test('serves an RTL locale on a committed fixture', async ({ page }) => {
@@ -272,7 +303,7 @@ test.describe('right-to-left', () => {
   test('keeps a number, a money amount and an identifier in their own direction', async ({
     page,
   }) => {
-    await openProbe(page);
+    await openLayoutFixture(page);
     await switchLocale(page, 'ar');
 
     const shellDirection = await page
@@ -309,7 +340,7 @@ test.describe('long and unbounded text', () => {
   test('wraps a 200-character label, a 2,000-character help text and an identifier with no spaces', async ({
     page,
   }) => {
-    await openProbe(page);
+    await openLayoutFixture(page);
     const control = page.locator('[data-binding="f_long_label"]');
     const label = control.locator('label');
     const help = control.locator('p');
@@ -345,7 +376,7 @@ test.describe('long and unbounded text', () => {
 
     // A host that truncates to one line keeps the full value in `title`, for pointer and
     // assistive technology alike.
-    const truncated = page.locator('[data-probe-truncated]');
+    const truncated = page.locator('[data-fixture-truncated]');
     const title = await truncated.getAttribute('title');
     const text = (await truncated.textContent()) ?? '';
     expect(title).toBe(text);
@@ -354,22 +385,22 @@ test.describe('long and unbounded text', () => {
       'ellipsis',
     );
 
-    await expectNoHorizontalOverflow(page, 'probe with long text');
+    await expectNoHorizontalOverflow(page, 'layout fixture with long text');
   });
 
   test('renders every plural branch in the locale it is read in', async ({ page }) => {
-    await openProbe(page);
-    await expect(page.locator('[data-probe-plural]')).toHaveText('3 entries');
+    await openLayoutFixture(page);
+    await expect(page.locator('[data-fixture-plural]')).toHaveText('3 entries');
     await switchLocale(page, 'ar');
     // Three selects `few` in Arabic; the artifact's registry decided the branch.
-    await expect(page.locator('[data-probe-plural]')).toHaveText('3 مدخلات');
+    await expect(page.locator('[data-fixture-plural]')).toHaveText('3 مدخلات');
     await switchLocale(page, 'de');
-    await expect(page.locator('[data-probe-plural]')).toHaveText('3 Einträge');
-    await expectNoHorizontalOverflow(page, 'probe in German');
+    await expect(page.locator('[data-fixture-plural]')).toHaveText('3 Einträge');
+    await expectNoHorizontalOverflow(page, 'layout fixture in German');
   });
 
   test('keeps a record row inside the page', async ({ page }) => {
-    await openProbe(page);
+    await openLayoutFixture(page);
     const row = page.locator('[data-records="f_rows"] [data-row]').first();
     await expect(row).toBeVisible();
     const measured = await row.evaluate((element) => {
@@ -379,7 +410,7 @@ test.describe('long and unbounded text', () => {
     expect(measured.left).toBeGreaterThanOrEqual(0);
     expect(measured.right).toBeLessThanOrEqual(PHONE.width + 0.5);
     expect(measured.width).toBeGreaterThan(0);
-    await expectNoHorizontalOverflow(page, 'probe record row');
+    await expectNoHorizontalOverflow(page, 'layout fixture record row');
   });
 });
 
@@ -387,8 +418,8 @@ test.describe('small screens and reflow', () => {
   test('offers every control as a 44-pixel target at both widths', async ({ page }) => {
     for (const viewport of [PHONE, DESKTOP]) {
       await page.setViewportSize(viewport);
-      await openProbe(page);
-      await expectTouchTargets(page, `probe at ${String(viewport.width)}px`);
+      await openLayoutFixture(page);
+      await expectTouchTargets(page, `layout fixture at ${String(viewport.width)}px`);
     }
     for (const viewport of [PHONE, DESKTOP]) {
       await page.setViewportSize(viewport);
@@ -403,7 +434,7 @@ test.describe('small screens and reflow', () => {
 
   test('reaches the submit action with the keyboard on a shortened viewport', async ({ page }) => {
     await page.setViewportSize(PHONE_WITH_KEYBOARD);
-    await openProbe(page);
+    await openLayoutFixture(page);
 
     // Tab from the start of the document until the submit control holds focus. A control that
     // is painted but skipped by the tab order fails here rather than in a manual audit.
@@ -411,7 +442,7 @@ test.describe('small screens and reflow', () => {
     for (let press = 0; press < 60; press += 1) {
       await page.keyboard.press('Tab');
       reached = await page.evaluate(
-        () => document.activeElement?.hasAttribute('data-probe-submit') ?? false,
+        () => document.activeElement?.hasAttribute('data-fixture-submit') ?? false,
       );
       if (reached) break;
     }
@@ -419,10 +450,10 @@ test.describe('small screens and reflow', () => {
     await expect(submitControl(page)).toBeInViewport();
 
     await submitControl(page).click();
-    await expect(page.locator('[data-probe-submitted]')).toBeVisible();
-    await expectNoHorizontalOverflow(page, 'probe with the keyboard open');
+    await expect(page.locator('[data-fixture-submitted]')).toBeVisible();
+    await expectNoHorizontalOverflow(page, 'layout fixture with the keyboard open');
 
-    // The real form is longer than the probe; the same shortened viewport must still bring its
+    // The real form is longer than the layout fixture; the same shortened viewport must still bring its
     // submit control into reach without a fixed bar covering it.
     await page.setViewportSize(PHONE_WITH_KEYBOARD);
     await openFixture(page, 'signup');
@@ -444,25 +475,25 @@ test.describe('small screens and reflow', () => {
 
   test('reflows at 320px and at 200% zoom without a two-dimensional scroll', async ({ page }) => {
     await page.setViewportSize(REFLOW);
-    await openProbe(page);
-    await expectNoHorizontalOverflow(page, 'probe at 320px');
-    await expectProseReflows(page, 'probe at 320px');
-    await expectTouchTargets(page, 'probe at 320px');
+    await openLayoutFixture(page);
+    await expectNoHorizontalOverflow(page, 'layout fixture at 320px');
+    await expectProseReflows(page, 'layout fixture at 320px');
+    await expectTouchTargets(page, 'layout fixture at 320px');
 
     await page.setViewportSize(DESKTOP);
-    await openProbe(page);
+    await openLayoutFixture(page);
     await page.evaluate(() => {
       document.documentElement.style.zoom = '2';
     });
-    await expectNoHorizontalOverflow(page, 'probe at 200% zoom');
-    await expectProseReflows(page, 'probe at 200% zoom');
+    await expectNoHorizontalOverflow(page, 'layout fixture at 200% zoom');
+    await expectProseReflows(page, 'layout fixture at 200% zoom');
   });
 
-  test('reflows the capture probe at 320px, scan trigger included', async ({ page }) => {
-    // The capture probe is the one served page that paints a barcode row and an inline player,
-    // and the fixture probes above paint neither, so this asks the same measured questions of it.
+  test('reflows the capture fixture at 320px, scan trigger included', async ({ page }) => {
+    // The capture fixture is the one served page that paints a barcode row and an inline player,
+    // and the fixtures above paint neither, so this asks the same measured questions of it.
     await page.setViewportSize(REFLOW);
-    await openCaptureProbe(page);
+    await openCaptureFixture(page);
 
     const trigger = page
       .locator('[data-binding="f_asset_code"]')
@@ -474,13 +505,51 @@ test.describe('small screens and reflow', () => {
     expect(box.height, 'scan trigger height').toBeGreaterThanOrEqual(44);
     expect(box.width, 'scan trigger width').toBeGreaterThanOrEqual(44);
 
-    await expectNoHorizontalOverflow(page, 'capture probe at 320px');
-    await expectTouchTargets(page, 'capture probe at 320px');
+    await expectNoHorizontalOverflow(page, 'capture fixture at 320px');
+    await expectTouchTargets(page, 'capture fixture at 320px');
+  });
+
+  test('opens the date picker at 320px with the calendar inside the page', async ({ page }) => {
+    // The calendar is the one control that paints a wider box than its field, so opening it is
+    // the state a 320px reflow gate has to measure; the closed form already fits.
+    await page.setViewportSize(REFLOW);
+    await openFixture(page, 'scheduling');
+    const field = page.locator('[data-binding="f_start_date"]');
+    await field.locator('.ax-date-toggle').click();
+    const popover = field.locator('.ax-date-popover');
+    await expect(popover).toBeVisible();
+
+    const box = await popover.boundingBox();
+    expect(box, 'the date popover has no box').not.toBeNull();
+    if (box === null) return;
+    expect(box.x, 'popover left edge').toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, 'popover right edge').toBeLessThanOrEqual(REFLOW.width + 0.5);
+
+    // Seven day cells live inside the grid rather than inside a scrollable overflow.
+    const grid = await popover.locator('.rdp-month_grid').evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth + 1);
+    expect(await popover.locator('.rdp-day_button').count()).toBeGreaterThanOrEqual(28);
+
+    await expectNoHorizontalOverflow(page, 'scheduling with the date picker open at 320px');
+
+    // And the calendar is usable at that width: choosing another day closes it and commits the
+    // date into the entry.
+    const day = popover
+      .locator('.rdp-day:not(.rdp-outside):not(.rdp-selected) .rdp-day_button:not(:disabled)')
+      .first();
+    await expect(day).toBeInViewport();
+    const before = await field.locator('input').inputValue();
+    await day.click();
+    await expect(popover).toBeHidden();
+    await expect(field.locator('input')).not.toHaveValue(before);
   });
 
   test('keeps a stored recording inside the row it belongs to', async ({ page }) => {
     await page.setViewportSize(PHONE);
-    await openCaptureProbe(page);
+    await openCaptureFixture(page);
     await attachRecording(page);
 
     const player = page.locator('[data-binding="f_voice_note"] audio.ax-media-audio');
@@ -491,10 +560,10 @@ test.describe('small screens and reflow', () => {
     expect(box.height, 'player height').toBeGreaterThanOrEqual(44);
     // The player spans its row rather than pushing the row past the viewport.
     expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width + 0.5);
-    await expectNoHorizontalOverflow(page, 'capture probe with a recording at 390px');
-    await expectTouchTargets(page, 'capture probe with a recording');
+    await expectNoHorizontalOverflow(page, 'capture fixture with a recording at 390px');
+    await expectTouchTargets(page, 'capture fixture with a recording');
 
     await page.setViewportSize(REFLOW);
-    await expectNoHorizontalOverflow(page, 'capture probe with a recording at 320px');
+    await expectNoHorizontalOverflow(page, 'capture fixture with a recording at 320px');
   });
 });

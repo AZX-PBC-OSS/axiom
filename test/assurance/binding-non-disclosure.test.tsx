@@ -21,7 +21,7 @@ import { DOCUMENT_TEXT, INPUT, SENTINELS } from './fixtures.js';
 
 const MASKED_DISPLAY = 'withheld by policy';
 
-const PROBED = ['f_hidden', 'f_masked', 'f_write_only', 'f_visible'] as const;
+const INSPECTED_FIELDS = ['f_hidden', 'f_masked', 'f_write_only', 'f_visible'] as const;
 
 function compiled(): CompiledSchema {
   const result = compile(DOCUMENT_TEXT);
@@ -30,7 +30,7 @@ function compiled(): CompiledSchema {
 }
 
 /** One binding, rendered the way a naive control and a naive logger both would. */
-function Probe(props: { readonly fieldId: string }): ReactElement {
+function BindingInspector(props: { readonly fieldId: string }): ReactElement {
   const field = useField(props.fieldId);
   const watched = useWatch(props.fieldId);
   return (
@@ -58,8 +58,8 @@ function render(): string {
       redacted={INPUT.redacted}
       maskedDisplay={{ f_masked: MASKED_DISPLAY }}
     >
-      {PROBED.map((fieldId) => (
-        <Probe key={fieldId} fieldId={fieldId} />
+      {INSPECTED_FIELDS.map((fieldId) => (
+        <BindingInspector key={fieldId} fieldId={fieldId} />
       ))}
     </FormProvider>,
   );

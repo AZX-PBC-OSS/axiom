@@ -76,6 +76,9 @@ export interface RuleContext {
 /** The badge a rule list shows for one evaluated rule. */
 export type RuleStatus = 'pass' | 'fail' | 'not-answered';
 
+/** A validation rule's verdict severity. */
+export type RuleSeverity = 'block' | 'warn' | 'info';
+
 /** The eight rule kinds the wire contract declares. */
 export type RuleKind =
   | 'validate'
@@ -118,7 +121,7 @@ export interface ReadableRule {
   readonly fieldId?: string;
   readonly fieldIds?: readonly string[];
   readonly messageKey?: string;
-  readonly severity?: 'block' | 'warn' | 'info';
+  readonly severity?: RuleSeverity;
   readonly gate?: ReadableGate;
 }
 

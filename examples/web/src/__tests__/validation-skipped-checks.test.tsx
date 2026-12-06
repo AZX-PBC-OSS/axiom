@@ -1,12 +1,6 @@
 // @vitest-environment jsdom
 import { FormProvider } from '@azx-pbc/axiom-react';
-import type {
-  AccessEntry,
-  CompiledMessage,
-  CompiledRule,
-  CompiledSchema,
-  ExprNode,
-} from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledRule, CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
 import { FIXTURES, admitFixture } from '@azx-pbc/example-shared/fixtures';
 import type { AdmittedFixture } from '@azx-pbc/example-shared/fixtures';
 import { FormCopyContext, formCopy } from '@azx-pbc/axiom-web';
@@ -14,6 +8,7 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ValidationPanel } from '../panels';
 import type { SessionFacts } from '../view-types';
+import { message } from './compiled-message';
 
 /** The result list paints the readiness disposition, never a second access decision. */
 afterEach(cleanup);
@@ -31,10 +26,6 @@ const ACCESS: readonly AccessEntry[] = [
   { fieldId: 'f_flag', access: 'masked' },
   { fieldId: 'f_secret', access: 'masked' },
 ];
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 function schema(rules: readonly CompiledRule[]): CompiledSchema {
   return {

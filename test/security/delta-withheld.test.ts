@@ -35,12 +35,12 @@ const OVERLAY: AccessOverlay = {
 
 const RULES: readonly CompiledRule[] = [
   {
-    ruleId: 'r_probe',
+    ruleId: 'r_contract',
     kind: 'validate',
     scope: 'record',
     severity: 'block',
     evaluateOn: 'client',
-    messageKey: 'm.probe',
+    messageKey: 'm.contract',
     // The failure exists only once `f_qty > 5`, so the blocker is *added* by the candidate and
     // the delta has to state it.
     expr: {
@@ -64,7 +64,7 @@ const SCHEMA: CompiledSchema = {
     { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
   ],
   rules: RULES,
-  messages: { 'm.probe': { en: 'the value must not be never' } },
+  messages: { 'm.contract': { en: 'the value must not be never' } },
 };
 
 const WRITE: EngineOperation = {
@@ -94,7 +94,7 @@ describe('a delta never spells a value the access answer withheld', () => {
     // The positive control: the blocker this case is about really is in the delta, so "no
     // canary" is an answer about the payload and not about an empty list.
     expect(delta.addedBlockers).toEqual([
-      { kind: 'rule', ruleId: 'r_probe', messageKey: 'm.probe' },
+      { kind: 'rule', ruleId: 'r_contract', messageKey: 'm.contract' },
     ]);
     expect(canonicalizeRestricted(delta)).not.toContain(CANARY);
   });

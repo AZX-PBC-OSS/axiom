@@ -89,7 +89,7 @@ function renderForm(
   sources: Readonly<Record<string, () => Promise<OptionPage>>>,
   initialValues: Readonly<Record<string, WireValue>> = {},
 ): void {
-  function Probe(): ReactElement {
+  function OptionReader(): ReactElement {
     const form = useForm();
     const summary = useFormState();
     const field = useField('f_choice');
@@ -109,9 +109,9 @@ function renderForm(
       initialValues={initialValues}
       access={[{ fieldId: 'f_choice', access: 'read_write' }]}
       optionSources={sources}
-      idPrefix="probe"
+      idPrefix="form"
     >
-      <Probe />
+      <OptionReader />
     </FormProvider>,
   );
 }

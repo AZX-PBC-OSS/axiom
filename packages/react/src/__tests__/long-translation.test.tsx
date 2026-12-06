@@ -45,7 +45,7 @@ const LONG_SCHEMA: CompiledSchema = {
 
 const ACCESS = [{ fieldId: 'f_note', access: 'read_write' }] as const;
 
-function TitleProbe(): ReactElement {
+function TitleReader(): ReactElement {
   const german = useFormatMessage('de');
   const section = useSection('sec_report', german);
   return <h2 data-testid="report-title">{section.text}</h2>;
@@ -59,7 +59,7 @@ describe('a sentence half again the English length', () => {
   it('reaches the section and the rendered title whole, with nothing to clip it', () => {
     render(
       <FormProvider compiled={LONG_SCHEMA} initialValues={{}} access={ACCESS}>
-        <TitleProbe />
+        <TitleReader />
       </FormProvider>,
     );
     const title = document.querySelector<HTMLElement>('[data-testid="report-title"]');

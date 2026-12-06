@@ -57,11 +57,17 @@ export interface SubmissionSnapshot {
   readonly report: ReportFacts;
   /** The access projection that report rendered, so the two cannot disagree. */
   readonly access: SnapshotAccess;
-  /** The session's assigned-row manifest, when the record has identity the values do not carry. */
+  /**
+   * The session's assigned-row manifest, when the record has identity the values do not carry.
+   *
+   * This is a projection's only channel for that manifest: the stateless export door states one
+   * manifest for both its evaluation and this snapshot, and a session states its own committed
+   * one, so neither can project rows an evaluation did not resolve.
+   */
   readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
 }
 
-/** How a caller wants the record projected. */
+/** How a caller wants one evaluated snapshot projected. */
 export interface SubmissionProjectionOptions {
   /**
    * Export exactly the values the principal may write: the body a client sends to the accept
@@ -76,6 +82,23 @@ export interface SubmissionProjectionOptions {
    * a signature the client sends is verified against the merged record.
    */
   readonly writableOnly?: boolean;
+}
+
+/**
+ * How a stateless caller wants its record exported: the door that evaluates and then projects.
+ *
+ * A stateless call has no session to hold the identity of a host-assigned array, so it states that
+ * manifest here and `exportSubmission` forwards it to the evaluation and to the snapshot it
+ * projects. A projection of an already-evaluated snapshot takes `SubmissionProjectionOptions` and
+ * reads the manifest from its snapshot, because the rows one evaluation named are the rows its
+ * projection must resolve.
+ */
+export interface SubmissionExportOptions extends SubmissionProjectionOptions {
+  /**
+   * The committed ids of a host-assigned array, so a row-addressed rule, access entry or covered
+   * signature names the row the session minted rather than a list position (`[IDENT-2.1.4]`).
+   */
+  readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
 }
 
 /** Omits a value the projection does not permit, without ever reading the value. */
@@ -143,6 +166,25 @@ interface RowComputedTarget {
 
 /** An input target the caller did not supply, which the projection may still fill from a writer. */
 const ABSENT_INPUT: unique symbol = Symbol('absent input');
+
+/**
+ * Refuses the export door's row-identity option at a projection, which takes that fact from its
+ * snapshot.
+ *
+ * One manifest has to govern both halves of a call. Ignoring a stated manifest would project rows
+ * the caller's evaluation never resolved, and reading it beside the snapshot's would let the two
+ * disagree inside one call, so a caller that reaches for it here is told where it belongs instead
+ * of receiving a projection that quietly answers for another row set.
+ */
+function assertProjectionOptions(options: object): void {
+  // Options are structural: a class may state this member on its prototype, just as it may state
+  // `writableOnly` there. Checking only own properties would silently drop that manifest.
+  if (!('assignedRowKeys' in options)) return;
+  throw new AxiomError(
+    'ENGINE_ERROR',
+    'a projection reads assignedRowKeys from its snapshot; state the manifest on the snapshot, or call exportSubmission, which forwards one manifest to the evaluation and the snapshot',
+  );
+}
 
 function refFor(fieldId: string, rowKey: string | number | undefined): FieldRef {
   return rowKey === undefined ? { fieldId } : { fieldId, rowKey };
@@ -648,6 +690,7 @@ export function projectSubmission(
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
 ): Readonly<Record<string, unknown>> {
+  assertProjectionOptions(options);
   // An item-scoped writer that names no row member has nothing the projection can address;
   // refusing keeps a submission from silently dropping the write. A writer that declares
   // `targetFieldId` is projected per row below.

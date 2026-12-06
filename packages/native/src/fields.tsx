@@ -1,21 +1,25 @@
 import {
   renderDisplayText,
+  renderFieldText,
   renderValueText,
   useAsyncOptions,
+  useBindingAttempt,
   useBufferedInput,
   useField,
   useFieldArray,
   useFields,
-  useUnaddressedRowKeys,
   useForm,
+  useUnaddressedRowKeys,
 } from '@azx-pbc/axiom-react';
 import type {
   BufferedFormat,
+  BufferRefusalReason,
   FieldArray,
   FieldProps,
   RenderControlNode,
   RenderTranslate,
   UnaddressedRowKeys,
+  ValueDisplay,
 } from '@azx-pbc/axiom-react';
 import {
   AxiomDecimal,
@@ -30,26 +34,28 @@ import {
   optionCodeValue,
   sameWireValue,
 } from '@azx-pbc/axiom-runtime';
-import type { BufferRefusalReason } from '@azx-pbc/axiom-react';
-import type { CompiledField, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, OptionItem, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import type { TextInputInstance } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useControlComponents } from './controls.js';
-import { InputChainContext, InputOrderContext } from './input-chain.js';
+import { paintsStaticValue } from './field-editability.js';
+import { useInputChain } from './input-chain.js';
 import { controlA11yProps, toNativeProps } from './render/native.js';
 import type { NativeNodeProps } from './render/native.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
-import type { HostCopy } from './copy.js';
+import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
+import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
 import type {
   BarcodeScanRequest,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,
+  PositionCaptureRequest,
+  SignatureCaptureRequest,
 } from './host.js';
 
 /**
@@ -164,45 +170,6 @@ function assertNeverControl(value: never): never {
   throw new Error(`unreachable control: ${JSON.stringify(value)}`);
 }
 
-function inputKeyOf(fieldId: string, rowKey: string | number | undefined): string {
-  return `${fieldId}\u0000${String(rowKey ?? '')}`;
-}
-
-/** One control's link in its enclosing form's return-key chain. */
-function useInputChain(
-  fieldId: string,
-  rowKey?: string | number,
-  subOrder?: number,
-): {
-  readonly setInputRef: (target: TextInputInstance | null) => void;
-  readonly focusNext: () => void;
-} {
-  const chain = useContext(InputChainContext);
-  const baseOrder = useContext(InputOrderContext);
-  const order =
-    baseOrder === undefined
-      ? undefined
-      : subOrder === undefined
-        ? baseOrder
-        : `${baseOrder}.${String(subOrder)}`;
-  const key = inputKeyOf(fieldId, rowKey);
-  // A callback ref registers at commit time, never during render: React calls it with the
-  // mounted input and with null on unmount, and the stable identity below keeps a re-render
-  // from unregistering and re-registering the same link unless its structural order moved.
-  const setInputRef = useCallback(
-    (target: TextInputInstance | null): void => {
-      if (chain === undefined) return;
-      if (target === null) chain.unregister(key);
-      else chain.register(key, target, order);
-    },
-    [chain, key, order],
-  );
-  const focusNext = (): void => {
-    chain?.focusAfter(key);
-  };
-  return { setInputRef, focusNext };
-}
-
 /** Joins non-empty hint or id-list fragments with a single space, or returns `undefined`. */
 function joinTokens(...parts: readonly (string | undefined)[]): string | undefined {
   const present = parts.filter((part): part is string => part !== undefined && part !== '');
@@ -227,10 +194,13 @@ interface ResolvedErrorItem {
 export function Control({
   node,
   rowKey,
+  rowName,
   translate,
 }: {
   readonly node: RenderControlNode;
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
+  /** The enclosing row's reader-authored name; assigned row keys stay internal. */
+  readonly rowName?: string | undefined;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const field = useField(node.fieldId, rowKey);
@@ -242,14 +212,20 @@ export function Control({
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const visibleErrors = visibleErrorsOf(field);
   const errorItems: readonly ResolvedErrorItem[] = visibleErrors.flatMap((error) => {
-    const text = errorTextOf(error, label, translate, copy);
+    const text = errorTextOf(error, label, translate, copy, rowName);
     return text === undefined ? [] : [{ key: errorKeyOf(error), text }];
   });
   const errorHint =
     errorItems.length === 0 ? undefined : errorItems.map((item) => item.text).join(' ');
+  // The deferral sentence explains why an empty control is not an unanswered one. Native screen
+  // readers read it from the hint; react-native-web also resolves the description relation.
+  const deferredText = field.withheld ? copy.deferredValue() : undefined;
+  const controlHint = joinTokens(errorHint, deferredText);
+  const deferredId = `${field.a11y.controlId}-deferred`;
   const describedBy = joinTokens(
     node.description === undefined ? undefined : field.a11y.descriptionId,
     errorItems.length === 0 ? undefined : field.a11y.errorId,
+    field.withheld ? deferredId : undefined,
   );
   // `media_ref` and `media_ref[]` fields route to `components.media` (or `media_capture`) before
   // generic `tags`/`multiselect`, and `signature_ref` routes to `components.signature` (or
@@ -263,15 +239,12 @@ export function Control({
       : isMedia
         ? (components?.media_capture ?? components?.media ?? components?.[node.control])
         : components?.[node.control];
-  const canCustom =
-    Custom !== undefined &&
-    field.computation.kind === 'none' &&
-    field.withheldReason !== 'masked' &&
-    field.withheldReason !== 'write_only' &&
-    field.access !== 'masked';
+  // A custom slot stands in for the default entry, so computed, masked, and refused `write_only`
+  // states bypass it just as they bypass the entry.
+  const canCustom = Custom !== undefined && !paintsStaticValue(field);
   const customA11y = canCustom
     ? controlA11yProps(toNativeProps(node, field, copy.requiredMarker()), {
-        ...(errorHint === undefined ? {} : { errorHint }),
+        ...(controlHint === undefined ? {} : { errorHint: controlHint }),
         ...(describedBy === undefined ? {} : { describedBy }),
       })
     : undefined;
@@ -317,7 +290,7 @@ export function Control({
           styles={styles}
           activeTheme={activeTheme}
           {...(rowKey === undefined ? {} : { rowKey })}
-          {...(errorHint === undefined ? {} : { errorHint })}
+          {...(controlHint === undefined ? {} : { errorHint: controlHint })}
           {...(describedBy === undefined ? {} : { describedBy })}
           translate={translate}
         />
@@ -332,7 +305,11 @@ export function Control({
           {node.description}
         </Text>
       )}
-      {field.withheld ? <Text style={styles.description}>{copy.deferredValue()}</Text> : null}
+      {deferredText === undefined ? null : (
+        <Text style={styles.description} nativeID={deferredId}>
+          {deferredText}
+        </Text>
+      )}
       {errorItems.length > 0 ? (
         <Errors errorId={field.a11y.errorId} items={errorItems} styles={styles} />
       ) : null}
@@ -354,12 +331,27 @@ interface WriteGuard {
   readonly refusal: string | undefined;
 }
 
+interface WriteRefusalState {
+  readonly key: string;
+  readonly writer: FieldProps['setValue'];
+  readonly sentence: string;
+}
+
 function useWriteGuard(field: FieldProps, label: string): WriteGuard {
   const copy = useHostCopy();
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [held, setHeld] = useState<WriteRefusalState | undefined>(undefined);
+  // Scope refusal state to the binding and session writer so `handle.reset()` or a rebind retires
+  // any earlier refusal immediately without needing an effect-driven extra render.
+  const refusal =
+    held !== undefined && held.key === field.bindingKey && held.writer === field.setValue
+      ? held.sentence
+      : undefined;
+  const recordRefusal = (sentence: string): void => {
+    setHeld({ key: field.bindingKey, writer: field.setValue, sentence });
+  };
   const report = (error: unknown): void => {
     if (error instanceof WriteRefusedError) {
-      setRefusal(
+      recordRefusal(
         error.code === 'INVALID_VALUE'
           ? copy.invalidValue(label)
           : copy.notEditable(label, field.access),
@@ -367,7 +359,7 @@ function useWriteGuard(field: FieldProps, label: string): WriteGuard {
       return;
     }
     if (error instanceof AxiomError) {
-      setRefusal(error.message);
+      recordRefusal(error.message);
       return;
     }
     throw error;
@@ -375,13 +367,13 @@ function useWriteGuard(field: FieldProps, label: string): WriteGuard {
   const guard = (action: () => void): void => {
     try {
       action();
-      setRefusal(undefined);
+      setHeld(undefined);
     } catch (error) {
       report(error);
     }
   };
   const write = (value: WireValue): void => {
-    if (!field.enabled) return;
+    if (!field.mayWrite) return;
     guard(() => field.setValue(value));
   };
   return { write, guard, refusal };
@@ -395,9 +387,10 @@ function ReadOnlyValue({
   readonly field: FieldProps;
   readonly styles: FieldStyles;
 }): ReactElement {
-  // `field.text` is the provider's display answer, so a boolean or a list reads as the host
-  // states it; an undecided non-withheld value uses the shared dash projection.
-  const text = renderDisplayText(field.text, field.withheld);
+  const display = useHostValueDisplay();
+  // Compose the provider with the copy catalogue here as well as in option labels: `field.text`
+  // alone would skip the catalogue whenever a custom provider port declines a value.
+  const text = renderDisplayText(renderFieldText(field, display), field.withheld);
   return (
     <Text style={styles.body} accessibilityLabel={text}>
       {text}
@@ -431,13 +424,11 @@ function Entry({
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { write, guard, refusal } = useWriteGuard(field, label);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
-  // A writer owns this value. Painting its control would offer a write the session must refuse.
-  if (field.computation.kind !== 'none') return <ReadOnlyValue field={field} styles={styles} />;
-  // A masked or stored write-only value has no editable control: the mask's host stand-in is the
-  // only text the first may show, and the second has no readable text at all. The control's visible
-  // deferral sentence states the handoff. A redacted value keeps the control its access permits.
-  if (field.withheldReason === 'masked' || field.withheldReason === 'write_only')
-    return <ReadOnlyValue field={field} styles={styles} />;
+  // A static value is read, not written: a writer owns a computed one, a mask leaves only the
+  // host stand-in, and a stored `write_only` value stays text while the access answer refuses the
+  // write. A `write_only` binding the reader may write keeps its empty control and the deferral
+  // sentence beside it, so a blind value can be submitted without either reading the stored one.
+  if (paintsStaticValue(field)) return <ReadOnlyValue field={field} styles={styles} />;
   const refusalId = refusal === undefined ? undefined : `${field.a11y.errorId}-refusal`;
   const combinedHint = joinTokens(errorHint, refusal);
   const combinedDescribedBy = joinTokens(describedBy, refusalId);
@@ -512,6 +503,7 @@ function Entry({
           />
         );
       case 'quantity':
+        if (field.readOnly) return <ReadOnlyValue field={field} styles={styles} />;
         return (
           <QuantityEntry
             node={node}
@@ -593,7 +585,15 @@ function Entry({
           />
         );
       case 'signature':
-        return <SignatureEntry field={field} styles={styles} translate={translate} />;
+        // Rebinding retires the old entry's pending ceremony through its unmount guard.
+        return (
+          <SignatureEntry
+            key={field.bindingKey}
+            field={field}
+            styles={styles}
+            translate={translate}
+          />
+        );
       case 'media':
         // Rebinding retires the old entry's pending capture through its unmount guard.
         return (
@@ -601,6 +601,7 @@ function Entry({
             key={field.bindingKey}
             node={node}
             field={field}
+            a11y={a11y}
             write={write}
             styles={styles}
             translate={translate}
@@ -622,7 +623,17 @@ function Entry({
           />
         );
       case 'position':
-        return <PositionEntry field={field} write={write} styles={styles} translate={translate} />;
+        // Rebinding retires the old entry's pending reading through its unmount guard.
+        return (
+          <PositionEntry
+            key={field.bindingKey}
+            field={field}
+            a11y={a11y}
+            write={write}
+            styles={styles}
+            translate={translate}
+          />
+        );
       case 'duration':
         if (field.readOnly) return <ReadOnlyValue field={field} styles={styles} />;
         return (
@@ -672,6 +683,72 @@ function Entry({
 
 function assertNeverPlan(value: never): never {
   throw new Error(`unreachable control plan: ${JSON.stringify(value)}`);
+}
+
+/** The two option roles: a single choice, and a member of a selection. */
+type OptionRole = 'radio' | 'checkbox';
+
+/**
+ * One focusable option in a choice, list or rank domain.
+ *
+ * React Native has no group relation a plain `View` can use to name the controls it encloses: a
+ * view that is not itself an accessibility element is never announced with its children. The
+ * field's projected label therefore leads every option's accessible name, so a reader who lands
+ * on an option hears the question it answers. The field's active error travels with the same
+ * projection, as the platform hint and as the Web-mapped description relation, so the reason the
+ * field is invalid is reachable from the option rather than only from a sibling sentence.
+ *
+ * One component paints every option chip, which is what keeps the option domains that paint a
+ * radio or a checkbox from stating their accessibility differently. An unavailable option stays
+ * pressable: the press reaches the session's own policy, which stages the write for confirmation,
+ * so the answer is the hint that says why it is unavailable rather than disabled state.
+ */
+function OptionChip({
+  role,
+  selected,
+  enabled,
+  label,
+  answer,
+  a11y,
+  onPress,
+  styles,
+}: {
+  readonly role: OptionRole;
+  readonly selected: boolean;
+  readonly enabled: boolean;
+  readonly label: string;
+  readonly answer?: string;
+  readonly a11y: EntryA11y;
+  readonly onPress: () => void;
+  readonly styles: FieldStyles;
+}): ReactElement {
+  const named = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: `${a11y.props.accessibilityLabel}: ${label}`,
+      ...(answer === undefined ? {} : { accessibilityHint: answer }),
+    },
+    {
+      ...(a11y.errorHint === undefined ? {} : { errorHint: a11y.errorHint }),
+      ...(a11y.describedBy === undefined ? {} : { describedBy: a11y.describedBy }),
+      ...(a11y.invalid === true ? { invalid: true } : {}),
+    },
+  );
+  return (
+    <Pressable
+      {...named}
+      accessibilityRole={role}
+      accessibilityState={{ checked: selected, disabled: !enabled }}
+      aria-checked={selected}
+      aria-disabled={!enabled}
+      disabled={!enabled}
+      onPress={onPress}
+      style={selected ? styles.selected : styles.option}
+    >
+      <Text style={styles.body}>{label}</Text>
+      {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
+    </Pressable>
+  );
 }
 
 /**
@@ -725,32 +802,28 @@ function ChoiceEntry({
       {options.map((option) => {
         const value = optionCodeValue(node.declaration, option.code);
         const selected = sameWireValue(field.value, value);
+        const label = translate(option.labelKey);
         const answer = availabilityOf(
           field,
           value,
           node.label,
-          translate(option.labelKey),
+          label,
           translate,
           copy,
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            // An unavailable option stays pressable: the press reaches the session's own policy,
-            // which stages the write for confirmation. The hint is how a screen reader hears why.
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="radio"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => write(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{translate(option.labelKey)}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -839,20 +912,17 @@ function BooleanChoiceEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="radio"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => write(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -867,6 +937,26 @@ function BooleanChoiceEntry({
  * matched by the wire contract's own equality, because a timeslot is an object rather than a
  * code.
  */
+/**
+ * Deduplicates paginated host items by canonical wire value, keeping each value's first position
+ * while taking the latest page's item so updated labels or availability replace stale entries.
+ */
+function deduplicateOptionItems(items: readonly OptionItem[]): readonly OptionItem[] {
+  const indexByKey = new Map<string, number>();
+  const unique: OptionItem[] = [];
+  for (const item of items) {
+    const key = canonicalizeRestricted(item.value);
+    const existing = indexByKey.get(key);
+    if (existing === undefined) {
+      indexByKey.set(key, unique.length);
+      unique.push(item);
+    } else {
+      unique[existing] = item;
+    }
+  }
+  return unique;
+}
+
 function AsyncChoice({
   node,
   field,
@@ -886,45 +976,72 @@ function AsyncChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
-  const selected = pages.items.findIndex((item) => sameWireValue(item.value, field.value));
+  const display = useHostValueDisplay();
+  const items = deduplicateOptionItems(pages.items);
+  const heldValue =
+    field.value === undefined || field.value === null || field.withheld === true
+      ? undefined
+      : field.value;
+  const heldInItems =
+    heldValue !== undefined && items.some((item) => sameWireValue(item.value, heldValue));
+  const heldOffered =
+    heldValue === undefined || heldInItems
+      ? undefined
+      : pages.offered.find((item) => sameWireValue(item.value, heldValue));
+  // Keep a committed choice visible while the domain may still hold it on a page not yet loaded
+  // (or while pages are still loading / failed), and keep any value this basis already offered in
+  // `pages.offered` even if the current page window omits it. Once the full domain has resolved
+  // without offering the value, it is withdrawn rather than painted as a bookable choice.
+  const keepUnloadedHeld =
+    heldValue !== undefined &&
+    !heldInItems &&
+    heldOffered === undefined &&
+    pages.readable &&
+    (!pages.resolved || pages.error !== undefined || pages.hasMore);
+  const displayedItems: readonly OptionItem[] =
+    heldOffered !== undefined
+      ? [...items, heldOffered]
+      : keepUnloadedHeld
+        ? [...items, { value: heldValue, labelKey: '' }]
+        : items;
+  const selected = displayedItems.findIndex((item) => sameWireValue(item.value, field.value));
   return (
     <View
       style={styles.row}
       accessibilityRole="radiogroup"
       {...controlA11yProps(a11y.props, a11y)}
-      accessibilityState={{ disabled: !field.enabled }}
-      aria-disabled={!field.enabled}
+      accessibilityState={{ disabled: !field.mayWrite }}
+      aria-disabled={!field.mayWrite}
     >
-      {pages.items.map((item, index) => {
+      {displayedItems.map((item, index) => {
         const chosen = index === selected;
         const label =
           item.labelKey === ''
-            ? renderValueText(item.value, copy.display, node.declaration.primitive)
+            ? renderValueText(item.value, display, node.declaration.primitive)
             : translate(item.labelKey);
-        const answer = availabilityOf(
-          field,
-          item.value,
-          node.label,
-          label,
-          translate,
-          copy,
-          node.declaration,
-        );
+        const itemUnavailable =
+          item.available !== false
+            ? undefined
+            : item.unavailableMessageKey !== undefined
+              ? translate(item.unavailableMessageKey, item.unavailableParams)
+              : copy.unavailableOption(label);
+        const answer =
+          availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
+          itemUnavailable;
         return (
-          <Pressable
+          <OptionChip
             key={canonicalizeRestricted(item.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: chosen, disabled: !field.enabled }}
-            aria-checked={chosen}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
-            onPress={() => write(item.value)}
-            style={chosen ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            role="radio"
+            selected={chosen}
+            enabled={field.mayWrite && item.available !== false}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
+            onPress={() => {
+              if (item.available !== false) write(item.value);
+            }}
+            styles={styles}
+          />
         );
       })}
       <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
@@ -993,7 +1110,7 @@ function OptionPagesStatus({
           <Text style={styles.body}>{copy.loadMoreOptions()}</Text>
         </Pressable>
       ) : null}
-      {pages.loading ? <Text style={styles.description}>Loading options…</Text> : null}
+      {pages.loading ? <Text style={styles.description}>{copy.loadingOptions()}</Text> : null}
       {empty ? (
         <Text style={styles.description} accessibilityLiveRegion="polite">
           {missing.length > 0 ? copy.optionsNeedDependencies(missing) : copy.emptyOptions()}
@@ -1001,7 +1118,7 @@ function OptionPagesStatus({
       ) : null}
       {pages.error === undefined ? null : (
         <Text style={styles.danger} accessibilityRole="alert">
-          The options could not be loaded: {pages.error.message}
+          {copy.optionsFailed()}
         </Text>
       )}
     </>
@@ -1015,6 +1132,12 @@ function OptionPagesStatus({
  * wire contract did not produce, and the action asks the host to sign the record as it stands.
  * A device with no signer paints the value and the localized unavailability explanation rather
  * than a button that could only fail.
+ *
+ * The signer is host code on the other side of a boundary, so a synchronous throw and a rejected
+ * promise are the same failure, and neither may escape a press handler unhandled. The guards are
+ * refs rather than state because none may wait for a render: a second press while the signer's
+ * sheet is open is ignored, so two ceremonies can never race over one attestation, and a
+ * settlement after the control is gone touches neither its state nor the record.
  */
 function SignatureEntry({
   field,
@@ -1027,7 +1150,14 @@ function SignatureEntry({
 }): ReactElement {
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
+  const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   // A read-only or disabled viewer must not be offered the signer, matching the Web adapter.
   if (!field.enabled || field.access !== 'read_write')
     return <ReadOnlyValue field={field} styles={styles} />;
@@ -1040,15 +1170,35 @@ function SignatureEntry({
       </>
     );
   }
-  const paintFailure = (detail: string | undefined): void => setFailure(detail);
+  const settle = (detail: string | undefined, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    inFlight.current = false;
+    setPending(false);
+    setFailure(detail);
+  };
+  const fail = (error: unknown, attempt: number): void => {
+    settle(
+      error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
+      attempt,
+    );
+  };
   const capture = (): void => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
+    const request: SignatureCaptureRequest = {
+      label,
+      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+    };
     try {
-      void captureSignature(field.fieldId).then(paintFailure, (error: unknown) => {
-        paintFailure(error instanceof Error ? error.message : copy.signerFailed());
-      });
+      void captureSignature(field.fieldId, request).then(
+        (detail) => settle(detail, attempt),
+        (error: unknown) => fail(error, attempt),
+      );
     } catch (error) {
-      paintFailure(error instanceof Error ? error.message : copy.signerFailed());
+      fail(error, attempt);
     }
   };
   return (
@@ -1057,6 +1207,10 @@ function SignatureEntry({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.captureSignature(label)}
+        accessibilityState={{ disabled: pending, busy: pending }}
+        aria-disabled={pending}
+        aria-busy={pending}
+        disabled={pending}
         onPress={capture}
         style={styles.option}
       >
@@ -1075,7 +1229,7 @@ function SignatureEntry({
 /** Why a captured media reference could not be committed. */
 type MediaFailure =
   | { readonly kind: 'constraint'; readonly sentence: string }
-  | { readonly kind: 'failed'; readonly detail?: string };
+  | { readonly kind: 'failed'; readonly sentence: string; readonly detail?: string };
 
 /** Validates a host-returned `media_ref` against declared `accept`/`minBytes`/`maxBytes`. */
 function mediaConstraintRefusal(
@@ -1105,17 +1259,76 @@ function mediaConstraintRefusal(
   return undefined;
 }
 
-/** Human-readable name for one attached `media_ref` item in a list. */
-function mediaItemLabel(item: WireValue, index: number): string {
+/**
+ * Human-readable name for one attached `media_ref` item in a list or preview.
+ *
+ * Uses the host-supplied filename when present, or the display port's friendly type-and-size text.
+ * Internal storage `id` values are never surfaced in visible text or accessible labels.
+ */
+function mediaItemLabel(item: WireValue, index: number, display: ValueDisplay): string {
   if (isRecord(item)) {
     const name = item['name'];
     if (typeof name === 'string' && name !== '') return name;
     const filename = item['filename'];
     if (typeof filename === 'string' && filename !== '') return filename;
-    const id = item['id'];
-    if (typeof id === 'string' && id !== '') return id;
+    const formatted = display(item, 'media_ref');
+    if (formatted !== undefined && formatted !== '') return formatted;
   }
   return `#${String(index + 1)}`;
+}
+
+/**
+ * A captured reference's preview image, when the host can supply one.
+ *
+ * The port states a URI for a reference the host already stores; the adapter draws nothing itself
+ * and never uploads. Only an image is painted: a document or a recording has no thumbnail, and
+ * the text row below already names it. The accessible name is the file's own name, the text the
+ * row states beside the picture, because an image with no name is announced as nothing useful and
+ * a reader who lands on it needs to know which attachment it belongs to.
+ */
+function MediaPreview({
+  item,
+  name,
+  mediaSrc,
+  styles,
+}: {
+  readonly item: WireValue | undefined;
+  readonly name: string;
+  readonly mediaSrc: HostActions['mediaSrc'];
+  readonly styles: FieldStyles;
+}): ReactElement | null {
+  if (mediaSrc === undefined || !isRecord(item)) return null;
+  const mime = item['mime'];
+  if (typeof mime !== 'string' || !mime.startsWith('image/')) return null;
+  const src = mediaSrc(item);
+  if (src === undefined) return null;
+  return <Image source={{ uri: src }} accessibilityLabel={name} style={styles.preview} />;
+}
+
+/**
+ * A single captured reference as it reads: its preview, when the host supplies one, and its line.
+ */
+function MediaValue({
+  field,
+  mediaSrc,
+  styles,
+}: {
+  readonly field: FieldProps;
+  readonly mediaSrc: HostActions['mediaSrc'];
+  readonly styles: FieldStyles;
+}): ReactElement {
+  const display = useHostValueDisplay();
+  return (
+    <>
+      <MediaPreview
+        item={field.value}
+        name={mediaItemLabel(field.value ?? null, 0, display)}
+        mediaSrc={mediaSrc}
+        styles={styles}
+      />
+      <ReadOnlyValue field={field} styles={styles} />
+    </>
+  );
 }
 
 /** Projects a host capture error into a `MediaFailure` without repeating the generic headline. */
@@ -1124,7 +1337,37 @@ function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
     error instanceof Error && error.message !== '' && error.message !== copy.mediaFailed()
       ? error.message
       : undefined;
-  return { kind: 'failed', ...(detail === undefined ? {} : { detail }) };
+  return {
+    kind: 'failed',
+    sentence: copy.mediaFailed(),
+    ...(detail === undefined ? {} : { detail }),
+  };
+}
+
+/**
+ * Appends one captured reference through the engine's structural door, outside the handler.
+ *
+ * The append commits the row the engine holds rather than the list this render can see, so every
+ * row already in the list keeps the identity it was keyed with; only the capture takes a new one.
+ * A refusal is the engine's own, and it is painted: a structural call throws what no component
+ * could catch from a press handler.
+ */
+function appendMediaRow(
+  append: (value: WireValue) => void,
+  reference: WireRecord,
+  copy: HostCopy,
+): MediaFailure | undefined {
+  try {
+    append(reference);
+    return undefined;
+  } catch (error) {
+    const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
+    return {
+      kind: 'failed',
+      sentence: copy.rowAddFailed(),
+      ...(detail === undefined ? {} : { detail }),
+    };
+  }
 }
 
 /**
@@ -1133,9 +1376,12 @@ function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
  * Reading through `form.getField(field.fieldId, field.rowKey)` resolves top-level arrays, members
  * nested inside a `record` container, and repeating-row arrays uniformly against committed state.
  *
- * `undefined` means the committed state withholds the list. Appending a captured reference to an
- * array this device may not read would commit `[reference]`, replacing every item the server holds
- * with the one just taken, so a caller that gets `undefined` must write nothing at all.
+ * `undefined` means the committed state withholds the list, or the session could not answer for
+ * it at all. Appending a captured reference to an array this device may not read would commit
+ * `[reference]`, replacing every item the server holds with the one just taken, so a caller that
+ * gets `undefined` must write nothing at all. The render-time `field.value` is not a fallback: it
+ * is the copy the caller already holds, and committing an append onto it is exactly the stale
+ * overwrite this read exists to prevent.
  */
 function latestMediaItems(
   form: ReturnType<typeof useForm>,
@@ -1150,7 +1396,7 @@ function latestMediaItems(
     }
     return [];
   } catch {
-    return Array.isArray(field.value) ? field.value : [];
+    return undefined;
   }
 }
 
@@ -1192,7 +1438,7 @@ interface MediaRemovalRefusal {
 }
 
 /**
- * The rows of one `media_ref[]`, each with its own remove button.
+ * The rows of one `media_ref[]`, with a remove button where the host offers writes.
  *
  * A row is the session's identity for it, so attaching or removing a file leaves every other row
  * mounted. Removal is the store's identity-addressed operation for the same reason: rewriting the
@@ -1209,20 +1455,9 @@ interface MediaRowListProps {
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly copy: HostCopy;
+  readonly canRemove: boolean;
   /** The keys of an unaddressed list, kept by the binding that appends to it as well as removes. */
   readonly unaddressed: UnaddressedRowKeys;
-}
-
-function MediaRowList(props: MediaRowListProps): ReactElement {
-  // A row member already has its row binding; `useFieldArray` addresses only a top-level list and
-  // would refuse this field before its values could paint.
-  if (props.field.rowKey !== undefined) return <MediaRowListCore {...props} />;
-  return <AddressedMediaRowList {...props} />;
-}
-
-function AddressedMediaRowList(props: MediaRowListProps): ReactElement {
-  const array = useFieldArray(props.field.fieldId);
-  return <MediaRowListCore {...props} array={array} />;
 }
 
 function MediaRowListCore({
@@ -1231,10 +1466,13 @@ function MediaRowListCore({
   write,
   styles,
   copy,
+  canRemove,
   unaddressed,
   array,
 }: MediaRowListProps & { readonly array?: FieldArray }): ReactElement {
   const form = useForm();
+  const { mediaSrc } = useHostActions();
+  const display = useHostValueDisplay();
   const [refusal, setRefusal] = useState<MediaRemovalRefusal | undefined>(undefined);
   // The rows are the session's identities where the container has them, so a removal keeps every
   // surviving row's element. A row-bound or otherwise unaddressed list has no identity to read, so
@@ -1248,6 +1486,8 @@ function MediaRowListCore({
     setRefusal(undefined);
     const identity = arrayRows[index];
     if (array === undefined || identity === undefined) {
+      // A list the session cannot answer for is one this removal cannot address: writing the
+      // render-time copy instead would delete an item the record holds and this render never saw.
       const current = latestMediaItems(form, field);
       if (current === undefined) return;
       const atExactIndex = current[index];
@@ -1276,25 +1516,28 @@ function MediaRowListCore({
     <>
       <View style={styles.stack}>
         {rows.map(({ key, canonical, item }, index) => {
-          const itemName = mediaItemLabel(item, index);
+          const itemName = mediaItemLabel(item, index, display);
           let removed = false;
           return (
             <View key={key} style={styles.row}>
+              <MediaPreview item={item} name={itemName} mediaSrc={mediaSrc} styles={styles} />
               <Text style={styles.body}>{itemName}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={copy.removeMedia(itemName)}
-                onPress={() => {
-                  // A second event from this stale press must not remove the row that moves into
-                  // its place after the first write.
-                  if (removed) return;
-                  removed = true;
-                  removeRow(index, canonical);
-                }}
-                style={styles.option}
-              >
-                <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
-              </Pressable>
+              {canRemove ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={copy.removeMedia(itemName)}
+                  onPress={() => {
+                    // A second event from this stale press must not remove the row that moves into
+                    // its place after the first write.
+                    if (removed) return;
+                    removed = true;
+                    removeRow(index, canonical);
+                  }}
+                  style={styles.option}
+                >
+                  <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
+                </Pressable>
+              ) : null}
             </View>
           );
         })}
@@ -1339,34 +1582,55 @@ function invokeMediaCapture(
  * offering a button that could only fail. With one, pressing attach passes the field's declared
  * bounds to the host, validates the returned `media_ref` against `accept`/`minBytes`/`maxBytes`,
  * and commits it (or appends it to the latest committed `media_ref[]` array).
+ *
+ * The host's `mediaSrc` port is what turns a stored reference into a picture: the adapter holds no
+ * bytes, so every preview comes from the host, and a reference the host answers no URI for keeps
+ * the text row it always had.
  */
-function MediaEntry({
-  node,
-  field,
-  write,
-  styles,
-  translate,
-}: {
+interface MediaEntryProps {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
+  readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}
+
+function MediaEntry(props: MediaEntryProps): ReactElement {
+  // A top-level list is addressed by the engine, so it takes the structural door and the rows it
+  // already holds keep their identities. A list declared inside a repeating record row has no row
+  // identity of its own, and `useFieldArray` refuses that binding before its values could paint,
+  // so each shape binds its own component rather than a hook that may not be called at all.
+  if (props.field.rowKey === undefined && props.node.declaration.primitive === 'array') {
+    return <AddressedMediaEntry {...props} />;
+  }
+  return <MediaEntryCore {...props} />;
+}
+
+function AddressedMediaEntry(props: MediaEntryProps): ReactElement {
+  return <MediaEntryCore {...props} array={useFieldArray(props.field.fieldId)} />;
+}
+
+function MediaEntryCore({
+  node,
+  field,
+  a11y,
+  write,
+  styles,
+  translate,
+  array,
+}: MediaEntryProps & { readonly array?: FieldArray }): ReactElement {
   const form = useForm();
-  const { captureMedia } = useHostActions();
+  const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const inFlightRef = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlightRef.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlightRef.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const isArray = node.declaration.primitive === 'array';
   // A capture is a write, so the trigger is offered exactly where a write would be accepted.
@@ -1383,16 +1647,19 @@ function MediaEntry({
   const unaddressed = useUnaddressedRowKeys(items);
   const hasValue = isArray ? items.length > 0 : field.value !== undefined && field.value !== null;
 
-  if (!canCapture) return <ReadOnlyValue field={field} styles={styles} />;
+  if (!canCapture && !isArray)
+    return <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />;
 
   const capture = (): void => {
-    if (inFlightRef.current || pending) return;
+    if (captureMedia === undefined || inFlightRef.current || pending) return;
     inFlightRef.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     const { accept, minBytes, maxBytes } = node.declaration;
     const request: MediaCaptureRequest = {
       label,
+      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
       ...(accept === undefined ? {} : { accept }),
       ...(minBytes === undefined ? {} : { minBytes }),
       ...(maxBytes === undefined ? {} : { maxBytes }),
@@ -1402,8 +1669,8 @@ function MediaEntry({
       field.fieldId,
       request,
       (reference) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlightRef.current = false;
-        if (!mounted.current) return;
         setPending(false);
         if (reference === undefined) return;
         const constraint = mediaConstraintRefusal(reference, label, node.declaration, copy);
@@ -1412,8 +1679,22 @@ function MediaEntry({
           return;
         }
         if (isArray) {
+          // A list the session cannot answer for is not the list on screen: appending to the copy
+          // this render holds would replace the items the record carries with the one just taken,
+          // so nothing is written. The control has already painted its unreadable state, which is
+          // the whole answer here. This read is live, not this render's `field`: an access answer
+          // can turn while the capture is in flight, and the publish that states it has not
+          // necessarily reached the render that started the capture.
           const current = latestMediaItems(form, field);
           if (current === undefined) return;
+          if (array !== undefined) {
+            // The engine appends the row it holds, so every row already in the list keeps the
+            // identity it was keyed with and only the capture takes a new one; committing
+            // `current + reference` instead would re-mint the survivors.
+            const refusal = appendMediaRow(array.append, reference, copy);
+            if (refusal !== undefined) setFailure(refusal);
+            return;
+          }
           // The appended row needs a key, and the rows on screen keep theirs only if the list about
           // to be committed is the one they were keyed for.
           if (sameWireValue(current, items)) unaddressed.expectAppend(reference);
@@ -1423,8 +1704,8 @@ function MediaEntry({
         }
       },
       (error) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlightRef.current = false;
-        if (!mounted.current) return;
         setPending(false);
         setFailure(mediaFailureOf(error, copy));
       },
@@ -1434,40 +1715,45 @@ function MediaEntry({
   return (
     <>
       {isArray ? (
-        <MediaRowList
+        <MediaRowListCore
           field={field}
           items={items}
           write={write}
           styles={styles}
           copy={copy}
+          canRemove={canCapture}
           unaddressed={unaddressed}
+          {...(array === undefined ? {} : { array })}
         />
       ) : (
-        <ReadOnlyValue field={field} styles={styles} />
+        <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />
       )}
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.attachMedia()}
-          accessibilityState={{ disabled: pending }}
-          aria-disabled={pending}
-          disabled={pending}
-          onPress={capture}
-          style={styles.option}
-        >
-          <Text style={styles.body}>{copy.attachMedia()}</Text>
-        </Pressable>
-        {!isArray && hasValue ? (
+      {canCapture ? (
+        <View style={styles.row}>
           <Pressable
+            {...controlA11yProps(a11y.props, a11y)}
             accessibilityRole="button"
-            accessibilityLabel={copy.removeMedia(label)}
-            onPress={() => write(null)}
+            accessibilityLabel={copy.attachMedia()}
+            accessibilityState={{ disabled: pending }}
+            aria-disabled={pending}
+            disabled={pending}
+            onPress={capture}
             style={styles.option}
           >
-            <Text style={styles.body}>{copy.removeMedia(label)}</Text>
+            <Text style={styles.body}>{copy.attachMedia()}</Text>
           </Pressable>
-        ) : null}
-      </View>
+          {!isArray && hasValue ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.removeMedia(label)}
+              onPress={() => write(null)}
+              style={styles.option}
+            >
+              <Text style={styles.body}>{copy.removeMedia(label)}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {failure === undefined ? null : failure.kind === 'constraint' ? (
         <Text style={styles.danger} accessibilityRole="alert">
           {failure.sentence}
@@ -1475,7 +1761,7 @@ function MediaEntry({
       ) : (
         <View>
           <Text style={styles.danger} accessibilityRole="alert">
-            {copy.mediaFailed()}
+            {failure.sentence}
           </Text>
           {failure.detail === undefined ? null : (
             <Text style={styles.danger}>{failure.detail}</Text>
@@ -1555,14 +1841,12 @@ function BarcodeEntry({
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
   const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    manualEditVersion.current += 1;
+    setScanning(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const failureId = `${field.a11y.errorId}-barcode`;
@@ -1586,13 +1870,18 @@ function BarcodeEntry({
     inFlight.current = true;
     setScanning(true);
     const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
+    const request: BarcodeScanRequest = {
+      label,
+      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+    };
     invokeBarcodeScan(
       scanBarcode,
       field.fieldId,
-      { label },
+      request,
       (scanned) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlight.current = false;
-        if (!mounted.current) return;
         setScanning(false);
         // A newer manual answer owns the field. The old scan still settles its pending state, but
         // neither its value nor its failure may replace what the reader has since typed.
@@ -1610,8 +1899,8 @@ function BarcodeEntry({
         setFailure(undefined);
       },
       (error) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlight.current = false;
-        if (!mounted.current) return;
         setScanning(false);
         if (editVersion !== manualEditVersion.current) return;
         const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
@@ -1727,15 +2016,19 @@ function canonicalPositionOf(
  *
  * Without a host position reader, the control paints the recorded value read-only. With one,
  * pressing the button requests a reading and commits the canonicalized coordinate record or
- * states the refusal outcome in the active locale.
+ * states the refusal outcome in the active locale. The reading is host code on the other side of
+ * a boundary, so the same guards the media and barcode ports carry apply: one request at a time,
+ * and a settlement after the control is gone touches neither its state nor the record.
  */
 function PositionEntry({
   field,
+  a11y,
   write,
   styles,
   translate,
 }: {
   readonly field: FieldProps;
+  readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
@@ -1744,12 +2037,26 @@ function PositionEntry({
   const copy = useHostCopy();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
 
-  if (capturePosition === undefined || !field.enabled)
+  if (capturePosition === undefined || !field.mayWrite)
     return <ReadOnlyValue field={field} styles={styles} />;
 
-  const settle = (result: HostPositionResult): void => {
+  const fail = (sentence: string, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    inFlight.current = false;
+    setPending(false);
+    setFailure(sentence);
+  };
+  const settle = (result: HostPositionResult, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    inFlight.current = false;
     setPending(false);
     switch (result.outcome) {
       case 'granted': {
@@ -1777,16 +2084,24 @@ function PositionEntry({
   };
 
   const capture = (): void => {
+    if (inFlight.current || capturePosition === undefined) return;
+    inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
+    const request: PositionCaptureRequest = {
+      label,
+      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+    };
     try {
-      void capturePosition(field.fieldId).then(settle, () => {
-        setPending(false);
-        setFailure(copy.positionFailed());
-      });
+      void capturePosition(field.fieldId, request).then(
+        (result) => settle(result, attempt),
+        () => {
+          fail(copy.positionFailed(), attempt);
+        },
+      );
     } catch {
-      setPending(false);
-      setFailure(copy.positionFailed());
+      fail(copy.positionFailed(), attempt);
     }
   };
 
@@ -1794,10 +2109,12 @@ function PositionEntry({
     <>
       <ReadOnlyValue field={field} styles={styles} />
       <Pressable
+        {...controlA11yProps(a11y.props, a11y)}
         accessibilityRole="button"
         accessibilityLabel={copy.positionCapture(label)}
-        accessibilityState={{ disabled: pending }}
+        accessibilityState={{ disabled: pending, busy: pending }}
         aria-disabled={pending}
+        aria-busy={pending}
         disabled={pending}
         onPress={capture}
         style={styles.option}
@@ -1836,6 +2153,7 @@ function ListEntry({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   // The freeform entry is a draft until it is committed: a controlled value derived from the
   // record erases the separator on the keystroke that types it, so a second entry could never
@@ -1873,7 +2191,7 @@ function ListEntry({
       return <ReadOnlyValue field={field} styles={styles} />;
     const committed = Array.isArray(field.value)
       ? field.value
-          .map((entry) => renderValueText(entry, copy.display, node.declaration.items?.primitive))
+          .map((entry) => renderValueText(entry, display, node.declaration.items?.primitive))
           .join(', ')
       : '';
     const text = draft ?? committed;
@@ -1890,7 +2208,7 @@ function ListEntry({
         {...controlA11yProps(a11y.props, a11y)}
         style={styles.input}
         placeholderTextColor={activeTheme.color.muted}
-        editable={field.enabled}
+        editable={field.mayWrite}
         {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
         value={text}
         onChangeText={setDraft}
@@ -1930,14 +2248,14 @@ function ListEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.mayWrite}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => {
               const next = [
                 ...held.filter((entry) => !declaredKeys.has(canonicalizeRestricted(entry))),
@@ -1949,11 +2267,8 @@ function ListEntry({
               ];
               write(next);
             }}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -2068,12 +2383,12 @@ function SourceRankEntry({
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const domain: readonly RankOption[] = items.map((value, index) => ({
     key: `${String(index)}:${canonicalizeRestricted(value)}`,
     value,
-    label: renderValueText(value, copy.display, node.declaration.items?.primitive),
+    label: renderValueText(value, display, node.declaration.items?.primitive),
   }));
   return (
     <RankEditor
@@ -2106,10 +2421,12 @@ function AsyncRankEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
-  const domain: readonly RankOption[] = pages.items.map((item) => {
+  const display = useHostValueDisplay();
+  const items = deduplicateOptionItems(pages.items);
+  const domain: readonly RankOption[] = items.map((item) => {
     const label =
       item.labelKey === ''
-        ? renderValueText(item.value, copy.display, node.declaration.items?.primitive)
+        ? renderValueText(item.value, display, node.declaration.items?.primitive)
         : translate(item.labelKey);
     const availability = availabilityOf(
       field,
@@ -2159,6 +2476,7 @@ function RankEditor({
   readonly styles: FieldStyles;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
     chosen.some((entry) => sameWireValue(entry, value));
@@ -2181,29 +2499,24 @@ function RankEditor({
   };
   const labelFor = (value: WireValue): string =>
     domain.find((item) => sameWireValue(item.value, value))?.label ??
-    renderValueText(value, copy.display, node.declaration.items?.primitive);
+    renderValueText(value, display, node.declaration.items?.primitive);
   return (
     <View style={styles.stack} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
       <View style={styles.row}>
         {domain.map((item) => {
           const selected = isChosen(item.value);
           return (
-            <Pressable
+            <OptionChip
               key={item.key}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: selected, disabled: !field.enabled }}
-              aria-checked={selected}
-              aria-disabled={!field.enabled}
-              {...(item.availability === undefined ? {} : { accessibilityHint: item.availability })}
-              disabled={!field.enabled}
+              role="checkbox"
+              selected={selected}
+              enabled={field.enabled}
+              label={item.label}
+              {...(item.availability === undefined ? {} : { answer: item.availability })}
+              a11y={a11y}
               onPress={() => toggle(item.value)}
-              style={selected ? styles.selected : styles.option}
-            >
-              <Text style={styles.body}>{item.label}</Text>
-              {item.availability === undefined ? null : (
-                <Text style={styles.description}>{item.availability}</Text>
-              )}
-            </Pressable>
+              styles={styles}
+            />
           );
         })}
       </View>
@@ -2278,15 +2591,17 @@ function AsyncListEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
+  const items = deduplicateOptionItems(pages.items);
   const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const toggle = (value: WireValue): void => {
     const selected = held.some((entry) => sameWireValue(entry, value));
-    const painted = new Set(pages.items.map((item) => canonicalizeRestricted(item.value)));
+    const painted = new Set(items.map((item) => canonicalizeRestricted(item.value)));
     const next = [
       // A page is a window onto the domain, not the whole record: values outside it were not
       // toggled and keep their existing order ahead of the painted entries' declaration order.
       ...held.filter((entry) => !painted.has(canonicalizeRestricted(entry))),
-      ...pages.items
+      ...items
         .filter((item) =>
           sameWireValue(item.value, value)
             ? !selected
@@ -2298,11 +2613,11 @@ function AsyncListEntry({
   };
   return (
     <View style={styles.row} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
-      {pages.items.map((item) => {
+      {items.map((item) => {
         const selected = held.some((entry) => sameWireValue(entry, item.value));
         const label =
           item.labelKey === ''
-            ? renderValueText(item.value, copy.display, node.declaration.items?.primitive)
+            ? renderValueText(item.value, display, node.declaration.items?.primitive)
             : translate(item.labelKey);
         const answer = availabilityOf(
           field,
@@ -2314,20 +2629,17 @@ function AsyncListEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={canonicalizeRestricted(item.value)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.mayWrite}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => toggle(item.value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
       <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
@@ -2359,7 +2671,7 @@ function SourceListEntry({
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
@@ -2374,20 +2686,16 @@ function SourceListEntry({
       {items.map((value, index) => {
         const selected = isChosen(value);
         return (
-          <Pressable
+          <OptionChip
             key={`${String(index)}:${canonicalizeRestricted(value)}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.mayWrite}
+            label={renderValueText(value, display, node.declaration.items?.primitive)}
+            a11y={a11y}
             onPress={() => toggle(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>
-              {renderValueText(value, copy.display, node.declaration.items?.primitive)}
-            </Text>
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -2406,6 +2714,7 @@ function quantityOf(
 
 /** The numeric entry a quantity buffer holds: a value, a prefix of one, or why it is neither. */
 type QuantityDraft =
+  | { readonly kind: 'empty' }
   | { readonly kind: 'value'; readonly text: string }
   | { readonly kind: 'partial' }
   | {
@@ -2413,6 +2722,14 @@ type QuantityDraft =
       readonly reason: BufferRefusalReason;
       readonly params?: Readonly<Record<string, string | number>>;
     };
+
+/** Local edits retired when their binding resets or is replaced. */
+interface QuantityEntryDraft {
+  readonly key: string;
+  readonly sessionWriter: FieldProps['setValue'];
+  readonly text: string | undefined;
+  readonly unit: string | undefined;
+}
 
 /**
  * A quantity's numeric entry, parsed and canonicalised before it reaches the session.
@@ -2424,11 +2741,10 @@ type QuantityDraft =
  */
 function parseQuantityDraft(text: string, scale: number): QuantityDraft {
   const trimmed = text.trim();
-  // A sign, a point or nothing is the prefix of a number, not a refusal: a buffer that
-  // announced an error for the first keystroke of `-12` would be hostile.
-  if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-    return { kind: 'partial' };
-  }
+  if (trimmed === '') return { kind: 'empty' };
+  // A sign or a point is the prefix of a number, not a refusal: a buffer that announced an error
+  // for the first keystroke of `-12` would be hostile.
+  if (trimmed === '-' || trimmed === '.' || trimmed === '-.') return { kind: 'partial' };
   if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
     return { kind: 'invalid', reason: 'buffer.decimal.digits' };
   }
@@ -2476,46 +2792,48 @@ function QuantityEntry({
   const scale = node.declaration.scale ?? 0;
   const units = node.declaration.units ?? [];
   const committed = quantityOf(field.value);
-  const [entry, setEntry] = useState<string | undefined>(undefined);
-  const [chosenUnit, setChosenUnit] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<Extract<QuantityDraft, { kind: 'invalid' }> | undefined>(
-    undefined,
-  );
+  const [draft, setDraft] = useState<QuantityEntryDraft | undefined>(undefined);
+  const scoped =
+    draft?.key === field.bindingKey && draft.sessionWriter === field.setValue ? draft : undefined;
+  const entry = scoped?.text;
+  const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
+  const failure = parsed?.kind === 'invalid' ? parsed : undefined;
   const text = entry ?? committed?.value ?? '';
-  const unit = chosenUnit ?? committed?.unit ?? units[0] ?? '';
+  const unit = scoped?.unit ?? committed?.unit ?? units[0] ?? '';
   const failureText =
     failure === undefined ? undefined : copy.buffer(failure.reason, failure.params);
   const failureId = failure === undefined ? undefined : `${field.a11y.errorId}-quantity`;
   const mergedHint = joinTokens(a11y.errorHint, failureText);
   const mergedDescribedBy = joinTokens(a11y.describedBy, failureId);
-  const inputA11y = controlA11yProps(a11y.props, {
+  const quantityA11y: EntryA11y = {
+    props: a11y.props,
     ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
     ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
     ...(a11y.invalid === true || failure !== undefined ? { invalid: true } : {}),
-  });
+  };
+  const inputA11y = controlA11yProps(a11y.props, quantityA11y);
   const apply = (nextText: string, nextUnit: string): void => {
-    const parsed = parseQuantityDraft(nextText, scale);
-    if (parsed.kind === 'partial') {
-      setFailure(undefined);
+    const next = parseQuantityDraft(nextText, scale);
+    if (next.kind === 'partial' || next.kind === 'invalid') return;
+    if (next.kind === 'empty') {
+      write(null);
       return;
     }
-    if (parsed.kind === 'invalid') {
-      setFailure(parsed);
-      return;
-    }
-    setFailure(undefined);
-    const value: Record<string, WireValue> = { value: parsed.text, unit: nextUnit };
+    const value: Record<string, WireValue> = { value: next.text, unit: nextUnit };
     write(value);
   };
   const commitDraft = (): void => {
-    if (entry === undefined) return;
-    const parsed = parseQuantityDraft(entry, scale);
-    if (parsed.kind === 'invalid') {
-      setFailure(parsed);
-      return;
-    }
-    setEntry(undefined);
-    setFailure(undefined);
+    if (scoped === undefined || entry === undefined || parsed?.kind === 'invalid') return;
+    setDraft(
+      scoped.unit === undefined
+        ? undefined
+        : {
+            key: field.bindingKey,
+            sessionWriter: field.setValue,
+            text: undefined,
+            unit: scoped.unit,
+          },
+    );
   };
   return (
     <>
@@ -2524,12 +2842,17 @@ function QuantityEntry({
           {...inputA11y}
           style={styles.input}
           placeholderTextColor={activeTheme.color.muted}
-          editable={field.enabled}
+          editable={field.mayWrite}
           keyboardType={node.hints.native.keyboardType}
           {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
           value={text}
           onChangeText={(next) => {
-            setEntry(next);
+            setDraft({
+              key: field.bindingKey,
+              sessionWriter: field.setValue,
+              text: next,
+              unit: scoped?.unit,
+            });
             apply(next, unit);
           }}
           onBlur={() => {
@@ -2548,32 +2871,39 @@ function QuantityEntry({
           style={styles.row}
           accessibilityRole="radiogroup"
           accessibilityLabel={a11y.props.accessibilityLabel}
-          accessibilityState={{ disabled: !field.enabled }}
-          aria-disabled={!field.enabled}
+          accessibilityState={{ disabled: !field.mayWrite }}
+          aria-disabled={!field.mayWrite}
         >
           {units.map((candidate) => {
             const selected = candidate === unit;
             return (
-              <Pressable
+              <OptionChip
                 key={candidate}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected, disabled: !field.enabled }}
-                aria-checked={selected}
-                aria-disabled={!field.enabled}
-                disabled={!field.enabled}
+                role="radio"
+                selected={selected}
+                enabled={field.mayWrite}
+                label={candidate}
+                a11y={quantityA11y}
                 onPress={() => {
-                  const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
-                  const amount = parsed?.kind === 'value' ? parsed.text : committed?.value;
-                  setChosenUnit(candidate);
+                  const amount =
+                    parsed?.kind === 'value'
+                      ? parsed.text
+                      : parsed?.kind === 'empty'
+                        ? undefined
+                        : committed?.value;
+                  setDraft({
+                    key: field.bindingKey,
+                    sessionWriter: field.setValue,
+                    text: entry,
+                    unit: candidate,
+                  });
                   if (amount !== undefined) {
                     const value: Record<string, WireValue> = { value: amount, unit: candidate };
                     write(value);
                   }
                 }}
-                style={selected ? styles.selected : styles.option}
-              >
-                <Text style={styles.body}>{candidate}</Text>
-              </Pressable>
+                styles={styles}
+              />
             );
           })}
         </View>
@@ -2593,11 +2923,65 @@ function QuantityEntry({
 }
 
 /**
+ * How one duration text entry reads against the declaration: a whole number of units, at least
+ * zero.
+ *
+ * `partial` is an entry the wire cannot hold yet and the reader is still typing (a lone `+`);
+ * `invalid` is one the record may never take, and it names the reason so the control can state it.
+ */
+type DurationParse =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'partial' }
+  | { readonly kind: 'value'; readonly amount: number }
+  | {
+      readonly kind: 'invalid';
+      readonly reason: BufferRefusalReason | ExtraBufferReason;
+      readonly params?: BufferParams;
+    };
+
+/** Text typed over one binding in one session; a reset replaces the writer and retires the draft. */
+interface DurationDraft {
+  readonly key: string;
+  readonly text: string;
+  readonly sessionWriter: FieldProps['setValue'];
+}
+
+/**
+ * Reads one duration entry, refusing a fractional or negative amount rather than discarding it.
+ *
+ * The refusal keys are the buffered layer's own, so a duration states what a money or quantity
+ * entry states in the same words instead of inventing a second vocabulary for one defect.
+ */
+function parseDurationAmount(raw: string): DurationParse {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'empty' };
+  if (trimmed === '+') return { kind: 'partial' };
+  const body = trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
+  if (body.startsWith('-')) {
+    return { kind: 'invalid', reason: 'buffer.integer.minimum', params: { minimum: 0 } };
+  }
+  if (/^[0-9]*[.,][0-9]*$/u.test(body)) {
+    return { kind: 'invalid', reason: 'buffer.integer.no_point' };
+  }
+  if (!/^[0-9]+$/u.test(body)) {
+    return { kind: 'invalid', reason: 'buffer.integer.digits' };
+  }
+  const amount = Number(body);
+  if (!Number.isSafeInteger(amount)) {
+    return { kind: 'invalid', reason: 'buffer.integer.not_safe' };
+  }
+  return { kind: 'value', amount };
+}
+
+/**
  * A duration: one whole amount in the unit the declaration names.
  *
  * The wire value is `{ amount, unit }` and the unit is the field's, so the entry writes both
- * members and never a bare number. A partial or unsafe entry writes nothing, which leaves the
- * committed value in place rather than storing an amount the declaration cannot hold.
+ * members and never a bare number. The text is a draft held beside the binding it was typed for:
+ * an amount the declaration cannot hold (`1.5`, `-3`, or a paste of either) stays exactly as typed
+ * with the localized refusal under it, because a controlled input that reverted to the committed
+ * amount on every keystroke is what let a fractional entry read back as ten times the amount.
+ * A whole number is written on the keystroke that completes it.
  */
 function DurationEntry({
   node,
@@ -2616,37 +3000,91 @@ function DurationEntry({
   readonly activeTheme: NativeTheme;
   readonly rowKey?: string | number;
 }): ReactElement {
+  const copy = useHostCopy();
   const record = isRecord(field.value) ? field.value : undefined;
-  const amount =
+  const committed =
     record !== undefined && typeof record['amount'] === 'number' ? record['amount'] : undefined;
   const unit = node.declaration.unit ?? 'minutes';
+  const unitLabel = copy.durationUnit(unit);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const [draft, setDraft] = useState<DurationDraft | undefined>(undefined);
+  const text =
+    draft !== undefined && draft.key === field.bindingKey && draft.sessionWriter === field.setValue
+      ? draft.text
+      : committed === undefined
+        ? ''
+        : String(committed);
+  const parsed = parseDurationAmount(text);
+  const parseErrorText =
+    parsed.kind === 'invalid' ? copy.buffer(parsed.reason, parsed.params) : undefined;
+  const parseErrorId = parseErrorText === undefined ? undefined : `${field.a11y.errorId}-duration`;
+  const mergedHint = joinTokens(a11y.errorHint, parseErrorText);
+  const mergedDescribedBy = joinTokens(a11y.describedBy, parseErrorId);
+  const inputA11y = controlA11yProps(a11y.props, {
+    ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
+    ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
+    ...(a11y.invalid === true || parseErrorText !== undefined ? { invalid: true } : {}),
+  });
+  const commit = (raw: string): void => {
+    const next = parseDurationAmount(raw);
+    if (next.kind === 'empty') {
+      if (committed !== undefined) write(null);
+      setDraft(undefined);
+      return;
+    }
+    if (next.kind === 'value') {
+      if (next.amount !== committed) write({ amount: next.amount, unit });
+      // A spelling the canonical text does not state (`090`, `+7`) stays as typed until the reader
+      // leaves the field, so an entry is never rewritten under their cursor.
+      setDraft(
+        raw === String(next.amount)
+          ? undefined
+          : { key: field.bindingKey, text: raw, sessionWriter: field.setValue },
+      );
+      return;
+    }
+    setDraft({ key: field.bindingKey, text: raw, sessionWriter: field.setValue });
+  };
   return (
-    <View style={styles.row}>
-      <TextInput
-        {...controlA11yProps(a11y.props, a11y)}
-        style={styles.input}
-        placeholderTextColor={activeTheme.color.muted}
-        editable={field.enabled}
-        keyboardType="number-pad"
-        value={amount === undefined ? '' : String(amount)}
-        onChangeText={(text) => {
-          const trimmed = text.trim();
-          if (trimmed === '') {
-            write(null);
-            return;
-          }
-          const parsed = Number(trimmed);
-          if (Number.isSafeInteger(parsed) && parsed >= 0) write({ amount: parsed, unit });
-        }}
-        onBlur={field.onBlur}
-        returnKeyType="next"
-        blurOnSubmit={false}
-        onSubmitEditing={() => focusNext()}
-        ref={setInputRef}
-      />
-      <Text style={styles.currency}>{unit}</Text>
-    </View>
+    <>
+      <View style={styles.row}>
+        <TextInput
+          {...inputA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          editable={field.mayWrite}
+          keyboardType={node.hints.native.keyboardType}
+          {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
+          value={text}
+          onChangeText={commit}
+          onBlur={() => {
+            // The visit is recorded whether or not the entry was a value: the refusal is painted
+            // either way and must not keep the touched state from showing.
+            commit(text);
+            if (parsed.kind === 'value') setDraft(undefined);
+            field.onBlur();
+          }}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => {
+            commit(text);
+            focusNext();
+          }}
+          ref={setInputRef}
+        />
+        <Text style={styles.currency}>{unitLabel}</Text>
+      </View>
+      {parseErrorText === undefined ? null : (
+        <Text
+          style={styles.danger}
+          {...(parseErrorId === undefined ? {} : { nativeID: parseErrorId })}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          {parseErrorText}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -2691,8 +3129,8 @@ function addressDraftOf(value: WireValue | undefined): AddressDraft {
 /**
  * Builds the closed six-member `address` wire record, or `undefined` while incomplete.
  *
- * Empty optional members (`line2`, `region`) are omitted rather than written as empty strings,
- * matching `packages/web/src/address.tsx` and `MODEL-2.1.25`.
+ * Empty optional members (`line2`, `region`, `postalCode`) are omitted rather than written as
+ * empty strings, matching `packages/web/src/address.tsx` and `MODEL-2.1.25`.
  */
 function addressRecordOf(draft: AddressDraft): WireRecord | undefined {
   const line1 = draft.line1.trim();
@@ -2701,16 +3139,16 @@ function addressRecordOf(draft: AddressDraft): WireRecord | undefined {
   const region = draft.region.trim();
   const postalCode = draft.postalCode.trim();
   const country = draft.country.trim().toUpperCase();
-  if (line1 === '' || city === '' || postalCode === '' || !COUNTRY_CODE_PATTERN.test(country)) {
+  if (line1 === '' || city === '' || !COUNTRY_CODE_PATTERN.test(country)) {
     return undefined;
   }
   return {
     line1,
     city,
-    postalCode,
     country,
     ...(line2 === '' ? {} : { line2 }),
     ...(region === '' ? {} : { region }),
+    ...(postalCode === '' ? {} : { postalCode }),
   };
 }
 
@@ -2791,7 +3229,7 @@ const ADDRESS_MEMBER_SPECS: readonly AddressMemberSpec[] = Object.freeze([
   {
     member: 'postalCode',
     labelKey: 'addressPostalCode',
-    required: true,
+    required: false,
     autoCapitalize: 'characters',
   },
   {
@@ -2865,8 +3303,8 @@ function AddressMemberInput({
  * All six declared members of an `address` record (`line1`, `line2`, `city`, `region`,
  * `postalCode`, `country`), matching `packages/web/src/address.tsx`.
  *
- * Focus and blur without edits preserves existing optional members (`line2`, `region`) and
- * writes nothing; unchanged records are skipped via `sameWireValue`.
+ * Focus and blur without edits preserves existing optional members (`line2`, `region`,
+ * `postalCode`) and writes nothing; unchanged records are skipped via `sameWireValue`.
  */
 function AddressEntry({
   node,
@@ -3011,7 +3449,7 @@ function BufferedEntry({
       {...inputA11y}
       style={styles.input}
       placeholderTextColor={activeTheme.color.muted}
-      editable={field.enabled}
+      editable={field.mayWrite}
       keyboardType={node.hints.native.keyboardType}
       {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
       value={buffer.text}
@@ -3114,12 +3552,17 @@ function errorKeyOf(error: FieldProps['errors'][number]): string {
   }
 }
 
-/** The artifact states a message key for a rule or gate and none for the other four kinds. */
+/**
+ * One failure's sentence: a rule, a deferred check, a gate and a `required` declaration speak the
+ * artifact's own message key, and the remaining kinds paint the host's copy in the selected
+ * locale.
+ */
 function errorTextOf(
   error: FieldProps['errors'][number],
   label: string,
   translate: RenderTranslate,
   copy: HostCopy,
+  rowName: string | undefined,
 ): string | undefined {
   switch (error.kind) {
     case 'validate':
@@ -3127,7 +3570,11 @@ function errorTextOf(
     case 'gate':
       return translate(error.messageKey, error.params);
     case 'required':
-      return copy.required(label, error.rowName);
+      // The artifact's own sentence wins when the requirement declared one; the host's generic
+      // sentence exists for a requirement the artifact states no message for.
+      return error.messageKey === undefined
+        ? copy.required(label, error.rowName ?? rowName)
+        : translate(error.messageKey, error.params);
     case 'cardinality':
       return copy.cardinality(label, error.bound, error.count, error.limit);
     case 'invalid-value':
@@ -3208,6 +3655,15 @@ function createFieldStyles(activeTheme: NativeTheme) {
       alignSelf: 'center',
       color: activeTheme.color.muted,
       fontSize: activeTheme.text.body,
+    },
+    // A captured image's thumbnail: a square at the touch-size floor, so a preview is never
+    // smaller than the smallest thing the rest of a row expects a fingertip to hit.
+    preview: {
+      width: activeTheme.size.target,
+      height: activeTheme.size.target,
+      borderRadius: activeTheme.radius.chip,
+      borderWidth: 1,
+      borderColor: activeTheme.color.border,
     },
   });
 }

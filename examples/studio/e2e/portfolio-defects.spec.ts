@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pageTab } from './journeys.js';
+import { pageTab, sourceText, writeSource } from './journeys.js';
 
 /**
  * The five portfolio defects a working form builder found in thirty minutes.
@@ -45,7 +45,7 @@ test.describe('the portfolio defects', () => {
 
     // Seed the facts a field can have: a help sentence, and length bounds the rail can edit.
     await pageTab(page, 'Source').click();
-    const source = await page.locator('#source-text').inputValue();
+    const source = await sourceText(page);
     const document_ = JSON.parse(source) as {
       fields: {
         fieldId: string;
@@ -67,7 +67,7 @@ test.describe('the portfolio defects', () => {
     document_.messages['field.requester_name.help'] = { en: 'Your legal name.' };
     document_.messages['validate.requester_name_min'] = { en: 'Write at least two characters.' };
     document_.messages['validate.requester_name_max'] = { en: 'Write no more than sixty.' };
-    await page.locator('#source-text').fill(JSON.stringify(document_));
+    await writeSource(page, JSON.stringify(document_));
     await page.getByRole('button', { name: 'Apply changes' }).click();
     await expect(page.locator('[data-source-status="applied"]')).toBeVisible();
     await pageTab(page, 'Questions').click();
@@ -96,7 +96,7 @@ test.describe('the portfolio defects', () => {
     await expect(rail.getByLabel('Help text', { exact: true })).toHaveValue('Your legal name.');
 
     await pageTab(page, 'Source').click();
-    const saved = JSON.parse(await page.locator('#source-text').inputValue()) as {
+    const saved = JSON.parse(await sourceText(page)) as {
       fields: {
         fieldId: string;
         required?: boolean;
@@ -109,7 +109,7 @@ test.describe('the portfolio defects', () => {
     expect(copy?.required).toBe(true);
     expect(copy?.minLength).toBe(2);
     expect(copy?.descriptionKey).toBe(`${copyId}.description`);
-    expect(saved.messages[`${copyId}.description`]?.en).toBe('Your legal name.');
+    expect(saved.messages[`${copyId}.description`]?.['en']).toBe('Your legal name.');
   });
 
   test('adding a question with a question selected inserts after it, inside the same page', async ({
@@ -121,11 +121,11 @@ test.describe('the portfolio defects', () => {
     await page.getByRole('button', { name: 'Date', exact: true }).click();
 
     await expect(page.locator('[data-question-row="f_date"]')).toBeVisible();
-    await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+    await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
     await expect(page.getByText(/INVALID_LAYOUT/u)).toHaveCount(0);
 
     await pageTab(page, 'Source').click();
-    const document_ = JSON.parse(await page.locator('#source-text').inputValue()) as {
+    const document_ = JSON.parse(await sourceText(page)) as {
       layout: unknown;
     };
     type Node = { kind?: string; fieldId?: string; children?: Node[] };
@@ -157,11 +157,11 @@ test.describe('the portfolio defects', () => {
     await expect(page.getByRole('list', { name: 'Choice order' })).toContainText('Fix');
 
     await pageTab(page, 'Source').click();
-    const first = JSON.parse(await page.locator('#source-text').inputValue()) as {
+    const first = JSON.parse(await sourceText(page)) as {
       fields: { fieldId: string; options?: { code: string }[] }[];
       messages: Record<string, Record<string, string>>;
     };
-    expect(first.messages['option.request_kind.repair']?.en).toBe('Fix');
+    expect(first.messages['option.request_kind.repair']?.['en']).toBe('Fix');
     expect(
       first.fields
         .find((field) => field.fieldId === 'f_request_kind')
@@ -173,7 +173,7 @@ test.describe('the portfolio defects', () => {
     await page.locator('[data-question-row="f_request_kind"] .studio-row__label').click();
     await page.getByRole('button', { name: 'Move Fix down' }).click();
     await pageTab(page, 'Source').click();
-    const moved = JSON.parse(await page.locator('#source-text').inputValue()) as {
+    const moved = JSON.parse(await sourceText(page)) as {
       fields: { fieldId: string; options?: { code: string }[] }[];
     };
     expect(
@@ -201,6 +201,6 @@ test.describe('the portfolio defects', () => {
     await expect(page.getByText(/UNKNOWN_IDENTIFIER/u)).toHaveCount(0);
 
     await pageTab(page, 'Source').click();
-    await expect(page.locator('#source-text')).toHaveValue(/"fieldId":\s*"f_request_kind"/u);
+    expect(await sourceText(page)).toMatch(/"fieldId":\s*"f_request_kind"/u);
   });
 });

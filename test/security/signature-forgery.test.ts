@@ -4,7 +4,7 @@
  * `[ACCESS-1.2.4]` states that a user write to a `signature_ref` is refused whatever the
  * overlay says: only the host's system-origin capture ceremony may record one. The session
  * guards a direct write and a container value that carries or drops a signature; these cases
- * probe whether a structural operation is the way around that guard.
+ * test whether a structural operation is the way around that guard.
  */
 import { describe, expect, it } from 'vitest';
 import { createEngine, evaluate, signatureBinding } from '@azx-pbc/axiom-runtime';

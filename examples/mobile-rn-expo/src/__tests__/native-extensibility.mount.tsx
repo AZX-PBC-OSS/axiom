@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -67,14 +67,14 @@ const DARK_PALETTE: NativeThemeOverrides = {
   },
 };
 
-function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
-  return <span data-testid={`probe:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
+  return <span data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
 }
 
-function ThemeProbe(): ReactElement {
+function ThemeSwatchReader(): ReactElement {
   const active = useNativeTheme();
-  return <Text testID="theme-probe">{JSON.stringify(active.color)}</Text>;
+  return <Text testID="theme-swatch">{JSON.stringify(active.color)}</Text>;
 }
 
 function makeBaseSchema(rules: readonly CompiledRule[] = []): CompiledSchema {
@@ -153,7 +153,7 @@ describe('runtime theming (createNativeTheme and NativeThemeProvider)', () => {
     render(
       <NativeThemeProvider theme={DARK_PALETTE}>
         <NativeThemeProvider theme={{ color: { accent: '#ff5500' } }}>
-          <ThemeProbe />
+          <ThemeSwatchReader />
           <FormProvider
             compiled={compiled}
             initialValues={{ f_title: 'Depot A', f_priority: 'high' }}
@@ -167,7 +167,7 @@ describe('runtime theming (createNativeTheme and NativeThemeProvider)', () => {
     );
 
     const parsedColors: NativeTheme['color'] = JSON.parse(
-      screen.getByTestId('theme-probe').textContent ?? '{}',
+      screen.getByTestId('theme-swatch').textContent ?? '{}',
     );
     expect(parsedColors.background).toBe('#101216');
     expect(parsedColors.ink).toBe('#f5f7fa');
@@ -235,8 +235,8 @@ describe('ControlComponents override seam', () => {
             idFactory={seededIdFactory('ctrl-slot')}
           >
             <RenderedForm fields={compiled.fields} translate={translate} />
-            <Probe fieldId="f_title" />
-            <Probe fieldId="f_priority" />
+            <FieldValueReader fieldId="f_title" />
+            <FieldValueReader fieldId="f_priority" />
           </FormProvider>
         </ControlComponentsContext.Provider>
       </NativeThemeProvider>,
@@ -254,12 +254,12 @@ describe('ControlComponents override seam', () => {
     expect(getComputedStyle(customInput).borderTopColor).toBe('rgb(0, 119, 204)');
 
     fireEvent.change(customInput, { target: { value: 'North Yard' } });
-    expect(screen.getByTestId('probe:f_title').textContent).toBe('"North Yard"');
+    expect(screen.getByTestId('value:f_title').textContent).toBe('"North Yard"');
     expect(titleControl.textContent).not.toContain('Site name is required');
 
     // Non-overridden controls keep their default native affordance.
     fireEvent.click(screen.getByText('High'));
-    expect(screen.getByTestId('probe:f_priority').textContent).toBe('"high"');
+    expect(screen.getByTestId('value:f_priority').textContent).toBe('"high"');
   });
 
   it('exposes trySetValue on non-writable slots so custom controls observe refusals without throwing', () => {
@@ -330,7 +330,7 @@ describe('ControlComponents override seam', () => {
     expect(observedRefusal).toBe('ACCESS_DENIED');
   });
 
-  it('keeps masked and computed fields static even when a custom control slot is registered', () => {
+  it('keeps a masked field static even when a custom control slot is registered', () => {
     const compiled = makeBaseSchema();
     function ShouldNotMount(): ReactElement {
       return <Text testID="forbidden-custom-slot">Should not mount</Text>;
@@ -357,6 +357,116 @@ describe('ControlComponents override seam', () => {
 
     expect(screen.queryByTestId('forbidden-custom-slot')).toBeNull();
     expect(screen.getByTestId('control:f_title:').textContent).toContain('****');
+  });
+
+  it('offers a writable stored write_only binding to its custom slot without revealing the value', () => {
+    function BlindWriteSlot({
+      value,
+      mayWrite,
+      a11y,
+      trySetValue,
+    }: ControlComponentProps): ReactElement {
+      return (
+        <>
+          <TextInput
+            {...a11y}
+            testID="blind-write-slot"
+            editable={mayWrite}
+            value={typeof value === 'string' ? value : ''}
+            onChangeText={(next) => {
+              trySetValue(next === '' ? null : next);
+            }}
+          />
+          <Text
+            testID="blind-write-native-hint"
+            accessibilityLabel={a11y.accessibilityHint ?? ''}
+          />
+        </>
+      );
+    }
+
+    const compiled = makeBaseSchema();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_title: 'Stored secret', f_priority: 'low' }}
+        access={[
+          { fieldId: 'f_title', access: 'write_only' },
+          { fieldId: 'f_priority', access: 'read_write' },
+        ]}
+        redacted={[{ fieldId: 'f_title' }]}
+        idFactory={seededIdFactory('blind-write-slot')}
+      >
+        <RenderedForm
+          fields={compiled.fields}
+          translate={translate}
+          components={{ text: BlindWriteSlot }}
+        />
+        <FieldValueReader fieldId="f_title" />
+      </FormProvider>,
+    );
+
+    const control = screen.getByTestId('control:f_title:');
+    const slot = screen.getByTestId('blind-write-slot');
+    if (!(slot instanceof HTMLInputElement)) throw new Error('expected the text slot input');
+    expect(slot.value).toBe('');
+    expect(slot.disabled).toBe(false);
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect((slot.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
+    // A native screen reader reads the hint; aria-describedby is the react-native-web relation.
+    expect(screen.getByTestId('blind-write-native-hint').getAttribute('aria-label')).toContain(
+      'The server did not send this value.',
+    );
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Stored secret');
+    expect(control.textContent).not.toContain('*');
+
+    fireEvent.change(slot, { target: { value: 'Blind value' } });
+    expect(screen.getByTestId('value:f_title').textContent).toBe('"Blind value"');
+    expect(slot.value).toBe('Blind value');
+    expect(screen.getByTestId('blind-write-native-hint').getAttribute('aria-label')).toBe('');
+    expect((slot.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('*');
+  });
+
+  it('keeps a stored write_only binding the access answer refuses static, bypassing its slot', () => {
+    const lockedRule: CompiledRule = {
+      ruleId: 'r_title_locked',
+      kind: 'enabled',
+      scope: 'field',
+      fieldId: 'f_title',
+      evaluateOn: 'client',
+      expr: { kind: 'literal', domain: 'boolean', value: false },
+    };
+    const compiled = makeBaseSchema([lockedRule]);
+    function ShouldNotMount(): ReactElement {
+      return <Text testID="forbidden-custom-slot">Should not mount</Text>;
+    }
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_title: 'Stored secret', f_priority: 'low' }}
+        access={[
+          { fieldId: 'f_title', access: 'write_only' },
+          { fieldId: 'f_priority', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('locked-slot')}
+      >
+        <RenderedForm
+          fields={compiled.fields}
+          translate={translate}
+          components={{ text: ShouldNotMount }}
+        />
+      </FormProvider>,
+    );
+
+    const control = screen.getByTestId('control:f_title:');
+    expect(screen.queryByTestId('forbidden-custom-slot')).toBeNull();
+    expect(control.querySelector('input, textarea')).toBeNull();
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Stored secret');
   });
 });
 
@@ -472,8 +582,8 @@ describe('LayoutComponents override seam', () => {
           idFactory={seededIdFactory('layout-seams')}
         >
           <RenderedForm fields={wizardSchema.fields} translate={translate} />
-          <Probe fieldId="f_title" />
-          <Probe fieldId="f_items" />
+          <FieldValueReader fieldId="f_title" />
+          <FieldValueReader fieldId="f_items" />
         </FormProvider>
       </LayoutComponentsContext.Provider>,
     );
@@ -488,19 +598,19 @@ describe('LayoutComponents override seam', () => {
     const titleInput = screen.getByTestId('control:f_title:').querySelector('input');
     if (!(titleInput instanceof HTMLInputElement)) throw new Error('missing title input');
     fireEvent.change(titleInput, { target: { value: 'Plant 4' } });
-    expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
+    expect(screen.getByTestId('value:f_title').textContent).toBe('"Plant 4"');
 
     // Switch wizard step and interact with repeating records inside the custom records wrapper.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 2: Review' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step 2: Review/u }));
     expect(screen.getByTestId('custom-step-wrapper:step_items')).toBeDefined();
     expect(screen.getByTestId('custom-records-wrapper')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
 
-    const rows: WireValue = JSON.parse(screen.getByTestId('probe:f_items').textContent ?? '[]');
+    const rows: WireValue = JSON.parse(screen.getByTestId('value:f_items').textContent ?? '[]');
     expect(Array.isArray(rows) ? rows.length : 0).toBe(1);
     // Returning to Step 1 preserves the edited field state.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 1: Basics' }));
-    expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
+    fireEvent.click(screen.getByRole('button', { name: /Step 1: Basics/u }));
+    expect(screen.getByTestId('value:f_title').textContent).toBe('"Plant 4"');
   });
 });
 
@@ -546,7 +656,7 @@ describe('RenderedForm direct props parity and outer context inheritance', () =>
               section: ({ children }) => <View testID="direct-section-wrapper">{children}</View>,
             }}
           />
-          <Probe fieldId="f_title" />
+          <FieldValueReader fieldId="f_title" />
         </FormProvider>
       </NativeThemeProvider>,
     );
@@ -558,7 +668,7 @@ describe('RenderedForm direct props parity and outer context inheritance', () =>
     expect(getComputedStyle(directInput).color).toBe('rgb(245, 247, 250)');
 
     fireEvent.change(directInput, { target: { value: 'Updated' } });
-    expect(screen.getByTestId('probe:f_title').textContent).toBe('"Updated"');
+    expect(screen.getByTestId('value:f_title').textContent).toBe('"Updated"');
   });
 
   it('inherits outer ControlComponentsContext and LayoutComponentsContext when props are omitted', () => {

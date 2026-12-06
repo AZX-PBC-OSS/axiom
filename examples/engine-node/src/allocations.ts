@@ -30,7 +30,7 @@ export interface AllocationMeasurement<T> {
 }
 
 /** The allocator as one operation at a time: start sampling, run, stop and sum. */
-export interface AllocationProbe {
+export interface AllocationMonitor {
   measure<T>(operation: () => T): Promise<AllocationMeasurement<T>>;
   close(): void;
 }
@@ -75,7 +75,7 @@ type OperationOutcome<T> =
  * A benchmark that silently reported zero allocations because the profiler was unavailable would
  * be worse than one that reports none because it was never asked.
  */
-export async function openAllocationProbe(): Promise<AllocationProbe> {
+export async function openAllocationMonitor(): Promise<AllocationMonitor> {
   const session = new Session();
   session.connect();
   const post = (method: string, params: Readonly<Record<string, unknown>> = {}) =>

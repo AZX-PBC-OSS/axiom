@@ -22,6 +22,7 @@
  */
 export {
   AuthoringError,
+  admitsLocale,
   createEmptySchema,
   duplicateDocument,
   serializeDocument,
@@ -66,6 +67,25 @@ export type {
   ScalarPrimitive,
 } from './schema/document.js';
 export { documentIndex } from './schema/declarations.js';
+/**
+ * The canonical message keys a declared document files its text under.
+ *
+ * A host that writes a message key, or reads one back to find its text, has to spell the key the
+ * store minted. These are the store's own constructors, so a host never restates the grammar and
+ * no second spelling can drift from the one a command writes.
+ */
+export {
+  fieldDeclarationMessageKeys,
+  fieldMessageKey,
+  gateItemMessageKey,
+  optionAvailabilityMessageKey,
+  optionMessageKey,
+  ruleMessageKey,
+  screenReasonMessageKey,
+  suggestionMessageKey,
+  titleMessageKey,
+} from './schema/document.js';
+export { documentTextLocale } from './i18n/text-locale.js';
 export { layoutIndex } from './schema/layout.js';
 export type {
   IndexedLayoutNode,
@@ -92,6 +112,7 @@ export type {
   AddRecordArraySpec,
   AddRuleSpec,
   AddRuleTestCaseCommand,
+  AuthoredMessage,
   AuthoringCommand,
   AuthoringRuleKind,
   CommandParse,
@@ -222,7 +243,12 @@ export type {
   PreviewReportFacts,
   PreviewSuccess,
 } from './preview/handle.js';
-export { diagnosticCardField, fieldCards, unattachedDiagnostics } from './cards/selectors.js';
+export {
+  diagnosticCardField,
+  fieldCards,
+  messageCardFieldIds,
+  unattachedDiagnostics,
+} from './cards/selectors.js';
 export type { CardContext, FieldCard } from './cards/selectors.js';
 export { projectRule, toVisual } from './visual/project.js';
 export { emitVisual, visualSource } from './visual/emit.js';

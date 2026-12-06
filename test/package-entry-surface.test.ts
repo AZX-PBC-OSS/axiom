@@ -2,21 +2,31 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import * as builderRoot from '@azx-pbc/axiom-builder';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
   HostActions as NativeHostActions,
+  HostPositionResult as NativeHostPositionResult,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
   NativeViewportProviderProps,
+  PositionCaptureRequest as NativePositionCaptureRequest,
 } from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
-import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-web';
+import type {
+  BarcodeScanRequest,
+  HostActions,
+  HostPositionResult,
+  MediaCaptureRequest,
+  PositionCaptureRequest,
+  SignatureCaptureRequest,
+} from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
@@ -77,7 +87,13 @@ const INSTRUMENTATION = [
  */
 const FORM_BUILDER_EXPORTS = [
   'ConditionEditor',
+  'DEFAULT_CONDITION_EDITOR_LABELS',
+  'DEFAULT_REFERENCE_PICKER_LABELS',
+  'DEFAULT_RULE_BUILDER_LABELS',
+  'DEFAULT_RULE_LIST_LABELS',
+  'DEFAULT_RULE_MESSAGE_LABELS',
   'DEFAULT_RULE_SENTENCE_LABELS',
+  'DEFAULT_VALIDATION_EDITOR_LABELS',
   'RULE_TEMPLATES',
   'ReferencePicker',
   'RuleBuilder',
@@ -87,7 +103,9 @@ const FORM_BUILDER_EXPORTS = [
   'capabilityRuleId',
   'commandsForInspectorChange',
   'commandsForRule',
+  'conditionExpression',
   'copyMessageFromDefault',
+  'defaultConditionDraft',
   'defaultOperatorFor',
   'defaultRuleTemplateDraft',
   'defaultValidationDraft',
@@ -129,6 +147,7 @@ const REACT_ROOT_EXPORTS = [
   'DEFAULT_OPTION_PAGE_SIZE',
   'FormErrorBoundary',
   'FormProvider',
+  'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
   'errorKey',
   'fieldDescriptionId',
@@ -146,6 +165,7 @@ const REACT_ROOT_EXPORTS = [
   'renderValueText',
   'seededIdFactory',
   'useAsyncOptions',
+  'useBindingAttempt',
   'useBufferedInput',
   'useDirection',
   'useField',
@@ -153,8 +173,11 @@ const REACT_ROOT_EXPORTS = [
   'useFieldValue',
   'useFields',
   'useForm',
+  'useFormFields',
   'useFormHandle',
+  'useFormRuleTargets',
   'useFormState',
+  'useFormValueDisplay',
   'useFormatMessage',
   'useGate',
   'useHasHostRenderError',
@@ -163,6 +186,7 @@ const REACT_ROOT_EXPORTS = [
   'useLayoutNode',
   'useLocaleAttributes',
   'useMessage',
+  'useOptionalFormValueDisplay',
   'useSchema',
   'useSection',
   'useStep',
@@ -179,6 +203,7 @@ const REACT_ROOT_EXPORTS = [
  * helpers such as `resetCaptureMemory` stay off this door.
  */
 const WEB_ROOT_EXPORTS: readonly string[] = [
+  'ALPHA2_COUNTRY_CODES',
   'CAPTURE_COPY_LOCALES',
   'CaptureRefusedError',
   'Control',
@@ -275,9 +300,11 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'Control',
   'ControlComponentsContext',
   'ErrorSummary',
+  'FormFocusProvider',
   'HOST_COPY_LOCALES',
   'HostActionsContext',
   'HostCopyContext',
+  'InputChainContext',
   'LayoutComponentsContext',
   'LayoutTree',
   'NATIVE_BREAKPOINTS',
@@ -303,6 +330,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'useControlComponents',
   'useHostActions',
   'useHostCopy',
+  'useInputChain',
   'useLayoutComponents',
   'useNativeSizeClass',
   'useNativeTheme',
@@ -373,6 +401,7 @@ const COMPILER_ROOT_EXPORTS = [
   'exportScenarioCsv',
   'inspectSchemaDocument',
   'inspectYamlDocument',
+  'isEmptyDraftFields',
   'isLocaleTag',
   'layoutShapeContext',
   'layoutShapeErrors',
@@ -436,6 +465,93 @@ function unexpectedNames(
   return exported.filter((name) => !permitted.has(name)).sort();
 }
 
+/** The builder root door, reviewed as a closed set. */
+const BUILDER_ROOT_EXPORTS = [
+  'AUTHORING_REFUSAL_CODES',
+  'AUTHORING_REFUSAL_REPAIRS',
+  'AuthoringError',
+  'COMMAND_KINDS',
+  'DATASET_COMMAND_KINDS',
+  'DATASET_COMMAND_KIND_SET',
+  'DATE_SPANS',
+  'DefinitionError',
+  'FIELD_PALETTE',
+  'FORMAT_CHECKS',
+  'HISTORY_LIMIT',
+  'MAX_MEMBER_NESTING',
+  'MAX_VISUAL_NESTING',
+  'ORDERED_COMPARISONS',
+  'PRESENCE_CHECKS',
+  'TEXT_MATCH_OPERATORS',
+  'admitsLocale',
+  'authoringRefusal',
+  'buildDocument',
+  'checkDatasetPin',
+  'compilePreview',
+  'createAuthoringStore',
+  'createDatasetStore',
+  'createDatasetTable',
+  'createEmptySchema',
+  'datasetDigest',
+  'datasetPinChecks',
+  'declaredEvidenceRepairs',
+  'defineDocument',
+  'diagnosticCardField',
+  'diffAgainstCompiled',
+  'diffAgainstPublished',
+  'documentIndex',
+  'documentTextLocale',
+  'duplicateDocument',
+  'emitVisual',
+  'evidenceSummary',
+  'exportMissingTranslations',
+  'fieldCards',
+  'fieldDeclarationMessageKeys',
+  'fieldMessageKey',
+  'gateItemMessageKey',
+  'importTranslations',
+  'layoutIndex',
+  'messageCardFieldIds',
+  'notCausalRepairs',
+  'optionAvailabilityMessageKey',
+  'optionMessageKey',
+  'parseCommand',
+  'parseDatasetCommand',
+  'parseVisual',
+  'projectRule',
+  'publishDataset',
+  'readDatasetDocument',
+  'readDocument',
+  'referencesOf',
+  'representVisual',
+  'reviewDocument',
+  'ruleExpressionSlots',
+  'ruleMessageKey',
+  'screenReasonMessageKey',
+  'serializeDocument',
+  'suggestFieldId',
+  'suggestionMessageKey',
+  'titleMessageKey',
+  'toVisual',
+  'translationGaps',
+  'unattachedDiagnostics',
+  'visualSource',
+] as const;
+
+describe('the builder root door', () => {
+  it('publishes exactly the reviewed builder exports and canonical key constructors', () => {
+    expect(Object.keys(builderRoot).sort()).toEqual([...BUILDER_ROOT_EXPORTS]);
+    expect(builderRoot.ruleMessageKey('r_check')).toBe('rule.r_check');
+    expect(builderRoot.gateItemMessageKey('r_check', 'i_one')).toBe('gate.r_check.i_one');
+  });
+
+  it('planted extra export: a helper added to the builder door is reported by name', () => {
+    expect(unexpectedNames([...BUILDER_ROOT_EXPORTS, 'slug'], BUILDER_ROOT_EXPORTS)).toEqual([
+      'slug',
+    ]);
+  });
+});
+
 describe('the authoring surfaces door', () => {
   it('publishes the authoring surfaces and exactly the pieces they compose', () => {
     expect(Object.keys(formBuilderRoot).sort()).toEqual([...FORM_BUILDER_EXPORTS]);
@@ -471,10 +587,26 @@ describe('the web host door', () => {
     ]);
   });
 
-  it('publishes the scan request and the optional scan capability as types', () => {
-    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+  it('publishes the capture and scan requests and optional host capabilities as types', () => {
+    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<SignatureCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<PositionCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<MediaCaptureRequest['rowKey']>().toEqualTypeOf<string | number | undefined>();
     expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
       ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
+    >();
+    expectTypeOf<HostActions['capturePosition']>().toEqualTypeOf<
+      | ((fieldId: string, request?: PositionCaptureRequest) => Promise<HostPositionResult>)
+      | undefined
     >();
   });
 });
@@ -501,10 +633,24 @@ describe('the native host doors', () => {
     >();
   });
 
-  it('publishes the scan request and the optional scan capability as types', () => {
-    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+  it('publishes the scan and position requests and optional capabilities as types', () => {
+    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
     expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
       | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
+      | undefined
+    >();
+    expectTypeOf<NativePositionCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<NativeHostActions['capturePosition']>().toEqualTypeOf<
+      | ((
+          fieldId: string,
+          request?: NativePositionCaptureRequest,
+        ) => Promise<NativeHostPositionResult>)
       | undefined
     >();
   });

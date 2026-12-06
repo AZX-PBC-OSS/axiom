@@ -1,8 +1,8 @@
 {
-  "schemaId": "s_checkpoint_probe",
+  "schemaId": "s_checkpoint_fixture",
   "schemaVersion": 1,
   "exprVersion": 1,
-  "producerVersion": "0.0.1",
+  "producerVersion": "0.0.9",
   "fields": [
     {
       "fieldId": "f_site_ref",
@@ -143,11 +143,11 @@
   "messages": {
     "checkpoint.title": {
       "en": {
-        "source": "Checkpoint probe",
+        "source": "Checkpoint fixture",
         "nodes": [
           {
             "kind": "content",
-            "value": "Checkpoint probe"
+            "value": "Checkpoint fixture"
           }
         ],
         "locale": "en"

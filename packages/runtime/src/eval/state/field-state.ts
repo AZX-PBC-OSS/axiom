@@ -792,7 +792,7 @@ function addressingFor(
  * The value a domain built from another field's recorded array offers, `[MODEL-3.1.8]`.
  *
  * Only a delivered value is read: a source this device may not read (`withheld` for `masked`,
- * `write_only` or `hidden`) decides nothing, so eligibility can never be used to probe a value
+ * `write_only` or `hidden`) decides nothing, so eligibility can never be used to infer a value
  * the access answer withholds. A readable absence is an empty domain — the list the user ranked
  * was cleared — and therefore refuses every non-empty selection.
  */

@@ -3,8 +3,8 @@
  *
  * It is the smallest artifact that exercises each guarantee at once: a computed value, a
  * validation that decides the report, a server-tier rule that a device must defer, and a
- * record-level probe that reads every withheld state. The vocabulary is deliberately generic —
- * the guarantees are the engine's, not a customer's.
+ * record-level rule that reads every withheld state. The vocabulary is deliberately generic,
+ * because the guarantees are the engine's, not a customer's.
  */
 
 /** A value per withheld state, so a surface that spells one fails by name. */
@@ -16,7 +16,7 @@ export const SENTINELS = {
   visible: 'on-screen',
 } as const;
 
-/** The document an author — or an agent — writes, as text, because that is what `compile()` takes. */
+/** The document an author (or an agent) writes, as text, because that is what `compile()` takes. */
 export const DOCUMENT = {
   schemaId: 's_assurance',
   schemaVersion: 1,
@@ -64,12 +64,12 @@ export const DOCUMENT = {
       expr: 'true',
     },
     {
-      ruleId: 'r_probe',
+      ruleId: 'r_withheld_read',
       kind: 'validate',
       scope: 'record',
       severity: 'warn',
       evaluateOn: 'client',
-      messageKey: 'validate.probe',
+      messageKey: 'validate.withheld_read',
       expr: 'f_hidden == f_masked and f_write_only != "blocked"',
       params: { hidden: 'f_hidden', masked: 'f_masked', writeOnly: 'f_write_only' },
     },
@@ -86,7 +86,7 @@ export const DOCUMENT = {
   ],
   messages: {
     'validate.qty_positive': { en: 'The quantity {qty} is not positive.' },
-    'validate.probe': { en: 'The probe read {hidden}, {masked} and {writeOnly}.' },
+    'validate.withheld_read': { en: 'The rule read {hidden}, {masked} and {writeOnly}.' },
     'validate.server': { en: 'The server refused this record.' },
   },
 } as const;

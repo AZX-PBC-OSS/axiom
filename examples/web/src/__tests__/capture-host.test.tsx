@@ -1,20 +1,52 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LocaleContext } from '@azx-pbc/axiom-web';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { CapturedMedia } from '@azx-pbc/axiom-web';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { BARCODE_PRESETS, useCaptureHost } from '../capture-host';
+import { storeCapturedMedia } from '../media-store';
 
 /**
- * The demo's barcode dialog, where a reader answers the scan the host asked for.
+ * The demo host's capture dialogs and the store behind them.
  *
  * The dialog is host UI, so these cases drive it as a reader would: the codes an equipment label
  * carries, a code typed by hand, and the cancel that leaves the code the reader already had. The
- * promise is the contract with the renderer, so every case reads the answer it settles with.
+ * media store is the other half: its upload is bounded and cancellable, so a capture the reader
+ * abandoned stops waiting rather than running on unobserved. The promise is the contract with the
+ * renderer, so every case reads the answer it settles with.
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** One page with a media trigger, the answer it settled with, and the mounted dialog. */
+function MediaProbe(): ReactElement {
+  const host = useCaptureHost();
+  const [answer, setAnswer] = useState<string>('none');
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          void host
+            .media('f_photo', { label: 'Cover photo', accept: ['image/*'] })
+            .then((media) => {
+              setAnswer(media === undefined ? 'none' : String(media['id']));
+            });
+        }}
+      >
+        Capture
+      </button>
+      <output data-testid="answer">{answer}</output>
+      {host.dialog}
+    </>
+  );
+}
 
 /** One page with a scan trigger, the answer it settled with, and the mounted dialog. */
 function ScanProbe({ locale }: { readonly locale?: string }): ReactElement {
@@ -43,6 +75,105 @@ function openDialog(locale?: string): HTMLElement {
   fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
   return screen.getByRole('dialog');
 }
+
+function capturedEvidence(): CapturedMedia {
+  return {
+    blob: new Blob([new ArrayBuffer(8)], { type: 'image/png' }),
+    name: 'evidence.png',
+    mime: 'image/png',
+    source: 'files',
+  };
+}
+
+/** A transport that never answers on its own, so only the caller's signal can end the wait. */
+function stallingFetch(): ReturnType<typeof vi.fn> {
+  return vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('the request was aborted', 'AbortError'));
+        });
+      }),
+  );
+}
+
+describe('the demo media store', () => {
+  it('stops waiting when the capture itself is cancelled', async () => {
+    vi.stubGlobal('fetch', stallingFetch());
+    const controller = new AbortController();
+    const upload = storeCapturedMedia(capturedEvidence(), controller.signal);
+    const refusal = expect(upload).rejects.toThrow(
+      /evidence\.png was not uploaded because the capture was closed/u,
+    );
+    controller.abort();
+    await refusal;
+  });
+
+  it('gives up in words when the server does not confirm the bytes', async () => {
+    vi.stubGlobal('fetch', stallingFetch());
+    // The real deadline is fifteen seconds; reaching the same branch through a shorter platform
+    // timer keeps the case fast without changing which code answers.
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    await expect(
+      storeCapturedMedia(capturedEvidence(), new AbortController().signal),
+    ).rejects.toThrow(/did not confirm evidence\.png/u);
+  });
+
+  it('reports the deadline when response headers arrive but the reference body stalls', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener('abort', () => {
+              controller.error(new DOMException('the response was aborted', 'AbortError'));
+            });
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    await expect(
+      storeCapturedMedia(capturedEvidence(), new AbortController().signal),
+    ).rejects.toThrow(/did not confirm evidence\.png/u);
+  });
+});
+
+describe('the capture dialog', () => {
+  it('aborts the upload when the dialog closes while the server is storing', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal ?? undefined);
+        return new Promise<Response>(() => undefined);
+      }),
+    );
+    render(<MediaProbe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Capture' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Use this photo' }));
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The dialog is gone, so the upload it started is cancelled rather than left running for a
+    // reference nobody will adopt.
+    expect(signals[0]?.aborted).toBe(true);
+    expect(screen.getByTestId('answer').textContent).toBe('none');
+  });
+});
 
 describe('the barcode dialog', () => {
   it('names the field it reads for, in the renderer’s own sentence', () => {

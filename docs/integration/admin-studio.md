@@ -10,11 +10,11 @@ The authoring store supports the complete schema lifecycle: editing existing rul
 
 ```sh
 pnpm add @azx-pbc/axiom-builder @azx-pbc/axiom-compiler @azx-pbc/axiom-runtime
-pnpm add @azx-pbc/axiom-react react@^19                # if the host mounts a live React form preview
+pnpm add @azx-pbc/axiom-react @azx-pbc/axiom-web react@^19 react-dom@^19 # live Web form preview
 pnpm add @azx-pbc/axiom-form-builder react@^19         # optional: shipped rule builder and inspector UI
 ```
 
-`@azx-pbc/axiom-builder` is the headless authoring store (depending on the compiler and runtime). Add `@azx-pbc/axiom-react` if your studio mounts a live interactive form preview; backend-only draft services do not need it. If you use the UI components from `@azx-pbc/axiom-form-builder`, import its optional stylesheet `@azx-pbc/axiom-form-builder/styles.css`.
+`@azx-pbc/axiom-builder` is the headless authoring store (depending on the compiler and runtime). Add `@azx-pbc/axiom-react` and `@azx-pbc/axiom-web` if your studio mounts the live Web form preview shown below; backend-only draft services need neither package. If you use the UI components from `@azx-pbc/axiom-form-builder`, import its optional stylesheet `@azx-pbc/axiom-form-builder/styles.css`.
 
 ## 1. Connect the authoring store to React
 
@@ -186,8 +186,51 @@ export function authorTheRest(store: AuthoringStore): void {
 
 Studio workflows use two separate compilation paths:
 
-- **`compilePreview`** compiles a single-locale fallback of an in-progress draft inside a closure. It returns evaluated form state, missing translation gaps, and a preview evaluation function, without exposing a publishable artifact, report hash, or behavior hash. This lets authors test forms while translations are still incomplete.
-- **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers production React forms and the publish gate.
+- **`compilePreview`** compiles a locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. The handle's `locales` and `defaultLocale` name the languages its form actually paints, which is what a host's `lang` and `dir` come from. `datasetHash` names the compiled tables the draft was checked against and `ruleTargets` maps each rule that decides one binding to its field, so a warning dialog links a reported rule to its control. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
+- **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers deployed React forms and the publish gate, and it is never required to render an interactive preview.
+
+```tsx
+import type { ReactElement } from 'react';
+import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
+import {
+  PreviewFormProvider,
+  seededIdFactory,
+  useFormatMessage,
+  useLocaleAttributes,
+} from '@azx-pbc/axiom-react';
+import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
+import { RenderedForm } from '@azx-pbc/axiom-web';
+
+function DraftForm(props: { readonly locale: string }): ReactElement {
+  const attributes = useLocaleAttributes(props.locale);
+  const translate = useFormatMessage(attributes.lang);
+  // `RenderedForm` reads the draft's declarations from the session, so no `fields` prop is
+  // threaded down from the handle. The resolved language also labels any borrowed fallback text.
+  return <RenderedForm translate={translate} locale={attributes.lang} />;
+}
+
+export function DraftPreview(props: {
+  readonly preview: PreviewSuccess;
+  readonly record: WireRecord;
+  readonly recordId: string;
+  readonly locale: string;
+  readonly access: readonly AccessEntry[];
+}): ReactElement {
+  return (
+    <PreviewFormProvider
+      key={`${props.preview.sourceHash}:${props.preview.datasetHash}:${props.recordId}`}
+      preview={props.preview}
+      initialValues={props.record}
+      access={props.access}
+      idFactory={seededIdFactory(props.preview.sourceHash)}
+    >
+      <DraftForm locale={props.locale} />
+    </PreviewFormProvider>
+  );
+}
+```
+
+Pass the author session's access projection so the preview is interactive; omitting every access source intentionally paints it read-only. The key opens a fresh session when the draft, the tables it was compiled against, or the record changes, not when the preview locale does: recompiling the same draft and datasets for another language repaints the open session in place and keeps the values entered so far. The seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them. A structural or expression error makes `compilePreview` fail, and the studio then keeps the last preview it compiled rather than falling back to a strict artifact.
 
 ```typescript
 import { compilePreview, serializeDocument } from '@azx-pbc/axiom-builder';
@@ -223,7 +266,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a single-locale live preview, your studio pays two compiles per edit instead of three.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a live preview, your studio pays two compiles per edit instead of three.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';
@@ -250,6 +293,12 @@ export function review(
 ```
 
 Always render your studio preview from the evaluated layout tree via `renderLayout` (which preserves sections, groups, wizard steps, container `columns`, and field `colSpan`), instead of looping over a flat list of fields. See `examples/studio/src/preview/layout-tree.tsx` for a reference layout preview renderer.
+
+### Edit a draft as JSON or YAML
+
+A source editor is the other door into the draft, and it is two parsing calls rather than two parsers. `inspectSchemaDocument(text)` and `inspectYamlDocument(text)` ingest and check the text once; hand an accepted inspection to `compileInspected` when you also need the strict build, and, when a draft-scope refusal carries `inspection.tree` for authoring work, narrow that tree with `readDocument` when you only need the authored draft. Ask for the `'draft'` scope: it reports the empty declaration list an authoring store opens with, so a draft that is merely unfinished is refused for what it says rather than for being incomplete.
+
+Identity never moves. Hashes, revisions and digests are taken over `serializeDocument(document)`'s canonical text, so presentation is derived from that text: an indented spelling or a YAML rendering of the same tree is what an author reads, and neither one is ever hashed. Apply an edit as one `replace` of the whole document so a single undo returns to the previous draft, and refuse the text without writing anything when it does not read. The reference studio's `src/studio/source.ts` is that door and `src/source-panel.tsx` is the CodeMirror 6 editor over it.
 
 ## 4. Visual rule editing and advanced expression fallback
 
@@ -470,7 +519,7 @@ Current v1 limitations:
 
 ## The reference application
 
-[`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory separates each capability into its own module (store bridge, field and layout editing, rule editor, preview, translations, scenario suites, revision diff, and publish gate), and `src/fixtures/` includes four realistic schemas (a booking window, a multi-column budget request, an offline assessment, and a survey) verified end to end against runtime report hashes.
+[`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory holds the application services and shared shell helpers: the store session, the rule and inspector bridges, draft storage, the source door, translation work, scenario suites, and the publish gate. `src/editor/` is the structure editor (tray, canvas and selected-row rail), `src/preview/` renders the compiled layout tree, and `src/fixtures/` includes six schemas (a booking window, a multi-column request, an offline assessment, a four-language survey, a regional rate lookup and a site audit) whose strict builds, evidence and runtime report hashes are verified end to end.
 
 Treat the example as a starting template you own and customize. Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` strictly inside your Admin Studio or authoring backend; end-user form apps should receive precompiled JSON artifacts and never bundle the compiler or builder.
 

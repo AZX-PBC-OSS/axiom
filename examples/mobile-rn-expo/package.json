@@ -20,17 +20,18 @@
     "expo-sqlite": "catalog:",
     "expo-system-ui": "catalog:",
     "react": "catalog:",
-    "react-native": "catalog:"
+    "react-native": "catalog:",
+    "react-native-safe-area-context": "~5.11.1"
   },
   "devDependencies": {
-    "react-dom": "catalog:",
+    "@testing-library/react": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
     "jsdom": "catalog:",
+    "react-dom": "catalog:",
     "react-native-web": "catalog:",
     "tsx": "catalog:",
-    "vitest": "catalog:",
-    "@testing-library/react": "catalog:"
+    "vitest": "catalog:"
   }
 }

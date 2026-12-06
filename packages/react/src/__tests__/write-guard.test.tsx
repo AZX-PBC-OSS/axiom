@@ -35,21 +35,21 @@ const SIGNATURE_ACCESS: readonly AccessEntry[] = [
  * during render would be invisible here and would show up as changed bytes or a refused
  * write instead.
  */
-interface ProbeLog {
+interface CaptureLog {
   readonly fields: Map<string, FieldProps>;
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return { fields: new Map() };
 }
 
 /** One control bound to `fieldId`, recording the props its commit rendered. */
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
   readonly fieldId: string;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const field = useField(fieldId);
   useLayoutEffect(() => {
@@ -59,14 +59,14 @@ function FieldProbe({
 }
 
 /** The props the last committed render saw for one field. */
-function fieldOf(log: ProbeLog, fieldId: string): FieldProps {
+function fieldOf(log: CaptureLog, fieldId: string): FieldProps {
   const field = log.fields.get(fieldId);
   if (field === undefined) throw new Error(`${fieldId} never committed`);
   return field;
 }
 
 /** The committed projection of every field, in a stable order, as bytes. */
-function committedBytes(log: ProbeLog): string {
+function committedBytes(log: CaptureLog): string {
   return JSON.stringify(
     [...log.fields.entries()].sort(([left], [right]) => left.localeCompare(right)),
   );
@@ -85,7 +85,7 @@ function refusedBy(action: () => void): WriteRefusedError {
 
 interface HarnessProps {
   readonly access: readonly AccessEntry[];
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly compiled?: CompiledSchema;
   readonly fields?: readonly string[];
 }
@@ -94,7 +94,7 @@ function Harness({ access, log, compiled = SCHEMA, fields }: HarnessProps): Reac
   return (
     <FormProvider compiled={compiled} initialValues={INITIAL_VALUES} access={access}>
       {(fields ?? ['f_a', 'f_b', 'f_flag', 'f_total']).map((fieldId) => (
-        <FieldProbe key={fieldId} fieldId={fieldId} log={log} />
+        <FieldReader key={fieldId} fieldId={fieldId} log={log} />
       ))}
     </FormProvider>
   );
@@ -186,13 +186,13 @@ function Gate(): ReactElement {
 interface AbortHarnessProps {
   readonly access: readonly AccessEntry[];
   readonly active: boolean;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }
 
 function AbortHarness({ access, active, log }: AbortHarnessProps): ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={access}>
-      <FieldProbe fieldId="f_a" log={log} />
+      <FieldReader fieldId="f_a" log={log} />
       <Suspense fallback={<span data-testid="fallback" />}>{active ? <Gate /> : null}</Suspense>
     </FormProvider>
   );

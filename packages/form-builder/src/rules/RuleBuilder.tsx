@@ -7,6 +7,7 @@ import { ConditionEditor } from './ConditionEditor.js';
 import type { ConditionEditorLabels } from './ConditionEditor.js';
 import { defaultConditionDraft } from './condition.js';
 import { rowContext } from './expression.js';
+import { HOST_MESSAGE_KEY } from './host-message.js';
 import {
   DEFAULT_RULE_SENTENCE_LABELS,
   deriveRuleSentence,
@@ -30,18 +31,9 @@ import type {
   RuleTemplateDraft,
   RuleTemplateId,
 } from './templates.js';
-import type { RuleContext, RuleField } from './types.js';
+import type { RuleContext, RuleField, RuleSeverity } from './types.js';
 import { ValidationEditor } from './ValidationEditor.js';
 import type { ValidationEditorLabels } from './ValidationEditor.js';
-
-/**
- * The key the builder emits while the host owns the message text.
- *
- * The message the respondent reads lives in the host's own control, so nothing here writes human
- * text into a draft. The emitted rule still has to state that a message exists; a non-empty
- * sentinel keeps the store's message-bearing shape without pretending it is a catalogue key.
- */
-const HOST_MESSAGE_KEY = 'host.message';
 
 /** The overridable chrome the rule builder uses. */
 export interface RuleBuilderLabels {
@@ -88,6 +80,12 @@ export interface RuleBuilderLabels {
   readonly chooseTable: string;
   readonly noField: string;
   readonly noColumn: string;
+  readonly severity?: string | undefined;
+  readonly severityBlock?: string | undefined;
+  readonly severityWarn?: string | undefined;
+  readonly severityInfo?: string | undefined;
+  readonly overrideField?: string | undefined;
+  readonly noOverrideField?: string | undefined;
   readonly templateLabel: (template: RuleTemplateDefinition) => string;
   /** The sentence under the template select, describing what the chosen template does. */
   readonly templateDescription: (template: RuleTemplateDefinition) => string;
@@ -96,7 +94,8 @@ export interface RuleBuilderLabels {
   readonly problem: (problem: RuleProblem) => string;
 }
 
-const DEFAULT_LABELS: RuleBuilderLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_RULE_BUILDER_LABELS: RuleBuilderLabels = {
   template: 'What it does',
   ruleId: 'Check name (optional)',
   ruleIdHelp: 'A short name you can use to find this check again.',
@@ -139,6 +138,12 @@ const DEFAULT_LABELS: RuleBuilderLabels = {
   chooseTable: 'Choose a table',
   noField: 'There is no question to choose.',
   noColumn: 'This table has no columns.',
+  severity: 'Severity',
+  severityBlock: 'Block submission',
+  severityWarn: 'Warn',
+  severityInfo: 'Info',
+  overrideField: 'Override question (optional)',
+  noOverrideField: 'None (always calculated)',
   templateLabel: (template: RuleTemplateDefinition) => template.label,
   templateDescription: (template: RuleTemplateDefinition) => template.description,
   conditionHelp: {
@@ -242,7 +247,7 @@ export type RuleBuilderProps = RuleBuilderBaseProps & HostMessageProps;
  * that is not ready still renders its sentence and the reason it is not ready.
  */
 export function RuleBuilder(props: RuleBuilderProps): ReactElement {
-  const labels: RuleBuilderLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: RuleBuilderLabels = { ...DEFAULT_RULE_BUILDER_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-rule-builder-${reactId}`;
   const requirement = ruleTemplateMessageRequirement(props.value.template);
@@ -502,7 +507,11 @@ function effectiveDraft(
   requirement: RuleMessageRequirement,
 ): RuleTemplateDraft {
   if (props.onMessageChange === undefined) {
-    if (props.messageKey !== undefined) return withMessageKey(props.value, props.messageKey);
+    if (props.messageKey !== undefined) {
+      // The legacy fixed prop follows the same visibility rule as a key typed into the standalone
+      // editor: an optional-message template has no key field, so it emits no invisible slot.
+      return withMessageKey(props.value, requirement === 'required' ? props.messageKey : undefined);
+    }
     if (requirement === 'required' && props.value.messageKey?.trim() === '') {
       // The standalone field treats whitespace as no key, so readiness must reach the same
       // missing-key problem its blur verdict reports. The legacy prop above stays unchanged.
@@ -532,10 +541,15 @@ function withMessageKey(
 
 /** A fresh draft of a new template that keeps the identity the author already typed. */
 function withIdentity(next: RuleTemplateDraft, previous: RuleTemplateDraft): RuleTemplateDraft {
+  const previousKey = previous.messageKey;
   return {
     ...next,
     ...(previous.ruleId === undefined ? {} : { ruleId: previous.ruleId }),
-    ...(previous.messageKey === undefined ? {} : { messageKey: previous.messageKey }),
+    // The key editor belongs to a message-requiring template. Carrying the key into a template
+    // whose editor is not rendered would persist a slot no field names, so the switch drops it.
+    ...(previousKey === undefined || ruleTemplateMessageRequirement(next.template) !== 'required'
+      ? {}
+      : { messageKey: previousKey }),
   };
 }
 
@@ -799,7 +813,10 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
         </div>
       );
     }
-    case 'calculate-formula':
+    case 'calculate-formula': {
+      const overrideCandidates = props.context.fields.filter(
+        (field) => field.primitive !== 'array' && field.fieldId !== draft.fieldId,
+      );
       return (
         <div className="axb-template-fields">
           <FieldSelect
@@ -809,8 +826,48 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             fields={props.context.fields.filter((field) => field.primitive !== 'array')}
             value={draft.fieldId}
             disabled={props.disabled}
-            onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
+            onChange={(fieldId) => {
+              if (draft.overrideFieldId === fieldId) {
+                const { overrideFieldId: _cleared, ...rest } = draft;
+                props.onChange({ ...rest, fieldId });
+              } else {
+                props.onChange({ ...draft, fieldId });
+              }
+            }}
           />
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-formula-override`}>
+              {props.labels.overrideField ??
+                DEFAULT_RULE_BUILDER_LABELS.overrideField ??
+                'Override question (optional)'}
+            </label>
+            <select
+              id={`${props.baseId}-formula-override`}
+              className="axb-select"
+              value={draft.overrideFieldId ?? ''}
+              disabled={props.disabled}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value.length === 0) {
+                  const { overrideFieldId: _cleared, ...rest } = draft;
+                  props.onChange(rest);
+                } else {
+                  props.onChange({ ...draft, overrideFieldId: value });
+                }
+              }}
+            >
+              <option value="">
+                {props.labels.noOverrideField ??
+                  DEFAULT_RULE_BUILDER_LABELS.noOverrideField ??
+                  'None (always calculated)'}
+              </option>
+              {overrideCandidates.map((field) => (
+                <option key={field.fieldId} value={field.fieldId}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <FormulaField
             id={`${props.baseId}-formula`}
             draft={draft}
@@ -823,19 +880,29 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
           />
         </div>
       );
+    }
     case 'check':
       return (
-        <ValidationEditor
-          value={draft.validation}
-          context={props.context}
-          labels={props.validationLabels}
-          referencePickerLabels={props.referencePickerLabels}
-          disabled={props.disabled}
-          // The builder's own preview already states the expression, so the embedded editor keeps
-          // its controls and does not mount a second live region beside the builder's.
-          showExpression={false}
-          onChange={(validation) => props.onChange({ ...draft, validation })}
-        />
+        <div className="axb-template-fields">
+          <ValidationEditor
+            value={draft.validation}
+            context={props.context}
+            labels={props.validationLabels}
+            referencePickerLabels={props.referencePickerLabels}
+            disabled={props.disabled}
+            // The builder's own preview already states the expression, so the embedded editor keeps
+            // its controls and does not mount a second live region beside the builder's.
+            showExpression={false}
+            onChange={(validation) => props.onChange({ ...draft, validation })}
+          />
+          <SeveritySelect
+            id={`${props.baseId}-check-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
+          />
+        </div>
       );
     case 'no-duplicate':
       return (
@@ -864,6 +931,13 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             value={draft.columnFieldId}
             disabled={props.disabled}
             onChange={(columnFieldId) => props.onChange({ ...draft, columnFieldId })}
+          />
+          <SeveritySelect
+            id={`${props.baseId}-unique-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
           />
         </div>
       );
@@ -986,10 +1060,57 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
                 ))}
             </select>
           </div>
+          <SeveritySelect
+            id={`${props.baseId}-choose-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
+          />
         </div>
       );
     }
   }
+}
+
+function SeveritySelect(props: {
+  readonly id: string;
+  readonly value: RuleSeverity;
+  readonly disabled: boolean;
+  readonly labels: RuleBuilderLabels;
+  readonly onChange: (severity: RuleSeverity) => void;
+}): ReactElement {
+  return (
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.labels.severity ?? DEFAULT_RULE_BUILDER_LABELS.severity ?? 'Severity'}
+      </label>
+      <select
+        id={props.id}
+        className="axb-select"
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(event) => {
+          const severity = event.currentTarget.value;
+          if (severity === 'block' || severity === 'warn' || severity === 'info') {
+            props.onChange(severity);
+          }
+        }}
+      >
+        <option value="block">
+          {props.labels.severityBlock ??
+            DEFAULT_RULE_BUILDER_LABELS.severityBlock ??
+            'Block submission'}
+        </option>
+        <option value="warn">
+          {props.labels.severityWarn ?? DEFAULT_RULE_BUILDER_LABELS.severityWarn ?? 'Warn'}
+        </option>
+        <option value="info">
+          {props.labels.severityInfo ?? DEFAULT_RULE_BUILDER_LABELS.severityInfo ?? 'Info'}
+        </option>
+      </select>
+    </div>
+  );
 }
 
 function FormulaField(props: {

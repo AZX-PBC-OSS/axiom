@@ -106,7 +106,7 @@ interface Log {
   readonly fields: Map<string, FieldProps>;
 }
 
-function Probe({
+function FieldReader({
   log,
   fieldId,
   rowKey,
@@ -143,9 +143,9 @@ describe('the binding’s accessibility relations', () => {
   it('names an error element for every binding and a description only where declared', () => {
     const { fields } = mount((log) => (
       <>
-        <Probe log={log} fieldId="f_note" />
-        <Probe log={log} fieldId="f_description" />
-        <Probe log={log} fieldId="f_row_qty" rowKey="r1" />
+        <FieldReader log={log} fieldId="f_note" />
+        <FieldReader log={log} fieldId="f_description" />
+        <FieldReader log={log} fieldId="f_row_qty" rowKey="r1" />
       </>
     ));
     const note = fields.get('f_note');
@@ -170,7 +170,7 @@ describe('the binding’s accessibility relations', () => {
 
   it('states an element id a natural row key with whitespace cannot break', () => {
     const { fields } = mount((log) => (
-      <Probe log={log} fieldId="f_row_qty" rowKey="kitchen island" />
+      <FieldReader log={log} fieldId="f_row_qty" rowKey="kitchen island" />
     ));
     const row = [...fields.values()][0];
     // `bindingKey` keeps the row's own text; the id is the same key, encoded.
@@ -184,8 +184,8 @@ describe('the binding’s accessibility relations', () => {
   it('does not advertise a deferred check as a control that is loading', () => {
     const { fields } = mount((log) => (
       <>
-        <Probe log={log} fieldId="f_qty" />
-        <Probe log={log} fieldId="f_note" />
+        <FieldReader log={log} fieldId="f_qty" />
+        <FieldReader log={log} fieldId="f_note" />
       </>
     ));
     // The server-tier validate on f_qty is DEFERRED at client tier and nothing is in flight, so

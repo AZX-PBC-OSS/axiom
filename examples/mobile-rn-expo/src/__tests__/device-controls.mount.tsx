@@ -1,19 +1,27 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
-import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
+import type {
+  OptionLoader,
+  RenderTranslate,
+  ShowErrorsPolicy,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
+import { MEDIA_EXTENSION_TYPES, isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   CompiledField,
   CompiledRule,
   CompiledSchema,
+  OptionItem,
   WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
-import type { HostActions } from '@azx-pbc/axiom-native';
+import type { HostActions, HostCopy, HostPositionResult } from '@azx-pbc/axiom-native';
+import { availabilityItems, availabilitySource } from '../options.js';
 
 /**
  * The native controls, mounted and driven over hand-built declarations.
@@ -27,6 +35,9 @@ import type { HostActions } from '@azx-pbc/axiom-native';
 afterEach(() => {
   cleanup();
 });
+
+/** The one failure the option-group cases make visible, in the words their translator states. */
+const CHECK_FAILURE = 'This answer needs attention.';
 
 const LABELS: Readonly<Record<string, string>> = {
   'l.pick': 'Pick one',
@@ -48,6 +59,10 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.photo': 'Site photo',
   'l.location': 'Site location',
   'l.code': 'Asset barcode',
+  'l.slot': 'Visit window',
+  'l.start': 'Earliest date',
+  'l.end': 'Latest date',
+  'l.check': CHECK_FAILURE,
 };
 
 const translate: RenderTranslate = (key) => LABELS[key] ?? key;
@@ -73,24 +88,86 @@ function schemaOf(fields: readonly CompiledField[]): CompiledSchema {
   };
 }
 
+/**
+ * The compiled document plus one block-severity check that fails, so the control has an active
+ * error beside it. A `validate` rule speaks for a scalar field and for a whole array alike, which
+ * a requirement does not: an array's presence is reported by the summary rather than under the
+ * control.
+ */
+function failingDocument(fields: readonly CompiledField[], fieldId: string): CompiledSchema {
+  const schema = schemaOf(fields);
+  const rule: CompiledRule = {
+    ruleId: `r_${fieldId}_check`,
+    kind: 'validate',
+    scope: 'field',
+    fieldId,
+    severity: 'block',
+    evaluateOn: 'client',
+    messageKey: 'l.check',
+    expr: { kind: 'literal', domain: 'boolean', value: false },
+  };
+  return { ...schema, rules: [rule] };
+}
+
 /** One binding's committed value as canonical text, so a write can be asserted. */
-function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
-  return <span data-testid={`probe:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
+  return <span data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
 }
 
 function mount(
   fields: readonly CompiledField[],
   initialValues: Readonly<Record<string, WireValue>>,
-  probeFieldId: string,
+  observedFieldId: string,
   optionSources?: Readonly<Record<string, OptionLoader>>,
   actions: HostActions = {},
 ): void {
-  const compiled = schemaOf(fields);
-  const access: AccessEntry[] = fields.map((field) => ({
-    fieldId: field.fieldId,
-    access: 'read_write',
-  }));
+  mountCompiled({
+    compiled: schemaOf(fields),
+    initialValues,
+    observedFieldId,
+    actions,
+    ...(optionSources === undefined ? {} : { optionSources }),
+  });
+}
+
+/** One session to mount: the document, the record it opens with, and the host's ports. */
+interface SessionToMount {
+  readonly compiled: CompiledSchema;
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+  readonly observedFieldId: string;
+  readonly access?: readonly AccessEntry[];
+  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
+  readonly actions?: HostActions;
+  /** The session's reveal policy; `'touched'` is the provider's own default. */
+  readonly showErrors?: ShowErrorsPolicy;
+  /** A host control beside the form, for driving a real session operation. */
+  readonly accessory?: ReactElement;
+}
+
+/**
+ * Mounts one already-compiled document, which is what a case needs when it states rules, messages
+ * or identities a field list alone cannot carry.
+ *
+ * `showErrors: 'always'` paints every decided failure at once, which is how a case shows the error
+ * beside a control without a submit whose only job is to reveal it.
+ */
+function mountCompiled({
+  compiled,
+  initialValues,
+  observedFieldId,
+  access: requestedAccess,
+  optionSources,
+  actions = {},
+  showErrors = 'touched',
+  accessory,
+}: SessionToMount): void {
+  const access: readonly AccessEntry[] =
+    requestedAccess ??
+    compiled.fields.map((field) => ({
+      fieldId: field.fieldId,
+      access: 'read_write',
+    }));
   render(
     <HostActionsContext.Provider value={actions}>
       <FormProvider
@@ -98,11 +175,12 @@ function mount(
         initialValues={initialValues}
         access={access}
         idFactory={seededIdFactory(compiled.schemaId)}
-        showErrors="touched"
+        showErrors={showErrors}
         {...(optionSources === undefined ? {} : { optionSources })}
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
-        <Probe fieldId={probeFieldId} />
+        <FieldValueReader fieldId={observedFieldId} />
+        {accessory}
       </FormProvider>
     </HostActionsContext.Provider>,
   );
@@ -119,7 +197,7 @@ function inputOf(fieldId: string): HTMLInputElement {
 }
 
 function valueOf(fieldId: string): string {
-  return screen.getByTestId(`probe:${fieldId}`).textContent ?? '';
+  return screen.getByTestId(`value:${fieldId}`).textContent ?? '';
 }
 
 describe('a control hint on a foreign primitive', () => {
@@ -244,9 +322,143 @@ describe('the scalar domains the adapter used to print', () => {
     fireEvent.change(postalCode, { target: { value: '12345' } });
     fireEvent.change(country, { target: { value: 'US' } });
     fireEvent.blur(country);
-    expect(valueOf('f_site')).toBe(
-      '{"line1":"1 Main St","city":"Springfield","postalCode":"12345","country":"US"}',
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      line1: '1 Main St',
+      city: 'Springfield',
+      postalCode: '12345',
+      country: 'US',
+    });
+  });
+
+  it.each([
+    { kind: 'blank', postalCode: '' },
+    { kind: 'whitespace-only', postalCode: '   ' },
+  ])('commits a complete address with a $kind postal code', ({ postalCode }) => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {},
+      'f_site',
     );
+
+    fireEvent.change(screen.getByTestId('address:f_site:line1'), {
+      target: { value: '1 Main St' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:city'), {
+      target: { value: 'Springfield' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), {
+      target: { value: postalCode },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:country'), { target: { value: 'US' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:country'));
+    const parsed = JSON.parse(valueOf('f_site')) as Record<string, unknown>;
+    // Blank optional text states no member, never an empty string the wire would refuse.
+    expect(parsed).toEqual({ line1: '1 Main St', city: 'Springfield', country: 'US' });
+    expect('postalCode' in parsed).toBe(false);
+  });
+
+  it('commits the postal code trimmed of surrounding whitespace', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {},
+      'f_site',
+    );
+
+    fireEvent.change(screen.getByTestId('address:f_site:line1'), {
+      target: { value: '1 Main St' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:city'), {
+      target: { value: 'Springfield' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), {
+      target: { value: '  12345  ' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:country'), { target: { value: 'US' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:country'));
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      line1: '1 Main St',
+      city: 'Springfield',
+      postalCode: '12345',
+      country: 'US',
+    });
+  });
+
+  it('keeps the address when the stored postal code is cleared', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {
+        f_site: {
+          line1: '1 Main St',
+          city: 'Springfield',
+          postalCode: '12345',
+          country: 'US',
+        },
+      },
+      'f_site',
+    );
+
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), { target: { value: '' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:postalCode'));
+    const parsed = JSON.parse(valueOf('f_site')) as Record<string, unknown>;
+    expect(parsed).toEqual({ line1: '1 Main St', city: 'Springfield', country: 'US' });
+    expect('postalCode' in parsed).toBe(false);
+  });
+
+  it('announces the required marker on line1 and never on the optional postal code', () => {
+    const compiled: CompiledSchema = {
+      ...schemaOf([
+        { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+      ]),
+      rules: [
+        {
+          ruleId: 'r_req',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_site',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+    };
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_site', access: 'read_write' }]}
+          idFactory={seededIdFactory('addr-req')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const line1 = screen.getByTestId('address:f_site:line1');
+    const postalCode = screen.getByTestId('address:f_site:postalCode');
+    // A required address needs line1, city and country; a postal code a country never issued is
+    // not a failure, so its own stop states no marker even though the field is required.
+    expect(line1.getAttribute('aria-label')).toBe('Site address: Line 1 (required)');
+    expect(postalCode.getAttribute('aria-label')).toBe('Site address: Postal code');
   });
 
   it('preserves line2 and region on focus+blur without writing and persists edits to all six members', () => {
@@ -265,11 +477,11 @@ describe('the scalar domains the adapter used to print', () => {
       labelKey: 'l.site',
     };
     const compiled = schemaOf([field]);
-    function DirtyProbe(): ReactElement {
+    function DirtyStateReader(): ReactElement {
       const bound = useField('f_site');
       return (
         <>
-          <span data-testid="probe:f_site">{JSON.stringify(bound.value ?? null)}</span>
+          <span data-testid="value:f_site">{JSON.stringify(bound.value ?? null)}</span>
           <span data-testid="dirty:f_site">{String(bound.dirty)}</span>
         </>
       );
@@ -282,7 +494,7 @@ describe('the scalar domains the adapter used to print', () => {
         idFactory={seededIdFactory('addr-six')}
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
-        <DirtyProbe />
+        <DirtyStateReader />
       </FormProvider>,
     );
 
@@ -306,6 +518,112 @@ describe('the scalar domains the adapter used to print', () => {
   });
 });
 
+describe('a duration entry', () => {
+  function ResetDuration(): ReactElement {
+    const form = useForm();
+    return (
+      <button type="button" onClick={() => form.reset({})}>
+        Reset duration
+      </button>
+    );
+  }
+
+  /** Mounts one duration field under the reference catalogue for `locale`. */
+  function mountDuration(locale?: string, actions?: ReactElement): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_wait',
+        primitive: 'duration',
+        control: 'duration',
+        unit: 'minutes',
+        labelKey: 'l.wait',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={hostCopy(locale ?? 'en')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_wait', access: 'read_write' }]}
+          idFactory={seededIdFactory(`duration-${String(locale)}`)}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          {actions}
+          <FieldValueReader fieldId="f_wait" />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  it('keeps a decimal point on screen and refuses it instead of committing ten times the amount', () => {
+    mountDuration();
+    const input = inputOf('f_wait');
+
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(valueOf('f_wait')).toBe('{"amount":1,"unit":"minutes"}');
+
+    // The point is an edit the wire cannot hold, so it stays in the entry with the reason under
+    // it rather than reverting under the cursor and letting the next digit read as fifteen.
+    fireEvent.change(input, { target: { value: '1.' } });
+    expect(input.value).toBe('1.');
+    expect(screen.getByText('A whole number has no decimal point.')).toBeDefined();
+
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(input.value).toBe('1.5');
+    expect(valueOf('f_wait')).toBe('{"amount":1,"unit":"minutes"}');
+
+    // Leaving the field neither commits the refused entry nor discards what was typed.
+    fireEvent.blur(input);
+    expect(input.value).toBe('1.5');
+    expect(valueOf('f_wait')).toBe('{"amount":1,"unit":"minutes"}');
+  });
+
+  it('refuses a pasted fractional amount in the field language without erasing it', () => {
+    mountDuration('es');
+    const input = inputOf('f_wait');
+
+    fireEvent.change(input, { target: { value: '1,5' } });
+
+    expect(input.value).toBe('1,5');
+    expect(screen.getByText('Un número entero no lleva punto decimal.')).toBeDefined();
+    expect(valueOf('f_wait')).toBe('null');
+  });
+
+  it('states the declared unit in the host language rather than its wire code', () => {
+    mountDuration('es');
+
+    expect(screen.getByText('minutos')).toBeDefined();
+    expect(screen.queryByText('minutes')).toBeNull();
+  });
+
+  it('discards a refused draft when the form resets its session', () => {
+    mountDuration(undefined, <ResetDuration />);
+    const input = inputOf('f_wait');
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(input.value).toBe('1.5');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset duration' }));
+
+    expect(valueOf('f_wait')).toBe('null');
+    expect(input.value).toBe('');
+    expect(screen.queryByText('A whole number has no decimal point.')).toBeNull();
+  });
+
+  it('releases a valid noncanonical draft on blur so a later reset stays visible', () => {
+    mountDuration(undefined, <ResetDuration />);
+    const input = inputOf('f_wait');
+
+    fireEvent.change(input, { target: { value: '090' } });
+    expect(valueOf('f_wait')).toBe('{"amount":90,"unit":"minutes"}');
+    fireEvent.blur(input);
+    expect(input.value).toBe('90');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset duration' }));
+    expect(valueOf('f_wait')).toBe('null');
+    expect(input.value).toBe('');
+  });
+});
+
 describe('a barcode control', () => {
   it('keeps the manual text entry a host without a scanner relies on', () => {
     mount(
@@ -320,6 +638,79 @@ describe('a barcode control', () => {
 
     fireEvent.change(entry, { target: { value: 'TR-4471' } });
     expect(JSON.parse(valueOf('f_code'))).toBe('TR-4471');
+  });
+
+  it('retires an in-flight scanBarcode promise on form.reset() without writing or painting stale errors', async () => {
+    const BARCODE_FIELD: CompiledField = {
+      fieldId: 'f_code',
+      primitive: 'string',
+      control: 'barcode',
+      labelKey: 'l.code',
+    };
+    const settlements: Array<{
+      readonly resolve: (value: string | undefined) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const scanBarcode = vi.fn<NonNullable<HostActions['scanBarcode']>>().mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settlements.push({ resolve, reject });
+        }),
+    );
+    const compiled = schemaOf([BARCODE_FIELD]);
+    function ResettableBarcode(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset barcode
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_code" />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ scanBarcode }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_code', access: 'read_write' }]}
+          idFactory={seededIdFactory('barcode-reset')}
+        >
+          <ResettableBarcode />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const scanButton = screen.getByLabelText(hostCopy('en').scanBarcode('Asset barcode'));
+    fireEvent.click(scanButton);
+    expect(scanButton.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight scan immediately so a late decode cannot populate the new session.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset barcode' }));
+    expect(scanButton.getAttribute('aria-busy')).toBe('false');
+
+    await act(async () => {
+      settlements[0]?.resolve('STALE-999');
+    });
+    expect(valueOf('f_code')).toBe('null');
+
+    // A second in-flight scan retired by reset must also drop a late rejection cleanly.
+    fireEvent.click(scanButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset barcode' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('Camera hardware lost'));
+    });
+    expect(screen.queryByText(/Camera hardware lost/u)).toBeNull();
+    expect(valueOf('f_code')).toBe('null');
+
+    // A fresh scan after reset completes normally.
+    fireEvent.click(scanButton);
+    await act(async () => {
+      settlements[2]?.resolve('FRESH-123');
+    });
+    expect(JSON.parse(valueOf('f_code'))).toBe('FRESH-123');
   });
 });
 
@@ -391,6 +782,41 @@ describe('a list whose domain is another field', () => {
     fireEvent.click(screen.getByLabelText('Remove Beta'));
     expect(valueOf('f_rank')).toBe('["Alpha"]');
   });
+
+  it('offers the source values as a selection and writes them in the field’s own order', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_source',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          labelKey: 'l.source',
+        },
+        {
+          fieldId: 'f_pick',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'field', fieldId: 'f_source' },
+          labelKey: 'l.pick',
+        },
+      ],
+      { f_source: ['Alpha', 'Beta', 'Gamma'], f_pick: [] },
+      'f_pick',
+    );
+
+    const options = [...controlOf('f_pick').querySelectorAll('[role="checkbox"]')];
+    expect(options.map((option) => option.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    // The source's order is the order the answer reads in, whatever order the reader pressed.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Gamma' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Alpha' }));
+    expect(valueOf('f_pick')).toBe('["Alpha","Gamma"]');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Gamma' }));
+    expect(valueOf('f_pick')).toBe('["Alpha"]');
+  });
 });
 
 describe('a declared multiple selection', () => {
@@ -420,6 +846,257 @@ describe('a declared multiple selection', () => {
     expect(screen.getByText('First').parentElement?.textContent).toContain(
       'Not available with this record',
     );
+  });
+});
+
+/**
+ * One option group, with the option words and the question a reader should hear on each option.
+ *
+ * Every family is listed, so a chip that stops naming its question or stops carrying the field's
+ * error fails on the family it regressed rather than only on the first one painted.
+ */
+interface OptionGroupCase {
+  readonly group: string;
+  readonly fields: readonly CompiledField[];
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+  readonly fieldId: string;
+  readonly question: string;
+  readonly role: 'radio' | 'checkbox';
+  readonly options: readonly string[];
+}
+
+/** A host page of two options, spelled with the keys the cases translate. */
+const optionPage: OptionLoader = async () => ({
+  items: [
+    { value: 'a', labelKey: 'l.first' },
+    { value: 'b', labelKey: 'l.second' },
+  ] satisfies readonly OptionItem[],
+  nextCursor: null,
+});
+
+const OPTION_GROUPS: readonly OptionGroupCase[] = [
+  {
+    group: 'a declared single choice',
+    fields: [
+      {
+        fieldId: 'f_declared',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_declared',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a boolean painted as its codes',
+    fields: [
+      {
+        fieldId: 'f_boolean',
+        primitive: 'boolean',
+        control: 'select',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'true', labelKey: 'l.on' },
+          { code: 'false', labelKey: 'l.off' },
+        ],
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_boolean',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['On', 'Off'],
+  },
+  {
+    group: 'a host-offered single choice',
+    fields: [
+      {
+        fieldId: 'f_host_choice',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.pick',
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_host_choice',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a declared multiple selection',
+    fields: [
+      {
+        fieldId: 'f_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: { f_multi: [] },
+    fieldId: 'f_multi',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a host-offered multiple selection',
+    fields: [
+      {
+        fieldId: 'f_host_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+      },
+    ],
+    initialValues: { f_host_multi: [] },
+    fieldId: 'f_host_multi',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a selection whose domain is another field',
+    fields: [
+      {
+        fieldId: 'f_source_values',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'string' },
+        labelKey: 'l.source',
+      },
+      {
+        fieldId: 'f_from_field',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        optionSource: { kind: 'field', fieldId: 'f_source_values' },
+      },
+    ],
+    initialValues: { f_source_values: ['Alpha', 'Beta'], f_from_field: [] },
+    fieldId: 'f_from_field',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['Alpha', 'Beta'],
+  },
+  {
+    group: 'a declared ranking',
+    fields: [
+      {
+        fieldId: 'f_ranked',
+        primitive: 'array',
+        control: 'rank',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: { f_ranked: [] },
+    fieldId: 'f_ranked',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+];
+
+/**
+ * The question and the error, stated at the option boundary.
+ *
+ * React Native gives a plain `View` no group relation it could use to name its children, so an
+ * option that announces only its own words leaves a reader without the question it answers or the
+ * reason it is invalid. Each case carries a decided failure, so every option has to carry both.
+ */
+describe('an option group names its question and its error', () => {
+  it.each(OPTION_GROUPS)(
+    '$group states the question and the active error on every option',
+    async ({ fields, initialValues, fieldId, question, role, options }) => {
+      // Only the cases whose declaration asks a host for its domain mount that port.
+      const asksHost = fields.some((field) => field.optionSource?.kind === 'host');
+      mountCompiled({
+        compiled: failingDocument(fields, fieldId),
+        initialValues,
+        observedFieldId: fieldId,
+        ...(asksHost ? { optionSources: { s_choices: optionPage } } : {}),
+        showErrors: 'always',
+      });
+
+      const painted = await waitFor(() => {
+        const found = [...controlOf(fieldId).querySelectorAll(`[role="${role}"]`)];
+        expect(found).toHaveLength(options.length);
+        return found;
+      });
+
+      expect(painted.map((option) => option.getAttribute('aria-label'))).toEqual(
+        options.map((option) => `${question}: ${option}`),
+      );
+      for (const option of painted) {
+        const label = option.getAttribute('aria-label') ?? fieldId;
+        expect(option.getAttribute('aria-invalid'), label).toBe('true');
+        const described = option.getAttribute('aria-describedby');
+        expect(described, label).not.toBeNull();
+        // The relation has to reach the painted sentence, not merely carry an id.
+        expect(document.getElementById(described ?? '')?.textContent, label).toBe(CHECK_FAILURE);
+      }
+    },
+  );
+});
+
+describe('a required option group', () => {
+  it('states the requirement in every option’s own accessible name', () => {
+    const field: CompiledField = {
+      fieldId: 'f_required_choice',
+      primitive: 'string',
+      control: 'radio',
+      labelKey: 'l.pick',
+      options: [
+        { code: 'a', labelKey: 'l.first' },
+        { code: 'b', labelKey: 'l.second' },
+      ],
+    };
+    const compiled: CompiledSchema = {
+      ...schemaOf([field]),
+      rules: [
+        {
+          ruleId: 'r_required_choice',
+          kind: 'required',
+          scope: 'field',
+          fieldId: field.fieldId,
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+    };
+    mountCompiled({
+      compiled,
+      initialValues: { f_required_choice: 'a' },
+      observedFieldId: field.fieldId,
+    });
+
+    const options = screen.getAllByRole('radio');
+    expect(options.map((option) => option.getAttribute('aria-label'))).toEqual([
+      'Pick one (required): First',
+      'Pick one (required): Second',
+    ]);
   });
 });
 
@@ -477,6 +1154,586 @@ describe('a list whose domain a host pages', () => {
 
     expect(valueOf('f_pick')).toBe('["Held elsewhere","Beta"]');
     expect(controlOf('f_pick').querySelector('input, textarea')).toBeNull();
+  });
+
+  it('deduplicates overlapping host list pages without duplicate keys and selects page-2 entries cleanly', async () => {
+    const loader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? {
+            items: [{ value: 'a', labelKey: 'Alpha' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [
+              { value: 'a', labelKey: 'Alpha' },
+              { value: 'b', labelKey: 'Beta' },
+            ],
+            nextCursor: null,
+          };
+
+    function ErrorsProbe(): ReactElement {
+      const field = useField('f_pick');
+      return (
+        <span data-testid="errors:f_pick">
+          {JSON.stringify(field.errors.map((error) => error.kind))}
+        </span>
+      );
+    }
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mountCompiled({
+        compiled: schemaOf([
+          {
+            fieldId: 'f_pick',
+            primitive: 'array',
+            control: 'multiselect',
+            items: { primitive: 'string' },
+            optionSource: { kind: 'host', sourceId: 's_choices' },
+            labelKey: 'l.pick',
+          },
+        ]),
+        initialValues: { f_pick: ['a'] },
+        observedFieldId: 'f_pick',
+        optionSources: { s_choices: loader },
+        showErrors: 'always',
+        accessory: <ErrorsProbe />,
+      });
+
+      expect(await screen.findByText('Alpha')).toBeDefined();
+      fireEvent.click(screen.getByLabelText('Load more options'));
+      expect(await screen.findByText('Beta')).toBeDefined();
+
+      expect(controlOf('f_pick').querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Beta' }));
+
+      expect(valueOf('f_pick')).toBe('["a","b"]');
+      expect(screen.getByTestId('errors:f_pick').textContent).toBe('[]');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+/**
+ * A ranking whose domain a host pages.
+ *
+ * The domain arrives through the same paged option machine the host lists use, and the ranked
+ * sequence is the order the reader pressed (rather than declaration or page order), which is what
+ * the move controls then edit.
+ */
+describe('a ranking whose domain a host pages', () => {
+  const loader: OptionLoader = async () => ({
+    items: [
+      { value: 'Alpha', labelKey: 'Alpha' },
+      { value: 'Beta', labelKey: 'Beta' },
+    ],
+    nextCursor: null,
+  });
+
+  function mountRank(source: OptionLoader): void {
+    mount(
+      [
+        {
+          fieldId: 'f_host_rank',
+          primitive: 'array',
+          control: 'rank',
+          items: { primitive: 'string' },
+          labelKey: 'l.rank',
+          optionSource: { kind: 'host', sourceId: 's_rank' },
+        },
+      ],
+      { f_host_rank: [] },
+      'f_host_rank',
+      { s_rank: source },
+    );
+  }
+
+  it('appends presses in the reader’s order and reorders through the row controls', async () => {
+    mountRank(loader);
+    expect(await screen.findByText('Beta')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Beta' }));
+    expect(valueOf('f_host_rank')).toBe('["Beta"]');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Alpha' }));
+    expect(valueOf('f_host_rank')).toBe('["Beta","Alpha"]');
+
+    fireEvent.click(screen.getByLabelText('Move Alpha up'));
+    expect(valueOf('f_host_rank')).toBe('["Alpha","Beta"]');
+    fireEvent.click(screen.getByLabelText('Remove Beta'));
+    expect(valueOf('f_host_rank')).toBe('["Alpha"]');
+  });
+
+  it('states the failed page in the host words rather than painting an empty domain', async () => {
+    mountRank(async () => {
+      throw new Error('SQLITE_BUSY: database is locked');
+    });
+
+    expect(await screen.findByText('The options did not load.')).toBeDefined();
+    expect(controlOf('f_host_rank').querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+    expect(controlOf('f_host_rank').textContent).not.toContain('SQLITE_BUSY');
+  });
+
+  it('deduplicates overlapping host rank pages without duplicate keys and selects page-2 entries cleanly', async () => {
+    const overlappingLoader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? {
+            items: [{ value: 'a', labelKey: 'Alpha' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [
+              { value: 'a', labelKey: 'Alpha' },
+              { value: 'b', labelKey: 'Beta' },
+            ],
+            nextCursor: null,
+          };
+
+    function ErrorsProbe(): ReactElement {
+      const field = useField('f_host_rank');
+      return (
+        <span data-testid="errors:f_host_rank">
+          {JSON.stringify(field.errors.map((error) => error.kind))}
+        </span>
+      );
+    }
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mountCompiled({
+        compiled: schemaOf([
+          {
+            fieldId: 'f_host_rank',
+            primitive: 'array',
+            control: 'rank',
+            items: { primitive: 'string' },
+            labelKey: 'l.rank',
+            optionSource: { kind: 'host', sourceId: 's_rank' },
+          },
+        ]),
+        initialValues: { f_host_rank: ['a'] },
+        observedFieldId: 'f_host_rank',
+        optionSources: { s_rank: overlappingLoader },
+        showErrors: 'always',
+        accessory: <ErrorsProbe />,
+      });
+
+      expect(await screen.findByText('Alpha')).toBeDefined();
+      fireEvent.click(screen.getByLabelText('Load more options'));
+      expect(await screen.findByText('Beta')).toBeDefined();
+
+      expect(controlOf('f_host_rank').querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Beta' }));
+
+      expect(valueOf('f_host_rank')).toBe('["a","b"]');
+      expect(screen.getByTestId('errors:f_host_rank').textContent).toBe('[]');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+describe('a host domain the device paints', () => {
+  /** Mounts one host-paged list under `locale`, with the loader the case is about. */
+  function mountDomain(locale: string, loader: OptionLoader): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_pick',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+        labelKey: 'l.pick',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={hostCopy(locale)}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_pick: [] }}
+          access={[{ fieldId: 'f_pick', access: 'read_write' }]}
+          idFactory={seededIdFactory(`domain-${locale}`)}
+          optionSources={{ s_choices: loader }}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  it('states the loading line in the locale the picker renders', () => {
+    const neverSettles = (): ReturnType<OptionLoader> => new Promise(() => {});
+    mountDomain('es', neverSettles);
+
+    expect(screen.getByText(hostCopy('es').loadingOptions())).toBeDefined();
+    expect(controlOf('f_pick').textContent).not.toContain('Loading options');
+  });
+
+  it("states the failure in the locale and never repeats the loader's own detail", async () => {
+    // A loader's message is a diagnostic: it names the failing mechanism, and a submitter reading
+    // it learns nothing they can act on.
+    const detail = 'SQLITE_BUSY: database is locked';
+    mountDomain('es', async () => {
+      throw new Error(detail);
+    });
+
+    expect(await screen.findByText(hostCopy('es').optionsFailed())).toBeDefined();
+    expect(controlOf('f_pick').textContent).not.toContain('SQLITE_BUSY');
+  });
+});
+
+/**
+ * A timeslot domain a host offers.
+ *
+ * An unlabelled slot gets the fallback: the wire states the service's civil day and the window as
+ * UTC instants, so the fallback is those two facts, never the raw ISO pair and never a service
+ * clock the device would have to invent. A label the host states wins over it.
+ */
+describe('a host-offered slot', () => {
+  const SLOT = {
+    slotId: 'slot_1_2026-09-09',
+    localDate: '2026-09-09',
+    start: '2026-09-09T09:00:00.000Z',
+    end: '2026-09-09T11:00:00.000Z',
+  } as const;
+
+  function mountSlots(
+    copy: HostCopy,
+    items: readonly OptionItem[],
+    valueDisplay?: ValueDisplay,
+  ): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        optionSource: { kind: 'host', sourceId: 's_slots' },
+        labelKey: 'l.slot',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+          idFactory={seededIdFactory('slots')}
+          optionSources={{ s_slots: async () => ({ items, nextCursor: null }) }}
+          {...(valueDisplay === undefined ? {} : { valueDisplay })}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_slot" />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  it.each([
+    ['en', '9 September 2026, 09:00–11:00 UTC'],
+    ['de', '9. September 2026, 09:00–11:00 UTC'],
+  ] as const)(
+    'paints the window as %s prose rather than as the wire spelling',
+    async (locale, sentence) => {
+      mountSlots(hostCopy(locale), [{ value: SLOT, labelKey: '' }]);
+
+      expect(await screen.findByText(sentence)).toBeDefined();
+      expect(controlOf('f_slot').textContent).not.toContain('2026-09-09T09:00');
+      fireEvent.click(screen.getByText(sentence));
+      expect(JSON.parse(valueOf('f_slot'))).toEqual(SLOT);
+    },
+  );
+
+  it('prefers the label the host states for the window it sells', async () => {
+    mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: 'Morning callout' }]);
+
+    expect(await screen.findByText('Morning callout')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('paints the port the form provider was given instead of the catalogue prose', async () => {
+    mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: '' }], (value, primitive) =>
+      primitive === 'timeslot' && isRecord(value) && value['slotId'] === SLOT.slotId
+        ? 'Morning, 07:00 AEST'
+        : undefined,
+    );
+
+    // A host that states its service zone on the provider needs no cloned copy context: the
+    // catalogue's UTC prose answers only for a window the port does not format.
+    expect(await screen.findByText('Morning, 07:00 AEST')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('paints the text a host catalogue supplies instead of its own window prose', async () => {
+    // The display port belongs to the host: a service that knows its own zone states the local
+    // clock here, and the renderer must not overrule it with the UTC fallback.
+    const serviceCopy: HostCopy = {
+      ...hostCopy('en'),
+      display: (value) =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? 'Morning, 07:00 to 09:00 AEST'
+          : undefined,
+    };
+    mountSlots(serviceCopy, [{ value: SLOT, labelKey: '' }]);
+
+    expect(await screen.findByText('Morning, 07:00 to 09:00 AEST')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('offers the demo service windows formatted through the active locale display port', async () => {
+    // The field ids are the scheduling artifact's, because the demo source answers that
+    // artifact's `s_availability` contract and reads its two date dependencies.
+    mount(
+      [
+        { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+        { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: {
+            kind: 'host',
+            sourceId: 's_availability',
+            dependsOn: ['f_start_date', 'f_end_date'],
+          },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_start_date: '2026-09-01', f_end_date: '2026-09-02' },
+      'f_slot',
+      { s_availability: availabilitySource },
+    );
+
+    expect(await screen.findByText('1 September 2026, 09:00–11:00 UTC')).toBeDefined();
+    expect(screen.getByText('1 September 2026, 11:00–13:00 UTC')).toBeDefined();
+    expect(controlOf('f_slot').textContent).not.toContain('Morning callout');
+    expect(controlOf('f_slot').textContent).not.toContain('2026-09-01');
+    fireEvent.click(screen.getByText('1 September 2026, 09:00–11:00 UTC'));
+    // The hours the service keeps are stamped as the UTC instants the wire carries, so the
+    // window a reader picked is the one the record states.
+    expect(JSON.parse(valueOf('f_slot'))).toEqual({
+      slotId: 'slot_1_2026-09-01',
+      localDate: '2026-09-01',
+      start: '2026-09-01T09:00:00.000Z',
+      end: '2026-09-01T11:00:00.000Z',
+    });
+  });
+
+  it('localizes demo service availability windows in non-English locales without ISO dates or English labels', async () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+      { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        optionSource: {
+          kind: 'host',
+          sourceId: 's_availability',
+          dependsOn: ['f_start_date', 'f_end_date'],
+        },
+        labelKey: 'l.slot',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={hostCopy('es')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_start_date: '2026-09-01', f_end_date: '2026-09-01' }}
+          access={compiled.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idFactory={seededIdFactory(`${compiled.schemaId}-es`)}
+          optionSources={{ s_availability: availabilitySource }}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(await screen.findByText('1 de septiembre de 2026, 09:00–11:00 UTC')).toBeDefined();
+    expect(screen.getByText('1 de septiembre de 2026, 14:00–16:00 UTC')).toBeDefined();
+    const slotText = controlOf('f_slot').textContent ?? '';
+    expect(slotText).not.toContain('Morning');
+    expect(slotText).not.toContain('2026-09-01');
+  });
+
+  it('gives every offered day and window a distinct backend slot identity', () => {
+    const items = availabilityItems('2026-09-01', '2026-09-02');
+    const identities = items.map((item) =>
+      isRecord(item.value) ? item.value['slotId'] : undefined,
+    );
+
+    // The slot id is the booking identity a consumer keys by, so two days of the same window must
+    // never present one id twice.
+    expect(items).toHaveLength(6);
+    expect(new Set(identities).size).toBe(items.length);
+    for (const item of items) {
+      expect(item.labelKey).toBe('');
+    }
+  });
+
+  it('keeps a previously booked slot selected when availability resolves', async () => {
+    mount(
+      [
+        { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+        { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: {
+            kind: 'host',
+            sourceId: 's_availability',
+            dependsOn: ['f_start_date', 'f_end_date'],
+          },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_start_date: SLOT.localDate, f_end_date: '2026-09-10', f_slot: SLOT },
+      'f_slot',
+      { s_availability: availabilitySource },
+    );
+
+    const offered = await screen.findByRole('radio', {
+      name: 'Visit window: 9 September 2026, 09:00–11:00 UTC',
+    });
+    expect(offered.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('retains and displays an unloaded held booking across paged availability results without duplicating it on loadMore', async () => {
+    const page1Slot = {
+      slotId: 'slot_p1',
+      localDate: '2026-09-09',
+      start: '2026-09-09T09:00:00.000Z',
+      end: '2026-09-09T11:00:00.000Z',
+    } as const;
+    const page2Slot = {
+      slotId: 'slot_p2',
+      localDate: '2026-09-10',
+      start: '2026-09-10T14:00:00.000Z',
+      end: '2026-09-10T16:00:00.000Z',
+    } as const;
+    const pagedSource: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [{ value: page1Slot, labelKey: '' }],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [{ value: page2Slot, labelKey: '' }],
+        nextCursor: null,
+      };
+    };
+
+    mount(
+      [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: { kind: 'host', sourceId: 's_paged_slots' },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_slot: page2Slot },
+      'f_slot',
+      { s_paged_slots: pagedSource },
+    );
+
+    // Page 1 has loaded with `hasMore: true`; the held booking on page 2 remains visible and checked.
+    expect(await screen.findByText('9 September 2026, 09:00–11:00 UTC')).toBeDefined();
+    const heldBeforeLoadMore = screen.getByRole('radio', {
+      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+    });
+    expect(heldBeforeLoadMore.getAttribute('aria-checked')).toBe('true');
+
+    // Loading page 2 folds the held booking into the loaded page without rendering a duplicate.
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').loadMoreOptions() }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: hostCopy('en').loadMoreOptions() })).toBeNull();
+    });
+    const heldAfterLoadMore = screen.getAllByRole('radio', {
+      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+    });
+    expect(heldAfterLoadMore).toHaveLength(1);
+    expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('deduplicates repeated items from later pages while keeping first position and latest state', async () => {
+    const slotA = {
+      slotId: 'slot_a',
+      localDate: '2026-09-09',
+      start: '2026-09-09T09:00:00.000Z',
+      end: '2026-09-09T11:00:00.000Z',
+    } as const;
+    const slotB = {
+      slotId: 'slot_b',
+      localDate: '2026-09-09',
+      start: '2026-09-09T12:00:00.000Z',
+      end: '2026-09-09T14:00:00.000Z',
+    } as const;
+    const pagedSource: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [
+            { value: slotA, labelKey: 'l.first', available: true },
+            { value: slotB, labelKey: 'l.second', available: true },
+          ],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [
+          {
+            value: slotA,
+            labelKey: 'l.first',
+            available: false,
+            unavailableMessageKey: 'l.unavailable',
+          },
+        ],
+        nextCursor: null,
+      };
+    };
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mount(
+        [
+          {
+            fieldId: 'f_slot',
+            primitive: 'timeslot',
+            control: 'timeslot',
+            optionSource: { kind: 'host', sourceId: 's_dedup_slots' },
+            labelKey: 'l.slot',
+          },
+        ],
+        {},
+        'f_slot',
+        { s_dedup_slots: pagedSource },
+      );
+
+      expect(await screen.findByText('First')).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: hostCopy('en').loadMoreOptions() }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: hostCopy('en').loadMoreOptions() })).toBeNull();
+      });
+
+      const radios = screen.getAllByRole('radio');
+      expect(radios).toHaveLength(2);
+      // Slot A stays in its original first position with the latest unavailable reason and cannot be chosen.
+      expect(radios[0]?.getAttribute('aria-label')).toContain('First');
+      expect(radios[0]?.getAttribute('aria-disabled')).toBe('true');
+      expect(radios[1]?.getAttribute('aria-label')).toContain('Second');
+      expect(radios[1]?.getAttribute('aria-disabled')).toBeNull();
+      expect(screen.getByText('Not available with this record')).toBeDefined();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
@@ -668,6 +1925,149 @@ describe('a money entry', () => {
       scale: 2,
     });
     expect(document.activeElement).toBe(inputOf('f_note'));
+  });
+});
+
+/**
+ * A quantity is one value with two members, so the entry owns the number and the field the unit.
+ *
+ * The buffer keeps text the wire cannot hold yet and states why, so a refused amount never reaches
+ * the session and never vanishes under the cursor.
+ */
+describe('a quantity entry', () => {
+  function ResetQuantity(): ReactElement {
+    const form = useForm();
+    return (
+      <button type="button" onClick={() => form.reset({})}>
+        Reset quantity
+      </button>
+    );
+  }
+
+  function mountQuantity(
+    initialValues: Readonly<Record<string, WireValue>> = {},
+    accessory?: ReactElement,
+  ): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_qty',
+        primitive: 'quantity',
+        control: 'quantity',
+        units: ['kg', 'g'],
+        scale: 2,
+        labelKey: 'l.qty',
+      },
+    ]);
+    mountCompiled({
+      compiled,
+      initialValues,
+      observedFieldId: 'f_qty',
+      ...(accessory === undefined ? {} : { accessory }),
+    });
+  }
+
+  it('writes the canonical amount under the declared unit', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '01.50' } });
+    // One stored value, not two spellings of one amount.
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"kg"}');
+    fireEvent.blur(input);
+    expect(input.value).toBe('1.5');
+  });
+
+  it('clears a committed amount when the reader empties the entry', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } });
+    const input = inputOf('f_qty');
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.blur(input);
+
+    expect(valueOf('f_qty')).toBe('null');
+    expect(input.value).toBe('');
+  });
+
+  it('discards a refused draft and unit choice when the form resets', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, <ResetQuantity />);
+    const input = inputOf('f_qty');
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    fireEvent.change(input, { target: { value: '9.999' } });
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+
+    expect(valueOf('f_qty')).toBe('null');
+    expect(input.value).toBe('');
+    expect(screen.queryByText('Use at most 2 decimal places.')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Quantity: kg' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('refuses more decimal places than the declaration admits, then accepts a shorter one', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1.005' } });
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
+
+    fireEvent.change(input, { target: { value: '1.05' } });
+    expect(screen.queryByText('Use at most 2 decimal places.')).toBeNull();
+    expect(valueOf('f_qty')).toBe('{"value":"1.05","unit":"kg"}');
+  });
+
+  it('refuses an entry that is not a number and keeps what was typed', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1e3' } });
+    expect(input.value).toBe('1e3');
+    expect(screen.getByText('Use digits only, with an optional leading minus.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('holds the prefixes of a number without accusing the reader', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    for (const prefix of ['-', '.', '-.']) {
+      fireEvent.change(input, { target: { value: prefix } });
+      expect(input.value).toBe(prefix);
+      expect(controlOf('f_qty').querySelector('[role="alert"]')).toBeNull();
+    }
+    fireEvent.change(input, { target: { value: '-12.5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"-12.5","unit":"kg"}');
+  });
+
+  it('links a refused amount to the unit options as well as the amount input', () => {
+    mountQuantity();
+    fireEvent.change(inputOf('f_qty'), { target: { value: '9.999' } });
+
+    for (const unit of screen.getAllByRole('radio')) {
+      expect(unit.getAttribute('aria-invalid')).toBe('true');
+      const describedBy = unit.getAttribute('aria-describedby') ?? '';
+      const descriptions = describedBy
+        .split(/\s+/u)
+        .filter((id) => id !== '')
+        .map((id) => document.getElementById(id)?.textContent);
+      expect(descriptions).toContain('Use at most 2 decimal places.');
+    }
+  });
+
+  it('rewrites the committed amount in the unit the reader chooses', () => {
+    mountQuantity();
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+  });
+
+  it('keeps a refused amount and its reason when the reader leaves the field', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9.999' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('9.999');
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
   });
 });
 
@@ -870,7 +2270,7 @@ describe('typed host capture action ports', () => {
     fireEvent.click(screen.getByLabelText('Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first, second]));
 
-    fireEvent.click(screen.getByLabelText('Remove m_doc_1'));
+    fireEvent.click(screen.getByLabelText('Remove PDF · 1 KB'));
     expect(JSON.parse(valueOf('f_pet_document'))).toEqual([second]);
   });
 
@@ -984,7 +2384,7 @@ describe('typed host capture action ports', () => {
             idFactory={seededIdFactory(compiled.schemaId)}
           >
             <RenderedForm fields={compiled.fields} translate={translate} />
-            <Probe fieldId="f_voice" />
+            <FieldValueReader fieldId="f_voice" />
           </FormProvider>
         </HostCopyContext.Provider>
       </HostActionsContext.Provider>,
@@ -1400,7 +2800,7 @@ describe('typed host capture action ports', () => {
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
           <ExternalWriter />
-          <Probe fieldId="f_docs" />
+          <FieldValueReader fieldId="f_docs" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -1588,7 +2988,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <ExternalAddressControls />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -1819,7 +3219,7 @@ describe('typed host capture action ports', () => {
           idFactory={seededIdFactory('nested-media')}
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
-          <Probe fieldId="f_photos" />
+          <FieldValueReader fieldId="f_photos" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -1988,7 +3388,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <ResetButton />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -2067,7 +3467,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <AddressDriver />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -2101,7 +3501,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <AddressDriver />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -2170,8 +3570,8 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    const remove1 = screen.getByLabelText('Remove m_1');
-    const remove2 = screen.getByLabelText('Remove m_2');
+    const remove1 = screen.getByLabelText('Remove PDF · 1 KB');
+    const remove2 = screen.getByLabelText('Remove PDF · 2 KB');
 
     // Dispatch both remove clicks synchronously inside one act batch before React re-renders.
     act(() => {
@@ -2203,7 +3603,7 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    const dupRemoves = screen.getAllByLabelText('Remove m_1');
+    const dupRemoves = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(dupRemoves).toHaveLength(2);
     const firstDup = dupRemoves[0];
     const secondDup = dupRemoves[1];
@@ -2250,7 +3650,7 @@ describe('typed host capture action ports', () => {
 
     // On [m1, m2, m1], clicking Remove on the second m1 (index 2) leaves [m1, m2].
     mount([docsField], { f_docs: [m1, m2, m1] }, 'f_docs', undefined, { captureMedia });
-    const removeM1Buttons = screen.getAllByLabelText('Remove m_1');
+    const removeM1Buttons = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(removeM1Buttons).toHaveLength(2);
     const secondM1Button = removeM1Buttons[1];
     if (secondM1Button === undefined) throw new Error('missing second m1 remove button');
@@ -2261,7 +3661,7 @@ describe('typed host capture action ports', () => {
 
     // On [m1, m1, m2], double-tapping the first Remove button synchronously in one tick removes only ONE copy.
     mount([docsField], { f_docs: [m1, m1, m2] }, 'f_docs', undefined, { captureMedia });
-    const dupM1Buttons = screen.getAllByLabelText('Remove m_1');
+    const dupM1Buttons = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(dupM1Buttons).toHaveLength(2);
     const firstM1Button = dupM1Buttons[0];
     if (firstM1Button === undefined) throw new Error('missing first m1 remove button');
@@ -2270,5 +3670,651 @@ describe('typed host capture action ports', () => {
       firstM1Button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(JSON.parse(valueOf('f_docs'))).toEqual([m1, m2]);
+  });
+});
+
+const SIGNATURE_FIELD: CompiledField = {
+  fieldId: 'f_sig',
+  primitive: 'signature_ref',
+  control: 'signature_capture',
+  labelKey: 'l.note',
+};
+
+const POSITION_FIELD: CompiledField = {
+  fieldId: 'f_location',
+  primitive: 'coordinate',
+  control: 'map',
+  labelKey: 'l.location',
+};
+
+function captureSwitchSchema(first: CompiledField, successor: CompiledField): CompiledSchema {
+  const toggle: CompiledField = {
+    fieldId: 'f_show_successor',
+    primitive: 'boolean',
+    control: 'switch',
+    labelKey: 'l.on',
+  };
+  const compiled = schemaOf([toggle, first, successor]);
+  const visibleWhen = (fieldId: string, value: boolean): CompiledRule => ({
+    ruleId: `r_visible_${fieldId}`,
+    kind: 'visible',
+    scope: 'field',
+    fieldId,
+    evaluateOn: 'client',
+    expr: {
+      kind: 'compare',
+      op: '==',
+      args: [
+        { kind: 'path', path: toggle.fieldId },
+        { kind: 'literal', domain: 'boolean', value },
+      ],
+    },
+  });
+  return {
+    ...compiled,
+    rules: [visibleWhen(first.fieldId, false), visibleWhen(successor.fieldId, true)],
+  };
+}
+
+function CaptureSwitch({
+  compiled,
+  nextLabel,
+}: {
+  readonly compiled: CompiledSchema;
+  readonly nextLabel: string;
+}): ReactElement {
+  const form = useForm();
+  return (
+    <>
+      <button type="button" onClick={() => form.setValue('f_show_successor', true)}>
+        {nextLabel}
+      </button>
+      <RenderedForm fields={compiled.fields} translate={translate} />
+    </>
+  );
+}
+
+function mediaReference(id: string, mime: string): WireRecord {
+  return {
+    id,
+    mime,
+    byteSize: 2048,
+    sha256: Array.from(id)
+      .map((character) => character.charCodeAt(0).toString(16))
+      .join('')
+      .padEnd(64, '0'),
+    tags: [],
+    status: 'CAPTURED',
+  };
+}
+
+describe('a signature capture', () => {
+  it('names the field it signs for and refuses a second ceremony while one is open', async () => {
+    let settle: ((detail: string | undefined) => void) | undefined;
+    const captureSignature = vi
+      .fn<NonNullable<HostActions['captureSignature']>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      );
+    mount([SIGNATURE_FIELD], {}, 'f_sig', undefined, { captureSignature });
+
+    const sign = screen.getByLabelText('Sign Note');
+    fireEvent.click(sign);
+
+    expect(captureSignature).toHaveBeenCalledWith('f_sig', { label: 'Note' });
+    // The signer's sheet is open: a second press must not start a ceremony that would race the
+    // first one over the same attestation.
+    expect(sign.getAttribute('aria-disabled')).toBe('true');
+    expect(sign.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(sign);
+
+    expect(captureSignature).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      settle?.('The signer timed out.');
+    });
+
+    expect(await screen.findByText('The signer timed out.')).toBeDefined();
+    expect(sign.getAttribute('aria-disabled')).toBeNull();
+    expect(sign.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('keeps a replaced binding’s late signer failure away from its successor', async () => {
+    const successor: CompiledField = {
+      ...SIGNATURE_FIELD,
+      fieldId: 'f_other_sig',
+      labelKey: 'l.second',
+    };
+    const settlements = new Map<string, (detail: string | undefined) => void>();
+    const captureSignature = vi
+      .fn<NonNullable<HostActions['captureSignature']>>()
+      .mockImplementation(
+        (fieldId) =>
+          new Promise((resolve) => {
+            settlements.set(fieldId, resolve);
+          }),
+      );
+    const compiled = captureSwitchSchema(SIGNATURE_FIELD, successor);
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_show_successor: false }}
+          access={compiled.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write',
+          }))}
+          idFactory={seededIdFactory('signature-rebind')}
+        >
+          <CaptureSwitch compiled={compiled} nextLabel="Next signature" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Sign Note'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next signature' }));
+    fireEvent.click(screen.getByLabelText('Sign Second'));
+    expect(captureSignature).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      settlements.get('f_sig')?.('The replaced signer failed.');
+    });
+    expect(screen.queryByText('The replaced signer failed.')).toBeNull();
+    expect(screen.getByLabelText('Sign Second').getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => {
+      settlements.get('f_other_sig')?.(undefined);
+    });
+    expect(screen.getByLabelText('Sign Second').getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('retires an in-flight captureSignature promise on form.reset() and falls back to signerFailed on empty Error', async () => {
+    const settlements: Array<{
+      readonly resolve: (detail: string | undefined) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const captureSignature = vi
+      .fn<NonNullable<HostActions['captureSignature']>>()
+      .mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            settlements.push({ resolve, reject });
+          }),
+      );
+    const compiled = schemaOf([SIGNATURE_FIELD]);
+    function ResettableSignature(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset signature
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_sig', access: 'read_write' }]}
+          idFactory={seededIdFactory('signature-reset')}
+        >
+          <ResettableSignature />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const sign = screen.getByLabelText('Sign Note');
+    fireEvent.click(sign);
+    expect(sign.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight ceremony so a late failure detail never paints in the new session.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset signature' }));
+    expect(sign.getAttribute('aria-busy')).toBe('false');
+    await act(async () => {
+      settlements[0]?.resolve('Stale signer refusal');
+    });
+    expect(screen.queryByText('Stale signer refusal')).toBeNull();
+
+    // A second in-flight ceremony retired by reset also drops a late rejection.
+    fireEvent.click(sign);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset signature' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('Stale signer crash'));
+    });
+    expect(screen.queryByText('Stale signer crash')).toBeNull();
+
+    // Rejecting with an empty-message Error renders the catalogue fallback sentence.
+    fireEvent.click(sign);
+    await act(async () => {
+      settlements[2]?.reject(new Error(''));
+    });
+    expect(await screen.findByText(hostCopy('en').signerFailed())).toBeDefined();
+  });
+});
+
+describe('a position capture', () => {
+  it('accepts a reading that carries no capture time', async () => {
+    const capturePosition = vi
+      .fn<NonNullable<HostActions['capturePosition']>>()
+      .mockResolvedValue({ outcome: 'granted', latitude: 42.3601, longitude: -71.0589 });
+    mount([POSITION_FIELD], {}, 'f_location', undefined, { capturePosition });
+
+    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_location'))).toEqual({
+        latitude: '42.3601',
+        longitude: '-71.0589',
+      });
+    });
+  });
+
+  it('offers a stored write_only position a blind capture without reading the stored coordinates', async () => {
+    const capturePosition = vi
+      .fn<NonNullable<HostActions['capturePosition']>>()
+      .mockResolvedValue({ outcome: 'granted', latitude: 40.7128, longitude: -74.006 });
+    mountCompiled({
+      compiled: schemaOf([POSITION_FIELD]),
+      initialValues: { f_location: { latitude: '51.5072', longitude: '-0.1276' } },
+      observedFieldId: 'f_location',
+      access: [{ fieldId: 'f_location', access: 'write_only' }],
+      actions: { capturePosition },
+    });
+
+    const control = controlOf('f_location');
+    const capture = screen.getByLabelText('Use my location for Site location');
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect(control.textContent).not.toContain('51.5072');
+    expect(control.textContent).not.toContain('-0.1276');
+    expect((capture.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
+
+    fireEvent.click(capture);
+
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_location'))).toEqual({
+        latitude: '40.7128',
+        longitude: '-74.006',
+      });
+    });
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect((capture.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
+  });
+
+  it('refuses a second reading when the trigger fires twice in one tick', async () => {
+    let settle: ((result: HostPositionResult) => void) | undefined;
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    mount([POSITION_FIELD], {}, 'f_location', undefined, { capturePosition });
+
+    const read = screen.getByLabelText('Use my location for Site location');
+    act(() => {
+      read.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      read.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(capturePosition).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      settle?.({ outcome: 'denied' });
+    });
+
+    expect(await screen.findByText(/Location permission was denied/u)).toBeDefined();
+  });
+
+  it('ignores a reading that settles after the control is unmounted', async () => {
+    let settle: ((result: HostPositionResult) => void) | undefined;
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const compiled = schemaOf([POSITION_FIELD]);
+    function Screen(): ReactElement {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>
+            Go elsewhere
+          </button>
+          {shown ? <RenderedForm fields={compiled.fields} translate={translate} /> : null}
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_location', access: 'read_write' }]}
+          idFactory={seededIdFactory('position-unmount')}
+        >
+          <Screen />
+          <FieldValueReader fieldId="f_location" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+    fireEvent.click(screen.getByRole('button', { name: 'Go elsewhere' }));
+    expect(screen.queryByLabelText('Use my location for Site location')).toBeNull();
+
+    // The device answered a control that is no longer on the screen, so the reading belongs to
+    // nothing and must not reach the record.
+    await act(async () => {
+      settle?.({ outcome: 'granted', latitude: 1.5, longitude: 2.5 });
+    });
+
+    expect(valueOf('f_location')).toBe('null');
+  });
+
+  it('ignores a replaced binding’s reading and lets its successor capture independently', async () => {
+    const successor: CompiledField = {
+      ...POSITION_FIELD,
+      fieldId: 'f_other_location',
+      labelKey: 'l.second',
+    };
+    const settlements = new Map<string, (result: HostPositionResult) => void>();
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>().mockImplementation(
+      (fieldId) =>
+        new Promise((resolve) => {
+          settlements.set(fieldId, resolve);
+        }),
+    );
+    const compiled = captureSwitchSchema(POSITION_FIELD, successor);
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_show_successor: false }}
+          access={compiled.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write',
+          }))}
+          idFactory={seededIdFactory('position-rebind')}
+        >
+          <CaptureSwitch compiled={compiled} nextLabel="Next location" />
+          <FieldValueReader fieldId="f_location" />
+          <FieldValueReader fieldId="f_other_location" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next location' }));
+    fireEvent.click(screen.getByLabelText('Use my location for Second'));
+    expect(capturePosition).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      settlements.get('f_location')?.({ outcome: 'granted', latitude: 1.5, longitude: 2.5 });
+    });
+    expect(valueOf('f_location')).toBe('null');
+    expect(valueOf('f_other_location')).toBe('null');
+    expect(screen.getByLabelText('Use my location for Second').getAttribute('aria-busy')).toBe(
+      'true',
+    );
+
+    await act(async () => {
+      settlements.get('f_other_location')?.({
+        outcome: 'granted',
+        latitude: 3.5,
+        longitude: 4.5,
+      });
+    });
+    expect(JSON.parse(valueOf('f_other_location'))).toEqual({
+      latitude: '3.5',
+      longitude: '4.5',
+    });
+  });
+
+  it('retires an in-flight capturePosition promise on form.reset() without writing or painting stale errors', async () => {
+    const settlements: Array<{
+      readonly resolve: (result: HostPositionResult) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>().mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settlements.push({ resolve, reject });
+        }),
+    );
+    const compiled = schemaOf([POSITION_FIELD]);
+    function ResettablePosition(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset position
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_location" />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_location', access: 'read_write' }]}
+          idFactory={seededIdFactory('position-reset')}
+        >
+          <ResettablePosition />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const button = screen.getByLabelText('Use my location for Site location');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight position reading so a late granted fix cannot write to the reset form.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset position' }));
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    await act(async () => {
+      settlements[0]?.resolve({ outcome: 'granted', latitude: 51.5, longitude: -0.12 });
+    });
+    expect(valueOf('f_location')).toBe('null');
+
+    // A second in-flight reading retired by reset also drops a late denial or rejection cleanly.
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset position' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('GPS offline'));
+    });
+    expect(screen.queryByText(hostCopy('en').positionFailed())).toBeNull();
+    expect(valueOf('f_location')).toBe('null');
+
+    // A fresh position capture after reset writes normally.
+    fireEvent.click(button);
+    await act(async () => {
+      settlements[2]?.resolve({ outcome: 'granted', latitude: 35.68, longitude: 139.76 });
+    });
+    expect(JSON.parse(valueOf('f_location'))).toEqual({
+      latitude: '35.68',
+      longitude: '139.76',
+    });
+  });
+});
+
+describe('a media preview', () => {
+  const MEDIA_LIST: CompiledField = {
+    fieldId: 'f_docs',
+    primitive: 'array',
+    control: 'tags',
+    rowKey: { mode: 'assigned' },
+    items: { primitive: 'media_ref' },
+    labelKey: 'l.photo',
+  };
+
+  it('paints an image row with its friendly type and size without exposing the storage id', () => {
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+    const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(
+      (reference) => `file:///preview/${String(reference['id'])}`,
+    );
+    const photo = mediaReference('m_photo_1', 'image/jpeg');
+    const document = mediaReference('m_doc_1', 'application/pdf');
+    mount([MEDIA_LIST], { f_docs: [photo, document] }, 'f_docs', undefined, {
+      captureMedia,
+      mediaSrc,
+    });
+
+    expect(screen.getByLabelText('JPEG · 2 KB')).toBeDefined();
+    expect(mediaSrc).toHaveBeenCalledWith(photo);
+    // A document has no thumbnail; its row still states its type and size, never its storage id.
+    expect(screen.queryByLabelText('PDF · 2 KB')).toBeNull();
+    expect(screen.getByText('PDF · 2 KB')).toBeDefined();
+    expect(controlOf('f_docs').textContent).not.toContain('m_photo_1');
+    expect(controlOf('f_docs').textContent).not.toContain('m_doc_1');
+  });
+
+  it('previews list rows when capture is unavailable without offering a write', () => {
+    const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(
+      (reference) => `file:///preview/${String(reference['id'])}`,
+    );
+    const photo = mediaReference('m_photo_1', 'image/jpeg');
+    mount([MEDIA_LIST], { f_docs: [photo] }, 'f_docs', undefined, { mediaSrc });
+
+    expect(screen.getByRole('img', { name: 'JPEG · 2 KB' })).toBeDefined();
+    expect(mediaSrc).toHaveBeenCalledWith(photo);
+    expect(screen.queryByLabelText('Attach file')).toBeNull();
+    expect(screen.queryByLabelText('Remove JPEG · 2 KB')).toBeNull();
+  });
+
+  it('keeps the text-only row when the host answers no preview URI', () => {
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+    const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(() => undefined);
+    const photo = mediaReference('m_photo_1', 'image/jpeg');
+    mount([MEDIA_LIST], { f_docs: [photo] }, 'f_docs', undefined, { captureMedia, mediaSrc });
+
+    expect(mediaSrc).toHaveBeenCalledWith(photo);
+    expect(screen.queryByLabelText('JPEG · 2 KB')).toBeNull();
+    expect(screen.getByText('JPEG · 2 KB')).toBeDefined();
+    expect(controlOf('f_docs').textContent).not.toContain('m_photo_1');
+  });
+
+  it('previews a single reference under its friendly type and size on a device that cannot capture', () => {
+    const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(() => 'file:///preview/single');
+    mount(
+      [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.photo',
+        },
+      ],
+      { f_photo: mediaReference('m_photo_1', 'image/jpeg') },
+      'f_photo',
+      undefined,
+      { mediaSrc },
+    );
+
+    expect(screen.queryByLabelText('Attach file')).toBeNull();
+    expect(screen.queryByLabelText('Site photo')).toBeNull();
+    // Both the stored value and its preview state the friendly type and size, never the storage id.
+    expect(screen.getAllByLabelText('JPEG · 2 KB')).toHaveLength(2);
+    expect(controlOf('f_photo').textContent).not.toContain('m_photo_1');
+  });
+
+  it('writes nothing when the committed list stops being readable while a capture is in flight', async () => {
+    let settle: ((reference: WireRecord | undefined) => void) | undefined;
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const compiled = schemaOf([MEDIA_LIST]);
+    const idFactory = seededIdFactory('media-withheld');
+    const existing = mediaReference('m_existing', 'image/jpeg');
+    function Screen(): ReactElement {
+      const [hidden, setHidden] = useState(false);
+      return (
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_docs: [existing] }}
+          access={[{ fieldId: 'f_docs', access: 'read_write' }]}
+          redacted={hidden ? [{ fieldId: 'f_docs' }] : []}
+          idFactory={idFactory}
+        >
+          <button type="button" onClick={() => setHidden((was) => !was)}>
+            Toggle access
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_docs" />
+        </FormProvider>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <Screen />
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle access' }));
+
+    await act(async () => {
+      settle?.(mediaReference('m_captured', 'image/jpeg'));
+    });
+
+    // The list this device may no longer read is not the list it was shown, so the captured
+    // reference is not appended to the copy the render still held.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle access' }));
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([existing]);
+  });
+
+  it('reports a refused append when access changes while capture is in flight', async () => {
+    let settle: ((reference: WireRecord | undefined) => void) | undefined;
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const compiled = schemaOf([MEDIA_LIST]);
+    const existing = mediaReference('m_existing', 'image/jpeg');
+    function Screen(): ReactElement {
+      const [access, setAccess] = useState<'read_write' | 'read_only'>('read_write');
+      return (
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_docs: [existing] }}
+          access={[{ fieldId: 'f_docs', access }]}
+          idFactory={seededIdFactory('media-refused')}
+        >
+          <button type="button" onClick={() => setAccess('read_only')}>
+            Make read-only
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_docs" />
+        </FormProvider>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <Screen />
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByRole('button', { name: 'Make read-only' }));
+    await act(async () => {
+      settle?.(mediaReference('m_captured', 'image/jpeg'));
+    });
+
+    expect(await screen.findByText(hostCopy('en').rowAddFailed())).toBeDefined();
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([existing]);
   });
 });

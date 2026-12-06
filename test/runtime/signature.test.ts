@@ -33,7 +33,7 @@ const RECORD_DIGEST = '3b45aced847d5172015a8bc63f324f6ee0d5302e7cc2794f4f3c7db00
 const RECORD_DIGEST_REORDERED = 'a5df638f4f10f0a65518046a229dce6e6479e733b1977479efbf87801b132094';
 /** Row `r_1`: `f_qty` 2 and `f_note` `ok`, schema version 1. */
 const ROW_DIGEST = '1185dc552ce99ebee4a45666faa0bb977e6b6e80dce1736b3ddb2ef0db4aab03';
-/** Row 7: `f_qty` 3, schema version 1 — an integer natural key. */
+/** Row 7: `f_qty` 3, schema version 1, an integer natural key. */
 const INTEGER_ROW_DIGEST = '8de941898da90321aec188e683e841d913500e33db75e561205a6471eba7f3d9';
 
 /** The declared field a stored signature is verified against. */
@@ -296,7 +296,7 @@ describe('digest(coveredTargets, schemaVersion)', () => {
 
   it('refuses a covered target that names a neighbour row', () => {
     // `$prev.f_qty` reads the previous row's value, but the identity a covered target binds
-    // is the row its scope addresses — binding one row's value under another row's key is
+    // is the row its scope addresses. Binding one row's value under another row's key is
     // refused rather than producing a digest no honest verification can stand behind.
     const rule = recordValidate({
       kind: 'call',
@@ -469,8 +469,9 @@ describe('verifying a stored signature', () => {
   it('is unverifiable when the catalogue does not retain the recorded version', () => {
     // The binding hashes the schema version, so a signature recorded at one version names
     // declarations the verifier has to be able to resolve before it compares anything. The refusal
-    // names the version it could not resolve: a host that did not retain a published artifact
-    // (`[EVOL-1.1.3]`) has a different failure, and a different fix, than a corrupt blob.
+    // names the version it could not resolve with its own code: a host that did not retain a
+    // published artifact (`[EVOL-1.1.3]`) has a different failure, and a different fix, than a
+    // corrupt blob or a changed record.
     expect(
       verifySignature(
         catalogueOf(compiled),
@@ -481,9 +482,9 @@ describe('verifying a stored signature', () => {
     ).toEqual({
       kind: 'unverifiable',
       diagnostic: {
-        code: 'ENGINE_ERROR',
+        code: 'UNKNOWN_SCHEMA_VERSION',
         severity: 'block',
-        messageKey: 'runtime.engine_error',
+        messageKey: 'runtime.unknown_schema_version',
         params: { schemaVersion: 2 },
       },
     });
@@ -536,8 +537,11 @@ describe('verifying a stored signature', () => {
         { values: { f_rows: [{ f_row_key: 'r_1', f_qty: 2, f_note: 'ok' }] } },
         'f_rows',
         signature,
-      ).kind,
-    ).toBe('unverifiable');
+      ),
+    ).toMatchObject({
+      kind: 'unverifiable',
+      diagnostic: { code: 'ENGINE_ERROR', fieldId: 'f_rows' },
+    });
   });
 
   it('is unverifiable when the array cannot name a row', () => {
@@ -563,11 +567,9 @@ describe('verifying a stored signature', () => {
   });
 
   it('is unverifiable for a signature that does not parse, naming the member that failed', () => {
-    // `ENGINE_ERROR` is the one code every way a stored signature fails to parse or resolve
-    // reports, so `params` is what distinguishes them. Without it a seven-year replay answers the
-    // same undifferentiated `runtime.engine_error` for a corrupt blob, a version the host did not
-    // retain and an artifact that stopped declaring the signature field — three failures with three
-    // different owners, and the catalogue entry's own remedy promises the refusal names the place.
+    // A stored blob that does not parse reports `ENGINE_ERROR`, so `params` is what distinguishes
+    // one malformed member from another, and from an artifact that stopped declaring the signature
+    // field. A recorded version the catalogue no longer retains is neither: it reports its own code.
     const malformed: readonly (readonly [StoredSignature, string])[] = [
       [{ ...signature, dataHash: 'not-a-hash' }, '$.signature.dataHash'],
       [{ ...signature, schemaVersion: 0 }, '$.signature.schemaVersion'],
@@ -584,11 +586,10 @@ describe('verifying a stored signature', () => {
         SIGNATURE_FIELD_ID,
         stored,
       );
-      expect(result.kind, JSON.stringify(stored)).toBe('unverifiable');
-      expect(
-        result.kind === 'unverifiable' ? result.diagnostic.params : undefined,
-        JSON.stringify(stored),
-      ).toEqual({ path });
+      expect(result, JSON.stringify(stored)).toMatchObject({
+        kind: 'unverifiable',
+        diagnostic: { code: 'ENGINE_ERROR', params: { path } },
+      });
     }
 
     // A row key no row has parses cleanly and fails at the *read* instead, so it is located by the

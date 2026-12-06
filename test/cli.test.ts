@@ -16,7 +16,7 @@ afterEach(() => {
 
 function tool(overrides: Partial<Tool> = {}): Tool {
   return {
-    name: 'probe',
+    name: 'sample-gate',
     root: '.',
     write: async () => ({ message: 'wrote the artifact' }),
     check: async () => ({ message: 'the artifact is current' }),
@@ -72,7 +72,7 @@ describe('the shared gate runner', () => {
       ['--check'],
     );
     expect(result.code).toBe(1);
-    expect(result.err).toContain('probe: source is not a JSON object');
+    expect(result.err).toContain('sample-gate: source is not a JSON object');
     expect(result.err).not.toContain('at ');
   });
 
@@ -80,6 +80,6 @@ describe('the shared gate runner', () => {
     const result = await run(tool(), ['--not-a-mode']);
     expect(result.code).toBe(2);
     expect(result.err).toContain('unknown argument `--not-a-mode`');
-    expect(result.err).toContain('usage: probe [--check|--write]');
+    expect(result.err).toContain('usage: sample-gate [--check|--write]');
   });
 });

@@ -306,12 +306,12 @@ export async function openPreview(page: Page): Promise<void> {
   await expect(page.locator('[data-studio-preview]')).toBeVisible();
 }
 
-/** The preview paints the form the artifact declares, not a diagnostics wall. */
+/** The preview paints the form the draft declares, not a diagnostics wall. */
 export async function expectNoDiagnosticsWall(page: Page): Promise<void> {
   await openPreview(page);
   await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
     'data-studio-preview',
-    'strict',
+    'live',
   );
   await expect(
     page.locator('[data-studio-preview] [data-diagnostic]'),
@@ -527,6 +527,24 @@ export function previewAnswerStatement(page: Page): Locator {
 }
 
 /**
+ * The whole document the Source page holds, read through the file its Download action saves.
+ *
+ * A code editor paints only the lines on screen, so the browser's DOM is not the document: a
+ * sentence can sit below the fold and be absent from it. The download is the author-facing path
+ * that hands over every byte, and those bytes are the catalogue the compiler reads.
+ */
+export async function sourceDocument(page: Page): Promise<string> {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download', exact: true }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
  * The build was done without the developer doors.
  *
  * The Source tab is the JSON editor for a document that does not compile, and the scenario
@@ -544,7 +562,16 @@ export async function expectNoSourceOrJson(page: Page): Promise<void> {
   await expect(page.locator('[data-terminal]')).toHaveCount(0);
 }
 
-/** The preview's own wizard step, by the title the artifact gives it. */
+/**
+ * The preview's own wizard step, by the title the artifact gives it.
+ *
+ * The wizard's own step buttons are the scope: the blocker summary beside them names the fields
+ * and pages a reason belongs to in buttons of its own, so an unscoped accessible-name lookup
+ * matches an announced reason as readily as a page.
+ */
 export async function openPreviewStep(page: Page, title: string): Promise<void> {
-  await previewPane(page).getByRole('button', { name: title, exact: true }).click();
+  await previewPane(page)
+    .locator('[data-layout-kind="wizard"]')
+    .getByRole('button', { name: title, exact: true })
+    .click();
 }

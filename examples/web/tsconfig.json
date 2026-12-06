@@ -31,5 +31,8 @@
     "../shared/src/fixtures/**/*.ts",
     "../shared/src/configurator.tsx",
     "vite.config.ts"
-  ]
+  ],
+  // Suites that drive the demo's Node server belong to the Node-typed tool project
+  // (`tsconfig.tools.json`) rather than to a browser application with no host globals.
+  "exclude": ["src/__tests__/media-store.test.ts", "src/__tests__/served-options-route.test.ts"]
 }

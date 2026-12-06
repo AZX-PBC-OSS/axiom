@@ -87,6 +87,7 @@ export async function signWithTypedName(page: Page, name = 'Amara Okafor'): Prom
   await typed.fill(name);
   await dialog.getByRole('button', { name: 'Use this signature', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(binding(page, 'f_signature').getByRole('button', { name: /^Sign/ })).toBeEnabled();
   await expect(binding(page, 'f_signature')).toContainText(/Signed/i);
 }
 
@@ -107,6 +108,7 @@ export async function signByKeyboard(page: Page, name = 'Amara Okafor'): Promise
   await page.keyboard.press('Tab'); // Use this signature
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
+  await expect(binding(page, 'f_signature').getByRole('button', { name: /^Sign/ })).toBeEnabled();
   await expect(binding(page, 'f_signature')).toContainText(/Signed/i);
 }
 
@@ -166,10 +168,13 @@ export async function tabToSelector(page: Page, selector: string, limit = 120): 
 export async function tabToText(page: Page, phrase: string, limit = 120): Promise<void> {
   for (let press = 0; press < limit; press += 1) {
     await page.keyboard.press('Tab');
-    const reached = await page.evaluate(
-      (needle) => (document.activeElement?.textContent ?? '').includes(needle),
-      phrase,
-    );
+    const reached = await page.evaluate((needle) => {
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === document.documentElement) {
+        return false;
+      }
+      return (active.textContent ?? '').includes(needle);
+    }, phrase);
     if (reached) return;
   }
   throw new Error(`Tab did not reach a control named ${JSON.stringify(phrase)}`);
@@ -226,7 +231,7 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
  *
  * The digest lives behind the proof disclosure now, so it is read with `textContent` rather
  * than `innerText`: the value is in the document, and a closed disclosure is not a reason for
- * the host's own probe to lose it.
+ * the host's own assertion to lose it.
  */
 export async function receiptHash(page: Page): Promise<string> {
   const hash = (await page.locator('[data-receipt-hash]').textContent())?.trim() ?? '';

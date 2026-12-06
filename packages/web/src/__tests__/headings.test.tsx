@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { FormProvider } from '@azx-pbc/axiom-react';
 import type { RenderNode } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { LayoutTree, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The heading outline and the session-scoped structural ids.
@@ -19,10 +20,6 @@ import { LayoutTree, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const MESSAGES = {
   'l.section': { en: message('Section') },

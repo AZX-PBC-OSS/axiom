@@ -1,7 +1,14 @@
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
-import { exportMissingTranslations, fieldCards, translationGaps } from '@azx-pbc/axiom-builder';
+import {
+  exportMissingTranslations,
+  fieldCards,
+  messageCardFieldIds,
+  translationGaps,
+} from '@azx-pbc/axiom-builder';
+import type { FieldCard } from '@azx-pbc/axiom-builder';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { MachineTextEvidence } from './machine-text.js';
+import { documentLocales } from './translations.js';
 
 /**
  * The translation work one draft states, and the build findings that are that work.
@@ -15,8 +22,8 @@ import type { MachineTextEvidence } from './machine-text.js';
  *  - `translationWork` is the list of sentences waiting for a translator, with the question that
  *    owns each one, the text to start from and the catalogue path. It also carries the copied
  *    rows the machine-text ledger tracks, so "missing" and "copied" are two states of one count.
- *  - `classifyBuildDiagnostics` sorts a strict build's findings into the errors a card may paint
- *    and the translation notes that belong to the Languages panel.
+ *  - `classifyBuildDiagnostics` sorts a compile's findings into the errors a card may paint and
+ *    the translation notes that belong to the Languages panel.
  *
  * Both read `translationGaps`, the compiler's own completeness walk, so the panel, the checklist
  * and the publish gate cannot disagree about which sentences are outstanding.
@@ -60,7 +67,7 @@ const NO_MACHINE_TEXT: MachineTextEvidence = { rows: [], unwaived: [], waived: [
 
 /** The default language the work list quotes. */
 function defaultLocaleOf(document: AuthoringDocument): string {
-  return document.defaultLocale ?? document.locales?.[0] ?? 'en';
+  return document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
 }
 
 /** The catalogue location of one entry, as the compiler spells the same member. */
@@ -76,16 +83,19 @@ function cataloguePath(messageKey: string): string {
  * question — keeps `undefined`, and the panel names the form itself rather than inventing a
  * question.
  */
-function questionNames(document: AuthoringDocument): ReadonlyMap<string, string> {
+function questionNames(
+  document: AuthoringDocument,
+  cards: readonly FieldCard[],
+  owners: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   const defaultLocale = defaultLocaleOf(document);
-  for (const card of fieldCards(document)) {
-    if (card.labelKey === undefined) continue;
+  const byId = new Map(cards.map((card) => [card.fieldId, card]));
+  for (const [messageKey, owner] of owners) {
+    const card = byId.get(owner);
+    if (card?.labelKey === undefined || names.has(messageKey)) continue;
     const question = document.messages[card.labelKey]?.[defaultLocale];
-    if (question === undefined || question === '') continue;
-    for (const gap of card.translationGaps) {
-      if (!names.has(gap.messageKey)) names.set(gap.messageKey, question);
-    }
+    if (question !== undefined && question !== '') names.set(messageKey, question);
   }
   return names;
 }
@@ -102,7 +112,8 @@ export function translationWork(
   document: AuthoringDocument,
   machine: MachineTextEvidence = NO_MACHINE_TEXT,
 ): TranslationWork {
-  const questions = questionNames(document);
+  const cards = fieldCards(document);
+  const questions = questionNames(document, cards, messageCardFieldIds(document));
   const paths = new Map<string, string>();
   for (const gap of translationGaps(document)) {
     paths.set(`${gap.messageKey}\u0000${gap.locale}`, gap.path);
@@ -134,7 +145,7 @@ export function translationWork(
   // Completeness is measured over the same catalogue and the same declared set the gaps walk
   // reads, so "translated" cannot disagree with the rows below it. Copied text is present text;
   // the ledger states separately that a person still has to replace it.
-  const locales = document.locales ?? [defaultLocaleOf(document)];
+  const locales = documentLocales(document);
   const totalCount = Object.keys(document.messages).length * locales.length;
   return {
     rows,
@@ -147,7 +158,7 @@ export function translationWork(
   };
 }
 
-/** The strict build's findings, split into card errors and translation notes. */
+/** A compile's findings, split into card errors and translation notes. */
 export interface ClassifiedDiagnostics {
   /** Findings about the document's shape, its references or its expressions. */
   readonly errors: readonly SchemaDiagnostic[];
@@ -156,12 +167,13 @@ export interface ClassifiedDiagnostics {
 }
 
 /**
- * Sorts a build's findings by what an author can do about them.
+ * Sorts a compile's findings by what an author can do about them.
  *
  * The completeness walk reports one `MESSAGE_LOCALE` per entry that lacks a declared locale; those
  * findings name a message key and no single locale, which is what distinguishes them from an
  * invalid tag or a `defaultLocale` outside the set. The split is cross-checked against the work
- * list as well, so only a sentence the panel actually lists becomes a note.
+ * list as well, so only a sentence the panel actually lists becomes a note. The strict build and
+ * the source door's inspection run the same walk, so both read their answer from here.
  */
 export function classifyBuildDiagnostics(
   document: AuthoringDocument,

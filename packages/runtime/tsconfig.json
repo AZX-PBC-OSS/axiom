@@ -9,11 +9,13 @@
     // The runtime ships to Node, browsers and Hermes with no ambient host types
     // beyond ECMAScript, so a Node-only global cannot leak into a declaration.
     "types": [],
-    // ES2022 is the newest ECMAScript library floor Hermes V1 (`hermes-v260318099.0.5`) is proven
-    // to implement (it lacks ES2023 change-array-by-copy methods such as `Array.prototype.toSorted`
-    // and ES2024 APIs such as `Object.groupBy` / `String.prototype.isWellFormed`). Keeping the
+    // ES2022 is the newest ECMAScript floor Hermes V1 (`hermes-v260318099.0.5`) is proven to
+    // implement (it lacks ES2023 change-array-by-copy methods such as `Array.prototype.toSorted`
+    // and ES2024 APIs such as `Object.groupBy` / `String.prototype.isWellFormed`). `target` is
+    // pinned beside `lib` so the emitted syntax stays inside that floor as well: keeping the
     // compiler floor at ES2022 makes any unsupported method a compile error instead of a runtime
     // crash on Hermes.
+    "target": "es2022",
     "lib": ["es2022"]
   },
   "include": ["src/**/*.ts"],

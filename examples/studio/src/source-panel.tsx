@@ -1,71 +1,184 @@
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import type { CompileResult } from '@azx-pbc/axiom-compiler';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioCopy } from './copy.js';
+import type { StudioCopy } from './copy.js';
+import { ProblemList } from './refusal-view.js';
+import { SourceEditor } from './source-editor.js';
+import type { SourceEditorHandle } from './source-editor.js';
+import type { DraftSession } from './studio/session.js';
+import { copyText } from './studio/clipboard.js';
+import { applySource, readSource, sourceText } from './studio/source.js';
+import type { SourceFormat, SourceProblem } from './studio/source.js';
+import { saveSourceFile, sourceDataHref, sourceFileName } from './studio/source-transfer.js';
+import { classifyBuildDiagnostics } from './studio/translation-work.js';
 import { Button } from './ui/Button.js';
 import { Field } from './ui/Field.js';
-import { ProblemList } from './refusal-view.js';
-import type { DraftSession } from './studio/session.js';
-import { applySource, draftSource, lineOfOffset } from './studio/source.js';
-import type { SourceFormat, SourceProblem } from './studio/source.js';
 
 /**
  * The source editor: the whole draft written as JSON or as YAML, beside the visual panels.
  *
  * Nothing is read while the author types. `Apply` is the one action: the text crosses the
  * compiler's front door and the builder's reader, and only a document both admit becomes the
- * draft — in one history boundary, so one undo returns to the draft the author had. A refusal
+ * draft, in one history boundary, so one undo returns to the draft the author had. A refusal
  * leaves the draft byte for byte as it was and states every reason, at the path the compiler
- * named, with the repair it implies.
+ * named, at the line it was read on.
  *
- * The editor is a first-class authoring surface rather than a text box: line numbers make a
- * compiler offset legible, and a diagnostic that carries one can put the caret on the line it
- * names. The diagnostics are the same `ProblemList` every other refusal uses, so an author reads
- * one vocabulary whichever door they came through.
+ * The format control drives the text, not only the parser: switching it re-spells what is in the
+ * editor, and a successful apply leaves the draft in the spelling being read rather than snapping
+ * back to the canonical bytes that identity uses. Format, copy and download act on the text in the
+ * editor, so an author can tidy, hand over or save exactly what they are looking at.
+ *
+ * A draft that does not build is not a refusal. The strict build's verdict is stated beside the
+ * text, because the panel would otherwise report a paste as wholly successful while the preview
+ * and the publish gate refused it.
  */
+
+/** The last thing the panel did, as the one sentence its status states. */
+type SourceAction =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'applied' }
+  | { readonly kind: 'copied' }
+  | { readonly kind: 'copyRefused' }
+  | { readonly kind: 'downloaded'; readonly fileName: string }
+  | { readonly kind: 'refused'; readonly problems: readonly SourceProblem[] };
+
+/** The status paragraph's hook and, when the alert is not already speaking, its sentence. */
+interface SourceStatus {
+  readonly state:
+    | 'idle'
+    | 'edited'
+    | 'applied'
+    | 'refused'
+    | 'copied'
+    | 'copyRefused'
+    | 'downloaded';
+  /** `undefined` where another region owns the announcement: the refusal alert. */
+  readonly message: string | undefined;
+}
+
+function statusOf(action: SourceAction, dirty: boolean, copy: StudioCopy): SourceStatus {
+  switch (action.kind) {
+    case 'refused':
+      return { state: 'refused', message: undefined };
+    case 'applied':
+      return dirty
+        ? { state: 'edited', message: copy.source.edited }
+        : { state: 'applied', message: copy.source.applied };
+    case 'copied':
+      return { state: 'copied', message: copy.source.copied };
+    case 'copyRefused':
+      return { state: 'copyRefused', message: copy.source.copyRefused };
+    case 'downloaded':
+      return { state: 'downloaded', message: copy.source.downloaded(action.fileName) };
+    case 'none':
+      return dirty
+        ? { state: 'edited', message: copy.source.edited }
+        : { state: 'idle', message: copy.source.idle };
+    default:
+      return assertNever(action);
+  }
+}
+
 export function SourcePanel(props: {
   readonly session: DraftSession;
   readonly document: AuthoringDocument;
+  /** The strict build of this draft, whose verdict the panel states beside the text. */
+  readonly build: CompileResult;
 }): ReactElement {
   const copy = useStudioCopy();
   const [format, setFormat] = useState<SourceFormat>('json');
-  const [text, setText] = useState(() => draftSource(props.document));
-  const [problems, setProblems] = useState<readonly SourceProblem[]>([]);
-  const [applied, setApplied] = useState(false);
-  const textarea = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLPreElement>(null);
-  const previous = useRef(props.document);
-  useEffect(() => {
-    // A visual edit elsewhere changes the draft. The editor follows it unless the author has
-    // typed text of their own, which is recognised as text that no longer matches the draft it
-    // opened. A source editor that silently kept the old bytes would show a document the page is
-    // not editing.
-    if (previous.current === props.document) return;
-    const opened = draftSource(previous.current);
-    if (text === opened) setText(draftSource(props.document));
-    previous.current = props.document;
-  }, [props.document, text]);
-  const lineCount = Math.max(1, text.split('\n').length);
-  const shown = problems.map((problem) => {
-    const line = lineOfOffset(text, problem.offset);
-    return line === undefined ? problem : { ...problem, line };
-  });
-  const jumpToLine = (line: number): void => {
-    const area = textarea.current;
-    if (area === null) return;
-    const lines = text.split('\n');
-    let start = 0;
-    for (let index = 0; index < line - 1; index += 1) {
-      start += (lines[index]?.length ?? 0) + 1;
-    }
-    const end = start + (lines[line - 1]?.length ?? 0);
-    area.focus();
-    area.setSelectionRange(start, end);
-    const lineHeight = Number.parseFloat(globalThis.getComputedStyle(area).lineHeight);
-    if (Number.isFinite(lineHeight)) {
-      area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight / 3);
-    }
+  const [text, setText] = useState(() => sourceText(props.document, 'json'));
+  const [action, setAction] = useState<SourceAction>({ kind: 'none' });
+  const actionRevision = useRef(0);
+  // Every action advances the revision, so a clipboard promise that settles later cannot clear a
+  // fresh refusal or misstate a later edit: only the newest revision may speak.
+  const beginAction = (): number => {
+    actionRevision.current += 1;
+    return actionRevision.current;
   };
+  const updateAction = (next: SourceAction | ((previous: SourceAction) => SourceAction)): void => {
+    beginAction();
+    setAction(next);
+  };
+  const editor = useRef<SourceEditorHandle>(null);
+  // The draft the buffer opened on. A visual edit elsewhere is followed only while the buffer
+  // still holds the text that edit replaced; text of the author's own is never overwritten.
+  const opened = useRef(props.document);
+  // The clean text is the draft as the active format spells it, so dirtiness is a comparison
+  // rather than a second flag that could disagree with the buffer.
+  const clean = useMemo(() => sourceText(props.document, format), [props.document, format]);
+  const dirty = text !== clean;
+  const status = statusOf(action, dirty, copy);
+  // A build refusal states two kinds of finding: a declaration the compiler cannot accept, and a
+  // sentence a declared language has no text for. The second is translation work with its own
+  // panel, so only the first is reported beside the text; counting both would tell an author who
+  // added a language that their document is broken.
+  const buildProblems = useMemo(
+    () =>
+      props.build.ok
+        ? []
+        : classifyBuildDiagnostics(props.document, props.build.diagnostics).errors,
+    [props.build, props.document],
+  );
+
+  useEffect(() => {
+    if (opened.current === props.document) return;
+    const replaced = opened.current;
+    opened.current = props.document;
+    // The author's own text stays: an edit elsewhere belongs to the panels, and a buffer that no
+    // longer matches the draft it opened is the author's work in progress.
+    if (text !== sourceText(replaced, format)) return;
+    const next = sourceText(props.document, format);
+    editor.current?.setText(next);
+    setText(next);
+    actionRevision.current += 1;
+    setAction({ kind: 'none' });
+  }, [props.document, format, text]);
+
+  const write = (next: string): void => {
+    editor.current?.setText(next);
+    setText(next);
+  };
+
+  // The buffer the author can see, read at the moment an action runs. The editor is authoritative
+  // because a paste and a click can arrive in one task, before React has rendered the paste.
+  const currentText = (): string => editor.current?.text() ?? text;
+
+  const apply = (): void => {
+    const result = applySource(props.session, currentText(), format);
+    if (!result.ok) {
+      updateAction({ kind: 'refused', problems: result.problems });
+      return;
+    }
+    write(sourceText(props.session.getState().document, format));
+    updateAction({ kind: 'applied' });
+  };
+
+  const reformat = (): void => {
+    const read = readSource(currentText(), format);
+    if (!read.ok) {
+      updateAction({ kind: 'refused', problems: read.problems });
+      return;
+    }
+    write(sourceText(read.document, format));
+    // Re-spelling what was already applied leaves the draft applied; anything else is now the
+    // author's unapplied text, which the dirty comparison states.
+    updateAction((previous) => (previous.kind === 'applied' ? previous : { kind: 'none' }));
+  };
+
+  const changeFormat = (next: SourceFormat): void => {
+    const source = currentText();
+    setFormat(next);
+    // A spelling the current format cannot read is not converted: the switch only chooses how
+    // the next read looks at it, and the author's bytes stay as they wrote them.
+    const read = readSource(source, format);
+    if (read.ok) write(sourceText(read.document, next));
+    updateAction((previous) => (previous.kind === 'applied' ? previous : { kind: 'none' }));
+  };
+
   return (
     <div className="ax-source">
       <p className="ax-muted">{copy.source.intro}</p>
@@ -76,7 +189,7 @@ export function SourcePanel(props: {
               {...control}
               value={format}
               onChange={(event) =>
-                setFormat(event.currentTarget.value === 'yaml' ? 'yaml' : 'json')
+                changeFormat(event.currentTarget.value === 'yaml' ? 'yaml' : 'json')
               }
             >
               <option value="json">{copy.source.json}</option>
@@ -84,70 +197,72 @@ export function SourcePanel(props: {
             </select>
           )}
         </Field>
-        <button
-          type="button"
+        <Button
           onClick={() => {
-            setText(draftSource(props.document));
-            setProblems([]);
-            setApplied(false);
+            write(sourceText(props.document, format));
+            updateAction({ kind: 'none' });
           }}
         >
           {copy.source.reload}
-        </button>{' '}
+        </Button>
+        <Button onClick={reformat}>{copy.source.formatText}</Button>
         <Button
-          variant="primary"
           onClick={() => {
-            // Read the control, not the last render's state. A paste and a click can arrive in
-            // one task in a browser; the textarea is the value the author can see, and applying
-            // the older render would silently discard the paste.
-            const sourceText = textarea.current?.value ?? text;
-            const result = applySource(props.session, sourceText, format);
-            // After a successful apply the editor holds the document's canonical text, not the
-            // spelling that was pasted: the next edit elsewhere must be recognised as a change to
-            // follow rather than mistaken for text the author is still writing.
-            setText(result.ok ? draftSource(props.session.getState().document) : sourceText);
-            setProblems(result.ok ? [] : result.problems);
-            setApplied(result.ok);
+            const revision = beginAction();
+            void copyText(currentText()).then((copied) => {
+              if (actionRevision.current === revision) {
+                setAction({ kind: copied ? 'copied' : 'copyRefused' });
+              }
+            });
           }}
         >
+          {copy.source.copy}
+        </Button>
+        <Button
+          onClick={() => {
+            // The file is built when it is asked for: a data URL of the whole document on every
+            // keystroke is bytes nobody reads.
+            const fileName = sourceFileName(props.document.schemaId, format);
+            saveSourceFile(fileName, sourceDataHref(currentText(), format));
+            updateAction({ kind: 'downloaded', fileName });
+          }}
+        >
+          {copy.source.download}
+        </Button>
+        <Button variant="primary" onClick={apply}>
           {copy.source.apply}
         </Button>
       </div>
       <Field id="source-text" label={copy.source.text}>
         {(control) => (
-          <div className="ax-code-editor">
-            <pre ref={gutter} className="ax-code-gutter" aria-hidden="true">
-              {Array.from({ length: lineCount }, (_unused, index) => String(index + 1)).join('\n')}
-            </pre>
-            <textarea
-              {...control}
-              ref={textarea}
-              className="ax-code-input"
-              rows={14}
-              wrap="off"
-              spellCheck={false}
-              value={text}
-              onScroll={(event) => {
-                if (gutter.current !== null)
-                  gutter.current.scrollTop = event.currentTarget.scrollTop;
-              }}
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
-          </div>
+          <SourceEditor
+            ref={editor}
+            id={control.id}
+            labelledBy={control['aria-labelledby']}
+            describedBy={control['aria-describedby']}
+            invalid={control['aria-invalid']}
+            format={format}
+            initialText={text}
+            chrome={copy.source.chrome}
+            onChange={(next) => {
+              setText(next);
+              updateAction({ kind: 'none' });
+            }}
+          />
         )}
       </Field>
-      <p
-        role="status"
-        aria-live="polite"
-        data-source-status={applied ? 'applied' : problems.length === 0 ? 'idle' : 'refused'}
-      >
-        {applied
-          ? copy.source.applied
-          : problems.length === 0
-            ? copy.source.idle
-            : copy.source.invalid(problems.length)}
+      {buildProblems.length === 0 ? null : (
+        <p className="ax-muted" data-source-build-problems={String(buildProblems.length)}>
+          {copy.source.notBuilding(buildProblems.length)}
+        </p>
+      )}
+      <p role="status" aria-live="polite" data-source-status={status.state}>
+        {status.message}
       </p>
-      <ProblemList problems={shown} onJumpToLine={jumpToLine} />
+      <ProblemList
+        problems={action.kind === 'refused' ? action.problems : []}
+        onJumpToLine={(line) => editor.current?.jumpToLine(line)}
+      />
     </div>
   );
 }

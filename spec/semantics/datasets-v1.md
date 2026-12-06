@@ -39,13 +39,27 @@ never delimiter-joined strings, because a joined key makes `a|b` and `a` plus `b
 exactly those columns' `columnId`s and its member values match their primitives. `output` is REQUIRED
 on a row whose `outcome` is `PASS`, and MAY be omitted on a `FAIL` row, which produces no result. A
 `lookup` row declares no `outcome` at all — a keyed lookup either resolves or does not — so every
-lookup row carries `output`. Arity and member-set checks are compile-time checks (`DATA-1.2.5`).
+lookup row carries `output`. Arity and member-set checks are enforced at both doors
+(`DATA-1.2.5`).
 
 [DATA-1.2.5] The dataset compiler MUST refuse a table whose rows violate `[DATA-1.2.3]` or
 `DATA-1.2.4`, and MUST refuse two rows with equal keys under `UNIQUE`. The metaschema closes shape
-only and cannot see this contract, so these checks belong to the compiler and MUST NOT be assumed.
-A `columnId` is unique within its table, and a `rowId` is unique within its table: provenance names a
+only and cannot see this contract, so schema validation alone MUST NOT be assumed to enforce it. A
+`columnId` is unique within its table, and a `rowId` is unique within its table: provenance names a
 row by `rowId`, so two rows sharing one make a hit unreproducible.
+
+These are the dataset's contract rather than one door's, so two enforcement points MUST agree. The
+compiler enforces them at publish time (`packages/compiler/src/datasets/document.ts`). The runtime
+enforces them at ingestion (`packages/runtime/src/lookup/document.ts`, through
+`readLookupTableDocument` and `parseLookupTableDocument`), because a browser or Hermes host receives
+a published table as untrusted text and cannot run the compiler: the runtime MUST refuse a repeated
+`UNIQUE` key, a key whose length or cell domains do not match the key columns, an `outcome` and
+`output` pairing the row's kind forbids, output members that are not exactly the declared output
+columns, a repeated `columnId` and a repeated `rowId`. The agreement holds in both directions for
+these invariants: a table the compiler compiles is a table the runtime admits, and the runtime
+admits no table whose rows break them. For these invariants, the two doors differ only in how they
+report a refusal (compiler diagnostics against the runtime's tagged refusal result), never in
+whether they accept the table.
 
 ## 2. Two-clock binding
 

@@ -148,7 +148,7 @@ describe('setOptionAvailability', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'The 24-core processor does not support this configuration.',
+          reason: { text: 'The 24-core processor does not support this configuration.' },
         },
       }),
     );
@@ -174,7 +174,7 @@ describe('setOptionAvailability', () => {
         kind: 'setOptionAvailability',
         fieldId: CPU,
         code: 'c24',
-        availability: { availableWhen: 'true', reason: 'Not with this processor.' },
+        availability: { availableWhen: 'true', reason: { text: 'Not with this processor.' } },
       }),
     );
     expect(documentOf(authoring).messages[reasonKey]).toBeDefined();
@@ -199,7 +199,7 @@ describe('setOptionAvailability', () => {
         kind: 'setOptionAvailability',
         fieldId: CPU,
         code: 'c24',
-        availability: { availableWhen: 'f_cpu != "c40"', reason },
+        availability: { availableWhen: 'f_cpu != "c40"', reason: { text: reason } },
       });
     commit(authoring, restated('First sentence.'));
     // The key belongs to this option, so stating a new sentence beside it is the edit rather than
@@ -222,7 +222,7 @@ describe('setOptionAvailability', () => {
           availableWhen: 'f_cpu != "c40"',
           suggests: [
             {
-              label: 'Switch the processor',
+              label: { text: 'Switch the processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -256,7 +256,7 @@ describe('setOptionAvailability', () => {
         kind: 'setOptionAvailability',
         fieldId: CPU,
         code: 'c24',
-        availability: { availableWhen: 'false', reason: 'Not with this processor.' },
+        availability: { availableWhen: 'false', reason: { text: 'Not with this processor.' } },
       }),
     );
 
@@ -275,7 +275,7 @@ describe('setOptionAvailability', () => {
       kind: 'setOptionAvailability',
       fieldId: CPU,
       code: 'c24',
-      availability: { availableWhen: 'false', reason: 'Not with this processor.' },
+      availability: { availableWhen: 'false', reason: { text: 'Not with this processor.' } },
     });
 
     expect(refused.ok).toBe(false);
@@ -331,13 +331,13 @@ describe('setOptionAvailability', () => {
 
 describe('setRuleSuggests', () => {
   const USE_64_GB = {
-    label: 'Use 64 GB',
+    label: { text: 'Use 64 GB' },
     operations: [{ kind: 'value' as const, ref: { fieldId: RAM }, value: '"r64"' }],
   };
   const SUGGESTS = [
     USE_64_GB,
     {
-      label: 'Switch to the 40-core processor',
+      label: { text: 'Switch to the 40-core processor' },
       operations: [{ kind: 'value' as const, ref: { fieldId: CPU }, value: '"c40"' }],
     },
   ];
@@ -471,7 +471,7 @@ describe('setRuleSuggests', () => {
       suggests: [
         USE_64_GB,
         {
-          label: 'use 64 gb',
+          label: { text: 'use 64 gb' },
           operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
         },
       ],
@@ -493,11 +493,11 @@ describe('setRuleSuggests', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: '使用大内存',
+            label: { text: '使用大内存' },
             operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
           },
           {
-            label: '更换处理器',
+            label: { text: '更换处理器' },
             operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
           },
         ],
@@ -532,7 +532,7 @@ describe('the added rule and rule edit carry alternatives too', () => {
           expression: { mode: 'advanced', source: 'f_ram != "r128"' },
           suggests: [
             {
-              label: 'Use 64 GB',
+              label: { text: 'Use 64 GB' },
               operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
             },
           ],
@@ -553,7 +553,7 @@ describe('the added rule and rule edit carry alternatives too', () => {
         expression: { mode: 'advanced', source: 'true' },
         suggests: [
           {
-            label: 'Nothing to enable',
+            label: { text: 'Nothing to enable' },
             operations: [{ kind: 'remove', ref: { fieldId: 'f_note' } }],
           },
         ],
@@ -574,7 +574,7 @@ describe('the added rule and rule edit carry alternatives too', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
           },
         ],
@@ -627,11 +627,11 @@ describe('the authored document round-trips', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'The {selected} processor does not support this configuration.',
+          reason: { text: 'The {selected} processor does not support this configuration.' },
           params: { selected: 'f_cpu' },
           suggests: [
             {
-              label: 'Switch to the 40-core processor',
+              label: { text: 'Switch to the 40-core processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -645,11 +645,11 @@ describe('the authored document round-trips', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
           },
           {
-            label: 'Reset the memory and drop the note',
+            label: { text: 'Reset the memory and drop the note' },
             operations: [
               { kind: 'null', ref: { fieldId: RAM } },
               { kind: 'remove', ref: { fieldId: 'f_note' } },
@@ -691,7 +691,7 @@ describe('the authored document round-trips', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Switch the processor',
+            label: { text: 'Switch the processor' },
             operations: [
               { kind: 'value', ref: { fieldId: CPU }, value: '"c40"' },
               { kind: 'remove', ref: { fieldId: 'f_note' } },
@@ -765,7 +765,7 @@ describe('the authored document round-trips', () => {
           availableWhen,
           suggests: [
             {
-              label: 'Copy the other value',
+              label: { text: 'Copy the other value' },
               operations: [
                 {
                   kind: 'value',
@@ -851,7 +851,7 @@ describe('the authored document round-trips', () => {
           availableWhen: 'true',
           suggests: [
             {
-              label: 'Append a row',
+              label: { text: 'Append a row' },
               operations: [{ kind: 'append', fieldId: 'f_rows', row: { f_other: '"written"' } }],
             },
           ],
@@ -882,7 +882,7 @@ describe('the authored document round-trips', () => {
           availableWhen: 'f_ram == "r128"',
           suggests: [
             {
-              label: 'Use 64 GB',
+              label: { text: 'Use 64 GB' },
               operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
             },
           ],
@@ -907,10 +907,10 @@ describe('the authored document round-trips', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'Not with the 40-core processor.',
+          reason: { text: 'Not with the 40-core processor.' },
           suggests: [
             {
-              label: 'Switch the processor',
+              label: { text: 'Switch the processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -958,10 +958,10 @@ describe('the authored document round-trips', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'Not with the 40-core processor.',
+          reason: { text: 'Not with the 40-core processor.' },
           suggests: [
             {
-              label: 'Switch the processor',
+              label: { text: 'Switch the processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -1013,7 +1013,7 @@ describe('the authored document round-trips', () => {
       describeCommand({
         kind: 'setRuleSuggests',
         ruleId: 'r_ram',
-        suggests: [{ label: 'Use 64 GB', operations: [] }],
+        suggests: [{ label: { text: 'Use 64 GB' }, operations: [] }],
       }),
     ).toBe('state 1 alternative for rule `r_ram`');
     expect(describeCommand({ kind: 'setRuleSuggests', ruleId: 'r_ram', suggests: null })).toBe(

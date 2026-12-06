@@ -1,35 +1,24 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
- * The restrained choice chrome and the quiet failure weight.
+ * The choice chrome and the quiet failure weight.
  *
- * A checkbox is an 18px box in a 44px row, not a filled card; a switch is a 36×20 track with an
- * 18px thumb. An inline failure is one small danger line, and the summary is text behind a left
- * rule. Both keep the focus ring and the disabled cue visible, and neither relies on colour.
+ * A checkbox renders beside its label rather than under a second one, a switch keeps the switch
+ * role, a radio lives in its group, and an inline failure is one line of text with no icon. The
+ * measured sizes and the failure ink are the sheet's, proved against a real cascade in
+ * `examples/web/e2e/theme-contract.spec.ts`; this case owns the structure the adapter emits.
  */
 
 afterEach(cleanup);
 
-const BASE = readFileSync(path.resolve(process.cwd(), 'packages/web/src/theme/base.css'), 'utf8');
-const TOKENS = readFileSync(
-  path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
-  'utf8',
-);
-
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const FIELDS = [
   { fieldId: 'f_agree', primitive: 'boolean', control: 'checkbox', labelKey: 'l.agree' },
@@ -143,15 +132,8 @@ function mount(): void {
   );
 }
 
-/** The declared value of one root token, in CSS pixels. */
-function tokenPx(name: string): number {
-  const match = new RegExp(`${name}:\\s*([\\d.]+)(px|rem)`, 'u').exec(TOKENS);
-  if (match === null) throw new Error(`tokens.css does not declare ${name}`);
-  return Number(match[1]) * (match[2] === 'rem' ? 16 : 1);
-}
-
 describe('the choice chrome', () => {
-  it('renders a 20px checkbox beside its label, a 36×20 switch, and a radio circle', () => {
+  it('renders a mark beside its label, a switch, a radio group and a checkbox group', () => {
     mount();
     const checkbox = document.querySelector<HTMLInputElement>(
       '[data-binding="f_agree"] input.ax-control--checkbox',
@@ -181,54 +163,10 @@ describe('the choice chrome', () => {
     );
     expect(boxes).toHaveLength(3);
   });
-
-  it('pins the mark, row, switch and focus values to tokens', () => {
-    expect(tokenPx('--ax-control-mark')).toBe(18);
-    expect(tokenPx('--ax-control-height')).toBe(40);
-    expect(tokenPx('--ax-touch-height')).toBe(44);
-    expect(tokenPx('--ax-control-switch-inline')).toBe(36);
-    expect(tokenPx('--ax-control-switch-block')).toBe(20);
-    expect(tokenPx('--ax-control-switch-thumb')).toBe(18);
-    expect(tokenPx('--ax-radius-xs')).toBe(2);
-
-    expect(BASE).toContain('inline-size: var(--ax-control-mark)');
-    expect(BASE).toContain('border-radius: var(--ax-radius-xs)');
-    expect(BASE).toContain('min-block-size: var(--ax-touch-height)');
-    expect(BASE).toContain('gap: var(--ax-space-3)');
-    expect(BASE).toContain('inline-size: var(--ax-control-switch-inline)');
-    expect(BASE).toContain('block-size: var(--ax-control-switch-block)');
-    // The switch track and its thumb take the full radius; the tick chip keeps the small one.
-    expect(BASE).toMatch(
-      /input\.ax-control--switch\s*\{[^}]*border-radius:\s*var\(--ax-radius-full\)/u,
-    );
-    expect(BASE).toMatch(/input\.ax-control--radio,[^}]*border-radius:\s*var\(--ax-radius-full\)/u);
-    // Focus and disabled are visible and not colour-only: a token-driven ring and a dashed border.
-    expect(BASE).toContain('outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring)');
-    expect(BASE).toContain('outline-offset: var(--ax-focus-ring-offset)');
-    expect(BASE).toContain('border-style: dashed');
-  });
-
-  it('resolves the computed mark and row in jsdom where the cascade is available', () => {
-    const style = document.createElement('style');
-    style.textContent = `${TOKENS}\n${BASE}`;
-    document.head.append(style);
-    mount();
-    const checkbox = document.querySelector<HTMLInputElement>(
-      '[data-binding="f_agree"] input.ax-control--checkbox',
-    );
-    if (checkbox === null) throw new Error('the standalone checkbox did not render');
-    const computed = window.getComputedStyle(checkbox);
-    // jsdom resolves the declared inline size but not every shorthand; a value that is still
-    // the custom property is pinned by the token assertion above instead of being pretended.
-    expect([computed.inlineSize, computed.width, 'var(--ax-control-mark)']).toContain(
-      computed.inlineSize === '' ? 'var(--ax-control-mark)' : computed.inlineSize,
-    );
-    style.remove();
-  });
 });
 
 describe('the failure weight', () => {
-  it('paints one small line and a quiet summary behind a left rule', () => {
+  it('paints one small line and a quiet summary, with no icon and no fill', () => {
     mount();
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'visit' }));
@@ -242,15 +180,5 @@ describe('the failure weight', () => {
     expect(summary.className).toBe('ax-summary');
     expect(summary.querySelector('.ax-summary-title')?.textContent).toBe('Check these answers');
     expect(summary.textContent).toContain('Note is required');
-
-    expect(BASE).toMatch(/\.ax-error\s*\{[^}]*font-size:\s*var\(--ax-text-error\)/u);
-    expect(BASE).toMatch(/\.ax-error\s*\{[^}]*font-weight:\s*var\(--ax-weight-medium\)/u);
-    expect(BASE).toMatch(/\.ax-error\s*\{[^}]*color:\s*var\(--ax-danger\)/u);
-    expect(BASE).not.toMatch(/\.ax-error\s*\{[^}]*background:/u);
-    expect(BASE).toMatch(/\.ax-summary\s*\{[^}]*background:\s*transparent/u);
-    expect(BASE).toMatch(
-      /\.ax-summary\s*\{[^}]*border-inline-start:\s*2px solid var\(--ax-danger\)/u,
-    );
-    expect(BASE).not.toMatch(/\.ax-summary\s*\{[^}]*box-shadow/u);
   });
 });

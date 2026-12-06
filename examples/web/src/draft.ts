@@ -30,6 +30,9 @@ export interface SavedDraft {
  */
 export const DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** The prefix every sealed receipt key carries, so the device can sweep them as one set. */
+const RECEIPT_PREFIX = 'axiom.example.web.receipt.';
+
 /** Where one draft lives. The fixture name is the record's own name, not the session's. */
 function storageKey(name: string): string {
   return `axiom.example.web.draft.${name}`;
@@ -135,7 +138,43 @@ export function clearDraft(name: string): void {
 
 /** Where one sealed receipt lives: the fixture and the report hash the URL names. */
 function receiptKey(name: string, receiptId: string): string {
-  return `axiom.example.web.receipt.${name}.${receiptId}`;
+  return `${RECEIPT_PREFIX}${name}.${receiptId}`;
+}
+
+/**
+ * Removes every expired receipt this device holds, whatever fixture it belongs to.
+ *
+ * A receipt is kept so `?receipt=<id>` survives a reload, but every submission mints a new key
+ * and the old one becomes unreachable. Expiring a key only when that key is read would leave
+ * the rest on the device past the documented window, so the device sweeps the whole store when
+ * it opens or writes a new receipt. A value with no recorded time is kept, exactly as the
+ * per-key reader keeps it.
+ */
+export function sweepExpiredReceipts(now: number = Date.now()): number {
+  let removed = 0;
+  try {
+    const expired: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key === null || !key.startsWith(RECEIPT_PREFIX)) continue;
+      const raw = window.localStorage.getItem(key);
+      if (raw === null) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (isRecord(parsed) && isExpired(parsed['savedAt'], now)) expired.push(key);
+    }
+    for (const key of expired) {
+      window.localStorage.removeItem(key);
+      removed += 1;
+    }
+  } catch {
+    // A storage policy that refuses reads or writes costs the sweep, not the page.
+  }
+  return removed;
 }
 
 /**
@@ -159,6 +198,7 @@ export function writeReceipt(
   },
 ): boolean {
   try {
+    sweepExpiredReceipts();
     window.localStorage.setItem(
       receiptKey(name, receiptId),
       JSON.stringify({ ...report, savedAt: new Date().toISOString() }),

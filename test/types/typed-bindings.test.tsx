@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { defineDocument } from '@azx-pbc/axiom-builder';
@@ -14,6 +14,7 @@ import type {
   BindingKeyOf,
   Proposal,
   ProposalRefusal,
+  SubmitOptions,
   TypedFieldProps,
   TypedFormHandle,
   TypedFormSummary,
@@ -117,6 +118,26 @@ const DOCUMENT = {
 
 const def = defineDocument(DOCUMENT);
 type Shape = ShapeOfArtifact<typeof def>;
+
+const EXPORT_REFUSAL_DOCUMENT = {
+  schemaId: 's_typed_export_refusal',
+  schemaVersion: 1,
+  exprVersion: 1,
+  messages: {},
+  fields: [
+    { fieldId: 'f_hidden', primitive: 'string', control: 'text' },
+    {
+      fieldId: 'f_signature',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      covers: ['f_hidden'],
+    },
+  ],
+  layout: [],
+  rules: [],
+} as const;
+const exportRefusalDef = defineDocument(EXPORT_REFUSAL_DOCUMENT);
+type ExportRefusalShape = ShapeOfArtifact<typeof exportRefusalDef>;
 
 /** The record the session opens with: one addressed row, so a row binding can be read. */
 const INITIAL_VALUES: Readonly<Record<string, WireValue>> = {
@@ -311,6 +332,97 @@ describe('the typed bindings accept only a declared combination', () => {
     }
 
     expect(() => render(<Provider>{<Legal />}</Provider>)).not.toThrow();
+  });
+
+  it('carries the submit options through the typed door', async () => {
+    // The typed door narrows the callback's record, not the options: the third argument is the
+    // same one the untyped handle takes, and passing it must not disturb a valid submit.
+    expectTypeOf<Parameters<TypedFormHandle<Shape>['handleSubmit']>[2]>().toEqualTypeOf<
+      SubmitOptions | undefined
+    >();
+    const handles: TypedFormHandle<Shape>[] = [];
+    function Handle(): ReactElement {
+      handles.push(useForm(def));
+      return <span />;
+    }
+    render(<Provider>{<Handle />}</Provider>);
+    const [handle] = handles;
+    if (handle === undefined) throw new Error('the handle never rendered');
+    const calls: string[] = [];
+
+    await act(async () => {
+      await handle.handleSubmit(
+        () => {
+          calls.push('valid');
+        },
+        undefined,
+        {
+          onExportRefused: (error) => {
+            calls.push(error.code);
+          },
+        },
+      );
+    });
+
+    expect(calls).toEqual(['valid']);
+  });
+
+  it('routes a real export refusal through the typed handle', async () => {
+    const handles: TypedFormHandle<ExportRefusalShape>[] = [];
+    function Handle(): ReactElement {
+      handles.push(useForm(exportRefusalDef));
+      return <span />;
+    }
+    render(
+      <FormProvider
+        compiled={exportRefusalDef}
+        initialValues={{
+          f_hidden: 'withheld from the writable projection',
+          f_signature: {
+            id: 'sig_typed',
+            mediaRefId: 'media_typed',
+            signerRole: 'RESPONDENT',
+            signedAt: '2026-01-01T00:00:00.000Z',
+            schemaVersion: 1,
+            dataHash: 'a'.repeat(64),
+            status: 'CAPTURED',
+            coveredTargets: [{ fieldId: 'f_hidden' }],
+          },
+        }}
+        access={[
+          { fieldId: 'f_hidden', access: 'hidden' },
+          { fieldId: 'f_signature', access: 'read_only' },
+        ]}
+      >
+        <Handle />
+      </FormProvider>,
+    );
+    const [handle] = handles;
+    if (handle === undefined) throw new Error('the handle never rendered');
+    let validCalls = 0;
+    const refusalCodes: string[] = [];
+
+    await act(async () => {
+      await handle.handleSubmit(
+        () => {
+          validCalls += 1;
+        },
+        undefined,
+        {
+          onExportRefused: (error) => {
+            refusalCodes.push(error.code);
+          },
+        },
+      );
+    });
+
+    expect(validCalls).toBe(0);
+    expect(refusalCodes).toEqual(['SIGNATURE_COVER_EXCLUDED']);
+    expect(handle.getState()).toMatchObject({
+      isSubmitSuccessful: false,
+      verdictStated: true,
+      verdictSequence: 1,
+    });
   });
 
   it('keeps the row binding reading the row the declaration addresses', () => {

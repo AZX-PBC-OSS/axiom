@@ -4,12 +4,12 @@ import { formatMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { CompiledMessage } from '@azx-pbc/axiom-runtime';
 
 /**
- * Adversarial probes over the compiler's stage-3 cross-checks and stage-4 artifact
+ * Refusal cases over the compiler's stage-3 cross-checks and stage-4 artifact
  * verdicts: what an authored document can spell that no declaration backs, and which
  * computed dependencies a reactive engine could never order.
  */
 
-interface ProbeRule {
+interface RuleSpec {
   ruleId: string;
   kind: string;
   scope: string;
@@ -23,29 +23,29 @@ interface ProbeRule {
   testCases?: unknown[];
 }
 
-interface ProbeField {
+interface TestField {
   fieldId: string;
   primitive: string;
   control?: string;
   rowKey?: { mode: 'natural' | 'assigned'; fieldId?: string };
-  fields?: ProbeField[];
+  fields?: TestField[];
   options?: { code: string; labelKey: string }[];
 }
 
-interface ProbeDocument {
+interface RuleTestDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
-  fields: ProbeField[];
+  fields: TestField[];
   locales?: string[];
   defaultLocale?: string;
   messages: Record<string, Record<string, string>>;
-  rules: ProbeRule[];
+  rules: RuleSpec[];
 }
 
-function probeDocument(): ProbeDocument {
+function baseRuleDocument(): RuleTestDocument {
   return {
-    schemaId: 'probe_t0006',
+    schemaId: 'rule_compile_refusals',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -92,7 +92,7 @@ function probeDocument(): ProbeDocument {
   };
 }
 
-function source(document: ProbeDocument): string {
+function source(document: RuleTestDocument): string {
   return JSON.stringify(document);
 }
 
@@ -101,7 +101,7 @@ describe('computed dependencies the artifact cannot order', () => {
     // a computed field that depends on itself, directly or transitively,
     // is `CYCLE_DETECTED`. A field reading its own value is the direct case; ordering it
     // would report a value that depends on where the recalculation started.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_total',
@@ -129,7 +129,7 @@ describe('message select branches against the field they select on', () => {
   it('refuses a branch that is not an option code when the parameter is an item member', () => {
     // every `select` key is a declared option code. An item-scoped rule
     // binds its message argument through the row, not through a bare field id.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_item',
@@ -155,7 +155,7 @@ describe('message select branches against the field they select on', () => {
   it('refuses a branch that is not an option code when the parameter is a record member', () => {
     // The same requirement through a dotted path: `f_record.f_record_code` names the
     // declared option field as surely as a bare id does.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_record',
@@ -179,9 +179,9 @@ describe('message select branches against the field they select on', () => {
 
 describe('a catalogue locale the runtime carries no plural rules for', () => {
   /** A two-locale document whose second locale (`tlh`) has no CLDR cardinal rules. */
-  function tlhDocument(messages: Record<string, Record<string, string>>): ProbeDocument {
+  function tlhDocument(messages: Record<string, Record<string, string>>): RuleTestDocument {
     return {
-      schemaId: 'probe_tlh',
+      schemaId: 'tlh_locale_schema',
       schemaVersion: 1,
       exprVersion: 1,
       locales: ['en', 'tlh'],
@@ -275,7 +275,7 @@ describe('rule references to declared fields', () => {
   it('refuses a compute that writes a field the document does not declare', () => {
     // A writer whose target does not exist computes a value nothing can carry, and the
     // field it was meant to write is never written: a typo the runtime cannot report.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_total',
@@ -299,7 +299,7 @@ describe('rule references to declared fields', () => {
   it('refuses a defaultCompute whose override companion is not declared', () => {
     // the override record lives in a companion field. A companion no
     // declaration names is `ENGINE_ERROR` on every record, not a publish-time refusal.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_note',
@@ -324,7 +324,7 @@ describe('a bare row member inside an item rule', () => {
   it('suggests reading it through `$it`', () => {
     // A row member is declared under the array, never at the document root: a bare name is
     // not a declared field, and the suggestion has to be the read that reaches it.
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [
       {
         ruleId: 'r_item',
@@ -346,7 +346,7 @@ describe('a bare row member inside an item rule', () => {
 });
 
 describe('an `in` list restating a field option domain', () => {
-  function membershipRule(fieldId: string, expr: string, scope = 'field'): ProbeRule {
+  function membershipRule(fieldId: string, expr: string, scope = 'field'): RuleSpec {
     return {
       ruleId: 'r_status',
       kind: 'validate',
@@ -360,7 +360,7 @@ describe('an `in` list restating a field option domain', () => {
   }
 
   it('refuses a code the field does not declare, and names the declared list', () => {
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [membershipRule('f_record', 'f_record.f_record_code in ["ROUTNE"]')];
     const result = compile(source(document));
     expect(result.ok).toBe(false);
@@ -372,13 +372,13 @@ describe('an `in` list restating a field option domain', () => {
   });
 
   it('admits a list that states exactly the declared codes', () => {
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [membershipRule('f_record', 'f_record.f_record_code in ["ROUTINE"]')];
     expect(compile(source(document)).ok).toBe(true);
   });
 
   it('resolves an item rule row member before comparing its domain', () => {
-    const document = probeDocument();
+    const document = baseRuleDocument();
     document.rules = [membershipRule('f_items', '$it.f_code in ["M02"]', 'item')];
     const result = compile(source(document));
     expect(result.ok).toBe(false);

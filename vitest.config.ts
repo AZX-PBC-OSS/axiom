@@ -121,10 +121,13 @@ export default defineConfig({
         // React Native component modules import `react-native` (Flow syntax) and cannot be
         // executed without the `react-native-web` alias owned by
         // `examples/mobile-rn-expo/vitest.config.mts`. `pnpm coverage` runs that native pass
-        // right after this one with dedicated thresholds over these nine modules, while the pure
-        // native modules (`copy.js`, `render/native.js`) remain measured here.
+        // right after this one with dedicated thresholds over these ten modules, while the pure
+        // native modules (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here.
+        // `display.js` is a hook only mounted components call, so it mounts in that lane rather
+        // than this one.
         'packages/native/dist/configurator.js',
         'packages/native/dist/controls.js',
+        'packages/native/dist/display.js',
         'packages/native/dist/fields.js',
         'packages/native/dist/host.js',
         'packages/native/dist/input-chain.js',

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import type { AuthoringDocument, AuthoringRefusal } from '@azx-pbc/axiom-builder';
 import { useSessionRefusal } from '../App.js';
+import { studioCopy } from '../copy.js';
 import { RefusalNotice } from '../refusal-view.js';
 import { openDraft } from '../studio/authoring.js';
 import type { DraftSession } from '../studio/session.js';
@@ -77,20 +78,18 @@ const ENGINE_REFUSAL: AuthoringRefusal = {
 };
 
 describe('the refusal a person reads', () => {
-  it('leads with the repair and keeps the code and path in the developer disclosure', () => {
+  it('leads with the code’s guidance and keeps the engine’s words in the developer disclosure', () => {
     const { container } = render(<RefusalNotice name="draft" refusal={ENGINE_REFUSAL} />);
     const banner = container.querySelector('[data-refusal="draft"]');
     expect(banner).not.toBeNull();
     if (banner === null) throw new Error('the refusal did not render');
 
+    // The sentence a person reads is the host's, keyed by the code the store stated: the store's
+    // own English prose is the developer's material, not the page's words.
     const visible = visibleTextOutsideDeveloper(banner);
-    expect(visible).toContain(ENGINE_REFUSAL.repair);
-    expect(visible).toContain(ENGINE_REFUSAL.detail);
-    // The author acts on the repair before reading the cause; the store's own identifiers are
-    // not prose and do not lead the notice.
-    expect(visible.indexOf(ENGINE_REFUSAL.repair)).toBeLessThan(
-      visible.indexOf(ENGINE_REFUSAL.detail),
-    );
+    expect(visible).toContain(studioCopy('en').refusal.guidance.UNKNOWN_FIELD);
+    expect(visible).not.toContain(ENGINE_REFUSAL.repair);
+    expect(visible).not.toContain(ENGINE_REFUSAL.detail);
     expect(visible).not.toContain('UNKNOWN_FIELD');
     expect(visible).not.toContain('$.fields');
 
@@ -98,6 +97,8 @@ describe('the refusal a person reads', () => {
     expect(technical).not.toBeNull();
     expect(technical?.textContent).toContain('UNKNOWN_FIELD');
     expect(technical?.textContent).toContain('$.fields');
+    expect(technical?.textContent).toContain(ENGINE_REFUSAL.repair);
+    expect(technical?.textContent).toContain(ENGINE_REFUSAL.detail);
   });
 });
 

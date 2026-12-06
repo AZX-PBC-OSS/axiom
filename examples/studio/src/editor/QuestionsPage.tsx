@@ -1,6 +1,7 @@
 import type { AuthoringDocument, LayoutPath } from '@azx-pbc/axiom-builder';
 import { layoutIndex } from '@azx-pbc/axiom-builder';
-import { useStudioCopy } from '../copy.js';
+import { documentNames, useStudioCopy } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
 import { sectionAnchorId } from '../studio/navigation.js';
 import { useCompactShell } from '../studio/viewport.js';
 import type { CommandHandler } from '../studio/authoring.js';
@@ -52,6 +53,12 @@ export interface QuestionsPageProps {
 /** The page. */
 export function QuestionsPage(props: QuestionsPageProps): ReactElement {
   const copy = useStudioCopy();
+  // One catalogue read for every name this page mints into the document: the shapes it adds and
+  // the tables, pages and sections it names are written in the document's own language.
+  const generated = documentNames(props.document);
+  // A table sheet holds its initial draft in this language. Re-key its desktop and compact mounts
+  // when source changes the language so a closed sheet cannot keep the previous defaults.
+  const documentLocale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   const compact = useCompactShell();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (key: string): void => {
@@ -72,16 +79,37 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
       return next;
     });
   };
+  /** The reason a wizard cannot take a question yet, stated where the author asked for one. */
+  const noteStepNeeded = (): void => {
+    props.onNote(copy.editor.addPageBeforeQuestion);
+  };
   const add = (item: TrayAddItem): void => {
     props.onNote(undefined);
     if (item.kind === 'container' && props.document.fields.length === 0) {
       props.onNote(copy.editor.addQuestionBeforeContainer);
       return;
     }
+    // A page is the wizard's own child, so the tile states where it goes: it joins the wizard the
+    // document already has, or opens one. Every other block lands relative to the selection.
+    if (item.kind === 'container' && item.container === 'page') {
+      const added = addContainer(props.document, item, undefined);
+      for (const command of added.commands) props.onCommand(command);
+      props.onSelect({ kind: 'container', path: added.path });
+      return;
+    }
     // The tray places relative to the selection: after a selected question, inside a selected
     // container, and at the top level only when nothing is selected. A wizard form refuses the
     // top level, so the old "always append at the root" made a selected question a trap.
-    const target = insertionPoint(props.document, props.selection, props.locale);
+    const target = insertionPoint(
+      props.document,
+      props.selection,
+      props.locale,
+      copy.editor.canvas,
+    );
+    if (target.kind === 'stepNeeded') {
+      noteStepNeeded();
+      return;
+    }
     if (item.kind === 'field') {
       const added = addFieldFor(item, props.document, target.parent, target.index);
       for (const command of added.commands) props.onCommand(command);
@@ -101,26 +129,38 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
    * other tile gets. A table appended inside a section keeps the section open, which is why the
    * target path is opened after the store has accepted the command.
    */
-  const addTable = (
-    item: TrayTableItem,
-    name: string,
-    columns: readonly TableColumnDraft[],
-  ): void => {
+  const addTable = (name: string, columns: readonly TableColumnDraft[]): void => {
     props.onNote(undefined);
-    const target = insertionPoint(props.document, props.selection, props.locale);
-    const added = addTableFor(item, props.document, name, columns, target.parent);
+    const target = insertionPoint(
+      props.document,
+      props.selection,
+      props.locale,
+      copy.editor.canvas,
+    );
+    if (target.kind === 'stepNeeded') {
+      noteStepNeeded();
+      return;
+    }
+    const added = addTableFor(props.document, name, columns, target.parent);
     for (const command of added.commands) props.onCommand(command);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
     if (target.parent !== undefined) openPath(target.parent);
   };
   const addTo = (item: TrayFieldItem, parent: LayoutPath | undefined): void => {
+    // The root add row is the compact shell's stand-in for the tray, so it places where the tray
+    // would; a container's own add row states a more specific parent and keeps it.
+    if (parent === undefined) {
+      add(item);
+      return;
+    }
     props.onNote(undefined);
     const added = addFieldFor(item, props.document, parent);
     for (const command of added.commands) props.onCommand(command);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
-    if (parent !== undefined) openPath(parent);
+    openPath(parent);
   };
-  const inside = insertionPoint(props.document, props.selection, props.locale).label;
+  const target = insertionPoint(props.document, props.selection, props.locale, copy.editor.canvas);
+  const inside = target.kind === 'row' ? target.label : undefined;
   const compactToolbar = compact ? (
     <div
       className="studio-compact-bar"
@@ -131,8 +171,9 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
       {STRUCTURE_ITEMS.map((item) =>
         item.kind === 'table' ? (
           <TableTile
-            key={item.id}
+            key={documentLocale}
             item={item}
+            generated={generated}
             className="studio-compact-bar__action"
             onAdd={addTable}
           />
@@ -145,7 +186,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
             data-compact-add={item.id}
             onClick={() => add(item)}
           >
-            {item.label}
+            {copy.tray.items[item.id].label}
           </Button>
         ),
       )}
@@ -159,7 +200,15 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
       data-rail={props.selection === undefined ? 'closed' : 'open'}
       tabIndex={-1}
     >
-      {compact ? null : <Tray onAddField={add} onAddTable={addTable} inside={inside} />}
+      {compact ? null : (
+        <Tray
+          key={documentLocale}
+          onAddField={add}
+          onAddTable={addTable}
+          inside={inside}
+          generated={generated}
+        />
+      )}
       <Canvas
         notice={props.notice}
         toolbar={compactToolbar}

@@ -137,14 +137,14 @@ test.describe('home-inspection', () => {
 /**
  * **The checkpoint bar.**
  *
- * The compiled probe's first page carries a required value and a numeric rule, its second page
+ * The compiled fixture's first page carries a required value and a numeric rule, its second page
  * is untouched, and a hidden page sits between the second and the last. Next is a real button
  * that refuses with visible text and moves focus to the page's own summary, the checkpoint bar
  * counts the reasons, and a forward move from a clean page lands with focus on the new heading.
  */
 test.describe('the checkpoint bar', () => {
   test('refuses a dirty page, counts two problems, then completes it', async ({ page }) => {
-    await page.goto('/?probe=checkpoints');
+    await page.goto('/?fixture=checkpoints');
     await expect(page.locator('[data-render-tree]')).toBeVisible();
     await expect(page.locator('[data-stepper-step][aria-current="step"]')).toHaveAttribute(
       'data-stepper-step',
@@ -194,7 +194,7 @@ test.describe('the checkpoint bar', () => {
   });
 
   test('skips the hidden page in both directions', async ({ page }) => {
-    await page.goto('/?probe=checkpoints');
+    await page.goto('/?fixture=checkpoints');
     await expect(page.locator('[data-render-tree]')).toBeVisible();
     await input(page, 'f_site_ref').fill('SITE-1');
     await input(page, 'f_reading').fill('12');

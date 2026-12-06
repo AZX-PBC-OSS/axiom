@@ -2,24 +2,31 @@ import { compile } from '@azx-pbc/axiom-compiler';
 import type { CompiledDatasetDeclaration, SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import {
   assertNever,
+  AxiomError,
   canonicalHash,
   compareCodePoints,
   createEngine,
   describeFormState,
+  evaluatePresentation,
+  inspectDeps,
   resolveSchemaLocale,
+  ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  CompiledRule,
   CompiledSchema,
   Engine,
   EngineCandidate,
   EvaluationEnv,
   EvaluationInput,
-  EvaluationReport,
+  FieldRef,
   FormState,
   LocaleCatalogue,
   ProposedCandidate,
   ReportFacts,
 } from '@azx-pbc/axiom-runtime';
+import { formatMessage as formatCompiledMessage } from '@azx-pbc/axiom-runtime/messages';
+import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
 import type { AuthoringDocument } from '../schema/document.js';
 import type { DatasetInput } from '../schema/dataset-input.js';
 import { withDatasetDeclarations } from '../schema/dataset-input.js';
@@ -49,43 +56,45 @@ import type {
  * text when present, or borrows from the document's default locale (then the entry's first stated
  * locale) while keeping borrowed text filed under its authored source locale so ICU plural rules
  * are checked against the language the author wrote, with unwritten slots held by an internal
- * placeholder that never leaves closure scope. When every entry already declares the requested
- * locale, the copy takes the single-locale fast path with `locales: [locale]`. The document the
- * author holds is untouched; the gaps it still has travel beside the preview as `translationGaps`,
- * and the fallback document and its artifact are reachable from no member of the handle.
+ * placeholder that never leaves closure scope. A text the requested locale cannot show is not
+ * compiled at all: a broken plural in a language the author is not looking at is the strict
+ * build's finding, not a reason to refuse the preview they are using. The document the author
+ * holds is untouched; the gaps it still has travel beside the preview as `translationGaps`, and
+ * the fallback document and its artifact are reachable from no member of the handle.
  *
  * Locale selection is the runtime's one selector, `resolveSchemaLocale`: the same exact-then-prefix
  * -then-default order a shipped artifact uses, so a preview of `pt-PT` against a catalogue carrying
- * `pt` renders the `pt` text under `pt` plural rules.
+ * `pt` renders the `pt` text under `pt` plural rules. The catalogue those requests resolve against
+ * is the set of languages the fallback actually paints, which is what keeps the language the handle
+ * announces the same one its form is written in.
  */
 
 /** What a caller may state about the preview itself. */
 export interface PreviewOptions {
   /** The record to evaluate for `state`; an empty record when the caller states none. */
-  readonly input?: EvaluationInput;
-  readonly env?: EvaluationEnv;
+  readonly input?: EvaluationInput | undefined;
+  readonly env?: EvaluationEnv | undefined;
   /** The locale to show, as the host spells it; omitted means the document's default. */
-  readonly locale?: string;
+  readonly locale?: string | undefined;
   /** Refuse a request the catalogue does not carry rather than showing the default language. */
-  readonly strict?: boolean;
+  readonly strict?: boolean | undefined;
   /**
    * The compiled declarations of the tables the draft's rules read, from `compileDataset`.
    *
    * A `datasetRef` pins a table's id and version but carries neither its columns nor its kind, so
    * a rule that calls `lookup`, `decide` or `in_set` is only checkable with the compiled
-   * declaration in hand. The preview compiles the draft's fallback copy (or its single-locale fast
-   * path when every entry declares the requested locale) exactly as a build compiles the document,
-   * so it forwards these to that compile and reports the same `DATASET_DECLARATION_MISSING`
-   * refusal when a table the draft pins has no declaration at the pinned version. The array
-   * travels nowhere: the handle still exposes no artifact.
+   * declaration in hand. The preview compiles the draft's fallback copy exactly as a build
+   * compiles the document, so it forwards these to that compile and reports the same
+   * `DATASET_DECLARATION_MISSING` refusal when a table the draft pins has no declaration at the
+   * pinned version. The array travels nowhere: the handle still exposes no artifact.
    */
-  readonly datasets?: readonly CompiledDatasetDeclaration[];
+  readonly datasets?: readonly CompiledDatasetDeclaration[] | undefined;
   /**
    * The authored tables the host holds, or the dataset stores editing them: the same input
    * `buildDocument` takes. Only the draft's pinned tables are compiled, and a table that does not
    * compile is reported as the build diagnostic naming it.
    */
-  readonly tables?: readonly DatasetInput[];
+  readonly tables?: readonly DatasetInput[] | undefined;
 }
 
 /** The catalogue locale selection reads: the declared set, the default and the keys. */
@@ -173,11 +182,63 @@ function firstEntryOf(
   return undefined;
 }
 
-/** One entry's chosen text and the locale it was authored in. */
-interface ResolvedPreviewEntry {
+/** One catalogue entry's authored text and the locale the preview paints it in. */
+interface PreviewEntryText {
+  /** The locale the text is filed under, and the one its plural rules are judged by. */
+  readonly locale: string;
+  /** The authored text, or `undefined` when the entry carries none in any locale. */
+  readonly text: string | undefined;
+}
+
+/** One catalogue entry as the preview paints it: its key, its locale and the text it compiles. */
+interface PreviewEntry extends PreviewEntryText {
   readonly key: string;
-  readonly sourceLocale: string;
+  /** The compiled text; a slot with no authored text holds the internal placeholder. */
   readonly text: string;
+}
+
+/**
+ * One entry's text as the preview paints it, and the locale it is painted in.
+ *
+ * The request's own text wins, so a written translation is shown exactly as written. An unwritten
+ * slot borrows the document's text locale (then the entry's first stated locale, in code-point
+ * order) and keeps borrowed text filed under the locale it was written in, so ICU plural branches
+ * are judged by the language the author wrote rather than an unwritten target locale. A slot with
+ * no text in any locale is the one state that names no language at all, which is why `text` is
+ * optional here and why the preview's announced language counts only entries that have one.
+ */
+function previewTextOf(
+  entry: Readonly<Record<string, string>>,
+  requested: string,
+  textLocale: string | undefined,
+): PreviewEntryText {
+  const own = ownText(entry, requested);
+  if (own !== undefined) return { locale: requested, text: own };
+  if (textLocale !== undefined) {
+    const fromTextLocale = ownText(entry, textLocale);
+    if (fromTextLocale !== undefined) return { locale: textLocale, text: fromTextLocale };
+  }
+  const first = firstEntryOf(entry);
+  return first === undefined
+    ? { locale: requested, text: undefined }
+    : { locale: first[0], text: first[1] };
+}
+
+/**
+ * The document narrowed for preview, and the language each written slot is compiled in.
+ *
+ * `entryLocales` is the compile's own answer, handed to the renderer so the words it paints are the
+ * ones the artifact holds: a slot the fallback compiled in a second language holds the internal
+ * placeholder there, which is why the message door reads this map rather than re-deciding a locale
+ * from a caller's request.
+ */
+interface PreviewCopy {
+  readonly document: AuthoringDocument;
+  /**
+   * The locale each catalogue key with authored text is compiled under, and nothing for a key the
+   * draft declares but has written in no locale: that slot renders as itself.
+   */
+  readonly entryLocales: ReadonlyMap<string, string>;
 }
 
 /**
@@ -188,40 +249,33 @@ interface ResolvedPreviewEntry {
  * Filing borrowed text under its source locale lets the compiler judge any ICU plural branches
  * against the CLDR rules of the language the author wrote rather than an unwritten target locale,
  * while unwritten slots in the fallback copy hold a plain placeholder so completeness passes and
- * honest `translationGaps` travel beside the preview handle. When every entry already states
- * `locale`, the result is a single-locale document with `locales: [locale]`.
+ * honest `translationGaps` travel beside the preview handle. Only the requested locale and the
+ * locales its text borrows from are compiled: a text that request cannot show is not a reason to
+ * refuse the preview, so a broken plural in a language the author is not looking at is left to
+ * the strict build that will rank it. When every entry already states `locale`, the result is a
+ * single-locale document with `locales: [locale]`.
  *
  * The copy is built here, used once, and stays in this closure: nothing returns it.
  */
-function previewDocument(document: AuthoringDocument, locale: string): AuthoringDocument {
-  const resolved: ResolvedPreviewEntry[] = [];
+function previewCopy(document: AuthoringDocument, locale: string): PreviewCopy {
+  const resolved: PreviewEntry[] = [];
   const localeSet = new Set<string>([locale]);
+  const entryLocales = new Map<string, string>();
   const textLocale = documentTextLocale(document);
   for (const [key, entry] of Object.entries(document.messages)) {
-    const direct = ownText(entry, locale);
-    if (direct !== undefined) {
-      resolved.push({ key, sourceLocale: locale, text: direct });
-      continue;
-    }
-    const fromDefault = textLocale === undefined ? undefined : ownText(entry, textLocale);
-    if (textLocale !== undefined && fromDefault !== undefined) {
-      localeSet.add(textLocale);
-      resolved.push({ key, sourceLocale: textLocale, text: fromDefault });
-      continue;
-    }
-    const fallback = firstEntryOf(entry);
-    // A message with no text in any locale is left out; the compile then names the message key a
-    // slot resolves to and nothing invented here fills it.
-    if (fallback !== undefined) {
-      localeSet.add(fallback[0]);
-      resolved.push({ key, sourceLocale: fallback[0], text: fallback[1] });
-    }
+    const painted = previewTextOf(entry, locale, textLocale);
+    localeSet.add(painted.locale);
+    if (painted.text !== undefined) entryLocales.set(key, painted.locale);
+    // A message with no text in any locale is stated by the placeholder, so the compile still sees
+    // the key the draft declares and the preview renders that key as itself; the strict build is
+    // where missing text refuses.
+    resolved.push({ key, locale: painted.locale, text: painted.text ?? UNWRITTEN_PREVIEW_SLOT });
   }
   const previewLocales = [...localeSet];
   const messages: [string, Readonly<Record<string, string>>][] =
     previewLocales.length === 1
       ? resolved.map(({ key, text }) => [key, { [locale]: text }])
-      : resolved.map(({ key, sourceLocale, text }) => [
+      : resolved.map(({ key, locale: sourceLocale, text }) => [
           key,
           Object.fromEntries(
             previewLocales.map((tag) => [
@@ -231,11 +285,14 @@ function previewDocument(document: AuthoringDocument, locale: string): Authoring
           ),
         ]);
   return {
-    ...document,
-    locales: previewLocales,
-    defaultLocale: locale,
-    // Preserve every own key for validation; assignment would treat `__proto__` as a setter.
-    messages: Object.fromEntries(messages),
+    document: {
+      ...document,
+      locales: previewLocales,
+      defaultLocale: locale,
+      // Preserve every own key for validation; assignment would treat `__proto__` as a setter.
+      messages: Object.fromEntries(messages),
+    },
+    entryLocales,
   };
 }
 
@@ -252,15 +309,100 @@ function previewFacts(report: ReportFacts): PreviewReportFacts {
   return facts;
 }
 
-/** A sealed report narrowed to the same body, for the members that answer from one. */
-function factsOf(report: EvaluationReport): PreviewReportFacts {
-  const { reportHash: _reportHash, ...facts } = report;
-  return previewFacts(facts);
-}
-
 /** The runtime's derived state with its report narrowed, for every member that answers with one. */
 function formStateOf(state: FormState): PreviewFormState {
   return { ...state, report: previewFacts(state.report) };
+}
+
+/**
+ * Every rule's declared reads, from the preview artifact's own dependency inspection.
+ *
+ * An artifact the inspection refuses has no order to derive reads from; the empty map then makes
+ * every rule's operands complete, which can only paint a failure, never hide one the engine
+ * decided.
+ */
+function ruleReadsOf(artifact: CompiledSchema): ReadonlyMap<string, readonly FieldRef[]> {
+  const inspection = inspectDeps(artifact);
+  if (!inspection.ok) return new Map();
+  return new Map(inspection.report.rules.map((rule) => [rule.ruleId, rule.reads] as const));
+}
+
+/**
+ * Every rule that decides exactly one binding, by rule id.
+ *
+ * The runtime's own `ruleTargets` states the one field a scoped rule names, or the list a
+ * `visible`/`enabled` rule names; a rule that names several bindings has no single control a
+ * `ruleId` could link to, so it states no entry. An item-scoped rule names its array container in
+ * `fieldId` and its row member in `targetFieldId`, so when `targetFieldId` is present it is the
+ * binding the rule decides.
+ */
+function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
+  const targets = new Map<string, string>();
+  for (const rule of rules) {
+    if (rule.scope === 'item' && rule.targetFieldId !== undefined) {
+      targets.set(rule.ruleId, rule.targetFieldId);
+      continue;
+    }
+    const [only, ...rest] = ruleTargets(rule);
+    if (only === undefined || rest.length > 0) continue;
+    targets.set(rule.ruleId, only);
+  }
+  return targets;
+}
+
+/**
+ * The compilation identity of the tables a preview compiled against.
+ *
+ * A declaration's columns, kind and hit policy are all derived from the document digest the
+ * compiler sealed, so the table, its version and that digest are the whole identity. The list is
+ * sorted because a host that reorders its table library has not changed a rule, and a reorder must
+ * not read as a behaviour change to a session holding values.
+ */
+function datasetHashOf(declarations: readonly CompiledDatasetDeclaration[]): string {
+  const pinned = declarations
+    .map(({ tableId, tableVersion, sha256 }) => ({ tableId, tableVersion, sha256 }))
+    .sort(
+      (left, right) =>
+        compareCodePoints(left.tableId, right.tableId) || left.tableVersion - right.tableVersion,
+    );
+  return canonicalHash(pinned);
+}
+
+/** The locales a preview's form paints, and the one it paints by default. */
+interface PreviewCatalogue {
+  readonly locales: readonly string[];
+  readonly defaultLocale: string;
+}
+
+/**
+ * The catalogue a preview's locale requests are resolved against: the locales its form paints,
+ * and the one it paints by default.
+ *
+ * `entryLocales` is the fallback's own answer for each written slot, so the set stated here is what
+ * the form is written in rather than the draft's declared set: `lang` and `dir`, and a host's
+ * language switcher, name a language on screen, and a request for a language the form holds no text
+ * in resolves to the default rather than to a language nobody wrote.
+ *
+ * The default answers such a request: the locale the author asked to see when the form paints text
+ * in it, otherwise the document's own text locale, otherwise the first painted locale in code-point
+ * order. Only a draft with no text in any locale states the requested locale on its own, because an
+ * empty catalogue would refuse the requests the preview still answers by painting each key as
+ * itself.
+ */
+function previewCatalogue(
+  entryLocales: ReadonlyMap<string, string>,
+  requested: string,
+  textLocale: string | undefined,
+): PreviewCatalogue {
+  const painted = new Set(entryLocales.values());
+  const locales = [...painted].sort(compareCodePoints);
+  const sole = locales[0];
+  if (sole === undefined) return { locales: [requested], defaultLocale: requested };
+  if (painted.has(requested)) return { locales, defaultLocale: requested };
+  if (textLocale !== undefined && painted.has(textLocale)) {
+    return { locales, defaultLocale: textLocale };
+  }
+  return { locales, defaultLocale: sole };
 }
 
 /** A session over the preview artifact, narrowed so no member states a digest. */
@@ -269,6 +411,17 @@ function previewEngine(engine: Engine): PreviewEngine {
   // ownership and the basis stay with the original, which commit reads without restoring a digest
   // into the value the caller holds.
   const candidates = new WeakMap<PreviewCandidate, EngineCandidate>();
+  // A preview session's layout, summary and row indexes are keyed by the object `getFormState`
+  // answers, so the narrowed wrapper is memoised against the engine's own state: allocating a
+  // fresh object per read would make `useSyncExternalStore` see a change on every poll.
+  let current: { readonly source: FormState; readonly narrowed: PreviewFormState } | undefined;
+  const formState = (): PreviewFormState => {
+    const source = engine.getFormState();
+    if (current !== undefined && current.source === source) return current.narrowed;
+    const narrowed = formStateOf(source);
+    current = { source, narrowed };
+    return narrowed;
+  };
   const narrowCandidate = (candidate: EngineCandidate): PreviewCandidate => {
     // Reading `candidate.report` seals the candidate report. `candidate.form.report` carries the
     // same unsealed report facts, so narrowing from `form` keeps preview staging zero-seal.
@@ -285,8 +438,8 @@ function previewEngine(engine: Engine): PreviewEngine {
   };
   return {
     ...engine,
-    getFormState: () => formStateOf(engine.getFormState()),
-    report: () => factsOf(engine.report()),
+    getFormState: formState,
+    report: () => formState().report,
     explainField: (fieldId, rowKey) => {
       const {
         reportHash: _reportHash,
@@ -346,14 +499,16 @@ function previewEngine(engine: Engine): PreviewEngine {
  * Compiles a preview of the document and returns an opaque handle over it.
  *
  * The artifact is the one a committed dispatch already compiled for this exact document, and only
- * when that draft serialises identically to the preview copy (which holds on the single-locale
- * fast path when every entry already declares the requested locale). Everything else compiles the
- * multi-locale fallback copy in closure scope.
+ * when that draft serialises identically to the preview copy (which holds when every entry
+ * already declares the requested locale and the draft declares that locale as its default).
+ * Everything else compiles the multi-locale fallback copy in closure scope.
  *
- * The ok arm's seven members are the whole surface: the preview marker, the source hash, the
- * derived state, the outstanding translation gaps and the two ways to evaluate more records. The
- * failure arm states the compiler's diagnostics, including an unsupported locale under a strict
- * request, and nothing else. No member states a report hash or a behaviour hash.
+ * The ok arm states the whole surface a form session binds and paints from: the preview marker,
+ * the draft identity, the declarations, the catalogue's locales, the rule reads, the layout, the
+ * messages, the derived state, the outstanding gaps and the two ways to evaluate more records.
+ * None of it reaches the compiled schema or either deployment digest. The failure arm states the
+ * compiler's diagnostics, including an unsupported locale under a strict request, and nothing
+ * else.
  */
 export function compilePreview(
   document: AuthoringDocument,
@@ -372,10 +527,13 @@ export function compilePreview(
   const sourceHash = canonicalHash(document);
   const source = serializeDocument(document);
   // The preview copy (multi-locale fallback, or single-locale fast path when complete) is built
-  // at most once: the held-artifact check needs its text, and a miss needs its text to compile.
+  // at most once: the held-artifact check needs its text, the compile needs both halves, and the
+  // message door needs the language each slot was compiled in.
+  let copy: PreviewCopy | undefined;
   let narrowedSource: string | undefined;
+  const previewCopyOf = (): PreviewCopy => (copy ??= previewCopy(document, selected.locale));
   const previewSource = (): string =>
-    (narrowedSource ??= serializeDocument(previewDocument(document, selected.locale)));
+    (narrowedSource ??= serializeDocument(previewCopyOf().document));
   // The only reusable artifact is the one a committed dispatch compiled from this exact document
   // object, and only while the draft still serialises to the exact source the preview would
   // compile (for example, on the single-locale fast path). A caller cannot supply one: a hash and
@@ -402,10 +560,61 @@ export function compilePreview(
   }
   const evaluatePreview = (record: EvaluationInput, environment: EvaluationEnv = {}): FormState =>
     describeFormState(artifact, record, environment);
+  const catalogue = previewCatalogue(
+    previewCopyOf().entryLocales,
+    selected.locale,
+    documentTextLocale(document),
+  );
+  // A key renders the text the preview compiled for it. The fallback compiles each written slot in
+  // exactly one language, so the compile's own map is the only language that slot has words in;
+  // reading the artifact at any other catalogued language would paint the placeholder that
+  // satisfied the compile. The request still resolves, which is what keeps a malformed tag refused.
+  const formatMessage = (
+    key: string,
+    locale?: string,
+    params: Readonly<Record<string, MessageParam>> = {},
+  ): string => {
+    const resolution = resolveSchemaLocale(catalogue, locale);
+    if (!resolution.ok) {
+      throw new AxiomError(
+        'ENGINE_ERROR',
+        `no catalogue locale answers ${locale === undefined ? 'the document default' : JSON.stringify(locale)}: ${resolution.reason}`,
+      );
+    }
+    // A key the draft does not declare, or declares but has written in no locale, is a state to
+    // paint rather than a crash, once the request's locale has been validated.
+    const compiledLocale = previewCopyOf().entryLocales.get(key);
+    if (compiledLocale === undefined) return key;
+    const compiled = artifact.messages?.[key]?.[compiledLocale];
+    if (compiled === undefined) return key;
+    // A `string` entry is authored source text, and no runtime parses message text. The preview
+    // compiles its own copy, so this is an inconsistent artifact rather than a slot to paint, and
+    // refusing it keeps the key from standing in for a sentence the author wrote.
+    if (typeof compiled === 'string') {
+      throw new AxiomError(
+        'ENGINE_ERROR',
+        `message ${JSON.stringify(key)} entry \`${compiledLocale}\` is authored source text, not a compiled message; a runtime never parses message text`,
+      );
+    }
+    return formatCompiledMessage(compiled, compiledLocale, params);
+  };
   const handle: PreviewSuccess = {
     ok: true,
     previewOnly: true,
     sourceHash,
+    datasetHash: datasetHashOf(resolved.declarations),
+    schemaId: artifact.schemaId,
+    fields: artifact.fields,
+    locales: catalogue.locales,
+    defaultLocale: catalogue.defaultLocale,
+    ...(artifact.primaryGateId === undefined ? {} : { primaryGateId: artifact.primaryGateId }),
+    ...(artifact.context === undefined ? {} : { contextRoots: artifact.context.roots }),
+    ruleReads: ruleReadsOf(artifact),
+    ruleTargets: ruleTargetMapOf(artifact.rules ?? []),
+    formatMessage,
+    hasMessage: (key) => Object.hasOwn(document.messages, key),
+    resolveLocale: (requested) => resolveSchemaLocale(catalogue, requested),
+    evaluateLayout: (record, environment) => evaluatePresentation(artifact, record, environment),
     state: formStateOf(evaluatePreview(input, env)),
     translationGaps: translationGaps(document),
     evaluatePreview: (record, environment) => formStateOf(evaluatePreview(record, environment)),
@@ -414,6 +623,7 @@ export function compilePreview(
         createEngine(artifact, {
           input: config.input ?? { values: {} },
           ...(config.env === undefined ? {} : { env: config.env }),
+          ...(config.identity === undefined ? {} : { identity: config.identity }),
           ports: config.ports ?? {},
         }),
       ),

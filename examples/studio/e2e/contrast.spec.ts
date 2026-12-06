@@ -14,7 +14,7 @@ async function chooseScheme(page: Page, scheme: 'light' | 'dark' | 'auto'): Prom
 
 async function openFixtureHere(page: Page): Promise<void> {
   await page.locator('[data-fixture="time_window_booking"]').click();
-  await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+  await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
 }
 
 test.describe('the studio meets WCAG AA', () => {
@@ -42,7 +42,7 @@ test.describe('the studio meets WCAG AA', () => {
     expect(await contrastFailures(page), 'gallery settings contrast').toEqual([]);
     await page.locator('.ax-settings__summary').click();
     await openFixtureHere(page);
-    for (const tab of ['Questions', 'Checks', 'Preview', 'Publish']) {
+    for (const tab of ['Questions', 'Checks', 'Preview', 'Source', 'Publish']) {
       await pageTab(page, tab).click();
       expect(await contrastFailures(page), `${tab} contrast`).toEqual([]);
     }
@@ -73,6 +73,8 @@ test.describe('the studio meets WCAG AA', () => {
     await expect(page.getByRole('heading', { name: 'Admin Studio' })).toBeVisible();
     await chooseScheme(page, 'light');
     await openFixtureHere(page);
+    // The source editor's syntax tokens are the one painted surface the other tabs do not read.
+    await pageTab(page, 'Source').click();
     expect(await contrastFailures(page)).toEqual([]);
   });
 });

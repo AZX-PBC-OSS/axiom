@@ -6,7 +6,7 @@ import { hostCopy } from '@azx-pbc/axiom-native/copy';
  *
  * A CLDR `one` arm is selected by 1, 21, 31 and 101 in Russian, so an arm that writes a literal
  * `1` into its sentence prints the wrong number as soon as the count is twenty-one. The parity
- * gate compares one probe per key and cannot see this, because it reads the key at two; these
+ * gate compares one sample per key and cannot see this, because it reads the key at two; these
  * cases read the arm a literal would break.
  *
  * `unanswered` and `freeformTagsCount` are `FormCopy`-only keys with no native counterpart, so

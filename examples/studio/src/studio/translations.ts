@@ -12,6 +12,25 @@ import { missingMessageLocales } from '@azx-pbc/axiom-form-builder';
  * with the builder's `importTranslations`, one `(messageKey, locale)` entry at a time.
  */
 
+/** The locale-bearing part of a document, also accepted by the copy catalogue's small inputs. */
+export interface DocumentLocaleShape {
+  readonly defaultLocale?: string | undefined;
+  readonly locales?: readonly string[] | undefined;
+  readonly messages?: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
+}
+
+/** The locales a document declares, or the sole locale its catalogue already carries. */
+export function documentLocales(document: DocumentLocaleShape): readonly string[] {
+  if (document.locales !== undefined) return document.locales;
+  const found = new Set<string>();
+  for (const entry of Object.values(document.messages ?? {})) {
+    for (const locale of Object.keys(entry)) found.add(locale);
+  }
+  // A blank draft has no catalogue to infer from. Its explicit default, or the gallery's English
+  // starting language, is the only honest fallback; a non-empty valid catalogue has one locale.
+  return found.size === 0 ? [document.defaultLocale ?? 'en'] : [...found];
+}
+
 /** How many `(messageKey, locale)` entries a build is still missing. */
 export function outstandingCount(document: AuthoringDocument): number {
   return exportMissingTranslations(document).length;
@@ -31,7 +50,7 @@ export interface MissingLocaleReport {
  * the report and the readiness gate cannot disagree.
  */
 export function missingReport(document: AuthoringDocument): readonly MissingLocaleReport[] {
-  const locales = document.locales ?? [document.defaultLocale ?? 'en'];
+  const locales = documentLocales(document);
   const defaultLocale = document.defaultLocale ?? locales[0] ?? 'en';
   const catalogue = { locales, defaultLocale, messages: document.messages };
   const keys = Object.keys(document.messages);

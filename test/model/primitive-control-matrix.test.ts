@@ -36,7 +36,7 @@ import type {
 
 const VALUE_FIELD = 'f_value';
 const TARGET_FIELD = 'f_target';
-const PROBE_RULE_ID = 'r_probe';
+const PRESENCE_CHECK_RULE_ID = 'r_presence_check';
 const MESSAGE_KEY = 'msg.one';
 const VALUE_PATH = `$.values.${VALUE_FIELD}`;
 
@@ -50,7 +50,7 @@ const BOUNDED_CONTROL: Control = 'slider';
 /** The one locale and one message every fixture document declares. */
 const MESSAGES = { [MESSAGE_KEY]: { en: 'One.' } } as const;
 
-/** The stance the probes state when a body value is not a client claim. */
+/** The stance the matrix cases state when a body value is not a client claim. */
 const TRUSTED_HOST: SubmissionTrust = {
   kind: 'trusted-host',
   reason: 'the fixture body was authorised before this call',
@@ -266,7 +266,8 @@ const PRIMITIVE_CASES = {
     ],
   },
   address: {
-    valid: { line1: '1 Main St', city: 'Springfield', postalCode: '12345', country: 'AU' },
+    // A partial geocoder reply may omit the optional postal code, `MODEL-2.1.25`.
+    valid: { line1: '1 Main St', city: 'Springfield', country: 'AU' },
     edges: [
       {
         label: 'an unclosed member',
@@ -741,10 +742,10 @@ function fieldsFor(
   return fields;
 }
 
-/** The probe rule that reads an absent value, so its undetermined result is observable. */
-function probeRule(): Record<string, unknown> {
+/** The validation rule that reads an absent value, so its undetermined result is observable. */
+function presenceCheckRule(): Record<string, unknown> {
   return {
-    ruleId: PROBE_RULE_ID,
+    ruleId: PRESENCE_CHECK_RULE_ID,
     kind: 'validate',
     scope: 'field',
     fieldId: VALUE_FIELD,
@@ -760,7 +761,7 @@ type FixtureMode = 'valid' | 'required' | 'optional';
 /**
  * One minimal document: one field, one locale, one message, and only the rule a mode needs.
  *
- * `required` states the unconditional requirement and one probe rule that reads the value, so
+ * `required` states the unconditional requirement and one validation rule that reads the value, so
  * an absent value is both a decided `required` blocker and an `UNKNOWN` rule result. `optional`
  * states no requirement and no rule, which is what makes absence admissible.
  */
@@ -777,7 +778,7 @@ function documentFor(
     defaultLocale: 'en',
     fields: fieldsFor(primitive, control, mode === 'required' ? { required: true } : {}),
     messages: MESSAGES,
-    rules: mode === 'required' ? [probeRule()] : [],
+    rules: mode === 'required' ? [presenceCheckRule()] : [],
   };
 }
 
@@ -860,7 +861,7 @@ describe('the primitive/control matrix', () => {
 
       const source = documentFor(primitive, 'barcode', 'valid');
       if (primitive === 'signature_ref') {
-        // Coverage is legal only on signature_capture. Remove it so this probe reaches the
+        // Coverage is legal only on signature_capture. Remove it so this case reaches the
         // control pairing rather than being refused early for an unrelated `covers` member.
         const fields = fieldsFor(primitive, 'barcode');
         const first = fields[0];
@@ -972,10 +973,12 @@ describe('an absent value', () => {
 
     expect(outcome.outcome).toBe('evaluated');
     if (outcome.outcome === 'refused') return;
-    // The probe rule reads the value the record does not carry, so its result is undetermined.
+    // The validation rule reads the value the record does not carry, so its result is undetermined.
     expect(outcome.report.status).toBe('UNKNOWN');
-    const probe = outcome.report.rules.find((rule) => rule.ruleId === PROBE_RULE_ID);
-    expect(probe?.status).toBe('UNKNOWN');
+    const presenceCheck = outcome.report.rules.find(
+      (rule) => rule.ruleId === PRESENCE_CHECK_RULE_ID,
+    );
+    expect(presenceCheck?.status).toBe('UNKNOWN');
     // The requirement is a decided, blocking fact rather than an undetermined rule result.
     expect(outcome.readiness.verdict).toBe('BLOCKED');
     expect(outcome.readiness.blockers).toContainEqual(

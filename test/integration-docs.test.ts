@@ -32,8 +32,8 @@ const CONSUMER_PARENT = join(ROOT, 'examples', 'web');
 const CORPUS = join(ROOT, 'spec', 'corpus', 'integration', 'snippets.json');
 
 /**
- * A hang guard for the packed-consumer setup and the two child `tsc` runs, never a latency
- * budget. Every assertion reads what the compiler printed; none compares elapsed time.
+ * A hang guard for the packed-consumer setup and each child `tsc` run, never a latency budget.
+ * Every assertion reads what the compiler printed; none compares elapsed time.
  */
 const HANG_GUARD_MS = 120_000;
 
@@ -43,7 +43,7 @@ interface Packed {
 }
 
 /**
- * Packed and installed in `beforeAll`, not at module scope: seven `pnpm pack` runs and the
+ * Packed and installed in `beforeAll`, not at module scope: eight `pnpm pack` runs and the
  * consumer's install are exactly the work a hang guard should bound, and module-scope setup has
  * no budget at all.
  */
@@ -170,6 +170,12 @@ function prepareConsumer(): void {
   writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
 }
 
+/**
+ * The compiler settings a consumer's own program uses: the floor's strict switches,
+ * `moduleResolution: bundler` for the exports maps, and `lib.dom` because the web guides are
+ * browser code. `skipLibCheck` is off, so the check also reaches the declaration files the
+ * tarballs install.
+ */
 const TSCONFIG = {
   compilerOptions: {
     strict: true,
@@ -189,22 +195,83 @@ const TSCONFIG = {
   },
 };
 
-function typecheck(files: readonly string[]): string {
+/**
+ * React Native's `globals.d.ts` redeclares `FormData`, `AbortController`, `Blob`, `URL` and the
+ * rest against `lib.dom.d.ts`, and three diagnostics sit inside its own generated declarations,
+ * so no `lib` reaches a clean program: a snippet whose imports reach React Native is checked with
+ * `skipLibCheck` on, and its own errors still surface because they land in its file, not a
+ * `.d.ts`. Every other snippet keeps the declaration check above.
+ */
+const REACT_NATIVE_TSCONFIG = {
+  ...TSCONFIG,
+  compilerOptions: { ...TSCONFIG.compilerOptions, skipLibCheck: true },
+};
+
+/** One `tsc` program: the tsconfig file it is written to, its settings, and its snippet files. */
+interface SnippetProgram {
+  /** The tsconfig file stem this program is compiled under. */
+  readonly name: string;
+  readonly config: typeof TSCONFIG;
+  readonly files: readonly string[];
+}
+
+function typecheck(program: SnippetProgram): string {
+  const project = `${program.name}.tsconfig.json`;
   writeFileSync(
-    join(packed.dir, 'tsconfig.json'),
-    JSON.stringify({ ...TSCONFIG, include: files }),
+    join(packed.dir, project),
+    JSON.stringify({ ...program.config, include: program.files }),
     'utf8',
   );
   try {
     execFileSync(
       process.execPath,
-      [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '--project', 'tsconfig.json'],
+      [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '--project', project],
       { cwd: packed.dir, stdio: 'pipe', timeout: HANG_GUARD_MS },
     );
     return '';
   } catch (error) {
     return diagnosticsOf(error);
   }
+}
+
+/**
+ * The module specifiers whose import graph reaches React Native: the renderer itself and its
+ * subpaths, a `react-native-*` sibling (`react-native-safe-area-context`), and the native
+ * renderer, whose declarations import the renderer's types.
+ */
+const REACT_NATIVE_SPECIFIER = /^(?:@azx-pbc\/axiom-native|react-native)(?:[-/]|$)/u;
+
+/**
+ * Whether a snippet's imports reach React Native, which is what pairs `lib.dom` with redeclared
+ * globals. A specifier no module resolves matches nothing.
+ */
+function importsReactNative(source: string): boolean {
+  for (const match of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/gu)) {
+    if (REACT_NATIVE_SPECIFIER.test(match[1] ?? '')) return true;
+  }
+  return false;
+}
+
+/**
+ * Writes every snippet to the consumer and pairs it with the program whose settings can check it.
+ * Index-based names survive the split, so a diagnostic still names `snippet-NN.tsx` whatever
+ * program reported it.
+ */
+function snippetPrograms(
+  snippets: readonly { readonly source: string }[],
+): readonly SnippetProgram[] {
+  const plain: string[] = [];
+  const native: string[] = [];
+  snippets.forEach((snippet, index) => {
+    const file = `snippet-${String(index).padStart(2, '0')}.tsx`;
+    writeFileSync(join(packed.dir, file), snippet.source, 'utf8');
+    (importsReactNative(snippet.source) ? native : plain).push(file);
+  });
+  return [
+    { name: 'tsconfig', config: TSCONFIG, files: plain },
+    { name: 'tsconfig.react-native', config: REACT_NATIVE_TSCONFIG, files: native },
+    // A batch no snippet landed in has no program to run, and `tsc` refuses an empty `include`.
+  ].filter((program) => program.files.length > 0);
 }
 
 /** `execFileSync` attaches the piped stdout and stderr of the failed compiler to the error. */
@@ -221,7 +288,7 @@ function diagnosticsOf(error: unknown): string {
  * The names the reference preview page exports.
  *
  * A guide may cite the preview example as a surface a host reads (`previewPage()` is the page
- * that example renders), and that name is not one of the seven packages'. Reading the example's
+ * that example renders), and that name is not one of the eight packages'. Reading the example's
  * own exports keeps the gate's claim true: every name it admits is a declaration the repository
  * ships, and a rename in either place is a failure rather than a stale allow-list entry.
  */
@@ -296,9 +363,12 @@ const FOREIGN_IDENTIFIERS: ReadonlySet<string> = new Set([
   'DateInput', // Mantine's date control
   'DatabaseSync', // node:sqlite
   'KeyboardAvoidingView', // react-native layout primitive
+  'SafeAreaProvider', // react-native-safe-area-context's root provider
   'SafeAreaView', // react-native layout primitive
   'ScrollView', // react-native layout primitive
   'View', // react-native layout primitive
+  'commitSubmission', // the mobile example's own store module (`src/offline/submit.ts`)
+  'migrate', // the same example's schema migration (`src/offline/store.ts`)
   'openDeviceStore', // the host function an offline guide invents
   'useWindowDimensions', // react-native hook
 ]);
@@ -335,13 +405,11 @@ describe('the guide snippets', () => {
         }[];
       };
       expect(corpus.snippets.length).toBeGreaterThan(0);
-      const files: string[] = [];
-      corpus.snippets.forEach((snippet, index) => {
-        const file = `snippet-${String(index).padStart(2, '0')}.tsx`;
-        writeFileSync(join(packed.dir, file), snippet.source, 'utf8');
-        files.push(file);
-      });
-      expect(typecheck(files)).toBe('');
+      const programs = snippetPrograms(corpus.snippets);
+      // Every snippet belongs to exactly one program: a partition that dropped one would check
+      // nothing about it and still be green.
+      expect(programs.flatMap((program) => program.files)).toHaveLength(corpus.snippets.length);
+      for (const program of programs) expect(typecheck(program), program.name).toBe('');
     },
     HANG_GUARD_MS,
   );
@@ -354,10 +422,68 @@ describe('the guide snippets', () => {
         "import { useNoSuchHook } from '@azx-pbc/axiom-react';\nuseNoSuchHook('f_note');\n",
         'utf8',
       );
-      expect(typecheck(['planted.tsx'])).toContain('TS2305');
+      // A missing export is the snippet's own error, which `skipLibCheck` does not reach, even
+      // when React Native's globals are in the same program.
+      writeFileSync(
+        join(packed.dir, 'planted.react-native.tsx'),
+        "import { View } from 'react-native';\nimport { useNoSuchHook } from '@azx-pbc/axiom-react';\n\nexport const view = <View />;\nuseNoSuchHook('f_note');\n",
+        'utf8',
+      );
+      expect(typecheck({ name: 'planted', config: TSCONFIG, files: ['planted.tsx'] })).toContain(
+        'TS2305',
+      );
+      expect(
+        typecheck({
+          name: 'planted.react-native',
+          config: REACT_NATIVE_TSCONFIG,
+          files: ['planted.react-native.tsx'],
+        }),
+      ).toMatch(/planted\.react-native\.tsx\(\d+,\d+\): error TS2305/u);
     },
     HANG_GUARD_MS,
   );
+
+  it(
+    'checks declaration files in the plain program and relaxes only the one React Native forces',
+    () => {
+      // A declaration file the repository owns stands in for the packed tarballs' own: the plain
+      // program reports an error inside it and the relaxed one cannot, which is the difference the
+      // split exists for. Losing it would make this lane quietly stop checking what a consumer
+      // installs.
+      writeFileSync(
+        join(packed.dir, 'declarations.d.ts'),
+        'export interface Base {\n  readonly value: string;\n}\nexport interface Derived extends Base {\n  readonly value: number;\n}\n',
+        'utf8',
+      );
+      const files = ['declarations.d.ts'];
+      expect(typecheck({ name: 'declarations', config: TSCONFIG, files })).toContain(
+        'declarations.d.ts',
+      );
+      expect(
+        typecheck({
+          name: 'declarations.react-native',
+          config: REACT_NATIVE_TSCONFIG,
+          files,
+        }),
+      ).toBe('');
+    },
+    HANG_GUARD_MS,
+  );
+
+  it('reads the imports that pull React Native into a program', () => {
+    // The two programs above differ only in whether they check third-party declarations, so a
+    // snippet's import graph decides which one can check it.
+    expect(importsReactNative("import { View } from 'react-native';\n")).toBe(true);
+    expect(importsReactNative("import { FormProvider } from '@azx-pbc/axiom-native';\n")).toBe(
+      true,
+    );
+    expect(importsReactNative("const m = await import('react-native-safe-area-context');\n")).toBe(
+      true,
+    );
+    expect(importsReactNative("import { FormProvider } from '@azx-pbc/axiom-react';\n")).toBe(
+      false,
+    );
+  });
 
   it('reads the API shape of a backticked name, and prose as neither', () => {
     // The gate below can only bite if the extractor sees something; this states what it sees,

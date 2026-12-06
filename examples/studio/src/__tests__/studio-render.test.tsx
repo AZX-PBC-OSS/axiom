@@ -2,22 +2,22 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
-import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
-import { createEmptySchema } from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, PreviewSuccess } from '@azx-pbc/axiom-builder';
+import { compilePreview, createEmptySchema } from '@azx-pbc/axiom-builder';
 import { StudioPreview } from '../preview-pane.js';
 import { multiColumnRequest } from '../fixtures/multi-column-request.js';
 import { multiLocaleFeedback } from '../fixtures/multi-locale-feedback.js';
-import { previewDraft } from '../studio/preview.js';
 import { buildDraft, publishDraft, reviewedDocument } from '../studio/publish.js';
 import { capture, importJsonSuite, replay } from '../studio/scenarios.js';
 import { PublishPanel } from '../publish-panel.js';
 import { StudioCopyContext, studioCopy } from '../copy.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * Mounted assertions over the studio's real form and page wiring.
  *
  * The headless fixture loop lives in `studio.e2e.test.ts`. This file mounts the React bindings and
- * page because a preview nobody renders is not a preview: labels come from the artifact's own
+ * page because a preview nobody renders is not a preview: labels come from the handle's own
  * catalogue, writes reach capture and publish, and locale, rule and fixture changes open the right
  * session.
  */
@@ -28,6 +28,15 @@ afterEach(cleanup);
 beforeEach(() => {
   globalThis.localStorage.clear();
 });
+
+/** One draft's live preview, refusing a fixture the builder cannot preview at all. */
+function previewOf(document: AuthoringDocument, locale?: string): PreviewSuccess {
+  const preview = compilePreview(document, locale === undefined ? {} : { locale });
+  if (!preview.ok) {
+    throw new Error(`the fixture produced no preview: ${JSON.stringify(preview.diagnostics)}`);
+  }
+  return preview;
+}
 
 /** The English fixture the page tests drive; its one declared locale is complete. */
 const document = multiColumnRequest;
@@ -51,15 +60,14 @@ describe('the studio preview', () => {
       layout: [{ kind: 'field', fieldId: 'f_note' }],
       messages: { 'field.f_note': { en: 'Note' } },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(stringCheckbox);
-    if (!draft.artifact.ok) throw new Error('the string checkbox did not build');
+    const draft = previewOf(stringCheckbox);
     const { container } = render(
       <StudioPreview
-        draft={draft}
         document={stringCheckbox}
         initialValues={{ f_note: 'yes' }}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
@@ -93,18 +101,17 @@ describe('the studio preview', () => {
         'option.no': { en: 'No' },
       },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(booleanDocument);
-    if (!draft.artifact.ok) throw new Error('the boolean choice did not build');
+    const draft = previewOf(booleanDocument);
     let observed: unknown;
     render(
       <StudioPreview
-        draft={draft}
         document={booleanDocument}
         initialValues={{ f_agree: true }}
         locale="en"
         onValueChange={(_fieldId, value) => {
           observed = value;
         }}
+        preview={draft}
       />,
     );
 
@@ -115,15 +122,14 @@ describe('the studio preview', () => {
   });
 
   it('previews masked, read-only and withheld principals without exposing the entered value', () => {
-    const draft = previewDraft(document);
-    if (!draft.artifact.ok) throw new Error('the fixture did not build');
+    const draft = previewOf(document);
     const { container } = render(
       <StudioPreview
-        draft={draft}
         document={document}
         initialValues={{ f_request_title: 'A private request', f_quantity: 2 }}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
@@ -143,22 +149,20 @@ describe('the studio preview', () => {
     expect(container.textContent).not.toContain('A private request');
   });
 
-  it('renders the strict artifact through the React bindings and shows a rule failure as it is typed', () => {
-    const draft = previewDraft(document);
-    expect(draft.artifact.ok).toBe(true);
-    if (!draft.artifact.ok) return;
+  it('renders the live preview through the React bindings and shows a rule failure as it is typed', () => {
+    const draft = previewOf(document);
 
     const { container, rerender } = render(
       <StudioPreview
-        draft={draft}
         document={document}
         initialValues={{}}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
-    expect(container.querySelector('[data-studio-preview="strict"]')).not.toBeNull();
+    expect(container.querySelector('[data-studio-preview="live"]')).not.toBeNull();
     expect(screen.getByLabelText('What is being requested?')).toBeDefined();
     expect(screen.getByLabelText('Quantity')).toBeDefined();
     expect(screen.getByLabelText('Category')).toBeDefined();
@@ -170,21 +174,26 @@ describe('the studio preview', () => {
     for (const id of describedBy ?? []) {
       expect(container.querySelector(`[id="${id}"]`)).not.toBeNull();
     }
-    // The option labels are the artifact's own catalogue entries, not the codes.
+    // The option labels are the draft's own catalogue entries, not the codes.
     expect(screen.getByRole('option', { name: 'Standard' })).toBeDefined();
     expect(screen.getByRole('option', { name: 'Urgent' })).toBeDefined();
 
     // A blocking `validate` rule reports as the value is typed, in the message the document
-    // declares for it.
+    // declares for it: once beside the control it belongs to, and once in the announced summary
+    // at the top of the preview.
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '0' } });
-    expect(screen.getByText('The quantity must be at least one.')).toBeDefined();
+    expect(screen.getAllByText('The quantity must be at least one.')).toHaveLength(2);
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('Quantity')).toBeDefined();
+    expect(within(alert).getByText('The quantity must be at least one.')).toBeDefined();
 
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     expect(screen.queryByText('The quantity must be at least one.')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
-    // An edit in the editor produces a new strict artifact. The pane must mount a new session
-    // for it — a provider refuses a different artifact — and the new label must be the one a
-    // device reads.
+    // An edit in the editor produces a new preview. The pane must mount a new session for it,
+    // because a provider refuses a different draft, and the new label must be the one the author
+    // wrote.
     const quantity = document.messages['field.f_quantity'] ?? {};
     const edited = {
       ...document,
@@ -208,11 +217,11 @@ describe('the studio preview', () => {
     };
     rerender(
       <StudioPreview
-        draft={previewDraft(edited)}
         document={edited}
         initialValues={{ f_quantity: 2 }}
         locale="en"
         onValueChange={() => undefined}
+        preview={previewOf(edited)}
       />,
     );
     const editedControl = screen.getByLabelText('How many are needed?');
@@ -252,15 +261,14 @@ describe('the studio preview', () => {
       ],
       messages: { 'field.f_quantity': { en: 'Quantity' } },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(requiredDocument);
-    if (!draft.artifact.ok) throw new Error('the required fixture did not build');
+    const draft = previewOf(requiredDocument);
     const { container } = render(
       <StudioPreview
-        draft={draft}
         document={requiredDocument}
         initialValues={{}}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
@@ -277,82 +285,94 @@ describe('the studio preview', () => {
     expect(described).toContain('Quantity');
   });
 
-  it('changes the locale of a mounted strict preview', () => {
+  it('changes locale without remounting the preview session', () => {
     const { rerender } = render(
       <StudioPreview
-        draft={previewDraft(multiLocaleFeedback)}
         document={multiLocaleFeedback}
         initialValues={{}}
         locale="en"
         onValueChange={() => undefined}
+        preview={previewOf(multiLocaleFeedback)}
       />,
     );
-    expect(screen.getByLabelText('How was your experience?')).toBeDefined();
+    const control = screen.getByLabelText('How was your experience?');
+    control.focus();
+    expect(globalThis.document.activeElement).toBe(control);
 
     rerender(
       <StudioPreview
-        draft={previewDraft(multiLocaleFeedback, { locale: 'es' })}
         document={multiLocaleFeedback}
         initialValues={{}}
         locale="es"
         onValueChange={() => undefined}
+        preview={previewOf(multiLocaleFeedback, 'es')}
       />,
     );
 
-    // The same control, reading the survey's own Spanish catalogue: the artifact carries both
-    // texts, so the switch is the renderer choosing a locale, not a translation step.
-    expect(screen.getByLabelText('¿Cómo fue su experiencia?')).toBeDefined();
+    // The same control, reading the survey's own Spanish catalogue: the preview carries the one
+    // language it was asked for, so the switch is the renderer choosing a locale, not a
+    // translation step. Keeping focus proves the locale did not remount the session.
+    expect(screen.getByLabelText('¿Cómo fue su experiencia?')).toBe(control);
+    expect(globalThis.document.activeElement).toBe(control);
   });
 
-  it('names a stale preview as the last build, not the current draft', () => {
-    // Removing every field unbuilds the draft while the previous schema survives beside it: the
-    // pane must show that older form and say so, not pass the edits off as current.
-    const built = previewDraft(document);
-    if (!built.artifact.ok) throw new Error('the completed fixture did not build');
+  it('names a stale preview as the last one that compiled, not the current draft', () => {
+    // Removing every field leaves rules that name the removed questions, so no preview compiles
+    // while the previous one survives beside it: the pane must show that older form and say so,
+    // not pass the edits off as current.
+    const built = previewOf(document);
     const emptied: AuthoringDocument = { ...document, fields: [], layout: [] };
-    const draft = previewDraft(emptied);
-    expect(draft.artifact.ok).toBe(false);
+    const draft = compilePreview(emptied);
+    if (draft.ok) throw new Error('the emptied fixture still compiled a preview');
+    expect(draft.diagnostics.length).toBeGreaterThan(0);
     const { container } = render(
       <StudioPreview
-        draft={draft}
         document={emptied}
+        fallback={built}
         initialValues={{}}
         locale="en"
-        fallback={built.artifact.schema}
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
-    expect(container.querySelector('[data-preview-stale="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-studio-preview="stale"]')).not.toBeNull();
     expect(
       screen.getByText(
         'Showing the last version that built. Your latest edits are not in this preview.',
       ),
     ).toBeDefined();
+    // The compiler's own reasons sit beside the form they kept off the screen.
+    const diagnostics = container.querySelector('[data-draft-diagnostics]');
+    expect(diagnostics?.querySelectorAll('[data-diagnostic]').length).toBe(
+      draft.diagnostics.length,
+    );
   });
 
-  it('states the opaque pane is a list of questions, not the form', () => {
-    // The studio's own starting point: an empty document admits no compile, and with no older
-    // schema beside it the preview says what it is rather than showing a blank form.
+  it('states why a draft no preview has ever shown cannot be painted', () => {
+    // The studio's own starting point: an empty document compiles to nothing at all, and a
+    // session that has never previewed has no older form to fall back to. The pane names the
+    // work outstanding and the compiler's own finding rather than showing a blank form.
     const empty = createEmptySchema({
       schemaId: 'studio_empty',
       defaultLocale: 'en',
       locales: ['en', 'es'],
     });
-    const draft = previewDraft(empty);
-    expect(draft.artifact.ok).toBe(false);
+    const draft = compilePreview(empty);
+    expect(draft.ok).toBe(false);
     const { container } = render(
       <StudioPreview
-        draft={draft}
         document={empty}
         initialValues={{}}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
     expect(container.querySelector('[data-studio-preview="opaque"]')).not.toBeNull();
-    expect(
-      screen.getByText('The form cannot be shown yet. What follows is a list of its questions.'),
-    ).toBeDefined();
+    expect(screen.getByText('This form is not finished. 1 problem needs fixing.')).toBeDefined();
+    expect(container.querySelector('[data-diagnostic]')?.textContent ?? '').toContain(
+      'at least 1 entry',
+    );
   });
 });
 
@@ -380,8 +400,8 @@ describe('the studio page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Time-window booking' }));
     expect(screen.getByRole('heading', { name: 'Time-window booking' })).toBeDefined();
-    // The fixture carries all the text it declares, so the pane opens on the strict form.
-    expect(container.querySelector('[data-studio-preview="strict"]')).not.toBeNull();
+    // The fixture carries all the text it declares, so the pane opens on its own live form.
+    expect(container.querySelector('[data-studio-preview="live"]')).not.toBeNull();
     expect(globalThis.document.querySelector('[data-outstanding]')?.textContent).toBe(
       'Every sentence has a translator’s text.',
     );
@@ -396,7 +416,7 @@ describe('the studio page', () => {
 });
 
 describe('fixture previews', () => {
-  it('keeps the current record when a locale change remounts the preview', () => {
+  it('keeps the current record when the preview locale changes', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
     fireEvent.change(screen.getByLabelText('How was your experience?'), {
@@ -410,7 +430,7 @@ describe('fixture previews', () => {
     fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
 
     // The survey's own Spanish catalogue supplies the label, and the record the author typed
-    // survives the remount the locale change makes.
+    // survives the in-place locale change.
     expect(screen.getByLabelText('¿Qué salió mal?')).toHaveProperty(
       'value',
       'The follow-up was slow.',
@@ -421,7 +441,7 @@ describe('fixture previews', () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Offline assessment' }));
 
-    expect(container.querySelector('[data-studio-preview="strict"]')).not.toBeNull();
+    expect(container.querySelector('[data-studio-preview="live"]')).not.toBeNull();
     expect(screen.getByLabelText('Reading')).toBeDefined();
     expect(screen.getAllByText('Photographs').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Signature').length).toBeGreaterThan(0);
@@ -491,7 +511,7 @@ describe('scenario import and publishing', () => {
     expect(container.querySelector('[data-run-note]')?.textContent).toBe('Prueba guardada.');
   });
 
-  it('captures the record the author filled in the strict preview', () => {
+  it('captures the record the author filled in the live preview', () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
@@ -573,18 +593,16 @@ describe('scenario import and publishing', () => {
     expect(screen.getByText('Checked. Publishing will make this version live.')).toBeDefined();
   });
 
-  it('does not call a behaviour change ready when its revision is refused', () => {
+  it('does not call a behaviour change ready when its revision is refused', async () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
 
     // Move one rule's behaviour without advancing the edition: the same change an author makes
     // by editing the sentence, stated through the source door the workspace already owns.
     fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
-    const source = container.querySelector<HTMLTextAreaElement>('#source-text')?.value ?? '';
+    const source = sourceEditorText();
     expect(source).toContain('f_quantity >= 1');
-    fireEvent.change(screen.getByLabelText('Form text'), {
-      target: { value: source.replace('f_quantity >= 1', 'f_quantity >= 2') },
-    });
+    await replaceSourceEditorText(source.replace('f_quantity >= 1', 'f_quantity >= 2'));
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
 
@@ -646,7 +664,7 @@ describe('scenario import and publishing', () => {
   });
 
   it('publishes with the imported suite that just replayed successfully', () => {
-    const built = previewDraft(document).artifact;
+    const built = buildDraft(document);
     if (!built.ok) throw new Error('the completed fixture did not build');
     const source = JSON.stringify({
       suiteVersion: 1,
@@ -872,15 +890,14 @@ describe('the preview layout', () => {
         'layout.three': { en: 'Three' },
       },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(wizardDocument);
-    if (!draft.artifact.ok) throw new Error('the wizard fixture did not build');
+    const draft = previewOf(wizardDocument);
     render(
       <StudioPreview
-        draft={draft}
         document={wizardDocument}
         initialValues={{ f_show: true }}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
@@ -928,16 +945,15 @@ describe('the preview layout', () => {
         'layout.step': { es: 'Paso' },
       },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(localisedLayout, { locale: 'es' });
-    if (!draft.artifact.ok) throw new Error('the localised layout did not build');
+    const draft = previewOf(localisedLayout, 'es');
     const { container } = render(
       <StudioCopyContext.Provider value={studioCopy('es')}>
         <StudioPreview
-          draft={draft}
           document={localisedLayout}
           initialValues={{}}
           locale="es"
           onValueChange={() => undefined}
+          preview={draft}
         />
       </StudioCopyContext.Provider>,
     );
@@ -991,15 +1007,14 @@ describe('the preview layout', () => {
         'layout.summary': { en: 'Summary' },
       },
     } satisfies AuthoringDocument;
-    const draft = previewDraft(summaryDocument);
-    if (!draft.artifact.ok) throw new Error('the summary fixture did not build');
+    const draft = previewOf(summaryDocument);
     render(
       <StudioPreview
-        draft={draft}
         document={summaryDocument}
         initialValues={{ f_note: 'Recorded value', f_flag: true }}
         locale="en"
         onValueChange={() => undefined}
+        preview={draft}
       />,
     );
 
@@ -1007,7 +1022,7 @@ describe('the preview layout', () => {
     expect(screen.getByText('Yes')).toBeDefined();
   });
 
-  it('paints the artifact layout: sections, a two-column group and each field’s declared span', () => {
+  it('paints the draft layout: sections, a two-column group and each field’s declared span', () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Time-window booking' }));
 

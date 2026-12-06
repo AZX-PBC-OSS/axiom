@@ -8,6 +8,7 @@ import {
   writeRefusal,
 } from '../../../../tools/generate-country-names.js';
 import { COUNTRY_NAME_LOCALES, COUNTRY_NAMES } from '../format/country-names.js';
+import { LOCALES } from '../format/locale.js';
 import { ALPHA2_COUNTRY_CODES } from '../countries.js';
 import { FORM_COPY_LOCALES, formCopy } from '../copy.js';
 
@@ -61,8 +62,9 @@ describe('the vendored region names', () => {
     expect(COMMITTED).toContain(countryNamesHeader(RELEASE_NODE, RELEASE_ICU));
   });
 
-  it('carries the same locales, in the same order, as the copy catalogue', () => {
+  it('carries the same locales, in the same order, as the copy catalogue and the locale authority', () => {
     expect([...COUNTRY_NAME_LOCALES]).toEqual([...FORM_COPY_LOCALES]);
+    expect([...LOCALES]).toEqual([...COUNTRY_NAME_LOCALES]);
   });
 
   it('names every offered code in every locale, and nothing else', () => {

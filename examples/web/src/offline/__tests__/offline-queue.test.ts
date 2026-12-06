@@ -225,13 +225,15 @@ describe('the submit queue', () => {
   it('marks a server refusal failed with the refusal and never sends it again', async () => {
     const { queue, state } = harness(async () => ({
       kind: 'refused',
-      reason: 'the server refused the submission (write_forbidden at f_email)',
+      reason: 'the server refused the submission',
+      detail: { status: 403, reason: 'write_forbidden', fieldId: 'f_email' },
     }));
     await queue.enqueue(entry('client-1', '2026-09-12T10:00:00.000Z'));
     await queue.flush();
     expect(state.sends).toHaveLength(1);
     expect(state.snapshots.at(-1)?.failed).toBe(1);
-    expect(state.backend.rows.get('client-1')?.failure).toContain('write_forbidden');
+    // The reader's sentence is persisted on the terminal row so the receipt can state why it stopped.
+    expect(state.backend.rows.get('client-1')?.failure).toBe('the server refused the submission');
     await queue.flush();
     expect(state.sends).toHaveLength(1);
   });
@@ -262,7 +264,8 @@ describe('the submit queue', () => {
   it('removes a failed submission from the device when the user asks', async () => {
     const { queue, state } = harness(async () => ({
       kind: 'refused',
-      reason: 'the server refused the submission (write_forbidden at f_email)',
+      reason: 'the server refused the submission',
+      detail: { status: 403, reason: 'write_forbidden', fieldId: 'f_email' },
     }));
     await queue.enqueue(entry('client-1', '2026-09-12T10:00:00.000Z'));
     await queue.flush();
@@ -450,7 +453,18 @@ describe('the sender classification', () => {
       expect(outcome.reason).toBe(
         'The server refused this submission. One of the answers was not accepted.',
       );
+      expect(outcome.detail).toEqual({
+        status,
+        reason: 'write_forbidden',
+        fieldId: 'f_email',
+      });
     }
+  });
+
+  it('keeps only the status when a refusal states no reason or field', () => {
+    const outcome = outcomeFromResponse(400, { refused: { by: 'server' } });
+    expect(outcome.kind).toBe('refused');
+    if (outcome.kind === 'refused') expect(outcome.detail).toEqual({ status: 400 });
   });
 
   it.each([408, 429, 500, 503])('retries %i', (status) => {
@@ -462,10 +476,10 @@ describe('the sender classification', () => {
   });
 
   it('states an unreadable refusal as a sentence rather than printing its status', () => {
-    expect(refusalText(400, undefined)).toBe(
+    expect(refusalText()).toBe(
       'The server refused this submission. One of the answers was not accepted.',
     );
-    expect(refusalText(400, undefined)).not.toMatch(/400|refused the submission \(/u);
+    expect(refusalText()).not.toMatch(/400|refused the submission \(/u);
   });
 
   it('builds one queue path: the principal is a session cookie, never a query member', () => {

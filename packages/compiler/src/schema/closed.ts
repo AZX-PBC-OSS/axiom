@@ -30,3 +30,20 @@ export function closedShapeErrors(document: unknown): readonly SchemaDiagnostic[
   // causes are reported once (`distinctDiagnostics`).
   return distinctDiagnostics(errors.map((error) => validatorDiagnostic(error, document)));
 }
+
+/**
+ * Whether a closed-shape reason is the document-level `fields` `minItems`.
+ *
+ * That reason is the one an authoring draft earns by existing: the metaschema states
+ * `minItems: 1` because a compilable schema declares a declaration, while the builder's
+ * `createEmptySchema` opens a draft with no declarations and its first command adds one. Every
+ * semantic pass can read an empty list, so the reason is one a caller may report and read past.
+ * Nothing else about the tree is unreadable, and it carries one weight, not two: the reader that
+ * admits the state a host saved and the inspection's draft scope decide it here.
+ *
+ * A `field` node's own `fields` list keeps the metaschema's bound: that member is a record's
+ * declared members, which no authoring state starts empty.
+ */
+export function isEmptyDraftFields(diagnostic: SchemaDiagnostic): boolean {
+  return diagnostic.keyword === 'minItems' && diagnostic.path === '$.fields';
+}

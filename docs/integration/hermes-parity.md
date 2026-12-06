@@ -166,9 +166,9 @@ compatibility with Hermes's bytecode compiler, numeric/string primitives, or ECM
 
 `tools/hermes-ci.sh` provides the device-engine proof by compiling to Hermes bytecode and executing
 on React Native's exact Hermes tag (built with `Intl` enabled). Before running the corpus, the
-script probes Hermes with a small snippet expecting `object undefined function function` to confirm
+script checks Hermes with a small snippet expecting `object undefined function function` to confirm
 the build configuration (`Intl` enabled, without `Intl.PluralRules`). Axiom's runtime does not rely
-on host `Intl.PluralRules` (it uses bundled CLDR plural data), and the probe confirms the CI engine
+on host `Intl.PluralRules` (it uses bundled CLDR plural data), and the check confirms the CI engine
 matches the device build.
 
 ## 8. Running in CI

@@ -157,7 +157,7 @@ describe('the message-slot table and the metaschema state one fact', () => {
 
 /** One document a client target must carry: a decimal field and a server-tier validate rule. */
 const SERVER_RULE_DOCUMENT: Readonly<Record<string, unknown>> = {
-  schemaId: 'client_rule_probe',
+  schemaId: 'client_rule_stub',
   schemaVersion: 1,
   exprVersion: 1,
   locales: ['en'],

@@ -1,76 +1,32 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
-import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
+import { formatBytes } from './format/bytes.js';
 import { resolveLocale } from './format/locale.js';
-import type { Locale } from './format/locale.js';
-import { groupCanonicalNumericText } from './format/number.js';
+import { mediaTypeShortName } from './format/media-type.js';
 
 /**
  * One media reference as a line of text and, when the host has one, a preview.
  *
- * The wire holds an id, a media type and a byte count. A screenshot that concatenated the id and
- * the type read as one malformed token (`coverimage/jpeg`), so every line here separates the
- * members with ` · ` and states the size in the units a person reads. Sizes are base 1000, the
- * unit spelling storage services and file managers use (`2 KB` is 2000 bytes); the base is
- * exported so a host or a test states the same convention rather than guessing.
+ * The wire holds an internal storage id, a media type and a byte count. The id is a handle for the
+ * host's own storage, not a name a reader typed or can act on, so no line here states it: a reader
+ * sees the name the host supplies, or the type and size, never a UUID-derived key. Members are
+ * separated with ` · ` because concatenating two of them read as one malformed token
+ * (`coverimage/jpeg`). Sizes are base 1000, the unit spelling storage services and file managers
+ * use (`2 KB` is 2000 bytes); the base and the unit table live in `format/bytes.ts`, the one
+ * formatter a media constraint sentence and a capture panel's file line share.
  */
 
 /** The byte base this module's sizes use: 1000, not 1024. */
-export const MEDIA_BYTE_BASE = 1000;
-
-interface ByteUnits {
-  readonly b: string;
-  readonly scaled: readonly [string, string, string, string];
-}
-
-const LATIN_BYTE_UNITS: ByteUnits = Object.freeze({
-  b: 'B',
-  scaled: ['KB', 'MB', 'GB', 'TB'] as const,
-});
-
-/**
- * Localized byte-size unit symbols across all nine shipped locales.
- *
- * French uses octet units (`o`, `ko`, `Mo`, `Go`, `To`), Russian uses Cyrillic units
- * (`Б`, `КБ`, `МБ`, `ГБ`, `ТБ`), Arabic uses Arabic unit words, Chinese uses `字节` for bytes
- * alongside `KB`/`MB`/`GB`/`TB`, and the remaining five keep `B`/`KB`/`MB`/`GB`/`TB`.
- */
-const BYTE_UNITS: Readonly<Record<Locale, ByteUnits>> = Object.freeze({
-  en: LATIN_BYTE_UNITS,
-  es: LATIN_BYTE_UNITS,
-  pt: LATIN_BYTE_UNITS,
-  de: LATIN_BYTE_UNITS,
-  it: LATIN_BYTE_UNITS,
-  fr: Object.freeze({ b: 'o', scaled: ['ko', 'Mo', 'Go', 'To'] as const }),
-  ru: Object.freeze({ b: 'Б', scaled: ['КБ', 'МБ', 'ГБ', 'ТБ'] as const }),
-  ar: Object.freeze({
-    b: 'بايت',
-    scaled: ['كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'] as const,
-  }),
-  zh: Object.freeze({ b: '字节', scaled: ['KB', 'MB', 'GB', 'TB'] as const }),
-});
+export { BYTE_BASE as MEDIA_BYTE_BASE } from './format/bytes.js';
 
 /** A byte count in human units, one decimal at most: `0 B`, `999 B`, `2 KB`, `1.4 MB`. */
 export function humanSize(bytes: number, locale?: string): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '';
-  const language = resolveLocale(locale).language;
-  const units = BYTE_UNITS[language];
-  if (bytes < MEDIA_BYTE_BASE) return `${String(bytes)} ${units.b}`;
-  let value = bytes / MEDIA_BYTE_BASE;
-  let unit = 0;
-  while (value >= MEDIA_BYTE_BASE && unit < units.scaled.length - 1) {
-    value /= MEDIA_BYTE_BASE;
-    unit += 1;
-  }
-  const rounded = Math.round(value * 10) / 10;
-  const canonical = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-  const text = groupCanonicalNumericText(canonical, language, DEFAULT_DIGIT_POLICY);
-  return `${text} ${units.scaled[unit] ?? units.scaled[units.scaled.length - 1]}`;
+  return formatBytes(bytes, resolveLocale(locale).language);
 }
 
 /**
  * `text` shortened in the middle when it exceeds `limit`, with the full value kept by the
- * caller's `title`. A trailing identifier is usually the distinguishing part, so the middle is
+ * caller's `title`. The end of a long name is usually the distinguishing part, so the middle is
  * what is dropped rather than the end.
  */
 export function truncateMiddle(text: string, limit = 28): string {
@@ -105,26 +61,12 @@ export function mediaBytes(value: WireValue | undefined): number | undefined {
   return typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : undefined;
 }
 
-/** The friendly name of a common media type, or the subtype upper-cased. */
+/**
+ * The short display name of a known media type from the closed catalogue, or empty text when
+ * the type is not carried. Wire MIME strings and raw subtypes are never echoed.
+ */
 export function friendlyMediaType(mime: string): string {
-  const common: Readonly<Record<string, string>> = {
-    'image/jpeg': 'JPEG',
-    'image/jpg': 'JPEG',
-    'image/png': 'PNG',
-    'image/gif': 'GIF',
-    'image/webp': 'WEBP',
-    'image/svg+xml': 'SVG',
-    'application/pdf': 'PDF',
-    'application/zip': 'ZIP',
-    'text/plain': 'TXT',
-    'text/csv': 'CSV',
-  };
-  const known = common[mime.toLowerCase()];
-  if (known !== undefined) return known;
-  // A less common type keeps the subtype, which is the part a person recognises; the media
-  // type's `image/` or `application/` namespace is engineering vocabulary, not a file name.
-  const slash = mime.indexOf('/');
-  return (slash === -1 ? mime : mime.slice(slash + 1)).toUpperCase();
+  return mediaTypeShortName(mime);
 }
 
 /** Whether a reference names an image this adapter can preview. */
@@ -138,16 +80,19 @@ export function isAudioMedia(value: WireValue | undefined): boolean {
 }
 
 /**
- * The full line: `<id> · <mime> · <size>`, omitting a member the reference does not carry.
+ * A display name beside the reference's type and localized size, omitting empty members.
  *
- * It is the text a `title` holds and an accessible label states; the shorter form below is what
- * fits a row.
+ * The one assembly both public lines use, so the text a `title` holds and the shorter text a row
+ * shows can differ only in the name they were given.
  */
-export function mediaLine(value: WireValue | undefined, locale?: string): string {
+function mediaLineOf(
+  name: string,
+  value: WireValue | undefined,
+  locale: string | undefined,
+): string {
   const bytes = mediaBytes(value);
-  const name = mediaName(value);
   return [
-    name !== '' ? name : mediaId(value),
+    name,
     friendlyMediaType(mediaMime(value)),
     bytes === undefined ? '' : humanSize(bytes, locale),
   ]
@@ -155,19 +100,29 @@ export function mediaLine(value: WireValue | undefined, locale?: string): string
     .join(' · ');
 }
 
-/** The line a row shows, with a long id shortened in the middle. */
+/**
+ * The full line: `<name> · <type> · <size>`, omitting a member the reference does not carry.
+ *
+ * It is the text a `title` holds and an accessible label states; the shorter form below is what
+ * fits a row. The `media_ref` wire shape carries no display name, so a reference the host did not
+ * name states only the type and size: the internal id is never a substitute for a name.
+ */
+export function mediaLine(value: WireValue | undefined, locale?: string): string {
+  return mediaLineOf(mediaName(value), value, locale);
+}
+
+/**
+ * The line a row shows, with a long display name shortened in the middle.
+ *
+ * `limit` shapes the host's name only; a reference with no name has no id to shorten, so the line
+ * is the type and size. The signature keeps `limit` beside `locale` for callers written against
+ * the earlier form.
+ */
 export function mediaDisplayLine(
   value: WireValue | undefined,
   limit = 28,
   locale?: string,
 ): string {
-  const bytes = mediaBytes(value);
   const name = mediaName(value);
-  return [
-    name !== '' ? name : truncateMiddle(mediaId(value), limit),
-    friendlyMediaType(mediaMime(value)),
-    bytes === undefined ? '' : humanSize(bytes, locale),
-  ]
-    .filter((part) => part !== '')
-    .join(' · ');
+  return mediaLineOf(name === '' ? '' : truncateMiddle(name, limit), value, locale);
 }

@@ -256,7 +256,7 @@ export const ACCESS: readonly AccessEntry[] = [
   { fieldId: 'f_unicode_value', access: 'read_write' },
 ];
 
-/** The starting record. The two unicode rows are the red-team pair. */
+/** The starting record. The two unicode rows exercise non-ASCII and suffix-collision ids. */
 export const VALUES: Readonly<Record<string, WireValue>> = {
   f_flag: true,
   f_rows: [

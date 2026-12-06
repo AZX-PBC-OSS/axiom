@@ -5,7 +5,9 @@ import { parse } from '@babel/parser';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * The browser and device floor the packages claim: ES2023, which is what Hermes V1 provides.
+ * The browser and device API floor the packages claim: ES2022, which Hermes V1 implements. The
+ * device packages also pin `target` and `lib` to that floor; the browser-safe authoring entries
+ * avoid APIs above it.
  *
  * Two proofs, because either alone is a half-answer. A source scan reads the emitted `dist`
  * JavaScript through a real parser and names every use of an API above the floor — comments and
@@ -17,7 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 /**
- * A hang guard for the hostile-host child and the entry probes, never a latency budget. The
+ * A hang guard for the hostile-host child and the entry checks, never a latency budget. The
  * child executes a shipped entry in a fresh process, so the assertions read what it printed.
  */
 vi.setConfig({ testTimeout: 60_000 });
@@ -35,14 +37,14 @@ const ENTRY_ROOTS = [
   'packages/builder/dist',
 ] as const;
 
-/** Static members no ES2023 target provides. `Object.hasOwn` is ES2022, so it is not here. */
+/** Static members above the ES2022 floor. `Object.hasOwn` is ES2022, so it is not here. */
 const FORBIDDEN_STATICS: ReadonlySet<string> = new Set([
   'Object.groupBy',
   'Array.fromAsync',
   'Promise.withResolvers',
 ]);
 
-/** Prototype methods no ES2023 target provides. */
+/** Prototype methods above the ES2022 floor. */
 const FORBIDDEN_METHODS: ReadonlySet<string> = new Set([
   'toSorted',
   'toReversed',
@@ -220,7 +222,7 @@ function report(findings: readonly Finding[]): string {
   return findings.map((finding) => `${finding.file}:${finding.line} ${finding.api}`).join('\n');
 }
 
-describe('the emitted dist stays inside the ES2023 floor', () => {
+describe('the emitted dist stays inside the ES2022 floor', () => {
   it('uses no API above the floor', () => {
     const findings = shippedFindings();
     expect(findings, report(findings)).toEqual([]);

@@ -60,14 +60,19 @@ test.describe('a case handover the referrer is served', () => {
       'The server did not send this value.',
     );
 
-    // A stored write-only value: the same sentence, no mark, and no editable control.
+    // A stored write-only value: the same sentence and no mark, but the access answer permits a
+    // replacement, so the reader gets an empty textarea and never sees the stored text.
     const triage = control(page, 'f_triage_note');
     await expect(triage).toHaveAttribute('data-deferred', 'f_triage_note');
     await expect(triage).not.toHaveAttribute('data-required', '');
-    await expect(triage.locator('input, textarea')).toHaveCount(0);
+    const triageNote = triage.locator('textarea');
+    await expect(triageNote).toBeEditable();
+    await expect(triageNote).toHaveAttribute('aria-required', 'false');
+    await expect(triageNote).toHaveValue('');
     await expect(triage.locator('[data-deferred-note]')).toContainText(
       'The server did not send this value.',
     );
+    await expect(triage).not.toContainText('Referred by the regional office.');
 
     // The staff section is gated by a capability this principal does not hold: no heading, no
     // control, and no sentence naming a field it never received.
@@ -142,6 +147,8 @@ test.describe('a case handover the referrer is served', () => {
     await expect(control(page, 'f_client_name')).toHaveAttribute('data-deferred', 'f_client_name');
     await expect(control(page, 'f_case_ref')).toHaveAttribute('data-deferred', 'f_case_ref');
     await expect(control(page, 'f_triage_note')).toHaveAttribute('data-deferred', 'f_triage_note');
-    await expect(control(page, 'f_triage_note').locator('textarea')).toHaveCount(0);
+    // The stored note is still a blind write the supervisor may replace.
+    await expect(control(page, 'f_triage_note').locator('textarea')).toBeEditable();
+    await expect(control(page, 'f_triage_note').locator('textarea')).toHaveValue('');
   });
 });

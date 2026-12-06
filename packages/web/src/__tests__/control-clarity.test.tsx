@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The control-clarity fixes, one case each.
@@ -23,10 +24,6 @@ import type { HostActions } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const LABELS: Readonly<Record<string, string>> = {
   'l.choice': 'Choice',
@@ -141,7 +138,7 @@ const INITIAL: Readonly<Record<string, WireValue | null>> = {
   f_pick: null,
 };
 
-function ValueProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</output>;
 }
@@ -159,7 +156,7 @@ function mount(actions: HostActions = {}): HTMLElement {
       >
         <RenderedForm fields={DOCUMENT.fields} translate={(key) => LABELS[key] ?? key} />
         {FIELDS.map((field) => (
-          <ValueProbe key={field.fieldId} fieldId={field.fieldId} />
+          <FieldValueReader key={field.fieldId} fieldId={field.fieldId} />
         ))}
       </FormProvider>
     </HostActionsContext.Provider>,
@@ -168,9 +165,9 @@ function mount(actions: HostActions = {}): HTMLElement {
 }
 
 function stored(container: HTMLElement, fieldId: string): unknown {
-  const probe = container.querySelector(`[data-testid="value:${fieldId}"]`);
-  if (probe === null) throw new Error(`no value probe for ${fieldId}`);
-  return JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector(`[data-testid="value:${fieldId}"]`);
+  if (output === null) throw new Error(`no value output for ${fieldId}`);
+  return JSON.parse(output.textContent ?? 'null');
 }
 
 function element<T extends Element>(container: HTMLElement, selector: string): T {

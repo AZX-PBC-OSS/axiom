@@ -21,6 +21,7 @@ import {
   submitServed,
 } from '../served';
 import { clearHostState, openFixture } from './open-fixture';
+import { markServed } from './served-api';
 
 /**
  * Verifies host chrome localization across all nine locales, consistent API base resolution,
@@ -41,14 +42,6 @@ afterEach(() => {
   clearHostState();
 });
 
-function setApiBase(base: string): void {
-  document.querySelector('meta[name="axiom-api"]')?.remove();
-  const marker = document.createElement('meta');
-  marker.setAttribute('name', 'axiom-api');
-  marker.setAttribute('content', base);
-  document.head.append(marker);
-}
-
 function signupFixture(): (typeof FIXTURES)[number] {
   const source = FIXTURES.find((fixture) => fixture.name === 'signup');
   if (source === undefined) throw new Error('no signup fixture');
@@ -63,13 +56,13 @@ function schedulingArtifact(): CompiledSchema {
 
 describe('served API base resolution', () => {
   it('resolves apiPath against servedApiBase without double slashes', () => {
-    setApiBase('/custom/v2/');
+    markServed('/custom/v2/');
     expect(apiPath('/principals')).toBe('/custom/v2/principals');
     expect(apiPath('fixtures/signup')).toBe('/custom/v2/fixtures/signup');
   });
 
   it('routes every served helper through the declared API base', async () => {
-    setApiBase('/custom/v2/');
+    markServed('/custom/v2/');
     const urls: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -84,7 +77,7 @@ describe('served API base resolution', () => {
           return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
         }
         if (url.includes('/options/')) {
-          return Promise.resolve(new Response(JSON.stringify({ items: [] })));
+          return Promise.resolve(new Response(JSON.stringify({ items: [], nextCursor: null })));
         }
         return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
       }),
@@ -226,7 +219,7 @@ describe('rules tab lazy authored expressions', () => {
 
 describe('record summary filtering by access and visibility', () => {
   it('uses the access answer rather than an English titleKey regex', async () => {
-    setApiBase('/api');
+    markServed('/api');
     const source = signupFixture();
     const vector = readVector(source.vector, 'signup/vector.json');
     const artifact = readArtifact(source.artifact, 'signup');

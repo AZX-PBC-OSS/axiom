@@ -28,7 +28,7 @@ afterEach(cleanup);
  * announced failure.
  */
 
-function Probe(props: {
+function FieldObserver(props: {
   readonly fieldId: string;
   readonly rowKey?: string | number;
   readonly log: Map<string, FieldProps>;
@@ -38,7 +38,7 @@ function Probe(props: {
   return e('span', { 'data-binding': field.bindingKey });
 }
 
-function mountProbes(ids: readonly string[]): Map<string, FieldProps> {
+function mountFieldObservers(ids: readonly string[]): Map<string, FieldProps> {
   const log = new Map<string, FieldProps>();
   render(
     e(
@@ -51,7 +51,7 @@ function mountProbes(ids: readonly string[]): Map<string, FieldProps> {
         maskedDisplay: { [FIELDS.masked]: '•••' },
         idPrefix: 'p',
       },
-      e('div', null, ...ids.map((fieldId) => e(Probe, { key: fieldId, fieldId, log }))),
+      e('div', null, ...ids.map((fieldId) => e(FieldObserver, { key: fieldId, fieldId, log }))),
     ),
   );
   return log;
@@ -178,7 +178,12 @@ describe('the failure relation', () => {
 
 describe('required, disabled and read-only state', () => {
   it('exposes the state the element attribute announces', () => {
-    const fields = mountProbes([FIELDS.note, FIELDS.disabled, FIELDS.readOnly, FIELDS.deferred]);
+    const fields = mountFieldObservers([
+      FIELDS.note,
+      FIELDS.disabled,
+      FIELDS.readOnly,
+      FIELDS.deferred,
+    ]);
     const note = fields.get(FIELDS.note);
     const disabled = fields.get(FIELDS.disabled);
     const readOnly = fields.get(FIELDS.readOnly);
@@ -236,7 +241,7 @@ describe('required, disabled and read-only state', () => {
   });
 
   it('shows the host’s masked display instead of the withheld value', () => {
-    const fields = mountProbes([FIELDS.masked]);
+    const fields = mountFieldObservers([FIELDS.masked]);
     const masked = fields.get(FIELDS.masked);
     expect(masked?.access).toBe('masked');
     expect(masked?.value).toBeUndefined();
@@ -264,8 +269,8 @@ describe('a field the visibility rules hide', () => {
           e(TextField, { fieldId: FIELDS.hiddenValidate }),
           e(TextField, { fieldId: FIELDS.note }),
           e(AnnouncedSummary, null),
-          e(Probe, { fieldId: FIELDS.hiddenRequired, log }),
-          e(Probe, { fieldId: FIELDS.hiddenValidate, log }),
+          e(FieldObserver, { fieldId: FIELDS.hiddenRequired, log }),
+          e(FieldObserver, { fieldId: FIELDS.hiddenValidate, log }),
         ),
       ),
     );

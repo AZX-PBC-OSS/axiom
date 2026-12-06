@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -11,8 +11,9 @@ import type {
   TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
@@ -25,10 +26,10 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  * boolean). `writeTo` absorbs a `WriteRefusedError`, so both looked like a dead control.
  *
  * Each case mounts the real adapter, performs the user's interaction, and asserts the record
- * through `useField`, not through the markup that agrees with itself. The three pairs the
- * reference host cannot write — `instant`/`datetime`, `media_ref`/`media_capture`,
- * `signature_ref`/`signature_capture` — are asserted as read-only outputs; that limit is reported
- * separately, because a media capture port and an instant buffer are capabilities, not plans.
+ * through `useField`, not through the markup that agrees with itself. The two pairs the reference
+ * host cannot write (`media_ref`/`media_capture` and `signature_ref`/`signature_capture`) are
+ * asserted as read-only outputs when access is read-only, because a capture port is a capability,
+ * not a plan.
  */
 
 afterEach(cleanup);
@@ -55,8 +56,8 @@ function page(items: readonly { labelKey: string; value: WireValue }[]): OptionP
   return { items, nextCursor: null };
 }
 
-/** The probe reads the record, so a test cannot pass because the markup and the write agree. */
-function Probe(): ReactElement {
+/** The value reader reads the record, so a test cannot pass because the markup and the write agree. */
+function FieldValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -444,7 +445,7 @@ const CASES: readonly Case[] = [
       );
       const slot = container.querySelector<HTMLElement>('[data-binding="f_value"] [role="option"]');
       if (slot === null) throw new Error('no offered slot');
-      fireEvent.mouseDown(slot);
+      fireEvent.click(slot);
     },
     expected: SLOT,
   },
@@ -559,16 +560,16 @@ function mount(testCase: Case): HTMLElement {
       idFactory={seededIdFactory('writes')}
     >
       <RenderedForm fields={compiled.fields} translate={(key) => key} />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>,
   );
   return container;
 }
 
 function stored(container: HTMLElement): WireValue {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no probe');
-  return JSON.parse(probe.textContent ?? 'null') as WireValue;
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null') as WireValue;
 }
 
 describe('every editable primitive × control pair', () => {
@@ -576,6 +577,37 @@ describe('every editable primitive × control pair', () => {
     const container = mount(testCase);
     await testCase.interact?.(container);
     expect(stored(container)).toEqual(testCase.expected);
+  });
+});
+
+describe('a duration entry the wire cannot hold', () => {
+  it('keeps the committed duration and states why the entry is refused', () => {
+    const container = mount({
+      label: 'duration refusal',
+      primitive: 'duration',
+      control: 'duration',
+      field: { unit: 'minutes' },
+      initial: { amount: 15, unit: 'minutes' },
+    });
+    const element = input(container);
+
+    // `MODEL-2.1.24` makes the amount a whole number at least zero, so the record keeps 15 and
+    // the entry says why instead of silently replacing what the reader typed.
+    change(element, '-5');
+    expect(stored(container)).toEqual({ amount: 15, unit: 'minutes' });
+    expect(element.value).toBe('-5');
+    expect(element.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      container.querySelector('[data-binding="f_value"] [role="alert"]')?.textContent ?? '',
+      'a refused duration entry is explained',
+    ).not.toBe('');
+
+    change(element, '1.5');
+    expect(stored(container)).toEqual({ amount: 15, unit: 'minutes' });
+    expect(
+      container.querySelector('[data-binding="f_value"] [role="alert"]')?.textContent ?? '',
+      'a fractional duration entry is explained',
+    ).not.toBe('');
   });
 });
 
@@ -641,5 +673,61 @@ describe('the pairs the reference host cannot write', () => {
     expect(container.querySelector('[data-binding="f_value"] output')).not.toBeNull();
     expect(container.querySelector('[data-binding="f_value"] input')).toBeNull();
     expect(container.querySelector('[data-binding="f_value"] select')).toBeNull();
+  });
+});
+
+describe('a quantity after the record is reset', () => {
+  const QUANTITY: Case = {
+    label: 'quantity reset',
+    primitive: 'quantity',
+    control: 'quantity',
+    field: { units: ['sqm', 'lm'], scale: 0 },
+    initial: { value: '5', unit: 'sqm' },
+  };
+
+  it('paints and writes the committed unit, not a stale local choice', () => {
+    const compiled = compileCase(QUANTITY);
+    const handle: { current: ReturnType<typeof useFormHandle> | undefined } = {
+      current: undefined,
+    };
+    function Capture(): null {
+      const captured = useFormHandle();
+      useLayoutEffect(() => {
+        handle.current = captured;
+      }, [captured]);
+      return null;
+    }
+    const { container } = render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_value: QUANTITY.initial ?? null }}
+        access={[{ fieldId: 'f_value', access: 'read_write' }]}
+        idPrefix="reset"
+        idFactory={seededIdFactory('reset')}
+      >
+        <RenderedForm fields={compiled.fields} translate={(key) => key} />
+        <FieldValueReader />
+        <Capture />
+      </FormProvider>,
+    );
+    const unitPicker = (): HTMLSelectElement => {
+      const element = container.querySelector<HTMLSelectElement>('[data-binding="f_value"] select');
+      if (element === null) throw new Error('no unit picker');
+      return element;
+    };
+
+    change(unitPicker(), 'lm');
+    expect(stored(container)).toEqual({ value: '5', unit: 'lm' });
+
+    // The reset re-baselines the record to a square-metre measurement while the entry is still
+    // mounted, so a local choice of `lm` must not survive it.
+    act(() => {
+      handle.current?.reset({ f_value: { value: '5', unit: 'sqm' } });
+    });
+    expect(unitPicker().value).toBe('sqm');
+    expect(container.querySelector('[data-value-display]')?.textContent).toBe('5 sqm');
+
+    typeBuffer(container, '6');
+    expect(stored(container)).toEqual({ value: '6', unit: 'sqm' });
   });
 });

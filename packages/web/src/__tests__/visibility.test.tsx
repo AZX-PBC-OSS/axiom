@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The reference adapter paints what the session's reveal policy paints.
@@ -17,10 +18,6 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
 afterEach(cleanup);
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'shared_error_visibility',
@@ -53,7 +50,7 @@ const DOCUMENT: CompiledSchema = {
 
 const ACCESS = [{ fieldId: 'f_note', access: 'read_write' as const }];
 
-function FieldProbe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_note');
   return (
     <button type="button" onClick={() => field.onBlur()}>
@@ -75,7 +72,7 @@ function mount(): void {
     >
       <ErrorSummary fields={DOCUMENT.fields} translate={translate} />
       <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-      <FieldProbe />
+      <FieldValueReader />
     </FormProvider>,
   );
 }

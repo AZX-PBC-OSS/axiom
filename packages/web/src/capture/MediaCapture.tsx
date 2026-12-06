@@ -11,7 +11,7 @@ import { MEDIA_EXTENSION_TYPES, mediaAcceptMatches } from '@azx-pbc/axiom-runtim
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
-import { humanSize, mediaDisplayLine } from '../media.js';
+import { friendlyMediaType, humanSize, mediaDisplayLine } from '../media.js';
 import { useLocale } from '../host.js';
 import { captureMessages } from './copy.js';
 import type { CaptureMessages } from './copy.js';
@@ -61,8 +61,13 @@ export interface MediaCaptureProps {
   /** The browser facilities; a test or a story may supply a fake at this boundary. */
   readonly platform?: CapturePlatform;
   readonly messages?: Partial<CaptureMessages>;
-  /** Writes the bytes and answers the closed `media_ref`; storage is never the panel's. */
-  readonly store: (media: CapturedMedia) => Promise<WireRecord | undefined>;
+  /**
+   * Writes the bytes and answers the closed `media_ref`; storage is never the panel's.
+   *
+   * The signal aborts the moment the reader cancels, retakes, or leaves the panel, so a host can
+   * stop an upload the record will never reference instead of leaving it to run unobserved.
+   */
+  readonly store: (media: CapturedMedia, signal: AbortSignal) => Promise<WireRecord | undefined>;
   /** Called after the host stored the bytes, with the reference it wrote. */
   readonly onCaptured?: (reference: WireRecord) => void;
   readonly onCancel?: () => void;
@@ -122,9 +127,38 @@ export function elapsedText(milliseconds: number): string {
   return `${String(minutes)}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** The device one live kind needs. A video needs both; the camera is the one that prompts. */
+/** The device one live kind names for its refusal sentence. */
 function deviceOf(kind: LiveKind): CaptureDevice {
   return kind === 'audio' ? 'microphone' : 'camera';
+}
+
+/**
+ * Record a permission answer against the devices it is evidence about.
+ *
+ * A video asks for the camera and the microphone in one `getUserMedia` call; a photo or a voice
+ * note asks for one device alone. A combined request that failed cannot say which of its two
+ * devices refused or was absent, so nothing is remembered: filing it against the camera would
+ * make a later photo field state a refusal the camera never gave, and the microphone the same. A
+ * grant is evidence for both devices the request named.
+ */
+function rememberRequestOutcome(live: LiveKind, permission: CapturePermission): void {
+  const covered: readonly CaptureDevice[] =
+    live === 'video' ? ['camera', 'microphone'] : [deviceOf(live)];
+  if (permission.kind !== 'granted' && covered.length > 1) return;
+  for (const device of covered) rememberCaptureOutcome(device, permission.kind);
+}
+
+/**
+ * Milliseconds from a monotonic clock.
+ *
+ * A recording's duration is persisted metadata, so it is measured rather than counted: a hidden
+ * tab clamps timers and drops callbacks, and a sum of ticks would state a duration several times
+ * shorter than the recording. `performance.now()` does not jump when the system clock is
+ * corrected; the wall clock is only the fallback for a platform without a performance clock.
+ */
+function monotonicNow(): number {
+  const clock = globalThis.performance;
+  return clock === undefined ? Date.now() : clock.now();
 }
 
 /** A remembered outcome as the refusal view's shape, without a stream. */
@@ -239,10 +273,21 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
   const previousKindRef = useRef<CaptureView['kind']>('choosing');
   const recorderRef = useRef<CaptureRecorder | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
-  const elapsedRef = useRef<number>(0);
+  /** When the running recording started, on the monotonic clock; `undefined` when none runs. */
+  const startedAtRef = useRef<number | undefined>(undefined);
   const urlRef = useRef<string | undefined>(undefined);
   /** Whether the panel is still mounted; a permission prompt can resolve after an unmount. */
   const mountedRef = useRef(true);
+  /**
+   * The interaction that owns the panel, advanced by every new attempt and every abandoning act.
+   *
+   * A permission prompt, a device count, an encoder and a host store all answer later than they
+   * are asked. Mount state cannot tell those answers apart, so each attempt carries the epoch it
+   * began in and paints nothing once a newer interaction has begun.
+   */
+  const attemptRef = useRef(0);
+  /** The store request this panel may still be waiting on, so leaving can stop it. */
+  const saveRef = useRef<AbortController | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
   const clearTimer = (): void => {
@@ -250,7 +295,30 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       window.clearInterval(timerRef.current);
       timerRef.current = undefined;
     }
+    startedAtRef.current = undefined;
   };
+
+  const beginAttempt = (): number => {
+    attemptRef.current += 1;
+    return attemptRef.current;
+  };
+
+  /** The running recording's measured elapsed time, never a sum of timer callbacks. */
+  const elapsedSinceStart = (): number => {
+    const startedAt = startedAtRef.current;
+    return startedAt === undefined ? 0 : Math.max(0, Math.round(monotonicNow() - startedAt));
+  };
+
+  /** Whether an answer from `attempt` still owns this panel. */
+  const ownsAttempt = (attempt: number): boolean =>
+    mountedRef.current && attempt === attemptRef.current;
+
+  /** Stop waiting on the host's store: the capture it belongs to is no longer wanted here. */
+  const abandonSave = useCallback((): void => {
+    const controller = saveRef.current;
+    saveRef.current = null;
+    controller?.abort();
+  }, []);
 
   const releaseStream = (): void => {
     stopStream(streamRef.current ?? undefined);
@@ -281,9 +349,17 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     }
   };
 
+  /**
+   * Leave whatever the panel was doing: stop the clock, the recorder and the device.
+   *
+   * The recorded bytes go with them. `stopRecorder` detaches the recorder's callbacks, so the
+   * `onstop` that normally drains `chunksRef` can never arrive: a reset, a cancel or a chosen file
+   * would otherwise keep every buffered Blob of an abandoned attempt alive in a mounted panel.
+   */
   const stopEverything = (): void => {
     clearTimer();
     stopRecorder();
+    chunksRef.current = [];
     releaseStream();
   };
 
@@ -296,6 +372,7 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       // A prompt the reader left open can grant after this cleanup has run, so the async
       // acquisition reads this before it stores a track nobody will release.
       mountedRef.current = false;
+      abandonSave();
       if (timerRef.current !== undefined) {
         window.clearInterval(timerRef.current);
         timerRef.current = undefined;
@@ -328,7 +405,7 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
         urlRef.current = undefined;
       }
     };
-  }, [timerRef, streamRef, urlRef]);
+  }, [abandonSave, mountedRef, timerRef, streamRef, urlRef]);
 
   // A state change removes the control the reader just pressed. Moving focus to the group keeps
   // the new state announced instead of dropping focus onto the document body; the initial
@@ -361,12 +438,16 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
   );
 
   const reset = (): void => {
+    beginAttempt();
+    abandonSave();
     stopEverything();
     releaseUrl();
     setView({ kind: 'choosing' });
   };
 
   const cancel = (): void => {
+    beginAttempt();
+    abandonSave();
     stopEverything();
     releaseUrl();
     setView({ kind: 'choosing' });
@@ -380,16 +461,17 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       setView({ kind: 'refused', device, live, permission: permissionOfKind(remembered) });
       return;
     }
+    const attempt = beginAttempt();
     setView({ kind: 'requesting', device, live });
     const permission = await requestDevice(platform, device, facing, live === 'video');
-    if (!mountedRef.current) {
-      // The panel went away while the permission prompt was open. Nothing will ever release a
-      // granted stream, so release it here and write no state to an unmounted tree.
+    if (!ownsAttempt(attempt)) {
+      // The reader stopped, cancelled or started something newer while the prompt was open.
+      // Nothing will ever show a granted stream, so it is released rather than left live under a
+      // panel that has already said the device is off.
       if (permission.kind === 'granted') stopStream(permission.stream);
       return;
     }
-    rememberCaptureOutcome(device, permission.kind);
-    if (live === 'video') rememberCaptureOutcome('microphone', permission.kind);
+    rememberRequestOutcome(live, permission);
     if (permission.kind !== 'granted') {
       setView({ kind: 'refused', device, live, permission });
       return;
@@ -399,9 +481,10 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     setStream(permission.stream);
     setCameraReady(live === 'audio');
     const cameras = live === 'image' || live === 'video' ? await cameraCount(platform) : 0;
-    if (!mountedRef.current) {
-      stopStream(streamRef.current ?? undefined);
-      streamRef.current = null;
+    if (!ownsAttempt(attempt)) {
+      // A later interaction may already own the panel with its own stream; only this attempt's
+      // own preview is released here.
+      if (streamRef.current === permission.stream) releaseStream();
       return;
     }
     setView({ kind: 'live', live, facing, cameras });
@@ -448,9 +531,10 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       return;
     }
     const kind = live;
-    elapsedRef.current = 0;
+    const attempt = attemptRef.current;
+    startedAtRef.current = monotonicNow();
     recorder.ondataavailable = (event) => {
-      if (!mountedRef.current || refusedByLimit) return;
+      if (!ownsAttempt(attempt) || refusedByLimit) return;
       if (event.data.size === 0) return;
       chunksRef.current.push(event.data);
       recordedBytes += event.data.size;
@@ -479,7 +563,12 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       }
     };
     recorder.onerror = () => {
-      if (!mountedRef.current || refusedByLimit) return;
+      if (!ownsAttempt(attempt) || refusedByLimit) return;
+      // The browser flushes final data and stop after an error. The failure is terminal, so those
+      // events must not turn the partial bytes into a reviewable capture.
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
       clearTimer();
       recorderRef.current = null;
       chunksRef.current = [];
@@ -487,10 +576,10 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       setView({ kind: 'error', sentence: messages.recorderStopped });
     };
     recorder.onstop = () => {
-      if (!mountedRef.current || refusedByLimit) return;
+      if (!ownsAttempt(attempt) || refusedByLimit) return;
+      const durationMs = elapsedSinceStart();
       clearTimer();
       recorderRef.current = null;
-      const durationMs = elapsedRef.current;
       const blob = new Blob(chunksRef.current, { type: mime });
       chunksRef.current = [];
       releaseStream();
@@ -524,29 +613,30 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       return;
     }
     setView({ kind: 'recording', live, elapsedMs: 0 });
+    // The timer only repaints the progress; the persisted duration is measured at stop.
     timerRef.current = window.setInterval(() => {
-      elapsedRef.current += 250;
-      setView((current) =>
-        current.kind === 'recording' ? { ...current, elapsedMs: elapsedRef.current } : current,
-      );
+      const elapsedMs = elapsedSinceStart();
+      setView((current) => (current.kind === 'recording' ? { ...current, elapsedMs } : current));
     }, 250);
   };
 
   const stopRecording = (): void => {
-    clearTimer();
+    // The recorder answers `stop` in a later task, so its own clock keeps the display honest until
+    // then; `onstop` reads the elapsed time and ends both once it fires.
     recorderRef.current?.stop();
     recorderRef.current = null;
   };
 
   const switchCamera = async (live: LiveKind, facing: Facing): Promise<void> => {
     const next: Facing = facing === 'environment' ? 'user' : 'environment';
+    const attempt = beginAttempt();
     releaseStream();
     const permission = await requestDevice(platform, 'camera', next, live === 'video');
-    if (!mountedRef.current) {
+    if (!ownsAttempt(attempt)) {
       if (permission.kind === 'granted') stopStream(permission.stream);
       return;
     }
-    rememberCaptureOutcome('camera', permission.kind);
+    rememberRequestOutcome(live, permission);
     if (permission.kind !== 'granted') {
       setView({ kind: 'refused', device: 'camera', live, permission });
       return;
@@ -556,9 +646,8 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     setStream(permission.stream);
     setCameraReady(false);
     const cameras = await cameraCount(platform);
-    if (!mountedRef.current) {
-      stopStream(streamRef.current ?? undefined);
-      streamRef.current = null;
+    if (!ownsAttempt(attempt)) {
+      if (streamRef.current === permission.stream) releaseStream();
       return;
     }
     setView({ kind: 'live', live, facing: next, cameras });
@@ -581,26 +670,19 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       return;
     }
     context.drawImage(video, 0, 0, width, height);
+    const attempt = attemptRef.current;
     const finish = (blob: Blob | null): void => {
+      if (!ownsAttempt(attempt)) {
+        // The reader stopped the camera, cancelled or left while `canvas.toBlob` was encoding, so
+        // the bytes belong to a capture nobody is waiting for; the stream is already released.
+        return;
+      }
       if (blob === null) {
-        if (!mountedRef.current) {
-          stopStream(streamRef.current ?? undefined);
-          streamRef.current = null;
-          return;
-        }
         releaseStream();
         setView({ kind: 'error', sentence: messages.emptyCapture });
         return;
       }
       const url = URL.createObjectURL(blob);
-      if (!mountedRef.current) {
-        // The panel unmounted while `canvas.toBlob` was encoding; release both the stream and the
-        // object URL immediately without writing state to an unmounted tree.
-        stopStream(streamRef.current ?? undefined);
-        streamRef.current = null;
-        URL.revokeObjectURL(url);
-        return;
-      }
       releaseStream();
       releaseUrl();
       urlRef.current = url;
@@ -655,13 +737,19 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     // The same path may be chosen again after a refusal; a cleared value is what allows it.
     input.value = '';
     if (file === undefined) return;
+    // A chosen file replaces whatever live or pending capture the panel was showing. Invalidate
+    // that attempt before painting the file so its grant, encoder or recorder cannot answer over
+    // the replacement, and release the device the file no longer needs.
+    beginAttempt();
+    abandonSave();
+    stopEverything();
+    releaseUrl();
     const mime = mimeOfFile(file);
     const refused = declaredRefusal(file.size, mime, file.name);
     if (refused !== undefined) {
       setView({ kind: 'error', sentence: refused });
       return;
     }
-    releaseUrl();
     const url = URL.createObjectURL(file);
     urlRef.current = url;
     const inferred = kinds.find((kind) => kind !== 'file') ?? 'file';
@@ -679,21 +767,32 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
   };
 
   const save = async (review: Review): Promise<void> => {
+    // The saving repaint is too late to reject a second press in the same task. The controller's
+    // presence is the synchronous in-flight guard; reset, cancel and settlement all clear it.
+    if (saveRef.current !== null) return;
     const refused = declaredRefusal(review.blob.size, review.mime, review.fileName);
     if (refused !== undefined) {
       setView({ kind: 'error', review, sentence: refused });
       return;
     }
+    const attempt = beginAttempt();
+    abandonSave();
+    const controller = new AbortController();
+    saveRef.current = controller;
     setView({ kind: 'saving', review });
     try {
-      const reference = await store({
-        blob: review.blob,
-        name: review.fileName,
-        mime: review.mime,
-        source: review.source,
-        ...(review.durationMs === undefined ? {} : { durationMs: review.durationMs }),
-      });
-      if (!mountedRef.current) return;
+      const reference = await store(
+        {
+          blob: review.blob,
+          name: review.fileName,
+          mime: review.mime,
+          source: review.source,
+          ...(review.durationMs === undefined ? {} : { durationMs: review.durationMs }),
+        },
+        controller.signal,
+      );
+      if (!ownsAttempt(attempt)) return;
+      saveRef.current = null;
       if (reference === undefined) {
         setView({ kind: 'error', review, sentence: messages.storeFailed() });
         return;
@@ -701,7 +800,8 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       setView({ kind: 'captured', review, reference });
       onCaptured?.(reference);
     } catch (caught) {
-      if (!mountedRef.current) return;
+      if (!ownsAttempt(attempt)) return;
+      saveRef.current = null;
       const detail = detailOf(caught);
       setView({
         kind: 'error',
@@ -795,6 +895,11 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
       />
     );
   };
+
+  const reviewType =
+    view.kind === 'review' || view.kind === 'saving' || view.kind === 'captured'
+      ? friendlyMediaType(view.review.mime)
+      : '';
 
   return (
     <fieldset
@@ -947,7 +1052,7 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
           {renderPreview(view.review)}
           <p className="ax-capture__file-line">
             {view.review.fileName} · {humanSize(view.review.blob.size, locale)}
-            {view.review.mime === '' ? null : ` · ${view.review.mime}`}
+            {reviewType === '' ? null : ` · ${reviewType}`}
           </p>
           {view.review.durationMs === undefined ? null : (
             <p className="ax-capture__timer">

@@ -70,12 +70,11 @@ export type SignatureVerification =
 /**
  * One refusal's diagnostic, carrying the occurrence it refused at.
  *
- * `ENGINE_ERROR` is the one code every way a stored signature can fail to parse or resolve
- * reports, so `params` is what distinguishes them: a host that did not retain a published version,
- * a blob whose members do not parse, and an artifact that stopped declaring the signature field are
- * three different failures with three different owners. The code's own catalogue entry promises the
- * report names the place the engine refused, and the key spells it the way the evaluator's refusals
- * already do.
+ * A stored blob that does not parse reports `ENGINE_ERROR`, so `params` is what distinguishes
+ * one malformed member from another. A recorded schema version the catalogue does not retain is
+ * `UNKNOWN_SCHEMA_VERSION`: the blob parsed, and the failure is a missing retained artifact with
+ * its own owner and repair. Both report the place the engine refused, the way the evaluator's
+ * refusals already do.
  */
 function diagnostic(
   code: Diagnostic['code'],
@@ -185,7 +184,9 @@ export function verifySignature(
     // (`[EVOL-1.1.3]`) has a different failure, and a different fix, than a corrupt blob.
     return {
       kind: 'unverifiable',
-      diagnostic: diagnostic('ENGINE_ERROR', undefined, { schemaVersion: read.schemaVersion }),
+      diagnostic: diagnostic('UNKNOWN_SCHEMA_VERSION', undefined, {
+        schemaVersion: read.schemaVersion,
+      }),
     };
   }
 

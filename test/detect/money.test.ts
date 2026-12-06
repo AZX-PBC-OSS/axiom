@@ -664,7 +664,7 @@ describe('a JSON number that is not integer-safe is refused, never rounded', () 
   });
 });
 
-describe('red team: values that could round, lose a cent or pass as money', () => {
+describe('precision and shape boundaries: values that could round, lose a cent or pass as money', () => {
   it('does not silently round a 35-significant-digit minor into money', () => {
     expect(refusalMessage(() => moneyFromMinor(dec('9'.repeat(35)), 'AUD', 2, 'half_up'))).toMatch(
       /more than 34 significant digits/,
@@ -779,7 +779,7 @@ describe('the schema boundary owns the money domain', () => {
     readonly testCases?: readonly unknown[];
   }): string {
     return JSON.stringify({
-      schemaId: 's_money_probe',
+      schemaId: 's_money_validation',
       schemaVersion: 1,
       exprVersion: 1,
       fields: options.fields ?? [VALID_FIELD],

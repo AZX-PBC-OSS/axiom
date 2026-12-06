@@ -2,21 +2,22 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
+import { FormProvider, fieldErrorId, seededIdFactory } from '@azx-pbc/axiom-react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { mountControl, schemaFor } from './control-harness.js';
 
 afterEach(cleanup);
 
 /**
  * The media collection states its error id only when the error is painted.
  *
- * A `media_ref[]` field is a `<fieldset>` whose blocker is a count or a per-file constraint, and
- * the node the id names is rendered only once the failure is shown. Stating the id unconditionally
- * is a promise to nothing: axe reports `aria-valid-attr-value` as incomplete and a screen reader
- * reads no description — or reads whatever later takes that id.
+ * A `media_ref[]` field is a `<fieldset>` whose blocker is a count or a per-file constraint. Its
+ * error region stays mounted for live announcement, but the fieldset names it only once the
+ * failure is shown. Stating the id while the failure is still hidden would announce a failure the
+ * reveal policy deliberately withheld.
  *
  * The audit found this on the `site-evidence` fixture, where the field is `tags` over
- * `media_ref` items, `minItems: 1`, and nothing has been answered yet, so no error node exists.
+ * `media_ref` items, `minItems: 1`, and nothing has been answered yet, so no error is painted.
  */
 
 const message = (
@@ -81,6 +82,11 @@ describe('a media collection with nothing answered yet', () => {
     );
     const fieldset = container.querySelector('fieldset');
     expect(fieldset).not.toBeNull();
+    const errorId = fieldErrorId('idref', 'f_photos');
+    // The permanent region makes an early relation valid DOM, but still wrong announcement
+    // policy: the unrevealed failure must not describe the group.
+    expect(fieldset?.getAttribute('aria-describedby') ?? '').not.toContain(errorId);
+    expect(document.getElementById(errorId)?.getAttribute('aria-live')).toBe('polite');
     const ids = declaredIds(container);
     const dangling: string[] = [];
     for (const element of container.querySelectorAll('*')) {
@@ -91,5 +97,31 @@ describe('a media collection with nothing answered yet', () => {
       }
     }
     expect(dangling).toEqual([]);
+  });
+});
+
+describe('a single captured reference', () => {
+  it('is described by its hint and by the failure the adapter states', () => {
+    const schema = schemaFor(
+      'media_capture',
+      { primitive: 'media_ref' },
+      { field: { descriptionKey: 'l.value' } },
+    );
+    const { container } = mountControl(
+      'media_capture',
+      { primitive: 'media_ref' },
+      { schema, initialValues: { f_value: null } },
+    );
+    const hint = container.querySelector<HTMLElement>('[data-binding="f_value"] p.ax-hint');
+    if (hint === null) throw new Error('the adapter painted no hint');
+    const value = container.querySelector<HTMLElement>('[data-binding="f_value"] output');
+    if (value === null) throw new Error('the control painted no value');
+    // The reader who lands on the value hears the field's help text and its failure, both of
+    // which are painted rather than merely named.
+    const describedBy = (value.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(describedBy).toContain(hint.id);
+    expect(describedBy).toContain(fieldErrorId('contract', 'f_value'));
+    expect(value.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(fieldErrorId('contract', 'f_value'))).not.toBeNull();
   });
 });

@@ -547,7 +547,7 @@ describe('item-scoped computed writes', () => {
  * time, in fresh evaluations, until the row set stops changing. It carries no dependency order
  * and no overlay across writers, so it is an independent assembly of the same per-row writes
  * `exportSubmission` projects. The engine's own `evaluateAllNaive()` assembler belongs to the
- * reactive-engine ticket and is not part of this stateless layer.
+ * reactive engine and is not part of this stateless layer.
  */
 function evaluateAllNaive(
   artifact: CompiledSchema,
@@ -577,11 +577,11 @@ function evaluateAllNaive(
   for (let pass = 0; pass < limit; pass += 1) {
     let changed = false;
     for (const writer of writers) {
-      const probe: EvaluationInput = {
+      const stepInput: EvaluationInput = {
         ...input,
         values: { ...input.values, f_rows: hydrated },
       };
-      const report = evaluate({ ...artifact, rules: [writer] }, probe, {});
+      const report = evaluate({ ...artifact, rules: [writer] }, stepInput, {});
       for (const result of report.rules) {
         if (result.rowKey === undefined || writer.targetFieldId === undefined) continue;
         const index = hydrated.findIndex((row) => row[keyMember] === result.rowKey);

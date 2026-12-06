@@ -69,13 +69,28 @@ export interface AddOptionSpec {
 export type SuggestionOperationSpec = AuthoringSuggestionOperation;
 
 /**
+ * One sentence a command states: the text to write, or the key it is already filed under.
+ *
+ * Text is what an author wrote: the store mints the message key from it and files it in the
+ * document's own language. A key states the slot alone, exactly as a rule's `messageKey` without
+ * `message` does: the store keeps that key and writes no text, for a sentence written in a
+ * language the command does not name or not written yet. The object arms are exclusive because a
+ * slot has one owner, and a caller that knows the key is how a copy or a language switch keeps it.
+ * A bare string is the original literal-text spelling, kept so existing commands remain valid.
+ */
+export type AuthoredMessage =
+  | string
+  | { readonly text: string; readonly key?: never }
+  | { readonly key: string; readonly text?: never };
+
+/**
  * One alternative a rule or an option offers, as the author states it.
  *
- * The label is the literal text a reader sees; the store mints the message key it is filed under
- * from that text, exactly as it mints a field's label or an option's.
+ * The label is the sentence a reader sees; the store mints the message key it is filed under from
+ * that text, exactly as it mints a field's label or an option's.
  */
 export interface SuggestionSpec {
-  readonly label: string;
+  readonly label: AuthoredMessage;
   readonly operations: readonly SuggestionOperationSpec[];
 }
 
@@ -89,8 +104,8 @@ export interface SuggestionSpec {
 export interface OptionAvailabilitySpec {
   /** The condition under which the option may be chosen, as Expr v1 source. */
   readonly availableWhen: string;
-  /** The literal sentence a reader sees when the option is unavailable. */
-  readonly reason?: string;
+  /** The sentence a reader sees when the option is unavailable, as text or as its existing key. */
+  readonly reason?: AuthoredMessage;
   /** The reason's message arguments, each an expression. */
   readonly params?: Readonly<Record<string, string>>;
   /** The alternatives the option offers while its held code is unavailable. */
@@ -255,10 +270,11 @@ export interface AddRecordArraySpec {
  * One declared field's editable metadata.
  *
  * An absent member is left as it is and a `null` removes it, so one command expresses "change the
- * control", "give the field help text" and "drop its placeholder" without three shapes. Nothing an
- * edit can state is part of a field's value domain: its `primitive`, `items`, `rowKey` and `options`
- * are what a device reads a value against, so they are declaration decisions rather than edits
- * (`setFieldPrimitive` is the one that changes a domain, and it keeps the field's identity).
+ * control", "give the field help text", "update its option source" and "drop its placeholder"
+ * without separate shapes. Value-domain identity members (`primitive`, `items`, `rowKey` and
+ * declared `options`) remain declaration decisions (`setFieldPrimitive` is the one that changes a
+ * domain while keeping the field's identity); an unpublished field's `optionSource` is editable
+ * here so its loader or `dependsOn` list can move without removing and re-adding the declaration.
  */
 export interface EditFieldSpec {
   /** The semantic hint the field offers; the control matrix is the authority on the pairing. */
@@ -271,6 +287,8 @@ export interface EditFieldSpec {
   readonly onHide?: OnHidePolicy | null;
   /** The governed per-field annotations, replaced as one value. */
   readonly annotations?: AuthoringAnnotations | null;
+  /** Where the option domain comes from when the field declares no `options`; `null` removes it. */
+  readonly optionSource?: OptionSource | null;
 }
 
 /**
@@ -357,8 +375,24 @@ export interface SetFieldDeclarationCommand {
 export interface GateItemSpec {
   readonly itemId: string;
   readonly expression: RuleExpression;
-  /** The literal message text, written into `defaultLocale` under the minted `messageKey`. */
-  readonly message: string;
+  /**
+   * The literal message text, written into `defaultLocale` under `messageKey` or the minted
+   * `gate.<ruleId>.<itemId>`.
+   *
+   * A gate item raises a sentence of its own, so the metaschema requires a `messageKey` on it;
+   * stating the text here is how the store mints one. A host that files the text itself states
+   * `messageKey` instead and writes the text through `setMessageText`.
+   */
+  readonly message?: string;
+  /**
+   * The message key the item's text is filed under, for a host that supplies the text separately.
+   *
+   * With no `message`, the key declares the catalogue slot and writes no text into it, so
+   * `setMessageText` can fill it afterwards. With `message`, that text is filed under this key.
+   * Omitted, the store mints `gateItemMessageKey(ruleId, itemId)` from the item's own id, exactly
+   * as it always has.
+   */
+  readonly messageKey?: string;
   /** The item's own message arguments, each an expression source. */
   readonly params?: Readonly<Record<string, string>>;
 }
@@ -432,13 +466,25 @@ export interface AddRuleSpec {
   readonly fieldIds?: readonly string[];
   readonly targetFieldId?: string;
   /**
-   * The literal message text, written into `defaultLocale` under `rule.<ruleId>`.
+   * The literal message text, written into `defaultLocale` under `messageKey` or `rule.<ruleId>`.
    *
-   * Required wherever the metaschema requires a `messageKey`: a `validate`, `gate` or `screen`
-   * rule. The store mints the key from this text, so a rule that needs a message and states none
-   * is refused at the member rather than by a compile that cannot name the repair.
+   * Required wherever the metaschema requires a `messageKey` unless `messageKey` names the slot:
+   * a `validate`, `gate` or `screen` rule. The store mints the key from this text, so a rule that
+   * needs a message and states neither member is refused at the boundary rather than by a compile
+   * that cannot name the repair.
    */
   readonly message?: string;
+  /**
+   * The message key the rule's text is filed under, for a host that supplies the text separately.
+   *
+   * With no `message`, the rule is stored under this key and no text is written into it, so a
+   * host's own message editor can fill the slot afterwards with `setMessageText`. With `message`,
+   * that text is filed under this key. The key is the rule's own, so editing and removing the rule
+   * follow it. Omitted, the store files the literal `message` under `ruleMessageKey(ruleId)`,
+   * exactly as it always has, and a rule that states neither member stays keyless unless its kind
+   * requires a message.
+   */
+  readonly messageKey?: string;
   readonly params?: Readonly<Record<string, string>>;
   /** A screen rule's referral condition, `schema.v1.json` `rule.referWhen`. */
   readonly referWhen?: RuleExpression;

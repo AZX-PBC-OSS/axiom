@@ -1,12 +1,6 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import type {
-  CandidateDelta,
-  EngineCandidate,
-  EngineOperation,
-  EngineOutcome,
-  FieldRef,
-  FormBlocker,
-} from '@azx-pbc/axiom-runtime';
+import type { EngineOperation, EngineOutcome, FieldRef, FormBlocker } from '@azx-pbc/axiom-runtime';
+import type { SessionCandidate, SessionCandidateDelta } from '../session-engine.js';
 
 /**
  * A change set the session derived but did not apply, `[ENGINE-8.2.1]`.
@@ -16,7 +10,9 @@ import type {
  * the apply costs one publish. The delta is what applying would move, stated as data, so a host
  * can confirm a change set before anything is committed. It is built on first read, because the
  * two report digests it carries require sealing both reports; `addedBlockers` is the cheap
- * answer a host reads to decide whether the change set is worth showing at all.
+ * answer a host reads to decide whether the change set is worth showing at all. A preview
+ * session derives the same shape with both digests withheld: the delta's type states them as
+ * `never` there, so a host narrows the arm once and never reads a digest a draft does not have.
  *
  * The delta closure retains the committed base state it is diffed against until the first read
  * of `delta`, because the digests must name the report that base decided; after that read the
@@ -27,9 +23,9 @@ import type {
 export interface Proposal {
   readonly outcome: 'proposed';
   readonly operations: readonly EngineOperation[];
-  readonly candidate: EngineCandidate;
+  readonly candidate: SessionCandidate;
   readonly addedBlockers: readonly FormBlocker[];
-  readonly delta: CandidateDelta;
+  readonly delta: SessionCandidateDelta;
 }
 
 /**
@@ -158,6 +154,35 @@ export function editedBinding(operations: readonly EngineOperation[]): FieldRef 
     }
   }
   return binding;
+}
+
+/**
+ * Whether one operation is the user moving the record rather than the session being fed.
+ *
+ * A user value write and an array shape change both make a statement about the record stale: the
+ * first moved a value the user is answerable for, the second moved the rows themselves. A
+ * session-input change (`context`, `env`, `access`) leaves the record exactly as it was, and a
+ * system-origin value write is the runtime's own (a computed value, a captured signature), so
+ * neither is the user acting.
+ */
+export function isUserEdit(operation: EngineOperation): boolean {
+  switch (operation.kind) {
+    case 'value':
+    case 'null':
+    case 'remove':
+      return operation.origin === 'user';
+    case 'append':
+    case 'insert':
+    case 'removeRow':
+    case 'move':
+      return true;
+    case 'context':
+    case 'env':
+    case 'access':
+      return false;
+    default:
+      return assertNever(operation);
+  }
 }
 
 /**

@@ -5,6 +5,7 @@ import { workspacePackagePattern } from '../../tools/workspace-packages.js';
 
 const require = createRequire(import.meta.url);
 const reactNativeWeb = require.resolve('react-native-web');
+const safeAreaContext = require.resolve('react-native-safe-area-context/lib/module/index.js');
 
 /**
  * The device lane's test configuration.
@@ -12,8 +13,14 @@ const reactNativeWeb = require.resolve('react-native-web');
  * `react-native` is aliased to `react-native-web`, which is the platform's own implementation of
  * the same API: `tree.tsx`, `fields.tsx` and `App.tsx` are mounted for real, with real `View`,
  * `TextInput`, `Pressable` and `Switch` behaviour, in jsdom. Nothing here stands in for a
- * component this repository owns, and the alias is the only substitution — the platform boundary
- * a jsdom lane cannot otherwise cross.
+ * component this repository owns: the aliases and the extension order below select each
+ * package's web build, which is the platform boundary a jsdom lane cannot otherwise cross.
+ *
+ * `react-native-safe-area-context` ships the browser implementation of each module as a
+ * `*.web.js` sibling (the layout Metro picks for the `web` platform) beside a CommonJS build that
+ * requires the native module. The lane therefore resolves the package's ESM entry and the `.web`
+ * extensions, which is Metro's platform resolution rather than a stand-in for it: the provider,
+ * the view and the inset measurement the app mounts are the package's own web code.
  *
  * The main workspace suite keeps its own config and does not see this alias, so the pure tests
  * (the projector, report parity, the readiness gate) still import the app without a renderer.
@@ -47,7 +54,27 @@ const inline = [workspacePackagePattern(workspaceDependencies)];
 
 export default defineConfig({
   resolve: {
-    alias: { 'react-native': reactNativeWeb },
+    alias: {
+      'react-native': reactNativeWeb,
+      'react-native-safe-area-context': safeAreaContext,
+    },
+    // Metro's platform resolution: a module with a `.web.js` sibling is that platform's build of
+    // the same file. The plain extensions follow it so every other request resolves as before.
+    extensions: [
+      '.web.mjs',
+      '.web.js',
+      '.web.mts',
+      '.web.ts',
+      '.web.jsx',
+      '.web.tsx',
+      '.mjs',
+      '.js',
+      '.mts',
+      '.ts',
+      '.jsx',
+      '.tsx',
+      '.json',
+    ],
   },
   test: {
     environment: 'jsdom',
@@ -78,20 +105,23 @@ export default defineConfig({
       reporter: ['text-summary'],
       reportsDirectory: '../../coverage-native',
       allowExternal: true,
-      // Measures the nine React Native UI modules of `@azx-pbc/axiom-native` that import
+      // Measures the ten React Native UI modules of `@azx-pbc/axiom-native` that import
       // `react-native` or mount inside `LayoutTree` and therefore require this lane's
-      // `react-native-web` alias. Pure modules (`copy.ts`, `render/native.ts`) stay measured in
-      // the root `vitest.config.ts` lane.
+      // `react-native-web` alias. Pure modules (`copy.ts`, `timeslot.ts`, `render/native.ts`)
+      // stay measured in the root `vitest.config.ts` lane. This list must equal the root lane's exclusion list
+      // module for module (`test/packaging/coverage-lanes.test.ts`), so a pure helper reached
+      // only from these modules needs both configurations edited together before it can be
+      // measured here.
       include: [
-        '**/packages/native/dist/{configurator,controls,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
+        '**/packages/native/dist/{configurator,controls,display,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
       ],
-      // Floors sit 1.5 points under the live measured baseline on commit c4fcd2c (2026-11-27):
-      // 80.02 lines / 89.20 functions / 67.65 branches / 79.33 statements.
+      // Floors sit 1.5 points under the live measured baseline on this tree (built from 9ef2ed7,
+      // measured 2026-12-05): 92.05 lines / 95.09 functions / 82.50 branches / 90.58 statements.
       thresholds: {
-        lines: 78.5,
-        functions: 87.7,
-        branches: 66.1,
-        statements: 77.8,
+        lines: 90.5,
+        functions: 93.6,
+        branches: 81.0,
+        statements: 89.1,
       },
     },
   },

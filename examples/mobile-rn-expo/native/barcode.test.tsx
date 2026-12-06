@@ -33,9 +33,9 @@ import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-native';
  * than about a timer.
  *
  * The access branches are pinned separately because they are the ones a scan trigger can break: a
- * masked or stored `write_only` value has no editable control at all, a computed binding is a
- * writer's, and a read-only, disabled or redacted read-only binding keeps its entry without a
- * trigger.
+ * masked value has no editable control at all, a stored `write_only` one keeps the entry and the
+ * trigger without reading the stored text, a computed binding is a writer's, and a read-only,
+ * disabled or redacted read-only binding keeps its entry without a trigger.
  */
 
 afterEach(cleanup);
@@ -95,9 +95,9 @@ const CHAIN_SCHEMA: CompiledSchema = {
 };
 
 /** The record the session holds for the barcode field, stated as canonical text. */
-function Probe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_code');
-  return <span data-testid="probe">{JSON.stringify(field.value ?? null)}</span>;
+  return <span data-testid="value">{JSON.stringify(field.value ?? null)}</span>;
 }
 
 interface MountOptions {
@@ -124,7 +124,7 @@ function surface(options: MountOptions): ReactElement {
       {...(options.maskedDisplay === undefined ? {} : { maskedDisplay: options.maskedDisplay })}
     >
       <RenderedForm fields={schema.fields} translate={translate} />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>
   );
   const themed =
@@ -182,7 +182,7 @@ function failureAlert(): Element | null {
 }
 
 function storedValue(): string {
-  return screen.getByTestId('probe').textContent ?? '';
+  return screen.getByTestId('value').textContent ?? '';
 }
 
 describe('a barcode with no host scan action', () => {
@@ -286,23 +286,30 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an undefined answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? undefined : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    // The first answer settles on a promise this case owns, so the retry below is pressed only
+    // after the first scan has really finished and the trigger is idle again.
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve(undefined);
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -311,23 +318,28 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an empty answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? '' : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve('');
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -521,7 +533,7 @@ describe('a scan that settles after its control unmounted', () => {
 /**
  * A form whose barcode control can be taken off the screen while its session stays mounted.
  *
- * The probe stays beside the session, so a value written by a settlement that arrives after the
+ * The value reader stays beside the session, so a value written by a settlement that arrives after the
  * control unmounted is visible rather than merely silent.
  */
 function UnmountableBarcode({ actions }: { readonly actions: HostActions }): ReactElement {
@@ -540,7 +552,7 @@ function UnmountableBarcode({ actions }: { readonly actions: HostActions }): Rea
             Hide
           </button>
           {shown ? <RenderedForm fields={CODE_SCHEMA.fields} translate={translate} /> : null}
-          <Probe />
+          <FieldValueReader />
         </FormProvider>
       </HostActionsContext.Provider>
     </HostCopyContext.Provider>
@@ -582,7 +594,7 @@ describe('a barcode control rebound to another binding', () => {
             idFactory={seededIdFactory('native-barcode')}
           >
             <Control node={barcodeNode(schema, fieldId)} translate={translate} />
-            <TwoProbes />
+            <PairValueReader />
           </FormProvider>
         </HostActionsContext.Provider>
       </HostCopyContext.Provider>
@@ -600,20 +612,20 @@ describe('a barcode control rebound to another binding', () => {
     await pending.promise;
     // One further turn of the microtask queue, so the settlement's own work has run.
     await Promise.resolve();
-    expect(screen.getByTestId('probe:f_code').textContent).toBe('"OLD-1"');
-    expect(screen.getByTestId('probe:f_other').textContent).toBe('"OTHER-2"');
+    expect(screen.getByTestId('value:f_code').textContent).toBe('"OLD-1"');
+    expect(screen.getByTestId('value:f_other').textContent).toBe('"OTHER-2"');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
 /** Both barcode bindings, read through their sessions while the control shows one of them. */
-function TwoProbes(): ReactElement {
+function PairValueReader(): ReactElement {
   const code = useField('f_code');
   const other = useField('f_other');
   return (
     <>
-      <span data-testid="probe:f_code">{JSON.stringify(code.value ?? null)}</span>
-      <span data-testid="probe:f_other">{JSON.stringify(other.value ?? null)}</span>
+      <span data-testid="value:f_code">{JSON.stringify(code.value ?? null)}</span>
+      <span data-testid="value:f_other">{JSON.stringify(other.value ?? null)}</span>
     </>
   );
 }
@@ -632,15 +644,23 @@ describe('the access branches a barcode preserves', () => {
     expect(scanTrigger()).toBeNull();
   });
 
-  it('paints a stored write-only value with no entry and no trigger', () => {
+  it('keeps manual entry and scanning for a stored write-only code without reading it', async () => {
     mount({
       initial: 'SECRET',
       access: 'write_only',
-      actions: { scanBarcode: async () => 'X' },
+      redacted: true,
+      actions: { scanBarcode: async () => 'NEW-2' },
     });
-    expect(controlOf().querySelector('input')).toBeNull();
+    const input = inputOf();
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe('');
     expect(controlOf().textContent).not.toContain('SECRET');
-    expect(scanTrigger()).toBeNull();
+    expect(controlOf().textContent).toContain('The server did not send this value.');
+    fireEvent.click(triggerOrThrow());
+    await waitFor(() => {
+      expect(JSON.parse(storedValue())).toBe('NEW-2');
+    });
+    expect(controlOf().textContent).not.toContain('The server did not send this value.');
   });
 
   it('paints a computed binding with no entry and no trigger', () => {

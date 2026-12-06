@@ -37,6 +37,7 @@ import {
   ruleCommit,
   selectField,
   settleOn,
+  sourceDocument,
   translationRow,
 } from '../support/studio.js';
 
@@ -183,13 +184,13 @@ test.describe('the Admin Studio', () => {
     // preview switches the whole chrome, and a tab named "Publish" no longer exists on it.
     await expectNamedChange(page, 'localeAdded', 'es');
 
-    // The preview in Spanish is the same artifact with the translated catalogue. Every slot has
+    // The preview in Spanish is the same draft with the translated catalogue. Every slot has
     // text (one of them a person's), so the strict build stands and the form is the one a device
     // receives.
     await openPreview(page);
     await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
       'data-studio-preview',
-      'strict',
+      'live',
     );
     const localeNav = page
       .locator('nav')
@@ -395,9 +396,11 @@ test.describe('the Admin Studio', () => {
     );
     // A sentence with a translator's text stops being outstanding work …
     await expect(row).toHaveCount(0);
-    // … and the catalogue holds it: the Source page shows the bytes the compiler reads.
+    // … and the catalogue holds it: the Source page shows the bytes the compiler reads, read
+    // through the file its Download action hands over because the editor paints only the lines
+    // on screen.
     await openSection(page, 'Source');
-    await expect(page.locator('#source-text')).toHaveValue(/Cada código debe aparecer una vez\./);
+    expect(await sourceDocument(page)).toContain('Cada código debe aparecer una vez.');
   });
 
   test('adds a supervisor-only page', async ({ page }) => {
@@ -750,13 +753,13 @@ test.describe('building a company form, by hand', () => {
     );
     await expect(page.locator('[data-studio-header]')).toContainText(/VERSION 2/i);
 
-    // Publishing names the edition it published, and the live draft still builds.
+    // Publishing names the edition it published, and the live draft still previews.
     await publishForm(page);
     await expectPublished(page, 2);
     await openPreview(page);
     await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
       'data-studio-preview',
-      'strict',
+      'live',
     );
     await expect(page.locator('[data-preview-binding]').first()).toBeVisible();
   });

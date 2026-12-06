@@ -174,7 +174,7 @@ describe('a money entry in the locale punctuation', () => {
   });
 });
 
-function BufferProbe({ locale }: { readonly locale: string }): ReactElement {
+function BufferReader({ locale }: { readonly locale: string }): ReactElement {
   const buffer = useBufferedInput('f_price', MONEY, undefined, { locale });
   return (
     <div>
@@ -207,7 +207,7 @@ describe('a refused entry reaches the control', () => {
         initialValues={{}}
         access={[{ fieldId: 'f_price', access: 'read_write' }]}
       >
-        <BufferProbe locale="es" />
+        <BufferReader locale="es" />
       </FormProvider>,
     );
     const input = screen.getByRole('textbox', { name: 'price' });

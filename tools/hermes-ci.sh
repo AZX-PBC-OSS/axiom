@@ -13,9 +13,9 @@
 # and `sdks/hermes-engine/utils/build-apple-framework.sh`), so a lane built with Intl off would
 # test a configuration no device runs. Intl being present is not the risk — the runtime must not
 # *need* it — so what this lane proves is that the shipped engine, with a locale database it could
-# reach for, still prints exactly Node's bytes; the probe additionally pins what that database is
+# reach for, still prints exactly Node's bytes; the Intl capability check additionally pins what that database is
 # (Collator/DateTimeFormat/NumberFormat, and no `Intl.PluralRules`). The runtime reads none of it:
-# plural categories come from `make-plural`'s data, which the probe documents rather than assumes.
+# plural categories come from `make-plural`'s data, which the capability check documents rather than assumes.
 #
 # The bundle is built separately, so this script owns one thing: the engine. It resolves the
 # `hermes-compiler` version from the installed React Native manifest, builds that exact tag
@@ -41,7 +41,7 @@ node_output=${stem}.node.txt
 hermes_output=${stem}.hermes.txt
 
 # `-O` selects the optimized compilation this engine ships in. The flag set is proven against
-# the built binary by the probe below before the corpus runs, so a release that spells the
+# the built binary by the capability check below before the corpus runs, so a release that spells the
 # mode differently fails in seconds with a named cause instead of as a confusing byte diff.
 hermes_flags=(-O)
 
@@ -129,19 +129,19 @@ log "compiling $bundle to bytecode"
 # against `lib/VM/JSLib/Intl.cpp` at this exact tag). If a future engine adds it, this line
 # changes and the lane fails, which is the prompt to revisit `make-plural` rather than a silent
 # drift in plural output.
-probe_source=dist/hermes-probe.js
-probe_bytecode=dist/hermes-probe.hbc
-probe_output=dist/hermes-probe.txt
-printf 'print([typeof Intl, typeof Intl.PluralRules, typeof Intl.NumberFormat, typeof Intl.DateTimeFormat].join(" "));\n' >"$probe_source"
-"$hermes" "${hermes_flags[@]}" -emit-binary -out "$probe_bytecode" "$probe_source"
-"$hermes" "${hermes_flags[@]}" "$probe_bytecode" >"$probe_output"
+intl_check_source=dist/hermes-intl-check.js
+intl_check_bytecode=dist/hermes-intl-check.hbc
+intl_check_output=dist/hermes-intl-check.txt
+printf 'print([typeof Intl, typeof Intl.PluralRules, typeof Intl.NumberFormat, typeof Intl.DateTimeFormat].join(" "));\n' >"$intl_check_source"
+"$hermes" "${hermes_flags[@]}" -emit-binary -out "$intl_check_bytecode" "$intl_check_source"
+"$hermes" "${hermes_flags[@]}" "$intl_check_bytecode" >"$intl_check_output"
 # `object undefined function function`: the engine ships a locale database, and the one Intl
 # service plural selection would need is not part of it.
-if ! diff -u <(printf 'object undefined function function\n') "$probe_output"; then
-  log "$tag did not run the probe with ${hermes_flags[*]}, or its Intl surface is not (Intl: object, PluralRules: undefined, NumberFormat/DateTimeFormat: function); check that -DHERMES_ENABLE_INTL=ON still names that option and delete $cache_root/$tag to rebuild a cached one"
+if ! diff -u <(printf 'object undefined function function\n') "$intl_check_output"; then
+  log "$tag did not run the Intl capability check with ${hermes_flags[*]}, or its Intl surface is not (Intl: object, PluralRules: undefined, NumberFormat/DateTimeFormat: function); check that -DHERMES_ENABLE_INTL=ON still names that option and delete $cache_root/$tag to rebuild a cached one"
   exit 1
 fi
-rm -f "$probe_source" "$probe_bytecode" "$probe_output"
+rm -f "$intl_check_source" "$intl_check_bytecode" "$intl_check_output"
 
 "$hermes" "${hermes_flags[@]}" -emit-binary -out "$bytecode" "$bundle"
 if [[ ! -s "$bytecode" ]]; then

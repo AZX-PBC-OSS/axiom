@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import {
+  AUTHORING_REFUSAL_REPAIRS,
   compilePreview,
   createAuthoringStore,
   createEmptySchema,
@@ -200,6 +201,31 @@ describe('the locale a text may be written in', () => {
         text: 'Une note',
       }),
     ).toMatchObject({ ok: false, refusal: { code: 'UNDECLARED_LOCALE' } });
+  });
+});
+
+describe('a locale tag the author mistyped', () => {
+  // A language name, or a tag the catalogue would never match, earns a parse refusal that states
+  // the spelling the author has to write, never one that says to retry or reload the page.
+  it.each(['Spanish', 'Español', 'ES'])('refuses %s with an actionable repair', (mistyped) => {
+    const store = createAuthoringStore(emptyFourLocale());
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'setLocales',
+      locales: ['en', mistyped],
+      defaultLocale: 'en',
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'INVALID_LOCALE',
+      path: '#.locales[1]',
+    });
+    if (outcome.ok) return;
+    expect(outcome.refusal.detail).toContain(mistyped);
+    expect(outcome.refusal.repair).toBe(AUTHORING_REFUSAL_REPAIRS.INVALID_LOCALE);
+    expect(outcome.refusal.repair).toContain('locale tag');
+    expect(store.getState()).toBe(before);
   });
 });
 

@@ -12,7 +12,7 @@ import {
   useFormState,
 } from '@azx-pbc/axiom-react';
 import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
-import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
   CompiledSchema,
@@ -21,8 +21,7 @@ import type {
   TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { RenderedForm, formCopy, rangeLabel, slotOf } from '@azx-pbc/axiom-web';
-import type { ControlComponentProps } from '@azx-pbc/axiom-web';
+import { RenderedForm, formCopy, scheduleText } from '@azx-pbc/axiom-web';
 
 afterEach(cleanup);
 
@@ -33,7 +32,8 @@ afterEach(cleanup);
  * behind a boundary double.
  *
  * Covers both coded slot options (`string` / `select`) and record-valued `timeslot`
- * schedules (respecting `[RULES-7.1.5]`), across all four live scheduling states:
+ * schedules (respecting `[RULES-7.1.5]`), across all four live scheduling states. Every
+ * `timeslot` case renders the shipped `ScheduleField`, so the journey is the picker a host gets.
  * 1. Dependency changes reload the host option source cleanly.
  * 2. Cursor paging extends offered slots without dropping earlier pages.
  * 3. Unavailable slots are presented as unavailable and block or refuse selection.
@@ -374,6 +374,37 @@ function makeTimeslot(slotId: string, localDate: string, startHour: number): Tim
   };
 }
 
+/**
+ * A window stated by its instants, for the ones a service day places around UTC midnight.
+ *
+ * `localDate` is the service day the host offers the window on, which is not the UTC date of
+ * either instant once the service keeps a non-zero offset.
+ */
+function windowOf(slotId: string, localDate: string, start: string, end: string): TimeslotValue {
+  return { slotId, localDate, start, end };
+}
+
+/**
+ * The north day's first window, offered on the 15th with a UTC range that starts on the 14th.
+ *
+ * A host whose clock is not UTC states windows this way, and the picker must not read those UTC
+ * digits as the service's wall time.
+ */
+const OVERNIGHT_WINDOW = windowOf(
+  'win_n_0900',
+  '2026-06-15',
+  '2026-06-14T23:00:00.000Z',
+  '2026-06-15T01:00:00.000Z',
+);
+
+/** The north day's last window: its UTC range ends exactly at midnight. */
+const MIDNIGHT_ENDING_WINDOW = windowOf(
+  'win_n_1500',
+  '2026-06-15',
+  '2026-06-15T22:00:00.000Z',
+  '2026-06-16T00:00:00.000Z',
+);
+
 const TIMESLOT_PAGES: Readonly<
   Record<
     string,
@@ -388,14 +419,16 @@ const TIMESLOT_PAGES: Readonly<
     {
       cursor: null,
       slots: [
-        makeTimeslot('win_n_0900', '2026-06-15', 9),
-        makeTimeslot('win_n_1100', '2026-06-15', 11),
+        OVERNIGHT_WINDOW,
+        makeTimeslot('win_n_1100', '2026-06-15', 1),
+        makeTimeslot('win_n_1300', '2026-06-15', 3),
       ],
       nextCursor: 'win-north-p2',
     },
     {
       cursor: 'win-north-p2',
-      slots: [makeTimeslot('win_n_1400', '2026-06-15', 14)],
+      // A window ending exactly at midnight is ordinary availability, not a malformed range.
+      slots: [MIDNIGHT_ENDING_WINDOW],
       nextCursor: null,
     },
   ],
@@ -403,7 +436,7 @@ const TIMESLOT_PAGES: Readonly<
     {
       cursor: null,
       slots: [
-        makeTimeslot('win_s_1000', '2026-06-15', 10),
+        makeTimeslot('win_s_1000', '2026-06-15', 9),
         makeTimeslot('win_s_1300', '2026-06-15', 13),
       ],
       nextCursor: 'win-south-p2',
@@ -424,11 +457,11 @@ function readTimeslotId(value: unknown): string | undefined {
 /**
  * External host booking and availability double for record-valued `timeslot` windows.
  *
- * Pre-existing unavailable slots are returned with `available: false` so a custom `timeslot`
- * control can show them as unavailable and block new selection. Concurrently taken slots are
- * omitted on reload so the runtime's structural eligibility check (`invalidOption`) flags a
- * previously held window even though `[RULES-7.1.5]` emits no scalar `unavailableOption` code
- * for record-valued items.
+ * One window is already booked, so it is answered with `available: false` and the sentence that
+ * says why: the shipped picker paints that sentence and refuses the press. Concurrently taken
+ * windows are omitted on reload, so the runtime's structural eligibility check (`invalidOption`)
+ * flags a previously held window even though `[RULES-7.1.5]` states no scalar `unavailableOption`
+ * code for record-valued items.
  */
 function createTimeslotBackend(): {
   readonly requests: LoggedRequest[];
@@ -494,67 +527,19 @@ function createTimeslotBackend(): {
 }
 
 /**
- * Custom `timeslot` control passed to `RenderedForm` via `components`.
+ * The windows the shipped picker paints for the service day it has open.
  *
- * Uses `useAsyncOptions` directly so record-valued `timeslot` items support both cursor paging
- * (`loadMore`) and visibly disabled unavailable items (`item.available === false`) that cannot
- * be newly selected, complementing `[RULES-7.1.5]`.
+ * The listbox is queried for each reading rather than captured once: a reload empties the
+ * domain, which unmounts the listbox, so a node held from before the change would answer with
+ * the windows a reader no longer sees.
  */
-function PagedTimeslotControl({
-  controlId,
-  field,
-  value,
-  setValue,
-  required,
-  disabled,
-  readOnly,
-  locale,
-}: ControlComponentProps): ReactElement {
-  const pages = useAsyncOptions(field.fieldId, field.rowKey);
-  return (
-    <div data-testid="paged-timeslot">
-      <div
-        id={controlId}
-        role="listbox"
-        aria-label="Visit slot"
-        aria-required={required}
-        aria-busy={pages.loading}
-      >
-        {pages.items.map((item) => {
-          const parsed = slotOf(item.value);
-          if (parsed === undefined) return null;
-          const isUnavailable = item.available === false;
-          const selected = value !== undefined && sameWireValue(item.value, value);
-          const label = `${parsed.localDate} ${rangeLabel(parsed, locale)}`;
-          const reason =
-            item.unavailableMessageKey === undefined ? '' : translate(item.unavailableMessageKey);
-          return (
-            <button
-              key={parsed.value.slotId}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              aria-disabled={isUnavailable || disabled || readOnly}
-              data-slot-id={parsed.value.slotId}
-              data-option-state={isUnavailable ? 'unavailable' : 'available'}
-              onClick={() => {
-                if (isUnavailable || disabled || readOnly) return;
-                setValue(item.value);
-              }}
-            >
-              <span>{label}</span>
-              {isUnavailable && reason !== '' ? <span> {reason}</span> : null}
-            </button>
-          );
-        })}
-      </div>
-      {pages.hasMore ? (
-        <button type="button" onClick={pages.loadMore} disabled={pages.loading}>
-          Load more windows
-        </button>
-      ) : null}
-    </div>
-  );
+function offeredWindows(): readonly HTMLElement[] {
+  const listbox = screen.getByRole('listbox', { name: 'Visit slot' });
+  return within(listbox).getAllByRole('option');
+}
+
+function offeredText(): readonly string[] {
+  return offeredWindows().map((option) => option.textContent ?? '');
 }
 
 /**
@@ -641,8 +626,20 @@ function mountCodedForm(
   );
 }
 
+/** The two host capabilities a timeslot journey needs: the domain, and where a booking goes. */
+interface TimeslotHost {
+  readonly loadOptions: OptionLoader;
+  readonly submitBooking: (values: Readonly<Record<string, unknown>>) => Promise<BookingResponse>;
+}
+
+/**
+ * Mounts the timeslot journey through the shipped schedule control.
+ *
+ * No `components` override: `RenderedForm` paints the `timeslot` field with the `ScheduleField`
+ * it ships, so the journey exercises the picker a host gets rather than a test's own listbox.
+ */
 function mountTimeslotForm(
-  backend: ReturnType<typeof createTimeslotBackend>,
+  host: TimeslotHost,
   initialValues: Readonly<Record<string, WireValue>> = {
     f_service_area: 'north',
     f_preferred_date: '2026-06-15',
@@ -653,19 +650,14 @@ function mountTimeslotForm(
       compiled={TIMESLOT_SCHEMA}
       initialValues={initialValues}
       overlay={OPEN_ACCESS}
-      optionSources={{ s_visit_windows: backend.loadOptions }}
+      optionSources={{ s_visit_windows: host.loadOptions }}
       idPrefix={ID_PREFIX}
       idFactory={seededIdFactory(ID_PREFIX)}
       showErrors="submit"
       env={{ recordDate: '2026-06-01' }}
     >
-      <RenderedForm
-        fields={TIMESLOT_SCHEMA.fields}
-        translate={translate}
-        locale="en"
-        components={{ timeslot: PagedTimeslotControl }}
-      />
-      <SchedulingHostBar onSubmitBooking={backend.submitBooking} />
+      <RenderedForm fields={TIMESLOT_SCHEMA.fields} translate={translate} locale="en" />
+      <SchedulingHostBar onSubmitBooking={host.submitBooking} />
     </FormProvider>,
   );
 }
@@ -820,57 +812,134 @@ describe('live scheduling availability with coded slots', () => {
   });
 });
 
-describe('live scheduling availability with record-valued timeslots ([RULES-7.1.5])', () => {
-  it('pages windows, refuses unavailable selection, and recovers from submit-time conflict via reload()', async () => {
+describe('live scheduling availability with record-valued timeslots', () => {
+  const moreLabel = scheduleText('en').more;
+
+  it('paints the service day’s windows honestly and refuses the one already booked', async () => {
     const backend = createTimeslotBackend();
-    mountTimeslotForm(backend);
+    mountTimeslotForm(backend, {
+      f_contact_name: 'Alex Chen',
+      f_service_area: 'north',
+      f_preferred_date: '2026-06-15',
+    });
 
-    const picker = screen.getByTestId('paged-timeslot');
+    await screen.findByRole('listbox', { name: 'Visit slot' });
     await waitFor(() => {
-      expect(within(picker).getByRole('option', { name: /2026-06-15 9:00 AM/ })).toBeTruthy();
+      expect(offeredWindows()).toHaveLength(3);
     });
 
-    // Dependency change reloads the timeslot source for the new area.
-    enter(screen.getByLabelText(/^Contact name/), 'Alex Chen');
-    enter(screen.getByLabelText(/^Access notes/), 'Ring buzzer 3');
+    // The heading is the service day the host offered the windows on, and the first window's UTC
+    // range starts on the day before it. The card states the window's UTC clock because this
+    // host supplies no label of its own, so the digits are never presented as service time.
+    expect(screen.getByText(/June 15/)).toBeTruthy();
+    expect(offeredText()).toEqual([
+      '11:00 PM–1:00 AM UTC 2 hours',
+      '1:00 AM–3:00 AM UTC 2 hours Already claimed by another booking',
+      '3:00 AM–5:00 AM UTC 2 hours',
+    ]);
+
+    const booked = within(screen.getByRole('listbox', { name: 'Visit slot' })).getByRole('option', {
+      name: /Already claimed by another booking/,
+    });
+    expect(booked.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(booked);
+    expect(booked.getAttribute('aria-selected')).toBe('false');
+    // A record-valued item the host marks unavailable states no scalar `unavailableOption` code,
+    // so the picker is what refuses the press and the field stays unanswered.
+    expect(screen.getByTestId('blocker-kinds').textContent).not.toContain('unavailableOption');
+    expect(screen.getByTestId('blocker-kinds').textContent).toContain('required');
+
+    // A dependency change asks the source again for the new area and paints its windows.
     fireEvent.change(screen.getByLabelText(/^Service area/), { target: { value: 'south' } });
-
-    const southTen = await within(picker).findByRole('option', {
-      name: /2026-06-15 10:00 AM/,
+    await waitFor(() => {
+      expect(offeredText()).toEqual([
+        '9:00 AM–11:00 AM UTC 2 hours',
+        '1:00 PM–3:00 PM UTC 2 hours Already claimed by another booking',
+      ]);
     });
-    const southUnavailable = within(picker).getByRole('option', {
-      name: /2026-06-15 1:00 PM.*Already claimed by another booking/,
+    expect(backend.requests).toEqual([
+      { area: 'north', date: '2026-06-15', cursor: null },
+      { area: 'south', date: '2026-06-15', cursor: null },
+    ]);
+
+    const morning = offeredWindows()[0];
+    if (morning === undefined) throw new Error('expected the morning window');
+    fireEvent.click(morning);
+    // Committing the controlled value replaces the navigation session and its option nodes.
+    expect(
+      screen.getByRole('option', { name: /9:00 AM–11:00 AM UTC/ }).getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
+  });
+
+  it('keeps the window a record holds while its page is unanswered, then answers it from the domain', async () => {
+    const backend = createTimeslotBackend();
+    mountTimeslotForm(backend, {
+      f_contact_name: 'Alex Chen',
+      f_service_area: 'north',
+      f_preferred_date: '2026-06-15',
+      f_slot: MIDNIGHT_ENDING_WINDOW,
     });
-    expect(southUnavailable.getAttribute('aria-disabled')).toBe('true');
 
-    // Clicking an unavailable timeslot in the host control does not select it.
-    fireEvent.click(southUnavailable);
-    expect(southUnavailable.getAttribute('aria-selected')).toBe('false');
-    // Per [RULES-7.1.5], record-valued timeslot items with `available: false` never emit a
-    // scalar `unavailableOption` blocker; here the field is still empty, so only `required` fires.
-    expect(screen.getByTestId('blocker-kinds').textContent).toBe('required');
+    await screen.findByRole('listbox', { name: 'Visit slot' });
+    await waitFor(() => {
+      expect(offeredWindows()).toHaveLength(4);
+    });
+    // The window ends exactly at UTC midnight: a reading that discarded a window at `24:00`
+    // would have dropped it as malformed instead of offering it.
+    expect(offeredText()).toEqual([
+      '11:00 PM–1:00 AM UTC 2 hours',
+      '1:00 AM–3:00 AM UTC 2 hours Already claimed by another booking',
+      '3:00 AM–5:00 AM UTC 2 hours',
+      '10:00 PM–12:00 AM UTC 2 hours',
+    ]);
+    const committed = offeredWindows()[3];
+    expect(committed?.getAttribute('aria-selected')).toBe('true');
 
-    // Select an available window on page 1; form becomes ready to submit.
-    fireEvent.click(southTen);
-    expect(southTen.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: moreLabel }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: moreLabel })).toBeNull();
+    });
+    // The page that states the window has arrived, so the picker paints the domain's own copy
+    // once rather than beside the one it was keeping on the record's behalf.
+    expect(offeredText()).toHaveLength(4);
+    expect(offeredWindows()[3]?.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
+    expect(backend.requests).toEqual([
+      { area: 'north', date: '2026-06-15', cursor: null },
+      { area: 'north', date: '2026-06-15', cursor: 'win-north-p2' },
+    ]);
+  });
+
+  it('recovers from a submit-time conflict by reloading and paging to a still-available window', async () => {
+    const backend = createTimeslotBackend();
+    mountTimeslotForm(backend, {
+      f_contact_name: 'Alex Chen',
+      f_service_area: 'north',
+      f_preferred_date: '2026-06-15',
+      f_slot: OVERNIGHT_WINDOW,
+      f_notes: 'Ring buzzer 3',
+    });
+
+    await screen.findByRole('listbox', { name: 'Visit slot' });
+    await waitFor(() => {
+      expect(offeredWindows()).toHaveLength(3);
+    });
     expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
 
-    // Another booking takes `win_s_1000` before submit; the backend omits it on reload.
-    backend.claimConcurrently('win_s_1000');
-
+    // Another booking takes the held window before this submission reaches the host.
+    backend.claimConcurrently('win_n_0900');
     fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
-
     await waitFor(() => {
-      expect(screen.getByTestId('slot-conflict').textContent).toContain('win_s_1000');
+      expect(screen.getByTestId('slot-conflict').textContent).toContain('win_n_0900');
     });
 
-    // After reload omits the taken window, structural wire eligibility (`invalidOption`) blocks
-    // submission while all other answers remain untouched.
+    // The reloaded page omits the taken window, so the record's own value is no longer eligible
+    // and the record blocks until the respondent picks another one.
     await waitFor(() => {
       expect(screen.getByTestId('blocker-kinds').textContent).toBe('invalidOption');
     });
     expect(screen.getByTestId('verdict').textContent).toBe('BLOCKED');
-    expect(within(picker).queryByRole('option', { name: /2026-06-15 10:00 AM/ })).toBeNull();
 
     const contactInput = screen.getByLabelText(/^Contact name/);
     const notesInput = screen.getByLabelText(/^Access notes/);
@@ -884,18 +953,26 @@ describe('live scheduling availability with record-valued timeslots ([RULES-7.1.
     }
     expect(contactInput.value).toBe('Alex Chen');
     expect(notesInput.value).toBe('Ring buzzer 3');
-    expect(areaSelect.value).toBe('south');
+    expect(areaSelect.value).toBe('north');
 
-    // Load page 2 via cursor paging to choose a still-available afternoon window.
-    fireEvent.click(within(picker).getByRole('button', { name: 'Load more windows' }));
-    const southFifteen = await within(picker).findByRole('option', {
-      name: /2026-06-15 3:00 PM/,
+    fireEvent.click(screen.getByRole('button', { name: moreLabel }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: moreLabel })).toBeNull();
     });
-    fireEvent.click(southFifteen);
+    // The answered domain no longer offers the taken window, so the picker withdraws the copy it
+    // was keeping for the record and offers only what the host states.
+    expect(offeredText()).toEqual([
+      '1:00 AM–3:00 AM UTC 2 hours Already claimed by another booking',
+      '3:00 AM–5:00 AM UTC 2 hours',
+      '10:00 PM–12:00 AM UTC 2 hours',
+    ]);
+
+    const evening = offeredWindows()[2];
+    if (evening === undefined) throw new Error('expected the evening window');
+    fireEvent.click(evening);
     expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
 
     fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
-
     await waitFor(() => {
       expect(screen.getByTestId('booking-confirmed').textContent).toBe('Confirmed booking ts_1');
     });
@@ -903,127 +980,57 @@ describe('live scheduling availability with record-valued timeslots ([RULES-7.1.
     expect(backend.accepted).toEqual([
       {
         f_contact_name: 'Alex Chen',
-        f_service_area: 'south',
+        f_service_area: 'north',
         f_preferred_date: '2026-06-15',
-        f_slot: makeTimeslot('win_s_1500', '2026-06-15', 15),
+        f_slot: MIDNIGHT_ENDING_WINDOW,
         f_notes: 'Ring buzzer 3',
       },
     ]);
-    expect(backend.requests).toEqual([
-      { area: 'north', date: '2026-06-15', cursor: null },
-      { area: 'south', date: '2026-06-15', cursor: null },
-      { area: 'south', date: '2026-06-15', cursor: null },
-      { area: 'south', date: '2026-06-15', cursor: 'win-south-p2' },
-    ]);
   });
 
-  it('recovers through default ScheduleField when [RULES-7.1.5] emits no unavailableOption blocker for timeslot', async () => {
-    const taken = new Set<string>(['win_n_0900']);
-    let omitTaken = false;
-    const accepted: Readonly<Record<string, unknown>>[] = [];
-
-    const loadOptions: OptionLoader = async (): Promise<OptionPage> => {
-      const windows: readonly TimeslotValue[] = [
-        makeTimeslot('win_n_0900', '2026-06-15', 9),
-        makeTimeslot('win_n_1400', '2026-06-15', 14),
-      ];
-      const items: OptionItem[] = windows
-        .filter((window) => !(omitTaken && taken.has(window.slotId)))
-        .map((window) =>
-          taken.has(window.slotId)
-            ? {
-                value: window,
-                labelKey: '',
-                available: false,
-                unavailableMessageKey: 'slot.reason.taken',
-              }
-            : { value: window, labelKey: '' },
-        );
-      return { items, nextCursor: null };
-    };
-
-    const submitBooking = async (
-      values: Readonly<Record<string, unknown>>,
-    ): Promise<BookingResponse> => {
-      const slotId = readTimeslotId(values['f_slot']);
-      if (slotId === undefined || taken.has(slotId)) {
-        // After a submit-time conflict, subsequent reloads omit the taken window so the
-        // runtime marks the held value ineligible (`invalidOption`).
-        omitTaken = true;
-        return { ok: false, kind: 'slot_taken', slotId: slotId ?? '' };
-      }
-      taken.add(slotId);
-      accepted.push(values);
-      return { ok: true, bookingId: 'ts_default_1' };
-    };
-
-    render(
-      <FormProvider
-        compiled={TIMESLOT_SCHEMA}
-        initialValues={{
-          f_contact_name: 'Morgan Patel',
-          f_service_area: 'north',
-          f_preferred_date: '2026-06-15',
-          f_slot: makeTimeslot('win_n_0900', '2026-06-15', 9),
-          f_notes: 'Front desk check-in',
-        }}
-        overlay={OPEN_ACCESS}
-        optionSources={{ s_visit_windows: loadOptions }}
-        idPrefix={ID_PREFIX}
-        idFactory={seededIdFactory(ID_PREFIX)}
-        showErrors="submit"
-        env={{ recordDate: '2026-06-01' }}
-      >
-        <RenderedForm fields={TIMESLOT_SCHEMA.fields} translate={translate} locale="en" />
-        <SchedulingHostBar onSubmitBooking={submitBooking} />
-      </FormProvider>,
-    );
-
-    const listbox = await screen.findByRole('listbox', { name: 'Visit slot' });
-    await waitFor(() => {
-      expect(within(listbox).getAllByRole('option').length).toBe(2);
+  it('holds a window the source has since booked without claiming an unavailable-option blocker', async () => {
+    const held = makeTimeslot('win_n_0900', '2026-06-15', 9);
+    const other = makeTimeslot('win_n_1100', '2026-06-15', 11);
+    const loadOptions: OptionLoader = async (): Promise<OptionPage> => ({
+      items: [
+        { value: held, labelKey: '', available: false, unavailableMessageKey: 'slot.reason.taken' },
+        { value: other, labelKey: '' },
+      ],
+      nextCursor: null,
+    });
+    // This case reads the record's own readiness and its refusals; nothing is submitted.
+    const submitBooking = async (): Promise<BookingResponse> => ({
+      ok: true,
+      bookingId: 'ts_booked_1',
     });
 
-    // Under [RULES-7.1.5], holding a record-valued timeslot marked `available: false` does not
-    // produce a scalar `unavailableOption` blocker: the host backend enforces the race on submit.
-    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
-    expect(screen.getByTestId('blocker-kinds').textContent).toBe('');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('slot-conflict').textContent).toContain('win_n_0900');
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId('blocker-kinds').textContent).toBe('invalidOption');
-    });
-    expect(screen.getByTestId('verdict').textContent).toBe('BLOCKED');
-
-    // Pick the remaining offered window directly in the default ScheduleField listbox.
-    const refreshedListbox = screen.getByRole('listbox', { name: 'Visit slot' });
-    const offered = within(refreshedListbox).getAllByRole('option');
-    expect(offered).toHaveLength(1);
-    const afternoon = offered[0];
-    if (afternoon === undefined) throw new Error('expected afternoon window in ScheduleField');
-    fireEvent.mouseDown(afternoon);
-
-    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('booking-confirmed').textContent).toBe(
-        'Confirmed booking ts_default_1',
-      );
-    });
-    expect(accepted).toEqual([
+    mountTimeslotForm(
+      { loadOptions, submitBooking },
       {
         f_contact_name: 'Morgan Patel',
         f_service_area: 'north',
         f_preferred_date: '2026-06-15',
-        f_slot: makeTimeslot('win_n_1400', '2026-06-15', 14),
-        f_notes: 'Front desk check-in',
+        f_slot: held,
       },
-    ]);
+    );
+
+    await screen.findByRole('listbox', { name: 'Visit slot' });
+    await waitFor(() => {
+      expect(offeredWindows()).toHaveLength(2);
+    });
+    const booked = offeredWindows()[0];
+    if (booked === undefined) throw new Error('expected the booked window');
+    expect(booked.getAttribute('aria-selected')).toBe('true');
+    expect(booked.getAttribute('aria-disabled')).toBe('true');
+    expect(booked.textContent).toContain('Already claimed by another booking');
+
+    // A record-valued item has no scalar `unavailableOption` code, so holding one the host has
+    // since booked states no blocker: the host settles the race when the record is submitted.
+    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
+    expect(screen.getByTestId('blocker-kinds').textContent).toBe('');
+
+    // A press on the booked window reaches no write, and the record keeps what it held.
+    fireEvent.click(booked);
+    expect(offeredWindows()[0]?.getAttribute('aria-selected')).toBe('true');
   });
 });

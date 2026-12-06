@@ -99,7 +99,7 @@ function document(extraRules: readonly Record<string, unknown>[] = []): Record<s
       },
       {
         // Two rules can refuse the same member: one on the container, one on the member itself.
-        // They read different facts, so a probe can make exactly one of them refuse.
+        // They read different facts, so a test can make exactly one of them refuse.
         ruleId: 'r_block_visible',
         kind: 'visible',
         scope: 'field',

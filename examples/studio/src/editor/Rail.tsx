@@ -3,6 +3,7 @@ import type {
   AuthoringDocument,
   AuthoringField,
   AuthoringOption,
+  AuthoredMessage,
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
@@ -12,7 +13,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
-import { useStudioCopy } from '../copy.js';
+import { documentNames, useStudioCopy } from '../copy.js';
 import {
   decimalBoundCommands,
   optionAvailabilityCommands,
@@ -20,7 +21,8 @@ import {
 } from '../studio/inspector-commands.js';
 import type { OptionAvailabilityDraft } from '../studio/inspector-commands.js';
 import type { CommandHandler } from '../studio/authoring.js';
-import { suggestionSpecsOf } from '../studio/rule-context.js';
+import { authoredMessageOf, suggestionSpecsOf } from '../studio/rule-context.js';
+import { documentLocales } from '../studio/translations.js';
 import { Button } from '../ui/Button.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
@@ -112,13 +114,14 @@ function RequiredRow(props: {
 
 /** The bounds a field can carry, by the shape its values take. */
 function BoundsRows(props: {
+  readonly document: AuthoringDocument;
   readonly field: AuthoringField;
   readonly locale: string;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
 }): ReactElement {
   const copy = useStudioCopy();
-  const { field, locale, onCommand } = props;
+  const { document, field, locale, onCommand } = props;
   const bounds = (values: {
     readonly minLength?: number;
     readonly maxLength?: number;
@@ -133,7 +136,7 @@ function BoundsRows(props: {
     member: 'minimum' | 'maximum' | 'step',
     value: DecimalString,
   ): void => {
-    dispatchAll(decimalBoundCommands(field, member, value, locale).commands, onCommand);
+    dispatchAll(decimalBoundCommands(document, field, member, value, locale).commands, onCommand);
   };
   if (field.primitive === 'array') {
     return (
@@ -324,7 +327,7 @@ function OptionAvailabilityPanel(props: {
 }): ReactElement | null {
   const copy = useStudioCopy();
   const options = props.field.options ?? [];
-  const locale = props.document.defaultLocale ?? 'en';
+  const locale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   // A host-loaded domain answers its own availability: there is no declaration to edit, and the
   // compiler refuses a condition on a field whose codes arrive at run time. A declaration that
   // sits inside another table's row is refused for a different reason and offers none here either.
@@ -379,7 +382,9 @@ function OptionAvailabilityPanel(props: {
                   optionAvailabilityCommands(
                     props.field.fieldId,
                     option.code,
-                    availabilityDraftOf(props.document, locale, option, { reason }),
+                    availabilityDraftOf(props.document, locale, option, {
+                      reason: { text: reason },
+                    }),
                   ).commands,
                   props.onCommand,
                 )
@@ -420,7 +425,9 @@ function OptionAvailabilityPanel(props: {
  * The availability one choice states, with the member this edit moves replaced.
  *
  * The arguments a reason interpolates are carried through untouched: this panel edits the
- * sentence, and a document that already names them keeps them.
+ * sentence, and a document that already names them keeps them. A reason or an alternative whose
+ * text this language has not written is carried as the key that holds it, so an edit of the
+ * condition cannot file the key itself as the sentence.
  */
 function availabilityDraftOf(
   document: AuthoringDocument,
@@ -428,13 +435,13 @@ function availabilityDraftOf(
   option: AuthoringOption,
   edit: {
     readonly availableWhen?: string;
-    readonly reason?: string;
+    readonly reason?: AuthoredMessage;
     readonly suggests?: readonly SuggestionSpec[];
   },
 ): OptionAvailabilityDraft {
   return {
     availableWhen: edit.availableWhen ?? option.availableWhen ?? '',
-    reason: edit.reason ?? messageText(document, option.unavailableMessageKey, locale),
+    reason: edit.reason ?? authoredMessageOf(document, option.unavailableMessageKey, locale),
     ...(option.unavailableParams === undefined ? {} : { params: option.unavailableParams }),
     suggests: edit.suggests ?? suggestionSpecsOf(document, option.suggests ?? [], locale),
   };
@@ -545,7 +552,7 @@ function TableColumnsPanel(props: {
     [props.field.fieldId],
   );
   const addColumn = (): void => {
-    const column = newColumn(members.length + 1);
+    const column = newColumn(members.length + 1, documentNames(props.document));
     const fieldId = suggestFieldId(column.name, taken);
     props.onCommand({
       kind: 'addRowMember',
@@ -558,13 +565,13 @@ function TableColumnsPanel(props: {
   };
   return (
     <fieldset className="studio-columns" data-columns-for={props.field.fieldId}>
-      <legend>{copy.rail.columns}</legend>
+      <legend>{copy.editor.table.legend}</legend>
       <p className="studio-rail__hint">{copy.rail.columnSummary(members.length)}</p>
       <ol className="studio-columns__list">
         {members.map((member, index) => (
           <li className="studio-columns__row" key={member.fieldId} data-column={member.fieldId}>
             <TextRow
-              label={copy.rail.columnName(index + 1)}
+              label={copy.editor.table.columnName(index + 1)}
               value={messageText(props.document, member.labelKey, props.locale)}
               onCommit={(text) => {
                 if (member.labelKey === undefined) return;
@@ -576,7 +583,7 @@ function TableColumnsPanel(props: {
                 });
               }}
             />
-            <Field label={copy.rail.columnType(index + 1)}>
+            <Field label={copy.editor.table.columnType(index + 1)}>
               {(control: FieldControl) => (
                 <select
                   {...control}
@@ -584,26 +591,26 @@ function TableColumnsPanel(props: {
                   value={columnTypeOf(member)}
                   onChange={(event) => {
                     const type = TABLE_COLUMN_TYPES.find(
-                      (entry) => entry.id === event.currentTarget.value,
+                      (entry) => entry === event.currentTarget.value,
                     );
                     if (type === undefined) return;
                     props.onCommand({
                       kind: 'setFieldPrimitive',
                       fieldId: member.fieldId,
-                      field: primitiveForColumn(type.id),
+                      field: primitiveForColumn(type),
                     });
                   }}
                 >
                   {TABLE_COLUMN_TYPES.map((type) => (
-                    <option key={type.id} value={type.id}>
-                      {type.label}
+                    <option key={type} value={type}>
+                      {copy.editor.table.columnTypes[type]}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
             <IconButton
-              label={copy.rail.removeColumn(index + 1)}
+              label={copy.editor.table.remove(index + 1)}
               icon={Trash2}
               variant="ghost"
               disabled={members.length === 1}
@@ -613,7 +620,7 @@ function TableColumnsPanel(props: {
         ))}
       </ol>
       <Button variant="ghost" leadingIcon={Plus} onClick={addColumn}>
-        {copy.rail.addColumn}
+        {copy.editor.table.add}
       </Button>
     </fieldset>
   );
@@ -630,12 +637,18 @@ function FieldPane(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
-  const defaultLocale = document.defaultLocale ?? 'en';
+  const defaultLocale = document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
   const labelKey = field.labelKey;
   return (
     <div className="studio-rail__pane">
       <Field label={copy.rail.type}>
-        {(control: FieldControl) => <Input {...control} readOnly value={fieldTypeLabel(field)} />}
+        {(control: FieldControl) => (
+          <Input
+            {...control}
+            readOnly
+            value={fieldTypeLabel(field, copy.editor.canvas.fieldTypes)}
+          />
+        )}
       </Field>
       {labelKey === undefined ? null : (
         // No asterisk here. This label always needs a value for the form to build, while the
@@ -709,6 +722,7 @@ function FieldPane(props: {
         onCommand={props.onCommand}
       />
       <BoundsRows
+        document={document}
         field={field}
         locale={props.locale}
         onChange={props.onChange}
@@ -757,7 +771,7 @@ function TranslationsPane(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
-  const locales = document.locales ?? [document.defaultLocale ?? 'en'];
+  const locales = documentLocales(document);
   const labelKey = field.labelKey;
   const missing = locales.filter(
     (locale) => labelKey !== undefined && exactText(document, labelKey, locale) === '',
@@ -809,7 +823,7 @@ function ChecksPane(props: {
       (rule.fieldIds ?? []).includes(props.field.fieldId) ||
       (rule.kind === 'validate' && rule.scope === 'record' && rule.fieldId === undefined),
   );
-  const defaultLocale = props.document.defaultLocale ?? 'en';
+  const defaultLocale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   return (
     <div className="studio-rail__pane">
       {rules.length === 0 ? (
@@ -948,7 +962,7 @@ function ContainerRail(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, locale, node } = props;
-  const label = containerLabel(document, node, locale);
+  const label = containerLabel(document, node, locale, copy.editor.canvas);
   const name =
     node.titleKey === undefined ? undefined : messageText(document, node.titleKey, locale);
   // Only a group states a column count the store's command can change; a section and a step
@@ -956,7 +970,7 @@ function ContainerRail(props: {
   const columns = node.kind === 'group';
   return (
     <div className="studio-rail__pane">
-      <p className="studio-rail__type">{containerTypeLabel(node)}</p>
+      <p className="studio-rail__type">{containerTypeLabel(node, copy.editor.canvas)}</p>
       {node.titleKey === undefined ? null : (
         <TextRow
           label={copy.rail.name}
@@ -1035,7 +1049,7 @@ export function Rail(props: RailProps): ReactElement | null {
     field !== undefined
       ? fieldLabel(props.document, field, props.locale)
       : node !== undefined
-        ? containerLabel(props.document, node, props.locale)
+        ? containerLabel(props.document, node, props.locale, copy.editor.canvas)
         : '';
   // Closing returns focus to the canvas row that opened the rail, following the same pattern as
   // the workspace jump: the row's label is natively focusable, so no temporary tab stop is set.

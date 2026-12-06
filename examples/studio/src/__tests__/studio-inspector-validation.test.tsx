@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildDocument, createAuthoringStore, readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 import { STUDIO_FIXTURES } from '../fixtures/index.js';
 import { commandsForInspectorChange } from '../studio/inspector-commands.js';
 import { STUDIO_TEMPLATES } from '../templates.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * Adding a check, in both places a host writes one.
@@ -25,10 +27,7 @@ beforeEach(() => {
 
 /** The draft as the source editor holds it. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }
@@ -182,5 +181,108 @@ describe('the Checks tab’s new check', () => {
   it('rejects an unhandled inspector change kind exhaustively instead of falling back', () => {
     const unknownChange = JSON.parse('{"kind":"unsupported_future_change"}');
     expect(() => commandsForInspectorChange(template(), unknownChange, 'en')).toThrow();
+  });
+});
+
+/** Opens the fixture that declares every chrome language. */
+function openFeedbackSurvey(): HTMLElement {
+  const view = render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+  return view.container;
+}
+
+/** Switches the page, and so the language it writes declarations in, to `locale`. */
+function speak(locale: string): void {
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale));
+}
+
+/** Selects one question in the canvas by its id. */
+function selectQuestion(container: HTMLElement, fieldId: string): void {
+  const label = container.querySelector(`[data-question-row="${fieldId}"] .studio-row__label`);
+  if (label === null) throw new Error(`the canvas shows no row for ${fieldId}`);
+  fireEvent.click(label);
+}
+
+/** The rail, which the tray is another aside beside. */
+function rail(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-region="rail"]');
+  if (found === null) throw new Error('the rail is not mounted');
+  return found;
+}
+
+describe('the sentences a rail edit mints', () => {
+  it('writes the required sentence in the document’s default language', () => {
+    const container = openFeedbackSurvey();
+    selectQuestion(container, 'f_comment');
+    fireEvent.click(within(rail()).getByLabelText(studioCopy('en').rail.required));
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    expect(draft().messages['f_comment.required']?.['en']).toBe('This field is required.');
+  });
+
+  it('writes the required sentence in the language the declaration is written in', () => {
+    const container = openFeedbackSurvey();
+    speak('es');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    selectQuestion(container, 'f_comment');
+    fireEvent.click(within(rail()).getByLabelText(studioCopy('es').rail.required));
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    const written = draft();
+    expect(written.messages['f_comment.required']?.['es']).toBe('Este campo es obligatorio.');
+    // The default language has no sentence yet, which the translation panel states as a gap: a
+    // Spanish edit states Spanish text, never English text wearing a Spanish tag.
+    expect(written.messages['f_comment.required']?.['en']).toBeUndefined();
+    expect(JSON.stringify(written)).not.toContain('This field is required.');
+  });
+
+  it('keeps generated content in the document language when the page still speaks a removed locale', async () => {
+    const container = openFeedbackSurvey();
+    speak('es');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Código' }), { button: 0 });
+    const current = draft();
+    const withoutSpanish: AuthoringDocument = {
+      ...current,
+      ...(current.locales === undefined
+        ? {}
+        : { locales: current.locales.filter((locale) => locale !== 'es') }),
+      messages: Object.fromEntries(
+        Object.entries(current.messages).map(([key, entry]) => [
+          key,
+          Object.fromEntries(Object.entries(entry).filter(([locale]) => locale !== 'es')),
+        ]),
+      ),
+    };
+    await replaceSourceEditorText(JSON.stringify(withoutSpanish));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar cambios' }));
+    expect(container.querySelector('[data-source-status="applied"]')).not.toBeNull();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    selectQuestion(container, 'f_comment');
+    fireEvent.click(within(rail()).getByLabelText(studioCopy('es').rail.required));
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    const written = draft();
+    expect(written.messages['f_comment.required']?.['en']).toBe('This field is required.');
+    expect(written.messages['f_comment.required']?.['es']).toBeUndefined();
+  });
+
+  it('explains a refused choice removal in the language of the page', () => {
+    const container = openFeedbackSurvey();
+    speak('es');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    selectQuestion(container, 'f_priorities');
+
+    // A choice a record may already hold cannot be retired from here; the store says so, and the
+    // sentence the author reads about it is the page's own language rather than English.
+    const choices = screen.getByLabelText(studioCopy('es').fields.options);
+    fireEvent.change(choices, { target: { value: 'Velocidad\nClaridad' } });
+    fireEvent.blur(choices);
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    expect(container.querySelector('[data-inspector-note]')?.textContent).toBe(
+      'Una opción que un registro ya puede guardar no se puede quitar aquí. Retírala en su lugar.',
+    );
   });
 });

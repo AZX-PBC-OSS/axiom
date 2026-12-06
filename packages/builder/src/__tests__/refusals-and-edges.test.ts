@@ -1071,12 +1071,17 @@ describe('the refusals a command target earns', () => {
 
 describe('translations and locale fallbacks', () => {
   it.each([
-    ['a text that is empty', [{ messageKey: 'field.f_measure', locale: 'es', text: ' ' }]],
+    [
+      'a text that is empty',
+      [{ messageKey: 'field.f_measure', locale: 'es', text: ' ' }],
+      'MALFORMED_COMMAND',
+    ],
     [
       'a locale that is not a tag',
       [{ messageKey: 'field.f_measure', locale: 'spanish', text: 'S' }],
+      'INVALID_LOCALE',
     ],
-  ])('refuses %s in an import', (_label, translations) => {
+  ] as const)('refuses %s in an import', (_label, translations, code) => {
     const store = measureStore();
     const before = store.getState();
 
@@ -1085,11 +1090,11 @@ describe('translations and locale fallbacks', () => {
       translations as readonly { messageKey: string; locale: string; text: string }[],
     );
 
-    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe(code);
     // The pure import refuses the same batch the command does, and touches nothing.
     expect(store.dispatch(malformed({ kind: 'importTranslations', translations }))).toMatchObject({
       ok: false,
-      refusal: { code: 'MALFORMED_COMMAND' },
+      refusal: { code },
     });
     expect(store.getState()).toBe(before);
   });
@@ -1312,10 +1317,10 @@ describe('translations and locale fallbacks', () => {
     const imported = store.dispatch({ kind: 'importTranslations', translations: [entry] });
 
     expect(edited.ok ? undefined : edited.refusal).toMatchObject({
-      code: 'MALFORMED_COMMAND',
+      code: 'INVALID_LOCALE',
       path: '#.locale',
     });
-    expect(imported.ok ? undefined : imported.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(imported.ok ? undefined : imported.refusal.code).toBe('INVALID_LOCALE');
     expect(store.getState()).toBe(before);
   });
 
@@ -1368,7 +1373,7 @@ describe('document paths a card reader cannot place', () => {
     ['a number where a quoted key should be', '$.messages[0]'],
   ])('leaves a diagnostic with %s unattached', (_label, path) => {
     const document = measureStore().getState().document;
-    const diagnostic = { code: 'SCHEMA_INVALID', path, detail: 'probe' } as const;
+    const diagnostic = { code: 'SCHEMA_INVALID', path, detail: 'invalid path' } as const;
 
     expect(diagnosticCardField(document, diagnostic)).toBeUndefined();
     expect(unattachedDiagnostics(document, [diagnostic])).toEqual([diagnostic]);

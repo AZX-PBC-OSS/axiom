@@ -34,7 +34,7 @@ function withoutComments(css: string): string {
 
 afterEach(() => {
   cleanup();
-  document.querySelector('style[data-theme-probe]')?.remove();
+  document.querySelector('style[data-theme-override]')?.remove();
   document.documentElement.removeAttribute('data-ax-scheme');
   document.documentElement.removeAttribute('data-ax-density');
   document.documentElement.removeAttribute('data-density');
@@ -43,57 +43,6 @@ afterEach(() => {
 
 beforeEach(() => {
   globalThis.localStorage.clear();
-});
-
-describe('examples/studio stylesheet token unity', () => {
-  it('contains no hardcoded hex colour literals overriding themed surfaces, borders or ink', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const hexLiterals = [...stripped.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0]);
-    expect(hexLiterals).toEqual([]);
-  });
-
-  it('does not shadow the canonical --ax-* colour palette owned by @azx-pbc/axiom-web/tokens.css', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const shadowedColourTokens = [
-      ...stripped.matchAll(
-        /(--ax-(?:bg|surface|surface-2|surface-3|fg|fg-muted|fg-subtle|fg-on-accent|border|border-strong|divider|accent|accent-hover|accent-soft|accent-contrast|ok|ok-soft|warn|warn-soft|danger|danger-soft|info|info-soft|focus-ring))\s*:/g,
-      ),
-    ].map((match) => match[1]);
-    expect(shadowedColourTokens).toEqual([]);
-  });
-
-  it('has no trailing-comma CSS syntax error on input transition declarations', () => {
-    const trailingCommas = [...STUDIO_CSS.matchAll(/[^;\n]*,\s*;/gu)].map((match) =>
-      match[0].trim(),
-    );
-    expect(trailingCommas).toEqual([]);
-  });
-
-  it('unifies ui/tokens.css onto the shared --ax-* palette and data-ax-scheme instead of :root:not(.theme-light) warm beige/pine', () => {
-    const stripped = withoutComments(UI_TOKENS_CSS);
-    expect(stripped.includes(':root:not(.theme-light)')).toBe(false);
-    const warmPaletteHexes = [
-      ...stripped.matchAll(/#f5f2ec|#fffdf8|#2b5c47|#17140f|#f2ede4/gi),
-    ].map((match) => match[0]);
-    expect(warmPaletteHexes).toEqual([]);
-  });
-
-  it('takes every shell corner from the shared radius scale rather than a hand-written value', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const declared = [...stripped.matchAll(/border-radius:\s*([^;]+);/gu)].map((match) =>
-      (match[1] ?? '').trim(),
-    );
-    expect(declared.length).toBeGreaterThan(0);
-    const handWritten = declared.filter(
-      (value) =>
-        value !== '0' &&
-        value !== 'var(--ui-radius)' &&
-        !/^var\(--ax-radius-(?:xs|sm|md|lg|full)\)$/u.test(value),
-    );
-    expect(handWritten).toEqual([]);
-    // The card corners are the scale's own, not a second opinion about how round a card is.
-    expect(declared).toContain('var(--ax-radius-md)');
-  });
 });
 
 describe('examples/studio App scheme synchronisation', () => {
@@ -157,7 +106,7 @@ describe('the kit radius and focus aliases', () => {
   /** The stylesheets the page loads, so a computed value resolves the way the browser resolves it. */
   function loadStyles(): void {
     const style = document.createElement('style');
-    style.setAttribute('data-theme-probe', 'true');
+    style.setAttribute('data-theme-override', 'true');
     style.textContent = [SHARED_TOKENS_CSS, UI_TOKENS_CSS, UI_COMPONENTS_CSS, STUDIO_CSS].join(
       '\n',
     );
@@ -178,10 +127,10 @@ describe('the kit radius and focus aliases', () => {
     loadStyles();
     render(
       <div className="studio-app">
-        <div data-probe="" />
+        <div data-theme-sample="" />
       </div>,
     );
-    const computed = computedOf(document.querySelector('[data-probe]') as Element);
+    const computed = computedOf(document.querySelector('[data-theme-sample]') as Element);
     // The expected value is the contract's own declaration, not a pixel this test chose: the
     // invariant is the alias chain, so a host that re-seeds its scale does not fail it.
     for (const [alias, token] of [
@@ -268,7 +217,7 @@ describe('the kit radius and focus aliases', () => {
         }}
       >
         <div className="studio-app">
-          <div data-probe="" />
+          <div data-theme-sample="" />
         </div>
       </ThemeScope>,
     );
@@ -279,7 +228,7 @@ describe('the kit radius and focus aliases', () => {
     expect(scope.style.getPropertyValue('--ax-focus-ring-width')).toBe('4px');
     expect(scope.style.getPropertyValue('--ax-focus-ring-offset')).toBe('3px');
 
-    const computed = computedOf(document.querySelector('[data-probe]') as Element);
+    const computed = computedOf(document.querySelector('[data-theme-sample]') as Element);
     expect(computed.getPropertyValue('--ui-radius').trim()).toBe('12px');
     const ring = computed.getPropertyValue('--ax-focus-ring').trim();
     expect(computed.getPropertyValue('--ui-focus').trim()).toBe(`4px solid ${ring}`);

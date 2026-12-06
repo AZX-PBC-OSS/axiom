@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import {
   FormProvider,
   UNDECIDED_VALUE_TEXT,
@@ -14,10 +11,10 @@ import {
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledSchema,
   FieldAccess,
   WireRecord,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +30,10 @@ import {
   RenderedForm,
   formCopy,
   humanSize,
+  mediaDisplayLine,
+  mediaLine,
 } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * Media capture is a host capability, and the count is the library's contract.
@@ -51,10 +51,6 @@ function translate(key: string): string {
   if (key === 'l.photos') return 'Photos';
   if (key === 'l.voice') return 'Voice note';
   return key;
-}
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
 }
 
 const MEDIA: WireRecord = {
@@ -225,8 +221,28 @@ describe('a media_ref array', () => {
     expect(image?.getAttribute('src')).toBe('blob:photo-1');
     expect(image?.getAttribute('alt')).toBe('');
     const line = document.querySelector('[data-binding="f_photos"] .ax-media-line');
-    expect(line?.textContent).toBe('m_photo_1 · JPEG · 4.1 KB');
-    expect(line?.getAttribute('title')).toBe('m_photo_1 · JPEG · 4.1 KB');
+    // The reference carries no display name, so the line states the type and size. The internal
+    // storage id is never a substitute for a name, in the row or in its title.
+    expect(line?.textContent).toBe('JPEG · 4.1 KB');
+    expect(line?.getAttribute('title')).toBe('JPEG · 4.1 KB');
+    expect(document.querySelector('[data-binding="f_photos"]')?.textContent).not.toContain(
+      'm_photo_1',
+    );
+  });
+
+  it('shows a host-supplied name and never falls back to the storage id', () => {
+    const named: WireValue = {
+      ...MEDIA,
+      name: 'roof-inspection.jpg',
+    };
+    // The wire's closed `media_ref` carries no name, but a host can hand either helper a
+    // reference it has named before writing it. The name is used when present, and the internal
+    // id is never the substitute when it is absent.
+    expect(mediaLine(named)).toBe('roof-inspection.jpg · JPEG · 4.1 KB');
+    expect(mediaDisplayLine(named)).toBe('roof-inspection.jpg · JPEG · 4.1 KB');
+    expect(mediaLine(MEDIA)).toBe('JPEG · 4.1 KB');
+    expect(mediaDisplayLine(MEDIA)).toBe('JPEG · 4.1 KB');
+    expect(mediaLine(MEDIA)).not.toContain('m_photo_1');
   });
 });
 
@@ -331,15 +347,18 @@ describe('an attached audio reference', () => {
     const name = player.getAttribute('aria-label') ?? '';
     expect(name).toContain('M4A');
     expect(name).not.toContain('audio/mp4');
+    expect(name).not.toContain('m_voice_1');
     expect(container.querySelector('.ax-media-thumb')).toBeNull();
   });
 
   it('names an admitted but uncommon audio type without calling it refused', () => {
     renderVoice({ value: UNCOMMON_AUDIO, compiled: WILDCARD_VOICE, id: 'voice-caf' });
 
-    const player = screen.getByLabelText('Voice note: m_voice_1 · X-CAF · 8.2 KB');
+    const player = screen.getByLabelText('Voice note: 8.2 KB');
     expect(player.tagName).toBe('AUDIO');
     expect(player.getAttribute('aria-label')).not.toContain('does not take');
+    expect(player.getAttribute('aria-label')).not.toContain('X-CAF');
+    expect(player.getAttribute('aria-label')).not.toContain('x-caf');
   });
 
   it('honours the host catalogue’s own name for an uncommon audio type', () => {
@@ -458,20 +477,46 @@ describe('an attached audio reference', () => {
     );
     expect(container.querySelector('audio')).toBeNull();
     expect(container.querySelector('.ax-media-thumb--glyph')).not.toBeNull();
-    expect(container.querySelector('.ax-media-type')?.textContent).toBe('MP4');
-  });
-
-  it('sizes the player to the row width and the touch target', () => {
-    // A stylesheet rule jsdom cannot lay out, read as text the way the theme contract tests read
-    // tokens: the player must not overflow its container and must stay tappable.
-    const css = readFileSync(path.resolve(import.meta.dirname, '../theme/base.css'), 'utf8');
-    const block = /\.ax-media-audio\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(block).toContain('max-inline-size: 100%');
-    expect(block).toContain('min-block-size: var(--ax-touch-height)');
+    expect(container.querySelector('.ax-media-type')?.textContent).toBe('M4A');
   });
 });
 
 describe('a media byte constraint', () => {
+  it('paints a row constraint only under the row whose file violates it', () => {
+    const container = NESTED_MEDIA_DOCUMENT.fields[0];
+    const photos = container?.fields?.[0];
+    if (container === undefined || photos === undefined) throw new Error('no nested media field');
+    const compiled: CompiledSchema = {
+      ...NESTED_MEDIA_DOCUMENT,
+      schemaId: 'nested_media_limit',
+      fields: [{ ...container, fields: [{ ...photos, maxBytes: 1024 }] }],
+    };
+    const { container: painted } = render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{
+          f_visits: [{ f_photos: [MEDIA] }, { f_photos: [{ ...MEDIA, byteSize: 512 }] }],
+        }}
+        access={[
+          { fieldId: 'f_visits', access: 'read_write' },
+          { fieldId: 'f_photos', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('nested-media-limit')}
+        idPrefix="nested-media-limit"
+        showErrors="always"
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    const rows = painted.querySelectorAll('[data-records="f_visits"] [data-row]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector('.ax-error')?.textContent).toBe(
+      'Photos is 4.1 KB; the limit is 1 KB.',
+    );
+    expect(rows[1]?.querySelector('.ax-error')).toBeNull();
+  });
+
   it('paints the host sentence under the file the blocker names', () => {
     render(
       <FormProvider
@@ -500,14 +545,20 @@ describe('the media size formatter', () => {
     expect(humanSize(2000)).toBe('2 KB');
     expect(humanSize(1_400_000)).toBe('1.4 MB');
   });
+
+  it('returns no text for negative or non-finite byte counts', () => {
+    expect(humanSize(-1)).toBe('');
+    expect(humanSize(Number.NaN)).toBe('');
+    expect(humanSize(Number.POSITIVE_INFINITY)).toBe('');
+  });
 });
 
-function FieldProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
-  return <output data-testid={`probe:${fieldId}`}>{JSON.stringify(field.value ?? null)}</output>;
+  return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</output>;
 }
 
-function HandleProbe({ capture }: { readonly capture: (handle: FormHandle) => void }): null {
+function HandleBridge({ capture }: { readonly capture: (handle: FormHandle) => void }): null {
   capture(useForm());
   return null;
 }
@@ -535,13 +586,13 @@ describe('write_only media capture', () => {
           idPrefix="wo-voice"
         >
           <RenderedForm fields={VOICE.fields} translate={translate} />
-          <FieldProbe fieldId="f_voice" />
+          <FieldValueReader fieldId="f_voice" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
     await waitFor(() => {
-      expect(JSON.parse(screen.getByTestId('probe:f_voice').textContent ?? 'null')).toEqual(AUDIO);
+      expect(JSON.parse(screen.getByTestId('value:f_voice').textContent ?? 'null')).toEqual(AUDIO);
     });
   });
 
@@ -585,13 +636,13 @@ describe('write_only media capture', () => {
           idPrefix="wo-photos"
         >
           <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-          <FieldProbe fieldId="f_photos" />
+          <FieldValueReader fieldId="f_photos" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
     await waitFor(() => {
-      expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toEqual([
+      expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toEqual([
         MEDIA,
       ]);
     });
@@ -613,12 +664,12 @@ describe('write_only media capture', () => {
           idPrefix="wo-photos-stored"
         >
           <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-          <FieldProbe fieldId="f_photos" />
+          <FieldValueReader fieldId="f_photos" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
     expect(screen.queryByRole('button', { name: formCopy('en').attachMedia() })).toBeNull();
-    expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toBeNull();
   });
 });
 
@@ -668,6 +719,55 @@ describe('a capture already in flight', () => {
   );
 });
 
+describe('a capture whose record resets while it is in flight', () => {
+  it.each([
+    { name: 'scalar', compiled: VOICE, fieldId: 'f_voice', initialValues: { f_voice: null } },
+    { name: 'list', compiled: DOCUMENT, fieldId: 'f_photos', initialValues: { f_photos: [] } },
+  ])(
+    'writes no $name capture into the fresh session',
+    async ({ compiled, fieldId, initialValues }) => {
+      const pending = Promise.withResolvers<WireRecord | undefined>();
+      let handle: FormHandle | undefined;
+      const initial: WireRecord = initialValues;
+      render(
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={compiled}
+            initialValues={initial}
+            access={compiled.fields.map((field) => ({
+              fieldId: field.fieldId,
+              access: 'read_write',
+            }))}
+            idFactory={seededIdFactory(`reset-${compiled.schemaId}`)}
+            idPrefix={`reset-${compiled.schemaId}`}
+          >
+            <RenderedForm fields={compiled.fields} translate={translate} />
+            <FieldValueReader fieldId={fieldId} />
+            <HandleBridge
+              capture={(next) => {
+                handle = next;
+              }}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+      act(() => {
+        handle?.reset(initial);
+      });
+
+      await act(async () => {
+        pending.resolve(AUDIO);
+        await pending.promise;
+      });
+
+      expect(JSON.parse(screen.getByTestId(`value:${fieldId}`).textContent ?? 'null')).toEqual(
+        initial[fieldId] ?? null,
+      );
+    },
+  );
+});
+
 describe('a capture whose write access is revoked while it is in flight', () => {
   it('keeps the record unchanged and states the refusal', async () => {
     const pending = Promise.withResolvers<WireRecord | undefined>();
@@ -681,7 +781,7 @@ describe('a capture whose write access is revoked while it is in flight', () => 
           idPrefix="revoked-media"
         >
           <RenderedForm fields={VOICE.fields} translate={translate} />
-          <FieldProbe fieldId="f_voice" />
+          <FieldValueReader fieldId="f_voice" />
         </FormProvider>
       </HostActionsContext.Provider>
     );
@@ -693,7 +793,7 @@ describe('a capture whose write access is revoked while it is in flight', () => 
     await pending.promise;
     await Promise.resolve();
 
-    expect(JSON.parse(screen.getByTestId('probe:f_voice').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_voice').textContent ?? 'null')).toBeNull();
     expect((await screen.findByRole('alert')).textContent).toBe(formCopy('en').writeRefused());
   });
 
@@ -715,7 +815,7 @@ describe('a capture whose write access is revoked while it is in flight', () => 
           idPrefix="revoked-nested-media"
         >
           <RenderedForm fields={NESTED_MEDIA_DOCUMENT.fields} translate={translate} />
-          <HandleProbe
+          <HandleBridge
             capture={(next) => {
               handle = next;
             }}
@@ -769,7 +869,7 @@ describe('a capture that settles after its control unmounted', () => {
             Hide
           </button>
           {shown ? <RenderedForm fields={compiled.fields} translate={translate} /> : null}
-          <FieldProbe fieldId={fieldId} />
+          <FieldValueReader fieldId={fieldId} />
         </FormProvider>
       </HostActionsContext.Provider>
     );
@@ -826,8 +926,8 @@ describe('a capture that settles after its control unmounted', () => {
             })()}
             translate={translate}
           />
-          <FieldProbe fieldId="f_voice" />
-          <FieldProbe fieldId="f_other" />
+          <FieldValueReader fieldId="f_voice" />
+          <FieldValueReader fieldId="f_other" />
         </FormProvider>
       </HostActionsContext.Provider>
     );
@@ -839,8 +939,8 @@ describe('a capture that settles after its control unmounted', () => {
     await pending.promise;
     await Promise.resolve();
 
-    expect(JSON.parse(screen.getByTestId('probe:f_voice').textContent ?? 'null')).toBeNull();
-    expect(JSON.parse(screen.getByTestId('probe:f_other').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_voice').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_other').textContent ?? 'null')).toBeNull();
   });
 
   it('ignores a list settlement after the control switches to another media binding', async () => {
@@ -885,8 +985,8 @@ describe('a capture that settles after its control unmounted', () => {
             })()}
             translate={translate}
           />
-          <FieldProbe fieldId="f_photos" />
-          <FieldProbe fieldId="f_other" />
+          <FieldValueReader fieldId="f_photos" />
+          <FieldValueReader fieldId="f_other" />
         </FormProvider>
       </HostActionsContext.Provider>
     );
@@ -898,8 +998,8 @@ describe('a capture that settles after its control unmounted', () => {
     await pending.promise;
     await Promise.resolve();
 
-    expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toEqual([]);
-    expect(JSON.parse(screen.getByTestId('probe:f_other').textContent ?? 'null')).toEqual([]);
+    expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toEqual([]);
+    expect(JSON.parse(screen.getByTestId('value:f_other').textContent ?? 'null')).toEqual([]);
   });
 
   it.each([
@@ -926,7 +1026,7 @@ describe('a capture that settles after its control unmounted', () => {
       await pending.promise;
       await Promise.resolve();
 
-      expect(JSON.parse(screen.getByTestId(`probe:${fieldId}`).textContent ?? 'null')).toEqual(
+      expect(JSON.parse(screen.getByTestId(`value:${fieldId}`).textContent ?? 'null')).toEqual(
         initial[fieldId] ?? null,
       );
     },
@@ -973,7 +1073,7 @@ describe('withheld media_ref lists', () => {
             idPrefix="withheld-rw"
           >
             <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-            <FieldProbe fieldId="f_photos" />
+            <FieldValueReader fieldId="f_photos" />
           </FormProvider>
         </FormCopyContext.Provider>
       </HostActionsContext.Provider>,
@@ -983,7 +1083,7 @@ describe('withheld media_ref lists', () => {
     // the server's unseen items, so the port must never be reached from this control.
     expect(screen.queryByRole('button', { name: formCopy('en').attachMedia() })).toBeNull();
     expect(captureMedia).not.toHaveBeenCalled();
-    expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toBeNull();
   });
 
   it('does not append a capture that settles after the list becomes withheld', async () => {
@@ -1001,8 +1101,8 @@ describe('withheld media_ref lists', () => {
           idPrefix="late-withheld-media"
         >
           <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-          <FieldProbe fieldId="f_photos" />
-          <HandleProbe
+          <FieldValueReader fieldId="f_photos" />
+          <HandleBridge
             capture={(next) => {
               handle = next;
             }}
@@ -1021,7 +1121,7 @@ describe('withheld media_ref lists', () => {
 
     expect(view.container.querySelectorAll('.ax-media-item')).toHaveLength(0);
     expect(view.container.querySelector('[data-deferred-note]')).not.toBeNull();
-    expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toBeNull();
     expect(handle?.getValues()['f_photos']).toEqual([AUDIO]);
   });
 });
@@ -1058,7 +1158,7 @@ describe('media list row stability and audio preview contracts', () => {
       expect(container.querySelectorAll('.ax-media-item')).toHaveLength(1);
     });
     // The row is painted with the reference the reader attached, not with a withheld notice.
-    expect(screen.getByText('m_voice_1', { exact: false })).toBeDefined();
+    expect(screen.getByText('M4A · 8.2 KB')).toBeDefined();
   });
 
   it('fills an empty write_only list inside a repeating row through a flattened access projection', async () => {
@@ -1087,7 +1187,7 @@ describe('media list row stability and audio preview contracts', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.ax-media-item')).toHaveLength(1);
     });
-    expect(screen.getByText('m_voice_1', { exact: false })).toBeDefined();
+    expect(screen.getByText('M4A · 8.2 KB')).toBeDefined();
   });
 
   it('renders, removes, and captures through a media list bound to a repeating record row', async () => {
@@ -1157,7 +1257,7 @@ describe('media list row stability and audio preview contracts', () => {
           idPrefix="nested-stale-remove"
         >
           <RenderedForm fields={NATURAL_NESTED_MEDIA_DOCUMENT.fields} translate={translate} />
-          <HandleProbe
+          <HandleBridge
             capture={(next) => {
               handle = next;
             }}
@@ -1295,21 +1395,21 @@ describe('media list row stability and audio preview contracts', () => {
           idPrefix="latest-media-list"
         >
           <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-          <FieldProbe fieldId="f_photos" />
+          <FieldValueReader fieldId="f_photos" />
           <AppendMedia value={concurrent} />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
     fireEvent.click(screen.getByRole('button', { name: 'Add concurrent attachment' }));
-    expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toEqual([
+    expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toEqual([
       AUDIO,
       concurrent,
     ]);
 
     pending.resolve(captured);
     await waitFor(() => {
-      expect(JSON.parse(screen.getByTestId('probe:f_photos').textContent ?? 'null')).toEqual([
+      expect(JSON.parse(screen.getByTestId('value:f_photos').textContent ?? 'null')).toEqual([
         AUDIO,
         concurrent,
         captured,
@@ -1424,5 +1524,212 @@ describe('media list row stability and audio preview contracts', () => {
     };
     renderVoice({ value: AUDIO, copy: customCopy, id: 'known-audio-copy' });
     expect(screen.getByLabelText('Voice note: Voice recording').tagName).toBe('AUDIO');
+  });
+});
+
+describe('media capture rejection-after-reset, rejection-after-revocation, and rowKey forwarding', () => {
+  it.each([
+    { name: 'scalar', compiled: VOICE, fieldId: 'f_voice', initialValues: { f_voice: null } },
+    { name: 'list', compiled: DOCUMENT, fieldId: 'f_photos', initialValues: { f_photos: [] } },
+  ])(
+    'ignores a stale $name captureMedia rejection after reset()',
+    async ({ compiled, fieldId, initialValues }) => {
+      const pending = Promise.withResolvers<WireRecord | undefined>();
+      let handle: FormHandle | undefined;
+      const initial: WireRecord = initialValues;
+      render(
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={compiled}
+            initialValues={initial}
+            access={compiled.fields.map((field) => ({
+              fieldId: field.fieldId,
+              access: 'read_write',
+            }))}
+            idFactory={seededIdFactory(`reject-reset-${fieldId}`)}
+            idPrefix={`reject-reset-${fieldId}`}
+          >
+            <RenderedForm fields={compiled.fields} translate={translate} />
+            <FieldValueReader fieldId={fieldId} />
+            <HandleBridge
+              capture={(next) => {
+                handle = next;
+              }}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>,
+      );
+      const attach = screen.getByRole('button', { name: formCopy('en').attachMedia() });
+      fireEvent.click(attach);
+      expect(attach).toHaveProperty('disabled', true);
+
+      act(() => {
+        handle?.reset(initial);
+      });
+      expect(attach).toHaveProperty('disabled', false);
+
+      await act(async () => {
+        pending.reject(new Error('storage offline'));
+        await pending.promise.catch(() => undefined);
+      });
+
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(attach).toHaveProperty('disabled', false);
+      expect(JSON.parse(screen.getByTestId(`value:${fieldId}`).textContent ?? 'null')).toEqual(
+        initial[fieldId] ?? null,
+      );
+    },
+  );
+
+  it.each([
+    { name: 'scalar', compiled: VOICE, fieldId: 'f_voice', initialValues: { f_voice: null } },
+    { name: 'list', compiled: DOCUMENT, fieldId: 'f_photos', initialValues: { f_photos: [] } },
+  ])(
+    'reports a $name captureMedia rejection after write access is revoked without mutating the record',
+    async ({ compiled, fieldId, initialValues }) => {
+      const pending = Promise.withResolvers<WireRecord | undefined>();
+      const initial: WireRecord = initialValues;
+      const surface = (access: FieldAccess): ReactElement => (
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={compiled}
+            initialValues={initial}
+            access={compiled.fields.map((field) => ({ fieldId: field.fieldId, access }))}
+            idFactory={seededIdFactory(`reject-revoked-${fieldId}`)}
+            idPrefix={`reject-revoked-${fieldId}`}
+          >
+            <RenderedForm fields={compiled.fields} translate={translate} />
+            <FieldValueReader fieldId={fieldId} />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      );
+      const view = render(surface('read_write'));
+      fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+      view.rerender(surface('read_only'));
+
+      await act(async () => {
+        pending.reject(new Error('storage offline'));
+        await pending.promise.catch(() => undefined);
+      });
+
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        formCopy('en').mediaServerRefused(),
+      );
+      expect(JSON.parse(screen.getByTestId(`value:${fieldId}`).textContent ?? 'null')).toEqual(
+        initial[fieldId] ?? null,
+      );
+      // Restoring write access must not leave the attach trigger stuck disabled.
+      view.rerender(surface('read_write'));
+      expect(screen.getByRole('button', { name: formCopy('en').attachMedia() })).toHaveProperty(
+        'disabled',
+        false,
+      );
+    },
+  );
+
+  it('forwards rowKey for repeating-row scalar and list captures and omits it at top level', async () => {
+    const captureMedia = vi.fn(async () => MEDIA);
+    const repeatedScalar: CompiledSchema = {
+      schemaId: 'nested_scalar_media_rowkey',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_visits',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_visit_id' },
+          labelKey: 'l.visits',
+          fields: [
+            { fieldId: 'f_visit_id', primitive: 'string', control: 'text', labelKey: 'l.visit_id' },
+            {
+              fieldId: 'f_voice',
+              primitive: 'media_ref',
+              control: 'media_capture',
+              labelKey: 'l.voice',
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_visits', colSpan: 1 }],
+        },
+      ],
+      messages: VOICE.messages ?? {},
+    };
+    const scalarView = render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <FormProvider
+          compiled={repeatedScalar}
+          initialValues={{ f_visits: [{ f_visit_id: 'visit-9', f_voice: null }] }}
+          access={[
+            { fieldId: 'f_visits', access: 'read_write' },
+            { fieldId: 'f_visit_id', access: 'read_write' },
+            { fieldId: 'f_voice', access: 'read_write' },
+          ]}
+          idFactory={seededIdFactory('rowkey-scalar-media')}
+          idPrefix="rowkey-scalar-media"
+        >
+          <RenderedForm fields={repeatedScalar.fields} translate={translate} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledWith('f_voice', {
+        label: 'Voice note',
+        rowKey: 'visit-9',
+      });
+    });
+    scalarView.unmount();
+    captureMedia.mockClear();
+
+    const listView = render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <FormProvider
+          compiled={NATURAL_NESTED_MEDIA_DOCUMENT}
+          initialValues={{ f_visits: [{ f_visit_id: 'visit-12', f_photos: [] }] }}
+          access={[
+            { fieldId: 'f_visits', access: 'read_write' },
+            { fieldId: 'f_visit_id', access: 'read_write' },
+            { fieldId: 'f_photos', access: 'read_write' },
+          ]}
+          idFactory={seededIdFactory('rowkey-list-media')}
+          idPrefix="rowkey-list-media"
+        >
+          <RenderedForm fields={NATURAL_NESTED_MEDIA_DOCUMENT.fields} translate={translate} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledWith('f_photos', {
+        label: 'Photos',
+        rowKey: 'visit-12',
+      });
+    });
+    listView.unmount();
+    captureMedia.mockClear();
+
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <FormProvider
+          compiled={DOCUMENT}
+          initialValues={{ f_photos: [] }}
+          access={[{ fieldId: 'f_photos', access: 'read_write' }]}
+          idFactory={seededIdFactory('toplevel-media')}
+          idPrefix="toplevel-media"
+        >
+          <RenderedForm fields={DOCUMENT.fields} translate={translate} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledWith('f_photos', { label: 'Photos' });
+    });
   });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The release-readiness probes: the eight behaviours this pass audited, each asserted as the
- * contract a control author reads rather than as the implementation that happened to ship.
+ * Release-readiness contract tests: the eight behaviours asserted as the contract a control
+ * author reads rather than as the implementation that happened to ship.
  */
 import { act, cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -39,7 +39,7 @@ const ROWS: CompiledField = {
 };
 
 const SCHEMA: CompiledSchema = {
-  schemaId: 'release_readiness_probe',
+  schemaId: 'release_readiness_fixture',
   schemaVersion: 1,
   exprVersion: 1,
   locales: ['en'],
@@ -119,7 +119,7 @@ function createLog(): Log {
   return { fields: new Map(), summary: [], handle: [] };
 }
 
-function FieldProbe({
+function FieldReader({
   log,
   fieldId,
   rowKey,
@@ -139,12 +139,12 @@ function FieldProbe({
   );
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summary.push(useFormState());
   return <span data-testid="summary" />;
 }
 
-function HandleProbe({ log }: { readonly log: Log }): ReactElement {
+function HandleReader({ log }: { readonly log: Log }): ReactElement {
   log.handle.push(useForm());
   return <span data-testid="handle" />;
 }
@@ -156,17 +156,17 @@ function mount(children: ReactElement, values: Readonly<Record<string, WireValue
       initialValues={{ f_qty: 5, f_note: 'bad', ...values }}
       access={ACCESS}
       showErrors="touched"
-      idPrefix="probe"
+      idPrefix="form"
     >
       {children}
     </FormProvider>,
   );
 }
 
-describe('release readiness probes', () => {
+describe('release readiness contracts', () => {
   it('P1: a duplicate natural row key is a field error, not a throw out of onChange', () => {
     const log = createLog();
-    mount(<FieldProbe log={log} fieldId="f_row_key" rowKey="r1" />, {
+    mount(<FieldReader log={log} fieldId="f_row_key" rowKey="r1" />, {
       f_rows: [
         { f_row_key: 'r0', f_row_value: 'zero' },
         { f_row_key: 'r1', f_row_value: 'one' },
@@ -187,9 +187,9 @@ describe('release readiness probes', () => {
     const log = createLog();
     mount(
       <>
-        <FieldProbe log={log} fieldId="f_qty" />
-        <SummaryProbe log={log} />
-        <HandleProbe log={log} />
+        <FieldReader log={log} fieldId="f_qty" />
+        <SummaryReader log={log} />
+        <HandleReader log={log} />
       </>,
       { f_note: 'ok' },
     );
@@ -219,22 +219,22 @@ describe('release readiness probes', () => {
     const log = createLog();
     mount(
       <>
-        <FieldProbe log={log} fieldId="f_note" />
-        <FieldProbe log={log} fieldId="f_description" />
+        <FieldReader log={log} fieldId="f_note" />
+        <FieldReader log={log} fieldId="f_description" />
       </>,
     );
     expect(log.fields.get('f_note')?.a11y.descriptionId).toBeUndefined();
     expect(log.fields.get('f_description')?.a11y.descriptionId).toBe(
-      'probe-f_description@description',
+      'form-f_description@description',
     );
   });
 
   it('P6: a key an option loader returned degrades to the key instead of throwing', () => {
-    function MessageProbe(): ReactElement {
+    function MessageReader(): ReactElement {
       const format = useFormatMessage();
       return <span data-testid="message">{format('option.from.the.server')}</span>;
     }
-    mount(<MessageProbe />);
+    mount(<MessageReader />);
     expect(document.querySelector('[data-testid="message"]')?.textContent).toBe(
       'option.from.the.server',
     );
@@ -242,7 +242,7 @@ describe('release readiness probes', () => {
 
   it('P7: onChange does not accuse an untouched control, and reveals once it changes', () => {
     const log = createLog();
-    mount(<FieldProbe log={log} fieldId="f_note" />);
+    mount(<FieldReader log={log} fieldId="f_note" />);
     expect(log.fields.get('f_note')?.showError).toBe(false);
     // A deliberate write of the value the record already holds is a change of provenance, not
     // a visit, so the policy waits for the value to move.
@@ -254,7 +254,7 @@ describe('release readiness probes', () => {
 
   it('P1: a later write the session accepts clears the refused-entry error', () => {
     const log = createLog();
-    mount(<FieldProbe log={log} fieldId="f_row_key" rowKey="r1" />, {
+    mount(<FieldReader log={log} fieldId="f_row_key" rowKey="r1" />, {
       f_rows: [
         { f_row_key: 'r0', f_row_value: 'zero' },
         { f_row_key: 'r1', f_row_value: 'one' },
@@ -278,7 +278,7 @@ describe('release readiness probes', () => {
 /** One array field whose requirement a rule states, so the test reads the contract not the DOM. */
 function arraySchema(rule: NonNullable<CompiledSchema['rules']>[number]): CompiledSchema {
   return {
-    schemaId: 'release_readiness_array_probe',
+    schemaId: 'release_readiness_array_fixture',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [ROWS],
@@ -295,8 +295,8 @@ const ARRAY_ACCESS: readonly AccessEntry[] = [
 function mountArray(compiled: CompiledSchema, log: Log): void {
   render(
     <FormProvider compiled={compiled} initialValues={{ f_rows: [] }} access={ARRAY_ACCESS}>
-      <FieldProbe log={log} fieldId="f_rows" />
-      <SummaryProbe log={log} />
+      <FieldReader log={log} fieldId="f_rows" />
+      <SummaryReader log={log} />
     </FormProvider>,
   );
 }

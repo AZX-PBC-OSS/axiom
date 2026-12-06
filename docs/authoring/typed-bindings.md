@@ -145,25 +145,25 @@ call in a thunk for handlers that expect a callback function directly.
 
 Inferred record member types map directly to the types exported by `@azx-pbc/axiom-runtime`:
 
-| Primitive       | Inferred TypeScript type | Runtime-only details                                                                               |
-| --------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
-| `string`        | `string`                 | -                                                                                                  |
-| `boolean`       | `boolean`                | -                                                                                                  |
-| `integer`       | `number`                 | Safe-integer bounds are checked at runtime                                                         |
-| `decimal`       | `DecimalString`          | Branded canonical decimal string                                                                   |
-| `money`         | `MoneyValue`             | Declared `currency` and `scale` are runtime properties, widened from literal types                 |
-| `date`          | `string`                 | Canonical civil-date string (`YYYY-MM-DD`)                                                         |
-| `instant`       | `string`                 | Canonical UTC timestamp string (`.sssZ`)                                                           |
-| `time`          | `string`                 | Canonical wall-clock string (`HH:MM` or `HH:MM:SS`)                                                |
-| `duration`      | `DurationValue`          | `{ amount, unit }`; declared `unit` is checked at runtime                                          |
-| `timeslot`      | `TimeslotValue`          | `start < end` ordering is checked at runtime                                                       |
-| `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode, country }`; country code format is checked at runtime |
-| `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; decimal formatting and bounds are checked at runtime         |
-| `quantity`      | `WireValue`              | Uses `WireValue`; declared `units` and `scale` are checked at runtime                              |
-| `media_ref`     | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                           |
-| `signature_ref` | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                           |
-| `record`        | Declared member object   | Every member is optional; partial records are valid                                                |
-| `array`         | `readonly` element array | Item-count limits, row keys, and row order are checked at runtime                                  |
+| Primitive       | Inferred TypeScript type | Runtime-only details                                                                                |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `string`        | `string`                 | -                                                                                                   |
+| `boolean`       | `boolean`                | -                                                                                                   |
+| `integer`       | `number`                 | Safe-integer bounds are checked at runtime                                                          |
+| `decimal`       | `DecimalString`          | Branded canonical decimal string                                                                    |
+| `money`         | `MoneyValue`             | Declared `currency` and `scale` are runtime properties, widened from literal types                  |
+| `date`          | `string`                 | Canonical civil-date string (`YYYY-MM-DD`)                                                          |
+| `instant`       | `string`                 | Canonical UTC timestamp string (`.sssZ`)                                                            |
+| `time`          | `string`                 | Canonical wall-clock string (`HH:MM` or `HH:MM:SS`)                                                 |
+| `duration`      | `DurationValue`          | `{ amount, unit }`; declared `unit` is checked at runtime                                           |
+| `timeslot`      | `TimeslotValue`          | `start < end` ordering is checked at runtime                                                        |
+| `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode?, country }`; country code format is checked at runtime |
+| `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; decimal formatting and bounds are checked at runtime          |
+| `quantity`      | `WireValue`              | Uses `WireValue`; declared `units` and `scale` are checked at runtime                               |
+| `media_ref`     | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                            |
+| `signature_ref` | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                            |
+| `record`        | Declared member object   | Every member is optional; partial records are valid                                                 |
+| `array`         | `readonly` element array | Item-count limits, row keys, and row order are checked at runtime                                   |
 
 Every member property is optional and allows `null`: omitted inputs are absent from the submission,
 while `null` represents an explicit empty value. Record arrays infer structured row objects, and

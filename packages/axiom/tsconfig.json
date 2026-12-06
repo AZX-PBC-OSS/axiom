@@ -11,7 +11,8 @@
     // The composition adds no host capability: a DOM or Node global reaching it is a compile
     // error, exactly as it is in the two packages it composes.
     "types": [],
-    // The ES2022 Hermes V1 floor, matching the runtime and the bindings.
+    // The ES2022 Hermes V1 target and library floor, matching the runtime and the bindings.
+    "target": "es2022",
     "lib": ["es2022"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],

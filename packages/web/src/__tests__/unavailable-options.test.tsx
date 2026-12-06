@@ -1284,6 +1284,49 @@ describe('a host domain that holds further pages', () => {
     await settleOptions();
     expect(wrapperOf('f_slot').querySelector('[data-options-more]')).toBeNull();
   });
+
+  it('keeps an unloaded committed choice offered in the host choice list while further pages remain', async () => {
+    const user = userEvent.setup();
+    const fixture: ControlFixture = {
+      primitive: 'string',
+      field: { optionSource: { kind: 'host', sourceId: 's_choice' } },
+    };
+    const { container } = mountControl('select', fixture, {
+      schema: schemaFor('select', fixture, { required: false }),
+      initialValues: { f_value: 'b' },
+      translate: (key) => LABELS[key] ?? key,
+      optionSources: {
+        s_choice: async (request) =>
+          request.cursor === null
+            ? {
+                items: [{ value: 'a', labelKey: 'l.a', available: false }],
+                nextCursor: 'page-2',
+              }
+            : {
+                items: [{ value: 'b', labelKey: 'l.b' }],
+                nextCursor: null,
+              },
+      },
+    });
+    await settleOptions();
+
+    // Page 1 has an unavailable option so `AsyncChoice` paints the host choice list, while
+    // `nextCursor` is non-null: the committed value `'b'` stays offered and selected.
+    const list = within(container).getByRole('listbox');
+    const heldBeforePage2 = optionNamed(list, 'b');
+    expect(heldBeforePage2.getAttribute('aria-selected')).toBe('true');
+    expect(optionNamed(list, 'Alpha').getAttribute('aria-disabled')).toBe('true');
+
+    // Loading page 2 folds `'b'` into its loaded option label without duplicating it.
+    await user.click(within(container).getByRole('button', { name: moreName }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-options-more]')).toBeNull();
+    });
+    const heldAfterPage2 = optionNamed(list, 'Beta');
+    expect(heldAfterPage2.getAttribute('aria-selected')).toBe('true');
+    // Clear option + Alpha + Beta (no leftover fallback entry for `'b'`).
+    expect(within(list).getAllByRole('option')).toHaveLength(3);
+  });
 });
 
 describe('the rest of the availability story the list paints', () => {

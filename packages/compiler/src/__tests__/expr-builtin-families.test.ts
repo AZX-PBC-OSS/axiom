@@ -6,7 +6,7 @@ import type { CompileExprResult, ExprDiagnostic } from '@azx-pbc/axiom-compiler'
 /**
  * The built-in families the static checker routes by operator name.
  *
- * Each probe compiles through the public `compileExpr` door, so it exercises the same
+ * Each case compiles through the public `compileExpr` door, so it exercises the same
  * operator table, operand checks and result types a schema document reaches. A family that is
  * dropped from the router reports `UNKNOWN_IDENTIFIER`, and one whose guards are weakened
  * accepts an operand the language does not define the built-in over — both fail here.

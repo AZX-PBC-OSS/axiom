@@ -40,6 +40,92 @@ function slotText(value: Readonly<Record<string, unknown>>): string | undefined 
   return `${localDate}${window}`;
 }
 
+/** Reads an own property without consulting the prototype chain. */
+function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** Closed, locale-neutral short labels for common media types when no host display port answers. */
+const MEDIA_TYPE_LABELS: ReadonlyMap<string, string> = new Map([
+  ['image/jpeg', 'JPEG'],
+  ['image/jpg', 'JPEG'],
+  ['image/png', 'PNG'],
+  ['image/gif', 'GIF'],
+  ['image/webp', 'WebP'],
+  ['image/heic', 'HEIC'],
+  ['image/heif', 'HEIF'],
+  ['image/svg+xml', 'SVG'],
+  ['image/bmp', 'BMP'],
+  ['image/tiff', 'TIFF'],
+  ['image/avif', 'AVIF'],
+  ['audio/mpeg', 'MP3'],
+  ['audio/aac', 'AAC'],
+  ['audio/mp4', 'M4A'],
+  ['audio/ogg', 'Ogg'],
+  ['audio/opus', 'Opus'],
+  ['audio/wav', 'WAV'],
+  ['audio/x-wav', 'WAV'],
+  ['audio/webm', 'WebM'],
+  ['audio/flac', 'FLAC'],
+  ['video/mp4', 'MP4'],
+  ['video/webm', 'WebM'],
+  ['video/quicktime', 'QuickTime'],
+  ['video/ogg', 'Ogg'],
+  ['application/pdf', 'PDF'],
+  ['application/zip', 'ZIP'],
+  ['application/json', 'JSON'],
+  ['application/xml', 'XML'],
+  ['text/plain', 'TXT'],
+  ['text/csv', 'CSV'],
+  ['application/msword', 'Word'],
+  ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Word'],
+  ['application/vnd.ms-excel', 'Excel'],
+  ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Excel'],
+  ['application/octet-stream', 'Binary'],
+]);
+
+/** Whether a record matches the wire shape of a captured `media_ref` value. */
+function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mime') === 'string' &&
+    typeof ownMember(value, 'byteSize') === 'number' &&
+    typeof ownMember(value, 'sha256') === 'string'
+  );
+}
+
+/** Whether a record matches the wire shape of a captured `signature_ref` value. */
+function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mediaRefId') === 'string' &&
+    typeof ownMember(value, 'signerRole') === 'string' &&
+    typeof ownMember(value, 'signedAt') === 'string' &&
+    typeof ownMember(value, 'dataHash') === 'string'
+  );
+}
+
+/**
+ * Display text for a `media_ref` value without a host display port.
+ *
+ * The wire `id` is an internal storage handle and is never shown to a reader. A host-supplied
+ * display name or filename is shown when present; otherwise the closed friendly media-type label
+ * is returned, or empty text when the type is unknown.
+ */
+function mediaRefText(value: Readonly<Record<string, unknown>>): string {
+  const name = ownMember(value, 'name');
+  if (typeof name === 'string' && name.trim() !== '') return name;
+  const filename = ownMember(value, 'filename');
+  if (typeof filename === 'string' && filename.trim() !== '') return filename;
+  const mime = ownMember(value, 'mime');
+  if (typeof mime === 'string') {
+    const base = (mime.trim().toLowerCase().split(';')[0] ?? '').trim();
+    const label = MEDIA_TYPE_LABELS.get(base);
+    if (label !== undefined) return label;
+  }
+  return '';
+}
+
 /**
  * One wire value as text, in the canonical vocabulary each primitive states.
  *
@@ -85,9 +171,19 @@ export function renderValueText(
   ) {
     return `${String(durationAmount)} ${unit}`;
   }
-  const name = value['name'];
+  // A `media_ref` carries an internal storage `id` that must never fall through to generic
+  // record display. Show only a host-supplied filename or the closed friendly media-type label.
+  if (primitive === 'media_ref' || isMediaRefRecord(value)) {
+    return mediaRefText(value);
+  }
+  // A `signature_ref` carries an internal storage `id` and has no locale-neutral text without
+  // a host display port; withhold it rather than falling through to generic `id` display.
+  if (primitive === 'signature_ref' || isSignatureRefRecord(value)) {
+    return '';
+  }
+  const name = ownMember(value, 'name');
   if (typeof name === 'string') return name;
-  const id = value['id'];
+  const id = ownMember(value, 'id');
   if (typeof id === 'string') return id;
   return '';
 }

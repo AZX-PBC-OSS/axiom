@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type { ValueDisplay } from '@azx-pbc/axiom-react';
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledSchema,
   FieldOption,
   OptionPage,
@@ -16,6 +17,7 @@ import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
 import { mountControl, schemaFor, storedValue } from './control-harness.js';
 import type { ControlFixture } from './control-harness.js';
+import { messagesOf } from './compiled-message.js';
 
 /**
  * A held code, an empty domain, a deprecated option and the combobox contract.
@@ -28,15 +30,7 @@ import type { ControlFixture } from './control-harness.js';
 
 afterEach(cleanup);
 
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
 function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>): CompiledSchema {
-  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {
-    'l.section': { en: message('Record') },
-  };
-  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
   return {
     schemaId: `domain_${field.fieldId}`,
     schemaVersion: 1,
@@ -50,11 +44,11 @@ function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>
         children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
       },
     ],
-    messages,
+    messages: messagesOf({ ...labels, 'l.section': 'Record' }),
   };
 }
 
-function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value)}</output>;
 }
@@ -63,12 +57,17 @@ function mount(
   field: CompiledField,
   initial: WireValue,
   labels: Readonly<Record<string, string>>,
-  actions?: HostActions,
-  optionSources?: Record<string, () => Promise<OptionPage>>,
+  options: {
+    /** The host capabilities the page supplies; absent means it supplies none. */
+    readonly actions?: HostActions;
+    readonly optionSources?: Readonly<Record<string, () => Promise<OptionPage>>>;
+    /** The provider's display port; absent leaves the catalogue as the only formatter. */
+    readonly valueDisplay?: ValueDisplay;
+  } = {},
 ): HTMLElement {
   const compiled = schemaOf(field, labels);
   const { container } = render(
-    <HostActionsContext.Provider value={actions ?? {}}>
+    <HostActionsContext.Provider value={options.actions ?? {}}>
       <FormProvider
         compiled={compiled}
         initialValues={{ [field.fieldId]: initial }}
@@ -76,10 +75,11 @@ function mount(
         showErrors="always"
         idPrefix="domain"
         idFactory={seededIdFactory('domain')}
-        {...(optionSources === undefined ? {} : { optionSources })}
+        {...(options.optionSources === undefined ? {} : { optionSources: options.optionSources })}
+        {...(options.valueDisplay === undefined ? {} : { valueDisplay: options.valueDisplay })}
       >
         <RenderedForm fields={compiled.fields} translate={(key) => labels[key] ?? key} />
-        <Probe fieldId={field.fieldId} />
+        <FieldValueReader fieldId={field.fieldId} />
       </FormProvider>
     </HostActionsContext.Provider>,
   );
@@ -259,7 +259,7 @@ describe('a declared duration domain', () => {
       },
       [initial],
       PICK_LABELS,
-      { nativeMultiSelect: true },
+      { actions: { nativeMultiSelect: true } },
     );
     const select = element<HTMLSelectElement>(container, 'select[multiple]');
     expect([...select.selectedOptions].map((option) => option.value)).toEqual(['30']);
@@ -300,7 +300,7 @@ describe('a native multiple selection replacing a choice list', () => {
       },
       [],
       PICK_LABELS,
-      { nativeMultiSelect: true },
+      { actions: { nativeMultiSelect: true } },
     );
 
     const refused = within(container).getByRole('option', { name: /^Alpha(?: |$)/u });
@@ -327,7 +327,7 @@ describe('a declared native multiple selection', () => {
       },
       ['held-elsewhere', 'a'],
       PICK_LABELS,
-      { nativeMultiSelect: true },
+      { actions: { nativeMultiSelect: true } },
     );
 
     await user.deselectOptions(element<HTMLSelectElement>(container, 'select[multiple]'), ['a']);
@@ -386,7 +386,7 @@ describe('a field-backed native multiple selection', () => {
           idFactory={seededIdFactory('domain')}
         >
           <RenderedForm fields={schema.fields} translate={(key) => PICK_LABELS[key] ?? key} />
-          <Probe fieldId="f_pick" />
+          <FieldValueReader fieldId="f_pick" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -486,8 +486,7 @@ describe('a loaded-empty domain', () => {
       },
       null,
       { 'l.slot': 'Slot' },
-      {},
-      { s_test: () => pending },
+      { optionSources: { s_test: () => pending } },
     );
     await waitFor(() => {
       expect(element<HTMLElement>(container, '[data-options-status]').textContent).toBe(
@@ -511,8 +510,7 @@ describe('a loaded-empty domain', () => {
       },
       null,
       { 'l.slot': 'Slot' },
-      {},
-      { s_test: async () => ({ items: [], nextCursor: null }) },
+      { optionSources: { s_test: async () => ({ items: [], nextCursor: null }) } },
     );
     await waitFor(() => {
       expect(container.querySelector('[data-empty-options]')).not.toBeNull();
@@ -540,12 +538,14 @@ describe('a host multiple selection with a held value outside its page', () => {
         },
         ['held-elsewhere', 'a'],
         PICK_LABELS,
-        { nativeMultiSelect },
         {
-          s_test: async () => ({
-            items: [{ value: 'a', labelKey: 'l.a' }],
-            nextCursor: null,
-          }),
+          actions: { nativeMultiSelect },
+          optionSources: {
+            s_test: async () => ({
+              items: [{ value: 'a', labelKey: 'l.a' }],
+              nextCursor: null,
+            }),
+          },
         },
       );
 
@@ -565,6 +565,42 @@ describe('a host multiple selection with a held value outside its page', () => {
       ).toEqual(['held-elsewhere']);
     },
   );
+});
+
+describe('a host option label the provider formats', () => {
+  const DURATION_DOMAIN: CompiledField = {
+    fieldId: 'f_pick',
+    primitive: 'array',
+    control: 'multiselect',
+    labelKey: 'l.pick',
+    items: { primitive: 'duration' },
+    optionSource: { kind: 'host', sourceId: 's_pick' },
+  };
+
+  it('prefers the provider port and keeps the catalogue beneath it', async () => {
+    const container = mount(DURATION_DOMAIN, [], PICK_LABELS, {
+      optionSources: {
+        s_pick: async () => ({
+          items: [
+            { value: { amount: 30, unit: 'minutes' }, labelKey: '' },
+            { value: { amount: 60, unit: 'minutes' }, labelKey: '' },
+            { value: { amount: 90, unit: 'minutes' }, labelKey: 'l.a' },
+          ],
+          nextCursor: null,
+        }),
+      },
+      valueDisplay: (value, primitive) =>
+        primitive === 'duration' && isRecord(value) && value['amount'] === 30
+          ? 'Half an hour'
+          : undefined,
+    });
+
+    // The port words the option it answers; the catalogue words the next one in the locale's own
+    // measure; and the artifact's label still wins over either.
+    expect(await within(container).findByRole('checkbox', { name: 'Half an hour' })).toBeTruthy();
+    expect(within(container).getByRole('checkbox', { name: '60 minutes' })).toBeTruthy();
+    expect(within(container).getByRole('checkbox', { name: 'Alpha' })).toBeTruthy();
+  });
 });
 
 describe('a deprecated option', () => {

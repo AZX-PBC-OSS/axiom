@@ -1,5 +1,5 @@
 {
-  "schemaId": "s_checkpoint_probe",
+  "schemaId": "s_checkpoint_fixture",
   "schemaVersion": 1,
   "exprVersion": 1,
   "titleKey": "checkpoint.title",
@@ -98,7 +98,7 @@
     }
   ],
   "messages": {
-    "checkpoint.title": { "en": "Checkpoint probe" },
+    "checkpoint.title": { "en": "Checkpoint fixture" },
     "field.site_ref": { "en": "Site reference" },
     "field.reading": { "en": "Meter reading" },
     "field.note": { "en": "Site note" },

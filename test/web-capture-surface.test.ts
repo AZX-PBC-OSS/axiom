@@ -273,7 +273,7 @@ describe('the capture catalogue in every shipped locale', () => {
   const arityOf = (value: unknown): number => (typeof value === 'function' ? value.length : 0);
 
   /** One sentence per key, read with the arguments production passes. */
-  const probes: Readonly<Record<string, (messages: CaptureMessages) => string>> = {
+  const copyCases: Readonly<Record<string, (messages: CaptureMessages) => string>> = {
     mediaTitle: (m) => m.mediaTitle('image', 'Photo'),
     mediaIntro: (m) => m.mediaIntro('image', 'Photo'),
     requiredMarker: (m) => m.requiredMarker,
@@ -346,14 +346,16 @@ describe('the capture catalogue in every shipped locale', () => {
   it.each(CAPTURE_COPY_LOCALES)('%s states every sentence in its own words', (locale) => {
     const english = captureMessages('en');
     const messages = captureMessages(locale);
-    for (const [key, probe] of Object.entries(probes)) {
-      const sentence = probe(messages);
+    for (const [key, renderMessage] of Object.entries(copyCases)) {
+      const sentence = renderMessage(messages);
       expect(sentence, `${locale}:${key} states nothing`).not.toBe('');
       expect(sentence, `${locale}:${key} prints a missing argument`).not.toMatch(
         /undefined|\[object/u,
       );
       if (locale !== 'en') {
-        expect(sentence, `${locale}:${key} is the English sentence`).not.toBe(probe(english));
+        expect(sentence, `${locale}:${key} is the English sentence`).not.toBe(
+          renderMessage(english),
+        );
       }
     }
     expect(

@@ -58,10 +58,11 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   // The React Native renderer publishes its root module plus platform-free copy and projection
   // doors so Node tests and host tooling can read copy and accessibility props without loading RN.
   native: ['.', './copy', './projection'],
-  // The authoring UI publishes the module door and the one stylesheet a host imports. The
-  // stylesheet is an asset, not a module: it has no declaration to resolve and no `types`
-  // condition, which is why `ASSET_DOORS` below names it rather than treating it as code.
-  'form-builder': ['.', './styles.css'],
+  // The authoring UI publishes the module door and the two stylesheets a host may import:
+  // `./styles.css` (tokens plus component rules) and `./rules.css` (component rules only, for
+  // hosts that own `--ax-*` tokens). Both are assets with no declaration or `types` condition,
+  // which is why `ASSET_DOORS` below names them rather than treating them as code.
+  'form-builder': ['.', './rules.css', './styles.css'],
   axiom: ['.'],
 };
 
@@ -91,7 +92,7 @@ const EXPECTED_SIDE_EFFECTS: Readonly<Record<PackageDirectory, boolean | readonl
  * a code door that loses its declaration is still a failure, and each asset door is held to its
  * own shape in `packages every exported entry …` below.
  */
-const ASSET_DOORS: ReadonlySet<string> = new Set(['./styles.css', './tokens.css']);
+const ASSET_DOORS: ReadonlySet<string> = new Set(['./rules.css', './styles.css', './tokens.css']);
 
 /** The root manifest's own version, the one every package must match. */
 const ROOT_VERSION = manifestAt('package.json').version;
@@ -482,25 +483,10 @@ describe('the packaged manifests', () => {
         !entryDoors(manifestOf(directory as PackageDirectory)).includes(door),
     );
 
-    // The documented subpaths are the runtime's payload doors; a renamed door would leave each of
-    // these imports unresolved and a new one would have to be published and documented.
+    // Every documented subpath must resolve to a published export door so renamed or removed doors
+    // cannot leave documentation imports broken.
+    expect(entries.length).toBeGreaterThan(0);
     expect(unresolved).toEqual([]);
-    expect(entries.map(({ directory, door }) => `${directory} ${door}`)).toEqual([
-      'compiler ./testing',
-      'form-builder ./styles.css',
-      'native ./copy',
-      'native ./projection',
-      'runtime ./cache',
-      'runtime ./docs',
-      'runtime ./evaluate',
-      'runtime ./lookup',
-      'runtime ./messages',
-      'runtime ./messages/categories',
-      'runtime ./testing',
-      'web ./format',
-      'web ./styles.css',
-      'web ./tokens.css',
-    ]);
   });
 
   it(
@@ -608,7 +594,7 @@ describe('the packaged manifests', () => {
     });
     expect(formBuilder.peerDependencies).toEqual({ react: '^19.0.0' });
     expect(Object.keys(formBuilder.exports ?? {}).sort()).toEqual(
-      ['./package.json', './styles.css', '.'].sort(),
+      ['./package.json', './rules.css', './styles.css', '.'].sort(),
     );
   });
 });

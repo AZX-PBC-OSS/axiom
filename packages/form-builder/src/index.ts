@@ -24,13 +24,20 @@
  */
 export {
   ConditionEditor,
+  DEFAULT_CONDITION_EDITOR_LABELS,
+  DEFAULT_RULE_BUILDER_LABELS,
+  DEFAULT_RULE_LIST_LABELS,
+  DEFAULT_RULE_MESSAGE_LABELS,
   DEFAULT_RULE_SENTENCE_LABELS,
+  DEFAULT_VALIDATION_EDITOR_LABELS,
   RuleBuilder,
   RuleList,
   RULE_TEMPLATES,
   RuleMessageEditor,
   ValidationEditor,
+  conditionExpression,
   copyMessageFromDefault,
+  defaultConditionDraft,
   defaultOperatorFor,
   defaultRuleTemplateDraft,
   defaultValidationDraft,
@@ -66,6 +73,7 @@ export type {
   RuleProblem,
   RuleSection,
   RuleSentenceLabels,
+  RuleSeverity,
   RuleStatus,
   RuleTable,
   RuleTableColumn,
@@ -79,6 +87,7 @@ export type {
 } from './rules/index.js';
 
 export {
+  DEFAULT_REFERENCE_PICKER_LABELS,
   ReferencePicker,
   insertReferenceAtCaret,
   insertTokenAtCaret,

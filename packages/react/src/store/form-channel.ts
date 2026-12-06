@@ -1,12 +1,11 @@
 import type {
-  Engine,
   FieldRef,
   FormBlocker,
-  FormState,
   FormUndeterminedCheck,
   FormUndeterminedComputation,
   SubmissionVerdict,
 } from '@azx-pbc/axiom-runtime';
+import type { SessionEngine, SessionFormState } from '../session-engine.js';
 import { sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { FieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
@@ -66,6 +65,24 @@ export interface FormSummary {
    */
   readonly isSubmitSuccessful: boolean;
   readonly submitCount: number;
+  /**
+   * Whether the last submit attempt was refused and the summary is still announcing it.
+   *
+   * Both refusal kinds state it: a verdict that does not reach `SUBMIT`, and an export the
+   * runtime refused after validation passed. A later submit that reaches `onValid`, the next
+   * committed user edit, an array shape change or `reset()` clears it, so an accessible summary
+   * stops offering a stale sentence; submit's own touched and in-flight transitions never do.
+   */
+  readonly verdictStated: boolean;
+  /**
+   * How many refused submit attempts this session has stated, counting from zero.
+   *
+   * A live region keys on this number: a repeated refusal of an unchanged record moves nothing
+   * else in the summary, so the sequence is what makes it a fresh announcement. It is monotonic
+   * for the whole session and is deliberately not reset by `reset()`, because the next refusal
+   * after a reset still has to read as a new one.
+   */
+  readonly verdictSequence: number;
   /**
    * The binding a host focuses first when a submit fails, as `bindingKey`.
    *
@@ -164,13 +181,16 @@ export interface FormSummary {
 
 /** Everything one summary build reads. */
 export interface FormChannelInput {
-  readonly engine: Engine;
-  readonly form: FormState;
+  readonly engine: SessionEngine;
+  readonly form: SessionFormState;
   readonly facts: ReadonlyMap<string, FieldFacts>;
   readonly view: SessionView;
   readonly submitCount: number;
   readonly isSubmitting: boolean;
   readonly submitSucceeded: boolean;
+  /** Whether the session is announcing a refused submit, and how many it has stated. */
+  readonly verdictStated: boolean;
+  readonly verdictSequence: number;
   /** The host's reveal policy: which decided failures are painted now. */
   readonly reveal: ShowErrorsPolicy;
   /** Every rule's declared reads, for the incomplete-operand question. */
@@ -265,6 +285,8 @@ export function buildFormSummary(input: FormChannelInput): FormSummary {
     isSubmitting: input.isSubmitting,
     isSubmitSuccessful: input.submitSucceeded,
     submitCount: input.submitCount,
+    verdictStated: input.verdictStated,
+    verdictSequence: input.verdictSequence,
     errors: Object.freeze(errors),
     visibleBlockingErrors: Object.freeze(visibleErrors),
     visibleBlockers: Object.freeze(visibleBlockers),
@@ -297,7 +319,7 @@ function requiredKeysOf(blockers: readonly FormBlocker[]): string[] {
 }
 
 /** One blocking screen as the summary states it, from the engine's folded screen entry. */
-function screenErrorOf(screen: FormState['screens'][number]): FieldError {
+function screenErrorOf(screen: SessionFormState['screens'][number]): FieldError {
   return Object.freeze({
     kind: 'screen',
     blocking: true,
@@ -475,6 +497,8 @@ export function sameFormSummary(left: FormSummary, right: FormSummary): boolean 
     left.isSubmitting === right.isSubmitting &&
     left.isSubmitSuccessful === right.isSubmitSuccessful &&
     left.submitCount === right.submitCount &&
+    left.verdictStated === right.verdictStated &&
+    left.verdictSequence === right.verdictSequence &&
     left.firstErrorBindingKey === right.firstErrorBindingKey &&
     left.hasDeferredChecks === right.hasDeferredChecks &&
     left.verdict === right.verdict &&

@@ -1,23 +1,9 @@
 import { canonicalizeRestricted, canonicalHash } from '../canonical/jcs.js';
 import { daysFromCivil, parsePlainDate } from '../expr/plain-date.js';
 import { AxiomError, LateBoundTypeMismatch } from '../model/errors.js';
-import type {
-  DatasetColumn,
-  HitPolicy,
-  LookupRow,
-  LookupTableDocument,
-  WireValue,
-} from '../model/types.js';
-import { toHostWireValue, wireDeclarationOfColumn } from '../model/wire.js';
-
-/**
- * The row-count bounds a bounded `COLLECT` hit may declare, `DATA-3.1.5`: the metaschema's
- * `collectLimit` states the same `minimum` and `maximum`, so a document outside them is already
- * one the compiler refuses. The runtime restates the bound rather than trusting the document,
- * because a store may be handed one no compiler produced.
- */
-const COLLECT_LIMIT_MIN = 1;
-const COLLECT_LIMIT_MAX = 1000;
+import type { DatasetColumn, HitPolicy, LookupRow, LookupTableDocument } from '../model/types.js';
+import { readLookupTableDocument } from './document.js';
+import type { LookupTableRefusal, ReadLookupTableDocument } from './document.js';
 
 /** Canonical text of a key or member, with the table named in any refusal. */
 export function canonicalKey(value: unknown, context: string): string {
@@ -62,15 +48,6 @@ export interface PreparedTable {
   readonly versions: readonly PreparedVersion[];
 }
 
-/**
- * A way one dataset document cannot answer a call: its clock binding and its window are the
- * two members a store cannot repair/.
- */
-interface DatasetDocumentProblem {
-  readonly tableId: string;
-  readonly detail: string;
-}
-
 /** A way a set of table versions cannot be installed together. */
 export interface DatasetInstallationProblem {
   readonly kind:
@@ -83,10 +60,6 @@ export interface DatasetInstallationProblem {
   readonly detail: string;
 }
 
-function documentProblem(document: LookupTableDocument, detail: string): DatasetDocumentProblem {
-  return { tableId: document.tableId, detail };
-}
-
 function problem(
   kind: DatasetInstallationProblem['kind'],
   tableId: string,
@@ -96,23 +69,65 @@ function problem(
 }
 
 /**
- * Checks every document, refuses the first that cannot answer a call, then refuses a set of
- * versions that cannot be one installation. Both checks run before any version is prepared,
- * so a refused catalog leaves no half-installed store.
+ * Reads an own non-empty string `tableId` data property from an untrusted value without invoking
+ * accessors or throwing on non-objects or revoked proxies.
+ */
+function ownTableIdOf(document: unknown): string | undefined {
+  if (typeof document !== 'object' || document === null) return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'tableId');
+    if (descriptor === undefined || descriptor.get !== undefined || descriptor.set !== undefined) {
+      return undefined;
+    }
+    return typeof descriptor.value === 'string' && descriptor.value !== ''
+      ? descriptor.value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The reader's refusal as the store's own: the table named in the error path, or the one value
+ * whose wire form was read, and the late-bound code when a cell belongs to another domain than
+ * its column declares.
+ */
+function documentRefusalError(
+  tableId: string | undefined,
+  refusal: LookupTableRefusal,
+): AxiomError {
+  // `$.rows[0].key[0]` becomes `t_x.rows[0].key[0]`: a refused value is named inside its table.
+  const path =
+    tableId === undefined
+      ? refusal.path || '$'
+      : refusal.at === 'value'
+        ? `${tableId}${refusal.path.slice(1)}`
+        : tableId;
+  const domains = refusal.domains;
+  return domains === undefined
+    ? new AxiomError('ENGINE_ERROR', refusal.reason, path)
+    : new LateBoundTypeMismatch(path, domains.declared, domains.received, refusal.reason);
+}
+
+/**
+ * Reads every document against the closed dataset contract, refuses the first that cannot answer
+ * a call, then refuses a set of versions that cannot be one installation. Both checks run before
+ * any version is prepared, so a refused catalog leaves no half-installed store.
  */
 export function prepareInstallation(
   documents: readonly LookupTableDocument[],
 ): ReadonlyMap<string, PreparedTable> {
+  const read: ReadLookupTableDocument[] = [];
   for (const document of documents) {
-    const problems = documentProblems(document);
-    const first = problems[0];
-    if (first !== undefined) refuseTable(first.tableId, first.detail);
+    const reading = readLookupTableDocument(document);
+    if (!reading.ok) throw documentRefusalError(ownTableIdOf(document), reading);
+    read.push(reading.document);
   }
-  const problems = datasetInstallationProblems(documents);
+  const problems = datasetInstallationProblems(read);
   const first = problems[0];
   if (first !== undefined) refuseTable(first.tableId, first.detail);
   const tables = new Map<string, PreparedTable>();
-  for (const document of documents) addDocument(tables, prepare(document));
+  for (const document of read) addDocument(tables, prepare(document));
   return tables;
 }
 
@@ -130,43 +145,6 @@ function addDocument(tables: Map<string, PreparedTable>, prepared: PreparedVersi
     return left - right;
   });
   tables.set(document.tableId, { versions });
-}
-
-/** A problem one dataset document has on its own, before any version is compared. */
-function documentProblems(document: LookupTableDocument): readonly DatasetDocumentProblem[] {
-  const problems: DatasetDocumentProblem[] = [];
-  const from = document.effectiveFrom;
-  const to = document.effectiveTo;
-  if (document.binding === 'behavior') {
-    if (from !== undefined || to !== undefined) {
-      problems.push(
-        documentProblem(
-          document,
-          `table ${document.tableId} is behavior-bound and declares no effective range`,
-        ),
-      );
-    }
-    return problems;
-  }
-  if (from === undefined || to === undefined) {
-    problems.push(
-      documentProblem(
-        document,
-        `table ${document.tableId} is data-bound and must declare effectiveFrom and effectiveTo`,
-      ),
-    );
-    return problems;
-  }
-  // The metaschema checks the spelling of a date, not that it is one, and says nothing about
-  // the order of the two bounds.
-  const start = dateToDay(from, document.tableId);
-  const end = dateToDay(to, document.tableId);
-  if (start >= end) {
-    problems.push(
-      documentProblem(document, `table ${document.tableId} has an empty effective range`),
-    );
-  }
-  return problems;
 }
 
 /**
@@ -281,176 +259,13 @@ export function datasetInstallationProblems(
   return problems;
 }
 
-/** One column value against its declared primitive, with the row and column named. */
-function checkColumnValue(
-  document: LookupTableDocument,
-  column: DatasetColumn,
-  value: unknown,
-  path: string,
-): WireValue {
-  try {
-    return toHostWireValue(value, path, wireDeclarationOfColumn(column));
-  } catch (error) {
-    if (!(error instanceof AxiomError)) throw error;
-    const detail = `table ${document.tableId} column ${column.columnId}: ${error.message}`;
-    if (error instanceof LateBoundTypeMismatch) {
-      // The dataset document is host data, so a wrong domain keeps the late-bound code and the
-      // domains it names; only the table and column are added for the operator reading the log.
-      throw new LateBoundTypeMismatch(path, error.declaredDomain, error.receivedDomain, detail);
-    }
-    throw new AxiomError(error.code, detail, path);
-  }
-}
-
-/** Everything one document must satisfy before it can answer a call. */
-function prepare(document: LookupTableDocument): PreparedVersion {
-  if (document.kind === 'set') {
-    const members = new Set<string>();
-    for (const value of document.values ?? []) members.add(canonicalKey(value, document.tableId));
-    return {
-      document,
-      hitPolicy: 'UNIQUE',
-      keyColumns: [],
-      effectiveFrom:
-        document.effectiveFrom === undefined
-          ? undefined
-          : dateToDay(document.effectiveFrom, document.tableId),
-      effectiveTo:
-        document.effectiveTo === undefined
-          ? undefined
-          : dateToDay(document.effectiveTo, document.tableId),
-      digest: canonicalHash(document),
-      rowsByKey: new Map(),
-      members,
-    };
-  }
-
-  const hitPolicy = document.hitPolicy;
-  if (hitPolicy === undefined) {
-    refuseTable(document.tableId, `table ${document.tableId} declares no hitPolicy`);
-  }
-  if (hitPolicy === 'COLLECT') {
-    // A collection is bounded by its declaration, never by how many rows happen to match
-    //
-    const limit = document.collectLimit;
-    if (
-      limit === undefined ||
-      !Number.isSafeInteger(limit) ||
-      limit < COLLECT_LIMIT_MIN ||
-      limit > COLLECT_LIMIT_MAX
-    ) {
-      refuseTable(
-        document.tableId,
-        `table ${document.tableId} is COLLECT and declares no collectLimit of ${String(COLLECT_LIMIT_MIN)}..${String(COLLECT_LIMIT_MAX)}`,
-      );
-    }
-  }
-  const columns = document.columns ?? [];
-  const columnIds = new Set<string>();
-  for (const column of columns) {
-    if (columnIds.has(column.columnId)) {
-      refuseTable(
-        document.tableId,
-        `table ${document.tableId} declares column ${column.columnId} twice`,
-      );
-    }
-    columnIds.add(column.columnId);
-  }
-  const keyColumns = columns.filter((column) => column.role === 'key');
-  const outputColumns = columns.filter((column) => column.role === 'output');
-  if (keyColumns.length === 0) {
-    refuseTable(document.tableId, `table ${document.tableId} declares no key column`);
-  }
-
-  const rowsByKey = new Map<string, LookupRow[]>();
-  const rowIds = new Set<string>();
-  const documents = document.rows ?? [];
-  documents.forEach((row, index) => {
-    const path = `${document.tableId}.rows[${String(index)}]`;
-    if (rowIds.has(row.rowId)) {
-      refuseTable(document.tableId, `table ${document.tableId} declares rowId ${row.rowId} twice`);
-    }
-    rowIds.add(row.rowId);
-    if (row.key.length !== keyColumns.length) {
-      refuseTable(
-        document.tableId,
-        `table ${document.tableId} row ${row.rowId} carries ${String(row.key.length)} key values for ${String(keyColumns.length)} key columns`,
-      );
-    }
-    keyColumns.forEach((column, keyIndex) => {
-      checkColumnValue(document, column, row.key[keyIndex], `${path}.key[${String(keyIndex)}]`);
-    });
-    if (document.kind === 'lookup') {
-      // A keyed lookup either resolves or does not, so every lookup row carries an output
-      // and no outcome at all.
-      if (row.outcome !== undefined) {
-        refuseTable(
-          document.tableId,
-          `table ${document.tableId} row ${row.rowId} is a lookup row and declares no outcome`,
-        );
-      }
-      if (row.output === undefined) {
-        refuseTable(
-          document.tableId,
-          `table ${document.tableId} row ${row.rowId} declares no output`,
-        );
-      }
-    } else {
-      if (row.outcome === undefined) {
-        refuseTable(
-          document.tableId,
-          `table ${document.tableId} row ${row.rowId} is a decision row and declares no outcome`,
-        );
-      }
-      if (row.outcome === 'PASS' && row.output === undefined) {
-        refuseTable(
-          document.tableId,
-          `table ${document.tableId} row ${row.rowId} is a PASS row and declares no output`,
-        );
-      }
-    }
-    if (row.output !== undefined) {
-      const members = Object.keys(row.output).sort();
-      const declared = outputColumns.map((column) => column.columnId).sort();
-      if (
-        members.length !== declared.length ||
-        members.some((name, memberIndex) => name !== declared[memberIndex])
-      ) {
-        refuseTable(
-          document.tableId,
-          `table ${document.tableId} row ${row.rowId} output members do not match the declared output columns`,
-        );
-      }
-      for (const column of outputColumns) {
-        checkColumnValue(
-          document,
-          column,
-          row.output[column.columnId],
-          `${path}.output.${column.columnId}`,
-        );
-      }
-    }
-    const key = canonicalKey(row.key, document.tableId);
-    const matching = rowsByKey.get(key);
-    if (matching === undefined) {
-      rowsByKey.set(key, [row]);
-      return;
-    }
-    // Under `UNIQUE` a second row with the same key would make the answer depend on search
-    // order, so the table is refused rather than compiled.
-    if (hitPolicy === 'UNIQUE') {
-      refuseTable(
-        document.tableId,
-        `table ${document.tableId} has two rows with the same key ${row.rowId} and ${matching[0]?.rowId ?? ''}`,
-      );
-    }
-    matching.push(row);
-  });
-
-  return {
-    document,
-    hitPolicy,
-    keyColumns,
+/**
+ * One version's resolution facts, derived once when the table is added: the key columns a query is
+ * matched against, the window it covers in epoch days, and its rows indexed by canonical key so a
+ * resolution is one map lookup rather than a scan.
+ */
+function prepare(document: ReadLookupTableDocument): PreparedVersion {
+  const window = {
     effectiveFrom:
       document.effectiveFrom === undefined
         ? undefined
@@ -459,6 +274,36 @@ function prepare(document: LookupTableDocument): PreparedVersion {
       document.effectiveTo === undefined
         ? undefined
         : dateToDay(document.effectiveTo, document.tableId),
+  };
+  if (document.kind === 'set') {
+    const members = new Set<string>();
+    for (const value of document.values) members.add(canonicalKey(value, document.tableId));
+    return {
+      document,
+      hitPolicy: 'UNIQUE',
+      keyColumns: [],
+      ...window,
+      digest: canonicalHash(document),
+      rowsByKey: new Map(),
+      members,
+    };
+  }
+
+  const keyColumns = document.columns.filter((column) => column.role === 'key');
+  const rowsByKey = new Map<string, LookupRow[]>();
+  for (const row of document.rows) {
+    const key = canonicalKey(row.key, document.tableId);
+    const matching = rowsByKey.get(key);
+    if (matching === undefined) rowsByKey.set(key, [row]);
+    // `FIRST` and `COLLECT` keep every row under one key, in source order: the first match and
+    // the collected list are exactly the order the policy promises.
+    else matching.push(row);
+  }
+  return {
+    document,
+    hitPolicy: document.hitPolicy,
+    keyColumns,
+    ...window,
     digest: canonicalHash(document),
     rowsByKey,
     members: undefined,

@@ -1,25 +1,50 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FormProvider,
   renderLayout,
   seededIdFactory,
+  useField,
   useForm,
   useFormState,
 } from '@azx-pbc/axiom-react';
-import type { OptionLoader, OptionRequest, RenderNode } from '@azx-pbc/axiom-react';
+import type {
+  FormHandle,
+  OptionLoader,
+  OptionRequest,
+  RenderNode,
+  RenderTranslate,
+} from '@azx-pbc/axiom-react';
+import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
-import type { AccessOverlay, FieldAccess, FieldRef, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessOverlay,
+  CompiledField,
+  CompiledSchema,
+  FieldAccess,
+  FieldRef,
+  WireRecord,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Text, TextInput } from 'react-native';
 import {
+  ErrorSummary,
+  FormFocusProvider,
   HostActionsContext,
+  InputChainContext,
   NATIVE_BREAKPOINTS,
   NativeConfigurator,
+  NativeThemeProvider,
   NativeViewportProvider,
   RenderedForm,
+  hostCopy,
   useConfirmationStage,
+  useInputChain,
 } from '@azx-pbc/axiom-native';
+import type { ControlComponentProps, HostActions } from '@azx-pbc/axiom-native';
 import App from '../App';
 import { FIXTURES } from '../src/artifacts';
 import type { FixtureSource } from '../src/artifacts';
@@ -192,11 +217,46 @@ describe('the device application, mounted', () => {
     ]);
   });
 
-  it('keeps the selected wizard tab at the touch-target floor', () => {
+  it('keeps the current wizard checkpoint at the touch-target floor', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    const tab = screen.getByRole('button', { name: 'Intake' });
-    expect(Number.parseFloat(getComputedStyle(tab).minHeight)).toBeGreaterThanOrEqual(44);
+    const checkpoint = screen.getByRole('button', { name: /Intake/u });
+    expect(Number.parseFloat(getComputedStyle(checkpoint).minHeight)).toBeGreaterThanOrEqual(44);
+  });
+
+  it('names each wizard checkpoint by its place, its title and its state', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const bar = screen.getByRole('group', { name: 'Steps' });
+    expect(
+      within(bar).getByRole('button', { name: 'Step 1 of 4: Intake, current step' }),
+    ).toBeDefined();
+    expect(
+      within(bar).getByRole('button', { name: 'Step 2 of 4: Safety checks, not started' }),
+    ).toBeDefined();
+
+    fireEvent.click(within(bar).getByRole('button', { name: /Safety checks/u }));
+
+    // Leaving a clean page states it as visited, and the cursor's own page as current.
+    expect(
+      within(bar).getByRole('button', { name: 'Step 1 of 4: Intake, complete' }),
+    ).toBeDefined();
+    expect(
+      within(bar).getByRole('button', { name: 'Step 2 of 4: Safety checks, current step' }),
+    ).toBeDefined();
+  });
+
+  it('uses reachable buttons and marks only the current step', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const bar = screen.getByRole('group', { name: 'Steps' });
+    const intake = within(bar).getByRole('button', { name: /Intake/u });
+    const safety = within(bar).getByRole('button', { name: /Safety checks/u });
+    expect(intake.getAttribute('aria-current')).toBe('step');
+    expect(safety.getAttribute('aria-current')).toBeNull();
+    expect(intake.tabIndex).toBe(0);
+    expect(safety.tabIndex).toBe(0);
+    expect(within(bar).queryAllByRole('tab')).toHaveLength(0);
   });
 
   it('paints the wizard one step at a time and paints every measure row', () => {
@@ -205,10 +265,10 @@ describe('the device application, mounted', () => {
     expect(document.querySelector('[data-testid="control:f_property_ref:"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Safety checks'));
+    fireEvent.click(screen.getByRole('button', { name: /Safety checks/u }));
     expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     const rows = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')];
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
       'row:f_measures:kitchen',
@@ -226,21 +286,34 @@ describe('the device application, mounted', () => {
       ...signup,
       pin: { artifactCanonicalSha256: '0'.repeat(64) },
     };
+    const admission = admitFixture(stale);
+    if (admission.kind !== 'refused') throw new Error('the moved pin was admitted');
+
     render(<App fixtures={[stale]} />);
-    expect(screen.getByTestId('stale-reason').textContent).toContain(
-      'not the one this build was pinned to',
+
+    expect(screen.getByTestId('stale-reason').textContent).toBe(
+      hostCopy('en').cacheRefusal(admission.refusal),
     );
     expect(paintedControls()).toEqual([]);
   });
 
-  it('opens the access-handover fixture with only its genuine gap editable', () => {
+  it('opens the access-handover fixture with a blind-write note and its empty summary', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('access-handover'));
 
     const stored = screen.getByTestId('control:f_triage_note:');
-    expect(stored.querySelector('input, textarea')).toBeNull();
+    const note = stored.querySelector('textarea');
+    if (!(note instanceof HTMLTextAreaElement)) throw new Error('no triage-note input');
+    expect(note.value).toBe('');
+    expect(note.readOnly).toBe(false);
+    expect(note.getAttribute('aria-label')).not.toContain('(required)');
     expect(stored.textContent).toContain('The server did not send this value.');
     expect(stored.textContent).not.toContain('Referred by the regional office.');
+
+    // A blind write replaces the note the server kept back and ends the deferral.
+    fireEvent.change(note, { target: { value: 'Left with the site supervisor.' } });
+    expect(note.value).toBe('Left with the site supervisor.');
+    expect(stored.textContent).not.toContain('The server did not send this value.');
 
     const redacted = screen.getByTestId('control:f_client_name:');
     const client = redacted.querySelector('input');
@@ -324,17 +397,54 @@ describe('the access states on the device adapter', () => {
     expect(control.textContent).toContain('The server did not send this value.');
   });
 
-  it('paints a stored write-only value as a settled handoff, not an empty input', () => {
+  it('offers a stored write-only value a blind replacement and keeps the stored text hidden', () => {
     renderWithAccess('signup', overlayFor('f_full_name', 'write_only'), {
       initialValues: { f_full_name: 'Ada Lovelace' },
+      redacted: [{ fieldId: 'f_full_name' }],
     });
 
     const control = screen.getByTestId('control:f_full_name:');
-    expect(control.querySelector('input, textarea')).toBeNull();
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no blind-write input');
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(false);
+    // A value the record withholds is one this reader is not asked to answer, so the required
+    // rule stays unannounced even though the field declares one.
+    expect(input.getAttribute('aria-label')).not.toContain('(required)');
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect(note.id).not.toBe('');
+    expect((input.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
     expect(control.textContent).toContain('The server did not send this value.');
     expect(control.textContent).not.toContain('Ada Lovelace');
     expect(control.textContent).not.toContain('*');
-    expect(control.querySelector('[aria-label*="required"]')).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'Grace Hopper' } });
+
+    // The session's own write is the one value the control may read back.
+    expect(input.value).toBe('Grace Hopper');
+    expect((input.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('*');
+  });
+
+  it('offers a stored write-only number an empty buffered entry and reads back the blind write', () => {
+    renderWithAccess('signup', overlayFor('f_visits', 'write_only'), {
+      initialValues: { f_visits: 7 },
+      redacted: [{ fieldId: 'f_visits' }],
+    });
+
+    const control = screen.getByTestId('control:f_visits:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no blind-write number input');
+    expect(input.value).toBe('');
+    expect(input.readOnly).toBe(false);
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('7');
+
+    fireEvent.change(input, { target: { value: '8' } });
+
+    expect(input.value).toBe('8');
+    expect(control.textContent).not.toContain('The server did not send this value.');
   });
 
   it('offers an empty write-only field to the reader and marks its requirement', () => {
@@ -469,8 +579,11 @@ describe('the device adapters host capabilities', () => {
       </FormProvider>,
     );
 
-    const slots = await screen.findAllByText(/2026-09-0[12] /);
+    // An unlabelled slot paints the service's day and the UTC window it covers, not the wire's
+    // ISO pair: the device can state both facts without a zone database.
+    const slots = await screen.findAllByText(/09:00–11:00 UTC$/u);
     expect(slots).toHaveLength(2);
+    expect(slots[0]?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/u);
     expect(requests[0]?.sourceId).toBe('s_availability');
     expect(requests[0]?.fieldId).toBe('f_slot');
     expect(requests[0]?.dependsOn['f_start_date']).toBe('2026-09-01');
@@ -488,7 +601,7 @@ describe('the device adapters host capabilities', () => {
       nextCursor: null,
     });
     render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
 
     const refused = await screen.findByText('California');
     expect(refused.parentElement?.textContent).toContain(
@@ -519,7 +632,7 @@ describe('the device adapters host capabilities', () => {
           };
     };
     render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
     expect(await screen.findByText('California')).toBeDefined();
 
     fireEvent.click(screen.getByLabelText('Load more options'));
@@ -544,7 +657,9 @@ describe('the device adapters host capabilities', () => {
       </HostActionsContext.Provider>,
     );
     fireEvent.click(screen.getByLabelText('Sign field.signature'));
-    await waitFor(() => expect(capture).toHaveBeenCalledWith('f_signature'));
+    await waitFor(() =>
+      expect(capture).toHaveBeenCalledWith('f_signature', { label: 'field.signature' }),
+    );
   });
 
   it('keeps a signature read-only when the device has no signer', () => {
@@ -564,10 +679,10 @@ describe('the device adapters host capabilities', () => {
   it('derives a free row key across a wizard step change', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     fireEvent.click(screen.getByLabelText('Add row'));
-    fireEvent.click(screen.getByLabelText('Safety checks'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Safety checks/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     fireEvent.click(screen.getByLabelText('Add row'));
 
     const keys = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')].map(
@@ -581,7 +696,7 @@ describe('the device adapters host capabilities', () => {
   it('moves focus to the next row and announces the count after a removal', async () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
 
     const kitchen = screen.getByLabelText('Remove row kitchen');
     kitchen.focus();
@@ -592,10 +707,37 @@ describe('the device adapters host capabilities', () => {
     expect(screen.getByText('Row removed. 1 row remains.')).toBeTruthy();
   });
 
+  it('announces a repeated Android removal count after an intervening append', async () => {
+    const originalPlatform = Platform.OS;
+    Platform.OS = 'android';
+    const announce = vi
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('home-inspection'));
+      fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
+
+      fireEvent.click(screen.getByLabelText('Remove row kitchen'));
+      expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
+      // The changed live region owns the first announcement.
+      expect(announce).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByLabelText('Add row'));
+      fireEvent.click(screen.getByLabelText('Remove row garage'));
+
+      await waitFor(() => expect(announce).toHaveBeenCalledWith('Row removed. 1 row remains.'));
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
   it('paints a refused duplicate row key beside the control that wrote it', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
 
     const garage = screen.getByTestId('row:f_measures:garage');
     const label = garage.querySelector('input');
@@ -670,6 +812,7 @@ function NativeStructuralAlternativeHost(props: {
   readonly fixture: AdmittedFixture;
   readonly stagedWorkCode: 'heat_pump_install' | 'solar_thermal';
   readonly initialWorks?: WireValue;
+  readonly locale?: string;
 }): ReactElement {
   const stage = useConfirmationStage();
   const overlay = props.fixture.vector.input.overlay;
@@ -690,7 +833,7 @@ function NativeStructuralAlternativeHost(props: {
       <NativeConfigurator
         stage={stage}
         fields={props.fixture.artifact.fields}
-        locale={undefined}
+        locale={props.locale}
         display={undefined}
       />
       <CommittedWorkCodes />
@@ -717,8 +860,8 @@ function nativeStructuralCodes(props: {
  * The laptop document is the one that proves the arm a phone could otherwise lose: an offered
  * option the record refuses, its reason painted beside the control and reachable as an
  * accessibility hint, the change set the press stages, and the same accept and decline path the
- * browser takes. The carrier methods and the ZIP-derived total are the mid-checkout row the
- * ticket pins.
+ * browser takes. The carrier methods and the ZIP-derived total are the mid-checkout row this
+ * suite verifies.
  */
 describe('the configurators on the device', () => {
   it('mounts the confirmation journey only for a document with something to confirm', async () => {
@@ -890,7 +1033,7 @@ describe('the configurators on the device', () => {
   it('reports the mid-checkout state change and clears both failures with pickup', async () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('laptop'));
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
     await screen.findByText('California');
 
     // The expedited method is chosen on the mainland, so the total carries its fee.
@@ -929,5 +1072,1938 @@ describe('the configurators on the device', () => {
     fireEvent.click(screen.getByTestId('configurator-apply'));
     expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
     expect(screen.getByText('Total: $1,552.98')).toBeDefined();
+  });
+
+  it.each([
+    [
+      'es',
+      'Preparación',
+      'Confirma este cambio',
+      'Mantener esta respuesta',
+      'Aplicar este cambio',
+      'Cancelar',
+    ],
+    [
+      'ru',
+      'Готовность',
+      'Подтвердите изменение',
+      'Оставить этот ответ',
+      'Применить изменение',
+      'Отмена',
+    ],
+  ] as const)(
+    'paints its own chrome in %s rather than always in English',
+    (locale, verdict, confirmTitle, keep, apply, cancel) => {
+      render(
+        <NativeStructuralAlternativeHost
+          fixture={admitted('home-upgrade')}
+          locale={locale}
+          stagedWorkCode="heat_pump_install"
+        />,
+      );
+      expect(screen.getByText(verdict)).toBeDefined();
+      expect(screen.queryByText('Readiness')).toBeNull();
+
+      // The panel stages the change set before it offers an alternative, so the accept control
+      // reads as keeping the answer and as applying the alternative in the two states.
+      fireEvent.click(screen.getByTestId('stage-structural-batch'));
+      expect(screen.getByText(confirmTitle)).toBeDefined();
+      expect(screen.getByTestId('configurator-apply').textContent).toBe(keep);
+
+      fireEvent.click(screen.getByTestId('alternative:suggest.remove_work'));
+      expect(screen.getByTestId('configurator-apply').textContent).toBe(apply);
+      expect(screen.getByTestId('configurator-cancel').textContent).toBe(cancel);
+    },
+  );
+
+  it('falls back to English for a locale no catalogue carries', () => {
+    render(
+      <NativeStructuralAlternativeHost
+        fixture={admitted('home-upgrade')}
+        locale="ja"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+    expect(screen.getByText('Readiness')).toBeDefined();
+  });
+
+  it('re-reads a visible refusal in the locale the panel moves to', () => {
+    const fixture = admitted('home-upgrade');
+    const { rerender } = render(
+      <NativeStructuralAlternativeHost
+        fixture={fixture}
+        locale="en"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('stage-structural-batch'));
+    fireEvent.click(screen.getByTestId('alternative:suggest.remove_work'));
+    // A newer staged write supersedes the proposal the alternative was derived from, so applying
+    // that alternative is refused and leaves its notice on screen.
+    fireEvent.click(screen.getByTestId('stage-structural-batch'));
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+    expect(
+      screen.getByText(
+        'The session refused this change, so nothing was saved. Reload the record, then try again.',
+      ),
+    ).toBeDefined();
+
+    rerender(
+      <NativeStructuralAlternativeHost
+        fixture={fixture}
+        locale="es"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'La sesión rechazó este cambio, así que no se guardó nada. Vuelve a cargar el registro e inténtalo de nuevo.',
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByText(
+        'The session refused this change, so nothing was saved. Reload the record, then try again.',
+      ),
+    ).toBeNull();
+  });
+});
+
+/** The size one painted heading's own text renders at, in points. */
+function headingSizeOf(name: string): number {
+  const heading = screen.getByRole('heading', { name });
+  const text = heading.firstElementChild;
+  if (!(text instanceof HTMLElement)) throw new Error(`no text inside ${name}`);
+  return Number.parseFloat(getComputedStyle(text).fontSize);
+}
+
+/**
+ * The `derived-worklist` document, compiled from the committed corpus.
+ *
+ * It is the case a synthetic tree cannot stand in for: a section whose only child is a heading, so
+ * the heading's rank is measured against the section title that encloses it.
+ */
+function derivedWorklist(): ReturnType<typeof compile> {
+  const source = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../spec/corpus/business-process/derived-worklist/artifact.json',
+    ),
+    'utf8',
+  );
+  return compile(source);
+}
+
+/** An address whose required record can be decided before the reader submits. */
+function singleAddressDocument(): CompiledSchema {
+  const compiled = compile(
+    JSON.stringify({
+      schemaId: 's_single_address',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_home', primitive: 'address', control: 'address', labelKey: 'l.home' }],
+      rules: [
+        {
+          ruleId: 'r_home_required',
+          kind: 'required',
+          scope: 'field',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          fieldId: 'f_home',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_home', colSpan: 1 }],
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.home': { en: 'Home address' } },
+    }),
+  );
+  if (!compiled.ok) throw new Error('the single-address document did not compile');
+  return compiled.schema;
+}
+
+/** A one-field document whose required answer can be decided before the reader submits. */
+function singleRequirementDocument(): CompiledSchema {
+  const compiled = compile(
+    JSON.stringify({
+      schemaId: 's_single_requirement',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_only', primitive: 'string', control: 'text', labelKey: 'l.only' }],
+      rules: [
+        {
+          ruleId: 'r_only_required',
+          kind: 'required',
+          scope: 'field',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          fieldId: 'f_only',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_only', colSpan: 1 }],
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.only': { en: 'Only field' } },
+    }),
+  );
+  if (!compiled.ok) throw new Error('the single-requirement document did not compile');
+  return compiled.schema;
+}
+
+describe('the summary of a refused submit', () => {
+  it('announces assertively, keeps one element per reason, and moves focus into it', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const summary = await screen.findByRole('alert');
+    expect(summary.getAttribute('aria-live')).toBe('assertive');
+    // Each reason is its own element, and a reason that names a control is that control.
+    await waitFor(() => expect(within(summary).getAllByRole('button').length).toBeGreaterThan(0));
+    expect(summary.textContent).toContain('Full name: Full name is required');
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+  });
+
+  it('paints the summary in the theme danger colour rather than the neutral callout', () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <NativeThemeProvider theme={{ color: { danger: 'rgb(1, 2, 3)', border: 'rgb(7, 8, 9)' } }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_only', access: 'read_write' }]}
+          idPrefix="single-requirement-theme"
+          idFactory={seededIdFactory('single-requirement-theme')}
+        >
+          <SummaryAndForm doc={compiled} translate={(key) => key} />
+        </FormProvider>
+      </NativeThemeProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    // Answering and clearing decides the requirement, so the summary paints without a submit.
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+
+    const summary = screen.getByRole('alert');
+    expect(getComputedStyle(summary).borderTopColor).toBe('rgb(1, 2, 3)');
+    expect(getComputedStyle(within(summary).getByText('l.only: l.only is required')).color).toBe(
+      'rgb(1, 2, 3)',
+    );
+  });
+
+  it('does not replay a refused submit when the summary moves into the dock', async () => {
+    const view = render(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium}>
+        <App />
+      </NativeViewportProvider>,
+    );
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    const summary = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    input.focus();
+
+    view.rerender(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded + SPLIT_CHROME}>
+        <App />
+      </NativeViewportProvider>,
+    );
+
+    expect(within(screen.getByTestId('validation-panel')).getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('addresses iOS accessibility focus to the first accessible reason', async () => {
+    const originalPlatform = Platform.OS;
+    const reactNative = await import('react-native');
+    const findHandle = vi.spyOn(reactNative, 'findNodeHandle').mockReturnValue(undefined);
+    Platform.OS = 'ios';
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('signup'));
+      const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.click(screen.getByLabelText('Submit'));
+      const reason = await screen.findByRole('button', {
+        name: 'Full name: Full name is required',
+      });
+
+      await waitFor(() => expect(findHandle).toHaveBeenCalledWith(reason));
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
+  it('moves the reader from a reason to the field it names', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const reason = await screen.findByRole('button', {
+      name: 'Full name: Full name is required',
+    });
+    fireEvent.click(reason);
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('moves an address reason to its first member input', async () => {
+    const compiled = singleAddressDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_home', access: 'read_write' }]}
+        idPrefix="single-address"
+        idFactory={seededIdFactory('single-address')}
+      >
+        <FormFocusProvider>
+          <SummaryAndForm doc={compiled} translate={(key) => key} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+    const input = screen.getByRole('textbox', { name: 'l.home: Line 1 (required)' });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const reason = await screen.findByRole('button', {
+      name: 'l.home: l.home is required',
+    });
+    fireEvent.click(reason);
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('announces each Android refusal when the same reasons were already visible', async () => {
+    const originalPlatform = Platform.OS;
+    Platform.OS = 'android';
+    const announce = vi
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('signup'));
+      const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+      fireEvent.change(input, { target: { value: '' } });
+      const summary = screen.getByRole('alert');
+      const reasons = summary.textContent;
+
+      fireEvent.click(screen.getByLabelText('Submit'));
+      await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByLabelText('Submit'));
+
+      expect(summary.textContent).toBe(reasons);
+      expect(summary.getAttribute('aria-live')).toBe('assertive');
+      await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
+  it('does not speak or take focus again when a reason leaves and returns after one refusal', () => {
+    const compiled = singleRequirementDocument();
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement"
+        idFactory={seededIdFactory('single-requirement')}
+      >
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    // Answering and clearing decides the requirement, so the summary states it before a submit.
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+    const summary = screen.getByRole('alert');
+    expect(document.activeElement).toBe(summary);
+
+    // The last reason is answered, so the summary leaves; the reader keeps typing.
+    input.focus();
+    fireEvent.change(input, { target: { value: 'answered' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // A new reason appears without another submit, so the summary returns.
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('does not focus a later reason painted after a successful submit', async () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement-success"
+        idFactory={seededIdFactory('single-requirement-success')}
+      >
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
+      </FormProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    fireEvent.change(input, { target: { value: 'answered' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    await waitFor(() => expect(screen.getByTestId('submit-count').textContent).toBe('1'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    input.focus();
+    fireEvent.change(input, { target: { value: '' } });
+
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('moves focus for the first refusal after the submit count resets', async () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement-reset"
+        idFactory={seededIdFactory('single-requirement-reset')}
+      >
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
+      </FormProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+
+    fireEvent.change(input, { target: { value: 'answered' } });
+    fireEvent.click(screen.getByLabelText('Reset'));
+    fireEvent.change(input, { target: { value: 'typed again' } });
+    fireEvent.change(input, { target: { value: '' } });
+    input.focus();
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+  });
+});
+
+/**
+ * A compiled document built from a declaration, failing loudly with the compiler's own diagnostics.
+ *
+ * The cases below hand the runtime the shapes its readiness derivation turns into blocker prose, so
+ * the sentences are read from a real form session rather than from a projection exercised in
+ * isolation.
+ */
+function compiledDocument(document: Readonly<Record<string, unknown>>): CompiledSchema {
+  const result = compile(JSON.stringify(document));
+  if (!result.ok) {
+    throw new Error(
+      result.diagnostics.map((entry) => `${entry.path}: ${entry.code} ${entry.detail}`).join('\n'),
+    );
+  }
+  return result.schema;
+}
+
+/** One blocker's document, its own translator, its starting record, and its sentences. */
+interface BlockerCase {
+  readonly blocker: string;
+  readonly document: CompiledSchema;
+  readonly translate: (key: string) => string;
+  readonly values: Readonly<Record<string, WireValue>>;
+  readonly sentences: readonly string[];
+}
+
+/**
+ * One blocker case: the declaration, the artifact's English messages, and the starting record.
+ *
+ * The messages a declaration names are compiled into the artifact and also become the case's
+ * translator, so a label a sentence interpolates and the sentence itself are the document's own
+ * words rather than a phrase retyped beside it.
+ */
+function blockerCase(
+  blocker: string,
+  declaration: Readonly<Record<string, unknown>>,
+  messages: Readonly<Record<string, string>>,
+  values: Readonly<Record<string, WireValue>>,
+  sentences: readonly string[],
+): BlockerCase {
+  const document = compiledDocument({
+    schemaId: `s_blocker_${blocker.toLowerCase().replaceAll('-', '_')}`,
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    ...declaration,
+    messages: Object.fromEntries(
+      Object.entries(messages).map(([key, text]) => [key, { en: text }]),
+    ),
+  });
+  return { blocker, document, translate: (key) => messages[key] ?? key, values, sentences };
+}
+
+/** One captured `media_ref` the wire admits, with the members its declaration constrains. */
+function capturedFile(mime: string, byteSize: number): WireValue {
+  return { id: 'm_1', sha256: '1'.repeat(64), mime, byteSize, tags: [], status: 'CAPTURED' };
+}
+
+/**
+ * Every blocker arm the device writes its own sentence for.
+ *
+ * `blockingOf` reads the host's words for six decided facts the artifact states no message for, and
+ * every one of those sentences takes three to six positional facts. One table states them all, so
+ * an argument taken in the wrong order fails here rather than reaching a reader as a record's count
+ * stated as its limit. Each `sentences` list is the summary's own order, and the interpolation
+ * values are deliberately distinct (a required 2 against a held 1, an offending 6 MB against a
+ * 5 MB ceiling, an expected 2 against an actual 3) so a swap cannot pass.
+ */
+const BLOCKER_CASES: readonly BlockerCase[] = [
+  blockerCase(
+    'cardinality',
+    {
+      fields: [
+        {
+          fieldId: 'f_crew',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          rowKey: { mode: 'assigned' },
+          minItems: 2,
+          labelKey: 'l.crew',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.crew': 'Crew' },
+    { f_crew: ['Ada'] },
+    // `limit` before `count`: the entry the declaration needs, then the entry the record holds.
+    ['Crew: Crew needs at least 2 entries. It has 1 entry.'],
+  ),
+  blockerCase(
+    'media',
+    {
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg', 'image/png'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.photo': 'Site photo' },
+    { f_photo: capturedFile('application/zip', 6_000_000) },
+    // The admitted types, then the offending type; then the offending size, then the ceiling.
+    [
+      'Site photo: Site photo takes JPEG images or PNG images. The file is a ZIP file.',
+      'Site photo: Site photo is 6 MB; the limit is 5 MB.',
+    ],
+  ),
+  blockerCase(
+    'media-minimum',
+    {
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg'],
+          minBytes: 500,
+          labelKey: 'l.photo',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.photo': 'Site photo' },
+    { f_photo: capturedFile('image/jpeg', 100) },
+    ['Site photo: Site photo is 100 B; the minimum is 500 B.'],
+  ),
+  blockerCase(
+    'rowCount',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    {
+      f_count: 2,
+      f_pets: [{ f_pet_name: 'Ada' }, { f_pet_name: 'Bo' }, { f_pet_name: 'Cy' }],
+    },
+    // The expected count, then the actual, then the authored source it is compared with.
+    ['Pets: Pets: expected 2 rows from f_count; the record has 3 rows.'],
+  ),
+  blockerCase(
+    'rowCount-negative',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count - 5',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    { f_count: 0, f_pets: [] },
+    ['Pets: Pets: the row count f_count - 5 is not a valid whole number.'],
+  ),
+  blockerCase(
+    'rowCount-ceiling',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count * 1000',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    { f_count: 2, f_pets: [] },
+    ['Pets: Pets: the row count f_count * 1000 exceeds the limit of 1000.'],
+  ),
+  blockerCase(
+    'invalidOption',
+    {
+      fields: [
+        {
+          fieldId: 'f_route',
+          primitive: 'string',
+          control: 'select',
+          labelKey: 'l.route',
+          options: [
+            { code: 'road', labelKey: 'l.road' },
+            { code: 'rail', labelKey: 'l.rail' },
+          ],
+        },
+      ],
+      rules: [],
+    },
+    { 'l.route': 'Route', 'l.road': 'By road', 'l.rail': 'By rail' },
+    { f_route: 'sea' },
+    ['Route: Route no longer has that choice. Pick another one.'],
+  ),
+  blockerCase(
+    'scale',
+    {
+      fields: [
+        {
+          fieldId: 'f_amount',
+          primitive: 'decimal',
+          control: 'decimal',
+          maxScale: 2,
+          maxScaleMessageKey: 'l.scale',
+          labelKey: 'l.amount',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.amount': 'Amount', 'l.scale': 'Use at most two decimal places.' },
+    { f_amount: '1.234' },
+    // A scale blocker states the sentence the declaration carries, not one the host invents.
+    ['Amount: Use at most two decimal places.'],
+  ),
+  blockerCase(
+    'screen',
+    {
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+      rules: [
+        {
+          ruleId: 'r_claim_screen',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'l.screen.refers',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          referWhen: { kind: 'literal', domain: 'boolean', value: true },
+          reasons: [
+            {
+              code: 'PROOF_MISSING',
+              messageKey: 'l.screen.proof.missing',
+              when: { kind: 'literal', domain: 'boolean', value: true },
+            },
+          ],
+        },
+      ],
+      primaryScreenId: 'r_claim_screen',
+    },
+    {
+      'l.note': 'Note',
+      'l.screen.refers': 'A person must review this claim.',
+      'l.screen.proof.missing': 'The proof of purchase is missing.',
+    },
+    {},
+    // The screen's own sentence, then each declared reason in declaration order.
+    ['A person must review this claim.', 'The proof of purchase is missing.'],
+  ),
+];
+
+describe('the sentences a blocker states', () => {
+  it.each(BLOCKER_CASES)(
+    '$blocker states its own facts in order',
+    ({ document, translate, values, sentences }) => {
+      render(
+        <FormProvider
+          compiled={document}
+          initialValues={values}
+          access={document.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idPrefix="blocker-sentences"
+          idFactory={seededIdFactory('blocker-sentences')}
+        >
+          <SummaryAndForm doc={document} translate={translate} />
+        </FormProvider>,
+      );
+
+      const summary = screen.getByRole('alert');
+      expect([...summary.children].map((item) => item.textContent)).toEqual(sentences);
+      // The live region announces the same sentences a reader can see.
+      expect(summary.getAttribute('aria-live')).toBe('assertive');
+    },
+  );
+});
+
+/** The device host for one compiled document: the announced summary, the form, and its controls. */
+function SummaryAndForm({
+  doc,
+  translate,
+}: {
+  readonly doc: CompiledSchema;
+  readonly translate: (key: string) => string;
+}): ReactElement {
+  const form = useForm();
+  const summary = useFormState();
+  return (
+    <>
+      <Text testID="submit-count">{summary.submitCount}</Text>
+      <ErrorSummary fields={doc.fields} translate={translate} />
+      <RenderedForm fields={doc.fields} translate={translate} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Submit"
+        onPress={() => {
+          void form.handleSubmit(() => undefined);
+        }}
+      >
+        <Text>Submit</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Reset"
+        onPress={() => {
+          form.reset();
+        }}
+      >
+        <Text>Reset</Text>
+      </Pressable>
+    </>
+  );
+}
+
+/**
+ * The host's own words for the validation journeys below.
+ *
+ * A sentence a case asserts is either the message the document declares or the host's copy for a
+ * fact the document states no message for, so a case never retypes a phrase beside the artifact.
+ */
+const JOURNEY_MESSAGES: Readonly<Record<string, string>> = {
+  'l.section': 'Details',
+  'l.code': 'Asset code',
+  'l.code.short': 'Use at least three characters.',
+  'l.lines': 'Inspection lines',
+  'l.line.ref': 'Line reference',
+  'l.line.qty': 'Line quantity',
+  'l.line.qty.short': 'Count at least ten of everything.',
+  'l.owner': 'Report owner',
+  'l.owner.due': 'Name the person who signs this report off.',
+  'l.owner.short': 'Use at least three characters for the owner.',
+  'l.report': 'Report details',
+  'l.budget': 'Requested budget',
+  'l.budget.gate': 'A budget of 1000 or less is needed to submit.',
+};
+
+const journeyTranslate: RenderTranslate = (key) => JOURNEY_MESSAGES[key] ?? key;
+
+/** One compiled English document whose catalogue is the journey copy a case asserts. */
+function journeyDocument(declaration: Readonly<Record<string, unknown>>): CompiledSchema {
+  return compiledDocument({
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    ...declaration,
+    messages: Object.fromEntries(
+      Object.entries(JOURNEY_MESSAGES).map(([key, text]) => [key, { en: text }]),
+    ),
+  });
+}
+
+/** One entry per declared binding, containers' members included: a session that may write all. */
+function writableAccess(
+  fields: readonly CompiledField[],
+): readonly { readonly fieldId: string; readonly access: 'read_write' }[] {
+  return fields.flatMap((field) => [
+    { fieldId: field.fieldId, access: 'read_write' as const },
+    ...writableAccess(field.fields ?? []),
+  ]);
+}
+
+/** One document in a real session: the announced summary, the form, and its submit control. */
+function mountJourney(
+  document: CompiledSchema,
+  values: Readonly<Record<string, WireValue>> = {},
+  translate: RenderTranslate = journeyTranslate,
+): void {
+  render(
+    <FormProvider
+      compiled={document}
+      initialValues={values}
+      access={writableAccess(document.fields)}
+      idPrefix={document.schemaId}
+      idFactory={seededIdFactory(document.schemaId)}
+    >
+      <SummaryAndForm doc={document} translate={translate} />
+    </FormProvider>,
+  );
+}
+
+/** One control's painted region, by the binding and row the tree addresses it with. */
+function paintedControl(fieldId: string, rowKey?: string | number): HTMLElement {
+  const control = document.querySelector(
+    `[data-testid="control:${fieldId}:${rowKey === undefined ? '' : String(rowKey)}"]`,
+  );
+  if (!(control instanceof HTMLElement)) throw new Error(`no control painted for ${fieldId}`);
+  return control;
+}
+
+/** The text entry inside one control's painted region. */
+function entryOf(fieldId: string, rowKey?: string | number): HTMLInputElement {
+  const entry = paintedControl(fieldId, rowKey).querySelector('input');
+  if (!(entry instanceof HTMLInputElement)) throw new Error(`no text entry painted for ${fieldId}`);
+  return entry;
+}
+
+/** The sentences the announced summary states, one per reason. */
+function summarySentences(): readonly (string | null)[] {
+  return [...screen.getByRole('alert').children].map((reason) => reason.textContent);
+}
+
+/** One section holding the field nodes a case names, so the document paints them in that order. */
+function sectionOf(fieldIds: readonly string[]): readonly Record<string, unknown>[] {
+  return [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: fieldIds.map((fieldId) => ({ kind: 'field', fieldId, colSpan: 1 })),
+    },
+  ];
+}
+
+/** An inspection line list whose members carry a requirement and a count check. */
+function lineListDocument(): CompiledSchema {
+  return journeyDocument({
+    schemaId: 's_line_list',
+    fields: [
+      {
+        fieldId: 'f_lines',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_line_ref' },
+        labelKey: 'l.lines',
+        fields: [
+          { fieldId: 'f_line_ref', primitive: 'string', control: 'text', labelKey: 'l.line.ref' },
+          {
+            fieldId: 'f_line_qty',
+            primitive: 'integer',
+            control: 'integer',
+            required: true,
+            labelKey: 'l.line.qty',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_line_qty_check',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_lines',
+        targetFieldId: 'f_line_qty',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'l.line.qty.short',
+        expr: '$it.f_line_qty >= 10',
+      },
+    ],
+    layout: sectionOf(['f_lines']),
+  });
+}
+
+/**
+ * The failing-check journeys a reader walks on a device: field and container checks, repeating
+ * rows, authored requirement sentences, and a submission gate.
+ *
+ * Each one enters a failing value, reads the failure from the announced summary and from the
+ * control it belongs to, corrects it, and reads both clean again. The summary's sentences are
+ * the document's own labels and messages, which is what makes a raw `fieldId` in a sentence a
+ * failure here rather than a wording preference.
+ */
+describe('a failing check on the device', () => {
+  it('states a failing field check in the summary and beside the control, then clears both', () => {
+    const document = journeyDocument({
+      schemaId: 's_code_check',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'text',
+          minLength: 3,
+          minLengthMessageKey: 'l.code.short',
+          labelKey: 'l.code',
+        },
+      ],
+      layout: sectionOf(['f_code']),
+    });
+    mountJourney(document);
+
+    const entry = entryOf('f_code');
+    fireEvent.change(entry, { target: { value: 'ab' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['Asset code: Use at least three characters.']);
+    expect(paintedControl('f_code').textContent).toContain('Use at least three characters.');
+
+    fireEvent.change(entry, { target: { value: 'abc' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_code').textContent).not.toContain('Use at least three characters.');
+  });
+
+  it('names a repeating-row failure by its column label and row rather than its fieldId', () => {
+    mountJourney(lineListDocument(), {
+      f_lines: [{ f_line_ref: 'Roof' }, { f_line_ref: 'Cellar', f_line_qty: 5 }],
+    });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Line quantity: Count at least ten of everything.',
+      'Line quantity: Line quantity in Roof is required',
+    ]);
+    // The binding identifiers are the runtime's own vocabulary, never a reader's.
+    expect(screen.getByRole('alert').textContent).not.toMatch(/f_line/u);
+    expect(paintedControl('f_line_qty', 'Cellar').textContent).toContain(
+      'Count at least ten of everything.',
+    );
+    expect(paintedControl('f_line_qty', 'Roof').textContent).toContain(
+      'Line quantity in Roof is required',
+    );
+
+    fireEvent.change(entryOf('f_line_qty', 'Cellar'), { target: { value: '10' } });
+    fireEvent.change(entryOf('f_line_qty', 'Roof'), { target: { value: '10' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_line_qty', 'Cellar').textContent).not.toContain(
+      'Count at least ten of everything.',
+    );
+    expect(paintedControl('f_line_qty', 'Roof').textContent).not.toContain('is required');
+  });
+
+  it('states the sentence a required declaration authored instead of the generic one', () => {
+    const document = journeyDocument({
+      schemaId: 's_owner_required',
+      fields: [
+        {
+          fieldId: 'f_owner',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          requiredMessageKey: 'l.owner.due',
+          labelKey: 'l.owner',
+        },
+      ],
+      layout: sectionOf(['f_owner']),
+    });
+    mountJourney(document);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Name the person who signs this report off.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Name the person who signs this report off.',
+    );
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Name the person');
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+  });
+
+  it('names a nested record member in its summary and inline failures, then clears both', () => {
+    const document = journeyDocument({
+      schemaId: 's_record_owner',
+      fields: [
+        {
+          fieldId: 'f_report',
+          primitive: 'record',
+          labelKey: 'l.report',
+          fields: [
+            {
+              fieldId: 'f_owner',
+              primitive: 'string',
+              control: 'text',
+              required: true,
+              minLength: 3,
+              minLengthMessageKey: 'l.owner.short',
+              labelKey: 'l.owner',
+            },
+          ],
+        },
+      ],
+      layout: sectionOf(['f_report']),
+    });
+    mountJourney(document);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['Report owner: Report owner is required']);
+    expect(paintedControl('f_owner').textContent).toContain('Report owner is required');
+    expect(screen.getByRole('alert').textContent).not.toContain('f_owner');
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'ab' } });
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Use at least three characters for the owner.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Use at least three characters for the owner.',
+    );
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Use at least three characters');
+    expect(paintedControl('f_owner').textContent).not.toContain('Report owner is required');
+  });
+
+  it('passes a hand-built required declaration’s params to the summary and inline sentence', () => {
+    const document: CompiledSchema = {
+      schemaId: 's_owner_required_params',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_owner', primitive: 'string', control: 'text', labelKey: 'l.owner' }],
+      rules: [
+        {
+          ruleId: 'r_owner_required',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_owner',
+          evaluateOn: 'client',
+          messageKey: 'l.owner.due',
+          params: { role: { kind: 'literal', domain: 'string', value: 'manager' } },
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_owner', colSpan: 1 }],
+        },
+      ],
+    };
+    const translate: RenderTranslate = (key, params) => {
+      if (key !== 'l.owner.due') return journeyTranslate(key);
+      const role = params?.['role'];
+      return `Name the ${typeof role === 'string' ? role : 'missing role'} who signs this report off.`;
+    };
+    mountJourney(document, {}, translate);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Name the manager who signs this report off.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Name the manager who signs this report off.',
+    );
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Name the manager');
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+  });
+
+  it('states a submission gate’s sentence and clears it once the gate passes', () => {
+    const document = journeyDocument({
+      schemaId: 's_budget_gate',
+      fields: [
+        { fieldId: 'f_budget', primitive: 'integer', control: 'integer', labelKey: 'l.budget' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_budget_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'l.budget.gate',
+          expr: 'f_budget <= 1000',
+          gate: {
+            hard: true,
+            items: [{ itemId: 'i_budget', expr: 'f_budget <= 1000', messageKey: 'l.budget.gate' }],
+          },
+        },
+      ],
+      primaryGateId: 'r_budget_gate',
+      layout: sectionOf(['f_budget']),
+    });
+    mountJourney(document);
+
+    const entry = entryOf('f_budget');
+    fireEvent.change(entry, { target: { value: '2000' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['A budget of 1000 or less is needed to submit.']);
+
+    fireEvent.change(entry, { target: { value: '500' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the visual heading hierarchy', () => {
+  it('paints a nested heading smaller than the section that holds it', () => {
+    const compiled = derivedWorklist();
+    if (!compiled.ok) throw new Error('the derived-worklist artifact did not compile');
+    const schema = compiled.schema;
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{}}
+        idPrefix="derived-worklist"
+        idFactory={seededIdFactory('derived-worklist')}
+      >
+        <RenderedForm fields={schema.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    // The tree translates through the key, so the section and its one child are named by key.
+    const section = headingSizeOf('layout.signoff');
+    const nested = headingSizeOf('layout.signoff.heading');
+    expect(nested).toBeLessThan(section);
+  });
+
+  it('paints a page heading above its sections and a group title below them', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const pageHeading = headingSizeOf('Before you start');
+    const section = headingSizeOf('Your details');
+    expect(pageHeading).toBeGreaterThan(section);
+
+    fireEvent.click(screen.getByLabelText('scheduling'));
+    expect(headingSizeOf('Requested window')).toBeLessThan(headingSizeOf('Who and where'));
+  });
+});
+
+function FieldValueDisplay({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  return <Text testID={`field-value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</Text>;
+}
+
+function FormHandleCapture({
+  onHandle,
+}: {
+  readonly onHandle: (handle: FormHandle) => void;
+}): ReactElement {
+  onHandle(useForm());
+  return <Text testID="form-handle-capture" />;
+}
+
+describe('media capture reset ownership and storage id privacy', () => {
+  const CAPTURED_MEDIA: WireRecord = {
+    id: 'm_photo_internal_1',
+    sha256: 'a'.repeat(64),
+    mime: 'image/jpeg',
+    byteSize: 4100,
+    tags: [],
+    status: 'CAPTURED',
+  };
+
+  function mediaCaptureDocument(): CompiledSchema {
+    return compiledDocument({
+      schemaId: 's_native_media_capture',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.photo',
+          accept: ['image/jpeg'],
+        },
+      ],
+      messages: { 'l.photo': { en: 'Site photo' } },
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.photo',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_photo', colSpan: 1 }],
+        },
+      ],
+    });
+  }
+
+  it('ignores a capture resolution that settles after handle.reset()', async () => {
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    let handle: FormHandle | undefined;
+    const schema = mediaCaptureDocument();
+    const initial: WireRecord = {};
+    render(
+      <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={initial}
+          access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+          idPrefix="media-reset-resolve"
+          idFactory={seededIdFactory('media-reset-resolve')}
+        >
+          <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+          <FieldValueDisplay fieldId="f_photo" />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    act(() => {
+      handle?.reset(initial);
+    });
+
+    await act(async () => {
+      pending.resolve(CAPTURED_MEDIA);
+      await pending.promise;
+    });
+
+    expect(JSON.parse(screen.getByTestId('field-value:f_photo').textContent ?? 'null')).toBeNull();
+  });
+
+  it('ignores a capture rejection that settles after handle.reset() without surfacing stale error text', async () => {
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    let handle: FormHandle | undefined;
+    const schema = mediaCaptureDocument();
+    const initial: WireRecord = {};
+    const { container } = render(
+      <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={initial}
+          access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+          idPrefix="media-reset-reject"
+          idFactory={seededIdFactory('media-reset-reject')}
+        >
+          <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    act(() => {
+      handle?.reset(initial);
+    });
+
+    await act(async () => {
+      pending.reject(new Error('Camera permission revoked'));
+      await pending.promise.catch(() => undefined);
+    });
+
+    expect(container.textContent).not.toContain('Camera permission revoked');
+    expect(container.textContent).not.toContain(hostCopy('en').mediaFailed());
+  });
+
+  it('paints media type and size instead of the internal storage id', () => {
+    const schema = mediaCaptureDocument();
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_photo: CAPTURED_MEDIA }}
+        access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+        idPrefix="media-id-redacted"
+        idFactory={seededIdFactory('media-id-redacted')}
+      >
+        <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+      </FormProvider>,
+    );
+
+    const text = container.textContent ?? '';
+    expect(text).not.toContain('m_photo_internal_1');
+    expect(text).toContain('JPEG');
+    expect(text).toContain('4.1 KB');
+  });
+});
+
+describe('host action rowKey forwarding', () => {
+  it('omits rowKey on top-level capture controls and forwards rowKey for repeating-row controls', async () => {
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+    const captureSignature = vi.fn<NonNullable<HostActions['captureSignature']>>(
+      async () => undefined,
+    );
+    const scanBarcode = vi.fn<NonNullable<HostActions['scanBarcode']>>(async () => undefined);
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>(async () => ({
+      outcome: 'denied',
+    }));
+
+    const schema = compiledDocument({
+      schemaId: 's_host_action_row_keys',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_top_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.top_photo',
+          accept: ['image/jpeg'],
+        },
+        {
+          fieldId: 'f_top_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_top_code'],
+          labelKey: 'l.top_sig',
+        },
+        {
+          fieldId: 'f_top_code',
+          primitive: 'string',
+          control: 'barcode',
+          labelKey: 'l.top_code',
+        },
+        {
+          fieldId: 'f_top_pos',
+          primitive: 'coordinate',
+          control: 'map',
+          labelKey: 'l.top_pos',
+        },
+        {
+          fieldId: 'f_stops',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_stop_id' },
+          labelKey: 'l.stops',
+          fields: [
+            { fieldId: 'f_stop_id', primitive: 'string', control: 'text', labelKey: 'l.stop_id' },
+            {
+              fieldId: 'f_row_photo',
+              primitive: 'media_ref',
+              control: 'media_capture',
+              labelKey: 'l.row_photo',
+              accept: ['image/jpeg'],
+            },
+            {
+              fieldId: 'f_row_sig',
+              primitive: 'signature_ref',
+              control: 'signature_capture',
+              covers: ['f_top_code'],
+              labelKey: 'l.row_sig',
+            },
+            {
+              fieldId: 'f_row_code',
+              primitive: 'string',
+              control: 'barcode',
+              labelKey: 'l.row_code',
+            },
+            {
+              fieldId: 'f_row_pos',
+              primitive: 'coordinate',
+              control: 'map',
+              labelKey: 'l.row_pos',
+            },
+          ],
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Deliveries' },
+        'l.top_photo': { en: 'Top photo' },
+        'l.top_sig': { en: 'Top signature' },
+        'l.top_code': { en: 'Top barcode' },
+        'l.top_pos': { en: 'Top position' },
+        'l.stops': { en: 'Stops' },
+        'l.stop_id': { en: 'Stop' },
+        'l.row_photo': { en: 'Stop photo' },
+        'l.row_sig': { en: 'Stop signature' },
+        'l.row_code': { en: 'Stop barcode' },
+        'l.row_pos': { en: 'Stop position' },
+      },
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_top_photo', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_sig', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_code', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_pos', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_stops', colSpan: 1 },
+          ],
+        },
+      ],
+    });
+
+    const labels: Readonly<Record<string, string>> = {
+      'l.section': 'Deliveries',
+      'l.top_photo': 'Top photo',
+      'l.top_sig': 'Top signature',
+      'l.top_code': 'Top barcode',
+      'l.top_pos': 'Top position',
+      'l.stops': 'Stops',
+      'l.stop_id': 'Stop',
+      'l.row_photo': 'Stop photo',
+      'l.row_sig': 'Stop signature',
+      'l.row_code': 'Stop barcode',
+      'l.row_pos': 'Stop position',
+    };
+
+    render(
+      <HostActionsContext.Provider
+        value={{ captureMedia, captureSignature, scanBarcode, capturePosition }}
+      >
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_stops: [{ f_stop_id: 'dock_a' }] }}
+          access={writableAccess(schema.fields)}
+          idPrefix="host-row-keys"
+          idFactory={seededIdFactory('host-row-keys')}
+        >
+          <RenderedForm translate={(key) => labels[key] ?? key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(within(paintedControl('f_top_photo')).getByLabelText('Attach file'));
+    fireEvent.click(within(paintedControl('f_top_sig')).getByLabelText('Sign Top signature'));
+    fireEvent.click(
+      within(paintedControl('f_top_code')).getByLabelText('Scan barcode for Top barcode'),
+    );
+    fireEvent.click(
+      within(paintedControl('f_top_pos')).getByLabelText('Use my location for Top position'),
+    );
+
+    fireEvent.click(within(paintedControl('f_row_photo', 'dock_a')).getByLabelText('Attach file'));
+    fireEvent.click(
+      within(paintedControl('f_row_sig', 'dock_a')).getByLabelText('Sign Stop signature'),
+    );
+    fireEvent.click(
+      within(paintedControl('f_row_code', 'dock_a')).getByLabelText(
+        'Scan barcode for Stop barcode',
+      ),
+    );
+    fireEvent.click(
+      within(paintedControl('f_row_pos', 'dock_a')).getByLabelText(
+        'Use my location for Stop position',
+      ),
+    );
+
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledTimes(2);
+      expect(captureSignature).toHaveBeenCalledTimes(2);
+      expect(scanBarcode).toHaveBeenCalledTimes(2);
+      expect(capturePosition).toHaveBeenCalledTimes(2);
+    });
+
+    const topMediaReq = captureMedia.mock.calls[0]?.[1];
+    expect(topMediaReq).toEqual({ label: 'Top photo', accept: ['image/jpeg'] });
+    expect('rowKey' in (topMediaReq ?? {})).toBe(false);
+    expect(captureMedia.mock.calls[1]).toEqual([
+      'f_row_photo',
+      { label: 'Stop photo', rowKey: 'dock_a', accept: ['image/jpeg'] },
+    ]);
+
+    const topSigReq = captureSignature.mock.calls[0]?.[1];
+    expect(topSigReq).toEqual({ label: 'Top signature' });
+    expect('rowKey' in (topSigReq ?? {})).toBe(false);
+    expect(captureSignature.mock.calls[1]).toEqual([
+      'f_row_sig',
+      { label: 'Stop signature', rowKey: 'dock_a' },
+    ]);
+
+    const topScanReq = scanBarcode.mock.calls[0]?.[1];
+    expect(topScanReq).toEqual({ label: 'Top barcode' });
+    expect('rowKey' in (topScanReq ?? {})).toBe(false);
+    expect(scanBarcode.mock.calls[1]).toEqual([
+      'f_row_code',
+      { label: 'Stop barcode', rowKey: 'dock_a' },
+    ]);
+
+    const topPosReq = capturePosition.mock.calls[0]?.[1];
+    expect(topPosReq).toEqual({ label: 'Top position' });
+    expect('rowKey' in (topPosReq ?? {})).toBe(false);
+    expect(capturePosition.mock.calls[1]).toEqual([
+      'f_row_pos',
+      { label: 'Stop position', rowKey: 'dock_a' },
+    ]);
+  });
+});
+
+describe('error summary row targeting, optional fields, and custom focus registration', () => {
+  it('jumps focus to the exact repeating-row control for both required and rule blockers without passing fields', () => {
+    const doc = lineListDocument();
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_lines: [
+            { f_line_ref: 'Roof' },
+            { f_line_ref: 'Cellar' },
+            { f_line_ref: 'Attic', f_line_qty: 3 },
+          ],
+        }}
+        access={writableAccess(doc.fields)}
+        idPrefix="row-jump-summary"
+        idFactory={seededIdFactory('row-jump-summary')}
+      >
+        <FormFocusProvider>
+          <ErrorSummary translate={journeyTranslate} />
+          <RenderedForm translate={journeyTranslate} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+
+    const roofInput = entryOf('f_line_qty', 'Roof');
+    const cellarInput = entryOf('f_line_qty', 'Cellar');
+    const atticInput = entryOf('f_line_qty', 'Attic');
+
+    const alert = screen.getByRole('alert');
+    const buttons = within(alert).getAllByRole('button');
+    expect(buttons).toHaveLength(3);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /Count at least ten/u }));
+    expect(document.activeElement).toBe(atticInput);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /in Roof is required/u }));
+    expect(document.activeElement).toBe(roofInput);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /in Cellar is required/u }));
+    expect(document.activeElement).toBe(cellarInput);
+  });
+
+  it('lets a custom host control register with useInputChain and InputChainContext so ErrorSummary jumps to it', () => {
+    const focusSpy = vi.fn();
+
+    function CustomTextControl({ field, a11y }: ControlComponentProps): ReactElement {
+      const { setInputRef } = useInputChain(field.fieldId, field.rowKey);
+      return (
+        <InputChainContext.Consumer>
+          {(registry) => (
+            <>
+              <Text testID="custom-has-registry">{String(registry !== undefined)}</Text>
+              <TextInput
+                {...a11y}
+                value={typeof field.value === 'string' ? field.value : ''}
+                onChangeText={(next) => field.setValue(next === '' ? null : next)}
+                ref={(instance) => {
+                  if (instance === null) {
+                    setInputRef(null);
+                  } else {
+                    setInputRef({
+                      focus: () => {
+                        focusSpy();
+                        instance.focus();
+                      },
+                    });
+                  }
+                }}
+              />
+            </>
+          )}
+        </InputChainContext.Consumer>
+      );
+    }
+
+    const doc = journeyDocument({
+      schemaId: 's_custom_focus_control',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          labelKey: 'l.code',
+        },
+      ],
+      layout: sectionOf(['f_code']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{}}
+        access={writableAccess(doc.fields)}
+        idPrefix="custom-focus"
+        idFactory={seededIdFactory('custom-focus')}
+      >
+        <FormFocusProvider>
+          <ErrorSummary translate={journeyTranslate} />
+          <RenderedForm translate={journeyTranslate} components={{ text: CustomTextControl }} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+
+    expect(screen.getByTestId('custom-has-registry').textContent).toBe('true');
+    const shortcut = within(screen.getByRole('alert')).getByRole('button', {
+      name: /Asset code is required/u,
+    });
+    fireEvent.click(shortcut);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(entryOf('f_code'));
+  });
+});
+
+describe('field.mayWrite enforcement, QuantityEntry readOnly, and write guard reset', () => {
+  it('paints QuantityEntry as static read-only text when access is read_only', () => {
+    const doc = compiledDocument({
+      schemaId: 's_readonly_quantity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_area',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['sqm', 'sqft'],
+          scale: 2,
+          labelKey: 'l.area',
+        },
+      ],
+      messages: { 'l.section': { en: 'Measurements' }, 'l.area': { en: 'Floor area' } },
+      layout: sectionOf(['f_area']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_area: { value: '125.5', unit: 'sqm' } }}
+        access={[{ fieldId: 'f_area', access: 'read_only' }]}
+        idPrefix="readonly-quantity"
+        idFactory={seededIdFactory('readonly-quantity')}
+      >
+        <RenderedForm translate={(key) => (key === 'l.area' ? 'Floor area' : 'Measurements')} />
+      </FormProvider>,
+    );
+
+    const region = paintedControl('f_area');
+    expect(region.querySelector('input')).toBeNull();
+    expect(region.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(region.textContent).toContain('125.5 sqm');
+  });
+
+  it('disables ListEntry, QuantityEntry, DurationEntry, and BufferedEntry when mayWrite is false', () => {
+    const doc = compiledDocument({
+      schemaId: 's_may_write_controls',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+          labelKey: 'l.tags',
+        },
+        {
+          fieldId: 'f_qty',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['kg', 'lb'],
+          scale: 1,
+          labelKey: 'l.qty',
+        },
+        {
+          fieldId: 'f_dur',
+          primitive: 'duration',
+          control: 'duration',
+          unit: 'minutes',
+          labelKey: 'l.dur',
+        },
+        {
+          fieldId: 'f_dec',
+          primitive: 'decimal',
+          control: 'decimal',
+          labelKey: 'l.dec',
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_disable_tags',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_tags',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_disable_qty',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_qty',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_disable_dur',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_dur',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Controls' },
+        'l.tags': { en: 'Tags' },
+        'l.qty': { en: 'Weight' },
+        'l.dur': { en: 'Duration' },
+        'l.dec': { en: 'Rate' },
+      },
+      layout: sectionOf(['f_tags', 'f_qty', 'f_dur', 'f_dec']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_tags: ['alpha'],
+          f_qty: { value: '10', unit: 'kg' },
+          f_dur: { amount: 30, unit: 'minutes' },
+          f_dec: '42.5',
+        }}
+        access={[
+          { fieldId: 'f_tags', access: 'read_write' },
+          { fieldId: 'f_qty', access: 'read_write' },
+          { fieldId: 'f_dur', access: 'read_write' },
+          { fieldId: 'f_dec', access: 'read_only' },
+        ]}
+        idPrefix="may-write-controls"
+        idFactory={seededIdFactory('may-write-controls')}
+      >
+        <RenderedForm translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    expect(entryOf('f_tags').readOnly).toBe(true);
+    expect(entryOf('f_qty').readOnly).toBe(true);
+    expect(
+      paintedControl('f_qty').querySelector('[role="radio"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    expect(entryOf('f_dur').readOnly).toBe(true);
+    // Read-only buffered decimal stays focusable and copyable, but non-editable via `field.mayWrite`.
+    expect(entryOf('f_dec').readOnly).toBe(true);
+  });
+
+  it('clears useWriteGuard refusal text cleanly on handle.reset()', async () => {
+    let handle: FormHandle | undefined;
+    const pending = Promise.withResolvers<string | undefined>();
+    const actions: HostActions = { scanBarcode: () => pending.promise };
+    const doc = compiledDocument({
+      schemaId: 's_write_guard_reset',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'barcode',
+          labelKey: 'l.code',
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.code': { en: 'Asset code' } },
+      layout: sectionOf(['f_code']),
+    });
+    const labels = (key: string): string => (key === 'l.code' ? 'Asset code' : 'Details');
+
+    const view = render(
+      <HostActionsContext.Provider value={actions}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_code: 'OLD-1' }}
+          access={[{ fieldId: 'f_code', access: 'read_write' }]}
+          idPrefix="write-guard-reset"
+          idFactory={seededIdFactory('write-guard-reset')}
+        >
+          <RenderedForm translate={labels} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText(hostCopy('en').scanBarcode('Asset code')));
+    view.rerender(
+      <HostActionsContext.Provider value={actions}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_code: 'OLD-1' }}
+          access={[{ fieldId: 'f_code', access: 'read_only' }]}
+          idPrefix="write-guard-reset"
+          idFactory={seededIdFactory('write-guard-reset')}
+        >
+          <RenderedForm translate={labels} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    await act(async () => {
+      pending.resolve('LATE-5');
+      await pending.promise;
+    });
+
+    await waitFor(() => {
+      expect(paintedControl('f_code').textContent).toContain(
+        hostCopy('en').notEditable('Asset code', 'read_only'),
+      );
+    });
+
+    act(() => {
+      handle?.reset({ f_code: 'OLD-1' });
+    });
+
+    expect(paintedControl('f_code').textContent).not.toContain(
+      hostCopy('en').notEditable('Asset code', 'read_only'),
+    );
   });
 });

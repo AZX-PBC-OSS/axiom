@@ -54,7 +54,7 @@ interface Log {
   readonly fields: Map<string, FieldProps>;
 }
 
-function ListProbe({ log }: { readonly log: Log }): ReactElement {
+function ListReader({ log }: { readonly log: Log }): ReactElement {
   log.fields.set('container', useField('f_rows'));
   log.fields.set('rowElement', useField('f_rows', 'r0'));
   log.fields.set('own', useField('f_row_secret', 'r0'));
@@ -65,7 +65,7 @@ function ListProbe({ log }: { readonly log: Log }): ReactElement {
 function Harness({ log }: { readonly log: Log }): ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS}>
-      <ListProbe log={log} />
+      <ListReader log={log} />
     </FormProvider>
   );
 }

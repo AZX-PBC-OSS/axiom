@@ -6,7 +6,7 @@ import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
  * The authoring loop's feedback: the verdict a preview shows, the repair a refused literal
  * carries, and the one refusal a failed parameter deserves.
  *
- * These are compiler-level probes because the defects are in the compiler's own answer, not
+ * These are compiler-level tests because the defects are in the compiler's own answer, not
  * in how the command line renders it.
  */
 

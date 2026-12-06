@@ -88,7 +88,7 @@ describe('a single document mistake', () => {
             messageKey: 'm_amount',
             expr: 'f_amount > decimal "0"',
             testCases: [
-              { caseId: 'c_probe', values: { f_amount: 1.5 }, expected: 'PASS' },
+              { caseId: 'c_decimal', values: { f_amount: 1.5 }, expected: 'PASS' },
               { caseId: 'c_empty', values: {}, expected: 'UNKNOWN' },
             ],
           },

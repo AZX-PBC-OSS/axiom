@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { chromeFor, hostCopyWithDisplay } from '../host-copy';
+import { chromeFor, hostCopyWithDisplay, submitFailureCopy } from '../host-copy';
 
 /**
  * The host chrome selects its plural branch from the vendored CLDR registry.
@@ -24,10 +24,26 @@ const DISPLAY_ARTIFACT: CompiledSchema = {
 /** The value shapes the host display hands to the shipped table. */
 const MONEY_VALUE = { minor: '123400', currency: 'USD', scale: 2 };
 const CIVIL_DATE = '2026-09-01';
+/** A service day's first window: 08:00–10:00 service time, stated as the wire's UTC instants. */
 const TIMESLOT_VALUE = {
+  slotId: 'slot_1',
   localDate: '2026-09-01',
-  start: '2026-09-01T09:00',
-  end: '2026-09-01T11:00',
+  start: '2026-09-01T09:00:00.000Z',
+  end: '2026-09-01T11:00:00.000Z',
+};
+/** A 22:00–00:00 service window whose UTC range runs from 23:00Z into the next UTC day. */
+const OVERNIGHT_VALUE = {
+  slotId: 'slot_2',
+  localDate: '2026-09-02',
+  start: '2026-09-02T23:00:00.000Z',
+  end: '2026-09-03T01:00:00.000Z',
+};
+/** A 21:00–23:00 service window whose UTC range ends exactly at 00:00Z. */
+const MIDNIGHT_ENDING_VALUE = {
+  slotId: 'slot_3',
+  localDate: '2026-09-02',
+  start: '2026-09-02T22:00:00.000Z',
+  end: '2026-09-03T00:00:00.000Z',
 };
 
 describe('the English chrome', () => {
@@ -166,6 +182,36 @@ describe('resolving the chrome locale', () => {
   });
 });
 
+describe('the sentence a submission failure states', () => {
+  it('reads the refusal in every locale, and carries no diagnostic', () => {
+    for (const locale of ['en', 'es', 'ar']) {
+      const chrome = chromeFor(locale);
+      expect(submitFailureCopy({ kind: 'refused' }, chrome), locale).toEqual({
+        text: chrome.submitRefused,
+        detail: undefined,
+      });
+    }
+  });
+
+  it('states a transport fault in the locale\u2019s own words and keeps the diagnostic apart', () => {
+    const chrome = chromeFor('es');
+    expect(
+      submitFailureCopy({ kind: 'failed', detail: 'the server answered 503' }, chrome),
+    ).toEqual({ text: chrome.submitFailedFallback, detail: 'the server answered 503' });
+    // The reader never reads the diagnostic: the two halves are separate fields, so a host that
+    // paints the text cannot paint the diagnostic by accident.
+    expect(chrome.submitFailedFallback).not.toContain('503');
+  });
+
+  it('states a fault with no detail as the same sentence', () => {
+    const chrome = chromeFor('fr');
+    expect(submitFailureCopy({ kind: 'failed' }, chrome)).toEqual({
+      text: chrome.submitFailedFallback,
+      detail: undefined,
+    });
+  });
+});
+
 const COLOR_ARTIFACT: CompiledSchema = {
   schemaId: 'host_copy_option_labels',
   schemaVersion: 1,
@@ -237,12 +283,47 @@ describe('the host display', () => {
   });
 
   it.each([
-    ['en', '1 September 2026, 9:00 AM–11:00 AM'],
-    ['ar', '1 سبتمبر 2026, 9:00 ص–11:00 ص'],
-    ['de', '1. September 2026, 09:00–11:00'],
-  ] as const)('keeps the host-only timeslot overlay in %s', (locale, expected) => {
+    ['en', '1 September 2026, 8:00 AM–10:00 AM'],
+    ['ar', '1 سبتمبر 2026، 8:00 ص–10:00 ص'],
+    ['de', '1. September 2026, 08:00–10:00'],
+    ['zh', '2026年9月1日 08:00–10:00'],
+  ] as const)('labels a service window in %s on the service clock', (locale, expected) => {
     const display = hostCopyWithDisplay(locale, DISPLAY_ARTIFACT).display;
     expect(formCopy(locale).display(TIMESLOT_VALUE)).toBeUndefined();
     expect(display(TIMESLOT_VALUE)).toBe(expected);
+  });
+
+  it('reads a window that spans UTC midnight as the service evening it is', () => {
+    const display = hostCopyWithDisplay('en', DISPLAY_ARTIFACT).display;
+    expect(display(OVERNIGHT_VALUE)).toBe('2 September 2026, 10:00 PM–12:00 AM');
+    expect(display(MIDNIGHT_ENDING_VALUE)).toBe('2 September 2026, 9:00 PM–11:00 PM');
+  });
+
+  it('keeps a sub-minute window’s precision on the service clock', () => {
+    const display = hostCopyWithDisplay('en', DISPLAY_ARTIFACT).display;
+    expect(
+      display({
+        slotId: 'slot_brief',
+        localDate: '2026-09-01',
+        start: '2026-09-01T09:00:00.000Z',
+        end: '2026-09-01T09:00:30.000Z',
+      }),
+    ).toBe('1 September 2026, 8:00:00 AM–8:00:30 AM');
+  });
+
+  it('paints nothing for a window whose instants the wire cannot spell', () => {
+    const display = hostCopyWithDisplay('en', DISPLAY_ARTIFACT).display;
+    // A local time with no instant, and a day that does not exist: the overlay refuses rather
+    // than painting digits its own clock reading cannot stand behind.
+    expect(
+      display({ localDate: '2026-09-01', start: '2026-09-01T09:00', end: '2026-09-01T11:00' }),
+    ).toBeUndefined();
+    expect(
+      display({
+        localDate: '2026-09-01',
+        start: '2026-02-30T09:00:00.000Z',
+        end: '2026-02-30T11:00:00.000Z',
+      }),
+    ).toBeUndefined();
   });
 });

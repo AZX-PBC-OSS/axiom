@@ -21,9 +21,8 @@ import {
  * `canonicalHash`, and each one has to end in a typed refusal that names the path — never a
  * coerced value, never a silently dropped member, and never a write to `Object.prototype`.
  *
- * The last block, `red team`, holds the cases that answer *yes* today. They are written as
- * the behaviour the contract states, so they fail while the defect is open rather than
- * describing it as intended.
+ * The last block covers boundary cases at the nesting limit and `toJSON` data members, pinning
+ * the contract invariants end to end.
  */
 
 /** The refusal one ingest attempt produced, or a failure saying the document was accepted. */
@@ -436,10 +435,9 @@ describe('the compiler reaches the same reader, not JSON.parse', () => {
 });
 
 /**
- * The cases that answer the question with *yes*. Each is the behaviour the contract states,
- * so a failure here is the defect, not a stale expectation.
+ * Nesting-limit and `toJSON` data-member boundary cases pinned to the restricted-profile contract.
  */
-describe('red team', () => {
+describe('nesting-limit and toJSON member boundaries', () => {
   it('refuses a document whose containers reach the bound, whether or not one is empty', () => {
     // `MAX_NESTING_DEPTH` is "the deepest container nesting the restricted profile admits"
     // (`packages/runtime/src/canonical/restricted.ts:22`), and the refusal text says

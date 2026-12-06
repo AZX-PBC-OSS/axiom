@@ -52,6 +52,22 @@ function normalized(text: string): string {
   return text.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
+/**
+ * A typed or formatted date reduced to its numeric parts, so a separator or a leading zero does
+ * not decide the match.
+ *
+ * Three groups is the only shape a date has, and the year keeps its own width: `3/9/2026` and
+ * `03.09.2026` both read as `03/09/2026`, while a four-digit year stays four digits. Numeric
+ * dates are otherwise the locale's own spelling, which the candidate walk below formats.
+ */
+function numericParts(text: string): string | undefined {
+  // Punctuation may vary, but letters and extra leading or trailing separators are not a date.
+  if (!/^[0-9]+(?:\s*[./-]\s*[0-9]+){2}$/u.test(text)) return undefined;
+  const parts = text.split(/[^0-9]+/u).filter((part) => part !== '');
+  if (parts.length !== 3) return undefined;
+  return parts.map((part) => part.padStart(2, '0')).join('/');
+}
+
 /** The date-fns patterns a typed entry may match, so a reader can type what the field shows. */
 const PARSE_PATTERNS = ['PP', 'PPP', 'P', 'd MMMM yyyy', 'd MMM yyyy'] as const;
 
@@ -59,27 +75,22 @@ const PARSE_PATTERNS = ['PP', 'PPP', 'P', 'd MMMM yyyy', 'd MMM yyyy'] as const;
  * The ISO date a typed entry spells, in ISO (`YYYY-MM-DD`) or in the locale's own spelling.
  *
  * The display at rest is the locale's short-month form (`Sep 3, 2026`), so a reader who types what
- * they see must commit the same day. The candidate walk formats each day with the same date-fns
- * table the readout and the calendar use, which also makes the numeric field order follow the
- * locale rather than a hard-coded day/month guess.
+ * they see must commit the same day, and a numeric entry follows the locale's month/day order
+ * rather than a hard-coded guess: `03/09/2026` is March 9 under `en` and 3 September under `de`.
+ * The candidate walk formats each day with the same date-fns table the readout and the calendar
+ * use, and a numeric match compares the parts rather than the separators, so `03.09.2026` reads
+ * the same as the spelling the locale prints.
  */
 function parseText(text: string, locale: string | undefined): string | undefined {
   const trimmed = text.trim();
   if (trimmed === '') return undefined;
   const iso = isoText(trimmed);
   if (iso !== undefined) return iso;
-  // The demo is an en-AU product: a numeric entry is day/month/year. A locale that writes
-  // month first still matches the candidate walk below, but this branch makes 03/09/2026 the
-  // third of September rather than the ninth of March.
-  const numeric = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/u.exec(trimmed);
-  if (numeric !== null) {
-    const key = `${String(Number(numeric[3])).padStart(4, '0')}-${pad2(Number(numeric[2]))}-${pad2(Number(numeric[1]))}`;
-    return tryParsePlainDate(key) === undefined ? undefined : key;
-  }
   const yearMatch = /\b(\d{4})\b/u.exec(trimmed);
   if (yearMatch === null) return undefined;
   const year = Number(yearMatch[1]);
   const wanted = normalized(trimmed);
+  const numericWanted = numericParts(trimmed);
   const table = datePickerLocale(locale);
   for (let month = 1; month <= 12; month += 1) {
     for (let day = 1; day <= 31; day += 1) {
@@ -88,7 +99,9 @@ function parseText(text: string, locale: string | undefined): string | undefined
       const date = civilDate(key);
       if (date === undefined) continue;
       for (const pattern of PARSE_PATTERNS) {
-        if (normalized(format(date, pattern, { locale: table })) === wanted) return key;
+        const shown = format(date, pattern, { locale: table });
+        if (normalized(shown) === wanted) return key;
+        if (numericWanted !== undefined && numericParts(shown) === numericWanted) return key;
       }
     }
   }
@@ -117,7 +130,7 @@ function boundDate(bound: number | string | undefined): Date | undefined {
  * A date as a text field with a calendar popover.
  *
  * The text accepts `YYYY-MM-DD` and displays the host locale's spelling while the field is at
- * rest. The popover is a real dialog: selecting a day closes it, Escape closes it and returns
+ * rest. The popover is a non-modal dialog: selecting a day closes it, Escape closes it and returns
  * focus to the input, and the compiled bounds disable days outside the declared range.
  */
 export function DatePicker(props: DatePickerProps): ReactElement {
@@ -143,12 +156,14 @@ export function DatePicker(props: DatePickerProps): ReactElement {
   };
   const dateErrorId = `${props.controlId}-date-error`;
   const describedBy = [
-    props.descriptionId,
-    props.invalid ? props.errorId : undefined,
-    error === undefined ? undefined : dateErrorId,
-  ]
-    .filter((id) => id !== undefined)
-    .join(' ');
+    ...new Set(
+      [
+        props.descriptionId,
+        props.invalid ? props.errorId : undefined,
+        error === undefined ? undefined : dateErrorId,
+      ].flatMap((ids) => (ids === undefined || ids === '' ? [] : ids.split(' '))),
+    ),
+  ].join(' ');
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent): void => {
@@ -174,17 +189,24 @@ export function DatePicker(props: DatePickerProps): ReactElement {
     };
   }, [open]);
   const close = (): void => {
-    setOpen(false);
+    // Focus returns before the popover unmounts: removing the element that holds focus would
+    // otherwise drop the reader back to the document body.
     input.current?.focus();
+    setOpen(false);
   };
   const commit = (): void => {
-    if (draft === undefined) return;
+    if (draft === undefined) {
+      // A calendar pick leaves no draft to commit, but leaving the entry still records the visit.
+      props.onBlur();
+      return;
+    }
     const parsed = parseText(draft, props.locale);
     if (parsed === undefined) {
       if (draft.trim() !== '') {
         // The typed entry is kept so the reader can correct it; the store is unchanged and the
         // field says why instead of snapping back to the old value.
         setError(text.invalidDate);
+        props.onBlur();
         return;
       }
       setError(undefined);
@@ -267,9 +289,14 @@ export function DatePicker(props: DatePickerProps): ReactElement {
               : { defaultMonth: selected })}
             onSelect={(date) => {
               if (date === undefined) return;
+              // A picked day is an answer: it clears a refusal, writes the date and returns focus
+              // to the entry. The draft is dropped last, because returning focus seeds it from
+              // the value the props still held; the last write is what makes the entry show the
+              // date the record now holds rather than the one it opened on.
+              setError(undefined);
               props.setValue(civilKey(date));
-              setDraft(undefined);
               close();
+              setDraft(undefined);
             }}
             disabled={[
               ...(minimum === undefined ? [] : [{ before: minimum }]),

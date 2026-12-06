@@ -1,5 +1,7 @@
 import type {
   CandidateDelta,
+  CompiledField,
+  ContextRoot,
   Engine,
   EngineCandidate,
   EngineFieldExplanation,
@@ -8,11 +10,15 @@ import type {
   EnginePorts,
   EvaluationEnv,
   EvaluationInput,
+  FieldRef,
   FormBlocker,
   FormState,
+  LayoutNodeView,
   ReportFacts,
+  SchemaLocaleResolution,
   SessionRefusal,
 } from '@azx-pbc/axiom-runtime';
+import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
 import type { SchemaDiagnostic, TranslationGap } from '@azx-pbc/axiom-compiler';
 
 /**
@@ -45,9 +51,14 @@ export type PreviewFormState = Omit<FormState, 'report'> & {
 /** What a caller may supply to a preview engine; the artifact is already fixed. */
 export interface PreviewEngineConfig {
   /** The record the session starts from; an empty record when the caller states none. */
-  readonly input?: EvaluationInput;
-  readonly env?: EvaluationEnv;
-  readonly ports?: EnginePorts;
+  readonly input?: EvaluationInput | undefined;
+  readonly env?: EvaluationEnv | undefined;
+  /**
+   * The row keys a resumed draft already assigned, replayed so the session addresses the same
+   * rows rather than minting fresh ids for them.
+   */
+  readonly identity?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly ports?: EnginePorts | undefined;
 }
 
 /**
@@ -122,7 +133,15 @@ export interface PreviewFailure {
   readonly diagnostics: readonly SchemaDiagnostic[];
 }
 
-/** A live preview of the document, with every member opaque about the artifact beneath it. */
+/**
+ * A live preview of the document, with every member opaque about the artifact beneath it.
+ *
+ * Beyond the derived state and the outstanding gaps, the handle states every fact a form
+ * session needs to bind and paint the draft: the field declarations, the catalogue's locales,
+ * the context roots, the rule reads and the messages. It states them with the runtime's own
+ * types and never with the artifact's, so a preview handle is structurally the React bindings'
+ * draft source without the builder importing them, and neither package depends on the other.
+ */
 export interface PreviewSuccess {
   readonly ok: true;
   readonly previewOnly: true;
@@ -133,6 +152,66 @@ export interface PreviewSuccess {
    * same draft always produces the same one. It is deliberately not a report hash.
    */
   readonly sourceHash: string;
+  /**
+   * The compilation identity of the tables this preview compiled the draft against.
+   *
+   * A table's columns, kind and hit policy are derived from the document digest the compiler
+   * sealed, so a declaration's identity is the table, its version and that digest. A live session
+   * holds values entered against one set of tables, so a handle whose datasets moved is a
+   * different behaviour and a provider refuses to adopt it in place.
+   */
+  readonly datasetHash: string;
+  readonly schemaId: string;
+  /** The draft's field declarations, which a control binds and a renderer places. */
+  readonly fields: readonly CompiledField[];
+  /**
+   * The locales this handle's form paints, and the one it paints by default.
+   *
+   * A preview holds the language the author wrote for every slot still waiting for a translation,
+   * so these are the languages actually on screen rather than the draft's declared set. A reader is
+   * told `lang`/`dir` from the resolution, and a request for a language the form holds no text in
+   * is answered with the default rather than with a language nobody wrote.
+   */
+  readonly locales?: readonly string[];
+  readonly defaultLocale?: string;
+  /** The gate a caller acts on when it names none, when the draft designates one. */
+  readonly primaryGateId?: string;
+  /** The declared context roots a session may set. */
+  readonly contextRoots?: readonly ContextRoot[];
+  /** Every rule's declared reads, so a failure waits for the operands it needs. */
+  readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
+  /**
+   * Every rule that decides exactly one binding, by rule id.
+   *
+   * A warning dialog that names a reported `ruleId` links it to the control it is about through
+   * this map, so a host never reads the draft document to answer it. A rule naming several
+   * bindings, or none, is absent: one rule id cannot name one control.
+   */
+  readonly ruleTargets: ReadonlyMap<string, string>;
+  /**
+   * Renders one catalogue message with the text the preview compiled for it.
+   *
+   * `locale` is a request resolved against the preview's own catalogue, so a malformed tag keeps the
+   * runtime's `invalid_tag` refusal and a caller learns which catalogued language it asked for. The
+   * words are the ones the fallback compiled for that key: the language the preview shows where the
+   * author wrote the slot in it, otherwise the authored text the slot borrows, filed under the locale
+   * it was written in, so plural branches are always judged by the rules of the language they are in.
+   * A key the draft does not declare, or one with no text in any locale, renders as the key itself.
+   */
+  readonly formatMessage: (
+    key: string,
+    locale?: string,
+    params?: Readonly<Record<string, MessageParam>>,
+  ) => string;
+  /** Whether the draft's catalogue declares one message key. */
+  readonly hasMessage: (key: string) => boolean;
+  /** The locale a request selects, resolved through the preview's own catalogue. */
+  readonly resolveLocale: (requested?: string) => SchemaLocaleResolution;
+  /** The layout chrome one record evaluates to; presentation only, so it carries no report. */
+  readonly evaluateLayout: (
+    input: EvaluationInput,
+    env?: EvaluationEnv,
+  ) => readonly LayoutNodeView[];
   /** The form the preview's record evaluates to, with no digest in its report. */
   readonly state: PreviewFormState;
   /** Every declared locale a catalogue entry is missing, from the compiler's own walk. */

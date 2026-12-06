@@ -29,7 +29,7 @@ type Json = Record<string, unknown>;
 /** A document the metaschema accepts before one member is added. */
 function baseDocument(): Json {
   return {
-    schemaId: 'probe_schema_admission',
+    schemaId: 'schema_admission_base',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [

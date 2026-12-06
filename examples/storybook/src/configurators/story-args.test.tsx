@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ConfiguratorStory } from '../fixtures/ConfiguratorStory.js';
+import { schemaFor } from '../fixtures/control-fixtures.js';
 import homeUpgradeMeta from './HomeUpgrade.stories';
 import laptopMeta from './Laptop.stories';
 
@@ -270,5 +272,43 @@ describe('the laptop story scenario matrix', () => {
     ).toBe('true');
     expect(summaryValue('Total')).toBe('1552.98');
     expect(screen.getByText('Ready to submit', { exact: true })).not.toBeNull();
+  });
+});
+
+describe('the configurator shell and a host-sourced combobox', () => {
+  it('settles a typed search into the host domain without throwing', async () => {
+    const schema = schemaFor(
+      'combobox',
+      { primitive: 'string' },
+      {
+        field: { optionSource: { kind: 'host', sourceId: 'story_states' } },
+        rules: [],
+      },
+    );
+    render(
+      <ConfiguratorStory
+        schema={schema}
+        initialValues={{}}
+        locale="en"
+        note="Search the host's options."
+        optionSources={{
+          story_states: async () => ({
+            items: [
+              { value: 'AK', labelKey: 'story.value' },
+              { value: 'AZ', labelKey: 'story.value' },
+            ],
+            nextCursor: null,
+          }),
+        }}
+      />,
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Value' });
+    fireEvent.change(input, { target: { value: 'a' } });
+
+    expect(input).toHaveProperty('value', 'a');
+    await waitFor(() => {
+      expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
+    });
   });
 });

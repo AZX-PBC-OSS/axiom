@@ -1,6 +1,6 @@
 import { renderValueText } from '@azx-pbc/axiom-react';
 import { isRecord, readArtifact } from '@azx-pbc/axiom-runtime';
-import type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledSchema, Primitive, WireValue } from '@azx-pbc/axiom-runtime';
 import artifactDocument from './fixtures/mantine.artifact.json';
 
 /**
@@ -78,13 +78,16 @@ export const EDITABLE: readonly AccessEntry[] = [
  * display text — render as empty text without this port. The example is English-only; a host
  * with a catalogue resolves the same call through its own messages.
  */
-export function displayValue(value: Exclude<WireValue, null>): string | undefined {
+export function displayValue(
+  value: Exclude<WireValue, null>,
+  primitive?: Primitive,
+): string | undefined {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (Array.isArray(value)) {
     return value.map((entry) => renderValueText(entry, displayValue)).join(', ');
   }
   if (!isRecord(value)) return undefined;
-  // The runtime renders money, a timeslot, a quantity and a media reference itself. The three
+  // The runtime renders money, a timeslot, a quantity and a media reference itself. The
   // structured values whose members are the host's words are formatted here.
   const duration = durationText(value);
   if (duration !== undefined) return duration;
@@ -92,6 +95,8 @@ export function displayValue(value: Exclude<WireValue, null>): string | undefine
   if (address !== undefined) return address;
   const coordinate = coordinateText(value);
   if (coordinate !== undefined) return coordinate;
+  const signature = signatureText(value, primitive);
+  if (signature !== undefined) return signature;
   return undefined;
 }
 
@@ -108,22 +113,19 @@ function durationText(value: Readonly<Record<string, unknown>>): string | undefi
 function addressText(value: Readonly<Record<string, unknown>>): string | undefined {
   const line1 = value['line1'];
   const city = value['city'];
-  const postalCode = value['postalCode'];
   const country = value['country'];
-  if (
-    typeof line1 !== 'string' ||
-    typeof city !== 'string' ||
-    typeof postalCode !== 'string' ||
-    typeof country !== 'string'
-  ) {
+  if (typeof line1 !== 'string' || typeof city !== 'string' || typeof country !== 'string') {
     return undefined;
   }
+  const postalCode = value['postalCode'];
+  if (postalCode !== undefined && typeof postalCode !== 'string') return undefined;
   const line2 = value['line2'];
   const region = value['region'];
+  const locality = `${city}${typeof region === 'string' ? `, ${region}` : ''}`;
   const parts = [
     line1,
     typeof line2 === 'string' ? line2 : undefined,
-    `${city}${typeof region === 'string' ? `, ${region}` : ''} ${postalCode}`,
+    postalCode === undefined ? locality : `${locality} ${postalCode}`,
     country,
   ].filter((entry): entry is string => entry !== undefined);
   return parts.join(', ');
@@ -138,4 +140,44 @@ function coordinateText(value: Readonly<Record<string, unknown>>): string | unde
   return typeof accuracy === 'string'
     ? `${latitude}, ${longitude} (±${accuracy} m)`
     : `${latitude}, ${longitude}`;
+}
+
+/** Reads an own property without consulting the prototype chain. */
+function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** Whether a record matches the wire shape of a captured `signature_ref` value. */
+function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mediaRefId') === 'string' &&
+    typeof ownMember(value, 'signerRole') === 'string' &&
+    typeof ownMember(value, 'signedAt') === 'string' &&
+    typeof ownMember(value, 'dataHash') === 'string'
+  );
+}
+
+/** A captured signature reads as a signed attestation with time and coverage, never its wire id. */
+function signatureText(
+  value: Readonly<Record<string, unknown>>,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'signature_ref' && !isSignatureRefRecord(value)) return undefined;
+  const parts = ['Signed'];
+  const signedAt = ownMember(value, 'signedAt');
+  if (typeof signedAt === 'string' && signedAt !== '') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/u.exec(signedAt);
+    parts.push(
+      match === null
+        ? signedAt
+        : `${match[3] ?? ''}/${match[2] ?? ''}/${match[1] ?? ''} ${match[4] ?? ''}:${match[5] ?? ''} UTC`,
+    );
+  }
+  const coveredTargets = ownMember(value, 'coveredTargets');
+  if (Array.isArray(coveredTargets)) {
+    const count = coveredTargets.length;
+    parts.push(count === 1 ? '1 field covered' : `${String(count)} fields covered`);
+  }
+  return parts.join(' · ');
 }

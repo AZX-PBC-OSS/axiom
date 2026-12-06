@@ -128,7 +128,7 @@ function Append(): ReactElement {
  * The text of one failure, narrowed to the arms that carry an artifact sentence.
  *
  * A cardinality, option-domain, access or refused-entry failure has no `messageKey` by design;
- * this probe only exists to exercise the formatter, so it states the kind for those rather than
+ * this reader only exists to exercise the formatter, so it states the kind for those rather than
  * reading a member the arm does not have.
  */
 function messageTextOf(error: FieldError, format: MessageFormatter): string {
@@ -149,7 +149,7 @@ function messageTextOf(error: FieldError, format: MessageFormatter): string {
   }
 }
 
-function MessageProbe(): ReactElement {
+function MessageReader(): ReactElement {
   const field = useField('f_other');
   const format = useFormatMessage();
   return (
@@ -164,7 +164,7 @@ function MessageProbe(): ReactElement {
   );
 }
 
-function HandleProbe({
+function HandleReader({
   capture,
 }: {
   readonly capture: (handle: FormHandle) => void;
@@ -186,8 +186,8 @@ describe('a rule message whose computed argument is undecided', () => {
         access={ACCESS}
         showErrors="always"
       >
-        <HandleProbe capture={capture} />
-        <MessageProbe />
+        <HandleReader capture={capture} />
+        <MessageReader />
         <Append />
       </FormProvider>,
     );

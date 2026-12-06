@@ -20,7 +20,7 @@ import type { CompiledField, CompiledSchema, EvaluationInput } from '@azx-pbc/ax
  * row entry is the whole record, so it stays withheld while any member of that row is withheld: a
  * record value cannot be delivered in part (`[ACCESS-7.1.6]`), and the container's field-level
  * answer withholds every row when a row-scoped container rule hides one
- * (`form-state-red-team.test.ts`, "reports every row of a container a row-scoped rule withholds
+ * (`form-state-boundaries.test.ts`, "reports every row of a container a row-scoped rule withholds
  * as withheld"). A *record* member is not an array row: its value is delivered inside the
  * container's payload, which a read refuses when a member is unreadable, so it stays withheld with
  * its container (`react/src/__tests__/form-store.test.ts`, "withholds a readable record member

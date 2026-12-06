@@ -6,13 +6,15 @@ import type {
   AuthoringField,
   LayoutPath,
   MemberSpec,
-  ScalarPrimitive,
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
 import { MEDIA_EXTENSION_TYPES, canonicalMediaAcceptEntry } from '@azx-pbc/axiom-runtime';
+import { documentNames } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
+import type { CanvasWords, FieldTypeWords } from './editor-copy.js';
 import type { EditorSelection } from './selection.js';
-import type { TrayContainerItem, TrayFieldItem, TrayTableItem } from './tray-items.js';
+import type { TrayContainerItem, TrayFieldItem } from './tray-items.js';
 import { memberForColumn, idsTaken } from './table-columns.js';
 import type { TableColumnDraft } from './table-columns.js';
 
@@ -21,8 +23,8 @@ import type { TableColumnDraft } from './table-columns.js';
  *
  * The canvas never writes a document: it reads the layout through the builder's own index and
  * states an intent as one of the store's commands. Keeping that mapping here rather than in JSX is
- * what makes "move up", "duplicate" and "add a page" testable without a browser, and what keeps a
- * new row action from inventing a second command shape.
+ * what makes "move up" and "add a page" testable without a browser, and what keeps a new row action
+ * from inventing a second command shape.
  */
 
 /** The text of one message key in `locale`, falling back to the document's default. */
@@ -33,7 +35,11 @@ export function messageText(
 ): string {
   if (key === undefined) return '';
   const entry = document.messages[key];
-  return entry?.[locale] ?? entry?.[document.defaultLocale ?? 'en'] ?? key;
+  return (
+    entry?.[locale] ??
+    entry?.[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+    key
+  );
 }
 
 /** Every declared field, at any depth. */
@@ -137,79 +143,76 @@ function declaresOnlyAudio(field: AuthoringField): boolean {
 }
 
 /** The human name of a field's shape, as the type chip and the read-only type row state it. */
-export function fieldTypeLabel(field: AuthoringField): string {
+export function fieldTypeLabel(field: AuthoringField, words: FieldTypeWords): string {
   if (field.primitive === 'array') {
     const items = field.items?.primitive;
-    if (items === 'media_ref') return declaresOnlyAudio(field) ? 'Audio' : 'Photos';
-    if (field.control === 'multiselect') return 'Multiple choice';
-    if (field.control === 'rank') return 'Ranking';
-    if (items === undefined) {
-      const columns = field.fields?.length ?? 0;
-      return `Table · ${String(columns)} column${columns === 1 ? '' : 's'}`;
-    }
-    return 'List';
+    if (items === 'media_ref') return declaresOnlyAudio(field) ? words.audio : words.photos;
+    if (field.control === 'multiselect') return words.multipleChoice;
+    if (field.control === 'rank') return words.ranking;
+    if (items === undefined) return words.table(field.fields?.length ?? 0);
+    return words.list;
   }
   switch (field.primitive) {
     case 'string':
       switch (field.control) {
         case 'textarea':
-          return 'Long text';
+          return words.longText;
         case 'email':
-          return 'Email';
+          return words.email;
         case 'phone':
-          return 'Phone';
+          return words.phone;
         case 'url':
-          return 'Link';
+          return words.link;
         case 'password':
-          return 'Password';
+          return words.password;
         case 'barcode':
-          return 'Barcode';
+          return words.barcode;
         case 'select':
         case 'radio':
         case 'combobox':
-          return 'Choice';
+          return words.choice;
         default:
-          return 'Short text';
+          return words.shortText;
       }
     case 'boolean':
-      return field.control === 'switch' ? 'Yes / No' : 'Tick box';
+      return field.control === 'switch' ? words.yesNo : words.tickBox;
     case 'integer':
-      if (field.control === 'rating') return 'Rating';
-      if (field.control === 'likert') return 'Scale';
-      if (field.control === 'percentage') return 'Percentage';
-      if (field.control === 'slider') return 'Slider';
+      if (field.control === 'rating') return words.rating;
+      if (field.control === 'likert') return words.scale;
+      if (field.control === 'percentage') return words.percentage;
+      if (field.control === 'slider') return words.slider;
       if (field.control === 'select' || field.control === 'radio' || field.control === 'combobox') {
-        return 'Choice';
+        return words.choice;
       }
-      return 'Whole number';
+      return words.wholeNumber;
     case 'decimal':
-      if (field.control === 'percentage') return 'Percentage';
-      if (field.control === 'slider') return 'Slider';
-      return 'Number';
+      if (field.control === 'percentage') return words.percentage;
+      if (field.control === 'slider') return words.slider;
+      return words.number;
     case 'money':
-      return 'Money';
+      return words.money;
     case 'quantity':
-      return 'Quantity';
+      return words.quantity;
     case 'duration':
-      return 'Duration';
+      return words.duration;
     case 'address':
-      return 'Address';
+      return words.address;
     case 'coordinate':
-      return 'Map';
+      return words.map;
     case 'date':
-      return 'Date';
+      return words.date;
     case 'instant':
-      return 'Date and time';
+      return words.dateTime;
     case 'time':
-      return 'Time';
+      return words.time;
     case 'media_ref':
-      return declaresOnlyAudio(field) ? 'Audio' : 'Photo';
+      return declaresOnlyAudio(field) ? words.audio : words.photo;
     case 'signature_ref':
-      return 'Signature';
+      return words.signature;
     case 'timeslot':
-      return 'Time window';
+      return words.timeWindow;
     case 'record':
-      return 'Record';
+      return words.record;
   }
 }
 
@@ -240,13 +243,18 @@ export function collapseKey(node: IndexedLayoutNode): string {
 
 /** Whether a layout kind can hold children the structure editor draws. */
 export function isContainerKind(kind: LayoutKind | 'unknown'): boolean {
-  return (
-    kind === 'section' ||
-    kind === 'group' ||
-    kind === 'step' ||
-    kind === 'wizard' ||
-    kind === 'sop_block'
-  );
+  return kind === 'section' || kind === 'group' || kind === 'step' || kind === 'wizard';
+}
+
+/**
+ * Whether a container admits a question as its child.
+ *
+ * The containment grammar admits a field anywhere except inside a wizard, which holds only steps.
+ * The drag rule, the add control on a row and the placement a tray tile states all read this, so
+ * no surface offers an insertion the store has to refuse.
+ */
+export function admitsQuestion(kind: LayoutKind | 'unknown'): boolean {
+  return isContainerKind(kind) && kind !== 'wizard';
 }
 
 /** The name a container row shows: its authored title, or a name for a titleless container. */
@@ -254,6 +262,7 @@ export function containerLabel(
   document: AuthoringDocument,
   node: IndexedLayoutNode,
   locale: string,
+  words: CanvasWords,
 ): string {
   switch (node.kind) {
     case 'section':
@@ -261,42 +270,32 @@ export function containerLabel(
     case 'sop_block':
     case 'summary_card': {
       const title = messageText(document, node.titleKey, locale);
-      return title === '' ? node.kind.replaceAll('_', ' ') : title;
+      return title === '' ? words.blocks[node.kind] : title;
     }
     case 'group':
-      return `Group · ${String(node.columns)} column${node.columns === 1 ? '' : 's'}`;
+      return words.group(node.columns);
     case 'wizard':
-      return `Pages · ${String(node.children.length)}`;
-    case 'heading':
+      return words.pages(node.children.length);
+    case 'heading': {
+      const text = messageText(document, node.textKey ?? node.titleKey, locale);
+      return text === '' ? words.blocks.heading : text;
+    }
     case 'callout': {
       const text = messageText(document, node.textKey, locale);
-      return text === '' ? node.kind : text;
+      return text === '' ? words.blocks.callout : text;
     }
     case 'divider':
-      return 'Divider';
+      return words.blocks.divider;
     case 'field':
-      return node.fieldId ?? 'Question';
+      return node.fieldId ?? words.blocks.field;
     case 'unknown':
-      return 'Unrecognised block';
+      return words.blocks.unknown;
   }
 }
 
 /** The type chip a container row shows. */
-export function containerTypeLabel(node: IndexedLayoutNode): string {
-  switch (node.kind) {
-    case 'wizard':
-      return 'Wizard';
-    case 'step':
-      return 'Page';
-    case 'sop_block':
-      return 'SOP';
-    case 'summary_card':
-      return 'Summary';
-    case 'unknown':
-      return 'Block';
-    default:
-      return node.kind.charAt(0).toUpperCase() + node.kind.slice(1);
-  }
+export function containerTypeLabel(node: IndexedLayoutNode, words: CanvasWords): string {
+  return words.blocks[node.kind];
 }
 
 /** One question the tray adds, with the id it will carry so the page can select it. */
@@ -306,13 +305,21 @@ export interface AddedField {
   readonly fieldId: string;
 }
 
-/** Where a new row lands: a container to hold it, a position in that container, and a name. */
-export interface InsertionPoint {
-  readonly parent: LayoutPath | undefined;
-  readonly index: number | undefined;
-  /** The sentence a tray heading states, or `undefined` when the row lands at the top level. */
-  readonly label: string | undefined;
-}
+/**
+ * Where a new row lands, or the reason the selection cannot hold one.
+ *
+ * A `stepNeeded` selection is a wizard with no page in it: a wizard holds only steps, so the
+ * caller states that prerequisite instead of dispatching an insertion the store would refuse.
+ */
+export type InsertionPoint =
+  | {
+      readonly kind: 'row';
+      readonly parent: LayoutPath | undefined;
+      readonly index: number | undefined;
+      /** The sentence a tray heading states, or `undefined` when the row lands at the top level. */
+      readonly label: string | undefined;
+    }
+  | { readonly kind: 'stepNeeded' };
 
 /**
  * Where "add a question" lands, relative to what the canvas has selected.
@@ -320,20 +327,48 @@ export interface InsertionPoint {
  * A selected container receives the question inside it. A selected question receives it
  * immediately after that question, in the same container: a form that is a wizard refuses a field
  * at the top level, so "add after the row I am looking at" is the only placement that cannot
- * silently produce an invalid layout. With nothing selected the row is appended at the top level,
- * which is the one case where the author has stated no target.
+ * silently produce an invalid layout. A selected leaf row (a heading, a callout, a divider, an
+ * SOP block or a summary card) holds no question either, so it takes the same rule. A selected
+ * wizard places nothing itself, so the row lands on its last page: the page an author adds a
+ * question to is the one they just added. With nothing selected the row is appended at the top
+ * level, which is the one case where the author has stated no target.
  */
 export function insertionPoint(
   document: AuthoringDocument,
   selection: EditorSelection | undefined,
   locale: string,
+  words: CanvasWords,
 ): InsertionPoint {
   if (selection?.kind === 'container') {
     const node = layoutIndex(document).nodeAt(selection.path);
+    if (node === undefined) {
+      return { kind: 'row', parent: selection.path, index: undefined, label: undefined };
+    }
+    if (node.kind === 'wizard') {
+      const last = [...node.children].reverse().find((child) => child.kind === 'step');
+      if (last === undefined) return { kind: 'stepNeeded' };
+      return {
+        kind: 'row',
+        parent: last.path,
+        index: undefined,
+        label: words.into(containerLabel(document, last, locale, words)),
+      };
+    }
+    if (!admitsQuestion(node.kind)) {
+      // A leaf row (a heading, a callout, a divider, an SOP block or a summary card) is
+      // selectable but holds no question, so the row lands after it, as it does after a question.
+      return {
+        kind: 'row',
+        parent: node.parent,
+        index: node.index + 1,
+        label: words.after(containerLabel(document, node, locale, words)),
+      };
+    }
     return {
+      kind: 'row',
       parent: selection.path,
       index: undefined,
-      label: node === undefined ? undefined : `into ${containerLabel(document, node, locale)}`,
+      label: words.into(containerLabel(document, node, locale, words)),
     };
   }
   if (selection?.kind === 'field') {
@@ -341,25 +376,33 @@ export function insertionPoint(
     if (placement !== undefined) {
       const field = fieldById(document, selection.fieldId);
       return {
+        kind: 'row',
         parent: placement.node.parent,
         index: placement.node.index + 1,
-        label: field === undefined ? undefined : `after ${fieldLabel(document, field, locale)}`,
+        label: field === undefined ? undefined : words.after(fieldLabel(document, field, locale)),
       };
     }
   }
-  return { parent: undefined, index: undefined, label: undefined };
+  return { kind: 'row', parent: undefined, index: undefined, label: undefined };
 }
 
-/** The commands one tray tile becomes, placed in `parent` at `index` when one is stated. */
+/**
+ * The commands one tray tile becomes, placed in `parent` at `index` when one is stated.
+ *
+ * The label is content, so it is read in the document's own language: the store files a minted
+ * label under the document's default language, whatever the page around it speaks.
+ */
 export function addFieldFor(
   item: TrayFieldItem,
   document: AuthoringDocument,
   parent: LayoutPath | undefined,
   index?: number,
 ): AddedField {
+  const names = documentNames(document);
   const taken = declaredFields(document.fields).map((field) => field.fieldId);
-  const fieldId = suggestFieldId(item.label, taken);
-  const spec = item.spec(item.label);
+  const label = names.question(item.id);
+  const fieldId = suggestFieldId(label, taken);
+  const spec = item.spec({ label, option: names.option });
   const field: AddFieldSpec = {
     ...spec,
     fieldId,
@@ -397,13 +440,12 @@ export interface AddedTable {
  * here would run a second command against a document the first may have been refused.
  */
 export function addTableFor(
-  item: TrayTableItem,
   document: AuthoringDocument,
   name: string,
   columns: readonly TableColumnDraft[],
   parent?: LayoutPath,
 ): AddedTable {
-  const tableName = name.trim() === '' ? item.label : name.trim();
+  const tableName = name.trim() === '' ? documentNames(document).table : name.trim();
   const declared = declaredFields(document.fields).map((field) => field.fieldId);
   const taken = idsTaken(document, declared, []);
   const fieldId = suggestFieldId(tableName, taken);
@@ -431,172 +473,6 @@ export function addTableFor(
     ...(parent === undefined ? {} : { parent }),
   };
   return { commands: [{ kind: 'addRecordArray', array: spec }], fieldId };
-}
-
-/** The declaration a copy carries: every member a new id can keep without rewriting its messages. */
-function copySpec(
-  document: AuthoringDocument,
-  field: AuthoringField,
-  label: string,
-): Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'> | undefined {
-  if (field.primitive === 'record') return undefined;
-  const primitive: ScalarPrimitive | 'array' = field.primitive;
-  const defaultLocale = document.defaultLocale ?? 'en';
-  const options =
-    field.options === undefined
-      ? undefined
-      : field.options.map((option) => ({
-          code: option.code,
-          label: messageText(document, option.labelKey, defaultLocale),
-        }));
-  return {
-    label,
-    primitive,
-    ...(field.control === undefined ? {} : { control: field.control }),
-    ...(field.items === undefined ? {} : { items: field.items.primitive }),
-    ...(field.currency === undefined ? {} : { currency: field.currency }),
-    ...(field.scale === undefined ? {} : { scale: field.scale }),
-    ...(field.units === undefined ? {} : { units: field.units }),
-    ...(field.unit === undefined ? {} : { unit: field.unit }),
-    ...(field.step === undefined ? {} : { step: field.step }),
-    ...(options === undefined ? {} : { options }),
-    ...(field.optionSource === undefined ? {} : { optionSource: field.optionSource }),
-    ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-    ...(field.covers === undefined ? {} : { covers: field.covers }),
-    ...(field.accept === undefined ? {} : { accept: field.accept }),
-    ...(field.minBytes === undefined ? {} : { minBytes: field.minBytes }),
-    ...(field.maxBytes === undefined ? {} : { maxBytes: field.maxBytes }),
-    ...(field.rowsFrom === undefined ? {} : { rowsFrom: field.rowsFrom }),
-    ...(field.annotations === undefined ? {} : { annotations: field.annotations }),
-  };
-}
-
-/** A completed duplicate: what to dispatch, and the row the canvas should select afterwards. */
-export interface DuplicatedField {
-  readonly commands: readonly AuthoringCommand[];
-  readonly fieldId: string;
-}
-
-/** `source` with every whole-token occurrence of `from` rewritten to `to`. */
-function renameExpression(source: string, from: string, to: string): string {
-  const escaped = from.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  return source.replace(new RegExp(`(?<![\\w.])${escaped}(?![\\w.])`, 'gu'), to);
-}
-
-/**
- * A deep copy of one question, placed immediately after it under the same container.
- *
- * A copy that drops `required`, the bounds, the help text or the conditions is weaker than its
- * source and weaker without saying so, so every declaration member that compiles into behaviour
- * travels with the copy. The copy's own message keys are minted from its new id and the source's
- * text is written under them: two questions may share a sentence, but editing one must not edit
- * the other. Conditions are copied with self-references rewritten to the copy; rules that target
- * the source are not copied, because a rule is a separate declaration an author reviews.
- */
-export function duplicateField(
-  document: AuthoringDocument,
-  fieldId: string,
-): DuplicatedField | undefined {
-  const field = fieldById(document, fieldId);
-  if (field === undefined) return undefined;
-  const placement = layoutIndex(document).placementOf(fieldId);
-  const locale = document.defaultLocale ?? 'en';
-  const sourceText = (key: string | undefined): string | undefined => {
-    if (key === undefined) return undefined;
-    const text = messageText(document, key, locale);
-    return text === '' ? undefined : text;
-  };
-  const label = `${fieldLabel(document, field, locale)} copy`;
-  const spec = copySpec(document, field, label);
-  if (spec === undefined) return undefined;
-  const taken = declaredFields(document.fields).map((entry) => entry.fieldId);
-  const copyId = suggestFieldId(label, taken);
-  const parent = placement?.node.parent;
-  const index = placement === undefined ? undefined : placement.node.index + 1;
-  const next: AddFieldSpec = {
-    ...spec,
-    fieldId: copyId,
-    placement: 'append',
-    ...(parent === undefined ? {} : { parent }),
-    ...(index === undefined ? {} : { index }),
-  };
-  const commands: AuthoringCommand[] = [{ kind: 'addField', field: next }];
-  const messages: AuthoringCommand[] = [];
-  const declaration: {
-    required?: boolean;
-    requiredMessageKey?: string;
-    requiredWhen?: string;
-    visibleWhen?: string;
-    minLength?: number;
-    maxLength?: number;
-    minLengthMessageKey?: string;
-    maxLengthMessageKey?: string;
-    minItems?: number;
-    maxItems?: number;
-    minimum?: number | string;
-    maximum?: number | string;
-    minimumMessageKey?: string;
-    maximumMessageKey?: string;
-  } = {};
-  const carry = (
-    member: 'minLength' | 'maxLength' | 'minimum' | 'maximum',
-    value: number | string | undefined,
-    key: string | undefined,
-  ): void => {
-    if (value === undefined) return;
-    const text = sourceText(key);
-    Object.assign(declaration, { [member]: value });
-    if (text === undefined) return;
-    // A message key is a dotted lower-case identifier; `minLength` as a member is camelCase.
-    const nextKey = `${copyId}.${member.toLowerCase()}`;
-    Object.assign(declaration, { [`${member}MessageKey`]: nextKey });
-    messages.push({ kind: 'setMessageText', messageKey: nextKey, locale, text });
-  };
-  if (field.required === true) {
-    const text = sourceText(field.requiredMessageKey);
-    if (text !== undefined) {
-      const nextKey = `${copyId}.required`;
-      declaration.required = true;
-      declaration.requiredMessageKey = nextKey;
-      messages.push({ kind: 'setMessageText', messageKey: nextKey, locale, text });
-    }
-  }
-  if (field.requiredWhen !== undefined) {
-    declaration.requiredWhen = renameExpression(field.requiredWhen, field.fieldId, copyId);
-  }
-  if (field.visibleWhen !== undefined) {
-    declaration.visibleWhen = renameExpression(field.visibleWhen, field.fieldId, copyId);
-  }
-  carry('minLength', field.minLength, field.minLengthMessageKey);
-  carry('maxLength', field.maxLength, field.maxLengthMessageKey);
-  carry('minimum', field.minimum, field.minimumMessageKey);
-  carry('maximum', field.maximum, field.maximumMessageKey);
-  if (field.minItems !== undefined) declaration.minItems = field.minItems;
-  if (field.maxItems !== undefined) declaration.maxItems = field.maxItems;
-  if (Object.keys(declaration).length > 0) {
-    commands.push({ kind: 'setFieldDeclaration', fieldId: copyId, declaration });
-  }
-  commands.push(...messages);
-
-  const copyMessages: { descriptionKey?: string; placeholderKey?: string } = {};
-  const copies: AuthoringCommand[] = [];
-  const helpText = sourceText(field.descriptionKey);
-  if (helpText !== undefined) {
-    const key = `${copyId}.description`;
-    copyMessages.descriptionKey = key;
-    copies.push({ kind: 'setMessageText', messageKey: key, locale, text: helpText });
-  }
-  const placeholderText = sourceText(field.placeholderKey);
-  if (placeholderText !== undefined) {
-    const key = `${copyId}.placeholder`;
-    copyMessages.placeholderKey = key;
-    copies.push({ kind: 'setMessageText', messageKey: key, locale, text: placeholderText });
-  }
-  if (Object.keys(copyMessages).length > 0) {
-    // The editField names the keys the texts are filed under, so it lands first.
-    commands.push({ kind: 'editField', fieldId: copyId, field: copyMessages }, ...copies);
-  }
-  return { commands, fieldId: copyId };
 }
 
 /** One row move, expressed through the store's own `moveLayoutNode` index contract. */
@@ -641,12 +517,13 @@ export function removeField(fieldId: string): AuthoringCommand {
 /** Every container a question may be moved into, in document order. */
 export function moveDestinations(
   document: AuthoringDocument,
+  locale: string,
+  words: CanvasWords,
 ): readonly { readonly path: LayoutPath; readonly label: string }[] {
   const index = layoutIndex(document);
-  const locale = document.defaultLocale ?? 'en';
   return index.nodes
-    .filter((node) => node.kind !== 'field' && isContainerKind(node.kind))
-    .map((node) => ({ path: node.path, label: containerLabel(document, node, locale) }));
+    .filter((node) => admitsQuestion(node.kind))
+    .map((node) => ({ path: node.path, label: containerLabel(document, node, locale, words) }));
 }
 
 /** What one layout tile adds: its commands, and the path the new container will occupy. */
@@ -693,7 +570,8 @@ export function addContainer(
   item: TrayContainerItem,
   parent: LayoutPath | undefined,
 ): AddedContainer {
-  const locale = document.defaultLocale ?? 'en';
+  const locale = document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
+  const words = documentNames(document);
   const index = layoutIndex(document);
   if (item.container === 'group') {
     const at =
@@ -709,12 +587,12 @@ export function addContainer(
       path: parent === undefined ? [at] : [...parent, at],
     };
   }
-  const names = layoutNames(document);
+  const stated = layoutNames(document);
   if (item.container === 'page') {
     const wizard = index.wizard;
     if (wizard === undefined) {
-      const stepId = freshKey('s_page_1', names.steps);
-      const titleKey = freshKey('step.page_1.title', names.keys);
+      const stepId = freshKey('s_page_1', stated.steps);
+      const titleKey = freshKey('step.page_1.title', stated.keys);
       return {
         commands: [
           {
@@ -724,14 +602,14 @@ export function addContainer(
               children: [{ kind: 'step', stepId, titleKey, children: [] }],
             },
           },
-          titleCommand(titleKey, 'Page 1', locale),
+          titleCommand(titleKey, words.page(1), locale),
         ],
         path: [document.layout.length, 0],
       };
     }
     const stepNumber = wizard.children.filter((child) => child.kind === 'step').length + 1;
-    const stepId = freshKey(`s_page_${String(stepNumber)}`, names.steps);
-    const titleKey = freshKey(`step.page_${String(stepNumber)}.title`, names.keys);
+    const stepId = freshKey(`s_page_${String(stepNumber)}`, stated.steps);
+    const titleKey = freshKey(`step.page_${String(stepNumber)}.title`, stated.keys);
     const at = wizard.children.length;
     return {
       commands: [
@@ -740,13 +618,13 @@ export function addContainer(
           node: { kind: 'step', stepId, titleKey, children: [] },
           parent: wizard.path,
         },
-        titleCommand(titleKey, `Page ${String(stepNumber)}`, locale),
+        titleCommand(titleKey, words.page(stepNumber), locale),
       ],
       path: [...wizard.path, at],
     };
   }
   const sectionNumber = index.nodes.filter((node) => node.kind === 'section').length + 1;
-  const titleKey = freshKey(`layout.section_${String(sectionNumber)}.title`, names.keys);
+  const titleKey = freshKey(`layout.section_${String(sectionNumber)}.title`, stated.keys);
   const at =
     parent === undefined ? document.layout.length : (index.nodeAt(parent)?.children.length ?? 0);
   return {
@@ -756,7 +634,7 @@ export function addContainer(
         node: { kind: 'section', titleKey, children: [] },
         ...(parent === undefined ? {} : { parent }),
       },
-      titleCommand(titleKey, `Section ${String(sectionNumber)}`, locale),
+      titleCommand(titleKey, words.section(sectionNumber), locale),
     ],
     path: parent === undefined ? [at] : [...parent, at],
   };

@@ -1,8 +1,8 @@
 {
-  "schemaId": "s_catalog_probe",
+  "schemaId": "s_catalog_fixture",
   "schemaVersion": 1,
   "exprVersion": 1,
-  "producerVersion": "0.0.1",
+  "producerVersion": "0.0.9",
   "fields": [
     {
       "fieldId": "f_measure",
@@ -38,11 +38,11 @@
   "messages": {
     "catalog.title": {
       "en": {
-        "source": "Catalog probe",
+        "source": "Catalog fixture",
         "nodes": [
           {
             "kind": "content",
-            "value": "Catalog probe"
+            "value": "Catalog fixture"
           }
         ],
         "locale": "en"

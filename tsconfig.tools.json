@@ -34,8 +34,17 @@
     "packages/*/src/__tests__/**/*.ts",
     "packages/*/src/__tests__/**/*.tsx",
     "examples/web/server.ts",
+    // Suites that drive the demo's Node server need the Node types this project carries and the
+    // browser application project deliberately does not.
+    "examples/web/src/__tests__/media-store.test.ts",
+    "examples/web/src/__tests__/served-options-route.test.ts",
+    // The service clock the demo's server and its client share: the server states availability in
+    // service time, and the client labels the instants it receives with the same offset.
+    "examples/web/src/service-zone.ts",
     "examples/web/playwright.config.ts",
     "examples/web/e2e/**/*.ts",
+    "examples/studio/playwright.config.ts",
+    "examples/studio/e2e/**/*.ts",
     "examples/mobile-rn-expo/vitest.config.mts"
   ],
   // `*.ts` at the root is deliberately broad so a new tool is covered without an edit here, which

@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  CompiledField,
-  CompiledMessage,
-  CompiledSchema,
-  WireRecord,
-} from '@azx-pbc/axiom-runtime';
+import type { CompiledField, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { FormRenderError, RenderTranslate } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { CONTROL_FIXTURES, mountControl, schemaFor, storedValue } from './control-harness.js';
+import { message } from './compiled-message.js';
 
 afterEach(cleanup);
 
@@ -22,12 +18,6 @@ afterEach(cleanup);
  * the reader did. A row keeps its identity, a bad date stays on screen and writes nothing, a
  * dialog closes on Escape, and a refused upload names the file size and the limit.
  */
-
-const message = (text: string): CompiledMessage => ({
-  source: text,
-  nodes: [{ kind: 'content', value: text }],
-  locale: 'en',
-});
 
 /** A record array with an assigned identity: the row's key is the session's, not the cell's. */
 function recordsSchema(): CompiledSchema {
@@ -81,14 +71,14 @@ function mountRecords(values: WireRecord): HTMLElement {
       idFactory={seededIdFactory('robust')}
     >
       <RenderedForm fields={schema.fields} translate={(key) => key} />
-      <CarsProbe />
+      <CarsValueReader />
     </FormProvider>,
   );
   return container;
 }
 
 /** The record the session holds, read through the binding rather than the markup. */
-function CarsProbe(): ReactElement {
+function CarsValueReader(): ReactElement {
   const field = useField('f_cars');
   return <output data-testid="cars">{JSON.stringify(field.value ?? null)}</output>;
 }
@@ -186,14 +176,14 @@ function mountMedia(
     >
       <HostActionsContext.Provider value={{ captureMedia }}>
         <RenderedForm fields={schema.fields} translate={(key) => key} />
-        <MediaProbe />
+        <MediaValueReader />
       </HostActionsContext.Provider>
     </FormProvider>,
   );
   return container;
 }
 
-function MediaProbe(): ReactElement {
+function MediaValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{JSON.stringify(field.value ?? null)}</output>;
 }

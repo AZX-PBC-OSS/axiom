@@ -77,7 +77,7 @@ function mount(options: {
   readonly gate?: boolean;
 }): ArrayLog {
   const log: ArrayLog = { current: undefined };
-  function Probe(): ReactElement {
+  function ArrayReader(): ReactElement {
     const array = useFieldArray('f_rows');
     log.current = array;
     return <span data-testid="order">{array.rows.map((row) => String(row.rowKey)).join(',')}</span>;
@@ -88,7 +88,7 @@ function mount(options: {
       initialValues={values(options.rowCount, options.gate ?? true)}
       access={options.access}
     >
-      <Probe />
+      <ArrayReader />
     </FormProvider>,
   );
   return log;

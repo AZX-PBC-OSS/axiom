@@ -18,7 +18,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * Adversarial probes for the pinned contracts: `empty` must never be confirmed from an
+ * Boundary tests for the pinned contracts: `empty` must never be confirmed from an
  * access decision, a withheld element must decide a `sum` over money before any
  * currency disagreement, and the `empty` forms the
  * reference used to document are not expressions the language admits.

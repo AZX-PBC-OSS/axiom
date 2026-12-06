@@ -132,7 +132,19 @@ backend ingestion, and the runtime engine. A `user`-origin write to a `read_only
 
 A `write_only` field accepts user writes so users can submit sensitive values they should not read
 back. Its control is editable and does not render any previously stored value unless your backend
-explicitly lists the field in `sessionWrites` to resume a draft.
+explicitly lists the field in `sessionWrites` to resume a draft. The editability follows
+`mayWrite`, not readability: a `write_only` binding stays an editable blind-write control even
+when its stored or redacted value is withheld from this device, and the non-blocking `access` entry
+in that binding's `errors` is the deferral notice to render beside it. The notice retires once the
+session writes a value; a `deferred` entry does not, because it is a server-tier rule the device
+cannot settle. A `masked` binding is the opposite and has no such door: it is never an edit target,
+so render its placeholder text, never an input.
+
+`redacted` is a statement about stored values, not an access level: each entry names a field whose
+stored value your server holds and withholds from this device, and the binding then reports
+`withheld` with the reason `redacted`. Do not place an empty `write_only` field in `redacted`:
+there is no stored value to withhold, and the entry would turn the user's missing answer into a
+server deferral that no control asks them to fill, so the value is never collected.
 
 Similarly, users cannot forge a `signature_ref`: `checkWrite()` rejects `user`-origin writes to
 signature fields. Only a `system`-origin write produced by your backend with your trust material is
@@ -180,7 +192,9 @@ hard boundary between Axiom and your application:
   verdicts, and submission projections as unverified proposals. Re-derive them on the server using
   your authoritative overlay, environment, record date, and server tier.
 - **Signatures (`[ACCESS-7.1.5]`):** `verifySignature()` recomputes the binding digest over the
-  covered values, target list, and recorded `schemaVersion` and compares it to `dataHash`. This
+  covered values, target list, and recorded `schemaVersion` and compares it to `dataHash`. A
+  signature recorded against a schema version your catalogue no longer retains verifies as
+  `unverifiable` carrying the `UNKNOWN_SCHEMA_VERSION` diagnostic, never as `tampered`. This
   verifies data integrity only. Signing, key custody, blob storage, signer identity, and revocation
   checks belong to your backend.
 - **Identity stays in your backend (`[ACCESS-7.1.1]`, `[ACCESS-7.1.6]`):** Schemas contain no

@@ -1,13 +1,16 @@
 import {
+  fieldDomId,
   freeNaturalKey,
   renderDisplayText,
   renderErrorDetail,
   renderErrorSummary,
+  renderFieldText,
   renderLayout,
   renderRowName,
   renderValueText,
   useField,
   useFieldArray,
+  useFormFields,
   useFormState,
   useIdPrefix,
   useLayout,
@@ -15,14 +18,17 @@ import {
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
+  RenderErrorInput,
   RenderHeadingLevel,
   RenderNode,
   RenderRecordNode,
   RenderRecordsNode,
   RenderTranslate,
+  WizardStep,
 } from '@azx-pbc/axiom-react';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, FormBlocker, WireRecord } from '@azx-pbc/axiom-runtime';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode, RefObject } from 'react';
 import {
   createContext,
   useCallback,
@@ -31,25 +37,27 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
-import {
-  AccessibilityInfo,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  findNodeHandle,
-} from 'react-native';
-import type { PressableInstance, ViewProps } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { PressableInstance, ViewInstance, ViewProps } from 'react-native';
 import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { ControlComponentsContext, useControlComponents } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
+import { useHostValueDisplay } from '../display.js';
+import { labelKeysOf } from '../field-labels.js';
 import { Control } from '../fields.js';
-import { InputChainContext, InputOrderContext, createInputChain } from '../input-chain.js';
+import {
+  InputChainContext,
+  InputOrderContext,
+  NO_FOCUSABLE_BINDINGS,
+  bindingKeyOf,
+  createInputChain,
+} from '../input-chain.js';
 import { NativeThemeProvider, useNativeTheme } from '../theme.js';
 import type { NativeTheme, NativeThemeOverrides } from '../theme.js';
+import { announceUpdate, focusTarget, movesAccessibilityFocus } from './focus.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
 import { columnStyle, effectiveColumns, toNativeProps } from './native.js';
@@ -102,6 +110,103 @@ function slotLevelOf(
     default:
       return assertNeverNode(node);
   }
+}
+
+/**
+ * The type size a layout heading paints at, from the depth the tree states.
+ *
+ * A heading's rank is its depth, so its size follows the same fact: a top-level heading is the
+ * page title and each level below is one size down, which keeps a heading inside a section or a
+ * group smaller than the container it belongs to. The last two ranks share the smallest voice; a
+ * heading five levels deep is supporting text, and a sixth size would only make it unreadable.
+ */
+function flowHeadingSize(activeTheme: NativeTheme, level: RenderHeadingLevel): number {
+  switch (level) {
+    case 2:
+      return activeTheme.text.title;
+    case 3:
+      return activeTheme.text.body;
+    case 4:
+      return activeTheme.text.label;
+    case 5:
+    case 6:
+      return activeTheme.text.caption;
+    default:
+      return assertNeverLevel(level);
+  }
+}
+
+/** A union arm the compiler proves unreachable. */
+function assertNeverLevel(value: never): never {
+  throw new Error(`unreachable heading level: ${JSON.stringify(value)}`);
+}
+
+/** A subscription that never fires, for the summary painted outside any form tree. */
+function subscribeToNothing(): () => void {
+  return () => undefined;
+}
+
+/** The bindings a form tree that is not there has registered. */
+function emptyFocusableBindings(): ReadonlySet<string> {
+  return NO_FOCUSABLE_BINDINGS;
+}
+
+/**
+ * The registered binding key each summary `targetId` addresses.
+ *
+ * Most reasons use the control's own `fieldDomId(idPrefix, bindingKey)`. A composite control such
+ * as an address registers its member inputs as `<field>:<member>` (with any `@<rowToken>` suffix
+ * preserved when bound inside a repeating row), so its parent field-level or row-level reason
+ * resolves to the first mounted member of that same field/row.
+ */
+function summaryTargetsOf(
+  focusable: ReadonlySet<string>,
+  idPrefix: string,
+): ReadonlyMap<string, string> {
+  const targets = new Map<string, string>();
+  for (const key of focusable) {
+    targets.set(fieldDomId(idPrefix, key), key);
+    const rowAt = key.indexOf('@');
+    const head = rowAt === -1 ? key : key.slice(0, rowAt);
+    const rowSuffix = rowAt === -1 ? '' : key.slice(rowAt);
+    const memberSeparator = head.indexOf(':');
+    if (memberSeparator <= 0) continue;
+    const parentTarget = fieldDomId(idPrefix, `${head.slice(0, memberSeparator)}${rowSuffix}`);
+    if (!targets.has(parentTarget)) targets.set(parentTarget, key);
+  }
+  return targets;
+}
+
+/**
+ * The submit attempt the summary has already handled, shared when a host moves the summary.
+ *
+ * The summary is painted only while reasons stand, so it leaves when the last one is answered and
+ * returns when another is decided. One refusal must not be spoken twice when the summary returns,
+ * or when a responsive layout moves it between containers without starting a new attempt.
+ */
+const HandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
+// Storage lives above `ErrorSummary`; only that component activates it for the painted view.
+const SharedHandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
+
+/**
+ * Shares one focus registry between a form and the controls a host paints beside it.
+ *
+ * A `LayoutTree` opens its own registry when none encloses it, which is enough for the return-key
+ * chain inside the form. The announced error summary is usually painted outside that tree (above
+ * it on a narrow device, docked beside it on a wide one), and a summary item that moves focus to
+ * the field it names needs the same registry. A host that places a summary around its form wraps
+ * both in this provider; without one the summary states each reason as plain text rather than
+ * offering a control that cannot act. The provider also holds the handled submit attempt, so
+ * moving that summary between containers does not replay the refusal or steal focus again.
+ */
+export function FormFocusProvider({ children }: { readonly children: ReactNode }): ReactElement {
+  const [chain] = useState(createInputChain);
+  const handledSubmitRef = useRef<number | null>(null);
+  return (
+    <SharedHandledSubmitContext.Provider value={handledSubmitRef}>
+      <InputChainContext.Provider value={chain}>{children}</InputChainContext.Provider>
+    </SharedHandledSubmitContext.Provider>
+  );
 }
 
 /** Props for `LayoutTree`. */
@@ -300,6 +405,7 @@ function defaultNodeView(
           translate={translate}
           enclosingLevel={enclosingLevel}
           orderPath={orderPath}
+          rowName={undefined}
         />
       );
     case 'records':
@@ -317,7 +423,9 @@ function defaultNodeView(
       const props = toNativeProps(node);
       return (
         <View {...headingViewProps(props)}>
-          <Text style={node.kind === 'heading' ? styles.heading : styles.subheading}>
+          <Text
+            style={[styles.flowHeading, { fontSize: flowHeadingSize(activeTheme, node.level) }]}
+          >
             {node.title}
           </Text>
           {node.body === undefined ? null : <Text style={styles.body}>{node.body}</Text>}
@@ -399,9 +507,12 @@ function SectionView({
   // A group may state no title and a translated one may be empty: `toNativeProps` then answers
   // no header role, and painting a `Text` heading would show a heading with nothing in it.
   const heading = props.accessibilityRole === 'header' ? props.accessibilityLabel : undefined;
+  // The authored role decides the size, not only the depth: a section title is the larger voice
+  // and a group's is one step down, so a nested group cannot read as another section.
+  const headingStyle = node.kind === 'section' ? styles.sectionHeading : styles.groupHeading;
   return (
     <View {...headingViewProps(props)}>
-      {heading === undefined ? null : <Text style={styles.sectionHeading}>{heading}</Text>}
+      {heading === undefined ? null : <Text style={headingStyle}>{heading}</Text>}
       {node.description === undefined ? null : <Text style={styles.muted}>{node.description}</Text>}
       {node.collapsible ? (
         <SectionToggle
@@ -458,20 +569,20 @@ function SectionToggle({
 }): ReactElement {
   const slice = useLayoutNode(nodeId);
   const copy = useHostCopy();
-  const name = copy.sectionToggle(heading, expanded);
+  // The count is part of the words the button says, not a decoration beside them: one sentence is
+  // painted and announced, so a reader hears which collapsed region holds blockers.
+  const name =
+    slice.errorCount === 0
+      ? copy.sectionToggle(heading, expanded)
+      : `${copy.sectionToggle(heading, expanded)} (${String(slice.errorCount)})`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ expanded }}
       aria-expanded={expanded}
-      accessibilityLabel={name}
       onPress={onToggle}
       style={styles.option}
     >
-      <Text style={styles.body}>
-        {name}
-        {slice.errorCount === 0 ? '' : ` (${String(slice.errorCount)})`}
-      </Text>
+      <Text style={styles.body}>{name}</Text>
     </Pressable>
   );
 }
@@ -487,7 +598,9 @@ function WizardView({
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
+  const copy = useHostCopy();
   const wizard = useWizard();
+  const props = toNativeProps(node);
   const current = node.children.find((step) => step.stepId === wizard.stepId) ?? node.children[0];
   const [expanded, setExpandedMap] = useState<Readonly<Record<string, boolean>>>({});
   const [refusals, setRefusalMap] = useState<Readonly<Record<string, RowRefusalState | undefined>>>(
@@ -503,26 +616,28 @@ function WizardView({
     () => ({ expanded, setExpanded, refusals, setRefusal }),
     [expanded, setExpanded, refusals, setRefusal],
   );
+  const total = wizard.steps.length;
   return (
     <WizardUiContext.Provider value={uiState}>
       <View>
-        <View style={styles.row}>
-          {node.children.map((step) => {
-            const isCurrent = step.stepId === current?.stepId;
-            return (
-              <Pressable
-                key={step.stepId}
-                accessibilityRole="button"
-                accessibilityLabel={step.title}
-                accessibilityState={{ selected: isCurrent }}
-                aria-selected={isCurrent}
-                onPress={() => wizard.setStepId(step.stepId)}
-                style={isCurrent ? styles.selected : styles.option}
-              >
-                <Text style={styles.body}>{step.title}</Text>
-              </Pressable>
-            );
-          })}
+        <View
+          accessibilityRole={props.accessibilityRole}
+          accessibilityLabel={copy.stepsLabel()}
+          style={styles.row}
+        >
+          {wizard.steps.map((step) => (
+            <Checkpoint
+              key={step.stepId}
+              step={step}
+              total={total}
+              translate={translate}
+              current={step.stepId === wizard.stepId}
+              onSelect={() => {
+                wizard.setStepId(step.stepId);
+              }}
+              styles={styles}
+            />
+          ))}
         </View>
         {current === undefined ? null : (
           <NodeView
@@ -534,6 +649,85 @@ function WizardView({
         )}
       </View>
     </WizardUiContext.Provider>
+  );
+}
+
+/** The state word one checkpoint says after its title; a blocked count is stated separately. */
+function checkpointStateText(copy: HostCopy, step: WizardStep): string | undefined {
+  switch (step.status) {
+    case 'current':
+      return copy.stepStateCurrent();
+    case 'complete':
+      return copy.stepStateComplete();
+    case 'blocked':
+      return undefined;
+    case 'unvisited':
+      return copy.stepStateUnvisited();
+  }
+}
+
+/** The glyph a checkpoint paints: its place, a check when clean, a warning when blocked. */
+function checkpointMarker(step: WizardStep): string {
+  switch (step.status) {
+    case 'complete':
+      return '\u2713';
+    case 'blocked':
+      return '!';
+    case 'current':
+    case 'unvisited':
+      return String(step.index + 1);
+  }
+}
+
+/**
+ * One checkpoint in the wizard's bar.
+ *
+ * Every page stays reachable through an ordinary button, and each checkpoint says its place, its
+ * title and its state in words. The Web target states the current page with `aria-current="step"`;
+ * native screen readers receive the same fact in the localized accessible name. Ordinary buttons
+ * keep Enter, Space and sequential keyboard navigation without promising a tab widget's custom
+ * arrow-key interaction.
+ */
+function Checkpoint({
+  step,
+  total,
+  translate,
+  current,
+  onSelect,
+  styles,
+}: {
+  readonly step: WizardStep;
+  readonly total: number;
+  readonly translate: RenderTranslate;
+  readonly current: boolean;
+  readonly onSelect: () => void;
+  readonly styles: TreeStyles;
+}): ReactElement {
+  const copy = useHostCopy();
+  const title = translate(step.titleKey);
+  const stateText = checkpointStateText(copy, step);
+  // The current page can already have blockers. Like the reference renderer, every reached page
+  // states its count; only an unvisited page keeps its reasons unspoken until the reader arrives.
+  const problemText =
+    step.problemCount > 0 && step.status !== 'unvisited'
+      ? copy.stepStateBlocked(step.problemCount)
+      : undefined;
+  const label = `${copy.stepAnnouncement(step.index + 1, total, title)}${
+    stateText === undefined ? '' : `, ${stateText}`
+  }${problemText === undefined ? '' : `, ${problemText}`}`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      aria-current={current ? 'step' : undefined}
+      onPress={onSelect}
+      style={current ? styles.selected : styles.option}
+    >
+      <Text style={current ? styles.checkpointCurrent : styles.body}>
+        {`${checkpointMarker(step)} ${title}`}
+      </Text>
+      {problemText === undefined ? null : <Text style={styles.danger}>{problemText}</Text>}
+    </Pressable>
   );
 }
 
@@ -578,7 +772,7 @@ function SummaryView({
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const props = toNativeProps(node);
   return (
     <View
@@ -592,9 +786,7 @@ function SummaryView({
         <Text
           key={`${String(index)}:${readout.label}`}
           style={styles.body}
-        >{`${readout.label}: ${renderDisplayText(
-          renderValueText(readout.value, copy.display),
-        )}`}</Text>
+        >{`${readout.label}: ${renderDisplayText(renderValueText(readout.value, display))}`}</Text>
       ))}
       {node.fields.map((field) => (
         <SummaryField
@@ -618,9 +810,14 @@ function SummaryField({
   readonly styles: TreeStyles;
 }): ReactElement {
   const field = useField(fieldId);
-  // `field.text` is the provider's display answer, so a boolean or list reads as the host
-  // states it; an undecided value uses the shared dash projection instead of painting blank.
-  return <Text style={styles.body}>{`${label}: ${renderDisplayText(field.text)}`}</Text>;
+  const display = useHostValueDisplay();
+  // The same provider-then-catalogue port as a literal readout; an undecided value uses the
+  // shared dash projection instead of painting blank.
+  return (
+    <Text
+      style={styles.body}
+    >{`${label}: ${renderDisplayText(renderFieldText(field, display))}`}</Text>
+  );
 }
 
 /** Where focus goes once the row list has committed the removal. */
@@ -642,24 +839,6 @@ function mediaLabel(label: string, blocker: MediaBlocker): string {
 }
 
 /**
- * Moves focus to a row control after a removal.
- *
- * A host element exposes `focus`; on a device a non-text control has only the platform's
- * accessibility focus, which is addressed through the native tag.
- */
-function focusRowControl(target: PressableInstance | null): void {
-  if (target === null) return;
-  const focus = Reflect.get(target, 'focus');
-  if (typeof focus === 'function') {
-    Reflect.apply(focus, target, []);
-    return;
-  }
-  if (Platform.OS === 'web') return;
-  const handle = findNodeHandle(target);
-  if (typeof handle === 'number') AccessibilityInfo.setAccessibilityFocus(handle);
-}
-
-/**
  * A single record: one named group of its members' controls.
  *
  * A record has exactly one value, so there is no row key and no structural operation: each
@@ -671,12 +850,14 @@ function RecordView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly node: RenderRecordNode;
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
@@ -692,6 +873,7 @@ function RecordView({
           enclosingLevel={enclosingLevel}
           orderPath={`${orderPath}.${String(index)}`}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       ))}
     </View>
@@ -705,12 +887,14 @@ function MemberView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly member: RenderRecordNode['members'][number];
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   if (member.kind === 'field') {
     return (
@@ -719,6 +903,7 @@ function MemberView({
           node={member}
           translate={translate}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       </InputOrderContext.Provider>
     );
@@ -730,6 +915,7 @@ function MemberView({
       enclosingLevel={enclosingLevel}
       orderPath={orderPath}
       {...(rowKey === undefined ? {} : { rowKey })}
+      rowName={rowName}
     />
   );
 }
@@ -740,12 +926,14 @@ function ContainerMemberView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly member: Exclude<RenderRecordNode['members'][number], { readonly kind: 'field' }>;
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   const copy = useHostCopy();
   const layoutComponents = useLayoutComponents();
@@ -759,6 +947,7 @@ function ContainerMemberView({
           enclosingLevel={enclosingLevel}
           orderPath={orderPath}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       );
       const CustomRecord = layoutComponents?.record;
@@ -861,18 +1050,22 @@ function RecordsView({
     else setLocalRefusal(next);
   };
   const [status, setStatus] = useState<string | undefined>(undefined);
-  const [focusTarget, setFocusTarget] = useState<RowFocusTarget | undefined>(undefined);
+  const [rowFocus, setRowFocus] = useState<RowFocusTarget | undefined>(undefined);
   const removeButtons = useRef<Map<string, PressableInstance> | null>(null);
   const addButton = useRef<PressableInstance | null>(null);
   const props = toNativeProps(node);
   useEffect(() => {
-    if (focusTarget === undefined) return;
-    focusRowControl(
-      focusTarget.kind === 'add'
+    if (rowFocus === undefined) return;
+    // The Web target focuses the host element itself. iOS moves screen reader focus through the
+    // native tag; Android's accessibility-focus call is a no-op, so there the polite live region
+    // that states how many rows remain is what tells the reader the removal landed.
+    focusTarget(
+      rowFocus.kind === 'add'
         ? addButton.current
-        : (removeButtons.current?.get(String(focusTarget.rowKey)) ?? null),
+        : (removeButtons.current?.get(String(rowFocus.rowKey)) ?? null),
+      Platform.OS,
     );
-  }, [focusTarget]);
+  }, [rowFocus]);
   const removeRow = (rowKey: string | number, index: number): void => {
     const next = array.rows[index + 1] ?? array.rows[index - 1];
     setRefusal(undefined);
@@ -882,9 +1075,10 @@ function RecordsView({
       return;
     }
     const announcement = copy.rowRemoved(array.rows.length - 1);
+    const liveRegionChanged = status !== announcement;
     setStatus(announcement);
-    AccessibilityInfo.announceForAccessibility(announcement);
-    setFocusTarget(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+    announceUpdate(announcement, Platform.OS, liveRegionChanged);
+    setRowFocus(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
   };
   const appendRow = (): void => {
     setRefusal(undefined);
@@ -910,6 +1104,7 @@ function RecordsView({
                 key={member.nodeId}
                 member={member}
                 rowKey={row.rowKey}
+                rowName={row.rowName}
                 enclosingLevel={enclosingLevel}
                 orderPath={`${orderPath}.${String(index)}.${String(memberIndex)}`}
                 translate={translate}
@@ -985,6 +1180,23 @@ function withKeys<T>(
   });
 }
 
+/**
+ * The announced failures.
+ *
+ * A refused submit is the one failure worth interrupting a reader for. Android says so through the
+ * assertive live region when its text changes and through an explicit announcement when an
+ * existing region says the same thing. iOS has no live region and is announced explicitly, and the
+ * Web target moves focus into the summary so the region speaks from where the reader now is. The
+ * attempt counter is the signal, not the summary appearing: a reason can be decided before any
+ * submit, so a painted summary says nothing about one.
+ *
+ * Every reason keeps its own text, and a reason that names a control with a registered focus
+ * target is that control: activating it moves the reader to the field it names.
+ *
+ * Painted from a host-built tree through `LayoutTree` there is no submit owner above it, so it
+ * states the reasons without submit-driven focus or an explicit announcement: only `ErrorSummary`
+ * knows an attempt was refused. The live-region prop still applies on platforms that support it.
+ */
 function ErrorSummaryView({
   node,
 }: {
@@ -993,18 +1205,79 @@ function ErrorSummaryView({
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
   const props = toNativeProps(node);
+  const form = useFormState();
+  const idPrefix = useIdPrefix();
+  const chain = useContext(InputChainContext);
+  // A host that painted this summary outside the form's own tree shares its registry through
+  // `FormFocusProvider`; without one, no reason offers a control that cannot act.
+  const focusable = useSyncExternalStore(
+    chain?.subscribe ?? subscribeToNothing,
+    chain?.focusableBindings ?? emptyFocusableBindings,
+    chain?.focusableBindings ?? emptyFocusableBindings,
+  );
+  const summaryTargets = useMemo(
+    () => summaryTargetsOf(focusable, idPrefix),
+    [focusable, idPrefix],
+  );
+  const summaryRef = useRef<ViewInstance | null>(null);
+  const firstReasonRef = useRef<PressableInstance | null>(null);
+  const handledSubmitRef = useContext(HandledSubmitContext);
+  const previousMessageRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const liveRegionChanged = previousMessageRef.current !== props.accessibilityLabel;
+    previousMessageRef.current = props.accessibilityLabel;
+    if (handledSubmitRef === undefined || form.submitCount === 0) return;
+    if (handledSubmitRef.current === form.submitCount) return;
+    handledSubmitRef.current = form.submitCount;
+    announceUpdate(props.accessibilityLabel, Platform.OS, liveRegionChanged);
+    // A plain native View is not an iOS accessibility element. Focus the first reason there,
+    // which is accessible whether it is plain text or a field shortcut, rather than grouping the
+    // container and hiding its interactive children. The Web target focuses the container itself.
+    const target = movesAccessibilityFocus(Platform.OS)
+      ? (firstReasonRef.current ?? summaryRef.current)
+      : summaryRef.current;
+    focusTarget(target, Platform.OS);
+  }, [handledSubmitRef, form.submitCount, props.accessibilityLabel]);
   return (
     <View
+      ref={summaryRef}
+      // Programmatic focus only: the summary takes focus after a refused submit without joining
+      // the tab order.
+      tabIndex={-1}
       accessibilityRole={props.accessibilityRole}
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLiveRegion={props.accessibilityLiveRegion}
       style={styles.calloutDanger}
     >
       {withKeys(node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
-        ({ item, key }) => (
-          <Text key={key} style={styles.danger}>
-            {item.label === undefined ? item.message : `${item.label}: ${item.message}`}
-          </Text>
-        ),
+        ({ item, key }, index) => {
+          const sentence =
+            item.label === undefined ? item.message : `${item.label}: ${item.message}`;
+          const binding =
+            summaryTargets.get(item.targetId) ??
+            (item.fieldId !== undefined && item.targetId === item.fieldId
+              ? summaryTargets.get(fieldDomId(idPrefix, bindingKeyOf(item.fieldId)))
+              : undefined);
+          if (binding === undefined || !focusable.has(binding)) {
+            return (
+              <Text key={key} ref={index === 0 ? firstReasonRef : undefined} style={styles.danger}>
+                {sentence}
+              </Text>
+            );
+          }
+          return (
+            <Pressable
+              key={key}
+              ref={index === 0 ? firstReasonRef : undefined}
+              accessibilityRole="button"
+              onPress={() => {
+                chain?.focusBinding(binding);
+              }}
+              style={styles.option}
+            >
+              <Text style={styles.danger}>{sentence}</Text>
+            </Pressable>
+          );
+        },
       )}
     </View>
   );
@@ -1012,7 +1285,12 @@ function ErrorSummaryView({
 
 /** Props for `RenderedForm`. */
 export interface RenderedFormProps {
-  readonly fields: readonly CompiledField[];
+  /**
+   * The declarations the tree resolves labels and controls from.
+   *
+   * Omit it and the form reads the declarations the enclosing `FormProvider` was opened with.
+   */
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
   /** Host controls that replace default control entries; composes over outer context when supplied. */
   readonly components?: ControlComponents | undefined;
@@ -1047,9 +1325,11 @@ export function RenderedForm({
   sizeClass,
 }: RenderedFormProps): ReactElement {
   const layout = useLayout();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
   const nodes = useMemo(
-    () => renderLayout({ layout, fields, translate }),
-    [layout, fields, translate],
+    () => renderLayout({ layout, fields: declarations, translate }),
+    [layout, declarations, translate],
   );
   return (
     <LayoutTree
@@ -1064,27 +1344,54 @@ export function RenderedForm({
   );
 }
 
-/** The announced failures, above the form. */
-export function ErrorSummary({
-  fields,
-  translate,
-}: {
-  readonly fields: readonly CompiledField[];
+/** Props for `ErrorSummary`. */
+export interface ErrorSummaryProps {
+  /**
+   * The declarations the labels and targets are resolved from.
+   *
+   * Omit it and the summary reads the declarations the enclosing `FormProvider` was opened with.
+   */
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
-}): ReactElement | null {
+}
+
+/** The announced failures, painted wherever the host places the summary. */
+export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactElement | null {
   const summary = useFormState();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
+  const labels = useMemo(() => labelKeysOf(declarations), [declarations]);
   const copy = useHostCopy();
   // The session's own prefix, so the announcement names this form's controls rather than the
   // first provider's on a page that renders two.
   const idPrefix = useIdPrefix();
   const node = renderErrorSummary({
-    errors: blockingOf(summary.blockers, fields, translate, copy),
-    fields,
+    errors: blockingOf(summary.blockers, labels, translate, copy, idPrefix),
+    fields: declarations,
     translate,
     idPrefix,
   });
+  // A surrounding focus session survives responsive moves of the summary. Standalone hosts keep
+  // the same marker here, which still outlives the painted summary as its reasons leave and return.
+  const sharedHandledSubmitRef = useContext(SharedHandledSubmitContext);
+  const localHandledSubmitRef = useRef<number | null>(null);
+  const handledSubmitRef = sharedHandledSubmitRef ?? localHandledSubmitRef;
+  useEffect(() => {
+    // A reset starts the attempt counter over. The next first refusal is a new attempt even when
+    // its number equals the attempt spoken before the reset, including when no summary is painted
+    // while the counter is zero.
+    if (summary.submitCount === 0) {
+      handledSubmitRef.current = null;
+      return;
+    }
+    // An attempt with no summary was not refused. Remember it even though there is no painted
+    // child to do so, or a reason decided by a later edit would steal focus for that old success.
+    if (node === undefined) handledSubmitRef.current = summary.submitCount;
+  }, [handledSubmitRef, node, summary.submitCount]);
   return node === undefined ? null : (
-    <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
+    <HandledSubmitContext.Provider value={handledSubmitRef}>
+      <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
+    </HandledSubmitContext.Provider>
   );
 }
 
@@ -1122,123 +1429,157 @@ function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
   );
 }
 
+/** The session-scoped element id for one field or repeating-row control. */
+function targetOf(idPrefix: string, fieldId: string, rowKey: string | number | undefined): string {
+  return fieldDomId(idPrefix, bindingKeyOf(fieldId, rowKey));
+}
+
 /**
- * Every blocking reason as the summary states it, resolved to text.
+ * Every blocking reason as the summary states it, resolved to text and its target control.
  *
  * A rule or gate blocker carries a message key and no field name, so the tree is told which field
  * it belongs to and prepends that field's label. A missing required value is a `required` blocker
- * whose binding is named; the host writes the whole sentence in the selected locale, and naming
- * the field again in the tree would announce "Full name: Full name is required", so it is
- * announced from `missingRequiredFields` instead.
+ * whose binding is named; the host writes the whole sentence in the selected locale when the
+ * artifact declared no message of its own, and the artifact's sentence wins when it did. Repeating
+ * row blockers carry their `rowKey` into `targetId` so each summary shortcut jumps to its exact
+ * row control rather than collapsing onto an unkeyed field target.
  */
 function blockingOf(
   blockers: readonly FormBlocker[],
-  fields: readonly CompiledField[],
+  labels: ReadonlyMap<string, string>,
   translate: RenderTranslate,
   copy: HostCopy,
-): readonly { fieldId?: string; message: string }[] {
-  const labels = new Map(fields.map((field) => [field.fieldId, field.labelKey]));
-  const items: { fieldId?: string; message: string }[] = [];
-  const required: { fieldId?: string; message: string }[] = [];
+  idPrefix: string,
+): readonly RenderErrorInput[] {
+  const labelOf = (fieldId: string): string => {
+    const labelKey = labels.get(fieldId);
+    return labelKey === undefined ? fieldId : translate(labelKey);
+  };
+  const items: RenderErrorInput[] = [];
+  const required: RenderErrorInput[] = [];
   for (const blocker of blockers) {
-    // A required blocker states the host's own sentence, with the row name the runtime resolved.
-    if (blocker.kind === 'required') {
-      const labelKey = labels.get(blocker.fieldId);
-      required.push({
-        fieldId: blocker.fieldId,
-        message: copy.required(
-          labelKey === undefined ? blocker.fieldId : translate(labelKey),
-          blocker.rowName,
-        ),
-      });
-      continue;
-    }
-    const fieldId = 'fieldId' in blocker ? blocker.fieldId : undefined;
-    if (blocker.kind === 'cardinality') {
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      const message = copy.cardinality(label, blocker.bound, blocker.count, blocker.limit);
-      if (message === undefined) continue;
-      items.push({ fieldId: blocker.fieldId, message });
-      continue;
-    }
-    if (blocker.kind === 'media') {
-      // The artifact states no message for a capture constraint, so the host writes the sentence
-      // and names the field, the limit and the offending value (`MODEL-2.1.20`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      const named = mediaLabel(label, blocker);
-      items.push({
-        fieldId: blocker.fieldId,
-        message:
-          blocker.member === 'accept'
-            ? copy.mediaConstraint(named, 'accept', blocker.limit, blocker.value)
-            : copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
-      });
-      continue;
-    }
-    if (blocker.kind === 'rowCount') {
-      // A `rowsFrom` count is host copy for the same reason: the declaration states an
-      // expectation, not a message (`MODEL-2.1.22`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      items.push({
-        fieldId: blocker.fieldId,
-        message: copy.rowCount(
-          label,
-          blocker.expected,
-          blocker.actual,
-          blocker.source,
-          blocker.reason,
-          blocker.ceiling,
-        ),
-      });
-      continue;
-    }
-    if (blocker.kind === 'invalidOption') {
-      // A held value the offered domain no longer lists carries no artifact message, so the
-      // host writes the sentence and names the control (`[DATA-5.1.3]`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      items.push({ fieldId: blocker.fieldId, message: copy.invalidValue(label) });
-      continue;
-    }
-    if (blocker.kind === 'unavailableOption') {
-      // The domain offers the held code and this record may not choose it, which is a different
-      // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
-      // reason speaks it; otherwise the host writes the sentence.
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      items.push({
-        fieldId: blocker.fieldId,
-        message:
-          blocker.messageKey === undefined
-            ? copy.unavailableOption(label)
-            : translate(blocker.messageKey, blocker.params),
-      });
-      continue;
-    }
-    if (blocker.kind === 'scale') {
-      // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
-      // hand-built artifact that omitted it names the field rather than inventing host copy.
-      items.push({
-        fieldId: blocker.fieldId,
-        message: blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
-      });
-      continue;
-    }
-    if (blocker.kind === 'screen') {
-      // A screen's decision is form-level; its declared sentence and reasons are the words.
-      items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
-      for (const reason of blocker.reasons) {
-        items.push({ message: translate(reason.messageKey, reason.params) });
+    switch (blocker.kind) {
+      case 'required': {
+        // A required blocker states the artifact's own sentence when it declared one, and the
+        // host's generic sentence with the row name the runtime resolved otherwise.
+        required.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? copy.required(labelOf(blocker.fieldId), blocker.rowName)
+              : translate(blocker.messageKey, blocker.params),
+        });
+        break;
       }
-      continue;
+      case 'cardinality': {
+        const message = copy.cardinality(
+          labelOf(blocker.fieldId),
+          blocker.bound,
+          blocker.count,
+          blocker.limit,
+        );
+        if (message !== undefined) {
+          items.push({
+            fieldId: blocker.fieldId,
+            targetId: targetOf(idPrefix, blocker.fieldId, undefined),
+            message,
+          });
+        }
+        break;
+      }
+      case 'media': {
+        // The artifact states no message for a capture constraint, so the host writes the sentence
+        // and names the field, the limit and the offending value (`MODEL-2.1.20`).
+        const named = mediaLabel(labelOf(blocker.fieldId), blocker);
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
+        });
+        break;
+      }
+      case 'rowCount': {
+        // A `rowsFrom` count is host copy for the same reason: the declaration states an
+        // expectation, not a message (`MODEL-2.1.22`).
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, undefined),
+          message: copy.rowCount(
+            labelOf(blocker.fieldId),
+            blocker.expected,
+            blocker.actual,
+            blocker.source,
+            blocker.reason,
+            blocker.ceiling,
+          ),
+        });
+        break;
+      }
+      case 'invalidOption': {
+        // A held value the offered domain no longer lists carries no artifact message, so the
+        // host writes the sentence and names the control (`[DATA-5.1.3]`).
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message: copy.invalidValue(labelOf(blocker.fieldId)),
+        });
+        break;
+      }
+      case 'unavailableOption': {
+        // The domain offers the held code and this record may not choose it, which is a different
+        // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
+        // reason speaks it; otherwise the host writes the sentence.
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? copy.unavailableOption(labelOf(blocker.fieldId))
+              : translate(blocker.messageKey, blocker.params),
+        });
+        break;
+      }
+      case 'scale': {
+        // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
+        // hand-built artifact that omitted it names the field rather than inventing host copy.
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? labelOf(blocker.fieldId)
+              : translate(blocker.messageKey),
+        });
+        break;
+      }
+      case 'screen': {
+        // A screen's decision is form-level; its declared sentence and reasons are the words.
+        items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
+        for (const reason of blocker.reasons) {
+          items.push({ message: translate(reason.messageKey, reason.params) });
+        }
+        break;
+      }
+      case 'gate': {
+        items.push({ message: translate(blocker.messageKey, blocker.params) });
+        break;
+      }
+      case 'rule': {
+        items.push({
+          ...(blocker.fieldId === undefined
+            ? {}
+            : {
+                fieldId: blocker.fieldId,
+                targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+              }),
+          message: translate(blocker.messageKey, blocker.params),
+        });
+        break;
+      }
+      default:
+        assertNever(blocker);
     }
-    items.push({
-      ...(fieldId === undefined ? {} : { fieldId }),
-      message: translate(blocker.messageKey, blocker.params),
-    });
   }
   items.push(...required);
   return items;
@@ -1249,15 +1590,22 @@ function createTreeStyles(activeTheme: NativeTheme) {
     root: {
       backgroundColor: activeTheme.color.background,
     },
-    heading: {
-      fontSize: activeTheme.text.title,
-      fontWeight: activeTheme.weight.bold,
+    // The size is the level's, stated inline by `flowHeadingSize`; this is the shared voice.
+    flowHeading: {
+      fontWeight: activeTheme.weight.semibold,
+      marginTop: activeTheme.space.medium,
       color: activeTheme.color.ink,
     },
     sectionHeading: {
       fontSize: activeTheme.text.section,
       fontWeight: activeTheme.weight.bold,
       marginTop: activeTheme.space.large,
+      color: activeTheme.color.ink,
+    },
+    groupHeading: {
+      fontSize: activeTheme.text.body,
+      fontWeight: activeTheme.weight.semibold,
+      marginTop: activeTheme.space.medium,
       color: activeTheme.color.ink,
     },
     subheading: {
@@ -1268,6 +1616,13 @@ function createTreeStyles(activeTheme: NativeTheme) {
     },
     body: {
       fontSize: activeTheme.text.body,
+      color: activeTheme.color.ink,
+    },
+    // The current checkpoint is bolder as well as ringed: a reader who cannot tell the accent
+    // border from a plain one still sees which page the flow is on.
+    checkpointCurrent: {
+      fontSize: activeTheme.text.body,
+      fontWeight: activeTheme.weight.semibold,
       color: activeTheme.color.ink,
     },
     muted: {

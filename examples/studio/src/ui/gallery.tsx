@@ -150,7 +150,7 @@ export function Gallery(): ReactElement {
     { kind: 'item', label: 'Open in editor', icon: FileText, shortcut: '↵' },
     { kind: 'item', label: 'Duplicate', icon: Copy, shortcut: '⌘D' },
     { kind: 'separator' },
-    { kind: 'checkbox', label: 'Show archived', defaultChecked: true },
+    { kind: 'checkbox', id: 'show-archived', label: 'Show archived', defaultChecked: true },
     { kind: 'separator' },
     { kind: 'item', label: 'Restore revision', disabled: true },
     { kind: 'item', label: 'Delete revision', icon: Trash2, tone: 'danger' },

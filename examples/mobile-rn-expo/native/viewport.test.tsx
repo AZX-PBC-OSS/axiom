@@ -19,6 +19,7 @@ import {
 } from '@azx-pbc/axiom-native';
 import type { NativeSizeClass } from '@azx-pbc/axiom-native';
 import type { ReactElement } from 'react';
+import { cellOf, cellWidthsPercent as cellWidths } from './rendered-cells';
 
 /**
  * The device layout at each window width band.
@@ -156,29 +157,6 @@ function renderForm(
       )}
     </FormProvider>,
   );
-}
-
-/**
- * The grid cell a control is painted in.
- *
- * The control is the cell's only child, so this reads the layout the adapter actually produced
- * rather than walking back from a heading through whatever chrome a section may add.
- */
-function cellOf(fieldId: string): HTMLElement {
-  const cell = screen.getByTestId(`control:${fieldId}:`).parentElement;
-  if (!(cell instanceof HTMLElement)) throw new Error(`control ${fieldId} has no cell`);
-  return cell;
-}
-
-/**
- * The percentage width of every cell in author order, rounded to the hundredth the assertions
- * speak in. A rendered percentage keeps four decimals of the share it was given.
- */
-function cellWidths(fieldIds: readonly string[]): readonly number[] {
-  return fieldIds.map((fieldId) => {
-    const width = Number.parseFloat(cellOf(fieldId).style.width);
-    return Math.round(width * 100) / 100;
-  });
 }
 
 const TWO_COLUMNS = ['f_a', 'f_b'] as const;
@@ -364,16 +342,16 @@ describe('adaptive multi-column sections', () => {
   });
 });
 
-function SizeClassProbe(): ReactElement {
+function SizeClassReader(): ReactElement {
   return <div data-testid="size-class">{useNativeSizeClass()}</div>;
 }
 
-function renderProbe(
+function renderSizeClass(
   props: { readonly width?: number; readonly sizeClass?: NativeSizeClass } = {},
 ): void {
   render(
     <NativeViewportProvider {...props}>
-      <SizeClassProbe />
+      <SizeClassReader />
     </NativeViewportProvider>,
   );
 }
@@ -384,7 +362,7 @@ function paintedSizeClass(): string | null {
 
 describe('useNativeSizeClass', () => {
   it('measures the device window when no provider states a viewport', () => {
-    render(<SizeClassProbe />);
+    render(<SizeClassReader />);
     expect(paintedSizeClass()).toBe(sizeClassForWidth(Dimensions.get('window').width));
   });
 
@@ -395,27 +373,27 @@ describe('useNativeSizeClass', () => {
     [NATIVE_BREAKPOINTS.expanded, 'expanded'],
     [Number.NaN, 'compact'],
   ] as const)('measures a stated width of %s as %s', (width, sizeClass) => {
-    renderProbe({ width });
+    renderSizeClass({ width });
     expect(paintedSizeClass()).toBe(sizeClass);
   });
 
   it('prefers a stated size class over the stated width', () => {
-    renderProbe({ width: NATIVE_BREAKPOINTS.medium - 1, sizeClass: 'expanded' });
+    renderSizeClass({ width: NATIVE_BREAKPOINTS.medium - 1, sizeClass: 'expanded' });
     expect(paintedSizeClass()).toBe('expanded');
   });
 
   it('composes with an enclosing provider', () => {
     const { unmount } = render(
       <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
-        <SizeClassProbe />
+        <SizeClassReader />
         <NativeViewportProvider sizeClass="expanded">
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
         <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded}>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
         <NativeViewportProvider>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
       </NativeViewportProvider>,
     );
@@ -428,7 +406,7 @@ describe('useNativeSizeClass', () => {
     render(
       <NativeViewportProvider sizeClass="expanded">
         <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
       </NativeViewportProvider>,
     );
@@ -486,7 +464,7 @@ describe('the touch-target floor', () => {
   ])('gives every Pressable, TextInput, and Switch at least $name', ({ target, floor }) => {
     renderForm(target === undefined ? {} : { target });
     expect(floor).toBeGreaterThanOrEqual(44);
-    fireEvent.click(screen.getByRole('radio', { name: 'Ex' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Pick one: Ex' }));
     const painted = [
       owned('f_flag', '[role="switch"]'),
       owned('f_note', 'textarea'),

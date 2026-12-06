@@ -79,7 +79,7 @@ function createLog(): Log {
  * This is the shape the guide documents: `field.visible` decides whether the element exists,
  * and the value it shows is the binding's, not the component's.
  */
-function DiscoveryProbe({ log }: { readonly log: Log }): ReactElement {
+function DiscoveryReader({ log }: { readonly log: Log }): ReactElement {
   const field = useField('f_extra');
   const summary = useFormState();
   log.fields.set('f_extra', field);
@@ -123,13 +123,13 @@ function Harness({ log, show }: HarnessProps): ReactElement {
       showErrors="touched"
       idPrefix="form"
     >
-      <ShowProbe />
-      <DiscoveryProbe log={log} />
+      <ShowReader />
+      <DiscoveryReader log={log} />
     </FormProvider>
   );
 }
 
-function ShowProbe(): ReactElement {
+function ShowReader(): ReactElement {
   const show = useField('f_show');
   return (
     <button
@@ -200,7 +200,7 @@ describe('a field a visible rule takes off the screen', () => {
   it('excludes the hidden value from the submission projection and includes it again', () => {
     const log = createLog();
     const handles = new Map<string, FormHandle>();
-    function HandleProbe(): ReactElement {
+    function HandleReader(): ReactElement {
       handles.set('current', useForm());
       return <span />;
     }
@@ -211,9 +211,9 @@ describe('a field a visible rule takes off the screen', () => {
         access={ACCESS}
         showErrors="touched"
       >
-        <HandleProbe />
-        <ShowProbe />
-        <DiscoveryProbe log={log} />
+        <HandleReader />
+        <ShowReader />
+        <DiscoveryReader log={log} />
       </FormProvider>,
     );
 

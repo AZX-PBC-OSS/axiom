@@ -660,7 +660,7 @@ const AUTHORED_EXPRESSION_DESCRIPTION =
  *
  * Restating those constraints here instead would loosen the projection in silence the day the
  * authored branch gained one — a length bound, a pattern — because the byte gate compares the
- * committed file with this same function, and the soundness probe only holds the documents it
+ * committed file with this same function, and the soundness test only holds the documents it
  * was written against. Derived, a constraint the contract adds is a constraint the projection
  * carries.
  */

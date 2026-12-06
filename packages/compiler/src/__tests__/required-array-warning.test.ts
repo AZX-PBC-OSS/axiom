@@ -13,7 +13,7 @@ import { removeScratchDirs, runAxiom, scratchDocument } from './cli-harness.js';
 
 afterEach(removeScratchDirs);
 
-interface ProbeField {
+interface TestField {
   fieldId: string;
   primitive: string;
   control?: string;
@@ -24,7 +24,7 @@ interface ProbeField {
   minItems?: number;
 }
 
-function photos(extra: Partial<ProbeField> = {}): ProbeField {
+function photos(extra: Partial<TestField> = {}): TestField {
   return {
     fieldId: 'f_photos',
     primitive: 'array',
@@ -37,7 +37,7 @@ function photos(extra: Partial<ProbeField> = {}): ProbeField {
   };
 }
 
-function document(fields: readonly ProbeField[]): string {
+function document(fields: readonly TestField[]): string {
   return JSON.stringify({
     schemaId: 's_required_array',
     schemaVersion: 1,

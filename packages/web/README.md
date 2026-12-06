@@ -20,20 +20,27 @@ import '@azx-pbc/axiom-web/styles.css';
 
 import type { ReactElement } from 'react';
 import { FormProvider, useFormatMessage } from '@azx-pbc/axiom-react';
-import type {
-  AccessEntry,
-  CompiledField,
-  CompiledSchema,
-  WireRecord,
-} from '@azx-pbc/axiom-runtime';
-import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
+import {
+  FormCopyContext,
+  HostActionsContext,
+  ErrorSummary,
+  RenderedForm,
+  formCopy,
+} from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
 
 declare const hostActions: HostActions;
 
-function FormBody(props: { readonly fields: readonly CompiledField[] }): ReactElement {
+function FormBody(): ReactElement {
   const translate = useFormatMessage('en');
-  return <RenderedForm fields={props.fields} translate={translate} />;
+  // Both read the declarations the session was opened with, so the host threads no `fields` prop.
+  return (
+    <>
+      <ErrorSummary translate={translate} />
+      <RenderedForm translate={translate} />
+    </>
+  );
 }
 
 export function Page(props: {
@@ -51,7 +58,7 @@ export function Page(props: {
           access={props.access}
           valueDisplay={copy.display}
         >
-          <FormBody fields={props.compiled.fields} />
+          <FormBody />
         </FormProvider>
       </FormCopyContext.Provider>
     </HostActionsContext.Provider>
@@ -61,11 +68,18 @@ export function Page(props: {
 
 `RenderedForm` renders only the form body (no built-in submit button or `<form>` transport). Connect your submit button to `useForm().handleSubmit(save)`, which checks readiness and resolves when your save callback completes.
 
+`ErrorSummary` is the companion to `RenderedForm`. Mount it above the form: it announces blocking failures as an alert once a failure is decided, links each item to its control, includes any host-stated `extraItems`, and moves focus to the first invalid control (or the summary itself) after a refused submit. A custom `LayoutTree` composition that includes an `error_summary` node already paints a summary inside the tree; mount only one, and note that the layout node alone does not perform the refused-submit focus handoff.
+
+Both components take `fields` optionally. Omit it and each reads `useFormFields()` from the enclosing session, which is what lets the same markup render a compiled deployment and a draft mounted through `<PreviewFormProvider>`. Pass `fields` explicitly when your host holds a declaration array of its own; the prop still wins.
+
 ## Key exports
 
 - **Form rendering**: `RenderedForm`, `LayoutTree` (renders the layout tree directly inside custom page chrome), and `ErrorSummary` (accessible jump-link list of blocking errors).
 - **Render-error fallback**: `renderWebFormError` is the localized alert `RenderedForm` installs when the enclosing `FormProvider` states no `renderError` of its own; pass it explicitly to `FormProvider renderError` for a Web host painting a subtree outside `<RenderedForm>`.
-- **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
+- **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). A token may be a literal or a reference to your own custom property, such as `'--ax-accent': 'var(--ui-primary)'` or `'--ax-radius-md': 'var(--ui-radius, 0.5rem)'`; the reference grammar rejects nesting, delimiters, invalid fallbacks, and cycles. `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
+- **Media lines**: `mediaLine` and `mediaDisplayLine` state a reference's host-supplied name, friendly type, and human size. The closed `media_ref` wire shape carries no display name, so a stored reference shows only the type and size: the internal storage `id` never reaches visible text, a `title`, or an accessible label. A reference your app names before it crosses the wire shows that name; the stored record itself cannot carry one.
+- **Countries**: `ALPHA2_COUNTRY_CODES` is the frozen, alphabetically sorted ISO 3166-1 alpha-2 table the reference address control offers, for a custom address control that does not want to restate it.
+- **Addresses**: the built-in `address` control and `FormCopy.display` both treat `postalCode` as optional, matching the wire shape `{ line1, line2?, city, region?, postalCode?, country }`. An address with no postal code commits a record without the key, and the postal code input is never marked required even when the enclosing field is; a country that issues no postal code therefore does not block the form.
 - **Capture panels**: `MediaCapture` and `SignatureCapture` provide interactive browser capture UI that emits typed metadata while keeping file uploads and binary storage in your app.
 - **Inline audio playback**: when you supply a preview URI through `HostActions.mediaSrc`, audio references (`audio/*`) render an inline `<audio controls>` player so recordings play back in place. A recording the browser cannot decode is replaced by the neutral type glyph and a link to the same URL, so a missing codec never leaves a silent control. A `media_ref[]` list keys its rows by the session's own row identity, so attaching or removing one file leaves the players of the others mounted and whatever was playing keeps playing. That also holds when the list holds the same reference twice and only one of them is removed.
 - **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically.
@@ -77,11 +91,13 @@ export function Page(props: {
 - `ControlComponents`: Replace individual controls by key from the `Control` union plus capture hints (`signature`, `media`) while keeping built-in labels, hints, error messages, and wrappers.
 - `LayoutComponents`: Wrap or replace layout containers (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`).
 - `FormCopy` (also exported as `HostCopy`): Supply localized UI strings for engine-level errors and `display` formatters for booleans, lists, and currency placement.
-- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, barcode scanning, and geolocation. An editable `barcode` binding renders a manual text entry; supplying the optional `scanBarcode` callback adds a scan button beside it that commits the decoded code, treats `undefined` or an empty string as a cancel, and shows localized failure copy if the scan throws.
+- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, barcode scanning, and geolocation. Capture requests (`MediaCaptureRequest`, `SignatureCaptureRequest`, `BarcodeScanRequest`, `PositionCaptureRequest`) forward `label` and, inside repeating records, `rowKey`. An editable `barcode` binding renders a manual text entry; supplying the optional `scanBarcode` callback adds a scan button beside it that commits the decoded code, treats `undefined` or an empty string as a cancel, and shows localized failure copy if the scan throws.
 
 ## Copy and locales
 
 `FormCopyContext` defaults to bundled English (`formCopy(undefined)`). Built-in catalogues ship for nine locales (`en`, `es`, `pt`, `fr`, `ar`, `de`, `it`, `ru`, and `zh`), including full RTL copy and direction for Arabic. Call `formCopy(locale)` for those nine locales, or pass your own `FormCopy` object for additional languages.
+
+The `valueDisplay` prop on `FormProvider` or `<PreviewFormProvider>` is the host's own value formatter. It answers first wherever a control paints a value, and for an offered option label it answers immediately after the artifact's own translated `labelKey`: `SchedulePicker`, the choice and readout controls (through `renderValueText` and `renderFieldText`), and every control whose static display goes through the composed port. `FormCopy.display` answers next, and a `timeslot` no host formatter labelled is named by its UTC window. That ordering is why a host with a zone-aware service label states it once on the provider instead of cloning `FormCopyContext` to reach the scheduler, and a host that provides no `valueDisplay` still gets the shipped catalogue.
 
 Display formatting on both `.` and `@azx-pbc/axiom-web/format` reads bundled locale tables with zero `Intl` calls, including inside date pickers. That keeps formatted strings identical across Node, browsers, and Hermes.
 

@@ -28,7 +28,7 @@ const EXPECTED_CHECK: Readonly<Record<PackageDirectory, string>> = {
   builder: ATTW,
   web: `${ATTW} --exclude-entrypoints ./styles.css ./tokens.css`,
   native: ATTW,
-  'form-builder': `${ATTW} --exclude-entrypoints ./styles.css`,
+  'form-builder': `${ATTW} --exclude-entrypoints ./styles.css ./rules.css`,
   axiom: ATTW,
 };
 
@@ -52,9 +52,11 @@ describe('the publish check', () => {
 
     expect(excluding).toEqual([
       ['web', `${ATTW} --exclude-entrypoints ./styles.css ./tokens.css`],
-      ['form-builder', `${ATTW} --exclude-entrypoints ./styles.css`],
+      ['form-builder', `${ATTW} --exclude-entrypoints ./styles.css ./rules.css`],
     ]);
-    expect(Object.keys(manifestOf('form-builder').exports ?? {})).toContain('./styles.css');
+    expect(Object.keys(manifestOf('form-builder').exports ?? {}).sort()).toEqual(
+      ['./package.json', './rules.css', './styles.css', '.'].sort(),
+    );
     expect(Object.keys(manifestOf('web').exports ?? {}).sort()).toEqual(
       ['./package.json', './format', './styles.css', './tokens.css', '.'].sort(),
     );

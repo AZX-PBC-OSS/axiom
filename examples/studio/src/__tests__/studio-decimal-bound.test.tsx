@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * A decimal question's bound is a decimal.
@@ -22,10 +23,7 @@ beforeEach(() => {
 
 /** The draft as the source editor holds it, which is the document the store applied. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }
@@ -44,11 +42,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Applies one source edit that gives the Reading question a fractional minimum. */
-function applySourceWithBound(bound: string): void {
+async function applySourceWithBound(bound: string): Promise<void> {
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Source' }), { button: 0 });
-  const textarea = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (textarea === null) throw new Error('the source editor is not mounted');
-  const parsed: unknown = JSON.parse(textarea.value);
+  const parsed: unknown = JSON.parse(sourceEditorText());
   if (!isRecord(parsed)) throw new Error('the draft is not an object');
   const fields = parsed['fields'];
   if (!Array.isArray(fields)) throw new Error('the draft declares no fields');
@@ -63,7 +59,7 @@ function applySourceWithBound(bound: string): void {
   const messages = parsed['messages'];
   if (!isRecord(messages)) throw new Error('the draft declares no messages');
   messages['f_reading.minimum'] = { en: 'The reading is too low.' };
-  fireEvent.change(textarea, { target: { value: JSON.stringify(parsed, null, 2) } });
+  await replaceSourceEditorText(JSON.stringify(parsed, null, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
   expect(document.querySelector('[data-source-status]')?.getAttribute('data-source-status')).toBe(
     'applied',
@@ -83,9 +79,9 @@ describe('a decimal question’s minimum', () => {
     expect(field?.minimum).toBe('2.5');
   });
 
-  it('leaves a fractional bound the document already states alone when the row is only visited', () => {
+  it('leaves a fractional bound the document already states alone when the row is only visited', async () => {
     openReading();
-    applySourceWithBound('2.5');
+    await applySourceWithBound('2.5');
     expect(draft().fields.find((entry) => entry.fieldId === 'f_reading')?.minimum).toBe('2.5');
 
     // Opening the question and leaving its minimum row without typing anything.
@@ -129,5 +125,51 @@ describe('a decimal question’s minimum', () => {
     expect(field?.minimum).toBe('2.5');
     expect(field?.maximum).toBe('99.75');
     expect(field?.step).toBe('0.25');
+  });
+
+  it('fills an existing bound’s missing sentence in the language being edited', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.click(container.querySelector('[data-tray-item="number"]') as Element);
+    const initial = screen.getByLabelText('Minimum value');
+    fireEvent.change(initial, { target: { value: '1.5' } });
+    fireEvent.blur(initial);
+    expect(draft().messages['f_number.minimum']?.['en']).toBe('This value is too small.');
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_number"] .studio-row__label') as Element,
+    );
+    const edited = screen.getByLabelText('Valor mínimo');
+    fireEvent.change(edited, { target: { value: '2.5' } });
+    fireEvent.blur(edited);
+
+    const written = draft();
+    expect(written.fields.find((field) => field.fieldId === 'f_number')?.minimum).toBe('2.5');
+    expect(written.messages['f_number.minimum']?.['en']).toBe('This value is too small.');
+    expect(written.messages['f_number.minimum']?.['es']).toBe('Este valor es demasiado pequeño.');
+  });
+
+  it('writes the bound’s sentence in the language the answer is being written in', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    // The page's language and the language the declaration is written in move together here,
+    // and the generated sentence follows the declaration rather than a hardcoded English copy.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    fireEvent.click(container.querySelector('[data-tray-item="number"]') as Element);
+
+    const minimum = screen.getByLabelText('Valor mínimo');
+    fireEvent.change(minimum, { target: { value: '2.5' } });
+    fireEvent.blur(minimum);
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    const written = draft();
+    expect(written.messages['f_number.minimum']?.['es']).toBe('Este valor es demasiado pequeño.');
+    expect(written.messages['f_number.minimum']?.['en']).toBeUndefined();
+    expect(JSON.stringify(written)).not.toContain('This value is too small.');
   });
 });

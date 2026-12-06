@@ -1,6 +1,13 @@
-import type { AuthoringCommand, AuthoringField, SuggestionSpec } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoringCommand,
+  AuthoringDocument,
+  AuthoringField,
+  AuthoredMessage,
+  SuggestionSpec,
+} from '@azx-pbc/axiom-builder';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
 import type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
+import { studioCopy } from '../copy.js';
 
 /**
  * Studio rail command helpers alongside the shared `commandsForInspectorChange` bridge.
@@ -13,21 +20,16 @@ import type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
 export { commandsForInspectorChange } from '@azx-pbc/axiom-form-builder';
 export type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
 
-const DECIMAL_BOUND_TEXT: Readonly<Record<'minimum' | 'maximum', string>> = {
-  minimum: 'This value is too small.',
-  maximum: 'This value is too large.',
-};
-
 function generatedDecimalMessage(
-  fieldId: string,
+  messageKey: string,
   member: 'minimum' | 'maximum',
   locale: string,
 ): AuthoringCommand {
   return {
     kind: 'setMessageText',
-    messageKey: `${fieldId}.${member}`,
+    messageKey,
     locale,
-    text: DECIMAL_BOUND_TEXT[member],
+    text: studioCopy(locale).generatedMessages[member],
   };
 }
 
@@ -35,18 +37,22 @@ function generatedDecimalMessage(
  * The commands one decimal bound edit (`minimum`, `maximum`, or `step`) becomes.
  *
  * Decimal bounds are canonical decimal text in Axiom's restricted JSON, never floating-point
- * numbers. Preserving an existing message key avoids clobbering custom wording when a bound value
- * is adjusted; a newly declared `minimum` or `maximum` mints its generated key and default text.
+ * numbers, which is why this does not go through the package's `bounds` change. Preserving an
+ * existing message key avoids clobbering custom wording when a bound value is adjusted; a newly
+ * declared `minimum` or `maximum` mints its generated key and the sentence `locale` states.
  */
 export function decimalBoundCommands(
+  document: AuthoringDocument,
   field: AuthoringField,
   member: 'minimum' | 'maximum' | 'step',
   value: DecimalString,
   locale: string,
 ): InspectorOutcome {
   if (member === 'step') {
+    // The rail's step row already refuses a non-positive step where the author types it; this
+    // keeps the store's contract at the command boundary too, rather than writing what it refuses.
     if (value.startsWith('-') || value === '0') {
-      return { commands: [], note: 'A step must be greater than zero.' };
+      return { commands: [] };
     }
     return {
       commands: [
@@ -54,43 +60,25 @@ export function decimalBoundCommands(
       ],
     };
   }
-  if (member === 'minimum') {
-    if (field.minimumMessageKey !== undefined) {
-      return {
-        commands: [
-          { kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration: { minimum: value } },
-        ],
-      };
-    }
-    return {
-      commands: [
-        {
-          kind: 'setFieldDeclaration',
-          fieldId: field.fieldId,
-          declaration: {
-            minimum: value,
-            minimumMessageKey: `${field.fieldId}.minimum`,
-          },
-        },
-        generatedDecimalMessage(field.fieldId, 'minimum', locale),
-      ],
-    };
-  }
-  if (field.maximumMessageKey !== undefined) {
-    return {
-      commands: [
-        { kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration: { maximum: value } },
-      ],
-    };
-  }
+  const existingKey = member === 'minimum' ? field.minimumMessageKey : field.maximumMessageKey;
+  const messageKey = existingKey ?? `${field.fieldId}.${member}`;
+  const declaration =
+    member === 'minimum'
+      ? {
+          minimum: value,
+          ...(existingKey === undefined ? { minimumMessageKey: messageKey } : {}),
+        }
+      : {
+          maximum: value,
+          ...(existingKey === undefined ? { maximumMessageKey: messageKey } : {}),
+        };
+  const text = document.messages[messageKey]?.[locale];
   return {
     commands: [
-      {
-        kind: 'setFieldDeclaration',
-        fieldId: field.fieldId,
-        declaration: { maximum: value, maximumMessageKey: `${field.fieldId}.maximum` },
-      },
-      generatedDecimalMessage(field.fieldId, 'maximum', locale),
+      { kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration },
+      ...(text === undefined || text === ''
+        ? [generatedDecimalMessage(messageKey, member, locale)]
+        : []),
     ],
   };
 }
@@ -105,8 +93,8 @@ export function decimalBoundCommands(
 export interface OptionAvailabilityDraft {
   /** The condition under which the choice may be picked, as Expr v1 source; empty means always. */
   readonly availableWhen: string;
-  /** The sentence a person reads when the choice cannot be kept. */
-  readonly reason?: string | undefined;
+  /** The sentence a person reads when the choice cannot be kept, or the key already holding it. */
+  readonly reason?: AuthoredMessage | undefined;
   /** The reason's message arguments, which this host carries through without editing. */
   readonly params?: Readonly<Record<string, string>> | undefined;
   readonly suggests?: readonly SuggestionSpec[] | undefined;
@@ -118,7 +106,9 @@ export interface OptionAvailabilityDraft {
  * An empty condition means the choice is always offered, which the store spells as a `null`
  * availability: that clears the reason and the alternatives with the condition they answer.
  * The members that are absent from the draft are absent from the command, because the closed
- * metaschema refuses an empty alternatives list and reads an omitted reason as none.
+ * metaschema refuses an empty alternatives list and reads an omitted reason as none. A reason
+ * the author emptied is absent for the same reason; a reason the draft states as a key is kept,
+ * because the sentence it names is written somewhere this panel does not show.
  */
 export function optionAvailabilityCommands(
   fieldId: string,
@@ -131,8 +121,12 @@ export function optionAvailabilityCommands(
       commands: [{ kind: 'setOptionAvailability', fieldId, code, availability: null }],
     };
   }
-  const reason =
-    draft.reason === undefined || draft.reason.trim() === '' ? undefined : draft.reason;
+  const stated = draft.reason;
+  const empty =
+    typeof stated === 'string'
+      ? stated.trim() === ''
+      : stated !== undefined && 'text' in stated && stated.text.trim() === '';
+  const reason = stated === undefined || empty ? undefined : stated;
   const suggests = draft.suggests ?? [];
   return {
     commands: [

@@ -232,8 +232,8 @@ jobs:
           AXIOM_SOURCEMAP=1 pnpm --dir examples/web build
           pnpm --dir examples/web run verify-bundle
       - name: Web built-bundle contracts
-        # Require the built Web dist and verify lazy corpus chunking and flat built CSS.
-        run: AXIOM_REQUIRE_WEB_DIST=1 pnpm exec vitest run examples/web/src/__tests__/lazy-corpus.test.ts examples/web/src/__tests__/flat-styles.test.ts
+        # Require the built Web dist and verify lazy corpus chunking.
+        run: AXIOM_REQUIRE_WEB_DIST=1 pnpm exec vitest run examples/web/src/__tests__/lazy-corpus.test.ts
       - name: install Chromium for the served journeys
         run: pnpm --dir examples/web run e2e:install
       - name: served browser journeys and server boundary

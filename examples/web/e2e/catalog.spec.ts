@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 /**
  * **A host catalog the reader can search.**
  *
- * The probe serves five hundred measures from a local loader, so paging is not the only way
+ * The catalog fixture serves five hundred measures from a local loader, so paging is not the only way
  * through the domain: typing narrows it, one match can be committed, and the committed measure
  * survives a further search without becoming the text in the entry. Every fact is read from the
  * built application, not from a fixture the browser pretends to have.
@@ -21,8 +21,8 @@ function options(page: Page) {
   return page.locator('[data-binding="f_measure"] [role="option"]');
 }
 
-async function openProbe(page: Page): Promise<void> {
-  await page.goto('/?probe=catalog');
+async function openCatalogFixture(page: Page): Promise<void> {
+  await page.goto('/?fixture=catalog');
   await expect(page.locator('[data-render-tree]')).toBeVisible();
   await expect(combobox(page)).toHaveValue('');
 }
@@ -31,7 +31,7 @@ test.describe('the searched catalog', () => {
   test('narrows five hundred measures to one, commits it, and keeps it through a further search', async ({
     page,
   }) => {
-    await openProbe(page);
+    await openCatalogFixture(page);
 
     // The domain is longer than one page, so the host answers a bounded page and the reader can
     // ask for the next one rather than the whole catalog arriving at once.
@@ -78,7 +78,7 @@ test.describe('the searched catalog', () => {
   });
 
   test('states an unmatched search without writing it to the record', async ({ page }) => {
-    await openProbe(page);
+    await openCatalogFixture(page);
 
     await combobox(page).fill('nothing in this catalog matches');
     await expect(page.locator('[data-empty-options]')).toHaveText('No options match that search.');

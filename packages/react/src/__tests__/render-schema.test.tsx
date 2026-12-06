@@ -8,6 +8,7 @@ import {
   FormProvider,
   renderLayout,
   useFields,
+  useFormFields,
   useLayout,
   useSchema,
   useStep,
@@ -74,11 +75,16 @@ describe('the session answers the artifact', () => {
   it('exposes the compiled artifact and its declarations to a nested component', () => {
     function Deep(): ReactElement {
       const schema = useSchema();
-      const fields = useFields().map((field) => field.fieldId);
+      const fields = useFields();
+      const formFields = useFormFields();
       return (
         <>
           <span data-testid="deep">{schema.schemaId}</span>
-          <span data-testid="fields">{fields.join(',')}</span>
+          <span data-testid="fields">{fields.map((field) => field.fieldId).join(',')}</span>
+          <span data-testid="form-fields">
+            {formFields.map((field) => field.fieldId).join(',')}
+          </span>
+          <span data-testid="same-array">{String(formFields === fields)}</span>
         </>
       );
     }
@@ -92,6 +98,9 @@ describe('the session answers the artifact', () => {
     );
     expect(getByTestId('deep').textContent).toBe('render_schema_fixture');
     expect(getByTestId('fields').textContent).toBe('f_title,f_qty');
+    expect(getByTestId('form-fields').textContent).toBe('f_title,f_qty');
+    // Both names are one context read, so a renderer memoised on either sees one array.
+    expect(getByTestId('same-array').textContent).toBe('true');
   });
 
   it('refuses both hooks outside a provider, naming the hook', () => {
@@ -106,6 +115,13 @@ describe('the session answers the artifact', () => {
     }
     expect(() => render(<OutsideFields />)).toThrow(
       /useFields must be called inside a FormProvider/,
+    );
+    function OutsideFormFields(): ReactElement {
+      useFormFields();
+      return <span />;
+    }
+    expect(() => render(<OutsideFormFields />)).toThrow(
+      /useFormFields must be called inside a FormProvider/,
     );
   });
 

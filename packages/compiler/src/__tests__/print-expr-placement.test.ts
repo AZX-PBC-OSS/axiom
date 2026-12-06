@@ -464,11 +464,11 @@ describe('printExpr at the nesting budget', () => {
 /**
  * The printer's real input is the expression `compile()` produced from a document — the shape a
  * builder reads out of an artifact — not a tree a test assembled. These cases start where the
- * consumer starts, so a compile-time normalisation the printer could not spell would surface
- * here rather than in `T-0025`.
+ * consumer starts, so a compile-time normalisation the printer could not spell surfaces here
+ * directly rather than downstream in a consumer.
  */
 describe('printExpr on a compiled document expression', () => {
-  /** A compiled-form document whose one rule carries `expr`; probes replace only that member. */
+  /** A compiled-form document whose one rule carries `expr`; cases replace only that member. */
   function documentSource(expr: unknown, fieldId: string): string {
     return JSON.stringify({
       schemaId: 'test_print_pipeline',

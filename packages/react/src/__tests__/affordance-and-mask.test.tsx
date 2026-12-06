@@ -98,7 +98,7 @@ const FIELDS = [
 
 function mount(): Map<string, FieldProps> {
   const fields = new Map<string, FieldProps>();
-  function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+  function FieldReader({ fieldId }: { readonly fieldId: string }): ReactElement {
     fields.set(fieldId, useField(fieldId));
     return <span data-testid={fieldId} />;
   }
@@ -110,7 +110,7 @@ function mount(): Map<string, FieldProps> {
       maskedDisplay={{ f_mask: '••••' }}
     >
       {FIELDS.map((fieldId) => (
-        <Probe key={fieldId} fieldId={fieldId} />
+        <FieldReader key={fieldId} fieldId={fieldId} />
       ))}
     </FormProvider>,
   );

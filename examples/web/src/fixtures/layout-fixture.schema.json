@@ -1,0 +1,270 @@
+{
+  "schemaId": "s_layout_fixture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "fixture.title",
+  "locales": ["en", "ar", "de"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_long_label",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.long.label",
+      "descriptionKey": "fixture.long.help"
+    },
+    {
+      "fieldId": "f_identifier",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.identifier"
+    },
+    {
+      "fieldId": "f_amount",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "fixture.amount"
+    },
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "fixture.count"
+    },
+    {
+      "fieldId": "f_choice",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "fixture.choice",
+      "options": [
+        {
+          "code": "standard",
+          "labelKey": "fixture.option.standard"
+        },
+        {
+          "code": "extended",
+          "labelKey": "fixture.option.extended"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "labelKey": "fixture.rows",
+      "descriptionKey": "fixture.rows.help",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_row_id"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "fields": [
+        {
+          "fieldId": "f_row_id",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "fixture.row.id"
+        },
+        {
+          "fieldId": "f_row_note",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "fixture.row.note"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "fixture.total"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "fixture.title",
+      "textKey": "fixture.intro"
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.section",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_long_label",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_identifier",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_amount",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_count",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_choice",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_total",
+          "colSpan": 2
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "fixture.summary",
+      "readouts": [
+        {
+          "labelKey": "fixture.amount",
+          "value": "f_amount"
+        },
+        {
+          "labelKey": "fixture.total",
+          "value": "f_total"
+        }
+      ],
+      "fields": ["f_identifier"]
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.records",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_rows",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "fixture.title": {
+      "en": "Layout fixture",
+      "ar": "أداة فحص التخطيط",
+      "de": "Layout-Prüfsonde"
+    },
+    "fixture.intro": {
+      "en": "This page is the internationalisation and small-screen fixture. Every control below is a real binding over a compiled artifact, so the layout facts a phone user meets are the ones a consumer of this library meets.",
+      "ar": "هذه الصفحة هي أداة فحص التدويل والشاشات الصغيرة. كل عنصر تحكم أدناه هو ربط حقيقي فوق مستند مُجمَّع، لذلك فإن حقائق التخطيط التي يلقاها مستخدم الهاتف هي نفسها التي يلقاها مستهلك هذه المكتبة.",
+      "de": "Diese Seite ist die Prüfsonde für Internationalisierung und kleine Bildschirme. Jedes Steuerelement unten ist eine echte Bindung über ein kompiliertes Artefakt, sodass die Layoutgegebenheiten, auf die ein Telefonbenutzer trifft, genau die sind, auf die ein Verbraucher dieser Bibliothek trifft, und zwar ohne jede Ausnahme oder Abkürzung."
+    },
+    "fixture.section": {
+      "en": "A field of every shape",
+      "ar": "حقل من كل شكل",
+      "de": "Ein Feld jeder Form"
+    },
+    "fixture.long.label": {
+      "en": "Reference for the service request and for the person this site will contact about it, including the maintenance contractor, the access instructions and the exact place where the meter, the isolator and the water stopcock are fitted so the visit can be completed without a second booking being made with the customer.",
+      "ar": "مرجع طلب الخدمة والشخص الذي سيتواصل معه هذا الموقع بشأنه، بما في ذلك مقاول الصيانة وتعليمات الوصول والمكان المحدد الذي تم تركيب العداد والقاطع ومحبس الماء فيه حتى تكتمل الزيارة دون حجز موعد ثانٍ مع العميل.",
+      "de": "Referenz für die Dienstanfrage und für die Person, die diese Website dazu kontaktiert, einschließlich des Wartungsunternehmers, der Zugangsanweisungen und des genauen Ortes, an dem der Zähler, der Trennschalter und das Wasserabsperrventil montiert sind, damit der Besuch ohne einen zweiten Termin beim Kunden abgeschlossen werden kann."
+    },
+    "fixture.long.help": {
+      "en": "This help text is deliberately long. It belongs to a field an author may describe at whatever length the policy needs, and the form must show all of it: a help text is the answer a respondent reads before they answer, so a page that clips it, truncates it or turns it into a tooltip only a mouse can reach has removed the instruction from the person who needed it. The same paragraph is repeated below so the rendered text is a realistic length rather than a toy sentence: two thousand characters of guidance that wraps at a phone width without widening the document by a single pixel.\n\nKeep the reference stable across visits, quote it when you call the service desk, and do not change it after the first submission because the auditor reconciles the report against the reference the customer was given. A reader who uses a screen reader hears the whole paragraph through aria-describedby, and a reader who zooms to two hundred percent sees the same paragraph reflow rather than a horizontal scrollbar.\n\nKeep the reference stable across visits, quote it when you call the service desk, and do not change it after the first submission because the auditor reconciles the report against the reference the customer was given. A reader who uses a screen reader hears the whole paragraph through aria-describedby, and a reader who zooms to two hundred percent sees the same paragraph reflow rather than a horizontal scrollbar.\n\nKeep the reference stable across visits, quote it when you call the service desk, and do not change it after the first submission because the auditor reconciles the report against the reference the customer was given. A reader who uses a screen reader hears the whole paragraph through aria-describedby, and a reader who zooms to two hundred percent sees the same paragraph reflow rather than a horizontal scrollbar.\n\nKeep the reference stable across visits, quote it when you call the service desk, and do not change it after the first submission because the auditor reconciles the report against the reference the customer was given. A reader who uses a screen reader hears the whole paragraph through aria-describedby, and a reader who zooms to two hundred percent sees the same paragraph reflow rather than a horizontal scrollbar.",
+      "ar": "نص المساعدة هذا طويل عن قصد. إنه يخص حقلًا يجوز للمؤلف وصفه بأي طول تقتضيه السياسة، ويجب أن يعرض النموذج النص كاملًا: فنص المساعدة هو الجواب الذي يقرأه المستجيب قبل أن يجيب، والصفحة التي تقتطعه أو تحوله إلى تلميح لا يصل إليه إلا الفأرة تكون قد أزالت التعليمات من الشخص الذي يحتاجها. تتكرر الفقرة نفسها أدناه ليكون النص المعروض بطول واقعي لا جملة تجريبية: ألفا حرف من الإرشادات تلتف عند عرض الهاتف دون أن تزيد عرض المستند بكسلًا واحدًا.\n\nأبقِ المرجع ثابتًا بين الزيارات، واذكره عند الاتصال بمكتب الخدمة، ولا تغيّره بعد أول إرسال لأن المدقق يطابق التقرير مع المرجع الذي أُعطي للعميل. القارئ الذي يستخدم قارئ شاشة يسمع الفقرة كاملة عبر aria-describedby، والقارئ الذي يكبّر إلى مائتي بالمئة يرى الفقرة نفسها تُعاد تدفقها بدل شريط تمرير أفقي.\n\nأبقِ المرجع ثابتًا بين الزيارات، واذكره عند الاتصال بمكتب الخدمة، ولا تغيّره بعد أول إرسال لأن المدقق يطابق التقرير مع المرجع الذي أُعطي للعميل. القارئ الذي يستخدم قارئ شاشة يسمع الفقرة كاملة عبر aria-describedby، والقارئ الذي يكبّر إلى مائتي بالمئة يرى الفقرة نفسها تُعاد تدفقها بدل شريط تمرير أفقي.\n\nأبقِ المرجع ثابتًا بين الزيارات، واذكره عند الاتصال بمكتب الخدمة، ولا تغيّره بعد أول إرسال لأن المدقق يطابق التقرير مع المرجع الذي أُعطي للعميل. القارئ الذي يستخدم قارئ شاشة يسمع الفقرة كاملة عبر aria-describedby، والقارئ الذي يكبّر إلى مائتي بالمئة يرى الفقرة نفسها تُعاد تدفقها بدل شريط تمرير أفقي.\n\nأبقِ المرجع ثابتًا بين الزيارات، واذكره عند الاتصال بمكتب الخدمة، ولا تغيّره بعد أول إرسال لأن المدقق يطابق التقرير مع المرجع الذي أُعطي للعميل. القارئ الذي يستخدم قارئ شاشة يسمع الفقرة كاملة عبر aria-describedby، والقارئ الذي يكبّر إلى مائتي بالمئة يرى الفقرة نفسها تُعاد تدفقها بدل شريط تمرير أفقي.",
+      "de": "Dieser Hilfetext ist absichtlich lang. Er gehört zu einem Feld, das ein Autor so ausführlich beschreiben darf, wie es die Richtlinie verlangt, und das Formular muss ihn vollständig anzeigen: Ein Hilfetext ist die Antwort, die ein Befragter vor seiner Antwort liest, und eine Seite, die ihn abschneidet, kürzt oder in einen nur mit der Maus erreichbaren Tooltip verwandelt, hat die Anweisung von der Person entfernt, die sie brauchte. Der gleiche Absatz wird unten wiederholt, damit der gerenderte Text eine realistische Länge hat und kein Spielsatz ist: zweitausend Zeichen Anleitung, die bei Telefonbreite umbrechen, ohne das Dokument um ein einziges Pixel zu verbreitern.\n\nHalten Sie die Referenz über Besuche hinweg stabil, nennen Sie sie beim Anruf beim Servicedesk und ändern Sie sie nach der ersten Einreichung nicht, weil der Prüfer den Bericht mit der Referenz abgleicht, die dem Kunden gegeben wurde. Ein Leser mit einem Screenreader hört den ganzen Absatz über aria-describedby, und ein Leser, der auf zweihundert Prozent zoomt, sieht denselben Absatz umbrochen statt einer horizontalen Bildlaufleiste.\n\nHalten Sie die Referenz über Besuche hinweg stabil, nennen Sie sie beim Anruf beim Servicedesk und ändern Sie sie nach der ersten Einreichung nicht, weil der Prüfer den Bericht mit der Referenz abgleicht, die dem Kunden gegeben wurde. Ein Leser mit einem Screenreader hört den ganzen Absatz über aria-describedby, und ein Leser, der auf zweihundert Prozent zoomt, sieht denselben Absatz umbrochen statt einer horizontalen Bildlaufleiste.\n\nHalten Sie die Referenz über Besuche hinweg stabil, nennen Sie sie beim Anruf beim Servicedesk und ändern Sie sie nach der ersten Einreichung nicht, weil der Prüfer den Bericht mit der Referenz abgleicht, die dem Kunden gegeben wurde. Ein Leser mit einem Screenreader hört den ganzen Absatz über aria-describedby, und ein Leser, der auf zweihundert Prozent zoomt, sieht denselben Absatz umbrochen statt einer horizontalen Bildlaufleiste.\n\nHalten Sie die Referenz über Besuche hinweg stabil, nennen Sie sie beim Anruf beim Servicedesk und ändern Sie sie nach der ersten Einreichung nicht, weil der Prüfer den Bericht mit der Referenz abgleicht, die dem Kunden gegeben wurde. Ein Leser mit einem Screenreader hört den ganzen Absatz über aria-describedby, und ein Leser, der auf zweihundert Prozent zoomt, sieht denselben Absatz umbrochen statt einer horizontalen Bildlaufleiste."
+    },
+    "fixture.identifier": {
+      "en": "Reference that holds no spaces",
+      "ar": "مرجع بلا مسافات",
+      "de": "Referenz ohne Leerzeichen"
+    },
+    "fixture.amount": {
+      "en": "Budget",
+      "ar": "الميزانية",
+      "de": "Budget"
+    },
+    "fixture.count": {
+      "en": "Visits per year",
+      "ar": "الزيارات سنويًا",
+      "de": "Besuche pro Jahr"
+    },
+    "fixture.choice": {
+      "en": "Service level",
+      "ar": "مستوى الخدمة",
+      "de": "Servicestufe"
+    },
+    "fixture.option.standard": {
+      "en": "Standard visit with a single technician",
+      "ar": "زيارة قياسية بفني واحد",
+      "de": "Standardbesuch mit einem einzigen Techniker"
+    },
+    "fixture.option.extended": {
+      "en": "Extended visit with two technicians and a follow-up call",
+      "ar": "زيارة موسعة بفنيين ومكالمة متابعة",
+      "de": "Erweiterter Besuch mit zwei Technikern und einem Nachgespräch"
+    },
+    "fixture.summary": {
+      "en": "Summary",
+      "ar": "الملخص",
+      "de": "Zusammenfassung"
+    },
+    "fixture.records": {
+      "en": "Repeating record",
+      "ar": "سجل متكرر",
+      "de": "Sich wiederholender Datensatz"
+    },
+    "fixture.rows": {
+      "en": "Rooms",
+      "ar": "الغرف",
+      "de": "Räume"
+    },
+    "fixture.rows.help": {
+      "en": "Each row is one room; a row may hold a long room name and a long reference.",
+      "ar": "كل صف غرفة واحدة؛ وقد يحمل الصف اسم غرفة طويلًا ومرجعًا طويلًا.",
+      "de": "Jede Zeile ist ein Raum; eine Zeile kann einen langen Raumnamen und eine lange Referenz enthalten."
+    },
+    "fixture.row.id": {
+      "en": "Room key",
+      "ar": "مفتاح الغرفة",
+      "de": "Raumschlüssel"
+    },
+    "fixture.row.note": {
+      "en": "Room reference",
+      "ar": "مرجع الغرفة",
+      "de": "Raumreferenz"
+    },
+    "fixture.plural": {
+      "en": "{count, plural, one {# entry} other {# entries}}",
+      "ar": "{count, plural, zero {لا مدخلات} one {مدخل واحد} two {مدخلان} few {# مدخلات} many {# مدخلًا} other {# مدخل}}",
+      "de": "{count, plural, one {# Eintrag} other {# Einträge}}"
+    },
+    "fixture.truncated": {
+      "en": "SUP-2026-0007-AND-A-VERY-LONG-REFERENCE-THAT-A-HOST-CHOOSES-TO-SHOW-ON-ONE-LINE-WITHOUT-LOSING-ITS-FULL-TEXT",
+      "ar": "SUP-2026-0007-AND-A-VERY-LONG-REFERENCE-THAT-A-HOST-CHOOSES-TO-SHOW-ON-ONE-LINE-WITHOUT-LOSING-ITS-FULL-TEXT",
+      "de": "SUP-2026-0007-AND-A-VERY-LONG-REFERENCE-THAT-A-HOST-CHOOSES-TO-SHOW-ON-ONE-LINE-WITHOUT-LOSING-ITS-FULL-TEXT"
+    },
+    "fixture.total": {
+      "en": "Total",
+      "ar": "الإجمالي",
+      "de": "Summe"
+    }
+  },
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "f_amount"
+    }
+  ]
+}

@@ -357,9 +357,10 @@ function diagnosticsOf(directory: string): string {
 describe('a fact a page states about the renderer', () => {
   it('does not credit the web renderer with a formatter its own gate forbids', () => {
     const readme = reads(join(ROOT, 'README.md')) ?? '';
-    // `packages/web/src/__tests__/format-no-intl.test.ts` refuses `\bIntl\b` in every emitted
-    // module of the package, so a page that says the renderer formats with the platform's
-    // `Intl` states the opposite of what the package proves about its own bytes.
+    // `packages/web/src/__tests__/intl-free-rendering.test.tsx` poisons `Intl` and the
+    // locale-sensitive prototype formatters across nine-locale rendering, so a page that says
+    // the renderer formats with the platform's `Intl` states the opposite of what the package
+    // proves at runtime.
     expect(readme).not.toMatch(/renderer uses the platform's `Intl`/u);
   });
 

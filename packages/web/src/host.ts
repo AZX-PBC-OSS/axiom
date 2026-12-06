@@ -42,16 +42,29 @@ export interface MediaCaptureRequest {
   readonly minBytes?: number;
   /** The declaration's upper byte bound, when it states one. */
   readonly maxBytes?: number;
+  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
+  readonly rowKey?: string | number;
 }
 
-/** The label a capture action paints, so a host dialog can name the field it is capturing for. */
+/** The context a capture action passes, so a host dialog can name the field and row it signs for. */
 export interface SignatureCaptureRequest {
   readonly label?: string;
+  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
+  readonly rowKey?: string | number;
 }
 
-/** The label a scan action paints, so a host scanner can name the code it is reading. */
+/** The context a scan action passes, so a host scanner can name the field and row it reads for. */
 export interface BarcodeScanRequest {
   readonly label?: string;
+  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
+  readonly rowKey?: string | number;
+}
+
+/** The context a position capture passes, so a host prompt can name the field and row it reads for. */
+export interface PositionCaptureRequest {
+  readonly label?: string;
+  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
+  readonly rowKey?: string | number;
 }
 
 /**
@@ -117,7 +130,10 @@ export interface HostActions {
    * and a denial must be a stated outcome rather than an empty promise. No network request and no
    * map tiles are involved — a host that wants a map brings its own control through the slot map.
    */
-  readonly capturePosition?: (fieldId: string) => Promise<HostPositionResult>;
+  readonly capturePosition?: (
+    fieldId: string,
+    request?: PositionCaptureRequest,
+  ) => Promise<HostPositionResult>;
   /**
    * Paint a multi-pick list as the native `<select multiple>` instead of a checkbox group.
    *

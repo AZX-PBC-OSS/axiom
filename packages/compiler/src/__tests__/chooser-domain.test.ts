@@ -10,20 +10,20 @@ import { compile } from '@azx-pbc/axiom-compiler';
  * control and the missing member, and the same field with a domain still compiles.
  */
 
-interface ProbeOption {
+interface OptionSpec {
   code: string | number;
   labelKey: string;
 }
 
-interface ProbeField {
+interface TestField {
   fieldId: string;
   primitive: string;
   control?: string;
-  options?: readonly ProbeOption[];
+  options?: readonly OptionSpec[];
   optionSource?: { kind: 'host'; sourceId: string };
 }
 
-function document(field: ProbeField): string {
+function document(field: TestField): string {
   const messages = Object.fromEntries(
     (field.options ?? []).map((option) => [option.labelKey, { en: String(option.code) }]),
   );

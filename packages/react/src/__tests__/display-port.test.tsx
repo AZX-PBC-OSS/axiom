@@ -7,8 +7,10 @@ import {
   FormProvider,
   useField,
   useFieldValue,
+  useFormValueDisplay,
   useFormatMessage,
   useMessage,
+  useOptionalFormValueDisplay,
 } from '@azx-pbc/axiom-react';
 import type { FieldProps, FieldValue, ValueDisplay } from '@azx-pbc/axiom-react';
 
@@ -34,6 +36,7 @@ const FIELDS: CompiledSchema['fields'] = [
     items: { primitive: 'string' },
   },
   { fieldId: 'f_text', primitive: 'string', control: 'text' },
+  { fieldId: 'f_media', primitive: 'media_ref', control: 'media_capture' },
 ];
 
 const ACCESS = [
@@ -42,6 +45,7 @@ const ACCESS = [
   { fieldId: 'f_bool', access: 'read_write' },
   { fieldId: 'f_list', access: 'read_write' },
   { fieldId: 'f_text', access: 'read_write' },
+  { fieldId: 'f_media', access: 'read_write' },
 ] as const;
 
 const VALUES: Readonly<Record<string, WireValue>> = {
@@ -50,6 +54,14 @@ const VALUES: Readonly<Record<string, WireValue>> = {
   f_bool: true,
   f_list: ['one', 'two'],
   f_text: 'plain',
+  f_media: {
+    id: 'm_internal_99',
+    sha256: 'a'.repeat(64),
+    mime: 'image/jpeg',
+    byteSize: 4100,
+    tags: [],
+    status: 'CAPTURED',
+  },
 };
 
 const SCHEMA: CompiledSchema = {
@@ -66,7 +78,7 @@ interface Snapshot {
 
 function mount(display?: ValueDisplay): Map<string, Snapshot> {
   const log = new Map<string, Snapshot>();
-  function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+  function FieldReader({ fieldId }: { readonly fieldId: string }): ReactElement {
     const field = useField(fieldId);
     log.set(fieldId, { field, value: useFieldValue(fieldId) });
     return <span data-testid={fieldId}>{field.text}</span>;
@@ -79,7 +91,7 @@ function mount(display?: ValueDisplay): Map<string, Snapshot> {
       {...(display === undefined ? {} : { valueDisplay: display })}
     >
       {FIELDS.map((field) => (
-        <Probe key={field.fieldId} fieldId={field.fieldId} />
+        <FieldReader key={field.fieldId} fieldId={field.fieldId} />
       ))}
     </FormProvider>,
   );
@@ -128,6 +140,88 @@ describe('without a display port', () => {
     expect(log.get('f_money')?.field.text).toBe('12.50');
     expect(log.get('f_date')?.field.text).toBe('2026-03-01');
     expect(log.get('f_text')?.field.text).toBe('plain');
+    // A stored media reference never leaks its internal storage id into field text.
+    expect(log.get('f_media')?.field.text).toBe('JPEG');
+    expect(log.get('f_media')?.field.text).not.toContain('m_internal_99');
+  });
+});
+
+/** A renderer reading the port the nearest provider was given, as a readout would. */
+function ValueDisplayReader({
+  seen,
+}: {
+  readonly seen: (ValueDisplay | undefined)[];
+}): ReactElement {
+  seen.push(useFormValueDisplay());
+  return <span data-testid="value-display-port" />;
+}
+
+describe('the display port a renderer reads', () => {
+  function session(seen: (ValueDisplay | undefined)[], display?: ValueDisplay): ReactElement {
+    return (
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={VALUES}
+        access={ACCESS}
+        {...(display === undefined ? {} : { valueDisplay: display })}
+      >
+        <ValueDisplayReader seen={seen} />
+      </FormProvider>
+    );
+  }
+
+  it('answers the port the provider was given, and follows a changed one', () => {
+    const seen: (ValueDisplay | undefined)[] = [];
+    const first: ValueDisplay = (value) =>
+      typeof value === 'boolean' ? (value ? 'Yes' : 'No') : undefined;
+    const second: ValueDisplay = () => 'second';
+    const view = render(session(seen));
+    expect(seen.at(-1)).toBeUndefined();
+
+    view.rerender(session(seen, first));
+    expect(seen.at(-1)).toBe(first);
+
+    // The port is a live prop: a host that swaps its formatter must not leave a readout
+    // formatting with the one it replaced.
+    view.rerender(session(seen, second));
+    expect(seen.at(-1)).toBe(second);
+  });
+
+  it('refuses a call outside a provider', () => {
+    function Stray(): ReactElement {
+      useFormValueDisplay();
+      return <span />;
+    }
+    expect(() => render(<Stray />)).toThrow(/must be called inside a FormProvider/);
+  });
+
+  it('follows a provider port and answers none outside a provider for a host-built tree', () => {
+    const seen: (ValueDisplay | undefined)[] = [];
+    function AdapterReader(): ReactElement {
+      seen.push(useOptionalFormValueDisplay());
+      return <span />;
+    }
+    const first: ValueDisplay = (value) => (typeof value === 'boolean' ? 'Yes' : undefined);
+    const second: ValueDisplay = () => 'second';
+
+    // A host-built readout painted through a public tree entry has no session above it, and that
+    // absence is an answer the adapter falls back from, not a wiring mistake to throw on.
+    const view = render(<AdapterReader />);
+    expect(seen).toEqual([undefined]);
+
+    // The adapter's optional reader follows the same live prop as the required reader.
+    view.rerender(
+      <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS} valueDisplay={first}>
+        <AdapterReader />
+      </FormProvider>,
+    );
+    expect(seen.at(-1)).toBe(first);
+    view.rerender(
+      <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS} valueDisplay={second}>
+        <AdapterReader />
+      </FormProvider>,
+    );
+    expect(seen.at(-1)).toBe(second);
   });
 });
 

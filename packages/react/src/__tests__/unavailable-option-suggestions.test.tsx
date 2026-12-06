@@ -70,7 +70,7 @@ function suggestedValue(blockers: readonly FormBlocker[]): WireValue | undefined
   return operation.value;
 }
 
-function Probe({ log }: { readonly log: Log }): ReactElement {
+function SuggestionReader({ log }: { readonly log: Log }): ReactElement {
   const summary = useFormState();
   const step = useStep('w_main');
   const form = useForm();
@@ -100,7 +100,7 @@ function write(log: Log, value: WireValue): void {
   replace(value);
 }
 
-function renderProbe(): Log {
+function renderReader(): Log {
   const log: Log = { summaries: new Map(), steps: new Map(), writes: new Map() };
   render(
     <FormProvider
@@ -112,7 +112,7 @@ function renderProbe(): Log {
         { fieldId: 'f_cpu', access: 'read_write' },
       ]}
     >
-      <Probe log={log} />
+      <SuggestionReader log={log} />
     </FormProvider>,
   );
   expect(suggestedValue(summaryOf(log).blockers)).toBe('c24');
@@ -122,7 +122,7 @@ function renderProbe(): Log {
 
 describe('an unavailable option suggestion whose concrete value moves', () => {
   it('publishes the new operation through the form summary', () => {
-    const log = renderProbe();
+    const log = renderReader();
     act(() => write(log, 'c40'));
     expect(suggestedValue(summaryOf(log).blockers)).toBe('c40');
 
@@ -133,7 +133,7 @@ describe('an unavailable option suggestion whose concrete value moves', () => {
   });
 
   it('publishes the new operation through the wizard step', () => {
-    const log = renderProbe();
+    const log = renderReader();
     act(() => write(log, 'c40'));
     expect(suggestedValue(stepOf(log).blockers)).toBe('c40');
   });

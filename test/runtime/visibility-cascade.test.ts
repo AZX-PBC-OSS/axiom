@@ -47,10 +47,10 @@ const MESSAGES = {
   'validate.reads_hidden': { en: 'reads hidden' },
 };
 
-/** The probe asks the relevance question, so the answer reaches the report as an outcome. */
-function probe(path: string): unknown {
+/** The check asks the relevance question, so the answer reaches the report as an outcome. */
+function relevanceCheck(path: string): unknown {
   return {
-    ruleId: 'r_probe',
+    ruleId: 'r_relevance_check',
     kind: 'validate',
     scope: 'field',
     severity: 'block',
@@ -96,16 +96,16 @@ function compiled(rules: readonly unknown[]): CompiledSchema {
   return result.schema;
 }
 
-/** The probe's outcome for one path: `PASS` means the field is relevant (visible). */
+/** The relevance check's outcome for one path: `PASS` means the field is relevant (visible). */
 function relevance(
   rules: readonly unknown[],
   path: string,
   input: EvaluationInput = { values: {} },
 ): Outcome {
-  const schema = compiled([probe(path), ...rules]);
+  const schema = compiled([relevanceCheck(path), ...rules]);
   const report = evaluate(schema, input, {});
-  const result = report.rules.find((entry) => entry.ruleId === 'r_probe');
-  if (result === undefined) throw new Error('the probe rule produced no result');
+  const result = report.rules.find((entry) => entry.ruleId === 'r_relevance_check');
+  if (result === undefined) throw new Error('the relevance check rule produced no result');
   return result.status;
 }
 
@@ -130,10 +130,10 @@ describe('a visible rule naming several fields', () => {
   it('answers the same wherever the rule is declared', () => {
     const statusOf = (rules: readonly unknown[]): Outcome | undefined =>
       evaluate(compiled(rules), { values: {} }, {}).rules.find(
-        (entry) => entry.ruleId === 'r_probe',
+        (entry) => entry.ruleId === 'r_relevance_check',
       )?.status;
-    expect(statusOf([visible('false', ['f_a', 'f_b']), probe('f_b')])).toBe('FAIL');
-    expect(statusOf([probe('f_b'), visible('false', ['f_a', 'f_b'])])).toBe('FAIL');
+    expect(statusOf([visible('false', ['f_a', 'f_b']), relevanceCheck('f_b')])).toBe('FAIL');
+    expect(statusOf([relevanceCheck('f_b'), visible('false', ['f_a', 'f_b'])])).toBe('FAIL');
   });
 });
 
@@ -164,8 +164,8 @@ describe('a visible rule naming a container', () => {
     // `is_relevant` answer from those same rules. Because hiding never prevents reading
     // item rules and comprehensions still receive the row elements, so a
     // binder path must resolve its declaration rather than assuming delivery implies relevance.
-    const itemProbe = (expr: string) => ({
-      ruleId: 'r_item_probe',
+    const itemCheck = (expr: string) => ({
+      ruleId: 'r_item_relevance',
       kind: 'validate',
       scope: 'item',
       severity: 'block',
@@ -178,37 +178,41 @@ describe('a visible rule naming a container', () => {
       values: { f_lines: [{ f_row: 'r_1', f_line_note: 'captured' }] },
     };
     const byArray = evaluate(
-      compiled([visible('false', ['f_lines']), itemProbe('is_relevant($it.f_line_note)')]),
+      compiled([visible('false', ['f_lines']), itemCheck('is_relevant($it.f_line_note)')]),
       input,
       {},
     );
-    expect(byArray.rules.find((entry) => entry.ruleId === 'r_item_probe')?.status).toBe('FAIL');
+    expect(byArray.rules.find((entry) => entry.ruleId === 'r_item_relevance')?.status).toBe('FAIL');
 
     const byRow = evaluate(
-      compiled([visible('false', ['f_lines']), itemProbe('is_relevant($it)')]),
+      compiled([visible('false', ['f_lines']), itemCheck('is_relevant($it)')]),
       input,
       {},
     );
-    expect(byRow.rules.find((entry) => entry.ruleId === 'r_item_probe')?.status).toBe('FAIL');
+    expect(byRow.rules.find((entry) => entry.ruleId === 'r_item_relevance')?.status).toBe('FAIL');
 
     const byMember = evaluate(
-      compiled([visible('false', 'f_line_note'), itemProbe('is_relevant($it.f_line_note)')]),
+      compiled([visible('false', 'f_line_note'), itemCheck('is_relevant($it.f_line_note)')]),
       input,
       {},
     );
-    expect(byMember.rules.find((entry) => entry.ruleId === 'r_item_probe')?.status).toBe('FAIL');
+    expect(byMember.rules.find((entry) => entry.ruleId === 'r_item_relevance')?.status).toBe(
+      'FAIL',
+    );
 
     const visibleCase = evaluate(
-      compiled([visible('true', ['f_lines']), itemProbe('is_relevant($it.f_line_note)')]),
+      compiled([visible('true', ['f_lines']), itemCheck('is_relevant($it.f_line_note)')]),
       input,
       {},
     );
-    expect(visibleCase.rules.find((entry) => entry.ruleId === 'r_item_probe')?.status).toBe('PASS');
+    expect(visibleCase.rules.find((entry) => entry.ruleId === 'r_item_relevance')?.status).toBe(
+      'PASS',
+    );
   });
 
   it('answers false inside a comprehension when the iterated array or member is hidden', () => {
-    const compProbe = {
-      ruleId: 'r_comp_probe',
+    const comprehensionCheck = {
+      ruleId: 'r_comp_relevance',
       kind: 'validate',
       scope: 'record',
       severity: 'block',
@@ -219,8 +223,12 @@ describe('a visible rule naming a container', () => {
     const input: EvaluationInput = {
       values: { f_lines: [{ f_row: 'r_1', f_line_note: 'captured' }] },
     };
-    const report = evaluate(compiled([visible('false', ['f_lines']), compProbe]), input, {});
-    expect(report.rules.find((entry) => entry.ruleId === 'r_comp_probe')?.status).toBe('FAIL');
+    const report = evaluate(
+      compiled([visible('false', ['f_lines']), comprehensionCheck]),
+      input,
+      {},
+    );
+    expect(report.rules.find((entry) => entry.ruleId === 'r_comp_relevance')?.status).toBe('FAIL');
   });
 });
 

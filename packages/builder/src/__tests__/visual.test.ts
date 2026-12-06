@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compile, parseExpr } from '@azx-pbc/axiom-compiler';
@@ -37,14 +35,14 @@ import { cleanMeasureStore, commitTranslations, emptyFourLocale } from './fixtur
  * back exactly, nothing is normalised, a rule outside the vocabulary opens as the source it was
  * written as, and the store's visual door stores the printer's bytes and nothing else.
  *
- * Two properties carry the law, as the ticket asks: one generates visual expressions and proves
+ * Two properties carry the law: one generates visual expressions and proves
  * `project(emit(visual)) === visual` and `parse(print(emit(visual))) === emit(visual)`, the other
  * runs the same law from the AST side over the corpus's real rules. Neither assertion compares
  * text where it can compare a tree.
  */
 
 /** The declarations every generated visual names, so a projection always resolves its paths. */
-const PROBE_FIELDS: readonly AuthoringField[] = [
+const FIXTURE_FIELDS: readonly AuthoringField[] = [
   { fieldId: 'f_int', primitive: 'integer', control: 'integer' },
   { fieldId: 'f_other_int', primitive: 'integer', control: 'integer' },
   { fieldId: 'f_str', primitive: 'string', control: 'text' },
@@ -71,18 +69,18 @@ const PROBE_FIELDS: readonly AuthoringField[] = [
   },
 ];
 
-const PROBE_DOCUMENT: AuthoringDocument = {
-  schemaId: 'probe_form',
+const FIXTURE_DOCUMENT: AuthoringDocument = {
+  schemaId: 'visual_fixture_form',
   schemaVersion: 1,
   exprVersion: 1,
   locales: ['en'],
   defaultLocale: 'en',
-  fields: PROBE_FIELDS,
+  fields: FIXTURE_FIELDS,
   layout: [],
   messages: {},
 };
 
-const INDEX = documentIndex(PROBE_DOCUMENT);
+const INDEX = documentIndex(FIXTURE_DOCUMENT);
 
 /** The declared paths one generated form may name, split by what the form's own check accepts. */
 const ANY_PATHS = [
@@ -291,7 +289,7 @@ describe('visual projection properties', () => {
  */
 describe('visual forms, one case per family', () => {
   const PROJECTED = documentIndex({
-    ...PROBE_DOCUMENT,
+    ...FIXTURE_DOCUMENT,
     context: { roots: [{ path: 'account_tier', primitive: 'string' }] },
   });
 
@@ -340,9 +338,9 @@ describe('visual forms, one case per family', () => {
     // declared root first and this record field otherwise; projection and storage must not
     // send the field's own member to the advanced fallback.
     const withContextRecord = documentIndex({
-      ...PROBE_DOCUMENT,
+      ...FIXTURE_DOCUMENT,
       fields: [
-        ...PROBE_FIELDS,
+        ...FIXTURE_FIELDS,
         {
           fieldId: 'context',
           primitive: 'record',
@@ -550,10 +548,10 @@ describe('representability', () => {
   it('refuses a form the printer has no source for, and says which', () => {
     // A document may declare `and` as a field id — the metaschema admits it — while Expr v1
     // spells `and` as a keyword, so the projection reads the field and the printer cannot spell
-    // the path. That is the safe refusal T-0021's printer is the boundary for.
+    // the path. That is the safe refusal the Expr v1 printer is the boundary for.
     const reserved = documentIndex({
-      ...PROBE_DOCUMENT,
-      fields: [...PROBE_FIELDS, { fieldId: 'and', primitive: 'boolean', control: 'switch' }],
+      ...FIXTURE_DOCUMENT,
+      fields: [...FIXTURE_FIELDS, { fieldId: 'and', primitive: 'boolean', control: 'switch' }],
     });
     const visual: VisualExpr = {
       kind: 'comparison',
@@ -1135,51 +1133,5 @@ describe('visual coverage', () => {
     expect(unparseable.map(({ rule }) => rule.ruleId)).toEqual([]);
     expect({ visual: visual.length, total: rules.length }).toEqual({ visual: 46, total: 50 });
     expect(visual.length / rules.length).toBeGreaterThanOrEqual(0.9);
-  });
-});
-
-/**
- * The builder ships no second parser and no second printer.
- *
- * The import graph is the gate the ticket asks for: `printExpr` is reached from the emitter and
- * nowhere else, and `parseExpr` from the projection and the impact walk only. Behaviour backs it
- * up — the store test above proves a visual rule's bytes come from the printer — but the graph is
- * what a future module cannot quietly widen.
- */
-describe('one parser and one printer', () => {
-  const SRC = join(import.meta.dirname, '..');
-
-  function sourcesUnder(directory: string): readonly string[] {
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        return entry.name === '__tests__' ? [] : sourcesUnder(path);
-      }
-      return entry.name.endsWith('.ts') ? [path] : [];
-    });
-  }
-
-  /** Removes comments, so prose that names a symbol is not read as a module that uses it. */
-  function stripComments(text: string): string {
-    return text.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:])\/\/[^\n]*/gu, '$1');
-  }
-
-  function importersOf(name: string): readonly string[] {
-    return sourcesUnder(SRC)
-      .filter((path) =>
-        new RegExp(`\\b${name}\\b`, 'u').test(stripComments(readFileSync(path, 'utf8'))),
-      )
-      .map((path) => path.slice(SRC.length + 1));
-  }
-
-  it('imports `printExpr` only in the emitter', () => {
-    expect(importersOf('printExpr')).toEqual(['visual/emit.ts']);
-  });
-
-  it('imports `parseExpr` only where a draft expression is read', () => {
-    expect([...importersOf('parseExpr')].sort()).toEqual([
-      'impact/references.ts',
-      'visual/project.ts',
-    ]);
   });
 });

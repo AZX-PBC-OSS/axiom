@@ -511,7 +511,7 @@ describe('the authoring store is framework-free', () => {
       ],
       [
         "import { createAuthoringStore, createEmptySchema } from '@azx-pbc/axiom-builder';",
-        "const store = createAuthoringStore(createEmptySchema({ schemaId: 's_probe', defaultLocale: 'en', locales: ['en'] }));",
+        "const store = createAuthoringStore(createEmptySchema({ schemaId: 's_builder_graph', defaultLocale: 'en', locales: ['en'] }));",
         "const outcome = store.dispatch({ kind: 'addField', field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'text' } });",
         'if (!outcome.ok) { console.error(JSON.stringify(outcome.refusal)); process.exit(1); }',
         "console.log('builder-without-react', store.getState().document.fields.length, store.canUndo());",

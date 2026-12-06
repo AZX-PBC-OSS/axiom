@@ -7,8 +7,9 @@ import type { WireRecord } from '@azx-pbc/axiom-runtime';
  *
  * A denial and an absent device are different facts, so the result is a tagged union rather than
  * `undefined`: a control that collapsed them would tell the reader nothing about why the action
- * did nothing or whether asking again could help. The adapter owns canonical decimal text; the
- * host reports the platform's numbers and the instant it read them.
+ * did nothing or whether asking again could help. The adapter owns canonical decimal text for the
+ * coordinates, and the coordinate wire record it writes carries no reading time, so a host that
+ * needs the instant stored keeps it in a field of its own.
  */
 export type HostPositionResult =
   | {
@@ -18,8 +19,14 @@ export type HostPositionResult =
       readonly longitude: number;
       /** The horizontal radius in metres, when the platform reports one. */
       readonly accuracy?: number;
-      /** The instant the reading was taken, as an ISO 8601 UTC instant. */
-      readonly capturedAt: string;
+      /**
+       * The instant the reading was taken, when the platform reports one.
+       *
+       * The coordinate wire record holds latitude, longitude and an optional accuracy, with no
+       * member for a timestamp, so the adapter does not store it: accepted for a host that
+       * passes the platform's reading straight through, and dropped on the way to the record.
+       */
+      readonly capturedAt?: string;
     }
   | { readonly outcome: 'denied' }
   | { readonly outcome: 'unavailable' }
@@ -35,6 +42,8 @@ export type HostPositionResult =
 export interface MediaCaptureRequest {
   /** The field's translated label, so a host sheet names what it is capturing for. */
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
   /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
   readonly accept?: readonly string[];
   /** The declaration's lower byte bound, when it states one. */
@@ -43,14 +52,25 @@ export interface MediaCaptureRequest {
   readonly maxBytes?: number;
 }
 
-/** The label a signature capture action carries, so a host sheet can name the field. */
+/** The label and optional row key a signature capture action carries, so a host sheet can name the field. */
 export interface SignatureCaptureRequest {
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
 }
 
-/** The label a scan action carries, so a host scanner can name the code it is reading. */
+/** The label and optional row key a scan action carries, so a host scanner can name the code it is reading. */
 export interface BarcodeScanRequest {
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
+}
+
+/** The label and optional row key a position capture action carries, so a host sheet can name the field. */
+export interface PositionCaptureRequest {
+  readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
 }
 
 /**
@@ -87,6 +107,10 @@ export interface HostActions {
   ) => Promise<WireRecord | undefined>;
   /**
    * The preview URI a captured `media_ref` can be displayed from, when the host keeps one.
+   *
+   * An image reference whose handler answers a URI is painted as a thumbnail labelled with the
+   * file's own name; a reference of any other type, or a handler that answers `undefined`, keeps
+   * the text-only row the renderer always draws.
    */
   readonly mediaSrc?: (reference: WireRecord) => string | undefined;
   /**
@@ -108,7 +132,10 @@ export interface HostActions {
    * Permission, hardware, and timeouts are the host's policy, and a denial is a stated outcome
    * rather than an empty promise.
    */
-  readonly capturePosition?: (fieldId: string) => Promise<HostPositionResult>;
+  readonly capturePosition?: (
+    fieldId: string,
+    request?: PositionCaptureRequest,
+  ) => Promise<HostPositionResult>;
 }
 
 /** The capabilities in force; a device that supplies none keeps capture controls read-only. */

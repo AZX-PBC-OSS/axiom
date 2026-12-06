@@ -527,9 +527,10 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('control:f_delivery_signature:').textContent).toContain(
-        'sig_native_1',
-      );
+      const text = screen.getByTestId('control:f_delivery_signature:').textContent ?? '';
+      expect(text).toContain('Signed');
+      expect(text).toContain('3 fields covered');
+      expect(text).not.toContain('sig_native_1');
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByTestId('form-verdict').textContent).toBe('SUBMIT');
@@ -663,7 +664,10 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
 
     await waitFor(() => {
-      expect(signatureControl.textContent).toContain('sig_native_1');
+      const text = signatureControl.textContent ?? '';
+      expect(text).toContain('Signed');
+      expect(text).toContain('3 fields covered');
+      expect(text).not.toContain('sig_native_1');
     });
     expect(within(signatureControl).queryByRole('alert')).toBeNull();
     expect(screen.getByTestId('form-verdict').textContent).toBe('SUBMIT');
@@ -762,7 +766,10 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     fireEvent.click(signButton);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('f_pet_name');
-    expect(signatureControl.textContent).toContain('sig_1');
+    expect(signatureControl.textContent).toContain(
+      'Signed · 12/09/2026 10:00 UTC · 2 fields covered',
+    );
+    expect(signatureControl.textContent).not.toContain('sig_1');
 
     // Re-enable f_has_pet so both covered targets are visible and present, then sign cleanly.
     fireEvent.click(petSwitch);
@@ -770,7 +777,13 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     fireEvent.click(signButton);
 
     await waitFor(() => {
-      expect(signatureControl.textContent).toContain('sig_native_1');
+      const text = signatureControl.textContent ?? '';
+      expect(within(signatureControl).queryByRole('alert')).toBeNull();
+      expect(text).toContain('Signed');
+      expect(text).toContain('2 fields covered');
+      expect(text).not.toContain('12/09/2026 10:00 UTC');
+      expect(text).not.toContain('sig_1');
+      expect(text).not.toContain('sig_native_1');
     });
   });
 });

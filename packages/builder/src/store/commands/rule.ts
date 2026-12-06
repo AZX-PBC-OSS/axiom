@@ -26,6 +26,7 @@ import {
   readIdentifier,
   readIdentifierList,
   readLiteral,
+  readMessageKey,
   readOptionalChoice,
   readOptionalIdentifier,
   readOptionalLiteral,
@@ -43,16 +44,30 @@ import { readSuggestionList } from './suggestions.js';
 function readGateItem(draftIn: ParseDraft, value: unknown, path: string): GateItemSpec | undefined {
   const item = readRecord(draftIn, value, path, 'a gate item');
   if (item === undefined) return undefined;
-  onlyMembers(draftIn, item, ['itemId', 'expression', 'message', 'params'], path);
+  onlyMembers(draftIn, item, ['itemId', 'expression', 'message', 'messageKey', 'params'], path);
   const itemId = readIdentifier(draftIn, item, 'itemId', path);
   const expression = readRuleExpression(draftIn, item['expression'], `${path}.expression`);
-  const message = readLiteral(draftIn, item, 'message', path);
+  const message = Object.hasOwn(item, 'message')
+    ? readLiteral(draftIn, item, 'message', path)
+    : undefined;
+  const messageKey = readMessageKey(draftIn, item, 'messageKey', path);
   const params = readParams(draftIn, item, path);
-  if (itemId === undefined || expression === undefined || message === undefined) return undefined;
+  if (itemId === undefined || expression === undefined) return undefined;
+  // A gate item raises a sentence of its own, so the metaschema requires a `messageKey` there:
+  // the text to mint one from, or the key a host fills afterwards.
+  if (message === undefined && messageKey === undefined) {
+    return fail(
+      draftIn,
+      `${path}.message`,
+      'a gate item states the text a reader sees, or the `messageKey` a host fills; the metaschema requires a `messageKey` on every item',
+    );
+  }
+  if (draftIn.refusal !== undefined) return undefined;
   return {
     itemId,
     expression,
-    message,
+    ...(message === undefined ? {} : { message }),
+    ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
   };
 }
@@ -286,6 +301,7 @@ export function readRule(
       'fieldIds',
       'targetFieldId',
       'message',
+      'messageKey',
       'params',
       'referWhen',
       'reasons',
@@ -311,6 +327,7 @@ export function readRule(
     : undefined;
   const targetFieldId = readOptionalIdentifier(draftIn, spec, 'targetFieldId', path);
   const message = readOptionalLiteral(draftIn, spec, 'message', path);
+  const messageKey = readMessageKey(draftIn, spec, 'messageKey', path);
   const params = readParams(draftIn, spec, path);
   const referWhen = readOptionalRuleExpression(draftIn, spec, 'referWhen', path);
   const overrideFieldId = readOptionalIdentifier(draftIn, spec, 'overrideFieldId', path);
@@ -331,11 +348,16 @@ export function readRule(
   // author would repair instead of at a compile that has to name the same fact after the store has
   // already committed it.
   if (kind !== undefined) {
-    if (needsMessage(kind) && message === undefined && draftIn.refusal === undefined) {
+    if (
+      needsMessage(kind) &&
+      message === undefined &&
+      messageKey === undefined &&
+      draftIn.refusal === undefined
+    ) {
       fail(
         draftIn,
         `${path}.message`,
-        `a \`${kind}\` rule states the text a reader sees; the metaschema requires a \`messageKey\` there, and the store mints it from \`message\``,
+        `a \`${kind}\` rule states the text a reader sees; the metaschema requires a \`messageKey\` there, so state \`message\` (the store mints the key from it) or \`messageKey\` (the slot a host fills)`,
       );
     }
     if (kind === 'gate' && gate === undefined && draftIn.refusal === undefined) {
@@ -441,6 +463,7 @@ export function readRule(
     ...(fieldIds === undefined ? {} : { fieldIds }),
     ...(targetFieldId === undefined ? {} : { targetFieldId }),
     ...(message === undefined ? {} : { message }),
+    ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
     ...(referWhen === undefined ? {} : { referWhen }),
     ...(reasons === undefined ? {} : { reasons }),

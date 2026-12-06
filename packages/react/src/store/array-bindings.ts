@@ -1,5 +1,6 @@
 import { permitsUserWrite } from '@azx-pbc/axiom-runtime';
-import type { Engine, FieldAccess, RowAddressing, WireValue } from '@azx-pbc/axiom-runtime';
+import type { FieldAccess, RowAddressing, WireValue } from '@azx-pbc/axiom-runtime';
+import type { SessionEngine } from '../session-engine.js';
 import { bindingKey } from './bindings.js';
 
 /**
@@ -129,7 +130,7 @@ export class ArrayBindings {
     | undefined;
 
   /** The view of one array field, reusing every row object the ordered identity still holds. */
-  read(owner: object, committed: boolean, engine: Engine, fieldId: string): FieldArrayView {
+  read(owner: object, committed: boolean, engine: SessionEngine, fieldId: string): FieldArrayView {
     const keys = engine
       .getFormState()
       .fields.find((field) => field.fieldId === fieldId)?.addressableRows;

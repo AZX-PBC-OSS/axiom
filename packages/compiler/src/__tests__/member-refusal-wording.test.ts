@@ -23,10 +23,10 @@ const EMPTY_MESSAGES: Record<string, Record<string, string>> = { 'msg.ok': { en:
 /** A document holding one declared field, so a refusal has exactly one site to name. */
 function documentWith(field: Record<string, unknown>): Record<string, unknown> {
   return {
-    schemaId: 'probe_member_wording',
+    schemaId: 'member_wording_schema',
     schemaVersion: 1,
     exprVersion: 1,
-    fields: [{ fieldId: 'f_probe', ...field }],
+    fields: [{ fieldId: 'f_target', ...field }],
     messages: EMPTY_MESSAGES,
     rules: [],
   };
@@ -47,7 +47,7 @@ function namesEverything(detail: string, member: string, primitive: string): boo
   return (
     detail.includes(`\`${member}\``) &&
     detail.includes(`\`${primitive}\``) &&
-    detail.includes('`f_probe`') &&
+    detail.includes('`f_target`') &&
     /did you mean|declare /u.test(detail)
   );
 }
@@ -106,7 +106,7 @@ function primitiveFor(member: string): string {
   return 'boolean';
 }
 
-/** The value a probe writes at one refused member, shaped so only the admission is wrong. */
+/** The value a test writes at one refused member, shaped so only the admission is wrong. */
 const REFUSED_VALUES: Readonly<Record<string, unknown>> = {
   currency: 'USD',
   scale: 2,
@@ -132,7 +132,7 @@ const REFUSED_VALUES: Readonly<Record<string, unknown>> = {
   maximumTestCases: [{ caseId: 'c_one', expected: 'PASS', values: {} }],
   minLengthTestCases: [{ caseId: 'c_one', expected: 'PASS', values: {} }],
   maxLengthTestCases: [{ caseId: 'c_one', expected: 'PASS', values: {} }],
-  // Members admitted only on a media capture or an `array`: the probe writes the shape the
+  // Members admitted only on a media capture or an `array`: the case writes the shape the
   // member would hold, so the only thing wrong is that this declaration refuses it.
   accept: ['image/png'],
   minBytes: 1024,
@@ -141,7 +141,7 @@ const REFUSED_VALUES: Readonly<Record<string, unknown>> = {
   rowsFromSource: 'len(f_items)',
 };
 
-/** The control a probe's primitive must declare, so the probe is not refused for that too. */
+/** The control a test case's primitive must declare, so the case is not refused for that too. */
 function controlFor(primitive: string): string {
   if (primitive === 'string') return 'text';
   if (primitive === 'integer') return 'integer';
@@ -177,30 +177,30 @@ describe('a refused member is named on its declaration', () => {
       },
     ];
 
-    for (const probe of cases) {
-      const document = documentWith(probe.field);
-      const primitive = String(probe.field['primitive']);
+    for (const entry of cases) {
+      const document = documentWith(entry.field);
+      const primitive = String(entry.field['primitive']);
       const closed = closedOf(document);
-      const named = at(closed, `$.fields[0].${probe.member}`);
+      const named = at(closed, `$.fields[0].${entry.member}`);
       // `rowKey` and `fields` are refused at the declaration, not at the member, because a
       // `not` clause can only say that the object matched a shape it must not match.
       const atDeclaration = at(closed, '$.fields[0]');
       const candidates = [...named, ...atDeclaration].filter((diagnostic) =>
-        diagnostic.detail.includes(`\`${probe.member}\``),
+        diagnostic.detail.includes(`\`${entry.member}\``),
       );
-      expect(candidates.length, probe.label).toBeGreaterThan(0);
+      expect(candidates.length, entry.label).toBeGreaterThan(0);
       for (const diagnostic of candidates) {
-        expect(diagnostic.detail, probe.label).toContain(`\`${probe.member}\` is not admitted on`);
-        expect(namesEverything(diagnostic.detail, probe.member, primitive), probe.label).toBe(true);
-        expect(diagnostic.detail, probe.label).not.toMatch(/boolean schema/iu);
+        expect(diagnostic.detail, entry.label).toContain(`\`${entry.member}\` is not admitted on`);
+        expect(namesEverything(diagnostic.detail, entry.member, primitive), entry.label).toBe(true);
+        expect(diagnostic.detail, entry.label).not.toMatch(/boolean schema/iu);
       }
 
       const compiled = checkSchema(JSON.stringify(document));
-      if (compiled.ok) throw new Error(`${probe.label}: the document compiled`);
-      expect(compiled.diagnostics, probe.label).toHaveLength(1);
+      if (compiled.ok) throw new Error(`${entry.label}: the document compiled`);
+      expect(compiled.diagnostics, entry.label).toHaveLength(1);
       for (const diagnostic of compiled.diagnostics) {
-        expect(namesEverything(diagnostic.detail, probe.member, primitive), probe.label).toBe(true);
-        expect(diagnostic.detail, probe.label).not.toMatch(/boolean schema|Instance matched/iu);
+        expect(namesEverything(diagnostic.detail, entry.member, primitive), entry.label).toBe(true);
+        expect(diagnostic.detail, entry.label).not.toMatch(/boolean schema|Instance matched/iu);
       }
     }
   });
@@ -210,7 +210,7 @@ describe('a refused member is named on its declaration', () => {
     (member: string) => {
       const primitive = primitiveFor(member);
       const document = documentWith({
-        fieldId: 'f_probe',
+        fieldId: 'f_target',
         primitive,
         control: controlFor(primitive),
         [member]: REFUSED_VALUES[member],
@@ -266,7 +266,7 @@ describe('a refused member is named on its declaration', () => {
     if (missingUnits.ok) throw new Error('missing units compiled');
     expect(
       missingUnits.diagnostics.some((entry) =>
-        entry.detail.includes('item declaration of field `f_probe`'),
+        entry.detail.includes('item declaration of field `f_target`'),
       ),
     ).toBe(true);
     expect(
@@ -286,7 +286,7 @@ describe('a refused member is named on its declaration', () => {
     if (invalidDurationUnit.ok) throw new Error('invalid duration unit compiled');
     expect(
       invalidDurationUnit.diagnostics.some((entry) =>
-        entry.detail.includes('item declaration of field `f_probe`'),
+        entry.detail.includes('item declaration of field `f_target`'),
       ),
     ).toBe(true);
     expect(
@@ -339,7 +339,7 @@ describe('a refused member is named on its declaration', () => {
                     : ['f_other'],
     };
     if (member === 'control') {
-      // A record must declare its members, so the probe supplies one; otherwise the record's
+      // A record must declare its members, so the case supplies one; otherwise the record's
       // `required: fields` refusal would share the declaration with the one under test.
       field['fields'] = [{ fieldId: 'f_extra', primitive: 'string', control: 'text' }];
     }

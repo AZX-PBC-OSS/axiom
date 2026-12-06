@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act } from 'react';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 
 /**
  * The builder as software a keyboard and a screen reader can use.
  *
  * Every tile the palette offers and every row control the canvas offers is a real `<button>`
- * with an accessible name; the focused control has a visible ring (pinned by the CSS scan, which
- * reads the same sheet the browser does); and selecting a row announces it through the live
- * region and moves focus to the rail heading, so a keyboard author lands on the details the row
- * opened. Closing the rail returns focus to the row that opened it.
+ * with an accessible name. Selecting a row announces it through the live region and moves focus
+ * to the rail heading, so a keyboard author lands on the details the row opened. Closing the rail
+ * returns focus to the row that opened it.
  */
 
 afterEach(cleanup);
@@ -34,6 +33,26 @@ function accessibleName(element: Element): string {
     element.textContent ??
     ''
   ).trim();
+}
+
+/** Opens one fixture card by the words its button carries. */
+function openFixture(name: string): void {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
+/** Activates one page tab by its visible label. Radix listens for the press, not the click. */
+function openTab(name: string): void {
+  fireEvent.mouseDown(screen.getByRole('tab', { name }));
+}
+
+/** Every control the browser stops at, in document order. */
+function focusableIn(container: HTMLElement): readonly HTMLElement[] {
+  return [
+    ...container.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex="0"]',
+    ),
+  ].filter((element) => !element.hasAttribute('disabled'));
 }
 
 describe('the builder as software', () => {
@@ -85,8 +104,8 @@ describe('the builder as software', () => {
   it('moves focus to the page heading, not an unnamed region', async () => {
     openShell();
     fireEvent.click(screen.getByRole('button', { name: 'Check before publishing' }));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe('H2');
     });
     const active = document.activeElement;
     expect(active?.tagName).toBe('H2');
@@ -112,5 +131,144 @@ describe('the builder as software', () => {
     const list = container.querySelector<HTMLElement>('.studio-tabs [role="tablist"]');
     expect(list).not.toBeNull();
     expect(list?.tabIndex).toBe(0);
+  });
+});
+
+/**
+ * The keyboard bypass.
+ *
+ * The studio opens on a masthead or a document bar and a tab strip before any content, so the
+ * first Tab reaches the way past them and activating it moves focus to the content region instead
+ * of leaving it on the link. The link is chrome: its words follow the chrome locale.
+ */
+describe('the keyboard bypass', () => {
+  it('is the first control and lands on the gallery content', () => {
+    const container = render(<App />).container;
+
+    const link = screen.getByRole('link', { name: studioCopy('en').skipToContent });
+    expect(focusableIn(container)[0]).toBe(link);
+    expect(link.getAttribute('href')).toBe('#main-content');
+
+    const main = screen.getByRole('main');
+    expect(main.getAttribute('id')).toBe('main-content');
+    expect(main.getAttribute('tabindex')).toBe('-1');
+
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(main);
+  });
+
+  it('lands on the region that follows the tab strip in the editor', () => {
+    const container = openShell();
+
+    const link = screen.getByRole('link', { name: 'Skip to content' });
+    expect(focusableIn(container)[0]).toBe(link);
+
+    // A panel's id belongs to the tabs library, so the target is the one region after the strip.
+    const region = screen.getByRole('region', { name: studioCopy('en').workspace.content });
+    expect(region.getAttribute('id')).toBe('main-content');
+    expect(region.previousElementSibling?.getAttribute('role')).toBe('tablist');
+    expect(region.contains(container.querySelector('[data-region="canvas"]'))).toBe(true);
+
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(region);
+  });
+
+  it.each(['es', 'pt', 'fr'] as const)('speaks the %s chrome', (locale) => {
+    // The one fixture that declares every chrome language, so each choice is one the form holds.
+    openFixture('Feedback survey (4 languages)');
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale));
+
+    screen.getByRole('link', { name: studioCopy(locale).skipToContent });
+    expect(
+      screen.getByRole('region', { name: studioCopy(locale).workspace.content }).getAttribute('id'),
+    ).toBe('main-content');
+    expect(document.documentElement.getAttribute('lang')).toBe(locale);
+  });
+});
+
+/**
+ * The language and direction a screen reader voices.
+ *
+ * The page around the form and the form itself are two facts: the chrome speaks the language the
+ * administrator chose, and each preview states the language its own draft resolved. Without
+ * both, a Spanish or Arabic form is pronounced as English and laid out left to right, which is the
+ * language-of-page and language-of-parts failure this host exists to avoid.
+ */
+describe('the language of the page and of the preview', () => {
+  it('restores the host page language and direction when Studio unmounts', () => {
+    const root = document.documentElement;
+    const previousLang = root.getAttribute('lang');
+    const previousDir = root.getAttribute('dir');
+    root.setAttribute('lang', 'en-GB');
+    root.setAttribute('dir', 'rtl');
+    let view: ReturnType<typeof render> | undefined;
+    try {
+      view = render(<App />);
+      expect(root.getAttribute('lang')).toBe('en');
+      expect(root.getAttribute('dir')).toBe('ltr');
+
+      view.unmount();
+      expect(root.getAttribute('lang')).toBe('en-GB');
+      expect(root.getAttribute('dir')).toBe('rtl');
+    } finally {
+      view?.unmount();
+      if (previousLang === null) root.removeAttribute('lang');
+      else root.setAttribute('lang', previousLang);
+      if (previousDir === null) root.removeAttribute('dir');
+      else root.setAttribute('dir', previousDir);
+    }
+  });
+
+  it.each([
+    ['es', 'Preguntas'],
+    ['pt', 'Perguntas'],
+    ['fr', 'Questions'],
+  ] as const)('states the %s chrome on the page and on the live preview', (locale, tab) => {
+    // The one fixture that declares every chrome language, so each choice is one the form holds.
+    openFixture('Feedback survey (4 languages)');
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale));
+
+    // The chrome switched language, so the page says so rather than claiming English.
+    expect(document.documentElement.getAttribute('lang')).toBe(locale);
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+    expect(screen.getByRole('tab', { name: tab })).not.toBeNull();
+
+    const preview = document.querySelector('[data-studio-preview="live"]');
+    expect(preview?.getAttribute('lang')).toBe(locale);
+    expect(preview?.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('states the resolved chrome language on the page while keeping an Arabic preview RTL', () => {
+    openFixture('Feedback survey (4 languages)');
+    openTab('Translations');
+    fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'ar' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    // The pane is live from the moment the language is declared; copying the English text is what
+    // puts Arabic words in it, which the form below is asserted to be painting.
+    fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+
+    openTab('Preview');
+    // Switch to Spanish first so the test also proves switching to an unsupported chrome language
+    // restores the root chrome attributes to English rather than keeping the previous chrome locale.
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    expect(document.documentElement.getAttribute('lang')).toBe('es');
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Idioma' })).getByText('ar'));
+
+    // The preview subtree really is Arabic and right-to-left.
+    const preview = document.querySelector('[data-studio-preview="live"]');
+    expect(preview).not.toBeNull();
+    expect(preview?.getAttribute('lang')).toBe('ar');
+    expect(preview?.getAttribute('dir')).toBe('rtl');
+    // The Studio chrome around it falls back to English: the tab carries the English word, so the
+    // page root must state English and left-to-right for the chrome it wraps.
+    expect(screen.getByRole('tab', { name: 'Questions' })).not.toBeNull();
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
   });
 });

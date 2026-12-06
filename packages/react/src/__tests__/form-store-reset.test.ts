@@ -59,4 +59,40 @@ describe('FormStore.reset', () => {
     expect(JSON.stringify(store.getFieldProps('f_secret'))).not.toContain(SENTINEL);
     expect(store.getFieldProps('f_secret').value).toBe('opening');
   });
+
+  it('retires the stated refusal and keeps the sequence it counted', async () => {
+    const store = new FormStore(
+      {
+        compiled: {
+          ...SCHEMA,
+          schemaId: 'react_form_store_reset_blocked',
+          rules: [
+            {
+              ruleId: 'r_secret_required',
+              kind: 'required',
+              scope: 'field',
+              fieldId: 'f_secret',
+              evaluateOn: 'client',
+              expr: { kind: 'literal', domain: 'boolean', value: true },
+            },
+          ],
+        },
+        initialValues: {},
+        access: ACCESS,
+      },
+      'test',
+    );
+    await store.handle().handleSubmit(() => undefined);
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: true, verdictSequence: 2 });
+
+    store.reset();
+
+    // The record the refusals were about is gone, so the statement is too. The sequence keeps
+    // counting, because the next refusal of the new record must still announce as a fresh one.
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 2 });
+
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: true, verdictSequence: 3 });
+  });
 });

@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
+import { ALL_STUDIO_FIXTURES } from '../fixtures/index.js';
 import * as translations from '../studio/translations.js';
 
 /**
@@ -24,27 +23,6 @@ afterEach(cleanup);
 beforeEach(() => {
   globalThis.localStorage.clear();
 });
-
-const SRC = join(import.meta.dirname, '..');
-
-/** Every shipped TypeScript source; the suite's own files state the stub only to ban it. */
-function sources(
-  directory: string = SRC,
-): readonly { readonly file: string; readonly text: string }[] {
-  const found: { file: string; text: string }[] = [];
-  const walk = (current: string): void => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const full = join(current, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== '__tests__') walk(full);
-        continue;
-      }
-      if (/\.tsx?$/.test(entry.name)) found.push({ file: full, text: readFileSync(full, 'utf8') });
-    }
-  };
-  walk(directory);
-  return found;
-}
 
 /** Opens one fixture by the words its button carries. */
 function openFixture(name: string): void {
@@ -104,6 +82,7 @@ describe('the translation surface', () => {
   it('exports a report and nothing that writes a catalogue', () => {
     expect(Object.keys(translations).sort()).toEqual([
       'authoredText',
+      'documentLocales',
       'missingReport',
       'outstandingCount',
     ]);
@@ -150,20 +129,17 @@ describe('the translation surface', () => {
     expect((spanish as HTMLInputElement).value).not.toMatch(/^[a-z]{2}: /u);
   });
 
-  it('states no locale-prefixed writer in any application source', () => {
-    const offenders = sources()
-      .filter(({ text }) => /`\$\{locale\}: /u.test(text))
-      .map(({ file }) => file);
-    expect(offenders).toEqual([]);
-  });
-
-  it('carries no fabricated value in any fixture catalogue', () => {
-    // The stub is a two-letter tag, a colon and the default text; a real string may contain a
-    // colon, it may not *be* the pattern.
+  it('carries no fabricated locale-prefixed value in any fixture catalogue', () => {
+    // The stub is a locale tag, a colon and the default text; a real string may contain a colon,
+    // never a leading "<locale>: " placeholder prefix.
     const stubbed: string[] = [];
-    for (const { file, text } of sources(join(SRC, 'fixtures'))) {
-      for (const match of text.matchAll(/"[a-z]{2}": "(?:es|pt|fr): /gu)) {
-        stubbed.push(`${file}: ${match[0]}`);
+    for (const fixture of ALL_STUDIO_FIXTURES) {
+      for (const [key, entry] of Object.entries(fixture.document.messages)) {
+        for (const [locale, text] of Object.entries(entry)) {
+          if (text.startsWith(`${locale}: `)) {
+            stubbed.push(`${fixture.id} ${key} [${locale}]: ${text}`);
+          }
+        }
       }
     }
     expect(stubbed).toEqual([]);

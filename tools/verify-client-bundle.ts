@@ -111,6 +111,7 @@ const ALLOWED_PACKAGES: ReadonlySet<string> = new Set([
   // arriving unnoticed, which is what this list exists to catch.
   'expo-sqlite',
   'await-lock',
+  'react-native-safe-area-context',
   '@expo/devtools',
   '@babel/runtime',
 ]);

@@ -14,7 +14,7 @@ import type {
   DatasetDiagnostic,
 } from '@azx-pbc/axiom-compiler';
 import type { LookupTableDocument } from '@azx-pbc/axiom-runtime';
-import { canonicalHash, compareCodePoints } from '@azx-pbc/axiom-runtime';
+import { canonicalHash, compareCodePoints, parseLookupTableDocument } from '@azx-pbc/axiom-runtime';
 
 /** A data-bound price table document, in the form the compiler emits. */
 const priceJson = JSON.stringify({
@@ -352,6 +352,100 @@ describe('JSON dataset compilation', () => {
       }),
     );
     expect(document.rows).toHaveLength(3);
+  });
+});
+
+describe('compiler and runtime dataset ingestion agreement', () => {
+  const valid = {
+    tableId: 't_contract',
+    tableVersion: 1,
+    binding: 'behavior',
+    kind: 'lookup',
+    hitPolicy: 'UNIQUE',
+    columns: [
+      { columnId: 'region', primitive: 'string', role: 'key' },
+      { columnId: 'rate', primitive: 'decimal', role: 'output' },
+    ],
+    rows: [{ rowId: 'row_a', key: ['north'], output: { rate: '1.5' } }],
+  };
+  const text = (patch: Record<string, unknown> = {}): string =>
+    JSON.stringify({ ...valid, ...patch });
+
+  it('admits the same published table at both doors', () => {
+    const document = compiled(compileDataset({ format: 'json', text: text() }));
+    expect(parseLookupTableDocument(text())).toEqual({ ok: true, document });
+  });
+
+  it.each([
+    {
+      name: 'a repeated column id',
+      patch: {
+        columns: [
+          { columnId: 'region', primitive: 'string', role: 'key' },
+          { columnId: 'region', primitive: 'string', role: 'key' },
+          { columnId: 'rate', primitive: 'decimal', role: 'output' },
+        ],
+        rows: [{ rowId: 'row_a', key: ['north', 'north'], output: { rate: '1.5' } }],
+      },
+    },
+    {
+      name: 'a repeated row id',
+      patch: {
+        rows: [
+          { rowId: 'row_a', key: ['north'], output: { rate: '1.5' } },
+          { rowId: 'row_a', key: ['south'], output: { rate: '2' } },
+        ],
+      },
+    },
+    {
+      name: 'a key of the wrong arity',
+      patch: { rows: [{ rowId: 'row_a', key: ['north', 'extra'], output: { rate: '1.5' } }] },
+    },
+    {
+      name: 'a key outside its column domain',
+      patch: {
+        columns: [
+          { columnId: 'region', primitive: 'integer', role: 'key' },
+          { columnId: 'rate', primitive: 'decimal', role: 'output' },
+        ],
+      },
+    },
+    {
+      name: 'an output outside its column domain',
+      patch: { rows: [{ rowId: 'row_a', key: ['north'], output: { rate: 'high' } }] },
+    },
+    {
+      name: 'an outcome on a lookup row',
+      patch: {
+        rows: [{ rowId: 'row_a', key: ['north'], outcome: 'PASS', output: { rate: '1.5' } }],
+      },
+    },
+    {
+      name: 'a PASS decision without output',
+      patch: {
+        kind: 'decision_table',
+        rows: [{ rowId: 'row_a', key: ['north'], outcome: 'PASS' }],
+      },
+    },
+    {
+      name: 'output members outside the declared columns',
+      patch: {
+        rows: [{ rowId: 'row_a', key: ['north'], output: { rate: '1.5', band: 'high' } }],
+      },
+    },
+    {
+      name: 'a repeated key under UNIQUE',
+      patch: {
+        rows: [
+          { rowId: 'row_a', key: ['north'], output: { rate: '1.5' } },
+          { rowId: 'row_b', key: ['north'], output: { rate: '2' } },
+        ],
+      },
+    },
+  ])('refuses $name at both doors', ({ patch }) => {
+    const source = text(patch);
+    expect(compileDataset({ format: 'json', text: source }).ok, 'compiler').toBe(false);
+    expect(parseLookupTableDocument(source).ok, 'runtime').toBe(false);
   });
 });
 

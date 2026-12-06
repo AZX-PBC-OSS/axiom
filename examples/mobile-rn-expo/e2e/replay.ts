@@ -32,6 +32,9 @@ export function replayLines(): readonly string[] {
         `${source.name}: the device refused the fixture (${admission.refusal.reason})`,
       );
     }
+    if (admission.kind === 'malformed') {
+      throw new Error(`${source.name}: the fixture is not readable (${admission.detail})`);
+    }
     lines.push(`${source.name} ${evaluateAdmitted(admission, admission.vector.input.values)}`);
   }
   return lines;

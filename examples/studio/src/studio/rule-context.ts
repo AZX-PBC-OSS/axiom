@@ -3,10 +3,12 @@ import type {
   AuthoringDocument,
   AuthoringField,
   AuthoringSuggestion,
+  AuthoredMessage,
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
 import { commandsForRule } from '@azx-pbc/axiom-form-builder';
 import type { EmittedRule } from '@azx-pbc/axiom-form-builder';
+import { documentLocales } from './translations.js';
 
 /**
  * The Studio's view of a document, as the package's expression editors and Studio's own
@@ -35,7 +37,11 @@ export function commandForEmittedRule(rule: EmittedRule, message: string): Autho
 function textOf(document: AuthoringDocument, key: string | undefined, locale: string): string {
   if (key === undefined) return '';
   const entry = document.messages[key];
-  return entry?.[locale] ?? entry?.[document.defaultLocale ?? 'en'] ?? key;
+  return (
+    entry?.[locale] ??
+    entry?.[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+    key
+  );
 }
 
 /**
@@ -274,11 +280,30 @@ export function suggestionTargetsOf(
 }
 
 /**
+ * One message as an author states it: the text this language holds, or the key it is filed under.
+ *
+ * A key is the answer when the language states no text, which is what stops an edit that never
+ * touched the sentence from filing the key itself as prose under another language. A rendered
+ * label may show the key, and `textOf` is the reader for that: this one answers what a command
+ * may state, not what a person may read.
+ */
+export function authoredMessageOf(
+  document: AuthoringDocument,
+  key: string | undefined,
+  locale: string,
+): AuthoredMessage | undefined {
+  if (key === undefined) return undefined;
+  const text = document.messages[key]?.[locale];
+  return text === undefined || text === '' ? { key } : { text };
+}
+
+/**
  * The alternatives an author edits, with each label resolved in the language the editor shows.
  *
  * The store keeps a label as a message key so a translated alternative survives a reorder. The
- * editor works in the sentences themselves; the operations are carried through as they are
- * written, because the compiler's parser is the authority on what each one means.
+ * editor works in the sentences themselves when this language states them and in the key when it
+ * does not; the operations are carried through as they are written, because the compiler's parser
+ * is the authority on what each one means.
  */
 export function suggestionSpecsOf(
   document: AuthoringDocument,
@@ -286,7 +311,7 @@ export function suggestionSpecsOf(
   locale: string,
 ): readonly SuggestionSpec[] {
   return suggestions.map((suggestion) => ({
-    label: textOf(document, suggestion.labelKey, locale),
+    label: authoredMessageOf(document, suggestion.labelKey, locale) ?? { key: suggestion.labelKey },
     operations: suggestion.operations,
   }));
 }

@@ -226,7 +226,7 @@ describe('member access enforcement preserves untouched siblings, system writes,
   );
 
   it.each(['masked', 'hidden'] as const)(
-    'refuses echoing the held value of a %s member so container writes cannot probe withheld data',
+    'refuses echoing the held value of a %s member so container writes cannot infer withheld data',
     (access) => {
       const overlay = overlayOn('f_secret', access);
       const session = createEngine(SCHEMA, { input: { values: VALUES, overlay }, ports: {} });

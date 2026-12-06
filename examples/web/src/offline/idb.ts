@@ -51,32 +51,75 @@ function payloadVersionOf(value: Readonly<Record<string, unknown>>): number | un
   return typeof version === 'number' && Number.isInteger(version) ? version : undefined;
 }
 
-/** A row read from this device's database is still untrusted: an older build may have written it. */
-function isQueuedSubmission(value: unknown): value is QueuedSubmission {
-  if (!isRecord(value)) return false;
+/**
+ * Narrows a stored record to the canonical `QueuedSubmission` shape.
+ *
+ * Only the members this build actually reads are validated and projected, so legacy or extra
+ * persisted fields (such as a retired `failureDetail` property) never quarantine an otherwise
+ * valid queued submission.
+ */
+function queuedSubmissionOf(
+  value: Readonly<Record<string, unknown>>,
+): QueuedSubmission | undefined {
+  const clientId = value['clientId'];
+  const fixture = value['fixture'];
+  const schemaId = value['schemaId'];
+  const artifactVersion = value['artifactVersion'];
+  const principal = value['principal'];
+  const values = value['values'];
+  const signatureFieldId = value['signatureFieldId'];
+  const reportHash = value['reportHash'];
+  const reportText = value['reportText'];
+  const queuedAt = value['queuedAt'];
   const status = value['status'];
-  return (
-    typeof value['clientId'] === 'string' &&
-    value['clientId'] !== '' &&
-    typeof value['fixture'] === 'string' &&
-    typeof value['schemaId'] === 'string' &&
-    typeof value['artifactVersion'] === 'number' &&
-    Number.isInteger(value['artifactVersion']) &&
-    typeof value['principal'] === 'string' &&
-    isRecord(value['values']) &&
-    isNullableString(value['signatureFieldId']) &&
-    typeof value['reportHash'] === 'string' &&
-    typeof value['reportText'] === 'string' &&
-    typeof value['queuedAt'] === 'string' &&
-    (status === 'queued' || status === 'claimed' || status === 'failed') &&
-    typeof value['attempts'] === 'number' &&
-    Number.isInteger(value['attempts']) &&
-    value['attempts'] >= 0 &&
-    isNullableString(value['nextAttemptAt']) &&
-    isNullableString(value['claimToken']) &&
-    isNullableString(value['claimedAt']) &&
-    isNullableString(value['failure'])
-  );
+  const attempts = value['attempts'];
+  const nextAttemptAt = value['nextAttemptAt'];
+  const claimToken = value['claimToken'];
+  const claimedAt = value['claimedAt'];
+  const failure = value['failure'];
+  if (
+    typeof clientId !== 'string' ||
+    clientId === '' ||
+    typeof fixture !== 'string' ||
+    typeof schemaId !== 'string' ||
+    typeof artifactVersion !== 'number' ||
+    !Number.isInteger(artifactVersion) ||
+    typeof principal !== 'string' ||
+    !isRecord(values) ||
+    !isNullableString(signatureFieldId) ||
+    typeof reportHash !== 'string' ||
+    typeof reportText !== 'string' ||
+    typeof queuedAt !== 'string' ||
+    (status !== 'queued' && status !== 'claimed' && status !== 'failed') ||
+    typeof attempts !== 'number' ||
+    !Number.isInteger(attempts) ||
+    attempts < 0 ||
+    !isNullableString(nextAttemptAt) ||
+    !isNullableString(claimToken) ||
+    !isNullableString(claimedAt) ||
+    !isNullableString(failure)
+  ) {
+    return undefined;
+  }
+  return {
+    payloadVersion: QUEUED_SUBMISSION_VERSION,
+    clientId,
+    fixture,
+    schemaId,
+    artifactVersion,
+    principal,
+    values,
+    signatureFieldId,
+    reportHash,
+    reportText,
+    queuedAt,
+    status,
+    attempts,
+    nextAttemptAt,
+    claimToken,
+    claimedAt,
+    failure,
+  };
 }
 
 /** What one stored row turned out to be. Unreadable rows keep the bytes the caller quarantines. */
@@ -102,17 +145,14 @@ function readEntry(raw: unknown): ReadRow {
       reason: `the stored row was written under payload version ${String(version)}`,
     };
   }
-  if (!isQueuedSubmission(value)) {
+  const entry = queuedSubmissionOf(value);
+  if (entry === undefined) {
     return {
       kind: 'unreadable',
       reason: 'the stored submission has a shape this build does not read',
     };
   }
-  // A row written before the version member existed is the version this build reads.
-  return {
-    kind: 'readable',
-    entry: { ...value, payloadVersion: QUEUED_SUBMISSION_VERSION },
-  };
+  return { kind: 'readable', entry };
 }
 
 function isQuarantineRow(value: unknown): value is QuarantineRow {

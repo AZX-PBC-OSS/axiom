@@ -19,7 +19,8 @@ export interface ConditionEditorLabels {
   readonly nested: string;
 }
 
-const DEFAULT_LABELS: ConditionEditorLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_CONDITION_EDITOR_LABELS: ConditionEditorLabels = {
   condition: 'Condition',
   mode: 'Match',
   predicateMode: 'A single condition',
@@ -55,7 +56,7 @@ export interface ConditionEditorProps {
  * serve both the validation editor and every condition in a rule.
  */
 export function ConditionEditor(props: ConditionEditorProps): ReactElement {
-  const labels: ConditionEditorLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: ConditionEditorLabels = { ...DEFAULT_CONDITION_EDITOR_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-condition-${reactId}`;
   const mode = props.value.kind;

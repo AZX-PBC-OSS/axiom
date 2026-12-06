@@ -167,7 +167,13 @@ export interface Engine {
   explainField(fieldId: string, rowKey?: string | number): EngineFieldExplanation;
   /** The closure a change to one field reaches, `[ENGINE-7.1.3]`. */
   inspectFieldDeps(fieldId: string): EngineFieldDeps;
-  /** The `onHide: "exclude"` submission projection of committed state, `[CANON-6.1.1]`. */
+  /**
+   * The `onHide: "exclude"` submission projection of committed state, `[CANON-6.1.1]`.
+   *
+   * The session's committed identity manifest names its assigned rows, so this door states them
+   * itself and takes the projection's own options alone; a stateless caller supplies its manifest
+   * through `exportSubmission`.
+   */
   exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>>;
   /**
    * The committed record, as the host supplied and wrote it.

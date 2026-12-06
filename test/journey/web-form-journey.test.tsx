@@ -395,16 +395,16 @@ function ManagedNote({
   );
 }
 
-interface Probe {
+interface SubmissionCapture {
   values?: Readonly<Record<string, unknown>>;
 }
 
 /** The host's own chrome: a submit button, the verdict, and the note the record holds. */
 function Host({
-  probe,
+  submission,
   onRevoke,
 }: {
-  readonly probe: Probe;
+  readonly submission: SubmissionCapture;
   readonly onRevoke: () => void;
 }): ReactElement {
   const form = useForm();
@@ -426,7 +426,7 @@ function Host({
         type="button"
         onClick={() => {
           void form.handleSubmit((values) => {
-            probe.values = values;
+            submission.values = values;
           });
         }}
       >
@@ -446,11 +446,11 @@ interface MountOptions {
 
 /** The host re-renders the live access prop, which is the documented way to revoke a write. */
 function Journey({
-  probe,
+  submission,
   initialValues,
   showErrors,
 }: {
-  readonly probe: Probe;
+  readonly submission: SubmissionCapture;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly showErrors: 'always' | 'submit';
 }): ReactElement {
@@ -465,7 +465,7 @@ function Journey({
       showErrors={showErrors}
       env={{ recordDate: '2026-11-25' }}
     >
-      <Host probe={probe} onRevoke={() => setOverlay(REVOKE_NOTE)} />
+      <Host submission={submission} onRevoke={() => setOverlay(REVOKE_NOTE)} />
       <RenderedForm
         fields={SCHEMA.fields}
         translate={translate}
@@ -475,14 +475,17 @@ function Journey({
   );
 }
 
-function mount({ initialValues = {}, showErrors = 'submit' }: MountOptions = {}): Probe {
-  const probe: Probe = {};
+function mount({
+  initialValues = {},
+  showErrors = 'submit',
+}: MountOptions = {}): SubmissionCapture {
+  const submission: SubmissionCapture = {};
   render(
     <FormCopyContext.Provider value={COPY}>
-      <Journey probe={probe} initialValues={initialValues} showErrors={showErrors} />
+      <Journey submission={submission} initialValues={initialValues} showErrors={showErrors} />
     </FormCopyContext.Provider>,
   );
-  return probe;
+  return submission;
 }
 
 function enter(element: HTMLElement, text: string): void {
@@ -603,7 +606,7 @@ describe('a person completes a compiled order form', () => {
   });
 
   it('fixes every value, submits through the form, and exports the promised record', async () => {
-    const probe = mount({ initialValues: { f_lines: [] } });
+    const submission = mount({ initialValues: { f_lines: [] } });
     enter(screen.getByLabelText(/^Reference/), 'REF-1');
     enter(screen.getByLabelText(/^Budget/), '500.00');
     enter(screen.getByLabelText('Area, amount'), '2');
@@ -617,7 +620,7 @@ describe('a person completes a compiled order form', () => {
     await waitFor(() => expect(outputText(/^Grand total/)).toBe('$350.00'));
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }));
     await waitFor(() => expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT'));
-    expect(probe.values).toEqual({
+    expect(submission.values).toEqual({
       f_reference: 'REF-1',
       f_budget: { minor: '50000', currency: 'AUD', scale: 2 },
       f_area: { value: '2', unit: 'sqm' },

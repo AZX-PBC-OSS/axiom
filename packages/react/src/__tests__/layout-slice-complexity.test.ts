@@ -3,6 +3,7 @@ import type { EvaluationInput, FormState, LayoutNodeView } from '@azx-pbc/axiom-
 import { describe, expect, it } from 'vitest';
 import { fieldFacts } from '../store/fields.js';
 import { fieldsByIdOf, layoutSliceOf } from '../store/layout.js';
+import { compiledPresentation } from '../session-source.js';
 import { SCALE_ACCESS, SCALE_SCHEMA, SCALE_VALUES, SCALAR_COUNT } from './render-scale-fixture.js';
 
 /**
@@ -19,6 +20,9 @@ import { SCALE_ACCESS, SCALE_SCHEMA, SCALE_VALUES, SCALAR_COUNT } from './render
  */
 
 const INPUT: EvaluationInput = { values: SCALE_VALUES, access: SCALE_ACCESS };
+/** The presentation and declaration index the slices under test read. */
+const SOURCE = compiledPresentation(SCALE_SCHEMA);
+const FACTS = fieldFacts(SCALE_SCHEMA.fields);
 
 function open(): {
   readonly engine: ReturnType<typeof createEngine>;
@@ -54,13 +58,7 @@ describe('a layout section placing every field', () => {
     const section = sectionNamed(views, 'sec_fields');
     const counted = counting(engine.getFormState());
 
-    const slice = layoutSliceOf(
-      section,
-      SCALE_SCHEMA,
-      engine,
-      counted.form,
-      fieldFacts(SCALE_SCHEMA),
-    );
+    const slice = layoutSliceOf(section, SOURCE, engine, counted.form, FACTS);
 
     expect(slice.visible).toBe(true);
     expect(slice.errorCount).toBe(0);
@@ -79,14 +77,7 @@ describe('a layout section placing every field', () => {
     const form = engine.getFormState();
     const counted = counting(form);
 
-    layoutSliceOf(
-      section,
-      SCALE_SCHEMA,
-      engine,
-      counted.form,
-      fieldFacts(SCALE_SCHEMA),
-      fieldsByIdOf(form),
-    );
+    layoutSliceOf(section, SOURCE, engine, counted.form, FACTS, fieldsByIdOf(form));
 
     expect(counted.reads(), 'a shared declaration index read the array again').toBe(0);
   });

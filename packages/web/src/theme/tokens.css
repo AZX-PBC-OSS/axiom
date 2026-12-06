@@ -18,10 +18,11 @@
  *
  * The neutral set is a canvas, two surface steps, a hairline, text and secondary text. The status
  * set is a distinct green, amber, danger and information role, each with a soft fill; information
- * tracks the accent by design, so a brand restates both together. `--ax-border` is the darker
- * boundary because WCAG 1.4.11 asks an input's edge to be distinguishable (3:1); it is a neutral,
+ * tracks the accent unless that accent reads as success green, when this sheet keeps the distinct
+ * information hue. `--ax-border` is the darker boundary because WCAG 1.4.11 asks an input's edge
+ * to be distinguishable (3:1); it is a neutral,
  * not a component shade. Every body, secondary and status pairing below is AA on its surface and
- * on its soft fill, and `theme-contract.test.ts` recomputes the matrix from this text.
+ * on its soft fill, and the browser theme suite recomputes the matrix from the resolved palette.
  */
 
 :root {

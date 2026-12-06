@@ -247,7 +247,7 @@ function parseAdditive(stream: TokenStream): ExprNode {
  */
 function ampersandRefusal(stream: TokenStream, left: ExprNode): ExpressionCompileError {
   const token = stream.next();
-  const right = probeOperand(stream, parseMultiplicative);
+  const right = parseCandidateOperand(stream, parseMultiplicative);
   const leftSource = right === undefined ? undefined : spellSource(left);
   const rightSource = right === undefined ? undefined : spellSource(right);
   const textOperand =
@@ -318,7 +318,7 @@ function parsePower(stream: TokenStream): ExprNode {
  * operand at all, and reporting the missing operand instead would bury the sentence that names
  * the operator. A defect still escapes; only the language's own refusal is absorbed.
  */
-function probeOperand(
+function parseCandidateOperand(
   stream: TokenStream,
   parse: (stream: TokenStream) => ExprNode,
 ): ExprNode | undefined {

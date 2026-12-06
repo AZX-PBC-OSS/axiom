@@ -70,6 +70,13 @@ const INTEGER_OPTIONS = [
   { code: 2, labelKey: 'l.value' },
 ];
 
+/** The host-loaded scheduler a `timeslot` field paints; a case that mounts it directly uses this. */
+export const TIMESLOT_FIXTURE: ControlFixture = {
+  primitive: 'timeslot',
+  field: { optionSource: { kind: 'host', sourceId: 's_slot' } },
+  needsLoader: true,
+};
+
 /**
  * One declaration per control this adapter can paint as a writable affordance.
  *
@@ -130,11 +137,7 @@ export const CONTROL_FIXTURES: Readonly<Record<Control, ControlFixture | undefin
   rating: { primitive: 'integer', field: { options: INTEGER_OPTIONS } },
   likert: { primitive: 'integer', field: { options: INTEGER_OPTIONS } },
   percentage: { primitive: 'decimal' },
-  timeslot: {
-    primitive: 'timeslot',
-    field: { optionSource: { kind: 'host', sourceId: 's_slot' } },
-    needsLoader: true,
-  },
+  timeslot: TIMESLOT_FIXTURE,
 };
 
 const REQUIRED: CompiledRule = {
@@ -153,7 +156,7 @@ export function schemaFor(
   options: {
     readonly field?: Partial<CompiledField>;
     readonly required?: boolean;
-    /** Rules this fixture needs beyond the shared `required` probe. */
+    /** Rules this fixture needs beyond the shared `required` check. */
     readonly rules?: readonly CompiledRule[];
   } = {},
 ): CompiledSchema {
@@ -254,7 +257,7 @@ export function mountControl(
         translate={options.translate ?? ((key) => key)}
         {...(options.locale === undefined ? { locale: 'en' } : { locale: options.locale })}
       />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>
   );
   const { container } = render(
@@ -268,16 +271,16 @@ export function mountControl(
 }
 
 /** The record the session holds, read through the binding rather than through the markup. */
-function Probe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
 
 /** The committed wire value, as the engine sees it. */
 export function storedValue(container: HTMLElement): unknown {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no value probe');
-  return JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null');
 }
 
 /** Every control with a writable fixture, in the closed union's order. */
@@ -542,7 +545,7 @@ function choiceSchema(rules: readonly CompiledRule[] = []): CompiledSchema {
 }
 
 /** One binding's committed wire value, read through the session rather than through the markup. */
-function ChoiceProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function ChoiceValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return (
     <output data-testid={`value:${fieldId}`}>{canonicalizeRestricted(field.value ?? null)}</output>
@@ -550,7 +553,7 @@ function ChoiceProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
 }
 
 /**
- * The choice document mounted in a session, with one value probe per field.
+ * The choice document mounted in a session, with one value reader per field.
  *
  * A host page is always wired, because a declared `optionSource` with no loader states a failed
  * domain: every case starts from a session whose loaders answered.
@@ -582,7 +585,7 @@ export function mountChoice(options: MountChoiceOptions = {}): {
         locale="en"
       />
       {CHOICE_FIELDS.map((fieldId) => (
-        <ChoiceProbe key={fieldId} fieldId={fieldId} />
+        <ChoiceValueReader key={fieldId} fieldId={fieldId} />
       ))}
     </FormProvider>,
   );
@@ -591,7 +594,7 @@ export function mountChoice(options: MountChoiceOptions = {}): {
 
 /** The committed wire value of one choice-document field. */
 export function storedChoice(container: HTMLElement, fieldId: string): unknown {
-  const probe = container.querySelector(`[data-testid="value:${fieldId}"]`);
-  if (probe === null) throw new Error(`no value probe for ${fieldId}`);
-  return JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector(`[data-testid="value:${fieldId}"]`);
+  if (output === null) throw new Error(`no value output for ${fieldId}`);
+  return JSON.parse(output.textContent ?? 'null');
 }

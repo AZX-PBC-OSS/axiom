@@ -17,12 +17,12 @@ function createLog(): Log {
   return { summaries: new Map(), fields: new Map() };
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
@@ -44,8 +44,8 @@ function summaryWith(compiled: CompiledSchema, fieldId = 'f_open'): FormSummary 
         { fieldId: 'f_other', access: 'read_write' },
       ]}
     >
-      <SummaryProbe log={log} />
-      <FieldProbe fieldId={fieldId} log={log} />
+      <SummaryReader log={log} />
+      <FieldReader fieldId={fieldId} log={log} />
     </FormProvider>,
   );
   const summary = log.summaries.get('current');
@@ -111,8 +111,8 @@ describe('the form summary', () => {
         initialValues={{ f_open: 'ok' }}
         access={[{ fieldId: 'f_open', access: 'read_write' }]}
       >
-        <SummaryProbe log={log} />
-        <FieldProbe fieldId="f_open" log={log} />
+        <SummaryReader log={log} />
+        <FieldReader fieldId="f_open" log={log} />
       </FormProvider>,
     );
     const summary = log.summaries.get('current');
@@ -197,8 +197,8 @@ describe('the form summary', () => {
         initialValues={{ f_open: 'nope' }}
         access={[{ fieldId: 'f_open', access: 'read_write' }]}
       >
-        <SummaryProbe log={log} />
-        <FieldProbe fieldId="f_open" log={log} />
+        <SummaryReader log={log} />
+        <FieldReader fieldId="f_open" log={log} />
       </FormProvider>,
     );
 

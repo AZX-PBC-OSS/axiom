@@ -15,7 +15,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * Adversarial probes at the stateless boundary: the row key the report contract admits,
+ * Boundary checks at the stateless boundary: the row key the report contract admits,
  * and the companion field a `defaultCompute` override record is read from.
  */
 

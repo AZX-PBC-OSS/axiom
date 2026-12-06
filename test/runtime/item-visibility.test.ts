@@ -33,7 +33,7 @@ const FIELDS: readonly unknown[] = [
 ];
 
 const DOCUMENT = {
-  schemaId: 'red_team_item_visible',
+  schemaId: 'item_visibility_rules',
   schemaVersion: 1,
   exprVersion: 1,
   onHide: 'exclude',

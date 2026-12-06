@@ -233,9 +233,9 @@ The module closure graph, measured on the 0.0.1 release tree (`pnpm exec tsx too
 | `door-form-provider`         | 1.97 MiB  | 502.2 KiB |
 | `door-create-empty`          | 3.15 MiB  | 748.7 KiB |
 
-The adoption ladder, pinned in `test/packaging/ladder-baseline.json` with a 10% growth budget, was
-re-seeded on the 0.0.1 release tree (2026-11-28); all five levels moved within
-+3.9% of seed #4:
+The five adoption-ladder consumers (`test/packaging/ladder.test.ts`, which verifies Vite module
+isolation across levels while `.size-limit.ts` enforces per-door gzipped byte ceilings) were
+measured on the 0.0.1 release tree (2026-11-28); all five levels moved within +3.9% of seed #4:
 
 | Level | seed #4    | measured   | change |
 | ----- | ---------- | ---------- | ------ |
@@ -299,9 +299,9 @@ axe with the WCAG 2.2 A and AA tag list. The offline requirement is measured in 
   `aria-labelledby` and `aria-controls` in every admitted control resolves inside the rendered
   tree (`test/a11y/ids.test.tsx`). axe does not check `aria-controls` at all.
 - Contrast: the token contract recomputes every body-text, boundary and focus-ring pairing from
-  the two theme sheets and asserts the ratio it claims, in light and in dark
-  (`packages/web/src/__tests__/theme-contract.test.ts`), and the accent guard refuses a brand
-  colour that would break it (`brand-accent.test.tsx`).
+  the resolved light and dark palettes and asserts the ratio it claims
+  (`examples/web/e2e/theme-contract.spec.ts`), and the accent guard refuses a brand colour that
+  would break it (`brand-accent.test.tsx`).
 - Reflow is clean at 320 px and at 200% zoom, and every control's own target is at least 44 by 44
   px, measured on the rendered boxes rather than read from the sheet
   (`examples/web/e2e/layout.spec.ts`).

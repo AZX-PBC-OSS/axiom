@@ -14,6 +14,16 @@ export type QueueStatus = 'queued' | 'claimed' | 'failed';
 /** The version of the stored row shape. A reader refuses a version it does not know. */
 export const QUEUED_SUBMISSION_VERSION = 1;
 
+/** What the server stated when it refused one submission, kept beside the reader's sentence. */
+export interface RefusalDetail {
+  /** The HTTP status of the answer that refused the record. */
+  readonly status: number;
+  /** The server's own reason code, when it stated one. */
+  readonly reason?: string;
+  /** The field the refusal names, when it names one. */
+  readonly fieldId?: string;
+}
+
 /** One submission waiting for a server that can accept it. */
 export interface QueuedSubmission {
   /**
@@ -64,7 +74,11 @@ export interface QueuedSubmission {
 /** What the server said about one attempt. */
 export type SendOutcome =
   | { readonly kind: 'accepted'; readonly report: string }
-  | { readonly kind: 'refused'; readonly reason: string }
+  | {
+      readonly kind: 'refused';
+      readonly reason: string;
+      readonly detail: RefusalDetail;
+    }
   | { readonly kind: 'retry'; readonly reason: string };
 
 /** One in-flight claim, as the store records it. */

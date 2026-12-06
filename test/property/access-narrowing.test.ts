@@ -84,12 +84,12 @@ const SCHEMA: CompiledSchema = {
   fields: FIELDS,
   rules: [
     {
-      ruleId: 'r_probe',
+      ruleId: 'r_narrowing',
       kind: 'validate',
       scope: 'record',
       severity: 'block',
       evaluateOn: 'client',
-      messageKey: 'probe.message',
+      messageKey: 'narrowing.message',
       expr: {
         kind: 'and',
         args: [
@@ -139,8 +139,8 @@ const SCHEMA: CompiledSchema = {
     },
   ],
   messages: {
-    'probe.message': {
-      en: { source: 'probe', nodes: [{ kind: 'content', value: 'probe' }], locale: 'en' },
+    'narrowing.message': {
+      en: { source: 'narrowing', nodes: [{ kind: 'content', value: 'narrowing' }], locale: 'en' },
     },
     'row.message': {
       en: { source: 'row', nodes: [{ kind: 'content', value: 'row' }], locale: 'en' },

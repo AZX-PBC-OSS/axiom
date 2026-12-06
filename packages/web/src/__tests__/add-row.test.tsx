@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * Adding a row is one act: the row arrives, focus moves into it, and the count is announced.
@@ -13,12 +14,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-const message = (text: string): CompiledMessage => ({
-  source: text,
-  nodes: [{ kind: 'content', value: text }],
-  locale: 'en',
-});
 
 const DOC: CompiledSchema = {
   schemaId: 'shared_add_row',

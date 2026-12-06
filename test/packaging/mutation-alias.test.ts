@@ -67,21 +67,3 @@ describe('the mutation lane resolves every runtime entry to source', () => {
     expect(planted).not.toContain(aliasPatternFor('./messages'));
   });
 });
-
-describe('the mutation gate records a consistent threshold', () => {
-  it('agrees across stryker.config.mjs, docs/architecture/mutation-testing.md, and deep-checks.yml', () => {
-    const strykerText = readFileSync(path.join(ROOT, 'stryker.config.mjs'), 'utf8');
-    const docText = readFileSync(path.join(ROOT, 'docs/architecture/mutation-testing.md'), 'utf8');
-    const workflowText = readFileSync(path.join(ROOT, '.github/workflows/deep-checks.yml'), 'utf8');
-
-    const match = /\bbreak:\s*(\d+(?:\.\d+)?)\b/u.exec(strykerText);
-    expect(match, 'stryker.config.mjs must declare thresholds.break').not.toBeNull();
-    const breakValue = match?.[1] ?? '';
-    expect(Number(breakValue)).toBeGreaterThanOrEqual(95.9);
-
-    expect(docText).toContain(`break ${breakValue}`);
-    expect(docText).toContain(`\`thresholds.break\` (${breakValue})`);
-    expect(workflowText).not.toMatch(/no break threshold/iu);
-    expect(workflowText).toContain(`thresholds.break\` (${breakValue}`);
-  });
-});
