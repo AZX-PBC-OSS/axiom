@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { fieldKey } from '@azx-pbc/axiom-runtime';
@@ -24,7 +24,7 @@ import {
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import { ErrorSummary, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-web';
-import { message } from './compiled-message.js';
+import { message, messagesOf } from './compiled-message.js';
 
 /**
  * The summary's links land on the element the failure is about, that element states it is the one
@@ -1588,5 +1588,191 @@ describe('ErrorSummary refusal re-announcement and focus handoff', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(input);
     });
+  });
+});
+
+describe('ErrorSummary jump-to-field across collapsed sections and wizard steps', () => {
+  const COLLAPSIBLE_SCHEMA: CompiledSchema = {
+    schemaId: 'collapsible_jump',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [{ fieldId: 'f_notes', primitive: 'string', control: 'text', labelKey: 'l.notes' }],
+    rules: [
+      {
+        ruleId: 'r_notes_req',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_notes',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.extra',
+        columns: 1,
+        collapsible: true,
+        defaultExpanded: false,
+        children: [{ kind: 'field', fieldId: 'f_notes', colSpan: 1 }],
+      },
+    ],
+    messages: messagesOf({ 'l.extra': 'Extra details', 'l.notes': 'Notes' }),
+  };
+
+  function SubmitTrigger(): ReactElement {
+    const form = useForm();
+    return (
+      <button type="button" onClick={() => void form.handleSubmit(() => undefined)}>
+        Submit
+      </button>
+    );
+  }
+
+  it('auto-expands a collapsed section and focuses the target on summary click and post-submit', () => {
+    render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={COLLAPSIBLE_SCHEMA}
+          initialValues={{ f_notes: null }}
+          access={[{ fieldId: 'f_notes', access: 'read_write' }]}
+          showErrors="always"
+          idPrefix="col"
+          idFactory={seededIdFactory('col')}
+        >
+          <ErrorSummary
+            fields={COLLAPSIBLE_SCHEMA.fields}
+            translate={(key) => ({ 'l.extra': 'Extra details', 'l.notes': 'Notes' })[key] ?? key}
+          />
+          <RenderedForm
+            fields={COLLAPSIBLE_SCHEMA.fields}
+            translate={(key) => ({ 'l.extra': 'Extra details', 'l.notes': 'Notes' })[key] ?? key}
+          />
+          <SubmitTrigger />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    const toggle = screen.getByRole('button', { name: /Show Extra details/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    const link = screen.getByRole('link', { name: /Notes/ });
+    fireEvent.click(link);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const notesInput = document.querySelector<HTMLInputElement>('[data-binding="f_notes"] input');
+    expect(document.activeElement).toBe(notesInput);
+
+    // Collapse again and verify post-submit focus auto-expands and focuses the invalid field.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(notesInput);
+  });
+
+  const WIZARD_SCHEMA: CompiledSchema = {
+    schemaId: 'wizard_jump',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_first', primitive: 'string', control: 'text', labelKey: 'l.first' },
+      { fieldId: 'f_second', primitive: 'string', control: 'text', labelKey: 'l.second' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_first_req',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_first',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+      {
+        ruleId: 'r_second_req',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_second',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+    ],
+    layout: [
+      {
+        kind: 'wizard',
+        children: [
+          {
+            kind: 'step',
+            stepId: 's_one',
+            titleKey: 'l.s1',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_first', colSpan: 1 }],
+          },
+          {
+            kind: 'step',
+            stepId: 's_two',
+            titleKey: 'l.s2',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_second', colSpan: 1 }],
+          },
+        ],
+      },
+    ],
+    messages: messagesOf({
+      'l.s1': 'Step one',
+      'l.s2': 'Step two',
+      'l.first': 'First name',
+      'l.second': 'Second name',
+    }),
+  };
+
+  function StepNav(): ReactElement {
+    const wizard = useWizard();
+    return (
+      <button type="button" onClick={() => wizard.next()}>
+        Next step
+      </button>
+    );
+  }
+
+  it('switches to a reachable wizard step and focuses the target control from ErrorSummary', () => {
+    const labels: Readonly<Record<string, string>> = {
+      'l.s1': 'Step one',
+      'l.s2': 'Step two',
+      'l.first': 'First name',
+      'l.second': 'Second name',
+    };
+    render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={WIZARD_SCHEMA}
+          initialValues={{ f_first: null, f_second: null }}
+          access={[
+            { fieldId: 'f_first', access: 'read_write' },
+            { fieldId: 'f_second', access: 'read_write' },
+          ]}
+          showErrors="always"
+          idPrefix="wiz"
+          idFactory={seededIdFactory('wiz')}
+        >
+          <ErrorSummary fields={WIZARD_SCHEMA.fields} translate={(key) => labels[key] ?? key} />
+          <RenderedForm fields={WIZARD_SCHEMA.fields} translate={(key) => labels[key] ?? key} />
+          <StepNav />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    // Step 1 is currently blocked; clicking Step 2's summary link must not bypass gating.
+    const secondLink = screen.getByRole('link', { name: /Second name/ });
+    fireEvent.click(secondLink);
+    expect(document.querySelector('[data-step="s_one"]')).not.toBeNull();
+
+    // Fill Step 1 so Step 2 becomes reachable, then jump directly to Step 2 via the summary link.
+    const firstInput = document.querySelector<HTMLInputElement>('[data-binding="f_first"] input');
+    if (firstInput === null) throw new Error('missing f_first input');
+    fireEvent.change(firstInput, { target: { value: 'Ada' } });
+    fireEvent.click(screen.getByRole('link', { name: /Second name/ }));
+    expect(document.querySelector('[data-step="s_two"]')).not.toBeNull();
+    const secondInput = document.querySelector<HTMLInputElement>('[data-binding="f_second"] input');
+    expect(document.activeElement).toBe(secondInput);
   });
 });

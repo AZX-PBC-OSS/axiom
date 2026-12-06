@@ -751,3 +751,81 @@ describe('the choice copy across locales', () => {
     expect(formCopy('ar').deprecatedSuffix()).not.toBe(formCopy('en').deprecatedSuffix());
   });
 });
+
+describe('host-sourced radio and rating controls', () => {
+  it.each(['radio', 'rating'] as const)(
+    'renders interactive radios for an all-available host-sourced %s without an external label',
+    async (control) => {
+      const fixture: ControlFixture = {
+        primitive: control === 'rating' ? 'integer' : 'string',
+        field: { optionSource: { kind: 'host', sourceId: 's_modes' } },
+      };
+      const items =
+        control === 'rating'
+          ? [
+              { value: 1, labelKey: 'l.a' },
+              { value: 2, labelKey: 'l.b' },
+            ]
+          : [
+              { value: 'std', labelKey: 'l.a' },
+              { value: 'exp', labelKey: 'l.b' },
+            ];
+      const { container } = mountControl(control, fixture, {
+        initialValues: { f_value: null },
+        translate: (key) => ({ 'l.a': 'Standard', 'l.b': 'Express' })[key] ?? key,
+        optionSources: {
+          s_modes: async (): Promise<OptionPage> => ({ items, nextCursor: null }),
+        },
+      });
+      await waitFor(() => {
+        expect(screen.getAllByRole('radio')).toHaveLength(2);
+      });
+      // Legend names the group; no dangling external `<label htmlFor>` exists.
+      expect(container.querySelector('[data-binding="f_value"] > label')).toBeNull();
+      expect(container.querySelector('[data-readonly="f_value"]')).toBeNull();
+      if (control === 'rating') {
+        expect(container.querySelectorAll('.ax-rating-star')).toHaveLength(2);
+      }
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Express' }));
+      expect(storedValue(container)).toBe(control === 'rating' ? 2 : 'exp');
+    },
+  );
+
+  it.each(['radio', 'rating'] as const)(
+    'paints an unavailable host-sourced %s option through the pressable choice list without a clear placeholder',
+    async (control) => {
+      const user = userEvent.setup();
+      const fixture: ControlFixture = {
+        primitive: control === 'rating' ? 'integer' : 'string',
+        field: { optionSource: { kind: 'host', sourceId: 's_modes' } },
+      };
+      const items =
+        control === 'rating'
+          ? [
+              { value: 1, labelKey: 'l.a' },
+              { value: 2, labelKey: 'l.b', available: false },
+            ]
+          : [
+              { value: 'std', labelKey: 'l.a' },
+              { value: 'exp', labelKey: 'l.b', available: false },
+            ];
+      const { container } = mountControl(control, fixture, {
+        schema: schemaFor(control, fixture, { required: false }),
+        initialValues: { f_value: null },
+        translate: (key) => ({ 'l.a': 'Standard', 'l.b': 'Express' })[key] ?? key,
+        optionSources: {
+          s_modes: async (): Promise<OptionPage> => ({ items, nextCursor: null }),
+        },
+      });
+      await waitFor(() => {
+        expect(within(container).getAllByRole('option')).toHaveLength(2);
+      });
+      const refused = within(container).getByRole('option', { name: /^Express /u });
+      expect(refused.getAttribute('aria-disabled')).toBe('true');
+      expect(refused.hasAttribute('disabled')).toBe(false);
+      await user.click(refused);
+      expect(storedValue(container)).toBe(control === 'rating' ? 2 : 'exp');
+    },
+  );
+});

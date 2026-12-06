@@ -29,9 +29,10 @@ import type {
   RenderRecordsNode,
   RenderTranslate,
   ValueDisplay,
+  WizardStep,
 } from '@azx-pbc/axiom-react';
 import { directionOf, fieldKey } from '@azx-pbc/axiom-runtime';
-import type { CompiledField, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, FormBlocker, LayoutNodeView, WireValue } from '@azx-pbc/axiom-runtime';
 import type { FocusEvent, ReactElement, ReactNode, Ref } from 'react';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Control, ControlComponentsContext } from '../controls.js';
@@ -62,6 +63,156 @@ import { WizardCheckpoints } from '../wizard-checkpoints.js';
 
 /** The suffix the summary's element id carries, after the session's own prefix. */
 export const ERROR_SUMMARY_SUFFIX = 'error-summary';
+
+/** Bubbling event that asks any collapsed ancestor section to expand and focus `targetId`. */
+const REVEAL_TARGET_EVENT = 'ax-reveal-target';
+
+interface RevealTargetDetail {
+  readonly targetId: string;
+  expanded: boolean;
+}
+
+function isRevealTargetDetail(value: unknown): value is RevealTargetDetail {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'targetId' in value &&
+    typeof value.targetId === 'string' &&
+    'expanded' in value &&
+    typeof value.expanded === 'boolean'
+  );
+}
+
+/** Pending cross-step focus destination per session `idPrefix`, cleared on consumption or unmount. */
+const pendingStepTargets = new Map<string, string>();
+
+function takePendingStepTarget(idPrefix: string): string | undefined {
+  const target = pendingStepTargets.get(idPrefix);
+  if (target !== undefined) pendingStepTargets.delete(idPrefix);
+  return target;
+}
+
+/**
+ * Expands any collapsed ancestor sections around `targetId` and focuses it once visible.
+ * Returns `true` when `targetId` exists in the document.
+ */
+function revealAndFocusTarget(targetId: string): boolean {
+  const element = document.getElementById(targetId);
+  if (element === null) return false;
+  const detail: RevealTargetDetail = { targetId, expanded: false };
+  element.dispatchEvent(new CustomEvent(REVEAL_TARGET_EVENT, { bubbles: true, detail }));
+  if (!detail.expanded) {
+    element.focus();
+  }
+  return true;
+}
+
+function expandFieldIds(
+  declarations: readonly CompiledField[],
+  fieldId: string,
+  into: Set<string>,
+): void {
+  if (into.has(fieldId)) return;
+  into.add(fieldId);
+  const find = (list: readonly CompiledField[]): CompiledField | undefined => {
+    for (const item of list) {
+      if (item.fieldId === fieldId) return item;
+      if (item.fields !== undefined) {
+        const nested = find(item.fields);
+        if (nested !== undefined) return nested;
+      }
+    }
+    return undefined;
+  };
+  const found = find(declarations);
+  if (found?.fields !== undefined) {
+    for (const member of found.fields) expandFieldIds(declarations, member.fieldId, into);
+  }
+}
+
+/** A layout-view union arm the compiler proves unreachable. */
+function assertNeverLayoutNode(value: never): never {
+  throw new Error(`unreachable layout node: ${JSON.stringify(value)}`);
+}
+
+function collectStepFieldIds(
+  nodes: readonly LayoutNodeView[],
+  declarations: readonly CompiledField[],
+  into: Set<string>,
+): void {
+  for (const node of nodes) {
+    switch (node.kind) {
+      case 'field':
+        expandFieldIds(declarations, node.fieldId, into);
+        break;
+      case 'section':
+      case 'group':
+      case 'step':
+      case 'wizard':
+        collectStepFieldIds(node.children, declarations, into);
+        break;
+      case 'heading':
+      case 'callout':
+      case 'divider':
+      case 'sop_block':
+      case 'summary_card':
+        break;
+      default:
+        assertNeverLayoutNode(node);
+    }
+  }
+}
+
+/** Resolves the visible wizard step owning `targetId`, or `undefined` when none matches. */
+function stepIdForTarget(
+  layout: readonly LayoutNodeView[],
+  declarations: readonly CompiledField[],
+  idPrefix: string,
+  targetId: string,
+): string | undefined {
+  const visit = (nodes: readonly LayoutNodeView[]): string | undefined => {
+    for (const node of nodes) {
+      switch (node.kind) {
+        case 'step': {
+          if (!node.visible) break;
+          const placed = new Set<string>();
+          collectStepFieldIds(node.children, declarations, placed);
+          for (const fieldId of placed) {
+            const base = fieldDomId(idPrefix, fieldId);
+            if (targetId === base || targetId.startsWith(`${base}%40`)) return node.stepId;
+          }
+          break;
+        }
+        case 'wizard':
+        case 'section':
+        case 'group': {
+          const found = visit(node.children);
+          if (found !== undefined) return found;
+          break;
+        }
+        case 'field':
+        case 'heading':
+        case 'callout':
+        case 'divider':
+        case 'sop_block':
+        case 'summary_card':
+          break;
+        default:
+          return assertNeverLayoutNode(node);
+      }
+    }
+    return undefined;
+  };
+  return visit(layout);
+}
+
+/** Whether a wizard step may be navigated to directly from the error summary. */
+function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: string): boolean {
+  const target = steps.find((step) => step.stepId === targetStepId);
+  if (target === undefined) return false;
+  if (target.status !== 'unvisited') return true;
+  return steps.slice(0, target.index).every((step) => step.problemCount === 0);
+}
 
 /** The heading level a container slot receives: the node's own when stated, else the enclosing level. */
 function slotLevelOf(
@@ -323,16 +474,44 @@ function SectionView({
 }): ReactElement {
   const idPrefix = useIdPrefix();
   const [expanded, setExpanded] = useState(node.defaultExpanded ?? true);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const pendingReveal = useRef<string | undefined>(undefined);
   const bodyId = structuralId(idPrefix, node.nodeId, '.children');
   const titleId = structuralId(idPrefix, node.nodeId, '.title');
   const title = titledOf(node.title);
   const className = node.kind === 'section' ? 'ax-section' : 'ax-group';
+  useEffect(() => {
+    if (!node.collapsible) return;
+    const body = bodyRef.current;
+    if (body === null) return;
+    const onReveal = (event: Event): void => {
+      if (!(event instanceof CustomEvent) || !isRevealTargetDetail(event.detail)) return;
+      if (!body.hidden) return;
+      event.detail.expanded = true;
+      pendingReveal.current = event.detail.targetId;
+      setExpanded(true);
+    };
+    body.addEventListener(REVEAL_TARGET_EVENT, onReveal);
+    return () => {
+      body.removeEventListener(REVEAL_TARGET_EVENT, onReveal);
+    };
+  }, [node.collapsible]);
+  useEffect(() => {
+    if (!expanded || pendingReveal.current === undefined) return;
+    const targetId = pendingReveal.current;
+    pendingReveal.current = undefined;
+    const target = document.getElementById(targetId);
+    if (target !== null && target.closest('[hidden]') === null) {
+      target.focus();
+    }
+  }, [expanded]);
   // `hidden` alone does not collapse this: the UA rule `[hidden] { display: none }` is a
   // presentational hint, and the inline `display` below outranks it. The two have to agree, or a
   // toggle that reports `aria-expanded="false"` leaves its section on screen.
   const collapsed = node.collapsible && !expanded;
   const body = (
     <div
+      ref={bodyRef}
       id={bodyId}
       className="ax-grid"
       hidden={collapsed}
@@ -455,8 +634,10 @@ function StepView({
   useEffect(() => {
     if (shown.current === node.stepId) return;
     shown.current = node.stepId;
+    const pending = takePendingStepTarget(idPrefix);
+    if (pending !== undefined && revealAndFocusTarget(pending)) return;
     title.current?.focus();
-  }, [node.stepId]);
+  }, [node.stepId, idPrefix]);
   return (
     <section className="ax-step" aria-labelledby={titleId} data-step={node.stepId}>
       {heading(node.level, titleId, node.title, title)}
@@ -556,6 +737,7 @@ function SummaryField({
 /** Where focus goes once the row list has committed a structural change. */
 type RowFocusTarget =
   | { readonly kind: 'remove'; readonly rowKey: string | number }
+  | { readonly kind: 'move'; readonly action: 'up' | 'down'; readonly rowKey: string | number }
   | { readonly kind: 'add' }
   | { readonly kind: 'appended' }
   | {
@@ -699,6 +881,7 @@ function RecordsView({
   const [status, setStatus] = useState<string | undefined>(undefined);
   const [focusTarget, setFocusTarget] = useState<RowFocusTarget | undefined>(undefined);
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const moveButtons = useRef(new Map<string, HTMLButtonElement>());
   const addButton = useRef<HTMLButtonElement | null>(null);
   const rowsList = useRef<HTMLUListElement | null>(null);
   // The row and control the reader was editing. A Remove button is a control the pointer uses,
@@ -710,6 +893,16 @@ function RecordsView({
     if (focusTarget === undefined) return;
     if (focusTarget.kind === 'add') {
       addButton.current?.focus();
+      return;
+    }
+    if (focusTarget.kind === 'move') {
+      const key = String(focusTarget.rowKey);
+      const wanted = moveButtons.current.get(`${focusTarget.action}:${key}`);
+      const alternate = moveButtons.current.get(
+        `${focusTarget.action === 'up' ? 'down' : 'up'}:${key}`,
+      );
+      const target = [wanted, alternate].find((button) => button !== undefined && !button.disabled);
+      target?.focus();
       return;
     }
     if (focusTarget.kind === 'control') {
@@ -727,7 +920,9 @@ function RecordsView({
       }
       // The row survived but its control cannot take focus; leave the reader on a control that
       // is still in this list rather than on the body.
-      const fallback = rowsList.current?.querySelector<HTMLButtonElement>('.ax-actions button');
+      const fallback = rowsList.current?.querySelector<HTMLButtonElement>(
+        '.ax-actions button:not(:disabled)',
+      );
       (fallback ?? addButton.current)?.focus();
       return;
     }
@@ -775,6 +970,39 @@ function RecordsView({
     // control (or Add row) is the sensible place.
     if (editing !== undefined) lastEdited.current = undefined;
     setFocusTarget(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+  };
+  const registerMoveButton = (
+    action: 'up' | 'down',
+    rowKey: string | number,
+    element: HTMLButtonElement | null,
+  ): void => {
+    const token = `${action}:${String(rowKey)}`;
+    if (element === null) moveButtons.current.delete(token);
+    else moveButtons.current.set(token, element);
+  };
+  const moveRow = (
+    rowKey: string | number,
+    authoredName: string | undefined,
+    index: number,
+    delta: -1 | 1,
+  ): void => {
+    const target = index + delta;
+    if (target < 0 || target >= array.rows.length) return;
+    setRefusal(undefined);
+    try {
+      array.moveRow(rowKey, target);
+    } catch (error) {
+      setRefusal({
+        sentence: copy.rowRefused(),
+        detail: rowRefusalText(error, copy),
+      });
+      return;
+    }
+    // Resolve the name at the post-move index so positional rows announce the same label the
+    // focused button carries after the reorder rather than the old position.
+    const movedName = renderRowName(node.label, authoredName, target);
+    setStatus(copy.rankMoved(movedName, target + 1, array.rows.length));
+    setFocusTarget({ kind: 'move', action: delta === -1 ? 'up' : 'down', rowKey });
   };
   /** Remember the editable control the reader is using, so a removal elsewhere can restore it. */
   const rememberRowFocus = (event: FocusEvent<HTMLUListElement>): void => {
@@ -848,19 +1076,43 @@ function RecordsView({
                       translate={translate}
                     />
                   ))}
-                  {array.mutations.remove ? (
+                  {array.mutations.move || array.mutations.remove ? (
                     <div className="ax-actions">
-                      <button
-                        type="button"
-                        ref={(element) => {
-                          const key = String(row.rowKey);
-                          if (element === null) removeButtons.current.delete(key);
-                          else removeButtons.current.set(key, element);
-                        }}
-                        onClick={() => removeRow(row.rowKey, index)}
-                      >
-                        {copy.removeRow(rowName)}
-                      </button>
+                      {array.mutations.move && array.rows.length > 1 ? (
+                        <>
+                          <button
+                            type="button"
+                            ref={(element) => registerMoveButton('up', row.rowKey, element)}
+                            aria-label={copy.rankMoveUp(rowName)}
+                            disabled={index === 0}
+                            onClick={() => moveRow(row.rowKey, row.rowName, index, -1)}
+                          >
+                            <span aria-hidden="true">↑</span>
+                          </button>
+                          <button
+                            type="button"
+                            ref={(element) => registerMoveButton('down', row.rowKey, element)}
+                            aria-label={copy.rankMoveDown(rowName)}
+                            disabled={index === array.rows.length - 1}
+                            onClick={() => moveRow(row.rowKey, row.rowName, index, 1)}
+                          >
+                            <span aria-hidden="true">↓</span>
+                          </button>
+                        </>
+                      ) : null}
+                      {array.mutations.remove ? (
+                        <button
+                          type="button"
+                          ref={(element) => {
+                            const key = String(row.rowKey);
+                            if (element === null) removeButtons.current.delete(key);
+                            else removeButtons.current.set(key, element);
+                          }}
+                          onClick={() => removeRow(row.rowKey, index)}
+                        >
+                          {copy.removeRow(rowName)}
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -922,6 +1174,7 @@ function ErrorSummaryView({
   failed,
   summaryId,
   announcementSequence = 0,
+  onTargetActivate,
 }: {
   readonly items: readonly RenderErrorItem[];
   /** Whether any of them is a decided failure, so the region is an alert rather than a status. */
@@ -933,6 +1186,8 @@ function ErrorSummaryView({
    * ensures repeated refusals with unchanged errors replace the list node and re-announce.
    */
   readonly announcementSequence?: number;
+  /** Reveals and focuses a target control across collapsed sections or reachable wizard steps. */
+  readonly onTargetActivate?: (targetId: string) => boolean;
 }): ReactElement {
   const copy = useHostCopy();
   return (
@@ -963,7 +1218,23 @@ function ErrorSummaryView({
               <li key={key} className="ax-summary-item">
                 {/* The item is a link to the control it names, so a reader reaches the field
                     from the announcement instead of searching the page for it. */}
-                {href === undefined ? text : <a href={href}>{text}</a>}
+                {href === undefined ? (
+                  text
+                ) : (
+                  <a
+                    href={href}
+                    onClick={(event) => {
+                      if (item.targetId === undefined) return;
+                      const handled =
+                        onTargetActivate !== undefined
+                          ? onTargetActivate(item.targetId)
+                          : revealAndFocusTarget(item.targetId);
+                      if (handled) event.preventDefault();
+                    }}
+                  >
+                    {text}
+                  </a>
+                )}
               </li>
             );
           },
@@ -1290,6 +1561,8 @@ export function ErrorSummary({
 }): ReactElement | null {
   const summary = useFormState();
   const sessionFields = useFormFields();
+  const layout = useLayout();
+  const wizard = useWizard();
   const declarations = fields ?? sessionFields;
   // The extras are part of the one list, not a second list beside it: the summary paints, counts
   // and marks the items the host states exactly as it does the session's own.
@@ -1307,6 +1580,25 @@ export function ErrorSummary({
     summaryId: issues.summaryId,
   });
   useEffect(() => {
+    return () => {
+      pendingStepTargets.delete(idPrefix);
+    };
+  }, [idPrefix]);
+  const activateTarget = (targetId: string): boolean => {
+    if (revealAndFocusTarget(targetId)) return true;
+    const targetStepId = stepIdForTarget(layout, declarations, idPrefix, targetId);
+    if (
+      targetStepId !== undefined &&
+      targetStepId !== wizard.stepId &&
+      isReachableWizardStep(wizard.steps, targetStepId)
+    ) {
+      pendingStepTargets.set(idPrefix, targetId);
+      wizard.setStepId(targetStepId);
+      return true;
+    }
+    return false;
+  };
+  useEffect(() => {
     if (!summary.verdictStated || summary.verdictSequence === handledSequence.current) return;
     handledSequence.current = summary.verdictSequence;
     // A submit that succeeded is not a refusal, even if a non-blocking failure remains. The
@@ -1318,7 +1610,7 @@ export function ErrorSummary({
     // on the submit button.
     const firstInvalid = firstInvalidControl(idPrefix);
     if (firstInvalid !== undefined) {
-      firstInvalid.focus();
+      revealAndFocusTarget(firstInvalid.id);
       return;
     }
     document.getElementById(issues.summaryId)?.focus();
@@ -1329,6 +1621,7 @@ export function ErrorSummary({
       failed={issues.failed}
       summaryId={issues.summaryId}
       announcementSequence={summary.verdictSequence}
+      onTargetActivate={activateTarget}
     />
   );
 }

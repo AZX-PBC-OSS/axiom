@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatePicker, TimeSegments } from '@azx-pbc/axiom-web';
+import { mountControl, storedValue } from './control-harness.js';
 
 afterEach(cleanup);
 
@@ -137,6 +138,41 @@ describe('the date picker', () => {
     if (!(input instanceof HTMLInputElement)) throw new Error('the date entry is not an input');
     expect(input.disabled).toBe(true);
   });
+
+  it('commits on Enter and clears to null without snapping back', () => {
+    const { container } = mountControl(
+      'date',
+      { primitive: 'date' },
+      {
+        initialValues: { f_value: '2026-09-10' },
+        locale: 'en',
+      },
+    );
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('10 September 2026');
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '2026-09-15' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(storedValue(container)).toBe('2026-09-15');
+    expect(input.value).toBe('15 September 2026');
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(storedValue(container)).toBeNull();
+    expect(input.value).toBe('');
+  });
+
+  it('still commits on Enter when mounted directly without onClear', () => {
+    const setValue = vi.fn();
+    render(<DatePicker {...dateProps} value="2026-09-01" setValue={setValue} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '2026-09-05' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(setValue).toHaveBeenCalledWith('2026-09-05');
+  });
 });
 
 describe('a numeric date entry', () => {
@@ -215,7 +251,7 @@ describe('the time segments', () => {
 
   it('adds a seconds segment and keeps the canonical three-part text', () => {
     const onChange = vi.fn();
-    render(
+    const { container } = render(
       <TimeSegments
         {...timeProps}
         seconds
@@ -224,7 +260,85 @@ describe('the time segments', () => {
         onChange={onChange}
       />,
     );
+    const separators = container.querySelectorAll('.ax-time-separator');
+    expect(separators).toHaveLength(2);
+    expect([...separators].map((node) => node.textContent)).toEqual([':', ':']);
     fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Seconds' }), { key: 'ArrowUp' });
     expect(onChange).toHaveBeenLastCalledWith('10:20:00');
+  });
+
+  it('guards Home, End, and digit entry when readOnly and exposes 1..12 range for 12-hour clocks', () => {
+    const onChange = vi.fn();
+    render(
+      <TimeSegments {...timeProps} locale="en-US" readOnly value="09:30" onChange={onChange} />,
+    );
+    const hours = screen.getByRole('spinbutton', { name: 'Hours' });
+    expect(hours.getAttribute('aria-valuemin')).toBe('1');
+    expect(hours.getAttribute('aria-valuemax')).toBe('12');
+
+    fireEvent.keyDown(hours, { key: 'Home' });
+    fireEvent.keyDown(hours, { key: 'End' });
+    fireEvent.keyDown(hours, { key: '5' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Increase/ })).toBeNull();
+  });
+
+  it.each([
+    ['09:30', 'Home', '01:30', '01', 'AM'],
+    ['09:30', 'End', '00:30', '12', 'AM'],
+    ['14:30', 'Home', '13:30', '01', 'PM'],
+    ['14:30', 'End', '12:30', '12', 'PM'],
+  ] as const)(
+    'keeps AM/PM and announced 1..12 endpoints consistent on %s with %s in 12-hour mode',
+    (initial, keyName, expectedWire, expectedDisplay, expectedPeriod) => {
+      function Harness(): ReactElement {
+        const [value, setValue] = useState<string>(initial);
+        return (
+          <>
+            <TimeSegments {...timeProps} locale="en-US" value={value} onChange={setValue} />
+            <output data-testid="time-value">{value}</output>
+          </>
+        );
+      }
+      render(<Harness />);
+      const hours = screen.getByRole('spinbutton', { name: 'Hours' });
+      fireEvent.keyDown(hours, { key: keyName });
+      expect(screen.getByTestId('time-value').textContent).toBe(expectedWire);
+      expect(hours.textContent).toBe(expectedDisplay);
+      expect(screen.getByRole('button', { name: expectedPeriod })).toBeDefined();
+    },
+  );
+
+  it('supports pointer steppers, digit typing, and clearing back to null while retaining focus in the group', () => {
+    function Harness(): ReactElement {
+      const [value, setValue] = useState<string | undefined>('09:30');
+      return (
+        <>
+          <TimeSegments
+            {...timeProps}
+            locale="de"
+            value={value}
+            onChange={(next) => setValue(next)}
+            onClear={() => setValue(undefined)}
+          />
+          <output data-testid="time-value">{value ?? 'null'}</output>
+        </>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stunden erhöhen' }));
+    expect(screen.getByTestId('time-value').textContent).toBe('10:30');
+
+    const minutes = screen.getByRole('spinbutton', { name: 'Minuten' });
+    fireEvent.keyDown(minutes, { key: '4' });
+    fireEvent.keyDown(minutes, { key: '5' });
+    expect(screen.getByTestId('time-value').textContent).toBe('10:45');
+
+    const clearButton = screen.getByRole('button', { name: 'Uhrzeit löschen' });
+    clearButton.focus();
+    fireEvent.click(clearButton);
+    expect(screen.getByTestId('time-value').textContent).toBe('null');
+    expect(screen.queryByRole('button', { name: 'Uhrzeit löschen' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Stunden' }));
   });
 });

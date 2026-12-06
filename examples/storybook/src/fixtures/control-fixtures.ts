@@ -258,6 +258,7 @@ export function rulesFor(state: ControlState): readonly CompiledRule[] {
       return [REQUIRED];
     case 'read-only':
     case 'masked':
+    case 'write_only':
       return [];
     case 'disabled':
       return [DISABLED];
@@ -272,6 +273,7 @@ export const CONTROL_STATES = [
   'read-only',
   'disabled',
   'masked',
+  'write_only',
 ] as const;
 
 export type ControlState = (typeof CONTROL_STATES)[number];

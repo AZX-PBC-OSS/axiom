@@ -4,6 +4,7 @@ import { App } from './App';
 import { CaptureFixture } from './capture-fixture';
 import { CatalogFixture } from './catalog-fixture';
 import { CheckpointFixture } from './checkpoint-fixture';
+import { ControlsFixture } from './controls-fixture';
 import { LayoutFixture } from './layout-fixture';
 import { startOfflineSupport } from './offline/register';
 import { applyTheme, readTheme } from './theme';
@@ -37,6 +38,8 @@ createRoot(container).render(
       <CatalogFixture />
     ) : fixture === 'capture' ? (
       <CaptureFixture {...(principal === undefined ? {} : { principal })} />
+    ) : fixture === 'controls' ? (
+      <ControlsFixture />
     ) : (
       <App {...(principal === undefined ? {} : { principal })} />
     )}

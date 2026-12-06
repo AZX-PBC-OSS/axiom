@@ -147,7 +147,6 @@ interface ManualMemberProps {
   readonly refusal: string | undefined;
   readonly disabled: boolean;
   readonly onChange: (text: string) => void;
-  readonly onBlur: () => void;
 }
 
 /** One manual latitude or longitude: its label, its range, and its own inline refusal. */
@@ -164,7 +163,6 @@ function ManualMember({
   refusal,
   disabled,
   onChange,
-  onBlur,
 }: ManualMemberProps): ReactElement {
   const refusalId = `${id}-refusal`;
   const described = [describedBy, hintId, refusal === undefined ? undefined : refusalId]
@@ -187,7 +185,6 @@ function ManualMember({
         {...(described === '' ? {} : { 'aria-describedby': described })}
         disabled={disabled}
         onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
-        onBlur={onBlur}
       />
       <p className="ax-hint" id={hintId}>
         {range}
@@ -443,6 +440,10 @@ export function CoordinateEditor({
       {...(describedBy === undefined || describedBy === ''
         ? {}
         : { 'aria-describedby': describedBy })}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        blur();
+      }}
     >
       <legend className="ax-label">{legend}</legend>
       {capturePosition === undefined ? null : (
@@ -481,7 +482,6 @@ export function CoordinateEditor({
           refusal={latitudeRefusal}
           disabled={disabled}
           onChange={(text) => change('latitude', text)}
-          onBlur={blur}
         />
         <ManualMember
           id={`${controlId}-longitude`}
@@ -496,7 +496,6 @@ export function CoordinateEditor({
           refusal={longitudeRefusal}
           disabled={disabled}
           onChange={(text) => change('longitude', text)}
-          onBlur={blur}
         />
       </div>
     </fieldset>

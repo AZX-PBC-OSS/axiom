@@ -23,6 +23,14 @@ const DEMO_STORE_LIMIT = 5_000_000;
  */
 const UPLOAD_DEADLINE_MS = 15_000;
 
+/** Resolves a stored media reference to its demo-server route when it carries a non-empty id. */
+export function mediaUrlOf(reference: Readonly<Record<string, unknown>>): string | undefined {
+  const id = reference['id'];
+  return typeof id === 'string' && id !== ''
+    ? apiPath(`/media/${encodeURIComponent(id)}`)
+    : undefined;
+}
+
 /** Whether a value carries the closed members a `media_ref` needs. */
 export function isMediaRecord(value: unknown): value is Readonly<Record<string, unknown>> & {
   readonly id: string;

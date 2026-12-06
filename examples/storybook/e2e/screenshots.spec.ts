@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CONTROL_STATES } from '../src/fixtures/control-fixtures.js';
 import { storyEntries, storyUrl, waitForStory } from './stories.js';
 import type { StoryEntry } from './stories.js';
 
@@ -14,8 +15,6 @@ import type { StoryEntry } from './stories.js';
  */
 
 const OUT = path.resolve('reports/storybook/controls');
-
-const TEXT_STATES = ['rest', 'invalid', 'required', 'read-only', 'disabled', 'masked'] as const;
 
 async function openStory(
   page: Page,
@@ -43,7 +42,7 @@ test.describe('@screenshots control matrix', () => {
     expect(text, 'the Controls/Text story is in the built index').toBeDefined();
     if (text === undefined) return;
 
-    for (const state of TEXT_STATES) {
+    for (const state of CONTROL_STATES) {
       await openStory(page, text, { state });
       await page.screenshot({
         path: path.join(OUT, `${text.id}--${state}.png`),

@@ -45,6 +45,8 @@ function accessFor(state: ControlState): readonly AccessEntry[] {
       return [{ fieldId: 'f_value', access: 'read_only' }];
     case 'masked':
       return [{ fieldId: 'f_value', access: 'masked' }];
+    case 'write_only':
+      return [{ fieldId: 'f_value', access: 'write_only' }];
     case 'rest':
     case 'invalid':
     case 'required':
@@ -68,6 +70,8 @@ function stateNote(state: ControlState): string {
       return 'Disabled: an enabled rule fails, which disables the affordance.';
     case 'masked':
       return 'Masked: access withholds the value; the host supplies the stand-in text.';
+    case 'write_only':
+      return 'Write-only: access withholds any stored value while letting the reader write a replacement.';
   }
 }
 

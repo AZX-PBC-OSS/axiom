@@ -20,7 +20,8 @@ import type { ControlFixture } from './control-harness.js';
  * The domain answers a page per request, so every case here reads what the loader was asked and
  * what the reader can see: the picker a combobox now paints, one request per settled text, a
  * page that never paints after its query moved, the busy and no-match sentences, and a record
- * that changes only when an option is chosen.
+ * that changes only when an option is chosen or the entry is cleared to empty (writing `null`
+ * and restoring the first page).
  */
 
 afterEach(() => {
@@ -462,7 +463,7 @@ describe('a host-sourced combobox', () => {
     expect(source.requests.at(-1)?.query).toBe(revived.value.trim());
   });
 
-  it('restores the first page when the reader clears the entry', async () => {
+  it('clears the committed value and restores the first page when the reader empties the entry', async () => {
     const source = sourceOf();
     const container = mountSearched(source, { initial: 'cable' });
     await settle();
@@ -473,8 +474,8 @@ describe('a host-sourced combobox', () => {
     await waitOutDebounce();
     expect(options(container).map((option) => option.textContent)).toEqual(['Bolt', 'Boiler']);
 
-    // Emptying the entry is a search for everything, not a clear of the answer: the committed
-    // value stays, and the domain is the first page the source offers again.
+    // Emptying the entry clears the committed value (matching static combobox) and restores the
+    // first page the source offers.
     fireEvent.change(input, { target: { value: '' } });
     await waitOutDebounce();
     await settle();
@@ -485,7 +486,7 @@ describe('a host-sourced combobox', () => {
       'Boiler',
       'Cable',
     ]);
-    expect(storedValue(container)).toBe('cable');
+    expect(storedValue(container)).toBeNull();
   });
 
   it('hands a page that marks an item unavailable to the choice list, which states the reason', async () => {
