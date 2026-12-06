@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-web",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "description": "The reference React 19 renderer for a compiled artifact: layout containers and controls with accessible markup, the copy and theme contracts a host overrides, over @azx-pbc/axiom-react.",
   "license": "MIT",
   "author": "AZX, PBC",

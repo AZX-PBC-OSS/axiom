@@ -3,6 +3,16 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.11](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.10...v0.0.11) (2026-12-06)
+
+
+### Fixed
+
+* **form-builder,studio:** repair authoring workflows, compact layout, rules, translations, and preview fixes ([#35](https://github.com/AZX-PBC-OSS/axiom/issues/35)) ([e137e6a](https://github.com/AZX-PBC-OSS/axiom/commit/e137e6a15d2e71e8563a69a97f417ca0063206bc))
+* **native:** improve control buffering, focus, wizard gating, RTL, and mobile journeys ([#34](https://github.com/AZX-PBC-OSS/axiom/issues/34)) ([f9e12e8](https://github.com/AZX-PBC-OSS/axiom/commit/f9e12e8e9fcfb6cc6ac1d94ad9716fc157cfcd2f))
+* **runtime,react,web,native:** omit hidden record and repeating-row members ([#37](https://github.com/AZX-PBC-OSS/axiom/issues/37)) ([446b49d](https://github.com/AZX-PBC-OSS/axiom/commit/446b49ddf265d409febeae7488d5cbbabe1dbbca)), closes [#36](https://github.com/AZX-PBC-OSS/axiom/issues/36)
+* **web:** repair control usability, picker bounds, a11y, and e2e coverage ([#32](https://github.com/AZX-PBC-OSS/axiom/issues/32)) ([ef8a54b](https://github.com/AZX-PBC-OSS/axiom/commit/ef8a54b62be752aef744d7345ef8e45ffe33d8ea))
+
 ## [0.0.10](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.9...v0.0.10) (2026-12-06)
 
 
