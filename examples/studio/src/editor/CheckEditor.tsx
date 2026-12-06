@@ -33,7 +33,7 @@ export interface CheckEditorItem {
   readonly message: string;
 }
 
-/** What one save carries: the check's own condition, its sentence, and a gate's items. */
+/** What one save carries: the check's own condition, its sentence, severity, and a gate's items. */
 export interface CheckEditorEdit {
   /**
    * The rule's own condition. For a gate this is the conjunction of its items whenever an item
@@ -41,6 +41,7 @@ export interface CheckEditorEdit {
    */
   readonly source: string;
   readonly message: string;
+  readonly severity?: AuthoringRule['severity'];
   /** A gate's items after the edit, absent for every other kind. */
   readonly items?: readonly CheckEditorItem[];
 }
@@ -110,6 +111,10 @@ export function CheckEditor(props: CheckEditorProps): ReactElement {
     declaredItems.length === 0 || statesMoreThanItems(props.rule.expr, declaredItems);
   const [message, setMessage] = useState(props.message);
   const [own, setOwn] = useState(props.rule.expr);
+  const [severity, setSeverity] = useState<NonNullable<AuthoringRule['severity']>>(
+    props.rule.severity ?? 'block',
+  );
+  const severityLabels = copy.ruleSurfaces.list.severity;
   const [items, setItems] = useState<readonly CheckEditorItem[]>(() =>
     declaredItems.map((item) => ({
       itemId: item.itemId,
@@ -163,6 +168,7 @@ export function CheckEditor(props: CheckEditorProps): ReactElement {
     props.onSave({
       source: ownSource,
       message: message.trim(),
+      ...(props.rule.kind === 'validate' ? { severity } : {}),
       ...(props.rule.gate === undefined
         ? {}
         : {
@@ -195,6 +201,27 @@ export function CheckEditor(props: CheckEditorProps): ReactElement {
           )}
         </Field>
       )}
+      {props.rule.kind === 'validate' && severityLabels !== undefined ? (
+        <Field id="edit-rule-severity" label={copy.rules.editSeverity}>
+          {(control) => (
+            <select
+              {...control}
+              className="ui-input"
+              value={severity}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value === 'block' || value === 'warn' || value === 'info') {
+                  setSeverity(value);
+                }
+              }}
+            >
+              <option value="block">{severityLabels.block}</option>
+              <option value="warn">{severityLabels.warn}</option>
+              <option value="info">{severityLabels.info}</option>
+            </select>
+          )}
+        </Field>
+      ) : null}
       {ownField ? (
         <Field
           id="edit-rule-condition"

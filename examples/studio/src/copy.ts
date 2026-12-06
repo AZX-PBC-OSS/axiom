@@ -248,6 +248,7 @@ export interface StudioCopy {
     editMessageRequired: string;
     /** What a check that raises no message says instead of a message field. */
     editNoMessage: string;
+    editSeverity: string;
     save: string;
     cancel: string;
   }>;
@@ -382,6 +383,10 @@ export interface StudioCopy {
     listAdd: string;
     listRemove: (name: string) => string;
     listPlaceholder: string;
+    /** Guided alternatives offered by the preview when an answer is blocked or unavailable. */
+    suggestionsHeading: string;
+    applySuggestion: (label: string) => string;
+    optionUnavailable: (option: string) => string;
   }>;
   readonly translations: Readonly<{
     /**
@@ -416,6 +421,13 @@ export interface StudioCopy {
     machineNote: string;
     /** The accessible label of one translation entry input. */
     entryLabel: (question: string, locale: string) => string;
+    /** Toggle to review and fix already-translated entries. */
+    showTranslated: string;
+    hideTranslated: string;
+    translatedHeading: string;
+    defaultBadge: string;
+    setDefaultLanguage: (locale: string) => string;
+    removeLanguage: (locale: string) => string;
   }>;
   /**
    * The machine-text debt the publish evidence states.
@@ -691,9 +703,15 @@ export interface StudioCopy {
     step: string;
     stepHelp: string;
     anyAmount: string;
+    invalidWholeNumber: string;
+    invalidDecimal: string;
+    invalidPositiveDecimal: string;
     choiceOrder: string;
     moveChoiceUp: (label: string) => string;
     moveChoiceDown: (label: string) => string;
+    retireChoice: (label: string) => string;
+    retireQuestion: (label: string) => string;
+    retiredBadge: string;
     availabilityLegend: string;
     availabilityHint: string;
     availabilityWriteSummary: string;
@@ -1016,6 +1034,7 @@ const EN: LocaleWords = {
     editConditionInvalid: 'This condition is not written correctly.',
     editMessageRequired: 'A message people will see cannot be empty.',
     editNoMessage: 'This check shows no message.',
+    editSeverity: 'When this fails',
     save: 'Save',
     cancel: 'Cancel',
   },
@@ -1125,6 +1144,9 @@ const EN: LocaleWords = {
     listAdd: 'Add',
     listRemove: (name) => `Remove ${name}`,
     listPlaceholder: 'Type an answer',
+    suggestionsHeading: 'Suggested fixes',
+    applySuggestion: (label) => `Apply ${label}`,
+    optionUnavailable: (option) => `${option} is unavailable.`,
   },
   translations: {
     summary: (missing, copied) => {
@@ -1146,6 +1168,12 @@ const EN: LocaleWords = {
     machineNote:
       'This copies the English text into each language that is missing it. A translator still has to replace it, and you cannot publish until they do. The host can waive the copied text instead.',
     entryLabel: (question, locale) => `${question} in ${locale}`,
+    showTranslated: 'Review translated sentences',
+    hideTranslated: 'Hide translated sentences',
+    translatedHeading: 'Already translated',
+    defaultBadge: 'Default',
+    setDefaultLanguage: (locale) => `Make ${locale} default`,
+    removeLanguage: (locale) => `Remove ${locale}`,
   },
   machineText: {
     title: 'Copied from English. Needs a translator',
@@ -1444,9 +1472,15 @@ const EN: LocaleWords = {
     step: 'Step',
     stepHelp: 'The amount the answer moves by.',
     anyAmount: 'Any amount',
+    invalidWholeNumber: 'Enter a whole number.',
+    invalidDecimal: 'Enter a valid number.',
+    invalidPositiveDecimal: 'Enter a number greater than zero.',
     choiceOrder: 'Choice order',
     moveChoiceUp: (label) => `Move ${label} up`,
     moveChoiceDown: (label) => `Move ${label} down`,
+    retireChoice: (label) => `Retire ${label}`,
+    retireQuestion: (label) => `Retire ${label}`,
+    retiredBadge: 'Retired',
     availabilityLegend: 'When a choice can be picked',
     availabilityHint:
       'A choice with no rule is always offered, so it needs no reason and no alternative. A choice that cannot be picked keeps the answer already given; nothing is cleared for the person filling the form.',
@@ -1751,6 +1785,7 @@ const ES: LocaleWords = {
     editConditionInvalid: 'Esta condición no está bien escrita.',
     editMessageRequired: 'Un mensaje que verán las personas no puede estar vacío.',
     editNoMessage: 'Esta comprobación no muestra ningún mensaje.',
+    editSeverity: 'Cuando falla',
     save: 'Guardar',
     cancel: 'Cancelar',
   },
@@ -1859,6 +1894,9 @@ const ES: LocaleWords = {
     listAdd: 'Añadir',
     listRemove: (name) => `Quitar ${name}`,
     listPlaceholder: 'Escriba una respuesta',
+    suggestionsHeading: 'Correcciones sugeridas',
+    applySuggestion: (label) => `Aplicar ${label}`,
+    optionUnavailable: (option) => `${option} no está disponible.`,
   },
   translations: {
     summary: (missing, copied) => {
@@ -1881,6 +1919,12 @@ const ES: LocaleWords = {
     machineNote:
       'Esto copia el texto en inglés a cada idioma al que le falta. Un traductor todavía tiene que sustituirlo, y no se puede publicar hasta que lo haga, o hasta que el host exima el texto copiado.',
     entryLabel: (question, locale) => `${question} en ${locale}`,
+    showTranslated: 'Revisar frases traducidas',
+    hideTranslated: 'Ocultar frases traducidas',
+    translatedHeading: 'Ya traducidas',
+    defaultBadge: 'Predeterminado',
+    setDefaultLanguage: (locale) => `Hacer ${locale} predeterminado`,
+    removeLanguage: (locale) => `Quitar ${locale}`,
   },
   machineText: {
     title: 'Copiado del inglés. Necesita un traductor',
@@ -2175,9 +2219,15 @@ const ES: LocaleWords = {
     step: 'Incremento',
     stepHelp: 'La cantidad en que cambia la respuesta.',
     anyAmount: 'Cualquier valor',
+    invalidWholeNumber: 'Escribe un número entero.',
+    invalidDecimal: 'Escribe un número válido.',
+    invalidPositiveDecimal: 'Escribe un número mayor que cero.',
     choiceOrder: 'Orden de las opciones',
     moveChoiceUp: (label) => `Subir ${label}`,
     moveChoiceDown: (label) => `Bajar ${label}`,
+    retireChoice: (label) => `Retirar ${label}`,
+    retireQuestion: (label) => `Retirar ${label}`,
+    retiredBadge: 'Retirada',
     availabilityLegend: 'Cuándo se puede elegir una opción',
     availabilityHint:
       'Una opción sin regla se ofrece siempre, así que no necesita motivo ni alternativa. Una opción que no se puede elegir conserva la respuesta ya dada; no se borra nada para la persona que rellena el formulario.',
@@ -2485,6 +2535,7 @@ const PT: LocaleWords = {
     editConditionInvalid: 'Esta condição não está bem escrita.',
     editMessageRequired: 'Uma mensagem que as pessoas verão não pode estar vazia.',
     editNoMessage: 'Esta verificação não mostra nenhuma mensagem.',
+    editSeverity: 'Quando falha',
     save: 'Guardar',
     cancel: 'Cancelar',
   },
@@ -2593,6 +2644,9 @@ const PT: LocaleWords = {
     listAdd: 'Adicionar',
     listRemove: (name) => `Remover ${name}`,
     listPlaceholder: 'Escreva uma resposta',
+    suggestionsHeading: 'Correções sugeridas',
+    applySuggestion: (label) => `Aplicar ${label}`,
+    optionUnavailable: (option) => `${option} não está disponível.`,
   },
   translations: {
     summary: (missing, copied) => {
@@ -2615,6 +2669,12 @@ const PT: LocaleWords = {
     machineNote:
       'Isto copia o texto em inglês para cada idioma a que falta. Um tradutor ainda tem de o substituir, e não é possível publicar até o fazer, ou até o host dispensar o texto copiado.',
     entryLabel: (question, locale) => `${question} em ${locale}`,
+    showTranslated: 'Rever frases traduzidas',
+    hideTranslated: 'Ocultar frases traduzidas',
+    translatedHeading: 'Já traduzidas',
+    defaultBadge: 'Predefinido',
+    setDefaultLanguage: (locale) => `Tornar ${locale} predefinido`,
+    removeLanguage: (locale) => `Remover ${locale}`,
   },
   machineText: {
     title: 'Copiado do inglês. Precisa de um tradutor',
@@ -2909,9 +2969,15 @@ const PT: LocaleWords = {
     step: 'Incremento',
     stepHelp: 'O valor em que a resposta muda.',
     anyAmount: 'Qualquer valor',
+    invalidWholeNumber: 'Escreva um número inteiro.',
+    invalidDecimal: 'Escreva um número válido.',
+    invalidPositiveDecimal: 'Escreva um número maior que zero.',
     choiceOrder: 'Ordem das opções',
     moveChoiceUp: (label) => `Mover ${label} para cima`,
     moveChoiceDown: (label) => `Mover ${label} para baixo`,
+    retireChoice: (label) => `Retirar ${label}`,
+    retireQuestion: (label) => `Retirar ${label}`,
+    retiredBadge: 'Retirada',
     availabilityLegend: 'Quando uma opção pode ser escolhida',
     availabilityHint:
       'Uma opção sem regra está sempre disponível, por isso não precisa de motivo nem alternativa. Uma opção indisponível mantém a resposta já dada; nada é apagado para quem preenche o formulário.',
@@ -3229,6 +3295,7 @@ const FR: LocaleWords = {
     editConditionInvalid: 'Cette condition n’est pas correctement écrite.',
     editMessageRequired: 'Un message que les personnes verront ne peut pas être vide.',
     editNoMessage: 'Cette vérification n’affiche aucun message.',
+    editSeverity: 'En cas d’échec',
     save: 'Enregistrer',
     cancel: 'Annuler',
   },
@@ -3340,6 +3407,9 @@ const FR: LocaleWords = {
     listAdd: 'Ajouter',
     listRemove: (name) => `Retirer ${name}`,
     listPlaceholder: 'Saisissez une réponse',
+    suggestionsHeading: 'Corrections suggérées',
+    applySuggestion: (label) => `Appliquer ${label}`,
+    optionUnavailable: (option) => `${option} n’est pas disponible.`,
   },
   translations: {
     summary: (missing, copied) => {
@@ -3362,6 +3432,12 @@ const FR: LocaleWords = {
     machineNote:
       'Cela copie le texte anglais dans chaque langue où il manque. Un traducteur doit encore le remplacer, et vous ne pouvez pas publier tant que ce n’est pas fait, ou que l’hôte déroge au texte copié.',
     entryLabel: (question, locale) => `${question} en ${locale}`,
+    showTranslated: 'Revoir les phrases traduites',
+    hideTranslated: 'Masquer les phrases traduites',
+    translatedHeading: 'Déjà traduites',
+    defaultBadge: 'Par défaut',
+    setDefaultLanguage: (locale) => `Définir ${locale} par défaut`,
+    removeLanguage: (locale) => `Retirer ${locale}`,
   },
   machineText: {
     title: 'Copié de l’anglais. Nécessite un traducteur',
@@ -3657,9 +3733,15 @@ const FR: LocaleWords = {
     step: 'Pas',
     stepHelp: 'L’écart entre deux valeurs.',
     anyAmount: 'N’importe quelle valeur',
+    invalidWholeNumber: 'Saisissez un nombre entier.',
+    invalidDecimal: 'Saisissez un nombre valide.',
+    invalidPositiveDecimal: 'Saisissez un nombre supérieur à zéro.',
     choiceOrder: 'Ordre des choix',
     moveChoiceUp: (label) => `Monter ${label}`,
     moveChoiceDown: (label) => `Descendre ${label}`,
+    retireChoice: (label) => `Retirer ${label}`,
+    retireQuestion: (label) => `Retirer ${label}`,
+    retiredBadge: 'Retirée',
     availabilityLegend: 'Quand un choix peut être sélectionné',
     availabilityHint:
       'Un choix sans règle est toujours proposé ; il n’a donc besoin ni de motif ni d’alternative. Un choix indisponible conserve la réponse déjà saisie ; rien n’est effacé pour la personne qui remplit le formulaire.',

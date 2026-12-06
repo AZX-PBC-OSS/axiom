@@ -7,7 +7,13 @@ import type {
 import { documentTextLocale, gateItemMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
 import type { EmittedRule } from '../rules/templates.js';
 import { HOST_MESSAGE_KEY } from '../rules/host-message.js';
-import type { ReadableRule, RuleContext, RuleField, RuleSection } from '../rules/types.js';
+import type {
+  ReadableRule,
+  RuleContext,
+  RuleField,
+  RuleSection,
+  RuleTable,
+} from '../rules/types.js';
 import { catalogueEntry, textInLocale } from './catalogue.js';
 
 /**
@@ -22,12 +28,14 @@ import { catalogueEntry, textInLocale } from './catalogue.js';
 const IDENTIFIER_MAX_LENGTH = 64;
 const CAPABILITY_RULE_PREFIX = 'r_cap_';
 
-/** Optional localisation overrides for `ruleContextOf`. */
+/** Optional localisation and host-dataset overrides for `ruleContextOf`. */
 export interface RuleContextOptions {
   /** Fallback label for a layout section that declares no title text. */
   readonly defaultSectionLabel?: string | undefined;
   /** Fallback label for a wizard step that declares no title text. */
   readonly defaultStepLabel?: string | undefined;
+  /** Host lookup/decision/set tables available to rules in this document. */
+  readonly tables?: readonly RuleTable[] | undefined;
 }
 
 /** Optional multi-locale translation settings for `commandsForRule`. */
@@ -167,6 +175,7 @@ export function ruleContextOf(
   return {
     fields: document.fields.map((field) => ruleFieldOf(document, field, locale)),
     sections: sectionsOf(document, locale, options),
+    ...(options?.tables === undefined ? {} : { tables: options.tables }),
   };
 }
 
@@ -304,7 +313,8 @@ export function commandsForRule(
   message: string,
   options?: RuleCommandOptions,
 ): readonly [AuthoringCommand, ...AuthoringCommand[]] {
-  const ruleId = rule.ruleId ?? `r_${rule.kind}`;
+  const ruleId =
+    rule.ruleId ?? (rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`);
   // The key the author named, unless it is the placeholder the host-driven builder emits.
   const authorKey =
     rule.messageKey === undefined || rule.messageKey === HOST_MESSAGE_KEY

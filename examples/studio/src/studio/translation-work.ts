@@ -100,6 +100,55 @@ function questionNames(
   return names;
 }
 
+/** One already-translated catalogue entry that a translator can review or fix. */
+export interface TranslatedRow {
+  readonly messageKey: string;
+  readonly locale: string;
+  /** The current text stored for `locale`. */
+  readonly text: string;
+  /** The default-locale text this entry translates. */
+  readonly sourceText: string;
+  readonly question: string | undefined;
+  readonly path: string;
+}
+
+/**
+ * Every non-default, already-translated catalogue entry (excluding outstanding copied rows).
+ */
+export function translatedRows(
+  document: AuthoringDocument,
+  machine: MachineTextEvidence = NO_MACHINE_TEXT,
+): readonly TranslatedRow[] {
+  const defaultLocale = defaultLocaleOf(document);
+  const locales = documentLocales(document).filter((locale) => locale !== defaultLocale);
+  if (locales.length === 0) return [];
+  const cards = fieldCards(document);
+  const questions = questionNames(document, cards, messageCardFieldIds(document));
+  const copiedKeys = new Set(machine.unwaived.map((row) => `${row.locale}\u0000${row.messageKey}`));
+  const rows: TranslatedRow[] = [];
+  for (const [messageKey, entry] of Object.entries(document.messages)) {
+    const sourceText = entry[defaultLocale] ?? '';
+    for (const locale of locales) {
+      const text = entry[locale];
+      if (text === undefined || text === '') continue;
+      if (copiedKeys.has(`${locale}\u0000${messageKey}`)) continue;
+      rows.push({
+        messageKey,
+        locale,
+        text,
+        sourceText,
+        question: questions.get(messageKey),
+        path: cataloguePath(messageKey),
+      });
+    }
+  }
+  rows.sort(
+    (left, right) =>
+      left.locale.localeCompare(right.locale) || left.messageKey.localeCompare(right.messageKey),
+  );
+  return rows;
+}
+
 /**
  * The outstanding translation work, from the document and the machine-text ledger.
  *

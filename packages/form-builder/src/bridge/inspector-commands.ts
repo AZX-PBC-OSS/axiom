@@ -261,43 +261,67 @@ function boundCommands(
   const declaration: FieldDeclarationSpec = {
     ...(bounds.minLength === undefined
       ? {}
-      : {
-          minLength: bounds.minLength,
-          minLengthMessageKey: minLengthKey,
-        }),
+      : bounds.minLength === null
+        ? { minLength: null, minLengthMessageKey: null }
+        : {
+            minLength: bounds.minLength,
+            minLengthMessageKey: minLengthKey,
+          }),
     ...(bounds.maxLength === undefined
       ? {}
-      : {
-          maxLength: bounds.maxLength,
-          maxLengthMessageKey: maxLengthKey,
-        }),
+      : bounds.maxLength === null
+        ? { maxLength: null, maxLengthMessageKey: null }
+        : {
+            maxLength: bounds.maxLength,
+            maxLengthMessageKey: maxLengthKey,
+          }),
     ...(bounds.minItems === undefined ? {} : { minItems: bounds.minItems }),
     ...(bounds.maxItems === undefined ? {} : { maxItems: bounds.maxItems }),
     ...(bounds.minimum === undefined
       ? {}
-      : {
-          minimum: bounds.minimum,
-          minimumMessageKey: minimumKey,
-        }),
+      : bounds.minimum === null
+        ? { minimum: null, minimumMessageKey: null }
+        : {
+            minimum: bounds.minimum,
+            minimumMessageKey: minimumKey,
+          }),
     ...(bounds.maximum === undefined
       ? {}
-      : {
-          maximum: bounds.maximum,
-          maximumMessageKey: maximumKey,
-        }),
+      : bounds.maximum === null
+        ? { maximum: null, maximumMessageKey: null }
+        : {
+            maximum: bounds.maximum,
+            maximumMessageKey: maximumKey,
+          }),
   };
 
   const messages: AuthoringCommand[] = [];
-  if (bounds.minLength !== undefined && !hasMessageInLocale(document, minLengthKey, locale)) {
+  if (
+    bounds.minLength !== undefined &&
+    bounds.minLength !== null &&
+    !hasMessageInLocale(document, minLengthKey, locale)
+  ) {
     messages.push(setGeneratedMessage(minLengthKey, 'minLength', locale, generatedText));
   }
-  if (bounds.maxLength !== undefined && !hasMessageInLocale(document, maxLengthKey, locale)) {
+  if (
+    bounds.maxLength !== undefined &&
+    bounds.maxLength !== null &&
+    !hasMessageInLocale(document, maxLengthKey, locale)
+  ) {
     messages.push(setGeneratedMessage(maxLengthKey, 'maxLength', locale, generatedText));
   }
-  if (bounds.minimum !== undefined && !hasMessageInLocale(document, minimumKey, locale)) {
+  if (
+    bounds.minimum !== undefined &&
+    bounds.minimum !== null &&
+    !hasMessageInLocale(document, minimumKey, locale)
+  ) {
     messages.push(setGeneratedMessage(minimumKey, 'minimum', locale, generatedText));
   }
-  if (bounds.maximum !== undefined && !hasMessageInLocale(document, maximumKey, locale)) {
+  if (
+    bounds.maximum !== undefined &&
+    bounds.maximum !== null &&
+    !hasMessageInLocale(document, maximumKey, locale)
+  ) {
     messages.push(setGeneratedMessage(maximumKey, 'maximum', locale, generatedText));
   }
 

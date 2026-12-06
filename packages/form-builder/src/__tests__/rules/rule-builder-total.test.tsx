@@ -98,4 +98,68 @@ describe('calculate a total', () => {
     });
     expect(outcome).toMatchObject({ ok: true });
   });
+
+  it('renders a disabled placeholder option when field, table, column or section selections are stale', () => {
+    const staleTotal: RuleTemplateDraft = {
+      template: 'calculate-total',
+      fieldId: '',
+      tableFieldId: 'f_removed_table',
+      columnFieldId: '',
+    };
+    const { rerender } = render(
+      <RuleBuilder
+        id="stale-selection"
+        value={staleTotal}
+        context={CONTEXT}
+        onChange={() => undefined}
+        onCommit={() => undefined}
+      />,
+    );
+
+    const targetSelect = screen.getByLabelText('Question to total') as HTMLSelectElement;
+    const tableSelect = screen.getByLabelText('Table') as HTMLSelectElement;
+    expect(targetSelect.value).toBe('');
+    expect(targetSelect.options[0]?.disabled).toBe(true);
+    expect(tableSelect.value).toBe('');
+    expect(tableSelect.options[0]?.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Add check' })).toHaveProperty('disabled', true);
+
+    const staleColumn: RuleTemplateDraft = {
+      template: 'calculate-total',
+      fieldId: 'f_amount',
+      tableFieldId: 'f_items',
+      columnFieldId: 'f_deleted_col',
+    };
+    rerender(
+      <RuleBuilder
+        id="stale-selection"
+        value={staleColumn}
+        context={CONTEXT}
+        onChange={() => undefined}
+        onCommit={() => undefined}
+      />,
+    );
+    const columnSelect = screen.getByLabelText('Column') as HTMLSelectElement;
+    expect(columnSelect.value).toBe('');
+    expect(columnSelect.options[0]?.disabled).toBe(true);
+
+    const staleSection: RuleTemplateDraft = {
+      template: 'show-hide',
+      mode: 'show',
+      target: { kind: 'section', sectionId: 's_removed' },
+      condition: { kind: 'predicate', predicate: { fieldId: 'f_count', operator: 'is_not_empty' } },
+    };
+    rerender(
+      <RuleBuilder
+        id="stale-selection"
+        value={staleSection}
+        context={CONTEXT}
+        onChange={() => undefined}
+        onCommit={() => undefined}
+      />,
+    );
+    const sectionSelect = screen.getByLabelText('A section') as HTMLSelectElement;
+    expect(sectionSelect.value).toBe('');
+    expect(sectionSelect.options[0]?.disabled).toBe(true);
+  });
 });

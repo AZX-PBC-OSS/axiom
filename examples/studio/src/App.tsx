@@ -202,6 +202,37 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
     session.setPublished(props.publishedMode ? effectivePublished : undefined);
   }, [session, props.publishedMode, effectivePublished]);
 
+  // Document-level Undo/Redo shortcuts when focus is outside editable text inputs and CodeMirror.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const isUndo = key === 'z' && !event.shiftKey;
+      const isRedo =
+        (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey && !event.metaKey);
+      if (!isUndo && !isRedo) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('.cm-editor') !== null
+        ) {
+          return;
+        }
+      }
+      event.preventDefault();
+      if (isUndo) session.undo();
+      else session.redo();
+    };
+    globalThis.addEventListener('keydown', onKeyDown);
+    return () => globalThis.removeEventListener('keydown', onKeyDown);
+  }, [session]);
+
   const state = useDraft(session);
   const history = useHistory(session);
   const document = state.document;
@@ -366,6 +397,7 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
           document={document}
           declaredLocales={declared}
           work={commands.translation}
+          machineText={commands.machineText}
           actor={STUDIO_ACTOR}
           refusal={refusal}
           session={session}

@@ -1115,6 +1115,61 @@ button:not(
   outline-offset: var(--ax-focus-ring-offset);
 }
 
+.ax-preview-suggestions {
+  display: grid;
+  gap: var(--ax-space-2);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+}
+
+.ax-preview-suggestions__heading {
+  margin: 0;
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-preview-suggestions ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-preview-unavailable {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: var(--ax-space-1) 0 0;
+  padding-inline-start: var(--ax-space-4);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.ax-language-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-language-list > li {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-1);
+}
+
+.ax-translated-review {
+  display: grid;
+  gap: var(--ax-space-2);
+  margin-block-start: var(--ax-space-3);
+}
+
 /* The preview's actions are the product's, not the browser's: a wizard page, a row action, a
    capture and the test submission share one control. The announced summary's links are excluded
    because they are text, not actions. */
@@ -2335,19 +2390,24 @@ body,
   }
 }
 
-/* A phone keeps the one publish action and the form's name; the readiness check, the version
-   bump and the published-edition chip are desktop affordances that would otherwise clip the
-   primary action. */
+/* A phone keeps Settings, Undo, Redo, Publish, and the form's name; the readiness check, the
+   version bump and the published-edition chip are desktop affordances that would otherwise clip
+   the primary actions. */
 @media (max-width: 700px) {
+  .studio-header {
+    gap: var(--ui-space-2);
+    padding: 0 var(--ui-space-3);
+  }
+
+  .studio-header__actions {
+    gap: var(--ui-space-1);
+  }
+
   .studio-product {
     display: none;
   }
 
   .studio-header__identity .ui-chip {
-    display: none;
-  }
-
-  .studio-header__actions .ui-icon-button.ui-icon-button {
     display: none;
   }
 

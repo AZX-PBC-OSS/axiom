@@ -787,3 +787,109 @@ describe('a refused edit', () => {
     expect(draft().messages[labelKey]?.['en']).toBe('Alternative 1');
   });
 });
+
+describe('preview option availability and guided alternatives', () => {
+  it('disables unavailable options with their reason and applies a guided suggestion live', async () => {
+    const container = openSurvey();
+    const initial = draft();
+    const imported: AuthoringDocument = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.fieldId !== 'f_score' || field.options === undefined
+          ? field
+          : {
+              ...field,
+              options: field.options.map((option) =>
+                option.code === 5
+                  ? {
+                      ...option,
+                      availableWhen: 'f_ease >= 4',
+                      unavailableMessageKey: 'option.f_score.p5.unavailable',
+                    }
+                  : option,
+              ),
+            },
+      ),
+      rules: [
+        ...(initial.rules ?? []),
+        {
+          ruleId: 'r_ease_for_top_score',
+          kind: 'validate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'rule.r_ease_for_top_score',
+          expr: 'f_score != 5 || f_ease >= 4',
+          suggests: [
+            {
+              labelKey: 'rule.r_ease_for_top_score.suggestion.raise_ease',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_ease' }, value: '4' }],
+            },
+          ],
+        },
+      ],
+      messages: {
+        ...initial.messages,
+        'option.f_score.p5.unavailable': {
+          en: 'Needs an ease rating of 4 or higher.',
+          es: 'Necesita una facilidad de 4 o más.',
+          pt: 'Precisa de facilidade 4 ou superior.',
+          fr: 'Nécessite une facilité de 4 ou plus.',
+        },
+        'rule.r_ease_for_top_score': {
+          en: 'A top score requires ease of at least 4.',
+          es: 'Una nota máxima requiere facilidad de al menos 4.',
+          pt: 'A pontuação máxima exige facilidade de pelo menos 4.',
+          fr: 'La note maximale exige une facilité d’au moins 4.',
+        },
+        'rule.r_ease_for_top_score.suggestion.raise_ease': {
+          en: 'Set ease to 4',
+          es: 'Fijar facilidad en 4',
+          pt: 'Definir facilidade para 4',
+          fr: 'Définir la facilité sur 4',
+        },
+      },
+    };
+    await importDraft(imported);
+
+    const previewTab = [...container.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (tab) => tab.textContent?.trim() === 'Preview',
+    );
+    expect(previewTab).toBeDefined();
+    fireEvent.mouseDown(previewTab as Element, { button: 0 });
+
+    const preview = container.querySelector<HTMLElement>('[data-studio-preview="live"]');
+    expect(preview).not.toBeNull();
+    const scoreControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_score"] select',
+    );
+    const easeControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_ease"] select',
+    );
+    expect(scoreControl).not.toBeNull();
+    expect(easeControl).not.toBeNull();
+
+    // Select ease=2 so option 5 becomes unavailable and disabled with its localized reason.
+    fireEvent.change(easeControl as HTMLSelectElement, { target: { value: '2' } });
+    const optionFive = [...(scoreControl?.options ?? [])].find((opt) => opt.value === '5');
+    expect(optionFive?.disabled).toBe(true);
+    expect(optionFive?.textContent).toContain('Needs an ease rating of 4 or higher.');
+    expect(preview?.querySelector('[data-unavailable-option="5"]')?.textContent).toContain(
+      'Needs an ease rating of 4 or higher.',
+    );
+
+    // Picking score=5 while ease=2 triggers the suggestion-bearing rule blocker; clicking the
+    // guided fix applies the proposal live and clears the unavailability and blocker.
+    fireEvent.change(scoreControl as HTMLSelectElement, { target: { value: '5' } });
+    const suggestionButton = preview?.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
+    );
+    expect(suggestionButton).not.toBeNull();
+    expect(suggestionButton?.textContent).toBe('Apply Set ease to 4');
+    fireEvent.click(suggestionButton as HTMLButtonElement);
+
+    expect(easeControl?.value).toBe('4');
+    expect(preview?.querySelector('[data-unavailable-option="5"]')).toBeNull();
+    expect(preview?.querySelector('[data-preview-suggestions]')).toBeNull();
+  });
+});

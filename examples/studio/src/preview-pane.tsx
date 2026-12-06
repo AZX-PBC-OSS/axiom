@@ -10,7 +10,17 @@ import {
   useLocaleAttributes,
 } from '@azx-pbc/axiom-react';
 import type { RenderErrorSummaryNode, RenderTranslate } from '@azx-pbc/axiom-react';
-import type { AccessOverlay, CompiledField, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
+import { assertNever } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessOverlay,
+  CompiledField,
+  EngineOperation,
+  EvaluatedSuggestion,
+  FieldAccess,
+  FormBlocker,
+  SuggestedOperation,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import type {
@@ -279,7 +289,12 @@ function LiveSurface(props: {
       dir={attributes.dir}
     >
       {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
-      <PreviewSummary locale={props.locale} fields={fields} summaryId={summaryId} />
+      <PreviewSummary
+        locale={props.locale}
+        fields={fields}
+        summaryId={summaryId}
+        onValueChange={props.onValueChange}
+      />
       <LayoutTree fields={fields} locale={props.locale} onValueChange={props.onValueChange} />
       {props.children}
       <PreviewSubmit locale={props.locale} summaryId={summaryId} />
@@ -291,6 +306,64 @@ function LiveSurface(props: {
 function usePreviewTranslate(locale: string): RenderTranslate {
   const format = useFormatMessage(locale);
   return useMemo(() => (key, params) => format(key, params ?? {}), [format]);
+}
+
+/** Maps one evaluated alternative write into an engine user operation. */
+function suggestedToEngineOperation(operation: SuggestedOperation): EngineOperation {
+  switch (operation.kind) {
+    case 'value':
+      return { kind: 'value', ref: operation.ref, value: operation.value, origin: 'user' };
+    case 'null':
+      return { kind: 'null', ref: operation.ref, origin: 'user' };
+    case 'remove':
+      return { kind: 'remove', ref: operation.ref, origin: 'user' };
+    case 'append':
+      return { kind: 'append', fieldId: operation.fieldId, value: operation.row, origin: 'user' };
+    case 'removeRow':
+      return {
+        kind: 'removeRow',
+        fieldId: operation.fieldId,
+        rowKey: operation.rowKey,
+        origin: 'user',
+      };
+    default:
+      return assertNever(operation);
+  }
+}
+
+/** Unique top-level field ids touched by a suggestion's operations. */
+function affectedFieldIdsOf(operations: readonly SuggestedOperation[]): readonly string[] {
+  const ids = new Set<string>();
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'value':
+      case 'null':
+      case 'remove':
+        ids.add(operation.ref.fieldId);
+        break;
+      case 'append':
+      case 'removeRow':
+        ids.add(operation.fieldId);
+        break;
+      default:
+        assertNever(operation);
+    }
+  }
+  return [...ids];
+}
+
+/** Every guided alternative carried by the active blockers. */
+function blockerSuggestionsOf(blockers: readonly FormBlocker[]): readonly EvaluatedSuggestion[] {
+  const found: EvaluatedSuggestion[] = [];
+  for (const blocker of blockers) {
+    if (
+      (blocker.kind === 'rule' || blocker.kind === 'unavailableOption') &&
+      blocker.suggestions !== undefined
+    ) {
+      found.push(...blocker.suggestions);
+    }
+  }
+  return found;
 }
 
 /**
@@ -306,6 +379,7 @@ function PreviewSummary(props: {
   readonly locale: string;
   readonly fields: readonly CompiledField[];
   readonly summaryId: string;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
   const summary = useFormState();
   const copy = useStudioCopy();
@@ -333,6 +407,7 @@ function PreviewSummary(props: {
       }),
     [errors, props.fields, translate, idPrefix, props.summaryId],
   );
+  const suggestions = useMemo(() => blockerSuggestionsOf(summary.blockers), [summary.blockers]);
   const blocked = summary.blockers.length > 0;
   return (
     <>
@@ -350,7 +425,62 @@ function PreviewSummary(props: {
             : ` \u2014 ${copy.preview.notDecided}`}
       </p>
       {issues === undefined ? null : <PreviewIssues issues={issues} summaryId={props.summaryId} />}
+      {suggestions.length === 0 ? null : (
+        <PreviewSuggestions
+          suggestions={suggestions}
+          translate={translate}
+          onValueChange={props.onValueChange}
+        />
+      )}
     </>
+  );
+}
+
+/** Guided alternatives the current blockers offer, applied through `form.propose`. */
+function PreviewSuggestions(props: {
+  readonly suggestions: readonly EvaluatedSuggestion[];
+  readonly translate: RenderTranslate;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const form = useFormHandle();
+  const apply = (suggestion: EvaluatedSuggestion): void => {
+    const operations = suggestion.operations.map(suggestedToEngineOperation);
+    const proposal = form.propose(operations);
+    if (proposal.outcome !== 'proposed') return;
+    const outcome = form.applyProposal(proposal);
+    if (outcome.outcome !== 'committed') return;
+    const values = form.getValues();
+    for (const fieldId of affectedFieldIdsOf(suggestion.operations)) {
+      props.onValueChange(fieldId, values[fieldId]);
+    }
+  };
+  return (
+    <div
+      className="ax-preview-suggestions"
+      role="region"
+      aria-label={copy.preview.suggestionsHeading}
+      data-preview-suggestions=""
+    >
+      <p className="ax-preview-suggestions__heading">{copy.preview.suggestionsHeading}</p>
+      <ul>
+        {withKeys(props.suggestions, (suggestion) => suggestion.labelKey).map(({ item, key }) => {
+          const label = props.translate(item.labelKey);
+          return (
+            <li key={key}>
+              <button
+                type="button"
+                data-preview-suggestion={item.labelKey}
+                disabled={item.disabledReason !== undefined}
+                onClick={() => apply(item)}
+              >
+                {copy.preview.applySuggestion(label)}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

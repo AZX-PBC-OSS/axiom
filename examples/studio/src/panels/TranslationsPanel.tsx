@@ -1,16 +1,23 @@
-import type { AuthoringDocument, AuthoringRefusal, DispatchOutcome } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoringDocument,
+  AuthoringRefusal,
+  DispatchOutcome,
+  TranslationEntry as BuilderTranslationEntry,
+} from '@azx-pbc/axiom-builder';
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useStudioCopy } from '../copy.js';
 import { PageFrame } from '../editor/PageFrame.js';
 import { RefusalNotice } from '../refusal-view.js';
 import type { CommandOutcome } from '../studio/authoring.js';
 import { copiedRecords } from '../studio/machine-text.js';
-import type { MachineTextRecord } from '../studio/machine-text.js';
+import type { MachineTextEvidence, MachineTextRecord } from '../studio/machine-text.js';
 import type { DraftSession } from '../studio/session.js';
-import type { TranslationRow, TranslationWork } from '../studio/translation-work.js';
+import { translatedRows } from '../studio/translation-work.js';
+import type { TranslatedRow, TranslationRow, TranslationWork } from '../studio/translation-work.js';
 import { missingReport } from '../studio/translations.js';
 import { Button } from '../ui/Button.js';
+import { Chip } from '../ui/Chip.js';
 import { Field } from '../ui/Field.js';
 import { Input } from '../ui/Input.js';
 
@@ -44,7 +51,10 @@ function TranslationEntry(props: {
   const commit = (): void => {
     const text = (edit ?? '').trim();
     setEdit(undefined);
-    if (text === '' || text === row.sentence) return;
+    if (text === '') return;
+    // A copied row is pre-populated with `row.sentence`; blurring without editing leaves it copied.
+    // A missing row accepts any non-empty translation, including cognates matching the default text.
+    if (row.state === 'copied' && text === row.sentence) return;
     props.onTranslate(row.messageKey, row.locale, text);
   };
   return (
@@ -87,6 +97,58 @@ function TranslationEntry(props: {
   );
 }
 
+/** One already-translated entry, editable in place to fix typos. */
+function TranslatedEntry(props: {
+  readonly row: TranslatedRow;
+  readonly onTranslate: (messageKey: string, locale: string, text: string) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const { row } = props;
+  const [edit, setEdit] = useState<string | undefined>(undefined);
+  const draft = edit ?? row.text;
+  const commit = (): void => {
+    const text = (edit ?? '').trim();
+    setEdit(undefined);
+    if (text === '' || text === row.text) return;
+    props.onTranslate(row.messageKey, row.locale, text);
+  };
+  return (
+    <li
+      data-translation-row=""
+      data-translation-state="translated"
+      data-locale={row.locale}
+      data-message-key={row.messageKey}
+    >
+      <p>
+        <strong>{row.question ?? copy.translations.wholeForm}</strong>{' '}
+        <span className="ax-muted">({row.locale.toUpperCase()})</span>
+      </p>
+      {row.sourceText === '' ? null : <p className="ax-muted">{row.sourceText}</p>}
+      <label className="ax-field">
+        <span className="ax-field__label">
+          {copy.translations.entryLabel(
+            row.question ?? copy.translations.wholeForm,
+            row.locale.toUpperCase(),
+          )}
+        </span>
+        <Input
+          value={draft}
+          onChange={(event) => setEdit(event.currentTarget.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') setEdit(undefined);
+          }}
+        />
+      </label>
+      <details className="ax-advanced" data-developer-surface="">
+        <summary>{copy.workspace.advanced}</summary>
+        <code>{row.path}</code>
+      </details>
+    </li>
+  );
+}
+
 /**
  * The translation work list: every sentence that still owes a translator.
  *
@@ -100,10 +162,14 @@ function TranslationEntry(props: {
  */
 function TranslationWorkPanel(props: {
   readonly work: TranslationWork;
+  readonly translated: readonly TranslatedRow[];
   /** Every language the draft declares, in declaration order. */
   readonly locales: readonly string[];
+  readonly defaultLocale: string;
   /** Declares one more language; its missing texts become rows here. */
   readonly onAddLocale: (locale: string) => LocaleAddition;
+  readonly onSetDefaultLocale: (locale: string) => void;
+  readonly onRemoveLocale: (locale: string) => void;
   readonly onCopyFromEnglish: () => void;
   /** Writes one translator's sentence under one declared language. */
   readonly onTranslate: (messageKey: string, locale: string, text: string) => void;
@@ -112,6 +178,7 @@ function TranslationWorkPanel(props: {
   const { work } = props;
   const [newLocale, setNewLocale] = useState('');
   const [addition, setAddition] = useState<LocaleAddition | undefined>(undefined);
+  const [showTranslated, setShowTranslated] = useState(false);
   const tag = newLocale.trim();
   const canAdd = tag !== '' && !props.locales.includes(tag);
   const additionProblem =
@@ -141,11 +208,39 @@ function TranslationWorkPanel(props: {
       <div className="ax-language-bar" data-translation-languages="">
         <p className="ax-eyebrow">{copy.translations.languages}</p>
         <ul className="ax-language-list">
-          {props.locales.map((locale) => (
-            <li key={locale} data-language={locale}>
-              {locale.toUpperCase()}
-            </li>
-          ))}
+          {props.locales.map((locale) => {
+            const isDefault = locale === props.defaultLocale;
+            const upper = locale.toUpperCase();
+            return (
+              <li
+                key={locale}
+                data-language-item={locale}
+                data-default-language={isDefault ? 'true' : undefined}
+              >
+                <span data-language={locale}>{upper}</span>
+                {isDefault ? (
+                  <Chip>{copy.translations.defaultBadge}</Chip>
+                ) : (
+                  <>
+                    <Button
+                      variant="ghost"
+                      data-set-default-language={locale}
+                      onClick={() => props.onSetDefaultLocale(locale)}
+                    >
+                      {copy.translations.setDefaultLanguage(upper)}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      data-remove-language={locale}
+                      onClick={() => props.onRemoveLocale(locale)}
+                    >
+                      {copy.translations.removeLanguage(upper)}
+                    </Button>
+                  </>
+                )}
+              </li>
+            );
+          })}
         </ul>
         <form
           className="ax-actions"
@@ -222,6 +317,32 @@ function TranslationWorkPanel(props: {
           {copy.machineText.waived(work.acceptedCount)}
         </p>
       )}
+      {props.translated.length === 0 ? null : (
+        <div className="ax-translated-review">
+          <Button
+            variant="ghost"
+            data-toggle-translated=""
+            aria-expanded={showTranslated}
+            onClick={() => setShowTranslated((current) => !current)}
+          >
+            {showTranslated ? copy.translations.hideTranslated : copy.translations.showTranslated}
+          </Button>
+          {!showTranslated ? null : (
+            <>
+              <h5>{copy.translations.translatedHeading}</h5>
+              <ul className="ax-translation-work" data-translated-list="">
+                {props.translated.map((row) => (
+                  <TranslatedEntry
+                    key={`translated:${row.locale}:${row.messageKey}`}
+                    row={row}
+                    onTranslate={props.onTranslate}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -230,6 +351,7 @@ export interface TranslationsPanelProps {
   readonly document: AuthoringDocument;
   readonly declaredLocales: readonly string[];
   readonly work: TranslationWork;
+  readonly machineText: MachineTextEvidence;
   readonly actor: string;
   readonly refusal: AuthoringRefusal | undefined;
   readonly session: DraftSession;
@@ -253,25 +375,29 @@ export function TranslationsPanel(props: TranslationsPanelProps): ReactElement {
    * panel states what it wrote and what a translator must replace.
    */
   const copyMissingFromEnglish = (): void => {
-    const defaultLocale = document.defaultLocale ?? 'en';
+    const defaultLocale = document.defaultLocale ?? declaredLocales[0] ?? 'en';
     const copiedAt = new Date().toISOString();
-    const written: { messageKey: string; locale: string }[] = [];
+    const translations: BuilderTranslationEntry[] = [];
     for (const entry of missingReport(document)) {
       for (const key of entry.keys) {
         const text = document.messages[key]?.[defaultLocale];
         if (text === undefined || text === '') continue;
-        const outcome = session.dispatch({
-          kind: 'setMessageText',
-          messageKey: key,
-          locale: entry.locale,
-          text,
-        });
-        props.onApplyOutcome(outcome);
-        if (outcome.ok) written.push({ messageKey: key, locale: entry.locale });
+        translations.push({ messageKey: key, locale: entry.locale, text });
       }
     }
+    if (translations.length === 0) return;
+    // One bulk `importTranslations` command records a single undo step instead of N individual edits.
+    const outcome = session.dispatch({ kind: 'importTranslations', translations });
+    props.onApplyOutcome(outcome);
+    if (!outcome.ok) return;
+    session.seal();
     props.onRememberMachine(
-      copiedRecords({ document, entries: written, recordedBy: props.actor, recordedAt: copiedAt }),
+      copiedRecords({
+        document,
+        entries: translations.map(({ messageKey, locale }) => ({ messageKey, locale })),
+        recordedBy: props.actor,
+        recordedAt: copiedAt,
+      }),
     );
   };
 
@@ -302,6 +428,7 @@ export function TranslationsPanel(props: TranslationsPanelProps): ReactElement {
         defaultLocale,
       }),
     );
+    if (outcome.accepted) session.seal();
     return outcome.accepted ? 'added' : 'refused';
   };
 
@@ -318,6 +445,39 @@ export function TranslationsPanel(props: TranslationsPanelProps): ReactElement {
     session.seal();
   };
 
+  const defaultLocale = document.defaultLocale ?? declaredLocales[0] ?? 'en';
+
+  const setDefaultLocale = (nextDefault: string): void => {
+    if (nextDefault === defaultLocale || !declaredLocales.includes(nextDefault)) return;
+    props.onApplyOutcome(
+      session.dispatch({
+        kind: 'setLocales',
+        locales: declaredLocales,
+        defaultLocale: nextDefault,
+      }),
+    );
+    session.seal();
+  };
+
+  const removeLocale = (localeToRemove: string): void => {
+    if (localeToRemove === defaultLocale || declaredLocales.length <= 1) return;
+    const remaining = declaredLocales.filter((entry) => entry !== localeToRemove);
+    if (remaining.length === 0) return;
+    props.onApplyOutcome(
+      session.dispatch({
+        kind: 'setLocales',
+        locales: remaining,
+        defaultLocale,
+      }),
+    );
+    session.seal();
+  };
+
+  const translated = useMemo(
+    () => translatedRows(document, props.machineText),
+    [document, props.machineText],
+  );
+
   return (
     <PageFrame
       section="translations"
@@ -326,8 +486,12 @@ export function TranslationsPanel(props: TranslationsPanelProps): ReactElement {
     >
       <TranslationWorkPanel
         work={props.work}
+        translated={translated}
         locales={declaredLocales}
+        defaultLocale={defaultLocale}
         onAddLocale={addLocale}
+        onSetDefaultLocale={setDefaultLocale}
+        onRemoveLocale={removeLocale}
         onCopyFromEnglish={copyMissingFromEnglish}
         onTranslate={translateEntry}
       />

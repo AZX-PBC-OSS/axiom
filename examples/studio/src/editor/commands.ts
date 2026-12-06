@@ -640,15 +640,16 @@ export function addContainer(
   };
 }
 
-/** Renames one container by writing its title key, or re-states a group's columns. */
+/** Renames one container or layout leaf (`heading`/`callout`) by writing its message key. */
 export function setContainerTitle(
-  document: AuthoringDocument,
+  _document: AuthoringDocument,
   node: IndexedLayoutNode,
   text: string,
   locale: string,
 ): AuthoringCommand | undefined {
-  if (node.titleKey === undefined) return undefined;
-  return titleCommand(node.titleKey, text, locale);
+  const key = node.titleKey ?? node.textKey;
+  if (key === undefined) return undefined;
+  return titleCommand(key, text, locale);
 }
 
 /** Narrows one container's column count. */

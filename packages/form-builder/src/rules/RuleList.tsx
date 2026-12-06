@@ -6,7 +6,7 @@ import {
   renderRuleSentence,
 } from './sentence.js';
 import type { RuleSentenceLabels } from './sentence.js';
-import type { ReadableRule, RuleContext, RuleStatus } from './types.js';
+import type { ReadableRule, RuleContext, RuleSeverity, RuleStatus } from './types.js';
 
 /** The overridable chrome a rule list uses. */
 export interface RuleListLabels {
@@ -20,6 +20,7 @@ export interface RuleListLabels {
   readonly removeText: string;
   readonly status: Readonly<Record<RuleStatus, string>>;
   readonly kind: Readonly<Record<ReadableRule['kind'], string>>;
+  readonly severity?: Readonly<Record<RuleSeverity, string>> | undefined;
 }
 
 /** The English chrome a host starts from and overrides key by key. */
@@ -46,6 +47,11 @@ export const DEFAULT_RULE_LIST_LABELS: RuleListLabels = {
     defaultCompute: 'Default',
     gate: 'Submit blocker',
     screen: 'Warning screen',
+  },
+  severity: {
+    block: 'Block',
+    warn: 'Warning',
+    info: 'Info',
   },
 };
 
@@ -79,6 +85,7 @@ export interface RuleListProps {
  */
 export function RuleList(props: RuleListProps): ReactElement {
   const labels: RuleListLabels = { ...DEFAULT_RULE_LIST_LABELS, ...props.labels };
+  const severityLabels = labels.severity ?? DEFAULT_RULE_LIST_LABELS.severity;
   const sentenceLabels: RuleSentenceLabels = {
     ...DEFAULT_RULE_SENTENCE_LABELS,
     ...props.sentenceLabels,
@@ -97,7 +104,19 @@ export function RuleList(props: RuleListProps): ReactElement {
           <li key={rule.ruleId} className="axb-rule-list__item" data-rule={rule.ruleId}>
             <div className="axb-rule-list__head">
               <p className="axb-rule-list__sentence">{text}</p>
-              <span className={`axb-badge axb-badge--${status}`}>{labels.status[status]}</span>
+              <div className="axb-rule-list__badges">
+                <span className={`axb-badge axb-badge--${status}`} data-rule-status={status}>
+                  {labels.status[status]}
+                </span>
+                {rule.severity === undefined || severityLabels === undefined ? null : (
+                  <span
+                    className={`axb-badge axb-badge--severity-${rule.severity}`}
+                    data-rule-severity={rule.severity}
+                  >
+                    {severityLabels[rule.severity]}
+                  </span>
+                )}
+              </div>
             </div>
             {rule.messageKey === undefined ||
             (props.messages?.[rule.messageKey] ?? '') === '' ? null : (

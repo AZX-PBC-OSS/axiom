@@ -2,6 +2,7 @@ import { tryDecimalString } from '@azx-pbc/axiom-runtime';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
+import { useStudioCopy } from '../copy.js';
 import { Field } from '../ui/Field.js';
 import type { FieldControl } from '../ui/Field.js';
 import { Input } from '../ui/Input.js';
@@ -121,7 +122,10 @@ export function canonicalDecimalBound(raw: string): DecimalString | undefined {
   return tryDecimalString(candidate);
 }
 
-/** A whole-number row; an empty or invalid value leaves the declaration untouched. */
+/**
+ * A whole-number row. Clearing an existing value calls `onClear` when supplied; invalid text
+ * surfaces an inline error instead of snapping back silently.
+ */
 export function NumberRow(props: {
   readonly label: string;
   readonly value: number | undefined;
@@ -132,18 +136,34 @@ export function NumberRow(props: {
   /** The empty state, stated rather than left as a blank box. */
   readonly placeholder?: string | undefined;
   readonly onCommit: (value: number) => void;
+  readonly onClear?: (() => void) | undefined;
 }): ReactElement {
+  const copy = useStudioCopy();
   const shown = props.value === undefined ? '' : String(props.value);
   const [edit, setEdit] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
   const draft = edit ?? shown;
   const commit = (element: HTMLInputElement): void => {
     const trimmed = element.value.trim();
+    if (trimmed === '') {
+      setEdit(undefined);
+      setError(undefined);
+      if (props.value !== undefined) props.onClear?.();
+      return;
+    }
     const next = WHOLE_NUMBER_PATTERN.test(trimmed) ? Number(trimmed) : Number.NaN;
+    const withinMin = props.min === undefined || next >= props.min;
+    const withinMax = props.max === undefined || next <= props.max;
+    if (!Number.isSafeInteger(next) || !withinMin || !withinMax) {
+      setError(copy.rail.invalidWholeNumber);
+      return;
+    }
     setEdit(undefined);
-    if (Number.isSafeInteger(next) && next !== props.value) props.onCommit(next);
+    setError(undefined);
+    if (next !== props.value) props.onCommit(next);
   };
   return (
-    <Field label={props.label} help={props.help}>
+    <Field label={props.label} help={props.help} error={error}>
       {(control: FieldControl) => (
         <Input
           {...control}
@@ -153,11 +173,17 @@ export function NumberRow(props: {
           max={props.max}
           placeholder={props.placeholder}
           value={draft}
-          onChange={(event) => setEdit(event.currentTarget.value)}
+          onChange={(event) => {
+            setEdit(event.currentTarget.value);
+            setError(undefined);
+          }}
           onBlur={(event) => commit(event.currentTarget)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') setEdit(undefined);
+            if (event.key === 'Escape') {
+              setEdit(undefined);
+              setError(undefined);
+            }
           }}
         />
       )}
@@ -167,32 +193,50 @@ export function NumberRow(props: {
 
 /**
  * A decimal bound row that preserves exact canonical decimal text without integer truncation or
- * floating-point coercion. Empty or invalid text leaves the declaration untouched.
+ * floating-point coercion. Clearing calls `onClear` when supplied; invalid text surfaces an inline
+ * error instead of snapping back silently.
  */
 export function DecimalRow(props: {
   readonly label: string;
   readonly value: number | string | undefined;
-  /** When true, zero and negative values are ignored instead of committed. */
+  /** When true, zero and negative values are refused with an inline error. */
   readonly positiveOnly?: boolean;
   /** The unit or the sentence that says what the number measures. */
   readonly help?: string | undefined;
   /** The empty state, stated rather than left as a blank box. */
   readonly placeholder?: string | undefined;
   readonly onCommit: (value: DecimalString) => void;
+  readonly onClear?: (() => void) | undefined;
 }): ReactElement {
+  const copy = useStudioCopy();
   const shown = props.value === undefined ? '' : String(props.value);
   const [edit, setEdit] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
   const draft = edit ?? shown;
   const commit = (element: HTMLInputElement): void => {
-    const next = canonicalDecimalBound(element.value);
+    const trimmed = element.value.trim();
+    if (trimmed === '') {
+      setEdit(undefined);
+      setError(undefined);
+      if (props.value !== undefined) props.onClear?.();
+      return;
+    }
+    const next = canonicalDecimalBound(trimmed);
+    if (next === undefined) {
+      setError(copy.rail.invalidDecimal);
+      return;
+    }
+    if (props.positiveOnly === true && (next.startsWith('-') || next === '0')) {
+      setError(copy.rail.invalidPositiveDecimal);
+      return;
+    }
     setEdit(undefined);
-    if (next === undefined) return;
-    if (props.positiveOnly === true && (next.startsWith('-') || next === '0')) return;
+    setError(undefined);
     const current = props.value === undefined ? undefined : (canonicalDecimalBound(shown) ?? shown);
     if (next !== current) props.onCommit(next);
   };
   return (
-    <Field label={props.label} help={props.help}>
+    <Field label={props.label} help={props.help} error={error}>
       {(control: FieldControl) => (
         <Input
           {...control}
@@ -200,11 +244,17 @@ export function DecimalRow(props: {
           inputMode="decimal"
           placeholder={props.placeholder}
           value={draft}
-          onChange={(event) => setEdit(event.currentTarget.value)}
+          onChange={(event) => {
+            setEdit(event.currentTarget.value);
+            setError(undefined);
+          }}
           onBlur={(event) => commit(event.currentTarget)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') setEdit(undefined);
+            if (event.key === 'Escape') {
+              setEdit(undefined);
+              setError(undefined);
+            }
           }}
         />
       )}

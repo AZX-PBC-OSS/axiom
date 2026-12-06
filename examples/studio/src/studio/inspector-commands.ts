@@ -45,9 +45,20 @@ export function decimalBoundCommands(
   document: AuthoringDocument,
   field: AuthoringField,
   member: 'minimum' | 'maximum' | 'step',
-  value: DecimalString,
+  value: DecimalString | null,
   locale: string,
 ): InspectorOutcome {
+  if (value === null) {
+    const declaration =
+      member === 'step'
+        ? { step: null }
+        : member === 'minimum'
+          ? { minimum: null, minimumMessageKey: null }
+          : { maximum: null, maximumMessageKey: null };
+    return {
+      commands: [{ kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration }],
+    };
+  }
   if (member === 'step') {
     // The rail's step row already refuses a non-positive step where the author types it; this
     // keeps the store's contract at the command boundary too, rather than writing what it refuses.

@@ -1491,4 +1491,141 @@ describe('class-level contract matrix: EmittedRule, InspectorChange, freshRuleId
       en: 'At least 10.',
     });
   });
+
+  it('clears length, numeric and item bounds when commandsForInspectorChange receives null', () => {
+    const store = createAuthoringStore(baseDocument());
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_name', bounds: { minLength: 2, maxLength: 40 } },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: 1, maximum: 99 } },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_tags', bounds: { minItems: 1, maxItems: 5 } },
+        'en',
+      ).commands,
+    );
+
+    const clearString = commandsForInspectorChange(
+      store.getState().document,
+      { kind: 'bounds', fieldId: 'f_name', bounds: { minLength: null, maxLength: null } },
+      'en',
+    );
+    expect(clearString.commands).toEqual([
+      {
+        kind: 'setFieldDeclaration',
+        fieldId: 'f_name',
+        declaration: {
+          minLength: null,
+          minLengthMessageKey: null,
+          maxLength: null,
+          maxLengthMessageKey: null,
+        },
+      },
+    ]);
+    dispatchCommands(store, clearString.commands);
+
+    const clearNumber = commandsForInspectorChange(
+      store.getState().document,
+      { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: null, maximum: null } },
+      'en',
+    );
+    expect(clearNumber.commands).toEqual([
+      {
+        kind: 'setFieldDeclaration',
+        fieldId: 'f_amount',
+        declaration: {
+          minimum: null,
+          minimumMessageKey: null,
+          maximum: null,
+          maximumMessageKey: null,
+        },
+      },
+    ]);
+    dispatchCommands(store, clearNumber.commands);
+
+    const clearItems = commandsForInspectorChange(
+      store.getState().document,
+      { kind: 'bounds', fieldId: 'f_tags', bounds: { minItems: null, maxItems: null } },
+      'en',
+    );
+    expect(clearItems.commands).toEqual([
+      {
+        kind: 'setFieldDeclaration',
+        fieldId: 'f_tags',
+        declaration: { minItems: null, maxItems: null },
+      },
+    ]);
+    dispatchCommands(store, clearItems.commands);
+
+    const updated = store.getState().document;
+    const nameField = updated.fields.find((field) => field.fieldId === 'f_name');
+    const amountField = updated.fields.find((field) => field.fieldId === 'f_amount');
+    const tagsField = updated.fields.find((field) => field.fieldId === 'f_tags');
+    expect(nameField?.minLength).toBeUndefined();
+    expect(nameField?.maxLength).toBeUndefined();
+    expect(nameField?.minLengthMessageKey).toBeUndefined();
+    expect(nameField?.maxLengthMessageKey).toBeUndefined();
+    expect(amountField?.minimum).toBeUndefined();
+    expect(amountField?.maximum).toBeUndefined();
+    expect(amountField?.minimumMessageKey).toBeUndefined();
+    expect(amountField?.maximumMessageKey).toBeUndefined();
+    expect(tagsField?.minItems).toBeUndefined();
+    expect(tagsField?.maxItems).toBeUndefined();
+  });
+
+  it('forwards host dataset tables in ruleContextOf when supplied and omits them otherwise', () => {
+    const doc = baseDocument();
+    const withoutTables = ruleContextOf(doc, 'en');
+    expect(withoutTables.tables).toBeUndefined();
+
+    const tables: NonNullable<RuleContextOptions['tables']> = [
+      {
+        tableId: 't_rates',
+        label: 'Regional rates',
+        kind: 'decision_table',
+        binding: 'data',
+        columns: [
+          { columnId: 'region', label: 'Region', primitive: 'string', role: 'key' },
+          { columnId: 'rate', label: 'Rate', primitive: 'decimal', role: 'output' },
+        ],
+      },
+    ];
+    const withTables = ruleContextOf(doc, 'en', { tables });
+    expect(withTables.tables).toEqual(tables);
+  });
+
+  it('mints a lowercase identifier for unnamed defaultCompute rules so the store accepts them', () => {
+    const store = createAuthoringStore(baseDocument());
+    const commands = commandsForRule(
+      {
+        kind: 'defaultCompute',
+        scope: 'field',
+        fieldId: 'f_amount',
+        overrideFieldId: 'f_name',
+        expr: '10',
+        evaluateOn: 'client',
+      },
+      '',
+    );
+    dispatchCommands(store, commands);
+    const added = store.getState().document.rules?.[0];
+    expect(added?.ruleId).toBe('r_default_compute');
+    expect(added?.kind).toBe('defaultCompute');
+    expect(added?.overrideFieldId).toBe('f_name');
+  });
 });

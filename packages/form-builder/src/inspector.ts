@@ -130,12 +130,12 @@ export type InspectorChange =
       readonly kind: 'bounds';
       readonly fieldId: string;
       readonly bounds: {
-        readonly minLength?: number;
-        readonly maxLength?: number;
-        readonly minimum?: number;
-        readonly maximum?: number;
-        readonly minItems?: number;
-        readonly maxItems?: number;
+        readonly minLength?: number | null;
+        readonly maxLength?: number | null;
+        readonly minimum?: number | null;
+        readonly maximum?: number | null;
+        readonly minItems?: number | null;
+        readonly maxItems?: number | null;
       };
     }
   | {
