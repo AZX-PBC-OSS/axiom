@@ -777,8 +777,10 @@ export function isCanonicalLocale(value: string): boolean {
 
 /** The ASCII slug a message key segment and a suggested field id are both built from. */
 export function slugOf(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '_')
-    .replace(/^_+|_+$/gu, '');
+  return (
+    text
+      .toLowerCase()
+      .match(/[a-z0-9]+/gu)
+      ?.join('_') ?? ''
+  );
 }

@@ -207,6 +207,14 @@ function fnv1aHex(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+function trimUnderscores(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === 0x5f) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === 0x5f) end -= 1;
+  return start === 0 && end === value.length ? value : value.slice(start, end);
+}
+
 /**
  * A stable rule id for one page's capability restriction, inside the 64-character identifier
  * grammar.
@@ -217,10 +225,7 @@ function fnv1aHex(input: string): string {
  * `layout.section.window` and `layout_section_window` can never collide.
  */
 export function capabilityRuleId(sectionId: string): string {
-  const sanitized = sectionId
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/gu, '_')
-    .replace(/^_+|_+$/gu, '');
+  const sanitized = trimUnderscores(sectionId.toLowerCase().replace(/[^a-z0-9_]+/gu, '_'));
   const stem = sanitized === '' ? 'page' : sanitized;
   const direct = `${CAPABILITY_RULE_PREFIX}${stem}`;
   if (sanitized === sectionId && stem === sectionId && direct.length <= IDENTIFIER_MAX_LENGTH) {
@@ -228,7 +233,7 @@ export function capabilityRuleId(sectionId: string): string {
   }
   const digest = fnv1aHex(sectionId);
   const maxStem = IDENTIFIER_MAX_LENGTH - CAPABILITY_RULE_PREFIX.length - digest.length - 1;
-  const truncated = stem.slice(0, maxStem).replace(/_+$/gu, '') || 'page';
+  const truncated = trimUnderscores(stem.slice(0, maxStem)) || 'page';
   return `${CAPABILITY_RULE_PREFIX}${truncated}_${digest}`;
 }
 

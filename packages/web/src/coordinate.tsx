@@ -16,6 +16,7 @@ import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';
 import { useHostActions, useLocale } from './host.js';
 import type { HostPositionResult } from './host.js';
+import { usePendingTriggerFocus } from './pending-focus.js';
 
 /**
  * One `coordinate` value with two ways to answer it.
@@ -221,6 +222,7 @@ export function CoordinateEditor({
   const published = draftOf(value);
   const [draft, setDraft] = useState<CoordinateDraft | undefined>(undefined);
   const [state, setState] = useState<CaptureState>(IDLE);
+  const triggerRef = usePendingTriggerFocus(state.kind === 'requesting');
   /**
    * The point the reader has typed, advanced by every manual edit.
    *
@@ -446,6 +448,7 @@ export function CoordinateEditor({
       {capturePosition === undefined ? null : (
         <div className="ax-location-capture">
           <button
+            ref={triggerRef}
             type="button"
             className="ax-button ax-button--secondary"
             onClick={capture}

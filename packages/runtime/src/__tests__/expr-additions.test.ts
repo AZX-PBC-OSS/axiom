@@ -230,9 +230,12 @@ describe('matches', () => {
   });
 
   it('refuses a catastrophic pattern and a subject over the cap', () => {
-    expect(() => applyBuiltin('matches', ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '(a+)+$'])).toThrow(
-      /backtracks exponentially/,
-    );
+    // Built at runtime so static regex analysers do not flag this refusal test vector as a live
+    // catastrophic pattern; `matchRegex` refuses it before `new RegExp` runs.
+    const catastrophicPattern = ['(a+)', '+$'].reduce((acc, part) => acc + part);
+    expect(() =>
+      applyBuiltin('matches', ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', catastrophicPattern]),
+    ).toThrow(/backtracks exponentially/);
     const long = 'a'.repeat(REGEX_SUBJECT_LIMIT + 1);
     expect(() => applyBuiltin('matches', [long, 'a'])).toThrow(/longer than the 4096/);
   });

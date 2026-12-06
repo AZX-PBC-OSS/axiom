@@ -164,8 +164,16 @@ function decimalToken(text: string): string {
   const negative = text.startsWith('-');
   const unsigned = negative ? text.slice(1) : text;
   const point = unsigned.indexOf('.');
-  const whole = (point === -1 ? unsigned : unsigned.slice(0, point)).replace(/^0+/, '') || '0';
-  const fraction = point === -1 ? '' : unsigned.slice(point + 1).replace(/0+$/, '');
+  const rawWhole = point === -1 ? unsigned : unsigned.slice(0, point);
+  let wholeStart = 0;
+  while (wholeStart < rawWhole.length && rawWhole.charCodeAt(wholeStart) === 0x30) wholeStart += 1;
+  const whole = wholeStart === rawWhole.length ? '0' : rawWhole.slice(wholeStart);
+  let fraction = '';
+  if (point !== -1) {
+    let fracEnd = unsigned.length;
+    while (fracEnd > point + 1 && unsigned.charCodeAt(fracEnd - 1) === 0x30) fracEnd -= 1;
+    fraction = unsigned.slice(point + 1, fracEnd);
+  }
   const magnitude = fraction === '' ? whole : `${whole}.${fraction}`;
   return magnitude === '0' ? '0' : `${negative ? '-' : ''}${magnitude}`;
 }

@@ -48,6 +48,7 @@ import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';
 import { useHostActions, useLocale } from './host.js';
 import { OptionsMore } from './options-more.js';
+import { usePendingTriggerFocus } from './pending-focus.js';
 import { AddressEditor } from './address.js';
 import { CoordinateEditor } from './coordinate.js';
 import { DatePicker } from './pickers/DatePicker.js';
@@ -1382,6 +1383,7 @@ function SignatureEntry({
   const copy = useHostCopy();
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const triggerRef = usePendingTriggerFocus(pending);
   const inFlight = useRef(false);
   const asyncBinding = useBindingAttempt(field.setValue, () => {
     inFlight.current = false;
@@ -1443,6 +1445,7 @@ function SignatureEntry({
       <SignatureValue field={field} id={id} control={control} />
       <div className="ax-actions">
         <button
+          ref={triggerRef}
           type="button"
           className="ax-button ax-button--secondary"
           onClick={capture}
@@ -2558,6 +2561,7 @@ function MediaEntry({
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const triggerRef = usePendingTriggerFocus(pending);
   const inFlight = useRef(false);
   const asyncBinding = useBindingAttempt(field.setValue, () => {
     inFlight.current = false;
@@ -2656,6 +2660,7 @@ function MediaEntry({
                 aria-describedby={describedAttr}
               >
                 <button
+                  ref={triggerRef}
                   type="button"
                   className="ax-button ax-button--secondary"
                   onClick={capture}
@@ -2702,6 +2707,7 @@ function MediaEntry({
           aria-describedby={describedAttr}
         >
           <button
+            ref={triggerRef}
             type="button"
             className="ax-button ax-button--secondary"
             aria-describedby={describedAttr}
@@ -2773,6 +2779,7 @@ function MediaListEntryCore({
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const triggerRef = usePendingTriggerFocus(pending);
   const inFlight = useRef(false);
   const asyncBinding = useBindingAttempt(field.setValue, () => {
     inFlight.current = false;
@@ -2979,6 +2986,7 @@ function MediaListEntryCore({
       {canCapture ? (
         <div className="ax-actions">
           <button
+            ref={triggerRef}
             type="button"
             className="ax-button ax-button--secondary"
             onClick={capture}
@@ -3531,6 +3539,7 @@ function BarcodeEntry({
   const write = useFieldWrite(field);
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
+  const triggerRef = usePendingTriggerFocus(scanning);
   const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
   const asyncBinding = useBindingAttempt(field.setValue, () => {
@@ -3625,6 +3634,7 @@ function BarcodeEntry({
         <div className="ax-barcode">
           {entry}
           <button
+            ref={triggerRef}
             type="button"
             className="ax-button ax-button--secondary"
             onClick={scan}

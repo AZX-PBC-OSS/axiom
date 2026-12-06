@@ -325,4 +325,47 @@ describe('a signature binding', () => {
     expect(cell?.textContent).toBe(deCopy.signed('2026-09-01T09:00:00.000Z', 1));
     expect(cell?.textContent).not.toContain('sig_1');
   });
+
+  it('restores focus to the sign trigger when a pending ceremony settles, without stealing moved focus', async () => {
+    const first = Promise.withResolvers<string | undefined>();
+    const second = Promise.withResolvers<string | undefined>();
+    const captureSignature = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={DOCUMENT}
+          initialValues={{ f_signature: SIGNATURE }}
+          access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+          idPrefix="sig-focus"
+          idFactory={seededIdFactory('sig-focus')}
+        >
+          <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} />
+          <button type="button">Other control</button>
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const trigger = screen.getByRole('button', { name: /Sign/ });
+    const other = screen.getByRole('button', { name: 'Other control' });
+
+    // First ceremony: disabling drops focus to document.body; settling restores focus to trigger.
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveProperty('disabled', true);
+    document.body.focus();
+    first.resolve(undefined);
+    await waitFor(() => expect(trigger).toHaveProperty('disabled', false));
+    expect(document.activeElement).toBe(trigger);
+
+    // Second ceremony: reader moves focus elsewhere while pending; settling must not steal it.
+    fireEvent.click(trigger);
+    expect(trigger).toHaveProperty('disabled', true);
+    other.focus();
+    expect(document.activeElement).toBe(other);
+    second.resolve(undefined);
+    await waitFor(() => expect(trigger).toHaveProperty('disabled', false));
+    expect(document.activeElement).toBe(other);
+  });
 });
