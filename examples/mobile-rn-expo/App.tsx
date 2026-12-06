@@ -638,7 +638,11 @@ function FormSession({
     );
   const formColumn = (
     <NativeViewportProvider {...(paneWidth === undefined ? {} : { width: paneWidth })}>
-      <RenderedForm fields={fields} translate={translate} />
+      <RenderedForm
+        fields={fields}
+        translate={translate}
+        {...(locale === undefined ? {} : { locale })}
+      />
       {/* A document that declares an alternative or a condition on an option is the one the
           confirmation journey is for; every other form keeps the summary it already had. The
           same declaration is what makes a write stage at all, so a form without the panel has

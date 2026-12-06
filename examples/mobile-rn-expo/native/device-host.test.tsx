@@ -458,7 +458,9 @@ describe('the host shell', () => {
     render(<App actions={{ captureMedia }} />);
     fireEvent.click(screen.getByLabelText('request-info'));
 
-    const sign = screen.getByRole('button', { name: hostCopy('en').captureSignature('Signature') });
+    const sign = screen.getByRole('button', {
+      name: hostCopy('en').captureSignature('Signature (required)'),
+    });
     fireEvent.click(sign);
 
     // The reference signer asks the device for the image the signature is drawn on, so a host
@@ -1062,7 +1064,7 @@ describe('write_only media capture on native', () => {
       </HostCopyContext.Provider>,
     );
 
-    const attach = screen.getByRole('button', { name: copy.attachMedia() });
+    const attach = screen.getByRole('button', { name: `Voice note: ${copy.attachMedia()}` });
     const control = screen.getByTestId('control:f_voice:');
     if (initial !== null) {
       const note = within(control).getByText(/The server did not send this value/u);
@@ -1136,7 +1138,7 @@ describe('a media capture whose access is revoked while it is in flight', () => 
       </HostCopyContext.Provider>
     );
     const view = render(surface('read_write'));
-    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    fireEvent.click(screen.getByRole('button', { name: `Voice note: ${copy.attachMedia()}` }));
     view.rerender(surface('read_only'));
 
     pending.resolve({
@@ -1232,7 +1234,9 @@ describe('a media control rebound to another binding', () => {
       </HostCopyContext.Provider>
     );
     const view = render(surface('f_voice'));
-    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').attachMedia() }));
+    fireEvent.click(
+      screen.getByRole('button', { name: `Voice note: ${hostCopy('en').attachMedia()}` }),
+    );
     view.rerender(surface('f_other'));
 
     pending.resolve({
@@ -1327,7 +1331,7 @@ describe('a media_ref array on native', () => {
   it('offers capture on an empty writable list', () => {
     const copy = hostCopy('en');
     render(surface(arrayDoc('native_media_array_write'), { access: 'read_write' }));
-    expect(screen.getByRole('button', { name: copy.attachMedia() })).toBeDefined();
+    expect(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` })).toBeDefined();
   });
 
   it('fills an empty write_only list and paints the row it committed', async () => {
@@ -1335,11 +1339,11 @@ describe('a media_ref array on native', () => {
     // delivers the list it wrote, so the reader sees the attachment instead of an empty list.
     const copy = hostCopy('en');
     render(surface(arrayDoc('native_media_array_write_only_fill'), { access: 'write_only' }));
-    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    fireEvent.click(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` }));
     await waitFor(() => {
       expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(1);
     });
-    expect(screen.getByRole('button', { name: copy.attachMedia() })).toBeDefined();
+    expect(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` })).toBeDefined();
   });
 
   it('offers no capture on a write_only list that already holds rows', () => {
@@ -1361,7 +1365,7 @@ describe('a media_ref array on native', () => {
         },
       }),
     );
-    expect(screen.queryByRole('button', { name: copy.attachMedia() })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Photos: ${copy.attachMedia()}` })).toBeNull();
   });
 
   it('keeps the surviving row mounted when one of two identical references is removed', () => {
@@ -1483,7 +1487,7 @@ describe('a media_ref array on native', () => {
         },
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    fireEvent.click(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` }));
     await waitFor(() => {
       expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(1);
     });
@@ -1563,7 +1567,7 @@ describe('a media_ref array on native', () => {
     if (first === undefined || later === undefined) throw new Error('expected two rows');
     fireEvent.click(first);
 
-    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    fireEvent.click(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` }));
     // The appended row carries the same reference, so the list holds two rows again; the row the
     // reader left alone is the one that must still be mounted.
     await waitFor(() => {
@@ -1597,7 +1601,7 @@ describe('a media_ref array on native', () => {
     expect(screen.queryByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') })).toBeNull();
     expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 8.2 KB') })).toBeDefined();
 
-    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    fireEvent.click(screen.getByRole('button', { name: `Photos: ${copy.attachMedia()}` }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') })).toBeDefined();
     });
@@ -1612,7 +1616,7 @@ describe('a media_ref array on native', () => {
         redacted: true,
       }),
     );
-    expect(screen.queryByRole('button', { name: copy.attachMedia() })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Photos: ${copy.attachMedia()}` })).toBeNull();
   });
 });
 
@@ -1717,20 +1721,34 @@ describe('the wizard’s checkpoints', () => {
     }
   });
 
-  it('states a page the reader left with blockers as blocked, and counts them in words', () => {
+  it('gates an unvisited step while current step is blocked, and states a visited blocked page with its count', async () => {
     renderCheckpoints('en');
     const copy = hostCopy('en');
 
     const first = document.querySelector('[data-testid="control:f_first:"] input');
     if (!(first instanceof HTMLInputElement)) throw new Error('no first input');
-    // Clearing the required answer decides the blocker the page carries.
-    fireEvent.change(first, { target: { value: 'typed' } });
-    fireEvent.change(first, { target: { value: '' } });
+    const unvisitedSecond = checkpointOf(
+      copy,
+      `${copy.stepAnnouncement(2, 2, 'Second step')}, ${copy.stepStateUnvisited()}`,
+    );
+    // While Step 1 has an unsatisfied requirement, the unvisited Step 2 checkpoint is gated.
+    expect(unvisitedSecond.getAttribute('aria-disabled')).toBe('true');
 
+    // Satisfy Step 1 so Step 2 unlocks, visit Step 2, return to Step 1, then clear the answer.
+    fireEvent.change(first, { target: { value: 'typed' } });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+    fireEvent.click(screen.getByRole('button', { name: copy.stepPrevious() }));
+
+    const firstAgain = document.querySelector('[data-testid="control:f_first:"] input');
+    if (!(firstAgain instanceof HTMLInputElement)) throw new Error('no first input on return');
+    fireEvent.change(firstAgain, { target: { value: '' } });
+
+    // Step 2 was already visited, so the reader can revisit it and Step 1 reports its blocker count.
     fireEvent.click(
       checkpointOf(
         copy,
-        `${copy.stepAnnouncement(2, 2, 'Second step')}, ${copy.stepStateUnvisited()}`,
+        `${copy.stepAnnouncement(2, 2, 'Second step')}, ${copy.stepStateComplete()}`,
       ),
     );
 

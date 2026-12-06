@@ -112,11 +112,21 @@ const DELIVERY_STATES: readonly { readonly code: string; readonly name: string }
   { code: 'TX', name: 'Texas' },
 ];
 
-/** The loader registered for `us_states`: one page, because this device ships to five states. */
-export const statesSource: OptionLoader = async () => ({
-  items: DELIVERY_STATES.map((state) => ({ value: state.code, labelKey: state.name })),
-  nextCursor: null,
-});
+/** The loader registered for `us_states`: filters the five delivery states by `request.query`. */
+export const statesSource: OptionLoader = async (request) => {
+  const needle = request.query.trim().toLowerCase();
+  const matching =
+    needle === ''
+      ? DELIVERY_STATES
+      : DELIVERY_STATES.filter(
+          (state) =>
+            state.name.toLowerCase().includes(needle) || state.code.toLowerCase().includes(needle),
+        );
+  return {
+    items: matching.map((state) => ({ value: state.code, labelKey: state.name })),
+    nextCursor: null,
+  };
+};
 
 /** Every host source this device answers, by the id the artifact names. */
 export const DEVICE_OPTION_SOURCES: Readonly<Record<string, OptionLoader>> = {

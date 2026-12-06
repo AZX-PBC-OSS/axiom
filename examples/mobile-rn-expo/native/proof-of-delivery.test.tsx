@@ -524,7 +524,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     expect(screen.getByTestId('form-verdict').textContent).toBe('BLOCKED');
 
     // Capture the signature through the mounted native button wired to createReferenceSigner.
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
 
     await waitFor(() => {
       const text = screen.getByTestId('control:f_delivery_signature:').textContent ?? '';
@@ -641,7 +641,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     );
 
     // f_recipient_name is absent; pressing Sign must fail closed without mutating the record.
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
 
     const signatureControl = screen.getByTestId('control:f_delivery_signature:');
     const alert = await within(signatureControl).findByRole('alert');
@@ -661,7 +661,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
 
     // Fill the missing covered target and re-capture; refusal clears and verdict reaches SUBMIT.
     fireEvent.change(inputIn('f_recipient_name'), { target: { value: 'Alex Chen' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
 
     await waitFor(() => {
       const text = signatureControl.textContent ?? '';
@@ -727,7 +727,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
 
     const signatureControl = screen.getByTestId('control:f_delivery_signature:');
     const alert = await within(signatureControl).findByRole('alert');

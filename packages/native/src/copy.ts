@@ -106,6 +106,10 @@ export interface HostCopy {
   readonly unavailableOption: (label: string) => string;
   /** A host domain that resolved without offering an option. */
   readonly emptyOptions: () => string;
+  /** Shown when a combobox search matches no offered option. */
+  readonly noMatches: () => string;
+  /** Accessible label for a combobox option search input. */
+  readonly searchOptions: (label: string) => string;
   /** A host option source whose prerequisite fields have not been answered yet. */
   readonly optionsNeedDependencies: (labels: readonly string[]) => string;
   /**
@@ -146,10 +150,16 @@ export interface HostCopy {
   readonly stepStateUnvisited: () => string;
   /** The count a blocked checkpoint states, visible and announced. */
   readonly stepStateBlocked: (count: number) => string;
+  /** The wizard button that moves to the previous visible step. */
+  readonly stepPrevious: () => string;
+  /** The wizard button that moves to the next visible step. */
+  readonly stepNext: () => string;
   /** A repeating record with no committed rows. */
   readonly rowsEmpty: () => string;
   /** An array declared inside another array's row, which v1 cannot address. */
   readonly nestedListRefused: () => string;
+  /** The polite announcement after a row is appended. */
+  readonly rowAdded: (position: number, total: number) => string;
   /** The polite count after a row is removed. */
   readonly rowRemoved: (count: number) => string;
   /** A row's name when the host assigned no natural key. */
@@ -172,6 +182,22 @@ export interface HostCopy {
   readonly rankMoveDown: (label: string) => string;
   /** Removes one ranked item from the respondent's order. */
   readonly rankRemove: (label: string) => string;
+  /** The polite announcement after a row or ranked item moves position. */
+  readonly rankMoved: (label: string, position: number, total: number) => string;
+  /** Accessible label for a numeric or slider stepper button. */
+  readonly integerStep: (label: string, direction: 'increase' | 'decrease') => string;
+  /** Labels and inline validation messages for manual coordinate entry. */
+  readonly coordinateLatitude: () => string;
+  readonly coordinateLongitude: () => string;
+  readonly coordinateRange: (low: string, high: string) => string;
+  readonly coordinateOutOfRange: (member: string, low: string, high: string) => string;
+  readonly coordinateNotDecimal: (member: string) => string;
+  /** Clears a recorded coordinate value. */
+  readonly positionClear: (label: string) => string;
+  /** Format hint when a local time entry cannot be parsed. */
+  readonly timeFormat: () => string;
+  /** Format hint when a UTC instant entry cannot be parsed. */
+  readonly instantFormat: () => string;
   /** Labels for the six declared members of an `address` record (`MODEL-2.1.25`). */
   readonly addressLine1: () => string;
   readonly addressLine2: () => string;
@@ -2081,6 +2107,27 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Move ${label} up`,
     rankMoveDown: (label) => `Move ${label} down`,
     rankRemove: (label) => `Remove ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} is now at position ${String(position)} of ${String(total)}.`,
+    rowAdded: (position, total) => {
+      const noun = countForm('en', total, { one: 'row', other: 'rows' });
+      return `Row ${String(position)} added. The list now has ${String(total)} ${noun}.`;
+    },
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Increase ${label}` : `Decrease ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Between ${low} and ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `Enter a ${member.toLowerCase()} between ${low} and ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: enter a decimal number, for example -33.8688.`,
+    positionClear: (label) => `Clear ${label}`,
+    noMatches: () => 'No options match that search.',
+    searchOptions: (label) => `Search ${label}`,
+    stepPrevious: () => 'Previous',
+    stepNext: () => 'Next',
+    timeFormat: () => 'Use the format HH:MM or HH:MM:SS.',
+    instantFormat: () => 'Use the format YYYY-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Line 1',
     addressLine2: () => 'Line 2',
     addressCity: () => 'City',
@@ -2271,6 +2318,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Subir ${label}`,
     rankMoveDown: (label) => `Bajar ${label}`,
     rankRemove: (label) => `Quitar ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} ahora está en la posición ${String(position)} de ${String(total)}.`,
+    rowAdded: (position, total) => `Fila ${String(position)} de ${String(total)} añadida.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumentar ${label}` : `Disminuir ${label}`,
+    coordinateLatitude: () => 'Latitud',
+    coordinateLongitude: () => 'Longitud',
+    coordinateRange: (low, high) => `Entre ${low} y ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} debe estar entre ${low} y ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: usa un número decimal, por ejemplo -33.8688.`,
+    positionClear: (label) => `Borrar ${label}`,
+    noMatches: () => 'Ninguna opción coincide con esa búsqueda.',
+    searchOptions: (label) => `Buscar en ${label}`,
+    stepPrevious: () => 'Anterior',
+    stepNext: () => 'Siguiente',
+    timeFormat: () => 'Usa el formato HH:MM o HH:MM:SS.',
+    instantFormat: () => 'Usa el formato AAAA-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Línea 1',
     addressLine2: () => 'Línea 2',
     addressCity: () => 'Ciudad',
@@ -2462,6 +2526,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Mover ${label} para cima`,
     rankMoveDown: (label) => `Mover ${label} para baixo`,
     rankRemove: (label) => `Remover ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} está agora na posição ${String(position)} de ${String(total)}.`,
+    rowAdded: (position, total) => `Linha ${String(position)} de ${String(total)} adicionada.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumentar ${label}` : `Diminuir ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Entre ${low} e ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} tem de estar entre ${low} e ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: usa um número decimal, por exemplo -33.8688.`,
+    positionClear: (label) => `Limpar ${label}`,
+    noMatches: () => 'Nenhuma opção corresponde a essa pesquisa.',
+    searchOptions: (label) => `Pesquisar em ${label}`,
+    stepPrevious: () => 'Anterior',
+    stepNext: () => 'Seguinte',
+    timeFormat: () => 'Usa o formato HH:MM ou HH:MM:SS.',
+    instantFormat: () => 'Usa o formato AAAA-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Linha 1',
     addressLine2: () => 'Linha 2',
     addressCity: () => 'Cidade',
@@ -2686,6 +2767,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `نقل ${label} لأعلى`,
     rankMoveDown: (label) => `نقل ${label} لأسفل`,
     rankRemove: (label) => `إزالة ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} أصبح الآن في الموضع ${String(position)} من ${String(total)}.`,
+    rowAdded: (position, total) => `تمت إضافة الصف ${String(position)} من ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `زيادة ${label}` : `إنقاص ${label}`,
+    coordinateLatitude: () => 'خط العرض',
+    coordinateLongitude: () => 'خط الطول',
+    coordinateRange: (low, high) => `بين ${low} و${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} يجب أن يكون بين ${low} و${high}.`,
+    coordinateNotDecimal: (member) => `${member}: أدخل رقمًا عشريًا، مثل -33.8688.`,
+    positionClear: (label) => `مسح ${label}`,
+    noMatches: () => 'لا يوجد أي خيار يطابق هذا البحث.',
+    searchOptions: (label) => `البحث في ${label}`,
+    stepPrevious: () => 'السابق',
+    stepNext: () => 'التالي',
+    timeFormat: () => 'استخدم الصيغة HH:MM أو HH:MM:SS.',
+    instantFormat: () => 'استخدم الصيغة YYYY-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'السطر 1',
     addressLine2: () => 'السطر 2',
     addressCity: () => 'المدينة',
@@ -2875,6 +2973,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Monter ${label}`,
     rankMoveDown: (label) => `Descendre ${label}`,
     rankRemove: (label) => `Retirer ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} est maintenant à la position ${String(position)} sur ${String(total)}.`,
+    rowAdded: (position, total) => `Ligne ${String(position)} sur ${String(total)} ajoutée.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Augmenter ${label}` : `Diminuer ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Entre ${low} et ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} doit être entre ${low} et ${high}.`,
+    coordinateNotDecimal: (member) =>
+      `${member} : saisissez un nombre décimal, par exemple -33.8688.`,
+    positionClear: (label) => `Effacer ${label}`,
+    noMatches: () => 'Aucune option ne correspond à cette recherche.',
+    searchOptions: (label) => `Rechercher dans ${label}`,
+    stepPrevious: () => 'Précédent',
+    stepNext: () => 'Suivant',
+    timeFormat: () => 'Utilisez le format HH:MM ou HH:MM:SS.',
+    instantFormat: () => 'Utilisez le format AAAA-MM-JJTHH:mm:ss.sssZ.',
     addressLine1: () => 'Ligne 1',
     addressLine2: () => 'Ligne 2',
     addressCity: () => 'Ville',
@@ -3079,6 +3195,25 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `${label} nach oben verschieben`,
     rankMoveDown: (label) => `${label} nach unten verschieben`,
     rankRemove: (label) => `${label} entfernen`,
+    rankMoved: (label, position, total) =>
+      `${label} steht jetzt an Position ${String(position)} von ${String(total)}.`,
+    rowAdded: (position, total) => `Zeile ${String(position)} von ${String(total)} hinzugefügt.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `${label} erhöhen` : `${label} verringern`,
+    coordinateLatitude: () => 'Breitengrad',
+    coordinateLongitude: () => 'Längengrad',
+    coordinateRange: (low, high) => `Zwischen ${low} und ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `${member} muss zwischen ${low} und ${high} liegen.`,
+    coordinateNotDecimal: (member) =>
+      `${member}: Geben Sie eine Dezimalzahl ein, zum Beispiel -33.8688.`,
+    positionClear: (label) => `${label} löschen`,
+    noMatches: () => 'Keine Option entspricht dieser Suche.',
+    searchOptions: (label) => `${label} durchsuchen`,
+    stepPrevious: () => 'Zurück',
+    stepNext: () => 'Weiter',
+    timeFormat: () => 'Verwenden Sie das Format HH:MM oder HH:MM:SS.',
+    instantFormat: () => 'Verwenden Sie das Format JJJJ-MM-TTTHH:mm:ss.sssZ.',
     addressLine1: () => 'Adresszeile 1',
     addressLine2: () => 'Adresszeile 2',
     addressCity: () => 'Ort',
@@ -3285,6 +3420,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Sposta ${label} in alto`,
     rankMoveDown: (label) => `Sposta ${label} in basso`,
     rankRemove: (label) => `Rimuovi ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} è ora in posizione ${String(position)} di ${String(total)}.`,
+    rowAdded: (position, total) => `Aggiunta la riga ${String(position)} di ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumenta ${label}` : `Riduci ${label}`,
+    coordinateLatitude: () => 'Latitudine',
+    coordinateLongitude: () => 'Longitudine',
+    coordinateRange: (low, high) => `Tra ${low} e ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} deve essere tra ${low} e ${high}.`,
+    coordinateNotDecimal: (member) =>
+      `${member}: inserisci un numero decimale, per esempio -33.8688.`,
+    positionClear: (label) => `Cancella ${label}`,
+    noMatches: () => 'Nessuna opzione corrisponde a questa ricerca.',
+    searchOptions: (label) => `Cerca in ${label}`,
+    stepPrevious: () => 'Precedente',
+    stepNext: () => 'Avanti',
+    timeFormat: () => 'Usa il formato HH:MM o HH:MM:SS.',
+    instantFormat: () => 'Usa il formato AAAA-MM-GGTHH:mm:ss.sssZ.',
     addressLine1: () => 'Indirizzo, riga 1',
     addressLine2: () => 'Indirizzo, riga 2',
     addressCity: () => 'Città',
@@ -3511,6 +3664,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Переместить выше: ${label}`,
     rankMoveDown: (label) => `Переместить ниже: ${label}`,
     rankRemove: (label) => `Удалить: ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label}: теперь на позиции ${String(position)} из ${String(total)}.`,
+    rowAdded: (position, total) => `Добавлена строка ${String(position)} из ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Увеличить: ${label}` : `Уменьшить: ${label}`,
+    coordinateLatitude: () => 'Широта',
+    coordinateLongitude: () => 'Долгота',
+    coordinateRange: (low, high) => `От ${low} до ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `${member}: значение должно быть от ${low} до ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: укажите десятичное число, например -33.8688.`,
+    positionClear: (label) => `Очистить: ${label}`,
+    noMatches: () => 'Ни один вариант не соответствует этому поиску.',
+    searchOptions: (label) => `Поиск: ${label}`,
+    stepPrevious: () => 'Назад',
+    stepNext: () => 'Далее',
+    timeFormat: () => 'Используйте формат ЧЧ:ММ или ЧЧ:ММ:СС.',
+    instantFormat: () => 'Используйте формат ГГГГ-ММ-ДДTЧЧ:мм:сс.сссZ.',
     addressLine1: () => 'Строка адреса 1',
     addressLine2: () => 'Строка адреса 2',
     addressCity: () => 'Город',
@@ -3693,6 +3864,22 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `上移${label}`,
     rankMoveDown: (label) => `下移${label}`,
     rankRemove: (label) => `移除${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} 现在位于第 ${String(position)} 位，共 ${String(total)} 项。`,
+    rowAdded: (position, total) => `已添加第 ${String(position)} 行，共 ${String(total)} 行。`,
+    integerStep: (label, direction) => (direction === 'increase' ? `增加${label}` : `减少${label}`),
+    coordinateLatitude: () => '纬度',
+    coordinateLongitude: () => '经度',
+    coordinateRange: (low, high) => `${low} 至 ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member}必须介于 ${low} 和 ${high} 之间。`,
+    coordinateNotDecimal: (member) => `${member}：请填写小数，例如 -33.8688。`,
+    positionClear: (label) => `清除${label}`,
+    noMatches: () => '没有匹配该搜索的选项。',
+    searchOptions: (label) => `搜索${label}`,
+    stepPrevious: () => '上一步',
+    stepNext: () => '下一步',
+    timeFormat: () => '请使用 HH:MM 或 HH:MM:SS 的格式。',
+    instantFormat: () => '请使用 YYYY-MM-DDTHH:mm:ss.sssZ 的格式。',
     addressLine1: () => '地址行 1',
     addressLine2: () => '地址行 2',
     addressCity: () => '城市',

@@ -656,7 +656,7 @@ describe('the device adapters host capabilities', () => {
         </FormProvider>
       </HostActionsContext.Provider>,
     );
-    fireEvent.click(screen.getByLabelText('Sign field.signature'));
+    fireEvent.click(screen.getByLabelText('Sign field.signature (required)'));
     await waitFor(() =>
       expect(capture).toHaveBeenCalledWith('f_signature', { label: 'field.signature' }),
     );
@@ -673,7 +673,7 @@ describe('the device adapters host capabilities', () => {
         <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
       </FormProvider>,
     );
-    expect(screen.queryByLabelText('Sign field.signature')).toBeNull();
+    expect(screen.queryByLabelText(/Sign field\.signature/u)).toBeNull();
   });
 
   it('derives a free row key across a wizard step change', () => {
@@ -707,7 +707,7 @@ describe('the device adapters host capabilities', () => {
     expect(screen.getByText('Row removed. 1 row remains.')).toBeTruthy();
   });
 
-  it('announces a repeated Android removal count after an intervening append', async () => {
+  it('announces row removal, append, and subsequent removal through the Android live region', async () => {
     const originalPlatform = Platform.OS;
     Platform.OS = 'android';
     const announce = vi
@@ -720,15 +720,16 @@ describe('the device adapters host capabilities', () => {
 
       fireEvent.click(screen.getByLabelText('Remove row kitchen'));
       expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
-      // The changed live region owns the first announcement.
+      // The changed live region owns each distinct announcement on Android.
       expect(announce).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByLabelText('Add row'));
-      fireEvent.click(screen.getByLabelText('Remove row garage'));
+      expect(screen.getByText('Row 2 added. The list now has 2 rows.')).toBeDefined();
+      expect(announce).not.toHaveBeenCalled();
 
-      await waitFor(() => expect(announce).toHaveBeenCalledWith('Row removed. 1 row remains.'));
-      expect(announce).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByLabelText('Remove row garage'));
       expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
+      expect(announce).not.toHaveBeenCalled();
     } finally {
       Platform.OS = originalPlatform;
     }
@@ -2389,7 +2390,7 @@ describe('media capture reset ownership and storage id privacy', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     act(() => {
       handle?.reset(initial);
     });
@@ -2426,7 +2427,7 @@ describe('media capture reset ownership and storage id privacy', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     act(() => {
       handle?.reset(initial);
     });
@@ -2600,7 +2601,7 @@ describe('host action rowKey forwarding', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(within(paintedControl('f_top_photo')).getByLabelText('Attach file'));
+    fireEvent.click(within(paintedControl('f_top_photo')).getByLabelText('Top photo: Attach file'));
     fireEvent.click(within(paintedControl('f_top_sig')).getByLabelText('Sign Top signature'));
     fireEvent.click(
       within(paintedControl('f_top_code')).getByLabelText('Scan barcode for Top barcode'),
@@ -2609,7 +2610,9 @@ describe('host action rowKey forwarding', () => {
       within(paintedControl('f_top_pos')).getByLabelText('Use my location for Top position'),
     );
 
-    fireEvent.click(within(paintedControl('f_row_photo', 'dock_a')).getByLabelText('Attach file'));
+    fireEvent.click(
+      within(paintedControl('f_row_photo', 'dock_a')).getByLabelText('Stop photo: Attach file'),
+    );
     fireEvent.click(
       within(paintedControl('f_row_sig', 'dock_a')).getByLabelText('Sign Stop signature'),
     );
@@ -2770,7 +2773,7 @@ describe('error summary row targeting, optional fields, and custom focus registr
     );
 
     expect(screen.getByTestId('custom-has-registry').textContent).toBe('true');
-    const shortcut = within(screen.getByRole('alert')).getByRole('button', {
+    const shortcut = within(screen.getByRole('status')).getByRole('button', {
       name: /Asset code is required/u,
     });
     fireEvent.click(shortcut);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_HOST_ACTIONS, DEMO_SCAN_CODE } from '../demo-host';
+import { DEMO_HOST_ACTIONS, DEMO_POSITION, DEMO_SCAN_CODE } from '../demo-host';
 
 /**
  * The capabilities the demonstration device answers itself.
@@ -68,5 +68,21 @@ describe('the demonstration scan port', () => {
 
   it('reports a code a plain upper-case code rule admits', () => {
     expect(DEMO_SCAN_CODE).toMatch(/^[A-Z0-9-]{4,32}$/u);
+  });
+});
+
+describe('the demonstration position port', () => {
+  it('reports a granted position within valid latitude and longitude bounds', async () => {
+    const result = await DEMO_HOST_ACTIONS.capturePosition('f_location', {
+      label: 'Site location',
+    });
+    expect(result).toEqual(DEMO_POSITION);
+    expect(result.outcome).toBe('granted');
+    if (result.outcome === 'granted') {
+      expect(result.latitude).toBeGreaterThanOrEqual(-90);
+      expect(result.latitude).toBeLessThanOrEqual(90);
+      expect(result.longitude).toBeGreaterThanOrEqual(-180);
+      expect(result.longitude).toBeLessThanOrEqual(180);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { FormProviderProps, OptionLoader } from '@azx-pbc/axiom-react';
+import type { FormProviderProps, OptionLoader, QueryDefer } from '@azx-pbc/axiom-react';
 import type {
   AccessEntry,
   AccessSource,
@@ -8,6 +8,14 @@ import type {
 import { type HostCopy, renderNativeFormError } from '@azx-pbc/axiom-native';
 import { DEVICE_OPTION_SOURCES } from './options';
 import type { VectorDocument } from './schema';
+
+/** Host timer handed to `FormProvider.defer` so async combobox searches debounce cleanly. */
+const nativeDefer: QueryDefer = (callback, delayMs) => {
+  const handle = setTimeout(callback, delayMs);
+  return (): void => {
+    clearTimeout(handle);
+  };
+};
 
 /**
  * The `FormProvider` configuration every mount of an artifact shares.
@@ -24,7 +32,7 @@ import type { VectorDocument } from './schema';
  */
 export type SharedFormProps = Pick<
   FormProviderProps,
-  'valueDisplay' | 'renderError' | 'optionSources' | 'context' | 'redacted'
+  'valueDisplay' | 'renderError' | 'optionSources' | 'defer' | 'context' | 'redacted'
 > &
   AccessSource;
 
@@ -54,6 +62,7 @@ export function sharedFormProps({
     valueDisplay: copy.display,
     renderError: renderNativeFormError,
     optionSources,
+    defer: nativeDefer,
     ...(input.context === undefined ? {} : { context: input.context }),
     ...(input.redacted === undefined ? {} : { redacted: input.redacted }),
   };

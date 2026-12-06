@@ -25,22 +25,42 @@ import {
   AxiomDecimal,
   AxiomError,
   COUNTRY_CODE_PATTERN,
+  DECIMAL_TEXT_PATTERN,
+  TIME_PATTERN,
   WriteRefusedError,
+  asDecimalString,
   assertNever,
   canonicalDecimal,
   canonicalizeRestricted,
+  compareDecimalTexts,
+  formatClockTime,
   isRecord,
   mediaAcceptMatches,
   optionCodeValue,
+  parseClockTime,
+  parseInstant,
   sameWireValue,
+  tryParsePlainDate,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, OptionItem, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import type { PressableInstance } from 'react-native';
 import { useControlComponents } from './controls.js';
 import { paintsStaticValue } from './field-editability.js';
 import { useInputChain } from './input-chain.js';
+import type { InputChainTarget } from './input-chain.js';
+import { focusTarget } from './render/focus.js';
 import { controlA11yProps, toNativeProps } from './render/native.js';
 import type { NativeNodeProps } from './render/native.js';
 import { useNativeTheme } from './theme.js';
@@ -69,6 +89,7 @@ import type {
 
 type ControlPlan =
   | { readonly family: 'buffered'; readonly format: BufferedFormat }
+  | { readonly family: 'temporal'; readonly kind: 'time' | 'instant' }
   | { readonly family: 'text' }
   | { readonly family: 'secure' }
   | { readonly family: 'quantity' }
@@ -117,8 +138,9 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'textarea':
     case 'email':
     case 'url':
-    case 'datetime':
       return { family: 'text' };
+    case 'datetime':
+      return primitive === 'instant' ? { family: 'temporal', kind: 'instant' } : { family: 'text' };
     case 'barcode':
       // A barcode is manual text entry plus the host's scan action. The value is the string the
       // scanner decoded or the reader typed, so the hint never changes the entry's domain.
@@ -138,11 +160,14 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'quantity':
       return { family: 'quantity' };
     case 'slider':
-      return { family: 'buffered', format: { kind: 'integer' } };
+      return {
+        family: 'buffered',
+        format: { kind: primitive === 'decimal' ? 'decimal' : 'integer' },
+      };
     case 'date':
       return { family: 'buffered', format: { kind: 'date' } };
     case 'time':
-      return { family: 'text' };
+      return primitive === 'time' ? { family: 'temporal', kind: 'time' } : { family: 'text' };
     case 'duration':
       return { family: 'duration' };
     case 'address':
@@ -168,6 +193,85 @@ function planOf(node: RenderControlNode): ControlPlan {
 /** A union arm the compiler proves unreachable. */
 function assertNeverControl(value: never): never {
   throw new Error(`unreachable control: ${JSON.stringify(value)}`);
+}
+
+/** Wraps any mounted native control ref so `ErrorSummary` can focus it on Web and iOS. */
+function focusableHandle(instance: object): InputChainTarget {
+  return {
+    focus: (): void => {
+      const nativeFocus = Reflect.get(instance, 'focus');
+      if (typeof nativeFocus === 'function') {
+        Reflect.apply(nativeFocus, instance, []);
+        return;
+      }
+      focusTarget(instance, Platform.OS);
+    },
+    blur: (): void => {
+      const nativeBlur = Reflect.get(instance, 'blur');
+      if (typeof nativeBlur === 'function') Reflect.apply(nativeBlur, instance, []);
+    },
+  };
+}
+
+/** Registers a non-text interactive control with the form's focus registry. */
+function useFocusableControl(
+  fieldId: string,
+  rowKey?: string | number,
+  subOrder?: number,
+): (instance: object | null) => void {
+  const { setInputRef } = useInputChain(fieldId, rowKey, subOrder);
+  return useCallback(
+    (instance: object | null): void => {
+      setInputRef(instance === null ? null : focusableHandle(instance));
+    },
+    [setInputRef],
+  );
+}
+
+/** Localized unavailability reason for a host-supplied option item whose `available === false`. */
+function hostItemUnavailableReason(
+  item: OptionItem,
+  label: string,
+  translate: RenderTranslate,
+  copy: HostCopy,
+): string | undefined {
+  if (item.available !== false) return undefined;
+  return item.unavailableMessageKey !== undefined
+    ? translate(item.unavailableMessageKey, item.unavailableParams)
+    : copy.unavailableOption(label);
+}
+
+/** Invokes `pages.search` outside component bodies so React Compiler compiles with zero bailouts. */
+function trySearchOptions(search: (query: string) => void, query: string): boolean {
+  try {
+    search(query);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Prefix-first case-insensitive filtering over option labels and codes for combobox search. */
+function filterOptionsByQuery<T>(
+  items: readonly T[],
+  query: string,
+  labelOf: (item: T) => string,
+  codeOf: (item: T) => string,
+): readonly T[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return items;
+  const prefix: T[] = [];
+  const contains: T[] = [];
+  for (const item of items) {
+    const label = labelOf(item).toLowerCase();
+    const code = codeOf(item).toLowerCase();
+    if (label.startsWith(needle) || code.startsWith(needle)) {
+      prefix.push(item);
+    } else if (label.includes(needle) || code.includes(needle)) {
+      contains.push(item);
+    }
+  }
+  return [...prefix, ...contains];
 }
 
 /** Joins non-empty hint or id-list fragments with a single space, or returns `undefined`. */
@@ -424,6 +528,12 @@ function Entry({
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { write, guard, refusal } = useWriteGuard(field, label);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const setSwitchRef = useCallback(
+    (instance: object | null): void => {
+      setInputRef(instance === null ? null : focusableHandle(instance));
+    },
+    [setInputRef],
+  );
   // A static value is read, not written: a writer owns a computed one, a mask leaves only the
   // host stand-in, and a stored `write_only` value stays text while the access answer refuses the
   // write. A `write_only` binding the reader may write keeps its empty control and the deferral
@@ -454,6 +564,19 @@ function Entry({
             activeTheme={activeTheme}
             {...(rowKey === undefined ? {} : { rowKey })}
             format={plan.format}
+          />
+        );
+      case 'temporal':
+        return (
+          <TemporalEntry
+            node={node}
+            field={field}
+            a11y={a11y}
+            write={write}
+            styles={styles}
+            activeTheme={activeTheme}
+            {...(rowKey === undefined ? {} : { rowKey })}
+            kind={plan.kind}
           />
         );
       case 'text':
@@ -520,6 +643,7 @@ function Entry({
         return (
           <Switch
             {...controlA11y}
+            ref={setSwitchRef}
             accessibilityRole="switch"
             accessibilityState={{ disabled: !field.enabled, checked: field.value === true }}
             aria-checked={field.value === true}
@@ -541,6 +665,8 @@ function Entry({
             a11y={a11y}
             write={write}
             styles={styles}
+            activeTheme={activeTheme}
+            {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
         );
@@ -553,6 +679,7 @@ function Entry({
             a11y={a11y}
             write={write}
             styles={styles}
+            activeTheme={activeTheme}
             {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
@@ -590,7 +717,9 @@ function Entry({
           <SignatureEntry
             key={field.bindingKey}
             field={field}
+            a11y={a11y}
             styles={styles}
+            {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
         );
@@ -604,6 +733,7 @@ function Entry({
             a11y={a11y}
             write={write}
             styles={styles}
+            {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
         );
@@ -631,6 +761,8 @@ function Entry({
             a11y={a11y}
             write={write}
             styles={styles}
+            activeTheme={activeTheme}
+            {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
         );
@@ -672,7 +804,7 @@ function Entry({
           style={styles.danger}
           {...(refusalId === undefined ? {} : { nativeID: refusalId })}
           accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
+          accessibilityLiveRegion="assertive"
         >
           {refusal}
         </Text>
@@ -711,6 +843,7 @@ function OptionChip({
   answer,
   a11y,
   onPress,
+  buttonRef,
   styles,
 }: {
   readonly role: OptionRole;
@@ -720,6 +853,7 @@ function OptionChip({
   readonly answer?: string;
   readonly a11y: EntryA11y;
   readonly onPress: () => void;
+  readonly buttonRef?: (instance: PressableInstance | null) => void;
   readonly styles: FieldStyles;
 }): ReactElement {
   const named = controlA11yProps(
@@ -737,6 +871,7 @@ function OptionChip({
   return (
     <Pressable
       {...named}
+      {...(buttonRef === undefined ? {} : { ref: buttonRef })}
       accessibilityRole={role}
       accessibilityState={{ checked: selected, disabled: !enabled }}
       aria-checked={selected}
@@ -752,7 +887,7 @@ function OptionChip({
 }
 
 /**
- * A declared option domain: one pressable per option.
+ * A declared option domain: one pressable per option, plus a search input for `combobox` controls.
  *
  * A `timeslot` states a host source instead of a fixed list, and its items arrive from
  * `useAsyncOptions` keyed by the declared dependencies; a source the host does not answer paints
@@ -764,6 +899,7 @@ function ChoiceEntry({
   a11y,
   write,
   styles,
+  activeTheme,
   rowKey,
   translate,
 }: {
@@ -772,10 +908,14 @@ function ChoiceEntry({
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const [query, setQuery] = useState('');
+  const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const options = node.declaration.options;
   if (options === undefined && node.declaration.optionSource !== undefined) {
     return (
@@ -785,47 +925,88 @@ function ChoiceEntry({
         a11y={a11y}
         write={write}
         styles={styles}
+        activeTheme={activeTheme}
         {...(rowKey === undefined ? {} : { rowKey })}
         translate={translate}
       />
     );
   }
   if (options === undefined) return <ReadOnlyValue field={field} styles={styles} />;
+  const searchable = node.control === 'combobox';
+  const visibleOptions = searchable
+    ? filterOptionsByQuery(
+        options,
+        query,
+        (option) => translate(option.labelKey),
+        (option) => String(option.code),
+      )
+    : options;
+  const searchA11y = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+    },
+    a11y,
+  );
   return (
-    <View
-      style={styles.row}
-      accessibilityRole="radiogroup"
-      {...controlA11yProps(a11y.props, a11y)}
-      accessibilityState={{ disabled: !field.enabled }}
-      aria-disabled={!field.enabled}
-    >
-      {options.map((option) => {
-        const value = optionCodeValue(node.declaration, option.code);
-        const selected = sameWireValue(field.value, value);
-        const label = translate(option.labelKey);
-        const answer = availabilityOf(
-          field,
-          value,
-          node.label,
-          label,
-          translate,
-          copy,
-          node.declaration,
-        );
-        return (
-          <OptionChip
-            key={String(option.code)}
-            role="radio"
-            selected={selected}
-            enabled={field.enabled}
-            label={label}
-            {...(answer === undefined ? {} : { answer })}
-            a11y={a11y}
-            onPress={() => write(value)}
-            styles={styles}
-          />
-        );
-      })}
+    <View style={styles.stack}>
+      {searchable ? (
+        <TextInput
+          {...searchA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          placeholder={copy.searchOptions(node.label)}
+          editable={field.mayWrite}
+          value={query}
+          onChangeText={setQuery}
+          onBlur={field.onBlur}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => focusNext()}
+          ref={setInputRef}
+        />
+      ) : null}
+      <View
+        style={styles.row}
+        accessibilityRole="radiogroup"
+        {...controlA11yProps(a11y.props, a11y)}
+        accessibilityState={{ disabled: !field.enabled }}
+        aria-disabled={!field.enabled}
+      >
+        {visibleOptions.map((option, index) => {
+          const value = optionCodeValue(node.declaration, option.code);
+          const selected = sameWireValue(field.value, value);
+          const label = translate(option.labelKey);
+          const answer = availabilityOf(
+            field,
+            value,
+            node.label,
+            label,
+            translate,
+            copy,
+            node.declaration,
+          );
+          return (
+            <OptionChip
+              key={String(option.code)}
+              role="radio"
+              selected={selected}
+              enabled={field.enabled}
+              label={label}
+              {...(answer === undefined ? {} : { answer })}
+              a11y={a11y}
+              {...(!searchable && index === 0 ? { buttonRef: focusOptionRef } : {})}
+              onPress={() => write(value)}
+              styles={styles}
+            />
+          );
+        })}
+      </View>
+      {searchable && visibleOptions.length === 0 ? (
+        <Text style={styles.description} accessibilityLiveRegion="polite">
+          {copy.noMatches()}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -872,6 +1053,8 @@ function BooleanChoiceEntry({
   a11y,
   write,
   styles,
+  activeTheme,
+  rowKey,
   translate,
 }: {
   readonly node: RenderControlNode;
@@ -879,9 +1062,14 @@ function BooleanChoiceEntry({
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
+  readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const [query, setQuery] = useState('');
+  const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const declared = node.declaration.options;
   const options =
     declared === undefined
@@ -890,41 +1078,81 @@ function BooleanChoiceEntry({
           { code: 'false', labelKey: '' },
         ] as const)
       : declared;
+  const searchable = node.control === 'combobox';
+  const visibleOptions = searchable
+    ? filterOptionsByQuery(
+        options,
+        query,
+        (option) => (option.labelKey === '' ? String(option.code) : translate(option.labelKey)),
+        (option) => String(option.code),
+      )
+    : options;
+  const searchA11y = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+    },
+    a11y,
+  );
   return (
-    <View
-      style={styles.row}
-      accessibilityRole="radiogroup"
-      {...controlA11yProps(a11y.props, a11y)}
-      accessibilityState={{ disabled: !field.enabled }}
-      aria-disabled={!field.enabled}
-    >
-      {options.map((option) => {
-        const value = optionCodeValue(node.declaration, option.code);
-        const selected = sameWireValue(field.value, value);
-        const label = option.labelKey === '' ? String(option.code) : translate(option.labelKey);
-        const answer = availabilityOf(
-          field,
-          value,
-          node.label,
-          label,
-          translate,
-          copy,
-          node.declaration,
-        );
-        return (
-          <OptionChip
-            key={String(option.code)}
-            role="radio"
-            selected={selected}
-            enabled={field.enabled}
-            label={label}
-            {...(answer === undefined ? {} : { answer })}
-            a11y={a11y}
-            onPress={() => write(value)}
-            styles={styles}
-          />
-        );
-      })}
+    <View style={styles.stack}>
+      {searchable ? (
+        <TextInput
+          {...searchA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          placeholder={copy.searchOptions(node.label)}
+          editable={field.mayWrite}
+          value={query}
+          onChangeText={setQuery}
+          onBlur={field.onBlur}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => focusNext()}
+          ref={setInputRef}
+        />
+      ) : null}
+      <View
+        style={styles.row}
+        accessibilityRole="radiogroup"
+        {...controlA11yProps(a11y.props, a11y)}
+        accessibilityState={{ disabled: !field.enabled }}
+        aria-disabled={!field.enabled}
+      >
+        {visibleOptions.map((option, index) => {
+          const value = optionCodeValue(node.declaration, option.code);
+          const selected = sameWireValue(field.value, value);
+          const label = option.labelKey === '' ? String(option.code) : translate(option.labelKey);
+          const answer = availabilityOf(
+            field,
+            value,
+            node.label,
+            label,
+            translate,
+            copy,
+            node.declaration,
+          );
+          return (
+            <OptionChip
+              key={String(option.code)}
+              role="radio"
+              selected={selected}
+              enabled={field.enabled}
+              label={label}
+              {...(answer === undefined ? {} : { answer })}
+              a11y={a11y}
+              {...(!searchable && index === 0 ? { buttonRef: focusOptionRef } : {})}
+              onPress={() => write(value)}
+              styles={styles}
+            />
+          );
+        })}
+      </View>
+      {searchable && visibleOptions.length === 0 ? (
+        <Text style={styles.description} accessibilityLiveRegion="polite">
+          {copy.noMatches()}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -963,6 +1191,7 @@ function AsyncChoice({
   a11y,
   write,
   styles,
+  activeTheme,
   rowKey,
   translate,
 }: {
@@ -971,12 +1200,17 @@ function AsyncChoice({
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useHostValueDisplay();
+  const [query, setQuery] = useState('');
+  const [localFilterFallback, setLocalFilterFallback] = useState(false);
+  const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const items = deduplicateOptionItems(pages.items);
   const heldValue =
     field.value === undefined || field.value === null || field.withheld === true
@@ -1004,47 +1238,107 @@ function AsyncChoice({
       : keepUnloadedHeld
         ? [...items, { value: heldValue, labelKey: '' }]
         : items;
-  const selected = displayedItems.findIndex((item) => sameWireValue(item.value, field.value));
+  const searchable = node.control === 'combobox';
+  const hasSearchQuery = searchable && query.trim() !== '';
+  const visibleItems =
+    searchable && localFilterFallback
+      ? filterOptionsByQuery(
+          displayedItems,
+          query,
+          (item) =>
+            item.labelKey === ''
+              ? renderValueText(item.value, display, node.declaration.primitive)
+              : translate(item.labelKey),
+          (item) =>
+            typeof item.value === 'string' || typeof item.value === 'number'
+              ? String(item.value)
+              : canonicalizeRestricted(item.value),
+        )
+      : displayedItems;
+  const selected = visibleItems.findIndex((item) => sameWireValue(item.value, field.value));
+  const searchA11y = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: copy.searchOptions(a11y.props.accessibilityLabel),
+    },
+    a11y,
+  );
   return (
-    <View
-      style={styles.row}
-      accessibilityRole="radiogroup"
-      {...controlA11yProps(a11y.props, a11y)}
-      accessibilityState={{ disabled: !field.mayWrite }}
-      aria-disabled={!field.mayWrite}
-    >
-      {displayedItems.map((item, index) => {
-        const chosen = index === selected;
-        const label =
-          item.labelKey === ''
-            ? renderValueText(item.value, display, node.declaration.primitive)
-            : translate(item.labelKey);
-        const itemUnavailable =
-          item.available !== false
-            ? undefined
-            : item.unavailableMessageKey !== undefined
-              ? translate(item.unavailableMessageKey, item.unavailableParams)
-              : copy.unavailableOption(label);
-        const answer =
-          availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
-          itemUnavailable;
-        return (
-          <OptionChip
-            key={canonicalizeRestricted(item.value)}
-            role="radio"
-            selected={chosen}
-            enabled={field.mayWrite && item.available !== false}
-            label={label}
-            {...(answer === undefined ? {} : { answer })}
-            a11y={a11y}
-            onPress={() => {
-              if (item.available !== false) write(item.value);
-            }}
-            styles={styles}
-          />
-        );
-      })}
-      <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
+    <View style={styles.stack}>
+      {searchable ? (
+        <TextInput
+          {...searchA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          placeholder={copy.searchOptions(node.label)}
+          editable={field.mayWrite}
+          value={query}
+          onChangeText={(next) => {
+            setQuery(next);
+            const delegated = trySearchOptions(pages.search, next);
+            setLocalFilterFallback(!delegated);
+          }}
+          onBlur={field.onBlur}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => focusNext()}
+          ref={setInputRef}
+        />
+      ) : null}
+      <View
+        style={styles.row}
+        accessibilityRole="radiogroup"
+        {...controlA11yProps(a11y.props, a11y)}
+        accessibilityState={{ disabled: !field.mayWrite }}
+        aria-disabled={!field.mayWrite}
+      >
+        {visibleItems.map((item, index) => {
+          const chosen = index === selected;
+          const label =
+            item.labelKey === ''
+              ? renderValueText(item.value, display, node.declaration.primitive)
+              : translate(item.labelKey);
+          const itemUnavailable = hostItemUnavailableReason(item, label, translate, copy);
+          const answer =
+            availabilityOf(
+              field,
+              item.value,
+              node.label,
+              label,
+              translate,
+              copy,
+              node.declaration,
+            ) ?? itemUnavailable;
+          return (
+            <OptionChip
+              key={canonicalizeRestricted(item.value)}
+              role="radio"
+              selected={chosen}
+              enabled={field.mayWrite && item.available !== false}
+              label={label}
+              {...(answer === undefined ? {} : { answer })}
+              a11y={a11y}
+              {...(!searchable && index === 0 ? { buttonRef: focusOptionRef } : {})}
+              onPress={() => {
+                if (item.available !== false) write(item.value);
+              }}
+              styles={styles}
+            />
+          );
+        })}
+        <OptionPagesStatus
+          node={node}
+          pages={pages}
+          styles={styles}
+          translate={translate}
+          hasSearchQuery={hasSearchQuery}
+        />
+      </View>
+      {searchable && localFilterFallback && hasSearchQuery && visibleItems.length === 0 ? (
+        <Text style={styles.description} accessibilityLiveRegion="polite">
+          {copy.noMatches()}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -1079,11 +1373,13 @@ function OptionPagesStatus({
   pages,
   styles,
   translate,
+  hasSearchQuery = false,
 }: {
   readonly node: RenderControlNode;
   readonly pages: ReturnType<typeof useAsyncOptions>;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
+  readonly hasSearchQuery?: boolean;
 }): ReactElement {
   const copy = useHostCopy();
   const fields = useFields();
@@ -1094,7 +1390,10 @@ function OptionPagesStatus({
     pages.error === undefined &&
     pages.items.length === 0 &&
     !pages.hasMore;
-  const missing = empty ? missingDependencyLabels(node, fields, form.getValues(), translate) : [];
+  const missing =
+    empty && !hasSearchQuery
+      ? missingDependencyLabels(node, fields, form.getValues(), translate)
+      : [];
   return (
     <>
       {pages.hasMore ? (
@@ -1113,11 +1412,15 @@ function OptionPagesStatus({
       {pages.loading ? <Text style={styles.description}>{copy.loadingOptions()}</Text> : null}
       {empty ? (
         <Text style={styles.description} accessibilityLiveRegion="polite">
-          {missing.length > 0 ? copy.optionsNeedDependencies(missing) : copy.emptyOptions()}
+          {hasSearchQuery
+            ? copy.noMatches()
+            : missing.length > 0
+              ? copy.optionsNeedDependencies(missing)
+              : copy.emptyOptions()}
         </Text>
       ) : null}
       {pages.error === undefined ? null : (
-        <Text style={styles.danger} accessibilityRole="alert">
+        <Text style={styles.danger} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {copy.optionsFailed()}
         </Text>
       )}
@@ -1141,15 +1444,20 @@ function OptionPagesStatus({
  */
 function SignatureEntry({
   field,
+  a11y,
   styles,
+  rowKey,
   translate,
 }: {
   readonly field: FieldProps;
+  readonly a11y: EntryA11y;
   readonly styles: FieldStyles;
+  readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
+  const focusControlRef = useFocusableControl(field.fieldId, rowKey);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const inFlight = useRef(false);
@@ -1205,8 +1513,10 @@ function SignatureEntry({
     <>
       <ReadOnlyValue field={field} styles={styles} />
       <Pressable
+        {...controlA11yProps(a11y.props, a11y)}
+        ref={focusControlRef}
         accessibilityRole="button"
-        accessibilityLabel={copy.captureSignature(label)}
+        accessibilityLabel={copy.captureSignature(a11y.props.accessibilityLabel)}
         accessibilityState={{ disabled: pending, busy: pending }}
         aria-disabled={pending}
         aria-busy={pending}
@@ -1217,7 +1527,7 @@ function SignatureEntry({
         <Text style={styles.body}>{copy.captureSignature(label)}</Text>
       </Pressable>
       {failure === undefined ? null : (
-        <View accessibilityRole="alert">
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Text style={styles.danger}>{copy.captureFailed()}</Text>
           <Text style={styles.danger}>{failure}</Text>
         </View>
@@ -1543,10 +1853,8 @@ function MediaRowListCore({
         })}
       </View>
       {refusal === undefined ? null : (
-        <View>
-          <Text style={styles.danger} accessibilityRole="alert">
-            {refusal.sentence}
-          </Text>
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <Text style={styles.danger}>{refusal.sentence}</Text>
           {refusal.detail === undefined ? null : (
             <Text style={styles.danger}>{refusal.detail}</Text>
           )}
@@ -1593,6 +1901,7 @@ interface MediaEntryProps {
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }
 
@@ -1617,12 +1926,14 @@ function MediaEntryCore({
   a11y,
   write,
   styles,
+  rowKey,
   translate,
   array,
 }: MediaEntryProps & { readonly array?: FieldArray }): ReactElement {
   const form = useForm();
   const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
+  const focusControlRef = useFocusableControl(field.fieldId, rowKey);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const inFlightRef = useRef(false);
@@ -1732,8 +2043,9 @@ function MediaEntryCore({
         <View style={styles.row}>
           <Pressable
             {...controlA11yProps(a11y.props, a11y)}
+            ref={focusControlRef}
             accessibilityRole="button"
-            accessibilityLabel={copy.attachMedia()}
+            accessibilityLabel={`${a11y.props.accessibilityLabel}: ${copy.attachMedia()}`}
             accessibilityState={{ disabled: pending }}
             aria-disabled={pending}
             disabled={pending}
@@ -1755,14 +2067,12 @@ function MediaEntryCore({
         </View>
       ) : null}
       {failure === undefined ? null : failure.kind === 'constraint' ? (
-        <Text style={styles.danger} accessibilityRole="alert">
+        <Text style={styles.danger} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {failure.sentence}
         </Text>
       ) : (
-        <View>
-          <Text style={styles.danger} accessibilityRole="alert">
-            {failure.sentence}
-          </Text>
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <Text style={styles.danger}>{failure.sentence}</Text>
           {failure.detail === undefined ? null : (
             <Text style={styles.danger}>{failure.detail}</Text>
           )}
@@ -2011,53 +2321,305 @@ function canonicalPositionOf(
   }
 }
 
+const LATITUDE_LOW = '-90';
+const LATITUDE_HIGH = '90';
+const LONGITUDE_LOW = '-180';
+const LONGITUDE_HIGH = '180';
+
+type CoordinateMemberParse =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'partial' }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'range' }
+  | { readonly kind: 'value'; readonly value: string };
+
 /**
- * A geographic coordinate control, driven by the host's `capturePosition` port.
+ * Reads one manual latitude or longitude entry against its exact decimal-degree bounds.
  *
- * Without a host position reader, the control paints the recorded value read-only. With one,
- * pressing the button requests a reading and commits the canonicalized coordinate record or
- * states the refusal outcome in the active locale. The reading is host code on the other side of
- * a boundary, so the same guards the media and barcode ports carry apply: one request at a time,
- * and a settlement after the control is gone touches neither its state nor the record.
+ * A leading minus or trailing decimal point stays a partial draft while typing so character-by-character
+ * entry never erases or accuses the user mid-keystroke; complete decimals are canonicalised through
+ * `AxiomDecimal` and range-checked with `compareDecimalTexts`.
+ */
+function parseCoordinateMember(raw: string, low: string, high: string): CoordinateMemberParse {
+  const text = raw.trim();
+  if (text === '') return { kind: 'empty' };
+  if (text === '-' || text === '.' || text === '-.' || /^-?\d+\.$/u.test(text)) {
+    return { kind: 'partial' };
+  }
+  if (text === '-0' || !DECIMAL_TEXT_PATTERN.test(text)) return { kind: 'invalid' };
+  let canonical: string;
+  try {
+    canonical = canonicalDecimal(new AxiomDecimal(text));
+  } catch {
+    return { kind: 'invalid' };
+  }
+  const value = asDecimalString(canonical);
+  if (compareDecimalTexts(value, asDecimalString(low)) < 0) return { kind: 'range' };
+  if (compareDecimalTexts(value, asDecimalString(high)) > 0) return { kind: 'range' };
+  return { kind: 'value', value };
+}
+
+interface CoordinateDraft {
+  readonly latitude: string;
+  readonly longitude: string;
+}
+
+interface ScopedCoordinateDraft {
+  readonly key: string;
+  readonly sessionWriter: FieldProps['setValue'];
+  readonly baseValue: WireValue | undefined;
+  readonly draft: CoordinateDraft;
+  readonly blurred: boolean;
+}
+
+const BLANK_COORDINATE: CoordinateDraft = Object.freeze({ latitude: '', longitude: '' });
+
+function coordinateDraftOf(value: WireValue | undefined): CoordinateDraft {
+  if (!isRecord(value)) return BLANK_COORDINATE;
+  const latitude = value['latitude'];
+  const longitude = value['longitude'];
+  return {
+    latitude: typeof latitude === 'string' ? latitude : '',
+    longitude: typeof longitude === 'string' ? longitude : '',
+  };
+}
+
+/** One manual latitude or longitude input registered with the enclosing form's focus chain. */
+function CoordinateMemberInput({
+  fieldId,
+  rowKey,
+  member,
+  subOrder,
+  memberLabel,
+  accessibleLabel,
+  rangeHint,
+  value,
+  refusal,
+  refusalId,
+  a11y,
+  styles,
+  activeTheme,
+  editable,
+  onChange,
+  onBlur,
+}: {
+  readonly fieldId: string;
+  readonly rowKey?: string | number;
+  readonly member: 'latitude' | 'longitude';
+  readonly subOrder: number;
+  readonly memberLabel: string;
+  readonly accessibleLabel: string;
+  readonly rangeHint: string;
+  readonly value: string;
+  readonly refusal: string | undefined;
+  readonly refusalId: string;
+  readonly a11y: EntryA11y;
+  readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
+  readonly editable: boolean;
+  readonly onChange: (text: string) => void;
+  readonly onBlur: () => void;
+}): ReactElement {
+  const { setInputRef, focusNext } = useInputChain(`${fieldId}:${member}`, rowKey, subOrder);
+  const mergedHint = joinTokens(a11y.errorHint, refusal);
+  const mergedDescribedBy = joinTokens(
+    a11y.describedBy,
+    refusal === undefined ? undefined : refusalId,
+  );
+  const inputA11y = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: accessibleLabel,
+    },
+    {
+      ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
+      ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
+      ...(a11y.invalid === true || refusal !== undefined ? { invalid: true } : {}),
+    },
+  );
+  return (
+    <View style={styles.stack}>
+      <Text style={styles.label}>{memberLabel}</Text>
+      <TextInput
+        {...inputA11y}
+        style={styles.input}
+        placeholderTextColor={activeTheme.color.muted}
+        placeholder={rangeHint}
+        editable={editable}
+        keyboardType="numbers-and-punctuation"
+        autoCapitalize="none"
+        autoCorrect={false}
+        testID={
+          rowKey === undefined
+            ? `coordinate:${fieldId}:${member}`
+            : `coordinate:${fieldId}:${String(rowKey)}:${member}`
+        }
+        value={value}
+        onChangeText={onChange}
+        onBlur={onBlur}
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => focusNext()}
+        ref={setInputRef}
+      />
+      {refusal === undefined ? null : (
+        <Text
+          style={styles.danger}
+          nativeID={refusalId}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
+          {refusal}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A geographic coordinate control with manual latitude/longitude inputs, an optional host GPS
+ * capture trigger, and a clear action whenever a coordinate is recorded.
+ *
+ * Manual latitude and longitude entry is always available on writable fields so a reader on a
+ * device without location services or with denied permission can still complete the record.
  */
 function PositionEntry({
   field,
   a11y,
   write,
   styles,
+  activeTheme,
+  rowKey,
   translate,
 }: {
   readonly field: FieldProps;
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
+  readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const { capturePosition } = useHostActions();
   const copy = useHostCopy();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [scopedDraft, setScopedDraft] = useState<ScopedCoordinateDraft | undefined>(undefined);
   const inFlight = useRef(false);
+  const manualEditVersion = useRef(0);
   const asyncBinding = useBindingAttempt(field.setValue, () => {
     inFlight.current = false;
+    manualEditVersion.current += 1;
     setPending(false);
     setFailure(undefined);
+    setScopedDraft(undefined);
   });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
 
-  if (capturePosition === undefined || !field.mayWrite)
-    return <ReadOnlyValue field={field} styles={styles} />;
+  if (!field.mayWrite) return <ReadOnlyValue field={field} styles={styles} />;
 
-  const fail = (sentence: string, attempt: number): void => {
+  const published = coordinateDraftOf(field.value);
+  const activeDraft =
+    scopedDraft !== undefined &&
+    scopedDraft.key === field.bindingKey &&
+    scopedDraft.sessionWriter === field.setValue &&
+    sameWireValue(scopedDraft.baseValue, field.value)
+      ? scopedDraft
+      : undefined;
+  const shown = activeDraft?.draft ?? published;
+  const blurred = activeDraft?.blurred === true;
+  const latLabel = copy.coordinateLatitude();
+  const lngLabel = copy.coordinateLongitude();
+  const latParse = parseCoordinateMember(shown.latitude, LATITUDE_LOW, LATITUDE_HIGH);
+  const lngParse = parseCoordinateMember(shown.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
+  const latRefusal =
+    latParse.kind === 'range'
+      ? copy.coordinateOutOfRange(latLabel, LATITUDE_LOW, LATITUDE_HIGH)
+      : latParse.kind === 'invalid' || (latParse.kind === 'partial' && blurred)
+        ? copy.coordinateNotDecimal(latLabel)
+        : undefined;
+  const lngRefusal =
+    lngParse.kind === 'range'
+      ? copy.coordinateOutOfRange(lngLabel, LONGITUDE_LOW, LONGITUDE_HIGH)
+      : lngParse.kind === 'invalid' || (lngParse.kind === 'partial' && blurred)
+        ? copy.coordinateNotDecimal(lngLabel)
+        : undefined;
+  const hasRecordedValue =
+    isRecord(field.value) &&
+    typeof field.value['latitude'] === 'string' &&
+    typeof field.value['longitude'] === 'string';
+
+  const changeMember = (member: 'latitude' | 'longitude', text: string): void => {
+    manualEditVersion.current += 1;
+    const next: CoordinateDraft = { ...shown, [member]: text };
+    const nextLat = parseCoordinateMember(next.latitude, LATITUDE_LOW, LATITUDE_HIGH);
+    const nextLng = parseCoordinateMember(next.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
+    if (nextLat.kind === 'value' && nextLng.kind === 'value') {
+      const record: WireRecord = { latitude: nextLat.value, longitude: nextLng.value };
+      setFailure(undefined);
+      setScopedDraft({
+        key: field.bindingKey,
+        sessionWriter: field.setValue,
+        baseValue: record,
+        draft: next,
+        blurred: false,
+      });
+      if (!sameWireValue(record, field.value)) write(record);
+      return;
+    }
+    if (nextLat.kind === 'empty' && nextLng.kind === 'empty') {
+      setScopedDraft(undefined);
+      if (hasRecordedValue) write(null);
+      return;
+    }
+    if (hasRecordedValue) {
+      setScopedDraft({
+        key: field.bindingKey,
+        sessionWriter: field.setValue,
+        baseValue: null,
+        draft: next,
+        blurred: false,
+      });
+      write(null);
+      return;
+    }
+    setScopedDraft({
+      key: field.bindingKey,
+      sessionWriter: field.setValue,
+      baseValue: field.value,
+      draft: next,
+      blurred: false,
+    });
+  };
+
+  const blurMember = (): void => {
+    if (latParse.kind === 'value' && lngParse.kind === 'value') {
+      setScopedDraft(undefined);
+    } else if (activeDraft !== undefined) {
+      setScopedDraft({ ...activeDraft, blurred: true });
+    }
+    field.onBlur();
+  };
+
+  const clearPosition = (): void => {
+    manualEditVersion.current += 1;
+    setFailure(undefined);
+    setScopedDraft(undefined);
+    write(null);
+  };
+
+  const fail = (sentence: string, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
     setPending(false);
+    if (editVersion !== manualEditVersion.current) return;
     setFailure(sentence);
   };
-  const settle = (result: HostPositionResult, attempt: number): void => {
+  const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
     setPending(false);
+    if (editVersion !== manualEditVersion.current) return;
     switch (result.outcome) {
       case 'granted': {
         const record = canonicalPositionOf(result);
@@ -2066,6 +2628,7 @@ function PositionEntry({
           return;
         }
         setFailure(undefined);
+        setScopedDraft(undefined);
         write(record);
         return;
       }
@@ -2088,6 +2651,7 @@ function PositionEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const editVersion = manualEditVersion.current;
     const attempt = asyncBinding.begin();
     const request: PositionCaptureRequest = {
       label,
@@ -2095,40 +2659,97 @@ function PositionEntry({
     };
     try {
       void capturePosition(field.fieldId, request).then(
-        (result) => settle(result, attempt),
+        (result) => settle(result, editVersion, attempt),
         () => {
-          fail(copy.positionFailed(), attempt);
+          fail(copy.positionFailed(), editVersion, attempt);
         },
       );
     } catch {
-      fail(copy.positionFailed(), attempt);
+      fail(copy.positionFailed(), editVersion, attempt);
     }
   };
 
+  const memberAccessibleLabel = (memberName: string): string =>
+    field.a11y.required
+      ? `${label}: ${memberName} (${copy.requiredMarker()})`
+      : `${label}: ${memberName}`;
+
   return (
-    <>
-      <ReadOnlyValue field={field} styles={styles} />
-      <Pressable
-        {...controlA11yProps(a11y.props, a11y)}
-        accessibilityRole="button"
-        accessibilityLabel={copy.positionCapture(label)}
-        accessibilityState={{ disabled: pending, busy: pending }}
-        aria-disabled={pending}
-        aria-busy={pending}
-        disabled={pending}
-        onPress={capture}
-        style={styles.option}
-      >
-        <Text style={styles.body}>
-          {pending ? copy.positionRequesting() : copy.positionCapture(label)}
-        </Text>
-      </Pressable>
+    <View style={styles.stack}>
+      {hasRecordedValue ? <ReadOnlyValue field={field} styles={styles} /> : null}
+      <CoordinateMemberInput
+        fieldId={field.fieldId}
+        {...(rowKey === undefined ? {} : { rowKey })}
+        member="latitude"
+        subOrder={0}
+        memberLabel={latLabel}
+        accessibleLabel={memberAccessibleLabel(latLabel)}
+        rangeHint={copy.coordinateRange(LATITUDE_LOW, LATITUDE_HIGH)}
+        value={shown.latitude}
+        refusal={latRefusal}
+        refusalId={`${field.a11y.errorId}-latitude`}
+        a11y={a11y}
+        styles={styles}
+        activeTheme={activeTheme}
+        editable={field.mayWrite}
+        onChange={(text) => changeMember('latitude', text)}
+        onBlur={blurMember}
+      />
+      <CoordinateMemberInput
+        fieldId={field.fieldId}
+        {...(rowKey === undefined ? {} : { rowKey })}
+        member="longitude"
+        subOrder={1}
+        memberLabel={lngLabel}
+        accessibleLabel={memberAccessibleLabel(lngLabel)}
+        rangeHint={copy.coordinateRange(LONGITUDE_LOW, LONGITUDE_HIGH)}
+        value={shown.longitude}
+        refusal={lngRefusal}
+        refusalId={`${field.a11y.errorId}-longitude`}
+        a11y={a11y}
+        styles={styles}
+        activeTheme={activeTheme}
+        editable={field.mayWrite}
+        onChange={(text) => changeMember('longitude', text)}
+        onBlur={blurMember}
+      />
+      {capturePosition !== undefined || hasRecordedValue ? (
+        <View style={styles.row}>
+          {capturePosition === undefined ? null : (
+            <Pressable
+              {...controlA11yProps(a11y.props, a11y)}
+              accessibilityRole="button"
+              accessibilityLabel={copy.positionCapture(a11y.props.accessibilityLabel)}
+              accessibilityState={{ disabled: pending, busy: pending }}
+              aria-disabled={pending}
+              aria-busy={pending}
+              disabled={pending}
+              onPress={capture}
+              style={styles.option}
+            >
+              <Text style={styles.body}>
+                {pending ? copy.positionRequesting() : copy.positionCapture(label)}
+              </Text>
+            </Pressable>
+          )}
+          {hasRecordedValue ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.positionClear(label)}
+              onPress={clearPosition}
+              style={styles.option}
+            >
+              <Text style={styles.body}>{copy.positionClear(label)}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {failure === undefined ? null : (
-        <Text style={styles.danger} accessibilityRole="alert">
+        <Text style={styles.danger} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {failure}
         </Text>
       )}
-    </>
+    </View>
   );
 }
 
@@ -2155,6 +2776,7 @@ function ListEntry({
   const copy = useHostCopy();
   const display = useHostValueDisplay();
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   // The freeform entry is a draft until it is committed: a controlled value derived from the
   // record erases the separator on the keystroke that types it, so a second entry could never
   // be typed. Keeping the line until blur is what lets the split see both entries.
@@ -2182,6 +2804,7 @@ function ListEntry({
         a11y={a11y}
         write={write}
         styles={styles}
+        {...(rowKey === undefined ? {} : { rowKey })}
         sourceFieldId={source.fieldId}
       />
     );
@@ -2256,6 +2879,7 @@ function ListEntry({
             label={label}
             {...(answer === undefined ? {} : { answer })}
             a11y={a11y}
+            {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
             onPress={() => {
               const next = [
                 ...held.filter((entry) => !declaredKeys.has(canonicalizeRestricted(entry))),
@@ -2280,6 +2904,7 @@ interface RankOption {
   readonly key: string;
   readonly value: WireValue;
   readonly label: string;
+  readonly available?: boolean;
   readonly availability?: string;
 }
 
@@ -2318,6 +2943,7 @@ function RankEntry({
         a11y={a11y}
         write={write}
         styles={styles}
+        {...(rowKey === undefined ? {} : { rowKey })}
         sourceFieldId={source.fieldId}
       />
     );
@@ -2363,6 +2989,7 @@ function RankEntry({
       domain={domain}
       write={write}
       styles={styles}
+      {...(rowKey === undefined ? {} : { rowKey })}
     />
   );
 }
@@ -2373,6 +3000,7 @@ function SourceRankEntry({
   a11y,
   write,
   styles,
+  rowKey,
   sourceFieldId,
 }: {
   readonly node: RenderControlNode;
@@ -2380,6 +3008,7 @@ function SourceRankEntry({
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly rowKey?: string | number;
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
@@ -2398,6 +3027,7 @@ function SourceRankEntry({
       domain={domain}
       write={write}
       styles={styles}
+      {...(rowKey === undefined ? {} : { rowKey })}
     />
   );
 }
@@ -2428,19 +3058,15 @@ function AsyncRankEntry({
       item.labelKey === ''
         ? renderValueText(item.value, display, node.declaration.items?.primitive)
         : translate(item.labelKey);
-    const availability = availabilityOf(
-      field,
-      item.value,
-      node.label,
-      label,
-      translate,
-      copy,
-      node.declaration,
-    );
+    const itemUnavailable = hostItemUnavailableReason(item, label, translate, copy);
+    const availability =
+      availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
+      itemUnavailable;
     return {
       key: canonicalizeRestricted(item.value),
       value: item.value,
       label,
+      available: item.available !== false,
       ...(availability === undefined ? {} : { availability }),
     };
   });
@@ -2453,6 +3079,7 @@ function AsyncRankEntry({
         domain={domain}
         write={write}
         styles={styles}
+        {...(rowKey === undefined ? {} : { rowKey })}
       />
       <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
     </>
@@ -2467,6 +3094,7 @@ function RankEditor({
   domain,
   write,
   styles,
+  rowKey,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
@@ -2474,9 +3102,11 @@ function RankEditor({
   readonly domain: readonly RankOption[];
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly rowKey?: string | number;
 }): ReactElement {
   const copy = useHostCopy();
   const display = useHostValueDisplay();
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
     chosen.some((entry) => sameWireValue(entry, value));
@@ -2503,18 +3133,22 @@ function RankEditor({
   return (
     <View style={styles.stack} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
       <View style={styles.row}>
-        {domain.map((item) => {
+        {domain.map((item, index) => {
           const selected = isChosen(item.value);
+          const itemAvailable = item.available !== false;
           return (
             <OptionChip
               key={item.key}
               role="checkbox"
               selected={selected}
-              enabled={field.enabled}
+              enabled={field.mayWrite && itemAvailable}
               label={item.label}
               {...(item.availability === undefined ? {} : { answer: item.availability })}
               a11y={a11y}
-              onPress={() => toggle(item.value)}
+              {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
+              onPress={() => {
+                if (itemAvailable) toggle(item.value);
+              }}
               styles={styles}
             />
           );
@@ -2592,6 +3226,7 @@ function AsyncListEntry({
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useHostValueDisplay();
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const items = deduplicateOptionItems(pages.items);
   const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const toggle = (value: WireValue): void => {
@@ -2613,31 +3248,30 @@ function AsyncListEntry({
   };
   return (
     <View style={styles.row} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
-      {items.map((item) => {
+      {items.map((item, index) => {
         const selected = held.some((entry) => sameWireValue(entry, item.value));
         const label =
           item.labelKey === ''
             ? renderValueText(item.value, display, node.declaration.items?.primitive)
             : translate(item.labelKey);
-        const answer = availabilityOf(
-          field,
-          item.value,
-          node.label,
-          label,
-          translate,
-          copy,
-          node.declaration,
-        );
+        const itemUnavailable = hostItemUnavailableReason(item, label, translate, copy);
+        const answer =
+          availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
+          itemUnavailable;
+        const itemAvailable = item.available !== false;
         return (
           <OptionChip
             key={canonicalizeRestricted(item.value)}
             role="checkbox"
             selected={selected}
-            enabled={field.mayWrite}
+            enabled={field.mayWrite && itemAvailable}
             label={label}
             {...(answer === undefined ? {} : { answer })}
             a11y={a11y}
-            onPress={() => toggle(item.value)}
+            {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
+            onPress={() => {
+              if (itemAvailable) toggle(item.value);
+            }}
             styles={styles}
           />
         );
@@ -2661,6 +3295,7 @@ function SourceListEntry({
   a11y,
   write,
   styles,
+  rowKey,
   sourceFieldId,
 }: {
   readonly node: RenderControlNode;
@@ -2668,10 +3303,12 @@ function SourceListEntry({
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
+  readonly rowKey?: string | number;
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
   const display = useHostValueDisplay();
+  const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
@@ -2693,6 +3330,7 @@ function SourceListEntry({
             enabled={field.mayWrite}
             label={renderValueText(value, display, node.declaration.items?.primitive)}
             a11y={a11y}
+            {...(index === 0 ? { buttonRef: focusOptionRef } : {})}
             onPress={() => toggle(value)}
             styles={styles}
           />
@@ -3400,6 +4038,298 @@ function AddressEntry({
   );
 }
 
+type TemporalParse =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'partial' }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'value'; readonly value: string };
+
+interface TemporalDraft {
+  readonly key: string;
+  readonly sessionWriter: FieldProps['setValue'];
+  readonly text: string;
+  readonly committed: boolean;
+}
+
+/** Whether `text` is a valid non-empty prefix of `HH:MM` or `HH:MM:SS`. */
+function isTimePrefix(text: string): boolean {
+  switch (text.length) {
+    case 1:
+      return /^[0-2]$/u.test(text);
+    case 2:
+      return /^(?:[01][0-9]|2[0-3])$/u.test(text);
+    case 3:
+      return /^(?:[01][0-9]|2[0-3]):$/u.test(text);
+    case 4:
+      return /^(?:[01][0-9]|2[0-3]):[0-5]$/u.test(text);
+    case 5:
+      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u.test(text);
+    case 6:
+      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]:$/u.test(text);
+    case 7:
+      return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5]$/u.test(text);
+    default:
+      return false;
+  }
+}
+
+/** Parses a local time draft without throwing on intermediate keystrokes. */
+function parseTimeDraft(raw: string): TemporalParse {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'empty' };
+  if (TIME_PATTERN.test(trimmed)) {
+    const parts = trimmed.split(':');
+    const canonical = formatClockTime({
+      hours: Number(parts[0]),
+      minutes: Number(parts[1]),
+      seconds: parts[2] === undefined ? 0 : Number(parts[2]),
+    });
+    try {
+      parseClockTime(canonical);
+      return { kind: 'value', value: canonical };
+    } catch {
+      return { kind: 'invalid' };
+    }
+  }
+  return isTimePrefix(trimmed) ? { kind: 'partial' } : { kind: 'invalid' };
+}
+
+/** Whether `text` is a valid non-empty prefix of `YYYY-MM-DDTHH:mm:ss.sssZ`. */
+function isInstantPrefix(text: string): boolean {
+  if (text.length === 0 || text.length > 24) return false;
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index] ?? '';
+    if (index === 4 || index === 7) {
+      if (ch !== '-') return false;
+    } else if (index === 10) {
+      if (ch !== 'T') return false;
+    } else if (index === 13 || index === 16) {
+      if (ch !== ':') return false;
+    } else if (index === 19) {
+      if (ch !== '.' && ch !== 'Z') return false;
+      if (ch === 'Z' && text.length > 20) return false;
+    } else if (index === 23) {
+      if (ch !== 'Z') return false;
+    } else if (!/^[0-9]$/u.test(ch)) {
+      return false;
+    }
+  }
+  if (text.length >= 6 && !/^[01]$/u.test(text[5] ?? '')) return false;
+  if (text.length >= 7) {
+    const month = Number(text.slice(5, 7));
+    if (month < 1 || month > 12) return false;
+  }
+  if (text.length >= 9 && !/^[0-3]$/u.test(text[8] ?? '')) return false;
+  if (text.length >= 10 && tryParsePlainDate(text.slice(0, 10)) === undefined) return false;
+  if (text.length >= 12 && !/^[0-2]$/u.test(text[11] ?? '')) return false;
+  if (text.length >= 13) {
+    const hour = Number(text.slice(11, 13));
+    if (hour > 23) return false;
+  }
+  if (text.length >= 15 && !/^[0-5]$/u.test(text[14] ?? '')) return false;
+  if (text.length >= 18 && !/^[0-5]$/u.test(text[17] ?? '')) return false;
+  return true;
+}
+
+const WHOLE_SECOND_INSTANT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/u;
+
+/** Parses a UTC instant draft without throwing on intermediate keystrokes. */
+function parseInstantDraft(raw: string): TemporalParse {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'empty' };
+  const candidate = WHOLE_SECOND_INSTANT.test(trimmed) ? `${trimmed.slice(0, -1)}.000Z` : trimmed;
+  try {
+    return { kind: 'value', value: parseInstant(candidate) };
+  } catch {
+    return isInstantPrefix(trimmed) ? { kind: 'partial' } : { kind: 'invalid' };
+  }
+}
+
+/**
+ * Buffered entry for `time` (`HH:MM` / `HH:MM:SS`) and `datetime` (`YYYY-MM-DDTHH:mm:ss.sssZ`).
+ *
+ * Intermediate keystrokes stay in the local draft without hitting the wire validator, complete
+ * spellings write canonically immediately, emptying clears to `null`, and invalid or blurred
+ * incomplete drafts paint an inline refusal without erasing what the user typed.
+ */
+function TemporalEntry({
+  node,
+  field,
+  a11y,
+  write,
+  styles,
+  activeTheme,
+  rowKey,
+  kind,
+}: {
+  readonly node: RenderControlNode;
+  readonly field: FieldProps;
+  readonly a11y: EntryA11y;
+  readonly write: (value: WireValue) => void;
+  readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
+  readonly rowKey?: string | number;
+  readonly kind: 'time' | 'instant';
+}): ReactElement {
+  const copy = useHostCopy();
+  const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const [draft, setDraft] = useState<TemporalDraft | undefined>(undefined);
+  const scoped =
+    draft !== undefined && draft.key === field.bindingKey && draft.sessionWriter === field.setValue
+      ? draft
+      : undefined;
+  const committed = typeof field.value === 'string' ? field.value : '';
+  const text = scoped === undefined ? committed : scoped.text;
+  const parse = kind === 'time' ? parseTimeDraft : parseInstantDraft;
+  const parsed = parse(text);
+  const showFormatError =
+    parsed.kind === 'invalid' || (parsed.kind === 'partial' && scoped?.committed === true);
+  const formatErrorText = showFormatError
+    ? kind === 'time'
+      ? copy.timeFormat()
+      : copy.instantFormat()
+    : undefined;
+  const formatErrorId = formatErrorText === undefined ? undefined : `${field.a11y.errorId}-${kind}`;
+  const mergedHint = joinTokens(a11y.errorHint, formatErrorText);
+  const mergedDescribedBy = joinTokens(a11y.describedBy, formatErrorId);
+  const inputA11y = controlA11yProps(a11y.props, {
+    ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
+    ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
+    ...(a11y.invalid === true || formatErrorText !== undefined ? { invalid: true } : {}),
+  });
+  const handleChange = (raw: string): void => {
+    const next = parse(raw);
+    if (next.kind === 'empty') {
+      if (committed !== '') write(null);
+      setDraft(undefined);
+      return;
+    }
+    if (next.kind === 'value') {
+      if (next.value !== committed) write(next.value);
+      setDraft(
+        raw === next.value
+          ? undefined
+          : { key: field.bindingKey, sessionWriter: field.setValue, text: raw, committed: false },
+      );
+      return;
+    }
+    setDraft({
+      key: field.bindingKey,
+      sessionWriter: field.setValue,
+      text: raw,
+      committed: false,
+    });
+  };
+  const commit = (): void => {
+    const next = parse(text);
+    if (next.kind === 'empty') {
+      if (committed !== '') write(null);
+      setDraft(undefined);
+      return;
+    }
+    if (next.kind === 'value') {
+      if (next.value !== committed) write(next.value);
+      setDraft(undefined);
+      return;
+    }
+    setDraft({
+      key: field.bindingKey,
+      sessionWriter: field.setValue,
+      text,
+      committed: true,
+    });
+  };
+  return (
+    <>
+      <TextInput
+        {...inputA11y}
+        style={styles.input}
+        placeholderTextColor={activeTheme.color.muted}
+        editable={field.mayWrite}
+        keyboardType={node.hints.native.keyboardType}
+        textContentType={node.hints.native.textContentType}
+        autoCapitalize="none"
+        autoCorrect={false}
+        {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
+        value={text}
+        onChangeText={handleChange}
+        onBlur={() => {
+          commit();
+          field.onBlur();
+        }}
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => {
+          commit();
+          focusNext();
+        }}
+        ref={setInputRef}
+      />
+      {formatErrorText === undefined ? null : (
+        <Text
+          style={styles.danger}
+          {...(formatErrorId === undefined ? {} : { nativeID: formatErrorId })}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
+          {formatErrorText}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** Parses a finite decimal bound or step, or returns `undefined`. */
+function decimalBoundOf(
+  raw: number | string | undefined,
+): InstanceType<typeof AxiomDecimal> | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    const parsed = new AxiomDecimal(raw);
+    return parsed.isFinite() ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Exact next slider value for one stepper press, or `undefined` when outside declared bounds.
+ *
+ * Uses `AxiomDecimal` + `canonicalDecimal` so fractional slider steps (`0.1`, `0.25`) never suffer
+ * binary floating-point drift.
+ */
+function steppedSliderText(
+  value: WireValue | undefined,
+  direction: -1 | 1,
+  declaration: CompiledField,
+  kind: 'integer' | 'decimal',
+): string | undefined {
+  const min = decimalBoundOf(declaration.minimum);
+  const max = decimalBoundOf(declaration.maximum);
+  const rawStep = decimalBoundOf(declaration.step);
+  if (declaration.step !== undefined) {
+    if (rawStep === undefined || !rawStep.gt(0)) return undefined;
+    if (kind === 'integer' && !rawStep.isInteger()) return undefined;
+  }
+  const step = rawStep ?? new AxiomDecimal(1);
+  const current =
+    typeof value === 'number' || typeof value === 'string' ? decimalBoundOf(value) : undefined;
+  const base = current ?? min ?? new AxiomDecimal(0);
+  const next = direction === 1 ? base.plus(step) : base.minus(step);
+  if (min !== undefined && next.lt(min)) return undefined;
+  if (max !== undefined && next.gt(max)) return undefined;
+  if (kind === 'integer') {
+    if (!next.isInteger()) return undefined;
+    const whole = next.toNumber();
+    return Number.isSafeInteger(whole) ? String(whole) : undefined;
+  }
+  try {
+    return canonicalDecimal(next);
+  } catch {
+    return undefined;
+  }
+}
+
 function BufferedEntry({
   node,
   field,
@@ -3444,6 +4374,16 @@ function BufferedEntry({
   // The declaration names the currency, never the host: the adornment below prints that same
   // string beside the entry, and the wire write stays the buffer's own commit.
   const currency = format.kind === 'money' ? node.declaration.currency : undefined;
+  const isSlider =
+    node.control === 'slider' && (format.kind === 'integer' || format.kind === 'decimal');
+  const sliderKind: 'integer' | 'decimal' = format.kind === 'decimal' ? 'decimal' : 'integer';
+  const stepperDisabled = !field.mayWrite || buffer.dirty;
+  const nextDown = isSlider
+    ? steppedSliderText(field.value, -1, node.declaration, sliderKind)
+    : undefined;
+  const nextUp = isSlider
+    ? steppedSliderText(field.value, 1, node.declaration, sliderKind)
+    : undefined;
   const input = (
     <TextInput
       {...inputA11y}
@@ -3468,7 +4408,37 @@ function BufferedEntry({
   );
   return (
     <>
-      {currency === undefined ? (
+      {isSlider ? (
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.integerStep(node.label, 'decrease')}
+            accessibilityState={{ disabled: stepperDisabled || nextDown === undefined }}
+            aria-disabled={stepperDisabled || nextDown === undefined}
+            disabled={stepperDisabled || nextDown === undefined}
+            onPress={() => {
+              if (!stepperDisabled && nextDown !== undefined) guard(() => buffer.setText(nextDown));
+            }}
+            style={styles.option}
+          >
+            <Text style={styles.body}>−</Text>
+          </Pressable>
+          {input}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.integerStep(node.label, 'increase')}
+            accessibilityState={{ disabled: stepperDisabled || nextUp === undefined }}
+            aria-disabled={stepperDisabled || nextUp === undefined}
+            disabled={stepperDisabled || nextUp === undefined}
+            onPress={() => {
+              if (!stepperDisabled && nextUp !== undefined) guard(() => buffer.setText(nextUp));
+            }}
+            style={styles.option}
+          >
+            <Text style={styles.body}>+</Text>
+          </Pressable>
+        </View>
+      ) : currency === undefined ? (
         input
       ) : (
         <View style={styles.row}>

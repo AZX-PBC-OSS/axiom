@@ -1,6 +1,6 @@
 import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
-import { assertNever, evaluate, toEvaluationRecord } from '@azx-pbc/axiom-runtime';
+import { assertNever, directionOf, evaluate, toEvaluationRecord } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import type {
@@ -15,6 +15,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  ErrorSummary,
+  FormFocusProvider,
   HostActionsContext,
   HostCopyContext,
   RenderedForm,
@@ -492,7 +494,7 @@ function CacheSession({
       />
     );
   }
-  const locale = state.artifact.defaultLocale ?? hostLocale;
+  const locale = hostLocale ?? state.artifact.defaultLocale;
   const copy = hostCopy(locale);
   // Derive this from the opener rather than waiting for the effect: a session that has not taken
   // over from the opener it was built with must not write through the handle it holds.
@@ -753,32 +755,37 @@ function CachedForm({
   const idScope = useMemo(() => rowIdScope(state.artifact.schemaId), [state.artifact.schemaId]);
   const copy = hostCopy(locale);
   const styles = useCacheStyles();
+  const dir = directionOf(locale ?? 'en');
+  const lang = (locale ?? 'en').replaceAll('_', '-');
+  const localeProps = { lang, dir };
   return (
     <HostActionsContext.Provider value={actions}>
       <HostCopyContext.Provider value={copy}>
-        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-          <FormProvider
-            compiled={state.artifact}
-            initialValues={chosenValues}
-            idFactory={seededIdFactory(idScope)}
-            env={{ ...state.vector.env, lookup: state.lookup }}
-            {...(rowManifest === undefined ? {} : { rowManifest })}
-            {...sharedFormProps({
-              artifact: state.artifact,
-              vector: state.vector,
-              copy,
-              ...(optionSources === undefined ? {} : { optionSources }),
-            })}
-          >
-            <CachedBody
-              state={state}
-              principal={principal}
-              locale={locale}
-              storeOpening={storeOpening}
-              onDiagnostic={onDiagnostic}
-            />
-          </FormProvider>
-        </ScrollView>
+        <View {...localeProps} accessibilityLanguage={lang} style={{ direction: dir }}>
+          <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+            <FormProvider
+              compiled={state.artifact}
+              initialValues={chosenValues}
+              idFactory={seededIdFactory(idScope)}
+              env={{ ...state.vector.env, lookup: state.lookup }}
+              {...(rowManifest === undefined ? {} : { rowManifest })}
+              {...sharedFormProps({
+                artifact: state.artifact,
+                vector: state.vector,
+                copy,
+                ...(optionSources === undefined ? {} : { optionSources }),
+              })}
+            >
+              <CachedBody
+                state={state}
+                principal={principal}
+                locale={locale}
+                storeOpening={storeOpening}
+                onDiagnostic={onDiagnostic}
+              />
+            </FormProvider>
+          </ScrollView>
+        </View>
       </HostCopyContext.Provider>
     </HostActionsContext.Provider>
   );
@@ -859,114 +866,127 @@ function CachedSubmit({
   const visibleFailure = failure?.store === state.store && !storeOpening ? failure.kind : undefined;
   const visibleStatus = status?.store === state.store && !storeOpening ? status : undefined;
   return (
-    <View>
-      <RenderedForm fields={state.artifact.fields} translate={translate} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copy.cacheSubmit()}
-        accessibilityState={{ disabled: unavailable }}
-        disabled={unavailable}
-        onPress={() => {
-          const submissionStore = state.store;
-          if (inFlight.current === submissionStore || storeOpening) return;
-          inFlight.current = submissionStore;
-          setSubmittingStore(submissionStore);
-          setStatus(undefined);
-          setFailure(undefined);
-          void form
-            .handleSubmit(
-              async (values) => {
-                const report = evaluate(
-                  state.artifact,
-                  { values },
-                  { ...state.vector.env, lookup: state.lookup },
-                );
-                const now = new Date().toISOString();
-                // Content-addressed by `reportHash` so resuming and resubmitting identical answers
-                // reconciles against the existing sealed report and queue row instead of minting a
-                // duplicate entry per wall-clock millisecond.
-                const reportId = `report_${state.artifact.schemaId}_${report.reportHash}`;
-                const submissionId = `submission_${encodeURIComponent(state.artifact.schemaId)}_${encodeURIComponent(principal)}_${report.reportHash}`;
-                // The keys travel beside the values: the session's live identity is the only
-                // statement of which row is which, so a row that survived a removal keeps its id
-                // and a row added since carries the id the session minted for it.
-                const rowKeys = draftRowKeysOf(
-                  state.artifact,
-                  values,
-                  sessionRowManifest(
+    <FormFocusProvider>
+      <View>
+        <ErrorSummary fields={state.artifact.fields} translate={translate} />
+        <RenderedForm
+          fields={state.artifact.fields}
+          translate={translate}
+          {...(locale === undefined ? {} : { locale })}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copy.cacheSubmit()}
+          accessibilityState={{ disabled: unavailable }}
+          disabled={unavailable}
+          onPress={() => {
+            const submissionStore = state.store;
+            if (inFlight.current === submissionStore || storeOpening) return;
+            inFlight.current = submissionStore;
+            setSubmittingStore(submissionStore);
+            setStatus(undefined);
+            setFailure(undefined);
+            void form
+              .handleSubmit(
+                async (values) => {
+                  const report = evaluate(
                     state.artifact,
-                    (fieldId) => form.getField(fieldId).addressableRows,
-                  ),
-                );
-                const queued = await commitSubmission(state.store, {
-                  report: {
-                    reportId,
-                    schemaId: state.artifact.schemaId,
-                    schemaVersion: state.artifact.schemaVersion,
-                    reportHash: report.reportHash,
-                    report,
-                    sealedAt: now,
-                  },
-                  draft: {
-                    draftId: state.draftId,
-                    schemaId: state.artifact.schemaId,
-                    schemaVersion: state.artifact.schemaVersion,
+                    { values },
+                    { ...state.vector.env, lookup: state.lookup },
+                  );
+                  const now = new Date().toISOString();
+                  // Content-addressed by `reportHash` so resuming and resubmitting identical answers
+                  // reconciles against the existing sealed report and queue row instead of minting a
+                  // duplicate entry per wall-clock millisecond.
+                  const reportId = `report_${state.artifact.schemaId}_${report.reportHash}`;
+                  const submissionId = `submission_${encodeURIComponent(state.artifact.schemaId)}_${encodeURIComponent(principal)}_${report.reportHash}`;
+                  // The keys travel beside the values: the session's live identity is the only
+                  // statement of which row is which, so a row that survived a removal keeps its id
+                  // and a row added since carries the id the session minted for it.
+                  const rowKeys = draftRowKeysOf(
+                    state.artifact,
                     values,
-                    rowKeys,
-                    updatedAt: now,
-                  },
-                  submission: {
-                    submissionId,
-                    schemaId: state.artifact.schemaId,
-                    schemaVersion: state.artifact.schemaVersion,
-                    artifactSha256: state.artifactSha256,
-                    reportId,
-                    reportHash: report.reportHash,
-                    payload: values,
-                    queuedAt: now,
-                    principal,
-                  },
-                });
-                setStatus({
-                  store: submissionStore,
-                  outcome: queued,
-                  hash: report.reportHash,
-                });
-              },
-              () => {
-                setFailure({ store: submissionStore, kind: 'invalid' });
-              },
-            )
-            .catch((error: unknown) => {
-              // The reader sees the localized sentence; the cause reaches the host's diagnostics.
-              onDiagnostic({ event: 'submit-failed', cause: error });
-              setFailure({ store: submissionStore, kind: 'write' });
-            })
-            .finally(() => {
-              if (inFlight.current === submissionStore) inFlight.current = undefined;
-              setSubmittingStore((current) => (current === submissionStore ? undefined : current));
-            });
-        }}
-        style={styles.submit}
-      >
-        <Text style={styles.submitText}>{copy.cacheSubmit()}</Text>
-      </Pressable>
-      {visibleFailure === undefined ? null : (
-        <View
-          accessibilityRole="alert"
-          testID={visibleFailure === 'write' ? 'cache-submit-failure' : 'cache-submit-invalid'}
+                    sessionRowManifest(
+                      state.artifact,
+                      (fieldId) => form.getField(fieldId).addressableRows,
+                    ),
+                  );
+                  const queued = await commitSubmission(state.store, {
+                    report: {
+                      reportId,
+                      schemaId: state.artifact.schemaId,
+                      schemaVersion: state.artifact.schemaVersion,
+                      reportHash: report.reportHash,
+                      report,
+                      sealedAt: now,
+                    },
+                    draft: {
+                      draftId: state.draftId,
+                      schemaId: state.artifact.schemaId,
+                      schemaVersion: state.artifact.schemaVersion,
+                      values,
+                      rowKeys,
+                      updatedAt: now,
+                    },
+                    submission: {
+                      submissionId,
+                      schemaId: state.artifact.schemaId,
+                      schemaVersion: state.artifact.schemaVersion,
+                      artifactSha256: state.artifactSha256,
+                      reportId,
+                      reportHash: report.reportHash,
+                      payload: values,
+                      queuedAt: now,
+                      principal,
+                    },
+                  });
+                  setStatus({
+                    store: submissionStore,
+                    outcome: queued,
+                    hash: report.reportHash,
+                  });
+                },
+                () => {
+                  setFailure({ store: submissionStore, kind: 'invalid' });
+                },
+              )
+              .catch((error: unknown) => {
+                // The reader sees the localized sentence; the cause reaches the host's diagnostics.
+                onDiagnostic({ event: 'submit-failed', cause: error });
+                setFailure({ store: submissionStore, kind: 'write' });
+              })
+              .finally(() => {
+                if (inFlight.current === submissionStore) inFlight.current = undefined;
+                setSubmittingStore((current) =>
+                  current === submissionStore ? undefined : current,
+                );
+              });
+          }}
+          style={styles.submit}
         >
-          <ThemedText>
-            {visibleFailure === 'write' ? copy.cacheSubmitWriteFailed() : copy.cacheSubmitInvalid()}
-          </ThemedText>
-        </View>
-      )}
-      {visibleStatus === undefined ? null : (
-        <Text testID={`cache-status:${visibleStatus.hash}`} style={styles.text}>
-          {visibleStatus.outcome === 'queued' ? copy.cacheSavedQueued() : copy.cacheSavedExisting()}
-        </Text>
-      )}
-    </View>
+          <Text style={styles.submitText}>{copy.cacheSubmit()}</Text>
+        </Pressable>
+        {visibleFailure === undefined ? null : (
+          <View
+            accessibilityRole="alert"
+            testID={visibleFailure === 'write' ? 'cache-submit-failure' : 'cache-submit-invalid'}
+          >
+            <ThemedText>
+              {visibleFailure === 'write'
+                ? copy.cacheSubmitWriteFailed()
+                : copy.cacheSubmitInvalid()}
+            </ThemedText>
+          </View>
+        )}
+        {visibleStatus === undefined ? null : (
+          <Text testID={`cache-status:${visibleStatus.hash}`} style={styles.text}>
+            {visibleStatus.outcome === 'queued'
+              ? copy.cacheSavedQueued()
+              : copy.cacheSavedExisting()}
+          </Text>
+        )}
+      </View>
+    </FormFocusProvider>
   );
 }
 

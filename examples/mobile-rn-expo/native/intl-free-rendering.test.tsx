@@ -267,7 +267,7 @@ describe('Hermes-safe native rendering and formatting without host locale APIs',
         const expectedSlot = copy.display(SLOT, 'timeslot') ?? '';
         expect(await screen.findByText(expectedSlot)).toBeDefined();
         expect(container.textContent).not.toContain('m_internal_9');
-        expect(screen.getByRole('alert').textContent).toContain('l.req');
+        expect(screen.getByRole('status').textContent).toContain('l.req');
         unmount();
       }
       expect(calls).toEqual([]);
