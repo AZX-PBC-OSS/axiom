@@ -2,51 +2,51 @@
   "gates": [
     {
       "command": "pnpm typecheck",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm dist:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm lint",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm format:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm deadcode:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm packages:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm size:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm metaschema:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm docs:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm expr-lock:check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm corpus:answers --check",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm coverage",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm test:hermetic",
@@ -54,39 +54,39 @@
     },
     {
       "command": "pnpm test",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/studio build",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "AXIOM_SOURCEMAP=1 pnpm --dir examples/web build",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/web run verify-bundle",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/web build",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/mobile-rn-expo run export",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/mobile-rn-expo run export:verify",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm --dir examples/mobile-rn-expo run verify-bundle",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm personas",
-      "escrow": true
+      "escrow": false
     },
     {
       "command": "pnpm e2e",

@@ -6,7 +6,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Every lane reads the repository and uploads nothing.
+# Every lane reads the repository; workflow artifacts are passed between coverage shards and merge.
 permissions:
   contents: read
 
@@ -72,6 +72,10 @@ jobs:
         run: pnpm metaschema:check
       - name: generated docs and documentation examples
         run: pnpm docs:check
+      - name: sealed expression answers and corpus vectors
+        run: |
+          pnpm expr-lock:check
+          pnpm corpus:answers --check
       - name: shipped-bytes budget
         # One `size-limit` entry per published door, measured from the built `dist`.
         run: pnpm size:check
@@ -117,15 +121,18 @@ jobs:
         # test order fails here. Runs the same file set as `test`, including the ladder gate.
         run: pnpm exec vitest run --config vitest.hermetic.config.ts --shard=${{ matrix.shard }}/2
 
-  # Full isolated root + native Vitest suites with V8 coverage floor enforcement; runs in
-  # parallel with `test-hermetic` once static checks pass. The whole suite runs unsharded in
-  # one job under V8 instrumentation, and hosted-runner CPU variance has more than doubled
-  # the wall clock of the same passing suite, so the ceiling covers that and bounds a hang.
+  # Full isolated root + native Vitest suites with V8 coverage floor enforcement, sharded
+  # across four runners so each shard completes in ~3 minutes. A merge job then combines
+  # the shard reports and enforces the measured line/function/branch floors.
   test-coverage:
-    name: test & coverage (Node 26)
+    name: test & coverage (Node 26, shard ${{ matrix.shard }}/4)
     needs: static-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,27 +151,71 @@ jobs:
         with:
           version: v0.76.2
           cache: true
-      - name: coverage
-        # Runs the full isolated root and native Vitest suites and enforces the measured
-        # line/function/branch floors in vitest.config.ts.
-        run: pnpm coverage
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: coverage shard
+        run: pnpm exec vitest run --reporter=blob --coverage --coverage.reporter=none --shard=${{ matrix.shard }}/4
+      - name: native coverage shard
+        if: matrix.shard == 1
+        run: pnpm --dir examples/mobile-rn-expo exec vitest run --coverage
+      - name: upload coverage shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitest-coverage-blob-${{ matrix.shard }}
+          path: .vitest/blob
+          include-hidden-files: true
+          retention-days: 1
+
+  # Merges the four shard coverage blobs and enforces the V8 floors in vitest.config.ts.
+  test-coverage-merge:
+    name: test & coverage merge (Node 26)
+    needs: test-coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: download coverage blobs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vitest-coverage-blob-*
+          path: .vitest/blob
+          merge-multiple: true
+      - name: merge and enforce floors
+        run: pnpm exec vitest --merge-reports --coverage
 
   # Aggregator gate preserving the `checks (Node 26)` required status check context for branch
   # protection and downstream platform jobs once static, hermetic, and coverage lanes all pass.
   check-node:
     name: checks (Node 26)
-    needs: [static-checks, test-hermetic, test-coverage]
+    needs: [static-checks, test-hermetic, test-coverage-merge]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: all Node 26 checks passed
-        run: echo "static-checks, test-hermetic, and test-coverage all succeeded"
+        run: echo "static-checks, test-hermetic, and test-coverage-merge all succeeded"
 
-  # Browser verification split into three parallel, independently retryable lanes (Storybook,
-  # Web, Studio) once `check-node` is green, feeding the `browser checks (Chromium)` gate.
+  # Browser verification split into four parallel, independently retryable lanes (Storybook,
+  # Web, Studio, Personas) once `static-checks` is green, feeding the `browser checks (Chromium)` gate.
   browser-storybook:
     name: browser — Storybook build & axe (Chromium)
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -205,7 +256,7 @@ jobs:
 
   browser-web:
     name: browser — Web bundle & E2E (Chromium)
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -241,7 +292,7 @@ jobs:
 
   browser-studio:
     name: browser — Studio build & E2E (Chromium)
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -270,7 +321,7 @@ jobs:
 
   browser-personas:
     name: browser — Personas (Chromium)
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -433,7 +484,7 @@ jobs:
   # must match Node 26's byte for byte.
   hermes-v1-parity:
     name: Hermes V1 bytecode parity
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     # A cold cache builds Hermes C++ from source (~25m); a warm cache runs in ~2m.
     timeout-minutes: 60
@@ -482,7 +533,7 @@ jobs:
   # not in either of them runs against what was actually emitted.
   expo-export:
     name: Expo export and compiler exclusion
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -512,14 +563,16 @@ jobs:
         run: pnpm --dir examples/mobile-rn-expo run verify-bundle
 
   # The escrow lane: the tree CI tests can be rebuilt from the commit alone, with no
-  # working-tree state and no local artifacts — and reproduces: the archive is extracted
+  # working-tree state and no local artifacts, and reproduces: the archive is extracted
   # twice, the built dist trees and packed tarballs digest equal, and the archive listing
-  # is exactly the tracked files with no build artifact among them.
+  # is exactly the tracked files with no build artifact among them. The only gate that
+  # runs here is `pnpm e2e:packed`, which installs the packed tarballs into a fresh
+  # consumer and drives Chromium (the one proof no other lane provides).
   escrow-clean-build:
     name: clean-runner escrow
-    needs: check-node
+    needs: static-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -532,13 +585,6 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-      - name: install Trivy for the licence-policy tests
-        # This lane runs `pnpm test`, and the licence-policy tests execute Trivy itself and fail
-        # closed when the binary is absent.
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: v0.76.2
-          cache: true
       # Node's distribution needs libatomic on minimal Linux containers.
       - name: install libatomic1 when the image lacks it
         run: |
