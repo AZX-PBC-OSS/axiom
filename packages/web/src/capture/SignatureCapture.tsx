@@ -120,6 +120,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   const uploadId = `${baseId}-upload`;
   const statusId = `${baseId}-status`;
 
+  const padWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const padRef = useRef<SignaturePad | null>(null);
   const inkRef = useRef<string>('#111113');
@@ -127,6 +128,10 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   const distanceRef = useRef<number>(0);
   const mountedRef = useRef(true);
   const uploadUrlRef = useRef<string | undefined>(undefined);
+  const sizeRef = useRef<{ readonly width: number; readonly height: number }>({ width, height });
+  const pendingStrokesRef = useRef<
+    { readonly data: PointGroup[]; readonly width: number; readonly height: number } | undefined
+  >(undefined);
   /**
    * The signing attempt that owns the pad, advanced by every gesture that abandons one.
    *
@@ -140,6 +145,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   /** The store request this pad may still be waiting on, so abandoning it can stop it. */
   const saveRef = useRef<AbortController | null>(null);
 
+  const [measuredWidth, setMeasuredWidth] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<SignatureMode>('draw');
   const [typedName, setTypedName] = useState('');
   const [content, setContent] = useState<ContentKind>('empty');
@@ -147,10 +153,33 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   const [saving, setSaving] = useState(false);
   const [captured, setCaptured] = useState<WireRecord | undefined>(undefined);
 
+  const canvasWidth =
+    measuredWidth === undefined ? width : Math.max(1, Math.min(width, measuredWidth));
+  const canvasHeight = Math.max(1, Math.round((canvasWidth * height) / Math.max(1, width)));
+
+  useEffect(() => {
+    const wrap = padWrapRef.current;
+    if (wrap === null) return;
+    const measure = (): void => {
+      const available = Math.floor(wrap.clientWidth);
+      if (available <= 0) return;
+      const next = Math.min(width, available);
+      setMeasuredWidth((current) => (current === next ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => {
+      observer.disconnect();
+    };
+  }, [width]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      pendingStrokesRef.current = undefined;
       const controller = saveRef.current;
       saveRef.current = null;
       controller?.abort();
@@ -161,20 +190,27 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
     };
   }, []);
 
+  // A typed name is rendered into the same canvas, so it becomes the same PNG rather than a
+  // second kind of value. Both painters live in refs so resizing or theme changes can repaint
+  // them over the resized or re-themed surface.
+  const paintTypedRef = useRef<() => void>(() => undefined);
+  const paintUploadRef = useRef<() => void>(() => undefined);
+
   // One canvas, one pad. The backing store is scaled by the device ratio while the context is
-  // scaled back to CSS pixels, so a stroke is smooth at any zoom and the PNG is not a blurry
-  // half-size copy of the box.
+  // scaled back to CSS pixels, so pointer coordinates stay 1:1 at every viewport width and the
+  // PNG is never stretched or blurry.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const ratio = Math.max(window.devicePixelRatio || 1, 1);
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    canvas.style.width = `${String(width)}px`;
-    canvas.style.height = `${String(height)}px`;
+    canvas.width = Math.round(canvasWidth * ratio);
+    canvas.height = Math.round(canvasHeight * ratio);
+    canvas.style.width = `${String(canvasWidth)}px`;
+    canvas.style.height = `${String(canvasHeight)}px`;
     const context = canvas.getContext('2d');
     if (context === null) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    sizeRef.current = { width: canvasWidth, height: canvasHeight };
     inkRef.current = accentColour(canvas);
     const pad = new SignaturePad(canvas, {
       backgroundColor: surfaceColour(canvas),
@@ -185,19 +221,35 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       minDistance: 3,
     });
     padRef.current = pad;
-    distanceRef.current = 0;
+    const prior = pendingStrokesRef.current;
+    pendingStrokesRef.current = undefined;
+    if (prior !== undefined && prior.data.length > 0 && prior.width > 0 && prior.height > 0) {
+      const scaleX = canvasWidth / prior.width;
+      const scaleY = canvasHeight / prior.height;
+      const scaled: PointGroup[] = prior.data.map((group) => ({
+        ...group,
+        points: group.points.map((point) => ({
+          ...point,
+          x: point.x * scaleX,
+          y: point.y * scaleY,
+        })),
+      }));
+      pad.fromData(scaled);
+    } else {
+      distanceRef.current = 0;
+    }
+    paintTypedRef.current();
+    paintUploadRef.current();
     return () => {
+      const data = pad.toData();
+      if (data.length > 0) {
+        pendingStrokesRef.current = { data, width: canvasWidth, height: canvasHeight };
+      }
       pad.off();
       padRef.current = null;
     };
-  }, [width, height]);
+  }, [canvasWidth, canvasHeight]);
 
-  // A typed name is rendered into the same canvas, so it becomes the same PNG rather than a
-  // second kind of value. The effect runs after the pad exists, and only in the typed mode; it
-  // also keeps the painter in a ref, because the theme effect below has to repaint the same name
-  // over a new surface without depending on this effect's inputs.
-  const paintTypedRef = useRef<() => void>(() => undefined);
-  const paintUploadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (mode !== 'type') {
       paintTypedRef.current = () => undefined;
@@ -215,17 +267,18 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       }
       const context = canvas.getContext('2d');
       if (context === null) return;
-      const size = Math.max(20, Math.min(height * 0.36, 64));
+      const { width: activeWidth, height: activeHeight } = sizeRef.current;
+      const size = Math.max(20, Math.min(activeHeight * 0.36, 64));
       context.fillStyle = inkRef.current;
       context.textAlign = 'center';
       context.textBaseline = 'middle';
       context.font = `italic ${String(Math.round(size))}px "Segoe Script", "Bradley Hand", cursive`;
-      context.fillText(trimmed, width / 2, height / 2, width - 32);
+      context.fillText(trimmed, activeWidth / 2, activeHeight / 2, Math.max(1, activeWidth - 32));
       distanceRef.current = minimumStrokePixels;
     };
     paintTypedRef.current = paint;
     paint();
-  }, [mode, typedName, width, height, minimumStrokePixels]);
+  }, [mode, typedName, minimumStrokePixels]);
 
   // A theme can change under a mounted pad: the scheme attribute, a host's inline token, or the
   // system preference an `auto` subtree follows. The pad paints into its own canvas, so nothing
@@ -293,6 +346,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       URL.revokeObjectURL(uploadUrlRef.current);
       uploadUrlRef.current = undefined;
     }
+    pendingStrokesRef.current = undefined;
     padRef.current?.clear();
     paintUploadRef.current = () => undefined;
     distanceRef.current = 0;
@@ -395,17 +449,19 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       uploadUrlRef.current = undefined;
       pad.clear();
       const paint = (): void => {
+        const activeContext = canvasRef.current?.getContext('2d') ?? context;
+        const { width: activeWidth, height: activeHeight } = sizeRef.current;
         const inset = 12;
         const scale = Math.min(
-          (width - inset * 2) / Math.max(1, image.naturalWidth),
-          (height - inset * 2) / Math.max(1, image.naturalHeight),
+          Math.max(1, activeWidth - inset * 2) / Math.max(1, image.naturalWidth),
+          Math.max(1, activeHeight - inset * 2) / Math.max(1, image.naturalHeight),
         );
         const drawWidth = Math.max(1, image.naturalWidth * scale);
         const drawHeight = Math.max(1, image.naturalHeight * scale);
-        context.drawImage(
+        activeContext.drawImage(
           image,
-          (width - drawWidth) / 2,
-          (height - drawHeight) / 2,
+          (activeWidth - drawWidth) / 2,
+          (activeHeight - drawHeight) / 2,
           drawWidth,
           drawHeight,
         );
@@ -556,22 +612,24 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
         </label>
       </fieldset>
 
-      <canvas
-        ref={canvasRef}
-        className="ax-signature__pad"
-        aria-hidden="true"
-        data-signature-canvas=""
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
-        style={{
-          inlineSize: `${String(width)}px`,
-          blockSize: `${String(height)}px`,
-          pointerEvents: mode === 'draw' ? 'auto' : 'none',
-          touchAction: 'none',
-        }}
-      />
+      <div ref={padWrapRef} className="ax-signature__pad-wrap">
+        <canvas
+          ref={canvasRef}
+          className="ax-signature__pad"
+          aria-hidden="true"
+          data-signature-canvas=""
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          style={{
+            inlineSize: `${String(canvasWidth)}px`,
+            blockSize: `${String(canvasHeight)}px`,
+            pointerEvents: mode === 'draw' ? 'auto' : 'none',
+            touchAction: 'none',
+          }}
+        />
+      </div>
 
       {mode === 'type' ? (
         <div className="ax-signature__field">

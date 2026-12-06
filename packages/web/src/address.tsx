@@ -208,6 +208,10 @@ export function AddressEditor({
       {...(describedBy === undefined || describedBy === ''
         ? {}
         : { 'aria-describedby': describedBy })}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        blur();
+      }}
     >
       <legend className="ax-label">{legend}</legend>
       {members.map((spec) => {
@@ -237,7 +241,6 @@ export function AddressEditor({
               onChange={(event: ChangeEvent<HTMLInputElement>) =>
                 change(spec.member, event.target.value)
               }
-              onBlur={blur}
             />
           </div>
         );
@@ -260,7 +263,6 @@ export function AddressEditor({
           onChange={(event: ChangeEvent<HTMLSelectElement>) =>
             change('country', event.target.value)
           }
-          onBlur={blur}
         >
           <option value="">{copy.addressCountryPlaceholder()}</option>
           {codes.map((code) => (

@@ -18,6 +18,8 @@ export interface DatePickerProps {
   readonly label: string;
   readonly value: string | undefined;
   readonly setValue: (value: string) => void;
+  /** Clears a committed date back to empty when the input is cleared. */
+  readonly onClear?: () => void;
   readonly required: boolean;
   readonly invalid: boolean;
   readonly disabled: boolean;
@@ -121,9 +123,13 @@ function displayText(iso: string | undefined, language: Locale): string {
   return isCivilDateString(iso) ? formatCivilDate(iso, language) : iso;
 }
 
-/** The `Date` a compiled bound names, when it is a civil date. */
+/** The `Date` a compiled bound names, whether stated as a civil date or an ISO instant. */
 function boundDate(bound: number | string | undefined): Date | undefined {
-  return typeof bound === 'string' ? civilDate(bound) : undefined;
+  if (typeof bound !== 'string') return undefined;
+  const direct = civilDate(bound);
+  if (direct !== undefined) return direct;
+  const prefix = /^(\d{4}-\d{2}-\d{2})T/u.exec(bound)?.[1];
+  return prefix === undefined ? undefined : civilDate(prefix);
 }
 
 /**
@@ -194,10 +200,10 @@ export function DatePicker(props: DatePickerProps): ReactElement {
     input.current?.focus();
     setOpen(false);
   };
-  const commit = (): void => {
+  const commit = (fromBlur: boolean): void => {
     if (draft === undefined) {
       // A calendar pick leaves no draft to commit, but leaving the entry still records the visit.
-      props.onBlur();
+      if (fromBlur) props.onBlur();
       return;
     }
     const parsed = parseText(draft, props.locale);
@@ -206,18 +212,19 @@ export function DatePicker(props: DatePickerProps): ReactElement {
         // The typed entry is kept so the reader can correct it; the store is unchanged and the
         // field says why instead of snapping back to the old value.
         setError(text.invalidDate);
-        props.onBlur();
+        if (fromBlur) props.onBlur();
         return;
       }
       setError(undefined);
       setDraft(undefined);
-      props.onBlur();
+      if (props.value !== undefined) props.onClear?.();
+      if (fromBlur) props.onBlur();
       return;
     }
     setError(undefined);
     setDraft(undefined);
     props.setValue(parsed);
-    props.onBlur();
+    if (fromBlur) props.onBlur();
   };
   const escape = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return;
@@ -251,7 +258,12 @@ export function DatePicker(props: DatePickerProps): ReactElement {
             setDraft(event.target.value);
             setError(undefined);
           }}
-          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || props.disabled || props.readOnly) return;
+            event.preventDefault();
+            commit(false);
+          }}
+          onBlur={() => commit(true)}
         />
         {props.readOnly || props.disabled ? null : (
           <button

@@ -271,7 +271,12 @@ function ScheduleView({
   };
 
   const isDisabled = (date: Date): boolean => !offeredDates.has(civilKey(date));
-  const month = selectedDate === undefined ? undefined : civilDate(selectedDate);
+  const selectedMonth = selectedDate === undefined ? undefined : civilDate(selectedDate);
+  const [browsed, setBrowsed] = useState<
+    { readonly anchor: string | undefined; readonly month: Date } | undefined
+  >(undefined);
+  const activeMonth =
+    browsed !== undefined && browsed.anchor === selectedDate ? browsed.month : selectedMonth;
   const calendar = schedulePickerLocale(locale);
   // As in `DatePicker`: the Chinese caption and grid label must not reach
   // `DateLib.formatMonthYear`, which formats the year-first locales with `Intl.DateTimeFormat`.
@@ -287,13 +292,15 @@ function ScheduleView({
     >
       <div className="ax-schedule-calendar">
         <DayPicker
-          key={selectedDate ?? 'none'}
           mode="single"
-          selected={month}
-          {...(month === undefined ? {} : { defaultMonth: month })}
+          selected={selectedMonth}
+          {...(activeMonth === undefined ? {} : { month: activeMonth })}
+          onMonthChange={(nextMonth) => setBrowsed({ anchor: selectedDate, month: nextMonth })}
           onSelect={(date) => {
             if (date !== undefined) {
-              onChooseDate(civilKey(date));
+              const key = civilKey(date);
+              setBrowsed({ anchor: key, month: date });
+              onChooseDate(key);
               onBlur();
             }
           }}
@@ -320,13 +327,19 @@ function ScheduleView({
           }}
         />
       </div>
-      <div className="ax-schedule-day" data-schedule-day="">
+      <div
+        className="ax-schedule-day"
+        data-schedule-day=""
+        {...(dayChoices.length === 0 ? { id: controlId, tabIndex: -1 } : {})}
+      >
         {/* A day heading states the day the windows below belong to. With no window offered there
             is no day to name, and the status line is the only sentence: a title claiming "no
             availability" beside "cannot be read" would state two different answers. */}
         {selectedDate === undefined ? null : (
           <p className="ax-schedule-day-title">
-            {month === undefined ? selectedDate : format(month, 'PPPP', { locale: calendar })}
+            {selectedMonth === undefined
+              ? selectedDate
+              : format(selectedMonth, 'PPPP', { locale: calendar })}
           </p>
         )}
         {pages.error === undefined || !pages.readable ? null : (
@@ -400,6 +413,20 @@ function ScheduleView({
             })}
           </div>
         )}
+        {selected !== undefined && !disabled && !readOnly ? (
+          <div className="ax-actions">
+            <button
+              type="button"
+              className="ax-button ax-button--secondary ax-schedule-clear"
+              onClick={() => {
+                onChange(null);
+                onBlur();
+              }}
+            >
+              {text.clearSelection}
+            </button>
+          </div>
+        ) : null}
         <OptionsMore pages={pages} controlId={controlId} label={text.more} />
       </div>
     </div>

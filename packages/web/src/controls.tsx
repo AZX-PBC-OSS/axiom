@@ -565,7 +565,9 @@ function ControlBinding({
   const labelInGroup =
     readableMediaList ||
     (!readOnlyLike &&
-      ((plan.family === 'radio-group' && node.declaration.options !== undefined) ||
+      ((plan.family === 'radio-group' &&
+        (node.declaration.options !== undefined ||
+          node.declaration.optionSource?.kind === 'host')) ||
         plan.family === 'rating' ||
         plan.family === 'address' ||
         plan.family === 'coordinate' ||
@@ -817,6 +819,12 @@ function ReadOnlyValue({
   // A value this record holds and the device may not read was never entered here, so the
   // static branch paints no placeholder of its own: the sentence beside it is the answer.
   const shown = renderDisplayText(text, field.withheld);
+  const showPercentageSign =
+    control === 'percentage' &&
+    field.withheld !== true &&
+    field.maskedText === undefined &&
+    field.access !== 'masked' &&
+    text !== '';
   return (
     <output
       id={id}
@@ -838,8 +846,9 @@ function ReadOnlyValue({
       >
         {shown}
         {/* A percentage's canonical number is a ratio of one hundred; without its sign the
-            reader cannot tell it from an ordinary decimal. */}
-        {control === 'percentage' ? copy.percentageSign() : null}
+            reader cannot tell it from an ordinary decimal. Never append it to an empty dash or
+            a masked stand-in. */}
+        {showPercentageSign ? copy.percentageSign() : null}
       </bdi>
       {field.withheld === true ? (
         <span className="ax-visually-hidden axiom-visually-hidden" data-withheld="">
@@ -1168,6 +1177,7 @@ function Entry({
           label={node.label}
           value={typeof field.value === 'string' ? field.value : undefined}
           setValue={(value) => write(value)}
+          onClear={() => write(null)}
           required={field.a11y.required}
           invalid={field.a11y.invalid || refused}
           disabled={field.disabled}
@@ -1506,7 +1516,10 @@ function BooleanChoice({
         aria-describedby={shared['aria-describedby']}
         aria-busy={shared['aria-busy']}
         disabled={shared.disabled}
-        onBlur={shared.onBlur}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          shared.onBlur();
+        }}
       >
         <legend className="ax-label">
           <ControlLabel node={node} field={field} copy={copy} />
@@ -1610,7 +1623,10 @@ function ChoiceRadioGroup({
       aria-describedby={shared['aria-describedby']}
       aria-busy={shared['aria-busy']}
       disabled={shared.disabled}
-      onBlur={shared.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        shared.onBlur();
+      }}
     >
       <legend className="ax-label">
         <ControlLabel node={node} field={field} copy={copy} />
@@ -2654,15 +2670,12 @@ function MediaEntry({
               {mediaDisplayLine(value, 28, locale)}
             </span>
             {canCapture ? (
-              <span
-                className="ax-actions"
-                aria-invalid={invalid ? true : undefined}
-                aria-describedby={describedAttr}
-              >
+              <span className="ax-actions">
                 <button
                   ref={triggerRef}
                   type="button"
                   className="ax-button ax-button--secondary"
+                  aria-describedby={describedAttr}
                   onClick={capture}
                   disabled={pending}
                   aria-busy={pending ? true : undefined}
@@ -2701,11 +2714,7 @@ function MediaEntry({
         </output>
       )}
       {!hasValue && canCapture ? (
-        <div
-          className="ax-actions"
-          aria-invalid={invalid ? true : undefined}
-          aria-describedby={describedAttr}
-        >
+        <div className="ax-actions">
           <button
             ref={triggerRef}
             type="button"
@@ -2933,7 +2942,10 @@ function MediaListEntryCore({
       tabIndex={-1}
       aria-invalid={field.a11y.invalid || failure !== undefined}
       {...(describedBy === '' ? {} : { 'aria-describedby': describedBy })}
-      onBlur={field.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        field.onBlur();
+      }}
     >
       <legend className="ax-label">{label}</legend>
       {/* A withheld list is not empty: the record holds items this device may not read, so the
@@ -3146,14 +3158,66 @@ function AsyncChoice({
       />
     );
   }
-  if (node.control === 'radio') {
-    // A radio group paints a static value until its host domain answers availability; keep that
-    // fallback rather than silently replacing the affordance with a select.
+  if (node.control === 'radio' || node.control === 'rating') {
     return (
-      <>
-        <ReadOnlyValue field={field} id={shared.id} control={node.control} />
+      <fieldset
+        className={node.control === 'rating' ? 'ax-radio-group ax-rating' : 'ax-radio-group'}
+        id={shared.id}
+        tabIndex={-1}
+        aria-invalid={shared['aria-invalid']}
+        aria-describedby={shared['aria-describedby']}
+        aria-busy={busy ? true : shared['aria-busy']}
+        disabled={shared.disabled || busy}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          shared.onBlur();
+        }}
+      >
+        <legend className="ax-label">
+          <ControlLabel node={node} field={field} copy={copy} />
+        </legend>
+        {pages.readable ? (
+          displayedItems.map((item, index) => {
+            const label =
+              item.labelKey === ''
+                ? renderValueText(item.value, display, node.declaration.primitive)
+                : translate(item.labelKey);
+            const reason = unavailableOptionReason(item, label, translate, copy);
+            return (
+              <label key={canonicalizeRestricted(item.value)} className="ax-choice">
+                <input
+                  id={`${shared.id}-${String(index)}`}
+                  className="ax-control--radio"
+                  type="radio"
+                  name={shared.id}
+                  value={String(index)}
+                  checked={sameWireValue(item.value, field.value)}
+                  disabled={shared.disabled || busy || reason !== undefined}
+                  aria-required={shared['aria-required']}
+                  onChange={() => {
+                    if (item.available !== false) write(item.value);
+                  }}
+                />
+                <span>
+                  {node.control === 'rating' ? (
+                    <span className="ax-rating-star" aria-hidden="true">
+                      ★{' '}
+                    </span>
+                  ) : null}
+                  {label}
+                  {item.deprecated === true ? copy.deprecatedSuffix() : null}
+                  {reason === undefined ? null : ` (${reason})`}
+                </span>
+              </label>
+            );
+          })
+        ) : heldValue === undefined ? null : (
+          <p className="ax-hint" data-readonly={field.fieldId}>
+            <bdi>{renderFieldText(field, display)}</bdi>
+          </p>
+        )}
         <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
-      </>
+      </fieldset>
     );
   }
   return (
@@ -3293,6 +3357,8 @@ function SearchableChoice({
     setOpen(true);
     setActiveIndex(0);
     pages.search(next);
+    // Emptying the entry clears a committed answer, matching static `ComboboxEntry`.
+    if (next === '') write(null);
   };
   const resetSearch = (): void => {
     setQuery(undefined);
@@ -3725,7 +3791,10 @@ function CheckboxGroup({
       aria-invalid={shared['aria-invalid']}
       aria-busy={shared['aria-busy']}
       disabled={shared.disabled}
-      onBlur={shared.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        shared.onBlur();
+      }}
     >
       <legend className="ax-label" id={labelId}>
         <ControlLabel node={node} field={field} copy={copy} />
@@ -3879,7 +3948,10 @@ function ListEntry({
       aria-describedby={shared['aria-describedby']}
       aria-busy={shared['aria-busy']}
       disabled={shared.disabled}
-      onBlur={shared.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        shared.onBlur();
+      }}
     >
       <legend className="ax-label">
         <ControlLabel node={node} field={field} copy={copy} />
@@ -4173,7 +4245,10 @@ function FieldListEntry({
       aria-describedby={shared['aria-describedby']}
       aria-busy={shared['aria-busy']}
       disabled={shared.disabled}
-      onBlur={shared.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        shared.onBlur();
+      }}
     >
       <legend className="ax-label">
         <ControlLabel node={node} field={field} copy={copy} />
@@ -4502,7 +4577,10 @@ function RankOrder({
       aria-describedby={shared['aria-describedby']}
       aria-busy={shared['aria-busy']}
       disabled={shared.disabled}
-      onBlur={shared.onBlur}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        shared.onBlur();
+      }}
     >
       <legend className="ax-label">{label}</legend>
       {entries.length === 0 ? (
@@ -4874,6 +4952,7 @@ function TimeEntry({
       controlId={id}
       value={typeof field.value === 'string' ? field.value : undefined}
       onChange={(text) => write(text)}
+      onClear={() => write(null)}
       seconds={carriesSeconds(field.value)}
       locale={locale}
       disabled={field.disabled}
@@ -4964,6 +5043,7 @@ function DateTimeEntry({
         label={node.label}
         value={date}
         setValue={(next) => writeInstant(next, time)}
+        onClear={() => write(null)}
         required={field.a11y.required}
         invalid={invalid}
         disabled={field.disabled}
@@ -5201,7 +5281,7 @@ function BufferedEntry({
       ? field.value === undefined || field.value === null
         ? undefined
         : display(field.value, node.declaration.primitive)
-      : percentage
+      : percentage && committedText !== undefined
         ? `${amountText ?? committedText}${copy.percentageSign()}`
         : undefined;
   // The mark and its side are the copy layer's, read once through `currencyAffix`; the span that
@@ -5319,29 +5399,60 @@ function BufferedEntry({
   return (
     <>
       {integer ? (
-        <span className="ax-stepper" data-stepper="">
-          <button
-            type="button"
-            className="ax-stepper__button"
-            aria-label={copy.integerStep(node.label, 'decrease')}
-            aria-controls={id}
-            disabled={stepperDisabled || nextDown === undefined}
-            onClick={() => stepTo(-step)}
-          >
-            −
-          </button>
-          {input}
-          <button
-            type="button"
-            className="ax-stepper__button"
-            aria-label={copy.integerStep(node.label, 'increase')}
-            aria-controls={id}
-            disabled={stepperDisabled || nextUp === undefined}
-            onClick={() => stepTo(step)}
-          >
-            +
-          </button>
-        </span>
+        percentage ? (
+          <span className="ax-percentage">
+            <span className="ax-stepper" data-stepper="">
+              <button
+                type="button"
+                className="ax-stepper__button"
+                aria-label={copy.integerStep(node.label, 'decrease')}
+                aria-controls={id}
+                disabled={stepperDisabled || nextDown === undefined}
+                onClick={() => stepTo(-step)}
+              >
+                −
+              </button>
+              {input}
+              <button
+                type="button"
+                className="ax-stepper__button"
+                aria-label={copy.integerStep(node.label, 'increase')}
+                aria-controls={id}
+                disabled={stepperDisabled || nextUp === undefined}
+                onClick={() => stepTo(step)}
+              >
+                +
+              </button>
+            </span>
+            <span className="ax-control-suffix" id={`${id}-unit`}>
+              {copy.percentageSign()}
+            </span>
+          </span>
+        ) : (
+          <span className="ax-stepper" data-stepper="">
+            <button
+              type="button"
+              className="ax-stepper__button"
+              aria-label={copy.integerStep(node.label, 'decrease')}
+              aria-controls={id}
+              disabled={stepperDisabled || nextDown === undefined}
+              onClick={() => stepTo(-step)}
+            >
+              −
+            </button>
+            {input}
+            <button
+              type="button"
+              className="ax-stepper__button"
+              aria-label={copy.integerStep(node.label, 'increase')}
+              aria-controls={id}
+              disabled={stepperDisabled || nextUp === undefined}
+              onClick={() => stepTo(step)}
+            >
+              +
+            </button>
+          </span>
+        )
       ) : prefix === undefined && suffix === undefined && !percentage ? (
         input
       ) : (
@@ -5491,11 +5602,25 @@ function QuantityEntry({
     if (storedAmount === undefined) return;
     write({ value: storedAmount, unit: next });
   };
-  const step = (delta: 1 | -1): void => {
-    if (storedAmount === undefined) return;
-    const current = Number(storedAmount);
-    const next = current + delta;
-    if (!Number.isSafeInteger(current) || !Number.isSafeInteger(next)) return;
+  const stepAmount = integerStepOf(node);
+  const minimum = integerBoundOf(node.declaration.minimum);
+  const maximum = integerBoundOf(node.declaration.maximum);
+  const stepUsable = integerStepUsable(node.declaration.step);
+  const stepperDisabled =
+    field.disabled ||
+    field.readOnly ||
+    !field.enabled ||
+    !stepUsable ||
+    buffer.dirty ||
+    unit === '';
+  const nextDown =
+    integer && stepUsable ? steppedInteger(storedAmount, -stepAmount, minimum, maximum) : undefined;
+  const nextUp =
+    integer && stepUsable ? steppedInteger(storedAmount, stepAmount, minimum, maximum) : undefined;
+  const stepBy = (delta: number): void => {
+    if (stepperDisabled) return;
+    const next = steppedInteger(storedAmount, delta, minimum, maximum);
+    if (next === undefined || !Number.isSafeInteger(next)) return;
     write({ value: String(next), unit });
   };
   return (
@@ -5506,8 +5631,9 @@ function QuantityEntry({
             type="button"
             className="ax-quantity-step"
             aria-label={copy.quantityStep(node.label, 'decrease')}
-            disabled={field.disabled || !field.enabled}
-            onClick={() => step(-1)}
+            aria-controls={id}
+            disabled={stepperDisabled || nextDown === undefined}
+            onClick={() => stepBy(-stepAmount)}
           >
             −
           </button>
@@ -5544,8 +5670,9 @@ function QuantityEntry({
             type="button"
             className="ax-quantity-step"
             aria-label={copy.quantityStep(node.label, 'increase')}
-            disabled={field.disabled || !field.enabled}
-            onClick={() => step(1)}
+            aria-controls={id}
+            disabled={stepperDisabled || nextUp === undefined}
+            onClick={() => stepBy(stepAmount)}
           >
             +
           </button>
@@ -5554,7 +5681,7 @@ function QuantityEntry({
           className="ax-control ax-control--quantity-unit"
           aria-label={copy.quantityUnit(node.label)}
           aria-describedby={described}
-          disabled={field.disabled || !field.enabled}
+          disabled={field.disabled || field.readOnly || !field.enabled}
           value={unit}
           onChange={(event: ChangeEvent<HTMLSelectElement>) => changeUnit(event.target.value)}
         >

@@ -5,6 +5,7 @@ import {
   useForm,
   useFormState,
   useField,
+  useFieldArray,
   useFields,
   useFormatMessage,
   useIdPrefix,
@@ -26,6 +27,7 @@ import type {
   EvaluationEnv,
   SchemaCatalogue,
   Upcasters,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
@@ -55,6 +57,7 @@ import {
 } from '@azx-pbc/axiom-web';
 import type { HostActions, HostCopy } from '@azx-pbc/axiom-web';
 import { AppBar, AppFooter, STUDIO_URL, useMediaQuery } from './app-bar';
+import { captureBrowserPosition } from './browser-position';
 import { useCaptureHost } from './capture-host';
 import { isMediaRecord } from './media-store';
 import type { FormWidth } from './app-bar';
@@ -1482,6 +1485,14 @@ function ActionBar({
   );
 }
 
+/** Resolves a stored media reference to its demo-server route when it carries an id. */
+function mediaUrlOf(reference: WireRecord): string | undefined {
+  const id = reference['id'];
+  return typeof id === 'string' && id !== ''
+    ? apiPath(`/media/${encodeURIComponent(id)}`)
+    : undefined;
+}
+
 /** The form body, the submit action and the receipt it produces. */
 function SubmitPanel({
   stage,
@@ -1521,6 +1532,7 @@ function SubmitPanel({
   const {
     media: captureMedia,
     signature: captureSignature,
+    barcode: scanBarcode,
     dialog: captureDialog,
   } = useCaptureHost();
   // One cursor for the whole surface: the renderer's step buttons move this object and the
@@ -1600,8 +1612,10 @@ function SubmitPanel({
     }, 0);
   };
   const actions = useMemo<HostActions>(
-    () =>
-      record === undefined
+    () => ({
+      scanBarcode: (fieldId, request) => scanBarcode(fieldId, request),
+      capturePosition: () => captureBrowserPosition(),
+      ...(record === undefined
         ? {}
         : {
             captureSignature: signatureCaptureWith(
@@ -1612,8 +1626,10 @@ function SubmitPanel({
               locale,
             ),
             captureMedia: (fieldId, request) => captureMedia(fieldId, request),
-          },
-    [record, form, fixture, principal, captureMedia, captureSignature, locale],
+            mediaSrc: mediaUrlOf,
+          }),
+    }),
+    [record, form, fixture, principal, captureMedia, captureSignature, scanBarcode, locale],
   );
   return (
     <form
@@ -1989,7 +2005,11 @@ function receiptOutcomeText(
   }
 }
 
-/** Photos attached to the record, previewed from the demo server's in-memory bytes. */
+type MediaFieldLocation =
+  | { readonly kind: 'top'; readonly fieldId: string }
+  | { readonly kind: 'row'; readonly arrayFieldId: string; readonly fieldId: string };
+
+/** Attachments recorded on the form, previewed from the demo server's in-memory bytes. */
 function MediaPreviewPanel({
   online,
   locale,
@@ -2005,24 +2025,68 @@ function MediaPreviewPanel({
     <section className="media-preview" aria-label={chrome.attachedPhotos} data-media-panel="">
       <h2>{chrome.attachedPhotos}</h2>
       <ul>
-        {media.map((fieldId) => (
-          <MediaPreview key={fieldId} fieldId={fieldId} online={online} locale={locale} />
-        ))}
+        {media.map((entry) =>
+          entry.kind === 'top' ? (
+            <MediaPreview
+              key={entry.fieldId}
+              fieldId={entry.fieldId}
+              online={online}
+              locale={locale}
+            />
+          ) : (
+            <RowMediaPreview
+              key={`${entry.arrayFieldId}:${entry.fieldId}`}
+              arrayFieldId={entry.arrayFieldId}
+              fieldId={entry.fieldId}
+              online={online}
+              locale={locale}
+            />
+          ),
+        )}
       </ul>
     </section>
   );
 }
 
-function MediaPreview({
+function RowMediaPreview({
+  arrayFieldId,
   fieldId,
   online,
   locale,
 }: {
+  readonly arrayFieldId: string;
   readonly fieldId: string;
   readonly online: boolean;
   readonly locale: string | undefined;
+}): ReactElement {
+  const array = useFieldArray(arrayFieldId);
+  return (
+    <>
+      {array.rows.map((row) => (
+        <MediaPreview
+          key={row.bindingKey}
+          fieldId={fieldId}
+          rowKey={row.rowKey}
+          online={online}
+          locale={locale}
+        />
+      ))}
+    </>
+  );
+}
+
+function MediaPreview({
+  fieldId,
+  rowKey,
+  online,
+  locale,
+}: {
+  readonly fieldId: string;
+  readonly rowKey?: string | number;
+  readonly online: boolean;
+  readonly locale: string | undefined;
 }): ReactElement | null {
-  const field = useField(fieldId);
+  const field = useField(fieldId, rowKey);
   const translate = useFormatMessage(locale);
   const labelKey = field.descriptor.labelKey;
   const label = labelKey === undefined ? fieldId : translate(labelKey);
@@ -2033,21 +2097,25 @@ function MediaPreview({
     <li data-media-preview={fieldId}>
       <strong>{label}</strong>
       <div className="media-preview__items">
-        {present.map((media) => (
-          <figure key={media.id}>
-            {online ? (
-              <img
-                src={apiPath(`/media/${encodeURIComponent(media.id)}`)}
-                alt=""
-                width={96}
-                height={72}
-              />
-            ) : null}
-            <figcaption>
-              {media.mime} · {String(media.byteSize)} B
-            </figcaption>
-          </figure>
-        ))}
+        {present.map((media) => {
+          const src = apiPath(`/media/${encodeURIComponent(media.id)}`);
+          return (
+            <figure key={media.id}>
+              {online && media.mime.startsWith('image/') ? (
+                <img src={src} alt="" width={96} height={72} />
+              ) : online && media.mime.startsWith('audio/') ? (
+                <audio src={src} controls preload="metadata" aria-label={label} />
+              ) : online ? (
+                <a href={src} rel="noreferrer" target="_blank">
+                  {media.mime}
+                </a>
+              ) : null}
+              <figcaption>
+                {media.mime} · {String(media.byteSize)} B
+              </figcaption>
+            </figure>
+          );
+        })}
       </div>
     </li>
   );
@@ -2057,13 +2125,29 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function mediaFieldsOf(fields: readonly CompiledField[]): readonly string[] {
-  const found: string[] = [];
+function mediaFieldsOf(
+  fields: readonly CompiledField[],
+  enclosingArrayId?: string,
+): readonly MediaFieldLocation[] {
+  const found: MediaFieldLocation[] = [];
   for (const field of fields) {
     if (field.primitive === 'media_ref' || field.items?.primitive === 'media_ref') {
-      found.push(field.fieldId);
+      found.push(
+        enclosingArrayId === undefined
+          ? { kind: 'top', fieldId: field.fieldId }
+          : { kind: 'row', arrayFieldId: enclosingArrayId, fieldId: field.fieldId },
+      );
     }
-    if (field.fields !== undefined) found.push(...mediaFieldsOf(field.fields));
+    if (field.fields !== undefined) {
+      if (field.primitive === 'array') {
+        // v1 addresses top-level array rows only; skip arrays nested inside another array row.
+        if (enclosingArrayId === undefined) {
+          found.push(...mediaFieldsOf(field.fields, field.fieldId));
+        }
+      } else {
+        found.push(...mediaFieldsOf(field.fields, enclosingArrayId));
+      }
+    }
   }
   return found;
 }
