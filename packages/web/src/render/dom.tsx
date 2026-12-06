@@ -835,12 +835,6 @@ function MemberView({
   readonly translate: RenderTranslate;
   readonly rowKey?: string | number;
 }): ReactElement | null {
-  if (member.kind === 'records' && rowKey !== undefined) {
-    // v1 addresses no row for an array nested inside another array's row: the engine refuses
-    // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
-    // so in a sentence instead of throwing the form away.
-    return <NestedRecordsRefusal fieldId={member.fieldId} />;
-  }
   if (member.kind === 'field') {
     return (
       <Control node={member} translate={translate} {...(rowKey === undefined ? {} : { rowKey })} />
@@ -877,6 +871,12 @@ function VisibleContainerMemberView({
         />
       );
     case 'records':
+      if (rowKey !== undefined) {
+        // v1 addresses no row for an array nested inside another array's row: the engine refuses
+        // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
+        // so in a sentence instead of throwing the form away.
+        return <NestedRecordsRefusal fieldId={member.fieldId} />;
+      }
       return <RecordsView node={member} translate={translate} />;
   }
 }

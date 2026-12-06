@@ -521,15 +521,6 @@ function MemberControl({
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement | null {
-  if (member.kind === 'records' && rowKey !== undefined) {
-    // v1 addresses no row for an array nested inside another array's row: the engine refuses
-    // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
-    return (
-      <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
-        {HOST_COPY.nestedListRefused}
-      </Text>
-    );
-  }
   if (member.kind === 'field') {
     return (
       <MantineControl
@@ -570,6 +561,15 @@ function VisibleContainerMemberControl({
         />
       );
     case 'records':
+      if (rowKey !== undefined) {
+        // v1 addresses no row for an array nested inside another array's row: the engine refuses
+        // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
+        return (
+          <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
+            {HOST_COPY.nestedListRefused}
+          </Text>
+        );
+      }
       return <RecordsView node={member} translate={translate} />;
   }
 }

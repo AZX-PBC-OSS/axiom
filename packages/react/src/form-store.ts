@@ -604,7 +604,8 @@ export class FormStore {
    * Registers `listener` for visibility changes on one binding; the returned release is idempotent.
    *
    * Listeners are notified only when the binding's effective visibility flips, so container
-   * wrappers do not re-render on child value edits.
+   * wrappers do not re-render on child value edits. `reset()` clears the visibility baseline so
+   * subscribers re-sync once on the first publish after a reset.
    */
   subscribeFieldVisible(
     fieldId: string,

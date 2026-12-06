@@ -394,7 +394,6 @@ function MemberView(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement | null {
   const { member, rowKey } = props;
-  const copy = useStudioCopy();
   switch (member.kind) {
     case 'field':
       return canPaintField(member.declaration) ? (
@@ -412,6 +411,7 @@ function MemberView(props: {
         />
       );
     case 'record':
+    case 'records':
       return (
         <VisibleContainerMemberView
           member={member}
@@ -419,19 +419,6 @@ function MemberView(props: {
           onValueChange={props.onValueChange}
           {...(rowKey === undefined ? {} : { rowKey })}
         />
-      );
-    case 'records':
-      // v1 addresses no row for an array nested inside another array's row: the engine refuses
-      // the binding, so there is no list this adapter could paint. Say so instead of throwing
-      // the form away; the outer rows still paint.
-      return rowKey === undefined ? (
-        <VisibleContainerMemberView
-          member={member}
-          locale={props.locale}
-          onValueChange={props.onValueChange}
-        />
-      ) : (
-        <p data-nested-records={member.fieldId}>{copy.preview.nestedUnavailable}</p>
       );
   }
 }
@@ -444,6 +431,7 @@ function VisibleContainerMemberView(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement | null {
   const visible = useFieldVisible(props.member.fieldId, props.rowKey);
+  const copy = useStudioCopy();
   if (!visible) return null;
   switch (props.member.kind) {
     case 'record':
@@ -456,6 +444,12 @@ function VisibleContainerMemberView(props: {
         />
       );
     case 'records':
+      // v1 addresses no row for an array nested inside another array's row: the engine refuses
+      // the binding, so there is no list this adapter could paint. Say so instead of throwing
+      // the form away; the outer rows still paint.
+      if (props.rowKey !== undefined) {
+        return <p data-nested-records={props.member.fieldId}>{copy.preview.nestedUnavailable}</p>;
+      }
       return (
         <RecordsView
           node={props.member}

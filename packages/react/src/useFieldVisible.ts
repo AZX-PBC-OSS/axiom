@@ -10,7 +10,8 @@ import type { FieldBindingArgs } from './typed.js';
  * `useField`: editing a child moves the container's own value without changing its visibility, so
  * a container subscribed to `useField` would re-render its whole subtree on every keystroke. This
  * channel notifies only when the binding's effective visibility flips (field or enclosing
- * container `hidden` access, a `visible` rule, or a per-row `hidden` access answer).
+ * container `hidden` access, a `visible` rule, or a per-row `hidden` access answer); `reset()`
+ * clears the visibility baseline so subscribers re-sync once on the first publish after a reset.
  *
  * Two doors share this hook. The typed door takes the artifact `defineDocument` returns and
  * accepts only a declared field id, requiring a row key exactly where the declaration holds rows.

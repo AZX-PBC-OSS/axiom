@@ -621,6 +621,234 @@ describe('hidden members inside visible records and repeating rows', () => {
     );
   });
 
+  it('omits the nested repeating-array refusal when the nested array is hidden by access or a visible rule', () => {
+    const base = rowsSchema();
+    const conditionalSubrowsSchema: CompiledSchema = {
+      ...base,
+      schemaId: 's_rows_nested_array_visibility',
+      rules: [
+        ...(base.rules ?? []),
+        {
+          ruleId: 'r_subrows_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_subrows',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_toggle' },
+        },
+      ],
+    };
+    const values: WireRecord = {
+      f_toggle: false,
+      f_rows: [
+        { f_row_key: 'r1', f_row_note: 'n1' },
+        { f_row_key: 'r2', f_row_note: 'n2' },
+      ],
+    };
+    const allWritable: readonly AccessEntry[] = [
+      { fieldId: 'f_toggle', access: 'read_write' },
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_row_key', access: 'read_write' },
+      { fieldId: 'f_row_note', access: 'read_write' },
+      { fieldId: 'f_row_hidden', access: 'read_write' },
+      { fieldId: 'f_row_conditional', access: 'read_write' },
+      { fieldId: 'f_subrows', access: 'read_write' },
+      { fieldId: 'f_sub_tag', access: 'read_write' },
+    ];
+
+    // Hidden by access: neither data-nested-records nor the refusal sentence renders.
+    const { container: hiddenByAccess, unmount } = render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={base}
+          initialValues={{ ...values, f_toggle: true }}
+          access={[
+            ...allWritable.filter((entry) => entry.fieldId !== 'f_subrows'),
+            { fieldId: 'f_subrows', access: 'hidden' },
+          ]}
+          idPrefix="subrows-access"
+          idFactory={seededIdFactory('subrows-access')}
+        >
+          <RenderedForm fields={base.fields} translate={translate} />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    expect(hiddenByAccess.querySelector('[data-nested-records="f_subrows"]')).toBeNull();
+    expect(hiddenByAccess.textContent).not.toContain(formCopy('en').nestedListRefused());
+    unmount();
+
+    // Hidden by failing visible rule: omitted until the rule flips to PASS, then mounts the refusal.
+    const { container: conditional } = render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={conditionalSubrowsSchema}
+          initialValues={values}
+          access={allWritable}
+          idPrefix="subrows-rule"
+          idFactory={seededIdFactory('subrows-rule')}
+        >
+          <RenderedForm fields={conditionalSubrowsSchema.fields} translate={translate} />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    expect(conditional.querySelector('[data-nested-records="f_subrows"]')).toBeNull();
+    expect(conditional.textContent).not.toContain(formCopy('en').nestedListRefused());
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show conditional member' }));
+    const refusals = conditional.querySelectorAll('[data-nested-records="f_subrows"]');
+    expect(refusals).toHaveLength(2);
+    for (const refusal of refusals) {
+      expect(refusal.textContent).toBe(formCopy('en').nestedListRefused());
+    }
+  });
+
+  it('mounts nested record and repeating-list containers when their visible rule flips from failing to passing', () => {
+    const base = recordSchema();
+    const conditionalContainers: CompiledSchema = {
+      ...base,
+      schemaId: 's_nested_containers_conditional_mount',
+      rules: [
+        {
+          ruleId: 'r_nested_record_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_nested_record',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_toggle' },
+        },
+        {
+          ruleId: 'r_nested_rows_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_nested_rows',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_toggle' },
+        },
+      ],
+    };
+    const { container } = render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={conditionalContainers}
+          initialValues={{
+            f_toggle: false,
+            f_record: {
+              f_visible: 'open',
+              f_nested_record: { f_nested_leaf: 'leaf-value' },
+              f_nested_rows: [{ f_nested_row_key: 'k1', f_nested_row_val: 'row-value' }],
+            },
+          }}
+          access={[
+            { fieldId: 'f_toggle', access: 'read_write' },
+            { fieldId: 'f_record', access: 'read_write' },
+            { fieldId: 'f_visible', access: 'read_write' },
+            { fieldId: 'f_secret', access: 'read_write' },
+            { fieldId: 'f_conditional', access: 'read_write' },
+            { fieldId: 'f_nested_record', access: 'read_write' },
+            { fieldId: 'f_nested_leaf', access: 'read_write' },
+            { fieldId: 'f_nested_rows', access: 'read_write' },
+            { fieldId: 'f_nested_row_key', access: 'read_write' },
+            { fieldId: 'f_nested_row_val', access: 'read_write' },
+          ]}
+          idPrefix="nested-flip"
+          idFactory={seededIdFactory('nested-flip')}
+        >
+          <RenderedForm fields={conditionalContainers.fields} translate={translate} />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    expect(container.querySelector('[data-record="f_nested_record"]')).toBeNull();
+    expect(container.querySelector('[data-records="f_nested_rows"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show conditional member' }));
+
+    expect(container.querySelector('[data-record="f_nested_record"]')).not.toBeNull();
+    expect(container.querySelector('[data-records="f_nested_rows"]')).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Nested leaf' })).toHaveProperty(
+      'value',
+      'leaf-value',
+    );
+    expect(screen.getByRole('textbox', { name: 'Item value' })).toHaveProperty(
+      'value',
+      'row-value',
+    );
+  });
+
+  it('omits only the per-row hidden nested record inside a repeating row while keeping its sibling visible', () => {
+    const nestedRecordInRowSchema: CompiledSchema = {
+      schemaId: 's_row_nested_record_per_row_hidden',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          labelKey: 'l.rows',
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text', labelKey: 'l.row_key' },
+            {
+              fieldId: 'f_nested_record',
+              primitive: 'record',
+              labelKey: 'l.nested_record',
+              fields: [
+                {
+                  fieldId: 'f_nested_leaf',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'l.nested_leaf',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+    };
+
+    const { container } = render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={nestedRecordInRowSchema}
+          initialValues={{
+            f_rows: [
+              { f_row_key: 'r1', f_nested_record: { f_nested_leaf: 'SECRET-R1' } },
+              { f_row_key: 'r2', f_nested_record: { f_nested_leaf: 'open-r2' } },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_rows', access: 'read_write' },
+            { fieldId: 'f_row_key', access: 'read_write' },
+            { fieldId: 'f_nested_record', access: 'read_write' },
+            { fieldId: 'f_nested_leaf', access: 'read_write' },
+            { fieldId: 'f_nested_record', rowKey: 'r1', access: 'hidden' },
+          ]}
+          idPrefix="row-rec"
+          idFactory={seededIdFactory('row-rec')}
+        >
+          <RenderedForm fields={nestedRecordInRowSchema.fields} translate={translate} />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    const row1 = container.querySelector<HTMLElement>('[data-row="r1"]');
+    const row2 = container.querySelector<HTMLElement>('[data-row="r2"]');
+    if (row1 === null || row2 === null) throw new Error('expected both rows to mount');
+
+    expect(row1.querySelector('[data-record="f_nested_record"]')).toBeNull();
+    expect(within(row1).queryByRole('textbox', { name: 'Nested leaf' })).toBeNull();
+    expect(container.textContent).not.toContain('SECRET-R1');
+
+    expect(row2.querySelector('[data-record="f_nested_record"]')).not.toBeNull();
+    const row2Leaf = within(row2).getByRole('textbox', { name: 'Nested leaf' });
+    expect(row2Leaf).toHaveProperty('value', 'open-r2');
+    fireEvent.change(row2Leaf, { target: { value: 'edited-r2' } });
+    expect(row2Leaf).toHaveProperty('value', 'edited-r2');
+  });
+
   it('returns null when Control is rendered directly against a hidden binding', () => {
     const schema = recordSchema();
     const node = renderLayout({

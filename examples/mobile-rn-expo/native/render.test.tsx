@@ -3248,6 +3248,102 @@ describe('hidden record and repeating-row members', () => {
     }
   });
 
+  it('omits the nested repeating-array refusal when hidden by access or a failing visible rule', () => {
+    const doc = compiledDocument({
+      schemaId: 's_native_rows_nested_array_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_toggle', primitive: 'boolean', control: 'switch', labelKey: 'l.toggle' },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          labelKey: 'l.rows',
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text', labelKey: 'l.row_key' },
+            {
+              fieldId: 'f_subrows',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              labelKey: 'l.subrows',
+              fields: [
+                {
+                  fieldId: 'f_sub_tag',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'l.sub_tag',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_subrows_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_subrows',
+          evaluateOn: 'client',
+          expr: 'f_toggle',
+        },
+      ],
+      layout: sectionOf(['f_toggle', 'f_rows']),
+      messages: Object.fromEntries(
+        Object.entries(MEMBER_LABELS).map(([key, text]) => [key, { en: text }]),
+      ),
+    });
+
+    const rows = [{ f_row_key: 'r1' }, { f_row_key: 'r2' }];
+
+    // Hidden by access: refusal testID and copy are omitted even when the visible rule passes.
+    const { container: hiddenByAccess, unmount } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: true, f_rows: rows }}
+        access={[
+          { fieldId: 'f_toggle', access: 'read_write' },
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_subrows', access: 'hidden' },
+          { fieldId: 'f_sub_tag', access: 'read_write' },
+        ]}
+        idPrefix="native-subrows-access"
+        idFactory={seededIdFactory('native-subrows-access')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+    expect(screen.queryByTestId('nested-records:f_subrows')).toBeNull();
+    expect(hiddenByAccess.textContent).not.toContain(hostCopy('en').nestedListRefused());
+    unmount();
+
+    // Hidden by failing visible rule: omitted until toggled on, then refusal renders in each row.
+    const { container: conditional } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: false, f_rows: rows }}
+        access={writableAccess(doc.fields)}
+        idPrefix="native-subrows-rule"
+        idFactory={seededIdFactory('native-subrows-rule')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+    expect(screen.queryByTestId('nested-records:f_subrows')).toBeNull();
+    expect(conditional.textContent).not.toContain(hostCopy('en').nestedListRefused());
+
+    fireEvent.click(screen.getByLabelText('Show conditional member'));
+    const refusals = screen.getAllByTestId('nested-records:f_subrows');
+    expect(refusals).toHaveLength(2);
+    for (const refusal of refusals) {
+      expect(refusal.textContent).toBe(hostCopy('en').nestedListRefused());
+    }
+  });
+
   it('renders nothing when Control is mounted directly against a hidden binding', () => {
     const doc = recordVisibilityDocument();
     const node = renderLayout({

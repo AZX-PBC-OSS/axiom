@@ -248,7 +248,10 @@ two cannot disagree; only the digest is added by the seal.
 
 [ENGINE-7.1.5] Readiness is not `report.status`. A `validate` rule that fails on a hidden field still
 folds into `report.status` (`RULES-2.1.10`), while readiness presents nothing for a caller to fix there,
-so a report may state a finding the host does not act on and neither erases the other. A client may be
+so a report may state a finding the host does not act on and neither erases the other. Per-row hidden
+bindings (`row.access === 'hidden'`) are excluded from readiness alongside hidden fields, including
+blockers, undetermined checks, deferred requirements, undetermined computations, held-option availability,
+and declared value refusals. A client may be
 ready with a server handoff outstanding: readiness states whether this device holds everything it needs
 to pass the record on, never whether every declared rule has passed. A deferred check is a handoff,
 not a failure — it is reported for the server to enforce, never as something the client must repair —
@@ -283,7 +286,8 @@ replayed or re-derived report answers readiness the same way.
 [ENGINE-7.1.6] The derived form state an agent reads — the entry `getField` returns (`ENGINE-7.1.2`)
 and the summary it belongs to — states whether the control is `fillable`, its required verdict as the
 four-state `missingRequired` — `missing`, `satisfied`, `undetermined` or `deferred` (`RULES-2.1.5`) —
-the
+with an array member's folded `missingRequired` excluding per-row hidden bindings
+(`row.access === 'hidden'`), the
 `invalidValue` when a written value left the declared domain, the `options` or `optionSource` it offers
 (`MODEL-3.1.8`), and `ready` with `hasDeferredChecks`, `verdict` with `undeterminedChecks` and
 `hasUndeterminedChecks`, and the `undeterminedComputations` it could not produce. `deferred` is the
