@@ -412,6 +412,11 @@
     calc(var(--ui-popover-width) + var(--ui-space-6)),
     calc(100vw - var(--ui-space-6))
   );
+  max-height: min(
+    var(--radix-dropdown-menu-content-available-height, 80dvh),
+    calc(100dvh - var(--ui-space-6))
+  );
+  overflow-y: auto;
   padding: var(--ui-space-1);
   border: var(--ui-border-width) solid var(--ui-line);
   border-radius: var(--ui-radius-md);

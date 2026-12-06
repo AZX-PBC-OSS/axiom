@@ -13,7 +13,7 @@ import type {
   FieldProps,
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
-import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, UnavailableOption, WireValue } from '@azx-pbc/axiom-runtime';
 import {
   WriteRefusedError,
   isRecord,
@@ -539,6 +539,21 @@ function selectedCode(field: FieldProps, value: WireValue | undefined): string |
   return selected === undefined ? undefined : String(selected.code);
 }
 
+/** Localized unavailability or undetermined reason for one option, from its declared key or host copy. */
+function unavailableOptionReason(
+  entry: UnavailableOption,
+  format: MessageFormatter,
+  copy: StudioCopy,
+): string {
+  if (entry.messageKey !== undefined) {
+    return format(entry.messageKey, entry.params ?? {});
+  }
+  if (entry.state === 'undetermined') {
+    return copy.preview.optionUndetermined(entry.cause ?? 'unknown');
+  }
+  return copy.preview.optionUnavailable;
+}
+
 /** One field of the live preview: its label, its control and the failures it shows. */
 export function PreviewField(props: {
   readonly fieldId: string;
@@ -603,6 +618,26 @@ export function PreviewField(props: {
   const mediaList = control === 'tags' && field.descriptor.items?.primitive === 'media_ref';
   const freeTextList = control === 'tags' && !mediaList && !tagsSelect;
   const buffered = bufferedFormatOf(field.descriptor);
+  const unavailableOptions = field.unavailableOptions ?? [];
+  const optionEntries = (field.descriptor.options ?? []).map((option) => {
+    const optionLabel =
+      option.labelKey === undefined ? String(option.code) : format(option.labelKey, {});
+    const unavailable = unavailableOptions.find((entry) => sameWireValue(entry.code, option.code));
+    const reason =
+      unavailable === undefined ? undefined : unavailableOptionReason(unavailable, format, copy);
+    return {
+      code: option.code,
+      label: optionLabel,
+      unavailable: unavailable !== undefined,
+      state: unavailable?.state,
+      cause: unavailable?.cause,
+      reason,
+    };
+  });
+  const unavailableEntries =
+    optionSelect || listSelect || tagsSelect
+      ? optionEntries.filter((entry) => entry.unavailable && entry.reason !== undefined)
+      : [];
   // A list of captured media is a list, not a labelable control, so its label is the list's own
   // name rather than a `for` that would point at an element the browser cannot associate.
   const labelId = `${field.a11y.controlId}@label`;
@@ -645,9 +680,13 @@ export function PreviewField(props: {
           }}
         >
           <option value="">{'\u2014'}</option>
-          {(field.descriptor.options ?? []).map((option) => (
-            <option key={String(option.code)} value={String(option.code)}>
-              {option.labelKey === undefined ? String(option.code) : format(option.labelKey, {})}
+          {optionEntries.map((option) => (
+            <option
+              key={String(option.code)}
+              value={String(option.code)}
+              disabled={option.unavailable}
+            >
+              {option.reason === undefined ? option.label : `${option.label} (${option.reason})`}
             </option>
           ))}
         </select>
@@ -675,9 +714,13 @@ export function PreviewField(props: {
             write(chosen);
           }}
         >
-          {(field.descriptor.options ?? []).map((option) => (
-            <option key={String(option.code)} value={String(option.code)}>
-              {option.labelKey === undefined ? String(option.code) : format(option.labelKey, {})}
+          {optionEntries.map((option) => (
+            <option
+              key={String(option.code)}
+              value={String(option.code)}
+              disabled={option.unavailable}
+            >
+              {option.reason === undefined ? option.label : `${option.label} (${option.reason})`}
             </option>
           ))}
         </select>
@@ -737,6 +780,20 @@ export function PreviewField(props: {
           onValueChange={props.onValueChange}
           {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
+      )}
+      {unavailableEntries.length === 0 ? null : (
+        <ul className="ax-preview-unavailable" data-unavailable-options="">
+          {unavailableEntries.map((entry) => (
+            <li
+              key={String(entry.code)}
+              data-unavailable-option={String(entry.code)}
+              data-option-state={entry.state}
+              data-option-cause={entry.cause}
+            >
+              <strong>{entry.label}</strong>: {entry.reason}
+            </li>
+          ))}
+        </ul>
       )}
       {failures.length === 0 && description !== undefined ? (
         <span id={field.a11y.descriptionId}>{description}</span>

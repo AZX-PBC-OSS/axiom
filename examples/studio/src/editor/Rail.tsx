@@ -9,7 +9,7 @@ import type {
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode } from '@azx-pbc/axiom-builder';
 import type { InspectorChange } from '@azx-pbc/axiom-form-builder';
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
@@ -24,6 +24,7 @@ import type { CommandHandler } from '../studio/authoring.js';
 import { authoredMessageOf, suggestionSpecsOf } from '../studio/rule-context.js';
 import { documentLocales } from '../studio/translations.js';
 import { Button } from '../ui/Button.js';
+import { Chip } from '../ui/Chip.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
 import type { FieldControl } from '../ui/Field.js';
@@ -40,6 +41,7 @@ import {
   fieldById,
   fieldLabel,
   fieldTypeLabel,
+  isContainerKind,
   messageText,
   pathKey,
   removeContainer,
@@ -123,18 +125,18 @@ function BoundsRows(props: {
   const copy = useStudioCopy();
   const { document, field, locale, onCommand } = props;
   const bounds = (values: {
-    readonly minLength?: number;
-    readonly maxLength?: number;
-    readonly minItems?: number;
-    readonly maxItems?: number;
-    readonly minimum?: number;
-    readonly maximum?: number;
+    readonly minLength?: number | null;
+    readonly maxLength?: number | null;
+    readonly minItems?: number | null;
+    readonly maxItems?: number | null;
+    readonly minimum?: number | null;
+    readonly maximum?: number | null;
   }): void => {
     props.onChange({ kind: 'bounds', fieldId: field.fieldId, bounds: values });
   };
   const commitDecimalBound = (
     member: 'minimum' | 'maximum' | 'step',
-    value: DecimalString,
+    value: DecimalString | null,
   ): void => {
     dispatchAll(decimalBoundCommands(document, field, member, value, locale).commands, onCommand);
   };
@@ -148,6 +150,7 @@ function BoundsRows(props: {
           min={0}
           value={field.minItems}
           onCommit={(value) => bounds({ minItems: value })}
+          onClear={() => bounds({ minItems: null })}
         />
         <NumberRow
           label={copy.rail.maxEntries}
@@ -156,6 +159,7 @@ function BoundsRows(props: {
           min={0}
           value={field.maxItems}
           onCommit={(value) => bounds({ maxItems: value })}
+          onClear={() => bounds({ maxItems: null })}
         />
       </>
     );
@@ -170,6 +174,7 @@ function BoundsRows(props: {
           min={0}
           value={field.minLength}
           onCommit={(value) => bounds({ minLength: value })}
+          onClear={() => bounds({ minLength: null })}
         />
         <NumberRow
           label={copy.rail.maxLength}
@@ -178,6 +183,7 @@ function BoundsRows(props: {
           min={0}
           value={field.maxLength}
           onCommit={(value) => bounds({ maxLength: value })}
+          onClear={() => bounds({ maxLength: null })}
         />
       </>
     );
@@ -191,6 +197,7 @@ function BoundsRows(props: {
           placeholder={copy.rail.noMinimum}
           value={typeof field.minimum === 'number' ? field.minimum : undefined}
           onCommit={(value) => bounds({ minimum: value })}
+          onClear={() => bounds({ minimum: null })}
         />
         <NumberRow
           label={copy.rail.maxValue}
@@ -198,6 +205,7 @@ function BoundsRows(props: {
           placeholder={copy.rail.noMaximum}
           value={typeof field.maximum === 'number' ? field.maximum : undefined}
           onCommit={(value) => bounds({ maximum: value })}
+          onClear={() => bounds({ maximum: null })}
         />
       </>
     );
@@ -211,6 +219,7 @@ function BoundsRows(props: {
           placeholder={copy.rail.noMinimum}
           value={field.minimum}
           onCommit={(value) => commitDecimalBound('minimum', value)}
+          onClear={() => commitDecimalBound('minimum', null)}
         />
         <DecimalRow
           label={copy.rail.maxValue}
@@ -218,6 +227,7 @@ function BoundsRows(props: {
           placeholder={copy.rail.noMaximum}
           value={field.maximum}
           onCommit={(value) => commitDecimalBound('maximum', value)}
+          onClear={() => commitDecimalBound('maximum', null)}
         />
         <DecimalRow
           label={copy.rail.step}
@@ -226,6 +236,7 @@ function BoundsRows(props: {
           positiveOnly
           value={field.step}
           onCommit={(value) => commitDecimalBound('step', value)}
+          onClear={() => commitDecimalBound('step', null)}
         />
       </>
     );
@@ -447,6 +458,21 @@ function availabilityDraftOf(
   };
 }
 
+/** Whether the published web control for `field` renders `node.placeholder`. */
+function supportsPlaceholder(field: AuthoringField): boolean {
+  if (field.placeholderKey !== undefined) return true;
+  if (field.options !== undefined && field.options.length > 0) return false;
+  if (field.control === 'slider') return false;
+  return (
+    field.primitive === 'string' ||
+    field.primitive === 'integer' ||
+    field.primitive === 'decimal' ||
+    field.primitive === 'money' ||
+    field.primitive === 'quantity' ||
+    field.primitive === 'duration'
+  );
+}
+
 /** The option domain as one line per choice. */
 function OptionsRow(props: {
   readonly field: AuthoringField;
@@ -454,9 +480,11 @@ function OptionsRow(props: {
   readonly document: AuthoringDocument;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
+  readonly onFocusHeading: () => void;
 }): ReactElement | null {
   const copy = useStudioCopy();
-  const labels: readonly ChoiceLine[] = (props.field.options ?? []).map((option) => ({
+  const options = props.field.options ?? [];
+  const labels: readonly ChoiceLine[] = options.map((option) => ({
     code: option.code,
     label: messageText(props.document, option.labelKey, props.locale),
   }));
@@ -482,39 +510,81 @@ function OptionsRow(props: {
       {/* The order is part of what a respondent reads, so it is editable as rows rather than only
           by rewriting the whole list: each control is a button with the option's own name. */}
       <ol className="studio-option-order" aria-label={copy.rail.choiceOrder}>
-        {labels.map((option, index) => (
-          <li key={String(option.code)} className="studio-option-order__row">
-            <span className="studio-option-order__label">{option.label}</span>
-            <IconButton
-              label={copy.rail.moveChoiceUp(option.label)}
-              icon={ArrowUp}
-              variant="ghost"
-              disabled={index === 0}
-              onClick={() =>
-                props.onChange({
-                  kind: 'optionMove',
-                  fieldId: props.field.fieldId,
-                  code: option.code,
-                  direction: 'up',
-                })
-              }
-            />
-            <IconButton
-              label={copy.rail.moveChoiceDown(option.label)}
-              icon={ArrowDown}
-              variant="ghost"
-              disabled={index === labels.length - 1}
-              onClick={() =>
-                props.onChange({
-                  kind: 'optionMove',
-                  fieldId: props.field.fieldId,
-                  code: option.code,
-                  direction: 'down',
-                })
-              }
-            />
-          </li>
-        ))}
+        {labels.map((option, index) => {
+          const declared = options[index];
+          const deprecated = declared?.deprecated === true;
+          return (
+            <li
+              key={String(option.code)}
+              className="studio-option-order__row"
+              data-option-code={String(option.code)}
+              data-option-deprecated={deprecated ? 'true' : undefined}
+            >
+              <span className="studio-option-order__label">{option.label}</span>
+              {deprecated ? <Chip>{copy.rail.retiredBadge}</Chip> : null}
+              <IconButton
+                label={copy.rail.moveChoiceUp(option.label)}
+                icon={ArrowUp}
+                variant="ghost"
+                disabled={index === 0}
+                onClick={() =>
+                  props.onChange({
+                    kind: 'optionMove',
+                    fieldId: props.field.fieldId,
+                    code: option.code,
+                    direction: 'up',
+                  })
+                }
+              />
+              <IconButton
+                label={copy.rail.moveChoiceDown(option.label)}
+                icon={ArrowDown}
+                variant="ghost"
+                disabled={index === labels.length - 1}
+                onClick={() =>
+                  props.onChange({
+                    kind: 'optionMove',
+                    fieldId: props.field.fieldId,
+                    code: option.code,
+                    direction: 'down',
+                  })
+                }
+              />
+              {deprecated ? null : (
+                <IconButton
+                  label={copy.rail.retireChoice(option.label)}
+                  icon={Archive}
+                  variant="ghost"
+                  data-retire-option={String(option.code)}
+                  onClick={(event) => {
+                    const row = event.currentTarget.closest<HTMLElement>('[data-option-code]');
+                    const result = props.onCommand({
+                      kind: 'deprecateOption',
+                      fieldId: props.field.fieldId,
+                      code: option.code,
+                    });
+                    if (!result.accepted) return;
+                    const survivingInRow = row?.querySelector<HTMLButtonElement>(
+                      'button:not([disabled]):not([data-retire-option])',
+                    );
+                    if (survivingInRow !== null && survivingInRow !== undefined) {
+                      survivingInRow.focus();
+                      return;
+                    }
+                    const siblingRow = row?.nextElementSibling ?? row?.previousElementSibling;
+                    const siblingButton =
+                      siblingRow?.querySelector<HTMLButtonElement>('button:not([disabled])');
+                    if (siblingButton !== null && siblingButton !== undefined) {
+                      siblingButton.focus();
+                      return;
+                    }
+                    props.onFocusHeading();
+                  }}
+                />
+              )}
+            </li>
+          );
+        })}
       </ol>
       <OptionAvailabilityPanel
         document={props.document}
@@ -634,6 +704,7 @@ function FieldPane(props: {
   readonly field: AuthoringField;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
+  readonly onFocusHeading: () => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
@@ -669,42 +740,68 @@ function FieldPane(props: {
         />
       )}
       <RequiredRow field={field} onChange={props.onChange} />
-      {field.descriptionKey === undefined ? null : (
-        <TextRow
-          label={copy.rail.helpText}
-          value={messageText(document, field.descriptionKey, defaultLocale)}
-          onCommit={(text) => {
-            const key = field.descriptionKey;
-            if (key === undefined) return;
-            props.onChange({
-              kind: 'text',
-              fieldId: field.fieldId,
-              member: 'help',
-              locale: defaultLocale,
-              text,
-              messageKey: key,
-            });
-          }}
-        />
-      )}
-      {field.placeholderKey === undefined ? null : (
+      <TextRow
+        label={copy.rail.helpText}
+        value={
+          field.descriptionKey === undefined
+            ? ''
+            : messageText(document, field.descriptionKey, defaultLocale)
+        }
+        onCommit={(text) => {
+          const trimmed = text.trim();
+          if (trimmed === '') {
+            if (field.descriptionKey !== undefined) {
+              props.onCommand({
+                kind: 'editField',
+                fieldId: field.fieldId,
+                field: { descriptionKey: null },
+              });
+            }
+            return;
+          }
+          const key = field.descriptionKey ?? `${field.fieldId}.description`;
+          props.onChange({
+            kind: 'text',
+            fieldId: field.fieldId,
+            member: 'help',
+            locale: defaultLocale,
+            text: trimmed,
+            messageKey: key,
+          });
+        }}
+      />
+      {supportsPlaceholder(field) ? (
         <TextRow
           label={copy.rail.placeholder}
-          value={messageText(document, field.placeholderKey, defaultLocale)}
+          value={
+            field.placeholderKey === undefined
+              ? ''
+              : messageText(document, field.placeholderKey, defaultLocale)
+          }
           onCommit={(text) => {
-            const key = field.placeholderKey;
-            if (key === undefined) return;
+            const trimmed = text.trim();
+            if (trimmed === '') {
+              if (field.placeholderKey !== undefined) {
+                props.onCommand({
+                  kind: 'editField',
+                  fieldId: field.fieldId,
+                  field: { placeholderKey: null },
+                });
+              }
+              return;
+            }
+            const key = field.placeholderKey ?? `${field.fieldId}.placeholder`;
             props.onChange({
               kind: 'text',
               fieldId: field.fieldId,
               member: 'placeholder',
               locale: defaultLocale,
-              text,
+              text: trimmed,
               messageKey: key,
             });
           }}
         />
-      )}
+      ) : null}
       {/* A choice's labels have no row in the Translations pane, so the choices list is their
           one editor: it reads and writes the language the page is showing, as every field in
           this pane states. */}
@@ -714,6 +811,7 @@ function FieldPane(props: {
         document={document}
         onChange={props.onChange}
         onCommand={props.onCommand}
+        onFocusHeading={props.onFocusHeading}
       />
       <TableColumnsPanel
         document={document}
@@ -758,6 +856,23 @@ function FieldPane(props: {
           />
         </>
       ) : null}
+      {field.annotations?.['deprecated'] === true ? (
+        <div data-field-deprecated="true">
+          <Chip>{copy.rail.retiredBadge}</Chip>
+        </div>
+      ) : (
+        <Button
+          variant="ghost"
+          leadingIcon={Archive}
+          data-retire-field={field.fieldId}
+          onClick={() => {
+            const result = props.onCommand({ kind: 'deprecateField', fieldId: field.fieldId });
+            if (result.accepted) props.onFocusHeading();
+          }}
+        >
+          {copy.rail.retireQuestion(fieldLabel(document, field, defaultLocale))}
+        </Button>
+      )}
     </div>
   );
 }
@@ -894,6 +1009,7 @@ function QuestionRail(props: {
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
   readonly onOpenChecks: () => void;
+  readonly onFocusHeading: () => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, locale, field } = props;
@@ -917,6 +1033,7 @@ function QuestionRail(props: {
                 field={field}
                 onChange={props.onChange}
                 onCommand={props.onCommand}
+                onFocusHeading={props.onFocusHeading}
               />
             ),
           },
@@ -953,7 +1070,7 @@ function QuestionRail(props: {
   );
 }
 
-/** The rail for one selected layout container. */
+/** The rail for one selected layout container or layout leaf (`heading`, `callout`, `divider`). */
 function ContainerRail(props: {
   readonly document: AuthoringDocument;
   readonly locale: string;
@@ -963,20 +1080,20 @@ function ContainerRail(props: {
   const copy = useStudioCopy();
   const { document, locale, node } = props;
   const label = containerLabel(document, node, locale, copy.editor.canvas);
-  const name =
-    node.titleKey === undefined ? undefined : messageText(document, node.titleKey, locale);
+  const textKey = node.titleKey ?? node.textKey;
+  const name = textKey === undefined ? undefined : messageText(document, textKey, locale);
   // Only a group states a column count the store's command can change; a section and a step
   // are laid out by their own grammar and are not edited here.
   const columns = node.kind === 'group';
   return (
     <div className="studio-rail__pane">
       <p className="studio-rail__type">{containerTypeLabel(node, copy.editor.canvas)}</p>
-      {node.titleKey === undefined ? null : (
+      {textKey === undefined ? null : (
         <TextRow
           label={copy.rail.name}
           value={name ?? ''}
           onCommit={(text) => {
-            const command = setContainerTitle(document, node, text, locale);
+            const command = setContainerTitle(node, text, locale);
             if (command !== undefined) props.onCommand(command);
           }}
         />
@@ -990,7 +1107,9 @@ function ContainerRail(props: {
           onCommit={(value) => props.onCommand(setContainerColumns(node, value))}
         />
       ) : null}
-      <p className="studio-rail__hint">{copy.rail.itemsInside(node.children.length)}</p>
+      {isContainerKind(node.kind) ? (
+        <p className="studio-rail__hint">{copy.rail.itemsInside(node.children.length)}</p>
+      ) : null}
       <Dialog
         trigger={
           <Button variant="danger" leadingIcon={Trash2}>
@@ -1092,6 +1211,7 @@ export function Rail(props: RailProps): ReactElement | null {
             onChange={props.onChange}
             onCommand={props.onCommand}
             onOpenChecks={props.onOpenChecks}
+            onFocusHeading={() => headingRef.current?.focus({ preventScroll: true })}
           />
         ) : node !== undefined ? (
           <ContainerRail

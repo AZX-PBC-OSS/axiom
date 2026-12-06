@@ -373,7 +373,7 @@ function copyEnglishInto(tag: string): number {
   openTab('Translations');
   fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: tag } });
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-  fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+  fireEvent.click(document.querySelector('[data-copy-default]') as Element);
   return copiedCount();
 }
 

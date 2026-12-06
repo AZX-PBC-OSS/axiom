@@ -7,7 +7,13 @@ import type {
 import { documentTextLocale, gateItemMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
 import type { EmittedRule } from '../rules/templates.js';
 import { HOST_MESSAGE_KEY } from '../rules/host-message.js';
-import type { ReadableRule, RuleContext, RuleField, RuleSection } from '../rules/types.js';
+import type {
+  ReadableRule,
+  RuleContext,
+  RuleField,
+  RuleSection,
+  RuleTable,
+} from '../rules/types.js';
 import { catalogueEntry, textInLocale } from './catalogue.js';
 
 /**
@@ -22,12 +28,14 @@ import { catalogueEntry, textInLocale } from './catalogue.js';
 const IDENTIFIER_MAX_LENGTH = 64;
 const CAPABILITY_RULE_PREFIX = 'r_cap_';
 
-/** Optional localisation overrides for `ruleContextOf`. */
+/** Optional localisation and host-dataset overrides for `ruleContextOf`. */
 export interface RuleContextOptions {
   /** Fallback label for a layout section that declares no title text. */
   readonly defaultSectionLabel?: string | undefined;
   /** Fallback label for a wizard step that declares no title text. */
   readonly defaultStepLabel?: string | undefined;
+  /** Host lookup/decision/set tables available to rules in this document. */
+  readonly tables?: readonly RuleTable[] | undefined;
 }
 
 /** Optional multi-locale translation settings for `commandsForRule`. */
@@ -76,6 +84,7 @@ function ruleFieldOf(
     ...(field.options === undefined
       ? {}
       : { optionCodes: field.options.map((option) => String(option.code)) }),
+    ...(field.annotations?.['deprecated'] === true ? { deprecated: true } : {}),
     ...(field.fields === undefined
       ? {}
       : {
@@ -90,12 +99,14 @@ function ruleFieldOf(
   };
 }
 
-/** Every declared field id, including the members nested inside a table's rows. */
-function declaredIds(document: AuthoringDocument): ReadonlySet<string> {
+/** Every declared non-retired field id, including the members nested inside a table's rows. */
+function targetableIds(document: AuthoringDocument): ReadonlySet<string> {
   const ids = new Set<string>();
   const visit = (fields: readonly AuthoringField[]): void => {
     for (const field of fields) {
-      ids.add(field.fieldId);
+      if (field.annotations?.['deprecated'] !== true) {
+        ids.add(field.fieldId);
+      }
       if (field.fields !== undefined) visit(field.fields);
     }
   };
@@ -103,13 +114,12 @@ function declaredIds(document: AuthoringDocument): ReadonlySet<string> {
   return ids;
 }
 
-/** Every declared field id inside one section's subtree, in document order. */
+/** Every declared non-retired field id inside one section's subtree, in document order. */
 function fieldsUnder(document: AuthoringDocument, nodes: readonly unknown[]): readonly string[] {
   // The walk is generic over every container kind: a group, a wizard and a step all hold their
   // rows in `children`, so a page whose questions sit inside a group reports those questions.
-  // The filter reads the flattened declaration set rather than the top-level list, so a table's
-  // nested members count as fields the section holds instead of vanishing from it.
-  const declared = declaredIds(document);
+  // Retired fields are omitted because the store refuses new section rules that target them.
+  const targetable = targetableIds(document);
   const found: string[] = [];
   const visit = (entries: readonly unknown[]): void => {
     for (const entry of entries) {
@@ -121,7 +131,7 @@ function fieldsUnder(document: AuthoringDocument, nodes: readonly unknown[]): re
     }
   };
   visit(nodes);
-  return found.filter((id) => declared.has(id));
+  return found.filter((id) => targetable.has(id));
 }
 
 /** Every section or wizard step of the layout, with the fields it holds, so a rule can target it. */
@@ -167,6 +177,7 @@ export function ruleContextOf(
   return {
     fields: document.fields.map((field) => ruleFieldOf(document, field, locale)),
     sections: sectionsOf(document, locale, options),
+    ...(options?.tables === undefined ? {} : { tables: options.tables }),
   };
 }
 
@@ -304,7 +315,8 @@ export function commandsForRule(
   message: string,
   options?: RuleCommandOptions,
 ): readonly [AuthoringCommand, ...AuthoringCommand[]] {
-  const ruleId = rule.ruleId ?? `r_${rule.kind}`;
+  const ruleId =
+    rule.ruleId ?? (rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`);
   // The key the author named, unless it is the placeholder the host-driven builder emits.
   const authorKey =
     rule.messageKey === undefined || rule.messageKey === HOST_MESSAGE_KEY

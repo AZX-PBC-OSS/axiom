@@ -10,8 +10,16 @@ import {
   defaultRuleTemplateDraft,
   ruleTemplateMessageRequirement,
 } from '@azx-pbc/axiom-form-builder';
-import type { EmittedRule, RuleStatus, RuleTemplateDraft } from '@azx-pbc/axiom-form-builder';
-import { evaluate } from '@azx-pbc/axiom-runtime';
+import type {
+  ConditionDraft,
+  EmittedRule,
+  RuleContext,
+  RuleField,
+  RuleStatus,
+  RuleTemplateDraft,
+  ValidationDraft,
+} from '@azx-pbc/axiom-form-builder';
+import { assertNever, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useMemo, useRef, useState } from 'react';
@@ -76,6 +84,279 @@ export interface RulesPanelProps {
   readonly onOpenSource: () => void;
 }
 
+/** Whether one validation predicate names an empty, removed, or invalid field or table. */
+function validationNeedsRepair(
+  validation: ValidationDraft,
+  validFieldIds: ReadonlySet<string>,
+  validDatasetIds: ReadonlySet<string>,
+  subjectFieldIds: ReadonlySet<string> = validFieldIds,
+): boolean {
+  if (validation.fieldId === '' || !subjectFieldIds.has(validation.fieldId)) return true;
+  switch (validation.operator) {
+    case 'is_empty':
+    case 'is_not_empty':
+    case 'matches_pattern':
+      return false;
+    case 'equals':
+    case 'not_equals':
+    case 'greater_than':
+    case 'less_than':
+    case 'greater_or_equal':
+    case 'less_or_equal':
+    case 'contains':
+    case 'starts_with':
+    case 'ends_with':
+      return validation.operand.kind === 'field' && !validFieldIds.has(validation.operand.fieldId);
+    case 'one_of':
+    case 'not_one_of':
+      if (validation.operand.kind === 'field') {
+        return !validFieldIds.has(validation.operand.fieldId);
+      }
+      if (validation.operand.kind === 'table') {
+        return !validDatasetIds.has(validation.operand.tableId);
+      }
+      return false;
+    case 'between':
+      return (
+        (validation.lower.kind === 'field' && !validFieldIds.has(validation.lower.fieldId)) ||
+        (validation.upper.kind === 'field' && !validFieldIds.has(validation.upper.fieldId))
+      );
+    default:
+      return assertNever(validation);
+  }
+}
+
+/** Whether a condition tree names an empty or removed field or table. */
+function conditionNeedsRepair(
+  condition: ConditionDraft,
+  validFieldIds: ReadonlySet<string>,
+  validDatasetIds: ReadonlySet<string>,
+): boolean {
+  switch (condition.kind) {
+    case 'predicate':
+      return validationNeedsRepair(condition.predicate, validFieldIds, validDatasetIds);
+    case 'and':
+    case 'or':
+      return (
+        conditionNeedsRepair(condition.operands[0], validFieldIds, validDatasetIds) ||
+        conditionNeedsRepair(condition.operands[1], validFieldIds, validDatasetIds)
+      );
+    case 'not':
+      return conditionNeedsRepair(condition.operand, validFieldIds, validDatasetIds);
+    default:
+      return assertNever(condition);
+  }
+}
+
+/** First column of a table field, preferring a numeric column when requested. */
+function firstColumnOf(table: RuleField | undefined, preferNumeric: boolean): string {
+  const columns = table?.columns ?? [];
+  if (preferNumeric) {
+    const numeric = columns.find(
+      (col) =>
+        col.primitive === 'integer' || col.primitive === 'decimal' || col.primitive === 'money',
+    );
+    if (numeric !== undefined) return numeric.fieldId;
+  }
+  return columns[0]?.fieldId ?? '';
+}
+
+/**
+ * Reconciles a retained rule-builder draft against the live document context.
+ *
+ * `RulesPanel` stays mounted while an author adds questions to a blank form, deletes a field, or
+ * retires a target that the draft was pointing at. Without reconciliation, a draft seeded with
+ * `fieldId: ''` (or a deleted/retired id) leaves native `<select>` elements showing a different
+ * option while state stays stale and disables `Add check`.
+ */
+export function reconcileRuleDraft(
+  draft: RuleTemplateDraft,
+  context: RuleContext,
+): RuleTemplateDraft {
+  const allFieldIds = new Set(context.fields.map((field) => field.fieldId));
+  const targetFieldIds = new Set(
+    context.fields.filter((field) => field.deprecated !== true).map((field) => field.fieldId),
+  );
+  const tableById = new Map(
+    context.fields
+      .filter((field) => field.primitive === 'array')
+      .map((field) => [field.fieldId, field]),
+  );
+  const usableSections = (context.sections ?? []).filter((section) => section.fieldIds.length > 0);
+  const usableSectionIds = new Set(usableSections.map((section) => section.sectionId));
+  const datasetIds = new Set((context.tables ?? []).map((table) => table.tableId));
+  const decisionTableById = new Map(
+    (context.tables ?? [])
+      .filter((table) => table.kind === 'decision_table')
+      .map((table) => [table.tableId, table]),
+  );
+  const fresh = (): RuleTemplateDraft => defaultRuleTemplateDraft(draft.template, context);
+
+  switch (draft.template) {
+    case 'require': {
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const conditionBroken =
+        draft.condition !== undefined &&
+        conditionNeedsRepair(draft.condition, allFieldIds, datasetIds);
+      if (hasField && !conditionBroken) return draft;
+      const seeded = fresh();
+      if (seeded.template !== 'require') return draft;
+      const nextFieldId = hasField ? draft.fieldId : seeded.fieldId || draft.fieldId;
+      if (!conditionBroken) {
+        return nextFieldId === draft.fieldId ? draft : { ...draft, fieldId: nextFieldId };
+      }
+      const { condition: _stale, ...withoutCondition } = draft;
+      return { ...withoutCondition, fieldId: nextFieldId };
+    }
+    case 'show-hide': {
+      const targetOk =
+        draft.target.kind === 'field'
+          ? draft.target.fieldId !== '' && targetFieldIds.has(draft.target.fieldId)
+          : draft.target.sectionId !== '' && usableSectionIds.has(draft.target.sectionId);
+      const conditionBroken = conditionNeedsRepair(draft.condition, allFieldIds, datasetIds);
+      if (targetOk && !conditionBroken) return draft;
+      const seeded = fresh();
+      if (seeded.template !== 'show-hide') return draft;
+      const repairedTarget = targetOk
+        ? draft.target
+        : draft.target.kind === 'section' && usableSections[0] !== undefined
+          ? { kind: 'section' as const, sectionId: usableSections[0].sectionId }
+          : seeded.target;
+      return {
+        ...draft,
+        target: repairedTarget,
+        condition: conditionBroken ? seeded.condition : draft.condition,
+      };
+    }
+    case 'calculate-total': {
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const table = tableById.get(draft.tableFieldId);
+      const hasTable = table !== undefined;
+      const hasColumn =
+        hasTable &&
+        draft.columnFieldId !== '' &&
+        (table.columns ?? []).some((col) => col.fieldId === draft.columnFieldId);
+      if (hasField && hasTable && hasColumn) return draft;
+      const seeded = fresh();
+      if (seeded.template !== 'calculate-total') return draft;
+      return {
+        ...draft,
+        fieldId: hasField ? draft.fieldId : seeded.fieldId,
+        tableFieldId: hasTable ? draft.tableFieldId : seeded.tableFieldId,
+        columnFieldId: hasColumn
+          ? draft.columnFieldId
+          : hasTable
+            ? firstColumnOf(table, true)
+            : seeded.columnFieldId,
+      };
+    }
+    case 'calculate-count':
+    case 'calculate-any':
+    case 'calculate-all': {
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const table = tableById.get(draft.tableFieldId);
+      const hasTable = table !== undefined;
+      const columnIds = new Set((table?.columns ?? []).map((col) => col.fieldId));
+      const conditionBroken =
+        !hasTable || conditionNeedsRepair(draft.condition, columnIds, datasetIds);
+      if (hasField && hasTable && !conditionBroken) return draft;
+      const seeded = fresh();
+      if (seeded.template !== draft.template) return draft;
+      return {
+        ...draft,
+        fieldId: hasField ? draft.fieldId : seeded.fieldId,
+        tableFieldId: hasTable ? draft.tableFieldId : seeded.tableFieldId,
+        condition: conditionBroken ? seeded.condition : draft.condition,
+      };
+    }
+    case 'calculate-formula': {
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const seeded = hasField ? undefined : fresh();
+      const nextFieldId = hasField
+        ? draft.fieldId
+        : seeded !== undefined && seeded.template === 'calculate-formula'
+          ? seeded.fieldId || draft.fieldId
+          : draft.fieldId;
+      const overrideBroken =
+        draft.overrideFieldId !== undefined &&
+        (!targetFieldIds.has(draft.overrideFieldId) || draft.overrideFieldId === nextFieldId);
+      if (hasField && !overrideBroken) return draft;
+      if (overrideBroken) {
+        const { overrideFieldId: _stale, ...withoutOverride } = draft;
+        return { ...withoutOverride, fieldId: nextFieldId };
+      }
+      return nextFieldId === draft.fieldId ? draft : { ...draft, fieldId: nextFieldId };
+    }
+    case 'check': {
+      if (!validationNeedsRepair(draft.validation, allFieldIds, datasetIds, targetFieldIds)) {
+        return draft;
+      }
+      const seeded = fresh();
+      return seeded.template === 'check' && seeded.validation.fieldId !== ''
+        ? { ...draft, validation: seeded.validation }
+        : draft;
+    }
+    case 'no-duplicate': {
+      const table = tableById.get(draft.tableFieldId);
+      const hasTable = table !== undefined && targetFieldIds.has(draft.tableFieldId);
+      const hasColumn =
+        hasTable &&
+        draft.columnFieldId !== '' &&
+        (table.columns ?? []).some((col) => col.fieldId === draft.columnFieldId);
+      if (hasTable && hasColumn) return draft;
+      const seeded = fresh();
+      if (seeded.template !== 'no-duplicate') return draft;
+      return {
+        ...draft,
+        tableFieldId: hasTable ? draft.tableFieldId : seeded.tableFieldId,
+        columnFieldId: hasColumn
+          ? draft.columnFieldId
+          : hasTable
+            ? firstColumnOf(table, false)
+            : seeded.columnFieldId,
+      };
+    }
+    case 'block-submission': {
+      if (!conditionNeedsRepair(draft.condition, allFieldIds, datasetIds)) return draft;
+      const seeded = fresh();
+      return seeded.template === 'block-submission'
+        ? { ...draft, condition: seeded.condition }
+        : draft;
+    }
+    case 'choose-from-table': {
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const table = decisionTableById.get(draft.tableId);
+      const hasTable = table !== undefined;
+      const keyColumns = (table?.columns ?? []).filter((col) => col.role === 'key');
+      const keysValid =
+        hasTable &&
+        draft.keyFieldIds.length === keyColumns.length &&
+        draft.keyFieldIds.every((id) => id !== '' && allFieldIds.has(id));
+      const outputValid =
+        draft.outputColumnId === undefined ||
+        (hasTable &&
+          (table.columns ?? []).some(
+            (col) => col.columnId === draft.outputColumnId && col.role === 'output',
+          ));
+      if (hasField && hasTable && keysValid && outputValid) return draft;
+      const seeded = fresh();
+      if (seeded.template !== 'choose-from-table') return draft;
+      const { outputColumnId: priorOutput, ...withoutOutput } = draft;
+      return {
+        ...withoutOutput,
+        fieldId: hasField ? draft.fieldId : seeded.fieldId,
+        tableId: hasTable ? draft.tableId : seeded.tableId,
+        keyFieldIds: hasTable && keysValid ? draft.keyFieldIds : seeded.keyFieldIds,
+        ...(hasTable && outputValid && priorOutput !== undefined
+          ? { outputColumnId: priorOutput }
+          : {}),
+      };
+    }
+    default:
+      return assertNever(draft);
+  }
+}
+
 /**
  * The Rules tab: live rule list with evaluation statuses, inline check editor, template rule
  * builder, and page-capability visibility restriction.
@@ -118,6 +399,10 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
 
   const [ruleDraft, setRuleDraft] = useState<RuleTemplateDraft>(() =>
     defaultRuleTemplateDraft('require', ruleContext),
+  );
+  const effectiveRuleDraft = useMemo(
+    () => reconcileRuleDraft(ruleDraft, ruleContext),
+    [ruleDraft, ruleContext],
   );
   const [ruleMessage, setRuleMessage] = useState('');
   // The check the Checks tab is editing; the panel itself owns the text being typed.
@@ -207,7 +492,12 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
     // store must refuse rather than silently rename.
     const identified = {
       ...rule,
-      ruleId: rule.ruleId ?? freshRuleId(document, `r_${rule.kind}`),
+      ruleId:
+        rule.ruleId ??
+        freshRuleId(
+          document,
+          rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`,
+        ),
     };
     // Optional messages are genuinely optional, and a required one is never defaulted here: the
     // builder allows no commit without the text it needs, so a fallback sentence would be content
@@ -299,12 +589,26 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
         if (!outcome.accepted) return;
         changed = true;
       }
-    } else if (edit.source !== rule.expr) {
+    } else if (
+      edit.source !== rule.expr ||
+      (rule.kind === 'validate' &&
+        edit.severity !== undefined &&
+        edit.severity !== (rule.severity ?? 'block'))
+    ) {
       const outcome = props.onApplyOutcome(
         session.dispatch({
           kind: 'editRule',
           ruleId: rule.ruleId,
-          rule: { expression: { mode: 'advanced', source: edit.source } },
+          rule: {
+            ...(edit.source === rule.expr
+              ? {}
+              : { expression: { mode: 'advanced', source: edit.source } }),
+            ...(rule.kind === 'validate' &&
+            edit.severity !== undefined &&
+            edit.severity !== (rule.severity ?? 'block')
+              ? { severity: edit.severity }
+              : {}),
+          },
         }),
       );
       if (!outcome.accepted) return;
@@ -392,7 +696,7 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
         <div data-rule-builder="">
           <RuleBuilder
             id="new-rule"
-            value={ruleDraft}
+            value={effectiveRuleDraft}
             context={ruleContext}
             messageValue={ruleMessage}
             onMessageChange={setRuleMessage}

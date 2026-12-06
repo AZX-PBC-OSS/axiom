@@ -574,6 +574,7 @@ interface TemplateFieldsProps {
 function TemplateFields(props: TemplateFieldsProps): ReactElement {
   const draft = props.draft;
   const conditionDescription = props.labels.conditionHelp[draft.template];
+  const targetableFields = props.context.fields.filter((field) => field.deprecated !== true);
   switch (draft.template) {
     case 'require':
       return (
@@ -582,7 +583,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             id={`${props.baseId}-require-field`}
             label={props.labels.field}
             emptyText={props.labels.noField}
-            fields={props.context.fields.filter((field) => field.primitive !== 'array')}
+            fields={targetableFields.filter((field) => field.primitive !== 'array')}
             value={draft.fieldId}
             disabled={props.disabled}
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
@@ -638,7 +639,9 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
               onChange={(event) => {
                 const kind = event.currentTarget.value;
                 if (kind === 'section') {
-                  const section = props.context.sections?.[0];
+                  const section =
+                    props.context.sections?.find((candidate) => candidate.fieldIds.length > 0) ??
+                    props.context.sections?.[0];
                   props.onChange({
                     ...draft,
                     target: { kind: 'section', sectionId: section?.sectionId ?? '' },
@@ -646,7 +649,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
                 } else {
                   props.onChange({
                     ...draft,
-                    target: { kind: 'field', fieldId: firstFieldId(props.context) },
+                    target: { kind: 'field', fieldId: firstFieldId(targetableFields) },
                   });
                 }
               }}
@@ -660,7 +663,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
               id={`${props.baseId}-show-field`}
               label={props.labels.field}
               emptyText={props.labels.noField}
-              fields={props.context.fields}
+              fields={targetableFields}
               value={draft.target.fieldId}
               disabled={props.disabled}
               onChange={(fieldId) =>
@@ -668,29 +671,16 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
               }
             />
           ) : (
-            <div className="axb-field">
-              <label className="axb-field__label" htmlFor={`${props.baseId}-show-section`}>
-                {props.labels.targetSection}
-              </label>
-              <select
-                id={`${props.baseId}-show-section`}
-                className="axb-select"
-                value={draft.target.sectionId}
-                disabled={props.disabled}
-                onChange={(event) =>
-                  props.onChange({
-                    ...draft,
-                    target: { kind: 'section', sectionId: event.currentTarget.value },
-                  })
-                }
-              >
-                {(props.context.sections ?? []).map((section) => (
-                  <option key={section.sectionId} value={section.sectionId}>
-                    {section.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SectionSelect
+              id={`${props.baseId}-show-section`}
+              label={props.labels.targetSection}
+              sections={props.context.sections ?? []}
+              value={draft.target.sectionId}
+              disabled={props.disabled}
+              onChange={(sectionId) =>
+                props.onChange({ ...draft, target: { kind: 'section', sectionId } })
+              }
+            />
           )}
           <div className="axb-field">
             <label className="axb-field__label" htmlFor={`${props.baseId}-show-action`}>
@@ -731,7 +721,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             id={`${props.baseId}-total-target`}
             label={props.labels.totalField}
             emptyText={props.labels.noField}
-            fields={targetFields(props.context.fields, 'number')}
+            fields={targetFields(targetableFields, 'number')}
             value={draft.fieldId}
             disabled={props.disabled}
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
@@ -775,7 +765,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             label={props.labels.field}
             emptyText={props.labels.noField}
             fields={targetFields(
-              props.context.fields,
+              targetableFields,
               draft.template === 'calculate-count' ? 'integer' : 'boolean',
             )}
             value={draft.fieldId}
@@ -814,16 +804,20 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
       );
     }
     case 'calculate-formula': {
-      const overrideCandidates = props.context.fields.filter(
+      const overrideCandidates = targetableFields.filter(
         (field) => field.primitive !== 'array' && field.fieldId !== draft.fieldId,
       );
+      const overrideValue = draft.overrideFieldId ?? '';
+      const overrideStale =
+        overrideValue !== '' &&
+        !overrideCandidates.some((field) => field.fieldId === overrideValue);
       return (
         <div className="axb-template-fields">
           <FieldSelect
             id={`${props.baseId}-formula-target`}
             label={props.labels.field}
             emptyText={props.labels.noField}
-            fields={props.context.fields.filter((field) => field.primitive !== 'array')}
+            fields={targetableFields.filter((field) => field.primitive !== 'array')}
             value={draft.fieldId}
             disabled={props.disabled}
             onChange={(fieldId) => {
@@ -844,7 +838,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             <select
               id={`${props.baseId}-formula-override`}
               className="axb-select"
-              value={draft.overrideFieldId ?? ''}
+              value={overrideValue}
               disabled={props.disabled}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -856,6 +850,11 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
                 }
               }}
             >
+              {overrideStale ? (
+                <option value={overrideValue} disabled>
+                  {'\u2014'}
+                </option>
+              ) : null}
               <option value="">
                 {props.labels.noOverrideField ??
                   DEFAULT_RULE_BUILDER_LABELS.noOverrideField ??
@@ -886,7 +885,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
         <div className="axb-template-fields">
           <ValidationEditor
             value={draft.validation}
-            context={props.context}
+            context={{ ...props.context, fields: targetableFields }}
             labels={props.validationLabels}
             referencePickerLabels={props.referencePickerLabels}
             disabled={props.disabled}
@@ -910,12 +909,12 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
           <TableFieldSelect
             id={`${props.baseId}-unique-table`}
             label={props.labels.table}
-            fields={props.context.fields}
+            fields={targetableFields}
             value={draft.tableFieldId}
             disabled={props.disabled}
             labels={props.labels}
             onChange={(tableFieldId) => {
-              const table = props.context.fields.find((field) => field.fieldId === tableFieldId);
+              const table = targetableFields.find((field) => field.fieldId === tableFieldId);
               props.onChange({
                 ...draft,
                 tableFieldId,
@@ -975,46 +974,36 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
     case 'choose-from-table': {
       const table = props.context.tables?.find((candidate) => candidate.tableId === draft.tableId);
       const keyColumns = table?.columns?.filter((column) => column.role === 'key') ?? [];
+      const outputColumns = (table?.columns ?? []).filter((column) => column.role === 'output');
+      const outputValue = draft.outputColumnId ?? '';
+      const outputStale =
+        outputValue !== '' && !outputColumns.some((column) => column.columnId === outputValue);
       return (
         <div className="axb-template-fields">
           <FieldSelect
             id={`${props.baseId}-choose-target`}
             label={props.labels.field}
             emptyText={props.labels.noField}
-            fields={props.context.fields.filter((field) => field.primitive !== 'array')}
+            fields={targetableFields.filter((field) => field.primitive !== 'array')}
             value={draft.fieldId}
             disabled={props.disabled}
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
           />
-          <div className="axb-field">
-            <label className="axb-field__label" htmlFor={`${props.baseId}-choose-table`}>
-              {props.labels.table}
-            </label>
-            <select
-              id={`${props.baseId}-choose-table`}
-              className="axb-select"
-              value={draft.tableId}
-              disabled={props.disabled}
-              onChange={(event) => {
-                const next = props.context.tables?.find(
-                  (candidate) => candidate.tableId === event.currentTarget.value,
-                );
-                props.onChange({
-                  ...draft,
-                  tableId: event.currentTarget.value,
-                  keyFieldIds: defaultKeyFieldIds(next, props.context.fields),
-                });
-              }}
-            >
-              {(props.context.tables ?? [])
-                .filter((candidate) => candidate.kind === 'decision_table')
-                .map((candidate) => (
-                  <option key={candidate.tableId} value={candidate.tableId}>
-                    {candidate.label}
-                  </option>
-                ))}
-            </select>
-          </div>
+          <DecisionTableSelect
+            id={`${props.baseId}-choose-table`}
+            label={props.labels.table}
+            tables={props.context.tables ?? []}
+            value={draft.tableId}
+            disabled={props.disabled}
+            onChange={(tableId) => {
+              const next = props.context.tables?.find((candidate) => candidate.tableId === tableId);
+              props.onChange({
+                ...draft,
+                tableId,
+                keyFieldIds: defaultKeyFieldIds(next, props.context.fields),
+              });
+            }}
+          />
           {keyColumns.map((column, index) => (
             <FieldSelect
               key={column.columnId}
@@ -1038,7 +1027,7 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             <select
               id={`${props.baseId}-choose-output`}
               className="axb-select"
-              value={draft.outputColumnId ?? ''}
+              value={outputValue}
               disabled={props.disabled}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -1050,14 +1039,17 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
                 }
               }}
             >
+              {outputStale ? (
+                <option value={outputValue} disabled>
+                  {'\u2014'}
+                </option>
+              ) : null}
               <option value="">{props.labels.noOutputColumn}</option>
-              {(table?.columns ?? [])
-                .filter((column) => column.role === 'output')
-                .map((column) => (
-                  <option key={column.columnId} value={column.columnId}>
-                    {column.label}
-                  </option>
-                ))}
+              {outputColumns.map((column) => (
+                <option key={column.columnId} value={column.columnId}>
+                  {column.label}
+                </option>
+              ))}
             </select>
           </div>
           <SeveritySelect
@@ -1197,8 +1189,8 @@ function displayExpression(build: RuleBuild): string | undefined {
   return rule.expr;
 }
 
-function firstFieldId(context: RuleContext): string {
-  return context.fields.find((field) => field.primitive !== 'array')?.fieldId ?? '';
+function firstFieldId(fields: readonly RuleField[]): string {
+  return fields.find((field) => field.primitive !== 'array')?.fieldId ?? '';
 }
 
 function targetFields(
@@ -1240,6 +1232,7 @@ function FieldSelect(props: {
   if (props.fields.length === 0) {
     return <p className="axb-hint">{props.emptyText}</p>;
   }
+  const hasMatch = props.fields.some((field) => field.fieldId === props.value);
   return (
     <div className="axb-field">
       <label className="axb-field__label" htmlFor={props.id}>
@@ -1248,10 +1241,15 @@ function FieldSelect(props: {
       <select
         id={props.id}
         className="axb-select"
-        value={props.value}
+        value={hasMatch ? props.value : ''}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.currentTarget.value)}
       >
+        {hasMatch ? null : (
+          <option value="" disabled>
+            {'\u2014'}
+          </option>
+        )}
         {[...groups].map(([key, fields]) => {
           const [first] = fields;
           return (
@@ -1282,6 +1280,7 @@ function TableFieldSelect(props: {
   if (tables.length === 0) {
     return <p className="axb-hint">{props.labels.noTables}</p>;
   }
+  const hasMatch = tables.some((field) => field.fieldId === props.value);
   return (
     <div className="axb-field">
       <label className="axb-field__label" htmlFor={props.id}>
@@ -1290,10 +1289,15 @@ function TableFieldSelect(props: {
       <select
         id={props.id}
         className="axb-select"
-        value={props.value}
+        value={hasMatch ? props.value : ''}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.currentTarget.value)}
       >
+        {hasMatch ? null : (
+          <option value="" disabled>
+            {'\u2014'}
+          </option>
+        )}
         {tables.map((field) => (
           <option key={field.fieldId} value={field.fieldId}>
             {field.label}
@@ -1315,6 +1319,7 @@ function ColumnSelect(props: {
 }): ReactElement {
   const columns = props.table?.columns ?? [];
   if (columns.length === 0) return <p className="axb-hint">{props.emptyText}</p>;
+  const hasMatch = columns.some((column) => column.fieldId === props.value);
   return (
     <div className="axb-field">
       <label className="axb-field__label" htmlFor={props.id}>
@@ -1323,13 +1328,91 @@ function ColumnSelect(props: {
       <select
         id={props.id}
         className="axb-select"
-        value={props.value}
+        value={hasMatch ? props.value : ''}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.currentTarget.value)}
       >
+        {hasMatch ? null : (
+          <option value="" disabled>
+            {'\u2014'}
+          </option>
+        )}
         {columns.map((column) => (
           <option key={column.fieldId} value={column.fieldId}>
             {column.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function SectionSelect(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly sections: readonly NonNullable<RuleContext['sections']>[number][];
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (sectionId: string) => void;
+}): ReactElement {
+  const hasMatch = props.sections.some((section) => section.sectionId === props.value);
+  return (
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
+      <select
+        id={props.id}
+        className="axb-select"
+        value={hasMatch ? props.value : ''}
+        disabled={props.disabled}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      >
+        {hasMatch ? null : (
+          <option value="" disabled>
+            {'\u2014'}
+          </option>
+        )}
+        {props.sections.map((section) => (
+          <option key={section.sectionId} value={section.sectionId}>
+            {section.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function DecisionTableSelect(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly tables: readonly NonNullable<RuleContext['tables']>[number][];
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (tableId: string) => void;
+}): ReactElement {
+  const decisionTables = props.tables.filter((candidate) => candidate.kind === 'decision_table');
+  const hasMatch = decisionTables.some((candidate) => candidate.tableId === props.value);
+  return (
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
+      <select
+        id={props.id}
+        className="axb-select"
+        value={hasMatch ? props.value : ''}
+        disabled={props.disabled}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      >
+        {hasMatch ? null : (
+          <option value="" disabled>
+            {'\u2014'}
+          </option>
+        )}
+        {decisionTables.map((candidate) => (
+          <option key={candidate.tableId} value={candidate.tableId}>
+            {candidate.label}
           </option>
         ))}
       </select>

@@ -140,7 +140,7 @@ describe('a second language on a template', () => {
     openIntake();
     addSpanish();
 
-    const copy = document.querySelector('[data-copy-english]');
+    const copy = document.querySelector('[data-copy-default]');
     expect(copy).not.toBeNull();
     fireEvent.click(copy as Element);
 

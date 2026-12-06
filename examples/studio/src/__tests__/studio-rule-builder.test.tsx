@@ -3,9 +3,15 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
-import { DEFAULT_RULE_BUILDER_LABELS, RULE_TEMPLATES } from '@azx-pbc/axiom-form-builder';
+import {
+  DEFAULT_RULE_BUILDER_LABELS,
+  RULE_TEMPLATES,
+  RuleBuilder,
+} from '@azx-pbc/axiom-form-builder';
+import type { RuleContext, RuleTemplateDraft } from '@azx-pbc/axiom-form-builder';
 import { App } from '../App.js';
 import { studioCopy } from '../copy.js';
+import { reconcileRuleDraft } from '../panels/RulesPanel.js';
 import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
@@ -735,5 +741,228 @@ describe('editing a declared check', () => {
     expect(document.querySelector('[data-rule="r_quantity_positive"]')?.textContent).toContain(
       'The quantity must be at least one.',
     );
+  });
+
+  it('undoes a document edit via keyboard shortcut while a select element has focus', () => {
+    openRequest();
+    fireEvent.click(editButton('r_quantity_positive'));
+    const severity = document.querySelector<HTMLSelectElement>('#edit-rule-severity');
+    expect(severity).not.toBeNull();
+    fireEvent.change(severity as HTMLSelectElement, { target: { value: 'warn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(draft().rules?.find((rule) => rule.ruleId === 'r_quantity_positive')?.severity).toBe(
+      'warn',
+    );
+
+    const templateSelect = document.querySelector<HTMLSelectElement>('#new-rule-template');
+    expect(templateSelect).not.toBeNull();
+    templateSelect?.focus();
+    expect(document.activeElement).toBe(templateSelect);
+
+    fireEvent.keyDown(templateSelect as HTMLSelectElement, { key: 'z', ctrlKey: true });
+    expect(draft().rules?.find((rule) => rule.ruleId === 'r_quantity_positive')?.severity).toBe(
+      'block',
+    );
+  });
+});
+
+describe('reconcileRuleDraft across all template arms and stale targets', () => {
+  const LIVE_CONTEXT: RuleContext = {
+    fields: [
+      { fieldId: 'f_retired', label: 'Retired', primitive: 'string', deprecated: true },
+      { fieldId: 'f_name', label: 'Name', primitive: 'string' },
+      { fieldId: 'f_count', label: 'Count', primitive: 'integer' },
+      { fieldId: 'f_flag', label: 'Flag', primitive: 'boolean' },
+      { fieldId: 'f_backup', label: 'Backup', primitive: 'integer' },
+      {
+        fieldId: 'f_lines',
+        label: 'Lines',
+        primitive: 'array',
+        columns: [
+          { fieldId: 'c_item', label: 'Item', primitive: 'string' },
+          { fieldId: 'c_qty', label: 'Qty', primitive: 'integer' },
+        ],
+      },
+    ],
+    sections: [
+      { sectionId: 's_empty', label: 'Empty', fieldIds: [] },
+      { sectionId: 's_live', label: 'Live', fieldIds: ['f_name', 'f_count'] },
+    ],
+    tables: [
+      {
+        tableId: 't_rates',
+        label: 'Rates',
+        kind: 'decision_table',
+        binding: 'data',
+        columns: [
+          { columnId: 'name', label: 'Name', primitive: 'string', role: 'key' },
+          { columnId: 'rate', label: 'Rate', primitive: 'decimal', role: 'output' },
+        ],
+      },
+    ],
+  };
+
+  it.each<{ readonly name: string; readonly stale: RuleTemplateDraft }>([
+    {
+      name: 'require with retired target and stale condition operand',
+      stale: {
+        template: 'require',
+        fieldId: 'f_retired',
+        condition: {
+          kind: 'predicate',
+          predicate: {
+            fieldId: 'f_name',
+            operator: 'equals',
+            operand: { kind: 'field', fieldId: 'f_deleted' },
+          },
+        },
+      },
+    },
+    {
+      name: 'show-hide with emptied section and stale between operand',
+      stale: {
+        template: 'show-hide',
+        mode: 'show',
+        target: { kind: 'section', sectionId: 's_empty' },
+        condition: {
+          kind: 'predicate',
+          predicate: {
+            fieldId: 'f_count',
+            operator: 'between',
+            lower: { kind: 'field', fieldId: 'f_deleted' },
+            upper: { kind: 'value', text: '10' },
+          },
+        },
+      },
+    },
+    {
+      name: 'calculate-total with deleted target, table, and column',
+      stale: {
+        template: 'calculate-total',
+        fieldId: 'f_deleted',
+        tableFieldId: 'f_deleted_table',
+        columnFieldId: 'c_deleted',
+      },
+    },
+    {
+      name: 'calculate-count with deleted target and stale row predicate',
+      stale: {
+        template: 'calculate-count',
+        fieldId: 'f_deleted',
+        tableFieldId: 'f_lines',
+        condition: {
+          kind: 'predicate',
+          predicate: { fieldId: 'c_deleted', operator: 'is_not_empty' },
+        },
+      },
+    },
+    {
+      name: 'calculate-any with deleted table',
+      stale: {
+        template: 'calculate-any',
+        fieldId: 'f_flag',
+        tableFieldId: 'f_deleted_table',
+        condition: {
+          kind: 'predicate',
+          predicate: { fieldId: 'c_deleted', operator: 'is_not_empty' },
+        },
+      },
+    },
+    {
+      name: 'calculate-all with deleted target',
+      stale: {
+        template: 'calculate-all',
+        fieldId: 'f_deleted',
+        tableFieldId: 'f_lines',
+        condition: {
+          kind: 'predicate',
+          predicate: { fieldId: 'c_item', operator: 'is_not_empty' },
+        },
+      },
+    },
+    {
+      name: 'calculate-formula with retired target and deleted overrideFieldId',
+      stale: {
+        template: 'calculate-formula',
+        fieldId: 'f_retired',
+        overrideFieldId: 'f_deleted',
+        source: '10',
+      },
+    },
+    {
+      name: 'check with stale table operand',
+      stale: {
+        template: 'check',
+        messageKey: 'rule.check',
+        validation: {
+          fieldId: 'f_name',
+          operator: 'one_of',
+          operand: { kind: 'table', tableId: 't_deleted' },
+        },
+      },
+    },
+    {
+      name: 'no-duplicate with deleted column',
+      stale: {
+        template: 'no-duplicate',
+        messageKey: 'rule.unique',
+        tableFieldId: 'f_lines',
+        columnFieldId: 'c_deleted',
+      },
+    },
+    {
+      name: 'block-submission with stale nested condition operand',
+      stale: {
+        template: 'block-submission',
+        messageKey: 'rule.gate',
+        hard: true,
+        condition: {
+          kind: 'not',
+          operand: {
+            kind: 'predicate',
+            predicate: {
+              fieldId: 'f_name',
+              operator: 'one_of',
+              operand: { kind: 'field', fieldId: 'f_deleted' },
+            },
+          },
+        },
+      },
+    },
+    {
+      name: 'choose-from-table with stale outputColumnId and key field',
+      stale: {
+        template: 'choose-from-table',
+        messageKey: 'rule.choose',
+        fieldId: 'f_name',
+        tableId: 't_rates',
+        keyFieldIds: ['f_deleted'],
+        outputColumnId: 'c_deleted_output',
+      },
+    },
+  ])('repairs $name into a buildable draft', ({ stale }) => {
+    const repaired = reconcileRuleDraft(stale, LIVE_CONTEXT);
+    expect(repaired.template).toBe(stale.template);
+    render(
+      <RuleBuilder
+        value={repaired}
+        context={LIVE_CONTEXT}
+        onChange={() => undefined}
+        onCommit={() => undefined}
+      />,
+    );
+    const commitButton = screen.getByRole('button', { name: 'Add check' }) as HTMLButtonElement;
+    expect(commitButton.disabled).toBe(false);
+    if (repaired.template === 'show-hide') {
+      expect(repaired.target).toEqual({ kind: 'section', sectionId: 's_live' });
+    }
+    if (repaired.template === 'choose-from-table') {
+      expect(repaired.outputColumnId).toBeUndefined();
+      expect(repaired.keyFieldIds).toEqual(['f_name']);
+    }
+    if (repaired.template === 'calculate-formula') {
+      expect(repaired.overrideFieldId).toBeUndefined();
+      expect(repaired.fieldId).toBe('f_name');
+    }
   });
 });

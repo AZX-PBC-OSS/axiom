@@ -29,19 +29,23 @@ import {
   admitsQuestion,
   collapseKey,
   containerLabel,
+  containerMoveDestinations,
   containerTypeLabel,
   fieldById,
   fieldLabel,
   fieldTypeLabel,
   isContainerKind,
   moveContainer,
+  moveContainerTo,
   moveDestinations,
   moveField,
   moveFieldTo,
   pathKey,
   removeContainer,
   removeField,
+  resolveCanvasDrop,
 } from './commands.js';
+import type { CanvasDropPlan } from './commands.js';
 import { canDuplicate, duplicateField } from './duplicate.js';
 import type { EditorSelection } from './selection.js';
 import { TRAY_GROUPS, itemsOf } from './tray-items.js';
@@ -194,6 +198,7 @@ function fieldMenu(
 function containerMenu(
   document: AuthoringDocument,
   node: IndexedLayoutNode,
+  locale: string,
   words: CanvasWords,
   moves: StudioCopy['fields'],
   onCommand: CommandHandler,
@@ -202,7 +207,8 @@ function containerMenu(
     node.parent === undefined
       ? document.layout.length
       : (layoutIndex(document).nodeAt(node.parent)?.children.length ?? 0);
-  return [
+  const destinations = containerMoveDestinations(document, node, locale, words);
+  const entries: MenuEntry[] = [
     { kind: 'label', label: containerTypeLabel(node, words) },
     {
       kind: 'item',
@@ -224,6 +230,30 @@ function containerMenu(
         if (command !== undefined) onCommand(command);
       },
     },
+  ];
+  if (
+    destinations.length > 0 ||
+    (node.parent !== undefined && (node.kind === 'section' || node.kind === 'group'))
+  ) {
+    entries.push({ kind: 'separator' }, { kind: 'label', label: words.moveTo });
+    for (const destination of destinations) {
+      entries.push({
+        kind: 'item',
+        label: destination.label,
+        icon: CornerDownRight,
+        onSelect: () => onCommand(moveContainerTo(node, destination.path)),
+      });
+    }
+    if (node.parent !== undefined && (node.kind === 'section' || node.kind === 'group')) {
+      entries.push({
+        kind: 'item',
+        label: words.topLevel,
+        icon: CornerDownRight,
+        onSelect: () => onCommand(moveContainerTo(node, undefined)),
+      });
+    }
+  }
+  entries.push(
     { kind: 'separator' },
     {
       kind: 'item',
@@ -232,7 +262,8 @@ function containerMenu(
       tone: 'danger',
       onSelect: () => onCommand(removeContainer(node)),
     },
-  ];
+  );
+  return entries;
 }
 
 /** The menu items the add row offers, bound to one target container. */
@@ -293,8 +324,10 @@ function ContainerRow(props: {
   readonly onCommand: CommandHandler;
   readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
   readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDragEnd: () => void;
   readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
-  readonly isOver: boolean;
+  readonly movingNode: IndexedLayoutNode | undefined;
+  readonly dropPlan: CanvasDropPlan | undefined;
   readonly over: string | undefined;
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
@@ -307,8 +340,14 @@ function ContainerRow(props: {
   const label = containerLabel(document, node, locale, words);
   const selected = props.selection?.kind === 'container' && pathKey(props.selection.path) === path;
   const depth = node.depth;
+  const insertBefore = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'before';
+  const insertAfter = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'after';
+  const insertInto = props.dropPlan?.kind === 'into';
   return (
     <li className="studio-node">
+      {insertBefore ? (
+        <div className="studio-insertion" data-insertion="before" aria-hidden="true" />
+      ) : null}
       <div
         className="studio-row studio-row--container"
         data-canvas-row=""
@@ -316,9 +355,11 @@ function ContainerRow(props: {
         data-container-row={node.kind}
         data-path={path}
         data-selected={selected ? 'true' : undefined}
+        data-drop-into={insertInto ? 'true' : undefined}
         style={{ paddingLeft: `${String(6 + depth * 20)}px` }}
         draggable
         onDragStart={() => props.onDragStart(node.path)}
+        onDragEnd={props.onDragEnd}
         onDragOver={(event) => {
           event.preventDefault();
           props.setOver(path);
@@ -366,11 +407,15 @@ function ContainerRow(props: {
           label={words.actionsFor(label)}
           icon={MoreHorizontal}
           variant="ghost"
-          items={containerMenu(document, node, words, copy.fields, props.onCommand)}
+          items={containerMenu(document, node, locale, words, copy.fields, props.onCommand)}
           align="end"
         />
       </div>
-      {props.isOver ? <div className="studio-insertion" aria-hidden="true" /> : null}
+      {insertAfter ? (
+        <div className="studio-insertion" data-insertion="after" aria-hidden="true" />
+      ) : insertInto ? (
+        <div className="studio-insertion" data-insertion="into" aria-hidden="true" />
+      ) : null}
       {open ? (
         <ul className="studio-nodes">
           {node.children.map((child) => (
@@ -386,7 +431,9 @@ function ContainerRow(props: {
               onCommand={props.onCommand}
               onAddField={props.onAddField}
               onDragStart={props.onDragStart}
+              onDragEnd={props.onDragEnd}
               onDrop={props.onDrop}
+              movingNode={props.movingNode}
               over={props.over}
               setOver={props.setOver}
             />
@@ -410,8 +457,9 @@ function FieldRow(props: {
   readonly onSelect: (selection: EditorSelection | undefined) => void;
   readonly onCommand: CommandHandler;
   readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDragEnd: () => void;
   readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
-  readonly over: boolean;
+  readonly dropPlan: CanvasDropPlan | undefined;
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
   const { document, locale, node } = props;
@@ -423,8 +471,13 @@ function FieldRow(props: {
       ? (node.fieldId ?? words.blocks.field)
       : fieldLabel(document, field, locale);
   const selected = props.selection?.kind === 'field' && props.selection.fieldId === node.fieldId;
+  const insertBefore = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'before';
+  const insertAfter = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'after';
   return (
     <li className="studio-node">
+      {insertBefore ? (
+        <div className="studio-insertion" data-insertion="before" aria-hidden="true" />
+      ) : null}
       <div
         className="studio-row"
         data-canvas-row=""
@@ -435,6 +488,7 @@ function FieldRow(props: {
         style={{ paddingLeft: `${String(6 + node.depth * 20)}px` }}
         draggable
         onDragStart={() => props.onDragStart(node.path)}
+        onDragEnd={props.onDragEnd}
         onDragOver={(event) => {
           event.preventDefault();
           props.setOver(pathKey(node.path));
@@ -487,7 +541,9 @@ function FieldRow(props: {
           />
         )}
       </div>
-      {props.over ? <div className="studio-insertion" aria-hidden="true" /> : null}
+      {insertAfter ? (
+        <div className="studio-insertion" data-insertion="after" aria-hidden="true" />
+      ) : null}
     </li>
   );
 }
@@ -501,16 +557,24 @@ function LeafRow(props: {
   readonly onSelect: (selection: EditorSelection | undefined) => void;
   readonly onCommand: CommandHandler;
   readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDragEnd: () => void;
   readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly dropPlan: CanvasDropPlan | undefined;
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
   const { document, locale, node } = props;
-  const words = useStudioCopy().editor.canvas;
+  const copy = useStudioCopy();
+  const words = copy.editor.canvas;
   const label = containerLabel(document, node, locale, words);
   const selected =
     props.selection?.kind === 'container' && pathKey(props.selection.path) === pathKey(node.path);
+  const insertBefore = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'before';
+  const insertAfter = props.dropPlan?.kind === 'sibling' && props.dropPlan.placement === 'after';
   return (
     <li className="studio-node">
+      {insertBefore ? (
+        <div className="studio-insertion" data-insertion="before" aria-hidden="true" />
+      ) : null}
       <div
         className="studio-row"
         data-canvas-row=""
@@ -520,6 +584,7 @@ function LeafRow(props: {
         style={{ paddingLeft: `${String(6 + node.depth * 20)}px` }}
         draggable
         onDragStart={() => props.onDragStart(node.path)}
+        onDragEnd={props.onDragEnd}
         onDragOver={(event) => {
           event.preventDefault();
           props.setOver(pathKey(node.path));
@@ -544,7 +609,18 @@ function LeafRow(props: {
           {label}
         </button>
         <Chip>{containerTypeLabel(node, words)}</Chip>
+        <Menu
+          iconOnly
+          label={words.actionsFor(label)}
+          icon={MoreHorizontal}
+          variant="ghost"
+          items={containerMenu(document, node, locale, words, copy.fields, props.onCommand)}
+          align="end"
+        />
       </div>
+      {insertAfter ? (
+        <div className="studio-insertion" data-insertion="after" aria-hidden="true" />
+      ) : null}
     </li>
   );
 }
@@ -561,10 +637,16 @@ function Row(props: {
   readonly onCommand: CommandHandler;
   readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
   readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDragEnd: () => void;
   readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly movingNode: IndexedLayoutNode | undefined;
   readonly over: string | undefined;
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
+  const dropPlan =
+    props.over === pathKey(props.node.path) && props.movingNode !== undefined
+      ? resolveCanvasDrop(props.movingNode, props.node)
+      : undefined;
   if (props.node.kind === 'field') {
     return (
       <FieldRow
@@ -575,8 +657,9 @@ function Row(props: {
         onSelect={props.onSelect}
         onCommand={props.onCommand}
         onDragStart={props.onDragStart}
+        onDragEnd={props.onDragEnd}
         onDrop={props.onDrop}
-        over={props.over === pathKey(props.node.path)}
+        dropPlan={dropPlan}
         setOver={props.setOver}
       />
     );
@@ -594,8 +677,10 @@ function Row(props: {
         onCommand={props.onCommand}
         onAddField={props.onAddField}
         onDragStart={props.onDragStart}
+        onDragEnd={props.onDragEnd}
         onDrop={props.onDrop}
-        isOver={props.over === pathKey(props.node.path)}
+        movingNode={props.movingNode}
+        dropPlan={dropPlan}
         over={props.over}
         setOver={props.setOver}
       />
@@ -610,7 +695,9 @@ function Row(props: {
       onSelect={props.onSelect}
       onCommand={props.onCommand}
       onDragStart={props.onDragStart}
+      onDragEnd={props.onDragEnd}
       onDrop={props.onDrop}
+      dropPlan={dropPlan}
       setOver={props.setOver}
     />
   );
@@ -621,41 +708,35 @@ export function Canvas(props: CanvasProps): ReactElement {
   const copy = useStudioCopy();
   const [dragged, setDragged] = useState<LayoutPath | undefined>(undefined);
   const [over, setOver] = useState<string | undefined>(undefined);
-  const roots = layoutIndex(props.document).root;
-  const nodeAt = (path: LayoutPath): IndexedLayoutNode | undefined =>
-    layoutIndex(props.document).nodeAt(path);
+  const index = layoutIndex(props.document);
+  const roots = index.root;
+  const movingNode = dragged === undefined ? undefined : index.nodeAt(dragged);
 
-  const drop = (path: LayoutPath, onto: IndexedLayoutNode): void => {
+  const drop = (_path: LayoutPath, onto: IndexedLayoutNode): void => {
     setOver(undefined);
     if (dragged === undefined) return;
-    if (pathKey(dragged) === pathKey(path)) return;
-    const moving = nodeAt(dragged);
-    if (moving === undefined) return;
-    const target = onto;
-    const intoContainer = admitsQuestion(target.kind);
-    if (intoContainer) {
-      props.onCommand({
-        kind: 'moveLayoutNode',
-        target: dragged,
-        parent: target.path,
-      });
+    const moving = index.nodeAt(dragged);
+    if (moving === undefined) {
       setDragged(undefined);
       return;
     }
-    const parent = target.parent;
-    // The store reads the index after the dragged node leaves its parent, so a move within one
-    // container lands one slot earlier when the source sat above the target.
-    const sameParent =
-      (moving.parent === undefined ? '' : pathKey(moving.parent)) ===
-      (parent === undefined ? '' : pathKey(parent));
-    const index = sameParent && moving.index < target.index ? target.index - 1 : target.index;
+    const plan = resolveCanvasDrop(moving, onto);
+    setDragged(undefined);
+    if (plan.kind === 'none') return;
+    if (plan.kind === 'into') {
+      props.onCommand({
+        kind: 'moveLayoutNode',
+        target: dragged,
+        parent: plan.parent,
+      });
+      return;
+    }
     props.onCommand({
       kind: 'moveLayoutNode',
       target: dragged,
-      ...(parent === undefined ? {} : { parent }),
-      index,
+      ...(plan.parent === undefined ? {} : { parent: plan.parent }),
+      index: plan.index,
     });
-    setDragged(undefined);
   };
 
   return (
@@ -697,7 +778,12 @@ export function Canvas(props: CanvasProps): ReactElement {
                 onCommand={props.onCommand}
                 onAddField={props.onAddField}
                 onDragStart={setDragged}
+                onDragEnd={() => {
+                  setDragged(undefined);
+                  setOver(undefined);
+                }}
                 onDrop={drop}
+                movingNode={movingNode}
                 over={over}
                 setOver={setOver}
               />

@@ -173,3 +173,157 @@ describe('a decimal question’s minimum', () => {
     expect(JSON.stringify(written)).not.toContain('This value is too small.');
   });
 });
+
+describe('rail numeric validation, placeholder support, help text persistence, and retirement controls', () => {
+  it('shows distinct inline errors for non-integers, out-of-range integers, invalid decimals, and non-positive steps', () => {
+    const { container } = render(<App />);
+    fireEvent.click(container.querySelector('[data-blank]') as Element);
+
+    // Decimal field: invalid decimal and non-positive step errors.
+    fireEvent.click(container.querySelector('[data-tray-item="number"]') as Element);
+    const minDecimal = screen.getByLabelText('Minimum value') as HTMLInputElement;
+    fireEvent.change(minDecimal, { target: { value: 'abc' } });
+    fireEvent.blur(minDecimal);
+    expect(screen.getByText('Enter a valid number.')).toBeDefined();
+
+    const stepDecimal = screen.getByLabelText('Step') as HTMLInputElement;
+    fireEvent.change(stepDecimal, { target: { value: '0' } });
+    fireEvent.blur(stepDecimal);
+    expect(screen.getByText('Enter a number greater than zero.')).toBeDefined();
+
+    // Money field: Decimal places has min=0 max=6; entering 9 reports the range, 1.5 reports whole number.
+    fireEvent.click(container.querySelector('[data-tray-item="money"]') as Element);
+    const decimalPlaces = screen.getByLabelText('Decimal places') as HTMLInputElement;
+    fireEvent.change(decimalPlaces, { target: { value: '9' } });
+    fireEvent.blur(decimalPlaces);
+    expect(screen.getByText('Enter a whole number between 0 and 6.')).toBeDefined();
+
+    fireEvent.change(decimalPlaces, { target: { value: '1.5' } });
+    fireEvent.blur(decimalPlaces);
+    expect(screen.getByText('Enter a whole number.')).toBeDefined();
+
+    // Short text field: Minimum length has min=0; entering -1 reports the lower bound.
+    fireEvent.click(container.querySelector('[data-tray-item="short_text"]') as Element);
+    const minLen = screen.getByLabelText('Minimum length') as HTMLInputElement;
+    fireEvent.change(minLen, { target: { value: '-1' } });
+    fireEvent.blur(minLen);
+    expect(screen.getByText('Enter a whole number of at least 0.')).toBeDefined();
+  });
+
+  it('offers Placeholder only for controls that render it, and persists create/clear for Help text and Placeholder', async () => {
+    const { container } = render(<App />);
+    fireEvent.click(container.querySelector('[data-blank]') as Element);
+
+    // Date and date_time controls do not render node.placeholder -> omitted from rail.
+    for (const tile of ['date', 'date_time'] as const) {
+      fireEvent.click(container.querySelector(`[data-tray-item="${tile}"]`) as Element);
+      expect(screen.queryByLabelText('Placeholder')).toBeNull();
+    }
+
+    // Time also does not render node.placeholder, while duration does -> verify via imported doc.
+    const docWithTimeAndDuration: AuthoringDocument = {
+      schemaId: 'placeholder_support_check',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en'],
+      fields: [
+        { fieldId: 'f_time', primitive: 'time', control: 'time', labelKey: 'field.f_time' },
+        {
+          fieldId: 'f_dur',
+          primitive: 'duration',
+          control: 'duration',
+          unit: 'minutes',
+          labelKey: 'field.f_dur',
+        },
+        { fieldId: 'f_text', primitive: 'string', control: 'text', labelKey: 'field.f_text' },
+      ],
+      layout: [
+        { kind: 'field', fieldId: 'f_time' },
+        { kind: 'field', fieldId: 'f_dur' },
+        { kind: 'field', fieldId: 'f_text' },
+      ],
+      messages: {
+        'field.f_time': { en: 'Start time' },
+        'field.f_dur': { en: 'Length' },
+        'field.f_text': { en: 'Full name' },
+      },
+    };
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /^(Source|Code)$/u }), { button: 0 });
+    await replaceSourceEditorText(JSON.stringify(docWithTimeAndDuration, null, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Questions' }), { button: 0 });
+
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_time"] .studio-row__label') as Element,
+    );
+    expect(screen.queryByLabelText('Placeholder')).toBeNull();
+
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_dur"] .studio-row__label') as Element,
+    );
+    expect(screen.queryByLabelText('Placeholder')).not.toBeNull();
+
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_text"] .studio-row__label') as Element,
+    );
+    const helpInput = screen.getByLabelText('Help text') as HTMLInputElement;
+    const placeholderInput = screen.getByLabelText('Placeholder') as HTMLInputElement;
+
+    fireEvent.change(helpInput, { target: { value: 'Use legal name.' } });
+    fireEvent.blur(helpInput);
+    fireEvent.change(placeholderInput, { target: { value: 'Ada Lovelace' } });
+    fireEvent.blur(placeholderInput);
+
+    let field = draft().fields.find((entry) => entry.fieldId === 'f_text');
+    expect(field?.descriptionKey).toBe('f_text.description');
+    expect(draft().messages['f_text.description']?.['en']).toBe('Use legal name.');
+    expect(field?.placeholderKey).toBe('f_text.placeholder');
+    expect(draft().messages['f_text.placeholder']?.['en']).toBe('Ada Lovelace');
+
+    // Clearing both removes the keys and prunes their catalogue messages.
+    fireEvent.change(helpInput, { target: { value: '' } });
+    fireEvent.blur(helpInput);
+    fireEvent.change(placeholderInput, { target: { value: '' } });
+    fireEvent.blur(placeholderInput);
+
+    field = draft().fields.find((entry) => entry.fieldId === 'f_text');
+    expect(field?.descriptionKey).toBeUndefined();
+    expect(field?.placeholderKey).toBeUndefined();
+    expect(draft().messages['f_text.description']).toBeUndefined();
+    expect(draft().messages['f_text.placeholder']).toBeUndefined();
+  });
+
+  it('writes deprecated state through the UI retire-choice and retire-question controls', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Regional rate lookup' }));
+
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_region"] .studio-row__label') as Element,
+    );
+    const retireChoice = container.querySelector<HTMLButtonElement>('[data-retire-option]');
+    expect(retireChoice).not.toBeNull();
+    const optionCode = retireChoice?.getAttribute('data-retire-option');
+    fireEvent.click(retireChoice as HTMLButtonElement);
+
+    const retiredOption = draft()
+      .fields.find((field) => field.fieldId === 'f_region')
+      ?.options?.find((opt) => String(opt.code) === optionCode);
+    expect(retiredOption?.deprecated).toBe(true);
+    expect(
+      container
+        .querySelector(`[data-option-code="${optionCode ?? ''}"]`)
+        ?.getAttribute('data-option-deprecated'),
+    ).toBe('true');
+
+    const retireField = container.querySelector<HTMLButtonElement>(
+      '[data-retire-field="f_region"]',
+    );
+    expect(retireField).not.toBeNull();
+    fireEvent.click(retireField as HTMLButtonElement);
+
+    const retiredField = draft().fields.find((field) => field.fieldId === 'f_region');
+    expect(retiredField?.annotations?.['deprecated']).toBe(true);
+    expect(container.querySelector('[data-field-deprecated="true"]')).not.toBeNull();
+  });
+});

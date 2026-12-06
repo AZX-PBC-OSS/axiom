@@ -31,6 +31,8 @@ export interface RuleField extends ReferableField {
   readonly columns?: readonly RuleColumn[];
   /** The declared option codes, when the field closes its own domain. */
   readonly optionCodes?: readonly string[];
+  /** Whether the field is retired and cannot acquire new rules. */
+  readonly deprecated?: boolean;
 }
 
 /** One declared table column, with its role in the table's key or output. */

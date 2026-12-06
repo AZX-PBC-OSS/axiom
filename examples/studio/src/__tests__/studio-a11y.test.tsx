@@ -249,7 +249,7 @@ describe('the language of the page and of the preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     // The pane is live from the moment the language is declared; copying the English text is what
     // puts Arabic words in it, which the form below is asserted to be painting.
-    fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+    fireEvent.click(document.querySelector('[data-copy-default]') as Element);
 
     openTab('Preview');
     // Switch to Spanish first so the test also proves switching to an unsupported chrome language
@@ -270,5 +270,67 @@ describe('the language of the page and of the preview', () => {
     expect(screen.getByRole('tab', { name: 'Questions' })).not.toBeNull();
     expect(document.documentElement.getAttribute('lang')).toBe('en');
     expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('keeps focus on a surviving local control after retiring questions, retiring choices, managing locales, and explains disabled Publish', () => {
+    openFixture('Regional rate lookup');
+
+    // Add a language with missing translations so Publish is disabled and carries an accessible reason.
+    openTab('Translations');
+    fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'fr' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const publishButton = document.querySelector<HTMLButtonElement>('[data-publish-action]');
+    expect(publishButton).not.toBeNull();
+    expect(publishButton?.disabled).toBe(true);
+    const publishReasonId = publishButton?.getAttribute('aria-describedby');
+    expect(publishReasonId).toBe('studio-publish-reason');
+    expect(document.getElementById('studio-publish-reason')?.textContent?.trim()).not.toBe('');
+    // Remove the incomplete locale before testing promotion/removal focus continuity below.
+    fireEvent.click(document.querySelector('[data-remove-language="fr"]') as Element);
+    openTab('Questions');
+
+    // 1. Retiring a choice keeps focus inside the rail instead of dropping to document.body.
+    fireEvent.click(
+      document.querySelector('[data-question-row="f_region"] .studio-row__label') as Element,
+    );
+    const retireChoice = document.querySelector<HTMLButtonElement>('[data-retire-option]');
+    expect(retireChoice).not.toBeNull();
+    retireChoice?.focus();
+    fireEvent.click(retireChoice as HTMLButtonElement);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.querySelector('.studio-rail')?.contains(document.activeElement)).toBe(true);
+
+    // 2. Retiring a question moves focus to the rail heading instead of document.body.
+    const retireField = document.querySelector<HTMLButtonElement>('[data-retire-field="f_region"]');
+    expect(retireField).not.toBeNull();
+    retireField?.focus();
+    fireEvent.click(retireField as HTMLButtonElement);
+    expect(document.activeElement).toBe(document.querySelector('.studio-rail__title'));
+
+    // 3 & 4. Promoting default locale and removing a locale keep focus in the language list.
+    const translationsTab = [...document.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (entry) => entry.textContent?.trim() === 'Translations',
+    );
+    expect(translationsTab).toBeDefined();
+    fireEvent.mouseDown(translationsTab as Element);
+    const makeDefault = document.querySelector<HTMLButtonElement>(
+      '[data-set-default-language="es"]',
+    );
+    expect(makeDefault).not.toBeNull();
+    makeDefault?.focus();
+    fireEvent.click(makeDefault as HTMLButtonElement);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.querySelector('.ax-language-list')?.contains(document.activeElement)).toBe(
+      true,
+    );
+
+    const removeEn = document.querySelector<HTMLButtonElement>('[data-remove-language="en"]');
+    expect(removeEn).not.toBeNull();
+    removeEn?.focus();
+    fireEvent.click(removeEn as HTMLButtonElement);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.querySelector('.ax-language-list')?.contains(document.activeElement)).toBe(
+      true,
+    );
   });
 });

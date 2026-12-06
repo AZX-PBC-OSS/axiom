@@ -443,6 +443,11 @@ const ES: RuleSurfaceWords = {
       gate: 'Bloqueo de envío',
       screen: 'Pantalla de aviso',
     },
+    severity: {
+      block: 'Bloquea el envío',
+      warn: 'Aviso',
+      info: 'Nota',
+    },
   },
   sentence: {
     and: 'y',
@@ -720,6 +725,11 @@ const PT: RuleSurfaceWords = {
       gate: 'Bloqueio de envio',
       screen: 'Ecrã de aviso',
     },
+    severity: {
+      block: 'Bloqueia o envio',
+      warn: 'Aviso',
+      info: 'Nota',
+    },
   },
   sentence: {
     and: 'e',
@@ -996,6 +1006,11 @@ const FR: RuleSurfaceWords = {
       defaultCompute: 'Valeur initiale',
       gate: 'Blocage de l’envoi',
       screen: 'Écran d’avertissement',
+    },
+    severity: {
+      block: 'Bloque l’envoi',
+      warn: 'Avertissement',
+      info: 'Note',
     },
   },
   sentence: {

@@ -787,3 +787,336 @@ describe('a refused edit', () => {
     expect(draft().messages[labelKey]?.['en']).toBe('Alternative 1');
   });
 });
+
+describe('preview option availability and guided alternatives', () => {
+  it('disables unavailable options with their reason and applies a guided suggestion live', async () => {
+    const container = openSurvey();
+    const initial = draft();
+    const imported: AuthoringDocument = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.fieldId !== 'f_score' || field.options === undefined
+          ? field
+          : {
+              ...field,
+              options: field.options.map((option) =>
+                option.code === 5
+                  ? {
+                      ...option,
+                      availableWhen: 'f_ease >= 4',
+                      unavailableMessageKey: 'option.f_score.p5.unavailable',
+                    }
+                  : option,
+              ),
+            },
+      ),
+      rules: [
+        ...(initial.rules ?? []),
+        {
+          ruleId: 'r_ease_for_top_score',
+          kind: 'validate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'rule.r_ease_for_top_score',
+          expr: 'f_score != 5 || f_ease >= 4',
+          suggests: [
+            {
+              labelKey: 'rule.r_ease_for_top_score.suggestion.raise_ease',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_ease' }, value: '4' }],
+            },
+          ],
+        },
+      ],
+      messages: {
+        ...initial.messages,
+        'option.f_score.p5.unavailable': {
+          en: 'Needs an ease rating of 4 or higher.',
+          es: 'Necesita una facilidad de 4 o más.',
+          pt: 'Precisa de facilidade 4 ou superior.',
+          fr: 'Nécessite une facilité de 4 ou plus.',
+        },
+        'rule.r_ease_for_top_score': {
+          en: 'A top score requires ease of at least 4.',
+          es: 'Una nota máxima requiere facilidad de al menos 4.',
+          pt: 'A pontuação máxima exige facilidade de pelo menos 4.',
+          fr: 'La note maximale exige une facilité d’au moins 4.',
+        },
+        'rule.r_ease_for_top_score.suggestion.raise_ease': {
+          en: 'Set ease to 4',
+          es: 'Fijar facilidad en 4',
+          pt: 'Definir facilidade para 4',
+          fr: 'Définir la facilité sur 4',
+        },
+      },
+    };
+    await importDraft(imported);
+
+    const previewTab = [...container.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (tab) => tab.textContent?.trim() === 'Preview',
+    );
+    expect(previewTab).toBeDefined();
+    fireEvent.mouseDown(previewTab as Element, { button: 0 });
+
+    const preview = container.querySelector<HTMLElement>('[data-studio-preview="live"]');
+    expect(preview).not.toBeNull();
+    const scoreControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_score"] select',
+    );
+    const easeControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_ease"] select',
+    );
+    expect(scoreControl).not.toBeNull();
+    expect(easeControl).not.toBeNull();
+
+    // Select ease=2 so option 5 becomes unavailable and disabled with its localized reason.
+    fireEvent.change(easeControl as HTMLSelectElement, { target: { value: '2' } });
+    const optionFive = [...(scoreControl?.options ?? [])].find((opt) => opt.value === '5');
+    expect(optionFive?.disabled).toBe(true);
+    expect(optionFive?.textContent).toContain('Needs an ease rating of 4 or higher.');
+    expect(preview?.querySelector('[data-unavailable-option="5"]')?.textContent).toContain(
+      'Needs an ease rating of 4 or higher.',
+    );
+
+    // Picking score=5 while ease=2 triggers the suggestion-bearing rule blocker; clicking the
+    // guided fix applies the proposal live, clears the unavailability and blocker, moves focus to
+    // the preview status rather than document.body, and persists across a document edit remount.
+    fireEvent.change(scoreControl as HTMLSelectElement, { target: { value: '5' } });
+    const suggestionButton = preview?.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
+    );
+    expect(suggestionButton).not.toBeNull();
+    expect(suggestionButton?.textContent).toBe('Apply Set ease to 4');
+    suggestionButton?.focus();
+    fireEvent.click(suggestionButton as HTMLButtonElement);
+
+    expect(easeControl?.value).toBe('4');
+    expect(preview?.querySelector('[data-unavailable-option="5"]')).toBeNull();
+    expect(preview?.querySelector('[data-preview-suggestions]')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.getAttribute('data-preview-ready')).not.toBeNull();
+
+    // Re-key StudioPreview by editing the document (adding a question changes documentHash),
+    // then return to Preview and assert the applied guided-suggestion value survived remount.
+    const questionsTab = [...container.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (tab) => tab.textContent?.trim() === 'Questions',
+    );
+    fireEvent.mouseDown(questionsTab as Element, { button: 0 });
+    fireEvent.click(container.querySelector('[data-tray-item="short_text"]') as Element);
+    fireEvent.mouseDown(previewTab as Element, { button: 0 });
+
+    const remountedEase = container.querySelector<HTMLSelectElement>(
+      '[data-studio-preview="live"] [data-preview-binding="f_ease"] select',
+    );
+    expect(remountedEase?.value).toBe('4');
+  });
+
+  it('surfaces refused guided fixes, explains read-only suggestions, and distinguishes undetermined options', async () => {
+    const container = openSurvey();
+    const initial = draft();
+    const imported: AuthoringDocument = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.fieldId !== 'f_score' || field.options === undefined
+          ? field
+          : {
+              ...field,
+              options: field.options.map((option) =>
+                option.code === 5 ? { ...option, availableWhen: 'f_ease >= 4' } : option,
+              ),
+            },
+      ),
+      rules: [
+        ...(initial.rules ?? []),
+        {
+          ruleId: 'r_lock_ease',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_ease',
+          evaluateOn: 'client',
+          expr: 'empty(f_score) || f_score != 5',
+        },
+        {
+          ruleId: 'r_ease_for_top_score',
+          kind: 'validate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'rule.r_ease_for_top_score',
+          expr: 'f_score != 5 || f_ease >= 4',
+          suggests: [
+            {
+              labelKey: 'rule.r_ease_for_top_score.suggestion.raise_ease',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_ease' }, value: '4' }],
+            },
+          ],
+        },
+      ],
+      messages: {
+        ...initial.messages,
+        'rule.r_ease_for_top_score': {
+          en: 'A top score requires ease of at least 4.',
+          es: 'Una nota máxima requiere facilidad de al menos 4.',
+          pt: 'A pontuação máxima exige facilidade de pelo menos 4.',
+          fr: 'La note maximale exige une facilité d’au moins 4.',
+        },
+        'rule.r_ease_for_top_score.suggestion.raise_ease': {
+          en: 'Set ease to 4',
+          es: 'Fijar facilidad en 4',
+          pt: 'Definir facilidade para 4',
+          fr: 'Définir la facilité sur 4',
+        },
+      },
+    };
+    await importDraft(imported);
+
+    const previewTab = [...container.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (tab) => tab.textContent?.trim() === 'Preview',
+    );
+    fireEvent.mouseDown(previewTab as Element, { button: 0 });
+
+    const preview = container.querySelector<HTMLElement>('[data-studio-preview="live"]');
+    const scoreControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_score"] select',
+    );
+    const easeControl = preview?.querySelector<HTMLSelectElement>(
+      '[data-preview-binding="f_ease"] select',
+    );
+
+    // Before ease is answered, f_ease >= 4 is undetermined (cause: unknown), not unavailable.
+    const undeterminedItem = preview?.querySelector('[data-unavailable-option="5"]');
+    expect(undeterminedItem?.getAttribute('data-option-state')).toBe('undetermined');
+    expect(undeterminedItem?.getAttribute('data-option-cause')).toBe('unknown');
+    expect(undeterminedItem?.textContent).toContain('Availability could not be determined.');
+
+    // With ease=2 and no custom unavailableMessageKey, fallback text is label-free ("Unavailable").
+    fireEvent.change(easeControl as HTMLSelectElement, { target: { value: '2' } });
+    const unavailableItem = preview?.querySelector('[data-unavailable-option="5"]');
+    expect(unavailableItem?.getAttribute('data-option-state')).toBe('unavailable');
+    expect(unavailableItem?.textContent).toContain('Unavailable');
+    expect(unavailableItem?.textContent).not.toContain('5 is unavailable');
+
+    // Picking score=5 disables f_ease via r_lock_ease, so applying the guided fix is refused and announced.
+    fireEvent.change(scoreControl as HTMLSelectElement, { target: { value: '5' } });
+    const suggestionButton = preview?.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
+    );
+    expect(suggestionButton).not.toBeNull();
+    fireEvent.click(suggestionButton as HTMLButtonElement);
+    expect(
+      preview?.querySelector('[data-preview-suggestion-refusal]')?.textContent?.trim(),
+    ).not.toBe('');
+
+    // Switching to Read only disables the guided fix and explains why visibly and via aria-describedby.
+    const principalPicker = screen.getByLabelText('Preview as') as HTMLSelectElement;
+    fireEvent.change(principalPicker, { target: { value: 'read_only' } });
+    const readOnlyButton = container.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
+    );
+    expect(readOnlyButton?.disabled).toBe(true);
+    const reasonId = readOnlyButton?.getAttribute('aria-describedby');
+    expect(reasonId).toBeTruthy();
+    expect(container.querySelector(`#${reasonId ?? ''}`)?.textContent).toContain('Read-only');
+  });
+
+  it('disambiguates per-row guided suggestions by row identity and applies only the chosen row', async () => {
+    const container = openSurvey();
+    const rowDoc: AuthoringDocument = {
+      schemaId: 'row_suggestions_preview',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en'],
+      fields: [
+        {
+          fieldId: 'f_items',
+          primitive: 'array',
+          labelKey: 'field.f_items',
+          rowKey: { mode: 'natural', fieldId: 'f_sku' },
+          fields: [
+            { fieldId: 'f_sku', primitive: 'string', control: 'text', labelKey: 'field.f_sku' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer', labelKey: 'field.f_qty' },
+          ],
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_items' }],
+      rules: [
+        {
+          ruleId: 'r_row_min_qty',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_items',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'rule.r_row_min_qty',
+          expr: '$it.f_qty >= 5',
+          suggests: [
+            {
+              labelKey: 'rule.r_row_min_qty.suggestion.raise_qty',
+              operations: [
+                { kind: 'value', ref: { fieldId: 'f_qty', rowKey: 'current' }, value: '5' },
+              ],
+            },
+          ],
+        },
+      ],
+      messages: {
+        'field.f_items': { en: 'Items' },
+        'field.f_sku': { en: 'SKU' },
+        'field.f_qty': { en: 'Quantity' },
+        'rule.r_row_min_qty': { en: 'Quantity must be at least 5.' },
+        'rule.r_row_min_qty.suggestion.raise_qty': { en: 'Set quantity to 5' },
+      },
+    };
+    await importDraft(rowDoc);
+
+    const previewTab = [...container.querySelectorAll('.studio-tabs .ui-tab')].find(
+      (tab) => tab.textContent?.trim() === 'Preview',
+    );
+    fireEvent.mouseDown(previewTab as Element, { button: 0 });
+
+    const preview = container.querySelector<HTMLElement>('[data-studio-preview="live"]');
+    const addRowButton = within(preview as HTMLElement).getByRole('button', { name: 'Add row' });
+    fireEvent.click(addRowButton);
+    fireEvent.click(addRowButton);
+
+    const qtyInputs = preview?.querySelectorAll<HTMLInputElement>(
+      '[data-preview-binding="f_qty"] input',
+    );
+    expect(qtyInputs).toHaveLength(2);
+
+    fireEvent.change(qtyInputs?.[0] as HTMLInputElement, { target: { value: '1' } });
+    fireEvent.blur(qtyInputs?.[0] as HTMLInputElement);
+    fireEvent.change(qtyInputs?.[1] as HTMLInputElement, { target: { value: '2' } });
+    fireEvent.blur(qtyInputs?.[1] as HTMLInputElement);
+
+    const firstRowFix = preview?.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_row_min_qty.suggestion.raise_qty@row_1"]',
+    );
+    const secondRowFix = preview?.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_row_min_qty.suggestion.raise_qty@row_2"]',
+    );
+    expect(firstRowFix).not.toBeNull();
+    expect(secondRowFix).not.toBeNull();
+    expect(firstRowFix?.textContent).toBe('Apply Set quantity to 5 (row row_1)');
+    expect(secondRowFix?.textContent).toBe('Apply Set quantity to 5 (row row_2)');
+
+    // Clicking row 2's fix updates row 2 only, leaving row 1's value and suggestion intact.
+    fireEvent.click(secondRowFix as HTMLButtonElement);
+    const updatedQtyInputs = preview?.querySelectorAll<HTMLInputElement>(
+      '[data-preview-binding="f_qty"] input',
+    );
+    expect(updatedQtyInputs?.[0]?.value).toBe('1');
+    expect(updatedQtyInputs?.[1]?.value).toBe('5');
+    expect(
+      preview?.querySelector(
+        '[data-preview-suggestion="rule.r_row_min_qty.suggestion.raise_qty@row_2"]',
+      ),
+    ).toBeNull();
+    expect(
+      preview?.querySelector(
+        '[data-preview-suggestion="rule.r_row_min_qty.suggestion.raise_qty@row_1"]',
+      ),
+    ).not.toBeNull();
+  });
+});

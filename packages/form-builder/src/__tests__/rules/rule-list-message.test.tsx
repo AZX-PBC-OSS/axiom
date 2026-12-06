@@ -48,4 +48,31 @@ describe('the rule list', () => {
     expect(remove.textContent).toBe('Remove');
     expect(remove.getAttribute('aria-label')).toContain(remove.textContent ?? '');
   });
+
+  it.each([
+    ['block', 'Block'],
+    ['warn', 'Warning'],
+    ['info', 'Info'],
+  ] as const)('renders the %s severity badge beside the rule status', (severity, expected) => {
+    render(<RuleList rules={[{ ...RULE, severity }]} context={CONTEXT} />);
+    const badge = document.querySelector(`[data-rule-severity="${severity}"]`);
+    expect(badge?.textContent).toBe(expected);
+    expect(document.querySelector('[data-rule-status="not-answered"]')?.textContent).toBe(
+      'Not answered',
+    );
+  });
+
+  it('uses custom severity labels when supplied and omits the badge when severity is absent', () => {
+    const { rerender } = render(
+      <RuleList
+        rules={[{ ...RULE, severity: 'warn' }]}
+        context={CONTEXT}
+        labels={{ severity: { block: 'Bloque', warn: 'Aviso', info: 'Nota' } }}
+      />,
+    );
+    expect(document.querySelector('[data-rule-severity="warn"]')?.textContent).toBe('Aviso');
+
+    rerender(<RuleList rules={[RULE]} context={CONTEXT} />);
+    expect(document.querySelector('[data-rule-severity]')).toBeNull();
+  });
 });

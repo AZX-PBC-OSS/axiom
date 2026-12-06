@@ -1958,7 +1958,14 @@ function editFieldIn(
   if (fields === undefined) {
     return refuse('UNKNOWN_FIELD', '$.fields', `field \`${fieldId}\` is not declared`);
   }
-  return applied({ ...document, fields });
+  const nextDocument: AuthoringDocument = { ...document, fields };
+  const formerKeys = [priorDescription, priorPlaceholder].filter(
+    (key): key is string => key !== undefined,
+  );
+  if (formerKeys.length === 0) return applied(nextDocument);
+  const stillNamed = namedMessageKeys(nextDocument);
+  const pruned = new Set(formerKeys.filter((key) => !stillNamed.has(key)));
+  return applied({ ...nextDocument, messages: withoutMessages(nextDocument, pruned) });
 }
 
 /** Every declaration id in one field's subtree, the field itself first. */
@@ -2364,12 +2371,38 @@ function setFieldDeclarationIn(
     const minBytes = editedMember(priorMinBytes, spec.minBytes);
     const maxBytes = editedMember(priorMaxBytes, spec.maxBytes);
     const rowsFrom = editedMember(priorRowsFrom, spec.rowsFrom);
-    const requiredTestCases = editedMember(priorRequiredTestCases, spec.requiredTestCases);
-    const visibleWhenTestCases = editedMember(priorVisibleWhenTestCases, spec.visibleWhenTestCases);
-    const minimumTestCases = editedMember(priorMinimumTestCases, spec.minimumTestCases);
-    const maximumTestCases = editedMember(priorMaximumTestCases, spec.maximumTestCases);
-    const minLengthTestCases = editedMember(priorMinLengthTestCases, spec.minLengthTestCases);
-    const maxLengthTestCases = editedMember(priorMaxLengthTestCases, spec.maxLengthTestCases);
+    // Clearing a declaration constraint also clears its sibling test evidence when the caller did
+    // not supply replacement cases, because the closed metaschema admits evidence only while the
+    // constraint it evidences exists.
+    const requiredTestCases =
+      spec.requiredTestCases === undefined &&
+      required === undefined &&
+      requiredWhen === undefined &&
+      (spec.required === null || spec.requiredWhen === null)
+        ? undefined
+        : editedMember(priorRequiredTestCases, spec.requiredTestCases);
+    const visibleWhenTestCases =
+      spec.visibleWhenTestCases === undefined &&
+      visibleWhen === undefined &&
+      spec.visibleWhen === null
+        ? undefined
+        : editedMember(priorVisibleWhenTestCases, spec.visibleWhenTestCases);
+    const minimumTestCases =
+      spec.minimumTestCases === undefined && minimum === undefined && spec.minimum === null
+        ? undefined
+        : editedMember(priorMinimumTestCases, spec.minimumTestCases);
+    const maximumTestCases =
+      spec.maximumTestCases === undefined && maximum === undefined && spec.maximum === null
+        ? undefined
+        : editedMember(priorMaximumTestCases, spec.maximumTestCases);
+    const minLengthTestCases =
+      spec.minLengthTestCases === undefined && minLength === undefined && spec.minLength === null
+        ? undefined
+        : editedMember(priorMinLengthTestCases, spec.minLengthTestCases);
+    const maxLengthTestCases =
+      spec.maxLengthTestCases === undefined && maxLength === undefined && spec.maxLength === null
+        ? undefined
+        : editedMember(priorMaxLengthTestCases, spec.maxLengthTestCases);
     return {
       ...rest,
       ...(required === undefined ? {} : { required }),
@@ -2404,7 +2437,12 @@ function setFieldDeclarationIn(
   if (fields === undefined) {
     return refuse('UNKNOWN_FIELD', '$.fields', `field \`${fieldId}\` is not declared`);
   }
-  return applied({ ...document, fields });
+  const nextDocument: AuthoringDocument = { ...document, fields };
+  const formerKeys = fieldDeclarationMessageKeys(declaration.field);
+  if (formerKeys.length === 0) return applied(nextDocument);
+  const stillNamed = namedMessageKeys(nextDocument);
+  const pruned = new Set(formerKeys.filter((key) => !stillNamed.has(key)));
+  return applied({ ...nextDocument, messages: withoutMessages(nextDocument, pruned) });
 }
 
 function deprecateOptionIn(

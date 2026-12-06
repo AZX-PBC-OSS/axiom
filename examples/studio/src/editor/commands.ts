@@ -640,15 +640,107 @@ export function addContainer(
   };
 }
 
-/** Renames one container by writing its title key, or re-states a group's columns. */
-export function setContainerTitle(
+/** What dropping one canvas row onto another will do, shared by hover indicators and drop dispatch. */
+export type CanvasDropPlan =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'into'; readonly parent: LayoutPath }
+  | {
+      readonly kind: 'sibling';
+      readonly placement: 'before' | 'after';
+      readonly parent: LayoutPath | undefined;
+      /** Post-removal insertion index expected by `moveLayoutNode`. */
+      readonly index: number;
+    };
+
+/**
+ * Resolves both the visual insertion indicator and the `moveLayoutNode` command for a canvas drop.
+ *
+ * Keeping one pure rule for hover rendering and commit guarantees the committed position matches
+ * the insertion line on downward, upward, and cross-parent drops. Dragging a container onto a
+ * sibling of the same kind reorders them (container nesting is offered in the container actions
+ * menu); dragging any other node onto a container attempts containment so illegal drops such as
+ * placing a wizard inside a section surface the store's containment refusal instead of falling
+ * through to sibling reordering.
+ */
+export function resolveCanvasDrop(
+  moving: IndexedLayoutNode,
+  target: IndexedLayoutNode,
+): CanvasDropPlan {
+  if (pathKey(moving.path) === pathKey(target.path)) return { kind: 'none' };
+  const sameParent =
+    (moving.parent === undefined ? '' : pathKey(moving.parent)) ===
+    (target.parent === undefined ? '' : pathKey(target.parent));
+  const sameKindSiblingContainer =
+    sameParent && isContainerKind(moving.kind) && moving.kind === target.kind;
+  if (admitsQuestion(target.kind) && !sameKindSiblingContainer) {
+    return { kind: 'into', parent: target.path };
+  }
+  if (target.kind === 'wizard' && moving.kind === 'step') {
+    return { kind: 'into', parent: target.path };
+  }
+  // `moveLayoutNode` removes `moving` before inserting at `index`. On a same-parent downward move
+  // `target` shifts to `target.index - 1`, so inserting at `target.index` lands after `target`.
+  // On a same-parent upward move `target` stays at `target.index`, so `target.index` lands before
+  // `target`. On a cross-parent move `target` also stays at `target.index`, so `target.index + 1`
+  // lands after `target`.
+  if (sameParent && moving.index > target.index) {
+    return {
+      kind: 'sibling',
+      placement: 'before',
+      parent: target.parent,
+      index: target.index,
+    };
+  }
+  return {
+    kind: 'sibling',
+    placement: 'after',
+    parent: target.parent,
+    index: sameParent ? target.index : target.index + 1,
+  };
+}
+
+/** Whether `ancestor` equals or contains `descendant`. */
+function isPathPrefix(ancestor: LayoutPath, descendant: LayoutPath): boolean {
+  if (ancestor.length > descendant.length) return false;
+  return ancestor.every((step, index) => descendant[index] === step);
+}
+
+/** Every container another container (`section` or `group`) may be nested into, in document order. */
+export function containerMoveDestinations(
   document: AuthoringDocument,
+  node: IndexedLayoutNode,
+  locale: string,
+  words: CanvasWords,
+): readonly { readonly path: LayoutPath; readonly label: string }[] {
+  if (node.kind !== 'section' && node.kind !== 'group') return [];
+  const currentParentKey = node.parent === undefined ? '' : pathKey(node.parent);
+  return moveDestinations(document, locale, words).filter(
+    (destination) =>
+      pathKey(destination.path) !== currentParentKey && !isPathPrefix(node.path, destination.path),
+  );
+}
+
+/** Moves one container to the end of `parent`, or to the top level when absent. */
+export function moveContainerTo(
+  node: IndexedLayoutNode,
+  parent: LayoutPath | undefined,
+): AuthoringCommand {
+  return {
+    kind: 'moveLayoutNode',
+    target: node.path,
+    ...(parent === undefined ? {} : { parent }),
+  };
+}
+
+/** Renames one container or layout leaf (`heading`/`callout`) by writing its message key. */
+export function setContainerTitle(
   node: IndexedLayoutNode,
   text: string,
   locale: string,
 ): AuthoringCommand | undefined {
-  if (node.titleKey === undefined) return undefined;
-  return titleCommand(node.titleKey, text, locale);
+  const key = node.titleKey ?? node.textKey;
+  if (key === undefined) return undefined;
+  return titleCommand(key, text, locale);
 }
 
 /** Narrows one container's column count. */

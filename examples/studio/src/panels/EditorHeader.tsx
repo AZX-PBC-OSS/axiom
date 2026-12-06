@@ -149,6 +149,8 @@ export function EditorHeader(props: EditorHeaderProps): ReactElement {
           variant="primary"
           data-publish-action=""
           disabled={!props.canPublish}
+          title={props.canPublish ? undefined : copy.publish.unavailableReason}
+          aria-describedby={props.canPublish ? undefined : 'studio-publish-reason'}
           onClick={props.onPublish}
         >
           {copy.publish.action}
@@ -156,6 +158,11 @@ export function EditorHeader(props: EditorHeaderProps): ReactElement {
         <span className="ax-sr-only" id="studio-readiness-status">
           {props.gateState === 'ready' ? copy.readiness.pass : copy.readiness.fail}
         </span>
+        {props.canPublish ? null : (
+          <span className="ax-sr-only" id="studio-publish-reason">
+            {copy.publish.unavailableReason}
+          </span>
+        )}
       </div>
     </header>
   );
