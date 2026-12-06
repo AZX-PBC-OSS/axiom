@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Control, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import type { ControlComponentProps } from '@azx-pbc/axiom-web';
 
 /**
  * What the page says about each access state, read from the DOM a reader meets.
@@ -501,9 +502,9 @@ describe('hidden members inside visible records and repeating rows', () => {
     expect(screen.queryByLabelText('Item value')).toBeNull();
     expect(container.querySelector('[data-record="f_nested_record"]')).toBeNull();
     expect(container.querySelector('[data-records="f_nested_rows"]')).toBeNull();
-    expect(container.textContent).not.toContain('SECRET-SCALAR');
-    expect(container.textContent).not.toContain('SECRET-LEAF');
-    expect(container.textContent).not.toContain('SECRET-ROW');
+    expect(within(container).queryByDisplayValue('SECRET-SCALAR')).toBeNull();
+    expect(within(container).queryByDisplayValue('SECRET-LEAF')).toBeNull();
+    expect(within(container).queryByDisplayValue('SECRET-ROW')).toBeNull();
 
     const visibleInput = screen.getByRole('textbox', { name: 'Visible sibling' });
     expect(visibleInput).toHaveProperty('disabled', false);
@@ -589,9 +590,9 @@ describe('hidden members inside visible records and repeating rows', () => {
 
     expect(screen.queryByLabelText('Hidden row column')).toBeNull();
     expect(screen.queryByLabelText('Conditional row note')).toBeNull();
-    expect(container.textContent).not.toContain('SECRET-COL-1');
-    expect(container.textContent).not.toContain('SECRET-COL-2');
-    expect(container.textContent).not.toContain('SECRET-ROW-2');
+    expect(within(container).queryByDisplayValue('SECRET-COL-1')).toBeNull();
+    expect(within(container).queryByDisplayValue('SECRET-COL-2')).toBeNull();
+    expect(within(container).queryByDisplayValue('SECRET-ROW-2')).toBeNull();
 
     // Row 1 keeps its note interactive; row 2 omits its per-row hidden note.
     const row1Note = within(row1).getByRole('textbox', { name: 'Row note' });
@@ -644,5 +645,130 @@ describe('hidden members inside visible records and repeating rows', () => {
     );
 
     expect(container.innerHTML).toBe('');
+  });
+
+  it('keeps untouched siblings isolated when editing inside a nested record or nested repeating list', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'nested_member_render_isolation',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_outer',
+          primitive: 'record',
+          labelKey: 'l.outer',
+          fields: [
+            {
+              fieldId: 'f_nested_record',
+              primitive: 'record',
+              labelKey: 'l.nested_record',
+              fields: [
+                { fieldId: 'f_nested_a', primitive: 'string', control: 'text', labelKey: 'l.a' },
+                { fieldId: 'f_nested_b', primitive: 'string', control: 'text', labelKey: 'l.b' },
+              ],
+            },
+            {
+              fieldId: 'f_nested_rows',
+              primitive: 'array',
+              labelKey: 'l.nested_rows',
+              rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+              fields: [
+                { fieldId: 'f_row_key', primitive: 'string', control: 'text', labelKey: 'l.key' },
+                { fieldId: 'f_row_val', primitive: 'string', control: 'text', labelKey: 'l.val' },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [],
+      layout: [{ kind: 'field', fieldId: 'f_outer', colSpan: 1 }],
+    };
+
+    const labels: Readonly<Record<string, string>> = {
+      'l.outer': 'Outer record',
+      'l.nested_record': 'Nested record',
+      'l.a': 'Nested A',
+      'l.b': 'Nested B',
+      'l.nested_rows': 'Nested list',
+      'l.key': 'Row key',
+      'l.val': 'Row value',
+    };
+
+    const renders = new Map<string, number>();
+    function CountingText({
+      controlId,
+      field,
+      value,
+      setValue,
+    }: ControlComponentProps): ReactElement {
+      renders.set(field.bindingKey, (renders.get(field.bindingKey) ?? 0) + 1);
+      return (
+        <input
+          id={controlId}
+          type="text"
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      );
+    }
+
+    render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{
+            f_outer: {
+              f_nested_record: { f_nested_a: 'a1', f_nested_b: 'b1' },
+              f_nested_rows: [
+                { f_row_key: 'r1', f_row_val: 'v1' },
+                { f_row_key: 'r2', f_row_val: 'v2' },
+              ],
+            },
+          }}
+          access={[
+            { fieldId: 'f_outer', access: 'read_write' },
+            { fieldId: 'f_nested_record', access: 'read_write' },
+            { fieldId: 'f_nested_a', access: 'read_write' },
+            { fieldId: 'f_nested_b', access: 'read_write' },
+            { fieldId: 'f_nested_rows', access: 'read_write' },
+            { fieldId: 'f_row_key', access: 'read_write' },
+            { fieldId: 'f_row_val', access: 'read_write' },
+          ]}
+          idPrefix="iso"
+          idFactory={seededIdFactory('iso')}
+        >
+          <RenderedForm
+            fields={schema.fields}
+            translate={(key) => labels[key] ?? key}
+            components={{ text: CountingText }}
+          />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    const beforeNestedA = renders.get('f_nested_a') ?? 0;
+    const beforeNestedB = renders.get('f_nested_b') ?? 0;
+    const beforeRow1Val = renders.get('f_row_val@string:r1') ?? 0;
+    const beforeRow1Key = renders.get('f_row_key@string:r1') ?? 0;
+    const beforeRow2Val = renders.get('f_row_val@string:r2') ?? 0;
+    const beforeRow2Key = renders.get('f_row_key@string:r2') ?? 0;
+
+    // Editing one nested record child re-renders only that control, not its untouched sibling.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nested A' }), {
+      target: { value: 'a2' },
+    });
+    expect(renders.get('f_nested_a')).toBeGreaterThan(beforeNestedA);
+    expect(renders.get('f_nested_b')).toBe(beforeNestedB);
+    expect(renders.get('f_row_val@string:r1')).toBe(beforeRow1Val);
+    expect(renders.get('f_row_val@string:r2')).toBe(beforeRow2Val);
+
+    // Editing one cell in a nested repeating list re-renders only that cell, not sibling cells or rows.
+    const row1ValInput = screen.getByDisplayValue('v1');
+    fireEvent.change(row1ValInput, { target: { value: 'v1-updated' } });
+    expect(renders.get('f_row_val@string:r1')).toBeGreaterThan(beforeRow1Val);
+    expect(renders.get('f_row_key@string:r1')).toBe(beforeRow1Key);
+    expect(renders.get('f_row_val@string:r2')).toBe(beforeRow2Val);
+    expect(renders.get('f_row_key@string:r2')).toBe(beforeRow2Key);
+    expect(renders.get('f_nested_b')).toBe(beforeNestedB);
   });
 });

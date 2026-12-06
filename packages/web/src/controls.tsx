@@ -460,6 +460,10 @@ interface ControlProps {
 
 type ControlField = FieldProps & Pick<ControlComponentProps, 'trySetValue'>;
 
+/**
+ * One control, bound to its session binding. Returns `null` when `!field.visible` (including
+ * hidden bindings and absent rows).
+ */
 export function Control({ node, rowKey, translate }: ControlProps): ReactElement | null {
   const field = useField(node.fieldId, rowKey);
   if (!field.visible) return null;

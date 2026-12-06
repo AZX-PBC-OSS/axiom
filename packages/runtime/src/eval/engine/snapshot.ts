@@ -30,9 +30,10 @@ import { noteBindingDiffExamination } from './measurement.js';
  *
  * A binding is one field, or one row of it. The snapshot selects the derived entry's facts for
  * that binding and adds nothing: a field binding states the field's own answer, and a row
- * binding states the row's value and its per-row facts beside the field's delivery and
- * visibility. It is frozen, and the engine hands back the same object while its facts hold, so
- * a control can use it as an identity and a sibling's write leaves it alone.
+ * binding states the row's value and its per-row facts beside the field's delivery, with
+ * `visible` conjuncting field visibility and the row's own resolved access not being `hidden`.
+ * It is frozen, and the engine hands back the same object while its facts hold, so a control can
+ * use it as an identity and a sibling's write leaves it alone.
  */
 export interface EngineFieldState {
   readonly fieldId: string;

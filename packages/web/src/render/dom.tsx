@@ -10,6 +10,7 @@ import {
   renderRowName,
   renderValueText,
   useField,
+  useFieldVisible,
   useFormFields,
   useHasHostRenderError,
   useIdPrefix,
@@ -840,8 +841,13 @@ function MemberView({
     // so in a sentence instead of throwing the form away.
     return <NestedRecordsRefusal fieldId={member.fieldId} />;
   }
+  if (member.kind === 'field') {
+    return (
+      <Control node={member} translate={translate} {...(rowKey === undefined ? {} : { rowKey })} />
+    );
+  }
   return (
-    <VisibleMemberView
+    <VisibleContainerMemberView
       member={member}
       translate={translate}
       {...(rowKey === undefined ? {} : { rowKey })}
@@ -849,27 +855,19 @@ function MemberView({
   );
 }
 
-/** One addressable record member, omitted when its binding is not visible. */
-function VisibleMemberView({
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberView({
   member,
   translate,
   rowKey,
 }: {
-  readonly member: MemberNode;
+  readonly member: Exclude<MemberNode, { readonly kind: 'field' }>;
   readonly translate: RenderTranslate;
   readonly rowKey?: string | number;
 }): ReactElement | null {
-  const { visible } = useField(member.fieldId, rowKey);
+  const visible = useFieldVisible(member.fieldId, rowKey);
   if (!visible) return null;
   switch (member.kind) {
-    case 'field':
-      return (
-        <Control
-          node={member}
-          translate={translate}
-          {...(rowKey === undefined ? {} : { rowKey })}
-        />
-      );
     case 'record':
       return (
         <RecordView

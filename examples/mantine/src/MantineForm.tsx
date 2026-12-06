@@ -18,6 +18,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFieldVisible,
   useFields,
   useForm,
   useFormState,
@@ -529,8 +530,17 @@ function MemberControl({
       </Text>
     );
   }
+  if (member.kind === 'field') {
+    return (
+      <MantineControl
+        node={member}
+        translate={translate}
+        {...(rowKey === undefined ? {} : { rowKey })}
+      />
+    );
+  }
   return (
-    <VisibleMemberControl
+    <VisibleContainerMemberControl
       member={member}
       translate={translate}
       {...(rowKey === undefined ? {} : { rowKey })}
@@ -538,27 +548,19 @@ function MemberControl({
   );
 }
 
-/** One addressable record member, omitted when its binding is not visible. */
-function VisibleMemberControl({
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberControl({
   member,
   rowKey,
   translate,
 }: {
-  readonly member: RenderRecordsNode['members'][number];
+  readonly member: Exclude<RenderRecordsNode['members'][number], { readonly kind: 'field' }>;
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
 }): ReactElement | null {
-  const { visible } = useField(member.fieldId, rowKey);
+  const visible = useFieldVisible(member.fieldId, rowKey);
   if (!visible) return null;
   switch (member.kind) {
-    case 'field':
-      return (
-        <MantineControl
-          node={member}
-          translate={translate}
-          {...(rowKey === undefined ? {} : { rowKey })}
-        />
-      );
     case 'record':
       return (
         <RecordView

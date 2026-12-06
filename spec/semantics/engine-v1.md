@@ -220,9 +220,10 @@ trace is the seam that proves only the closure was evaluated. The trace's member
 `ruleEvaluations`, `consideredReads`, `consideredContextReads`, `patches`, `notified` and `dropped`.
 
 [ENGINE-7.1.2] `getField(fieldId, rowKey?)` is the session's per-field accessor and its only per-binding
-cache: it returns one binding's frozen derived state — the facts the field entry `deriveFormState`
-defines, and for a row binding that row's access, value, requirement, delivery and messages beside the field's
-visibility and computation — and never evaluates a rule or bumps a version. Two reads of one binding
+cache: it returns one binding's frozen derived state (the facts the field entry `deriveFormState`
+defines, and for a row binding that row's access, value, requirement, delivery, messages, and effective
+visibility, conjuncting the field's visibility with that row's resolved access not being `hidden`, beside
+the field's computation) and never evaluates a rule or bumps a version. Two reads of one binding
 over one committed state return the same snapshot; a sibling's change leaves it identical, and a
 change to that binding replaces it once per pass. Form state is likewise derived, adding no evaluation
 (`RULES-2.1.5`, `RULES-2.1.12`).

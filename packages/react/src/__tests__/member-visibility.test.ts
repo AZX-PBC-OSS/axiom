@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccessEntry } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledRule, CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
 import { ACCESS, INITIAL_VALUES, SCHEMA } from './form-fixture.js';
 
@@ -86,5 +86,79 @@ describe('a member of a hidden record', () => {
     expect(hiddenRow.visible).toBe(false);
     expect(hiddenRow.access).toBe('hidden');
     expect(hiddenRow.value).toBeUndefined();
+  });
+});
+
+describe('per-row hidden failures stay consistent across verdict and summary', () => {
+  const VALIDATE_KEY_IS_FIRST: CompiledRule = {
+    ruleId: 'r_first_visit_only',
+    kind: 'validate',
+    scope: 'item',
+    fieldId: 'f_rows',
+    targetFieldId: 'f_row_value',
+    severity: 'block',
+    evaluateOn: 'client',
+    messageKey: 'validate.first_visit_only',
+    // Reads the readable natural key so the rule decides on the row whose value is hidden.
+    expr: {
+      kind: 'compare',
+      op: '==',
+      args: [
+        { kind: 'path', path: '$it.f_row_key' },
+        { kind: 'literal', domain: 'string', value: 'row_1' },
+      ],
+    },
+  };
+
+  const VALIDATED_SCHEMA: CompiledSchema = {
+    ...SCHEMA,
+    rules: [...(SCHEMA.rules ?? []), VALIDATE_KEY_IS_FIRST],
+  };
+
+  const ROW_ACCESS: readonly AccessEntry[] = [
+    ...ACCESS,
+    { fieldId: 'f_row_key', access: 'read_write' },
+    { fieldId: 'f_row_value', access: 'read_write' },
+  ];
+
+  const ROW_VALUES = {
+    f_a: '2',
+    f_b: '3',
+    f_required: 'present',
+    f_rows: [
+      { f_row_key: 'row_1', f_row_value: 'ok' },
+      { f_row_key: 'row_2', f_row_value: 'bad' },
+    ],
+  };
+
+  function openValidated(access: readonly AccessEntry[]): FormStore {
+    return new FormStore({ compiled: VALIDATED_SCHEMA, initialValues: ROW_VALUES, access }, 'test');
+  }
+
+  it('blocks submission and reports the error while the failing row is readable', () => {
+    const summary = openValidated(ROW_ACCESS).getFormSummary();
+    expect(summary.verdict).toBe('BLOCKED');
+    expect(summary.isValid).toBe(false);
+    expect(summary.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_first_visit_only',
+        fieldId: 'f_row_value',
+        rowKey: 'row_2',
+        messageKey: 'validate.first_visit_only',
+      },
+    ]);
+    expect(summary.errors.map((error) => error.kind)).toEqual(['validate']);
+  });
+
+  it('submits cleanly with no blocker or error when only the failing row is hidden', () => {
+    const summary = openValidated([
+      ...ROW_ACCESS,
+      { fieldId: 'f_row_value', rowKey: 'row_2', access: 'hidden' },
+    ]).getFormSummary();
+    expect(summary.verdict).toBe('SUBMIT');
+    expect(summary.isValid).toBe(true);
+    expect(summary.blockers).toEqual([]);
+    expect(summary.errors).toEqual([]);
   });
 });

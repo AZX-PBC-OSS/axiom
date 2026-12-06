@@ -201,6 +201,137 @@ describe('the studio preview of a single record', () => {
     expect(written.at(-1)).toEqual(['f_vehicle', { f_vin: 'VIN-2', f_plate: 'PLATE-1' }]);
     expect(written.map(([fieldId]) => fieldId)).not.toContain('f_vin');
   });
+
+  it('omits a hidden nested record and repeating group while keeping visible siblings interactive', () => {
+    const nestedDocument: AuthoringDocument = {
+      schemaId: 'studio_nested_record_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_show_nested',
+          primitive: 'boolean',
+          control: 'checkbox',
+          labelKey: 'field.show_nested',
+        },
+        {
+          fieldId: 'f_outer',
+          primitive: 'record',
+          labelKey: 'field.outer',
+          fields: [
+            {
+              fieldId: 'f_visible_note',
+              primitive: 'string',
+              control: 'text',
+              labelKey: 'field.visible_note',
+            },
+            {
+              fieldId: 'f_nested_details',
+              primitive: 'record',
+              labelKey: 'field.nested_details',
+              fields: [
+                {
+                  fieldId: 'f_nested_code',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'field.nested_code',
+                },
+              ],
+            },
+            {
+              fieldId: 'f_nested_items',
+              primitive: 'array',
+              labelKey: 'field.nested_items',
+              rowKey: { mode: 'natural', fieldId: 'f_item_key' },
+              fields: [
+                {
+                  fieldId: 'f_item_key',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'field.item_key',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_nested_details_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_nested_details',
+          evaluateOn: 'client',
+          expr: 'f_show_nested',
+        },
+        {
+          ruleId: 'r_nested_items_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_nested_items',
+          evaluateOn: 'client',
+          expr: 'f_show_nested',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'layout.main',
+          children: [
+            { kind: 'field', fieldId: 'f_show_nested' },
+            { kind: 'field', fieldId: 'f_outer' },
+          ],
+        },
+      ],
+      messages: {
+        'field.show_nested': { en: 'Show nested details' },
+        'field.outer': { en: 'Outer group' },
+        'field.visible_note': { en: 'Visible note' },
+        'field.nested_details': { en: 'Hidden nested details' },
+        'field.nested_code': { en: 'Nested code' },
+        'field.nested_items': { en: 'Hidden nested list' },
+        'field.item_key': { en: 'Item key' },
+        'layout.main': { en: 'Main section' },
+      },
+    };
+
+    const container = render(
+      <StudioPreview
+        document={nestedDocument}
+        initialValues={{
+          f_show_nested: false,
+          f_outer: {
+            f_visible_note: 'open',
+            f_nested_details: { f_nested_code: 'code-1' },
+            f_nested_items: [{ f_item_key: 'row_1' }],
+          },
+        }}
+        locale="en"
+        onValueChange={() => undefined}
+        preview={previewOf(nestedDocument, 'en')}
+      />,
+    ).container;
+
+    // Hidden nested containers are absent from the live preview DOM.
+    expect(container.querySelector('[data-record="f_nested_details"]')).toBeNull();
+    expect(within(container).queryByText('Hidden nested details')).toBeNull();
+    expect(within(container).queryByLabelText('Nested code')).toBeNull();
+    expect(container.querySelector('[data-records="f_nested_items"]')).toBeNull();
+    expect(within(container).queryByText('Hidden nested list')).toBeNull();
+
+    // The visible sibling remains mounted and interactive.
+    const visibleNote = within(container).getByLabelText('Visible note');
+    fireEvent.change(visibleNote, { target: { value: 'updated' } });
+    expect(visibleNote).toHaveProperty('value', 'updated');
+
+    // Flipping the visibility rule mounts both nested containers in the live preview.
+    fireEvent.click(within(container).getByLabelText('Show nested details'));
+    expect(container.querySelector('[data-record="f_nested_details"]')).not.toBeNull();
+    expect(within(container).getByLabelText('Nested code')).toHaveProperty('value', 'code-1');
+    expect(container.querySelector('[data-records="f_nested_items"]')).not.toBeNull();
+  });
 });
 
 /**

@@ -8,13 +8,15 @@ import {
 import type { CompiledField, CompiledSchema, EvaluationInput } from '@azx-pbc/axiom-runtime';
 
 /**
- * A row member is delivered or withheld on its own, `[ACCESS-1.3.3]`.
+ * Row-member delivery, per-row visibility, notifications, and readiness exclusion (`[ACCESS-1.3.3]`).
  *
  * Access is answered per reference, so a row that holds one restricted member is not a
  * restricted row: the export projection drops the member and keeps its siblings, and the reader
  * carries the members it may read and removes the one it may not. The derived state is the same
- * delivery surface, so its per-member row entry must agree — the readable member states its
- * value, only the withheld member states `withheld`.
+ * delivery surface, so its per-member row entry must agree: the readable member states its
+ * value, only the withheld member states `withheld`. Per-row `hidden` access likewise marks that
+ * row binding invisible on snapshots and explanations and excludes it from readiness so hidden
+ * row checks never block or leak as undetermined or deferred.
  *
  * Two boundaries stay closed, and each is pinned here or beside this file. The container's own
  * row entry is the whole record, so it stays withheld while any member of that row is withheld: a
@@ -125,7 +127,9 @@ describe('a readable row member is delivered beside a withheld sibling', () => {
       { f_key: 'r2', f_masked: 'open' },
     ]);
   });
+});
 
+describe('per-row visibility and subscriber notifications', () => {
   it('marks only the per-row hidden binding invisible while keeping sibling rows visible', () => {
     const engine = createEngine(schema(), {
       input: {
@@ -208,5 +212,228 @@ describe('a readable row member is delivered beside a withheld sibling', () => {
     expect(notifications).toBe(2);
     expect(engine.getField('f_note', 'r1').visible).toBe(false);
     unsubscribe();
+  });
+});
+
+describe('per-row hidden bindings are excluded from readiness', () => {
+  const BASE_ACCESS = [
+    { fieldId: 'f_rows', access: 'read_write' },
+    { fieldId: 'f_key', access: 'read_write' },
+    { fieldId: 'f_note', access: 'read_write' },
+    { fieldId: 'f_masked', access: 'read_write' },
+  ] as const;
+
+  it('drops a decided blocking item validate when only the failing row is hidden', () => {
+    const validatedSchema: CompiledSchema = {
+      ...schema(),
+      schemaId: 'row_member_hidden_validate',
+      rules: [
+        {
+          ruleId: 'r_first_row_only',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.first_row_only',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: '$it.f_key' },
+              { kind: 'literal', domain: 'string', value: 'r1' },
+            ],
+          },
+        },
+      ],
+    };
+    const values = {
+      f_rows: [
+        { f_key: 'r1', f_note: 'ok', f_masked: 'open' },
+        { f_key: 'r2', f_note: 'bad', f_masked: 'open' },
+      ],
+    };
+
+    const readable = describeFormState(validatedSchema, { values, access: [...BASE_ACCESS] }, {});
+    expect(readable.verdict).toBe('BLOCKED');
+    expect(readable.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_first_row_only',
+        fieldId: 'f_note',
+        rowKey: 'r2',
+        messageKey: 'validate.first_row_only',
+      },
+    ]);
+
+    const hidden = describeFormState(
+      validatedSchema,
+      {
+        values,
+        access: [...BASE_ACCESS, { fieldId: 'f_note', rowKey: 'r2', access: 'hidden' }],
+      },
+      {},
+    );
+    expect(hidden.verdict).toBe('SUBMIT');
+    expect(hidden.ready).toBe(true);
+    expect(hidden.blockers).toEqual([]);
+  });
+
+  it('does not leak missing, undetermined, or deferred requirement status from a hidden row', () => {
+    const requiredSchema: CompiledSchema = {
+      ...schema(),
+      schemaId: 'row_member_hidden_required',
+      rules: [
+        {
+          ruleId: 'r_note_required',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'client',
+          // Depends on a nullable sibling (`f_masked`) so an absent sibling leaves the
+          // requirement condition `UNKNOWN` on that row.
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: '$it.f_masked' },
+              { kind: 'literal', domain: 'string', value: 'require' },
+            ],
+          },
+        },
+      ],
+    };
+
+    // Case 1: required holds on row 2 and its value is absent (missing while readable, deferred
+    // while hidden because hidden rows are unfillable). Neither may leak when row 2 is hidden.
+    const absentValues = {
+      f_rows: [
+        { f_key: 'r1', f_note: 'present', f_masked: 'require' },
+        { f_key: 'r2', f_masked: 'require' },
+      ],
+    };
+    const readableAbsent = describeFormState(
+      requiredSchema,
+      { values: absentValues, access: [...BASE_ACCESS] },
+      {},
+    );
+    expect(readableAbsent.verdict).toBe('BLOCKED');
+    expect(readableAbsent.blockers.map((blocker) => blocker.kind)).toEqual(['required']);
+
+    const hiddenAbsent = describeFormState(
+      requiredSchema,
+      {
+        values: absentValues,
+        access: [...BASE_ACCESS, { fieldId: 'f_note', rowKey: 'r2', access: 'hidden' }],
+      },
+      {},
+    );
+    const hiddenNoteField = hiddenAbsent.fields.find((field) => field.fieldId === 'f_note');
+    expect(hiddenNoteField?.missingRequired).toBe('satisfied');
+    expect(hiddenAbsent.verdict).toBe('SUBMIT');
+    expect(hiddenAbsent.blockers).toEqual([]);
+    expect(hiddenAbsent.undeterminedChecks).toEqual([]);
+    expect(hiddenAbsent.hasDeferredChecks).toBe(false);
+
+    // Case 2: required condition is UNKNOWN on row 2 (absent `f_masked`). While readable,
+    // readiness is UNDETERMINED; while row 2 is hidden, readiness stays SUBMIT with no check.
+    const unknownConditionValues = {
+      f_rows: [
+        { f_key: 'r1', f_note: 'present', f_masked: 'require' },
+        { f_key: 'r2', f_note: 'present' },
+      ],
+    };
+    const readableUnknown = describeFormState(
+      requiredSchema,
+      { values: unknownConditionValues, access: [...BASE_ACCESS] },
+      {},
+    );
+    expect(readableUnknown.verdict).toBe('UNDETERMINED');
+    expect(readableUnknown.undeterminedChecks).toContainEqual({
+      kind: 'required',
+      fieldId: 'f_note',
+      rowKey: 'r2',
+    });
+
+    const hiddenUnknown = describeFormState(
+      requiredSchema,
+      {
+        values: unknownConditionValues,
+        access: [...BASE_ACCESS, { fieldId: 'f_note', rowKey: 'r2', access: 'hidden' }],
+      },
+      {},
+    );
+    expect(hiddenUnknown.verdict).toBe('SUBMIT');
+    expect(hiddenUnknown.undeterminedChecks).toEqual([]);
+    expect(hiddenUnknown.fields.find((field) => field.fieldId === 'f_note')?.missingRequired).toBe(
+      'satisfied',
+    );
+  });
+
+  it('excludes per-row hidden undetermined checks and computations while preserving visible rows', () => {
+    const undecidedSchema: CompiledSchema = {
+      ...schema(),
+      schemaId: 'row_member_hidden_undetermined',
+      rules: [
+        {
+          ruleId: 'r_note_matches_masked',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.matches',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: '$it.f_masked' },
+              { kind: 'literal', domain: 'string', value: 'ok' },
+            ],
+          },
+        },
+        {
+          ruleId: 'r_compute_note',
+          kind: 'compute',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: '$it.f_masked' },
+        },
+      ],
+    };
+    const values = {
+      f_rows: [{ f_key: 'r1', f_masked: 'ok' }, { f_key: 'r2' }],
+    };
+
+    const readable = describeFormState(undecidedSchema, { values, access: [...BASE_ACCESS] }, {});
+    expect(readable.verdict).toBe('UNDETERMINED');
+    expect(readable.undeterminedChecks).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_note_matches_masked',
+        fieldId: 'f_note',
+        rowKey: 'r2',
+        messageKey: 'validate.matches',
+      },
+    ]);
+    expect(readable.undeterminedComputations).toEqual([{ fieldId: 'f_note', rowKey: 'r2' }]);
+
+    const hidden = describeFormState(
+      undecidedSchema,
+      {
+        values,
+        access: [...BASE_ACCESS, { fieldId: 'f_note', rowKey: 'r2', access: 'hidden' }],
+      },
+      {},
+    );
+    expect(hidden.verdict).toBe('SUBMIT');
+    expect(hidden.undeterminedChecks).toEqual([]);
+    expect(hidden.undeterminedComputations).toEqual([]);
   });
 });

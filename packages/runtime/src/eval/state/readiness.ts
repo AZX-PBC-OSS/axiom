@@ -19,6 +19,7 @@ import type {
   DecimalScale,
   DerivedRules,
   FormFieldState,
+  FormRowState,
   MediaConstraints,
   RowAddressing,
 } from './field-state.js';
@@ -555,6 +556,7 @@ export function deriveReadiness(
 ): FormReadiness {
   const diagnostics = indexDiagnostics(snapshot);
   const fieldsById = new Map(fields.map((field) => [field.fieldId, field] as const));
+  const rowLookup = createRowLookup(fieldsById);
   const addressing = addressingByField(compiled);
   const gates = deriveGates(compiled, snapshot, rules);
   const screens = deriveScreens(compiled, snapshot);
@@ -566,6 +568,7 @@ export function deriveReadiness(
     compiled,
     fields,
     fieldsById,
+    rowLookup,
     gates,
     screens,
     rules,
@@ -591,6 +594,7 @@ export function deriveReadiness(
     snapshot,
     fields,
     fieldsById,
+    rowLookup,
     gates,
     rules,
     diagnostics,
@@ -637,7 +641,7 @@ function hasDeferredRequirement(fields: readonly FormFieldState[]): boolean {
     (field) =>
       field.visible &&
       (field.missingRequired === 'deferred' ||
-        (field.rows ?? []).some((row) => row.missingRequired === 'deferred')),
+        (field.rows ?? []).some((row) => !isRowHidden(row) && row.missingRequired === 'deferred')),
   );
 }
 
@@ -670,6 +674,7 @@ function deriveUndeterminedChecks(
   snapshot: FormSnapshot,
   fields: readonly FormFieldState[],
   fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
   gates: readonly FormGateState[],
   rules: DerivedRules,
   diagnostics: DiagnosticIndex,
@@ -710,6 +715,7 @@ function deriveUndeterminedChecks(
       // already makes it a blocker is not also an undetermined check.
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
+        if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (engineFailed(diagnostics, rule.ruleId, result.rowKey)) continue;
         if (rules.undecided.dispositionOf(rule.ruleId, result) === 'skipped') {
           skipped.push({
@@ -754,6 +760,7 @@ function deriveUndeterminedChecks(
     compiled,
     snapshot,
     fieldsById,
+    rowLookup,
     rules,
     diagnostics,
   );
@@ -794,7 +801,10 @@ function heldAvailability(
     // A row member's domain is keyed by its row, including a member whose own value is a
     // multi-select array. A top-level container's domain is keyed by the field instead, so its
     // row lookups find no entry and the field-level read below states its selection once.
-    for (const row of field.rows ?? []) readHeldBinding(found, field, row.rowKey, row.value);
+    for (const row of field.rows ?? []) {
+      if (isRowHidden(row)) continue;
+      readHeldBinding(found, field, row.rowKey, row.value);
+    }
     readHeldBinding(found, field, undefined, field.value);
   }
   return { blockers: found.blockers, checks: found.checks };
@@ -984,6 +994,7 @@ function undeterminedRequirementRules(
   compiled: CompiledSchema,
   snapshot: FormSnapshot,
   fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
   rules: DerivedRules,
   diagnostics: DiagnosticIndex,
 ): {
@@ -1005,6 +1016,7 @@ function undeterminedRequirementRules(
       // Only a block-severity check refuses a submission; an author who declared a requirement
       // `warn` opted out of that, exactly as `undecidedBlockers` reads a validate (`RULES-1.1.5`).
       if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
+      if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
       // A requirement whose own condition raised is a decided refusal, stated by
       // `undecidedBlockers`; it is not an open question the respondent can answer. Any other
       // block diagnostic (`ROW_IDENTITY`) is the open question this fold states.
@@ -1059,6 +1071,7 @@ function undeterminedRequirements(
     if (!field.visible) continue;
     let namedRow = false;
     for (const row of field.rows ?? []) {
+      if (isRowHidden(row)) continue;
       if (!row.required || row.missingRequired !== 'undetermined') continue;
       if (row.requiredSeverity !== 'block') continue;
       namedRow = true;
@@ -1091,6 +1104,7 @@ function deriveUndeterminedComputations(
       computations.push({ fieldId: field.fieldId });
     }
     for (const row of field.rows ?? []) {
+      if (isRowHidden(row)) continue;
       if (row.computation.kind === 'undetermined' && row.computation.status === 'UNKNOWN') {
         computations.push({ fieldId: field.fieldId, rowKey: row.rowKey });
       }
@@ -1156,6 +1170,7 @@ function deriveBlockers(
   compiled: CompiledSchema,
   fields: readonly FormFieldState[],
   fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
   gates: readonly FormGateState[],
   screens: readonly FormScreenState[],
   rules: DerivedRules,
@@ -1164,7 +1179,7 @@ function deriveBlockers(
   availability: readonly FormBlocker[],
 ): readonly FormBlocker[] {
   const blockers: FormBlocker[] = [
-    ...undecidedBlockers(compiled, fieldsById, rules, diagnostics),
+    ...undecidedBlockers(compiled, fieldsById, rowLookup, rules, diagnostics),
     ...availability,
   ];
   // A field-, record- or array-scope failure is read from the rule that decided it, so a
@@ -1195,6 +1210,7 @@ function deriveBlockers(
     if (!field.visible) continue;
     let namedRow = false;
     for (const row of field.rows ?? []) {
+      if (isRowHidden(row)) continue;
       if (row.required && row.missingRequired === 'missing') {
         namedRow = true;
         // Only a block-severity requirement refuses the submission; a `warn`/`info` rule
@@ -1248,7 +1264,7 @@ function deriveBlockers(
       });
     }
   }
-  blockers.push(...unaddressedItemFailures(compiled, fieldsById, rules));
+  blockers.push(...unaddressedItemFailures(compiled, fieldsById, rowLookup, rules));
   for (const field of fields) {
     if (!field.visible) continue;
     const cardinality = field.cardinality;
@@ -1338,6 +1354,7 @@ function pushRefusalBlockers(blockers: FormBlocker[], fields: readonly FormField
   for (const field of fields) {
     if (!field.visible) continue;
     for (const row of field.rows ?? []) {
+      if (isRowHidden(row)) continue;
       if (row.refusal === undefined) continue;
       if (blockedBinding(blockers, field.fieldId, row.rowKey)) continue;
       blockers.push({
@@ -1386,6 +1403,7 @@ function bindingToken(rowKey: string | number | undefined): string {
 function unaddressedItemFailures(
   compiled: CompiledSchema,
   fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
   rules: DerivedRules,
 ): readonly FormBlocker[] {
   const blockers: FormBlocker[] = [];
@@ -1395,13 +1413,15 @@ function unaddressedItemFailures(
     if (fieldId === undefined) continue;
     const field = fieldsById.get(fieldId);
     if (field === undefined || !field.visible) continue;
-    const carried = (field.rows ?? []).some((row) =>
-      row.messages.some(
-        (message) =>
-          message.ruleId === rule.ruleId &&
-          message.severity === 'block' &&
-          message.status === 'FAIL',
-      ),
+    const carried = (field.rows ?? []).some(
+      (row) =>
+        !isRowHidden(row) &&
+        row.messages.some(
+          (message) =>
+            message.ruleId === rule.ruleId &&
+            message.severity === 'block' &&
+            message.status === 'FAIL',
+        ),
     );
     if (carried) continue;
     const results = [...(rules.rowResults.get(rule.ruleId)?.values() ?? [])];
@@ -1409,6 +1429,7 @@ function unaddressedItemFailures(
     if (rowless !== undefined) results.push(rowless);
     for (const result of results) {
       if (result.severity !== 'block' || result.status !== 'FAIL') continue;
+      if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
       blockers.push({
         kind: 'rule',
         ruleId: result.ruleId,
@@ -1538,6 +1559,7 @@ function gateVerdictBlocker(rules: DerivedRules, gateId: string): FormBlocker {
 function undecidedBlockers(
   compiled: CompiledSchema,
   fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
   rules: DerivedRules,
   diagnostics: DiagnosticIndex,
 ): readonly FormBlocker[] {
@@ -1571,6 +1593,7 @@ function undecidedBlockers(
       // row `b`'s failure stated only in the report.
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
+        if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (!failed(diagnostics, rule.ruleId, result.rowKey)) continue;
         blockers.push({
           kind: 'rule',
@@ -1600,6 +1623,30 @@ function undecidedBlockers(
   return blockers;
 }
 
+/** Whether a single row entry is hidden by its resolved access, so readiness omits it. */
+function isRowHidden(row: FormRowState): boolean {
+  return row.access === 'hidden';
+}
+
+/** Lazy per-field row lookup indexed by canonical row-key token, avoiding linear row scans. */
+type RowLookup = (fieldId: string, rowKey: string | number) => FormRowState | undefined;
+
+function createRowLookup(fieldsById: ReadonlyMap<string, FormFieldState>): RowLookup {
+  const byField = new Map<string, ReadonlyMap<string, FormRowState>>();
+  return (fieldId, rowKey) => {
+    let index = byField.get(fieldId);
+    if (index === undefined) {
+      const built = new Map<string, FormRowState>();
+      for (const row of fieldsById.get(fieldId)?.rows ?? []) {
+        built.set(rowKeyToken(row.rowKey), row);
+      }
+      byField.set(fieldId, built);
+      index = built;
+    }
+    return index.get(rowKeyToken(rowKey));
+  };
+}
+
 /**
  * Whether the artifact hides a field, so a failure on it is nothing the caller can fix. A
  * failure that names no field is about the record and always visible.
@@ -1609,6 +1656,22 @@ function hiddenField(
   fieldId: string | undefined,
 ): boolean {
   return fieldId !== undefined && fieldsById.get(fieldId)?.visible === false;
+}
+
+/**
+ * Whether a field or a specific addressed row is hidden, matching the binding visibility contract
+ * (`field.visible && row.access !== 'hidden'`) without importing the engine layer.
+ */
+function hiddenBinding(
+  fieldsById: ReadonlyMap<string, FormFieldState>,
+  rowLookup: RowLookup,
+  fieldId: string | undefined,
+  rowKey: string | number | undefined,
+): boolean {
+  if (hiddenField(fieldsById, fieldId)) return true;
+  if (fieldId === undefined || rowKey === undefined) return false;
+  const row = rowLookup(fieldId, rowKey);
+  return row !== undefined && isRowHidden(row);
 }
 
 /** Records a block-severity validation failure as a blocker. */

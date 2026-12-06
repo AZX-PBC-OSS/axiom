@@ -180,8 +180,9 @@ export interface FieldProps {
   readonly initialValue: WireValue | undefined;
   readonly access: FieldAccess;
   /**
-   * Whether the binding is on the screen: neither it nor a container above it is `hidden`; a
-   * member is delivered only through its container, and no `visible` rule failed.
+   * Whether the binding is on the screen: neither the field, an enclosing container, nor (for a
+   * row binding) that row's own resolved access is `hidden`; a member is delivered only through
+   * its container, and no `visible` rule failed.
    */
   readonly visible: boolean;
   /** Whether a control may accept user input: access permits a write and `enabled` rules pass. */

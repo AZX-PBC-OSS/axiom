@@ -358,6 +358,9 @@ export class FormStore {
   private readonly initialValues: Readonly<Record<string, WireValue>>;
   private readonly idFactory: IdFactory | undefined;
   private readonly subscriptions = new FieldSubscriptions();
+  private readonly visibilitySubscriptions = new FieldSubscriptions();
+  /** Last published effective visibility per subscribed binding key, so only flips notify. */
+  private readonly publishedVisible = new Map<string, boolean>();
   private readonly formSubscriptions = new Set<() => void>();
   private readonly snapshots = new FieldSnapshots();
   private readonly watched = new ValueSnapshots();
@@ -581,6 +584,46 @@ export class FormStore {
     rowKey?: string | number,
   ): ValueState {
     return this.valueStateOf(this.sessionOf(candidate), fieldId, rowKey);
+  }
+
+  /** Whether one binding is effectively visible on screen, as committed. */
+  getFieldVisible(fieldId: string, rowKey?: string | number): boolean {
+    return this.visibleOf(this.session, fieldId, rowKey);
+  }
+
+  /** Whether one binding is effectively visible as one candidate derived it. */
+  getCandidateFieldVisible(
+    candidate: FormCandidate,
+    fieldId: string,
+    rowKey?: string | number,
+  ): boolean {
+    return this.visibleOf(this.sessionOf(candidate), fieldId, rowKey);
+  }
+
+  /**
+   * Registers `listener` for visibility changes on one binding; the returned release is idempotent.
+   *
+   * Listeners are notified only when the binding's effective visibility flips, so container
+   * wrappers do not re-render on child value edits.
+   */
+  subscribeFieldVisible(
+    fieldId: string,
+    rowKey: string | number | undefined,
+    listener: () => void,
+  ): () => void {
+    const ref = bindingRef(fieldId, rowKey);
+    fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.source.schemaId);
+    const key = bindingKey(ref.fieldId, ref.rowKey);
+    const release = this.visibilitySubscriptions.subscribe(ref, listener);
+    if (!this.publishedVisible.has(key)) {
+      this.publishedVisible.set(key, this.visibleOf(this.session, ref.fieldId, ref.rowKey));
+    }
+    return (): void => {
+      release();
+      if (this.visibilitySubscriptions.count(ref) === 0) {
+        this.publishedVisible.delete(key);
+      }
+    };
   }
 
   /** The form-level summary of committed state. */
@@ -823,6 +866,16 @@ export class FormStore {
       const state = this.engineStateOf(this.session, ref.fieldId, ref.rowKey);
       return this.snapshotOf(this.session, key, facts, state, ref.fieldId, ref.rowKey) !== previous;
     });
+    this.visibilitySubscriptions.publish((key, ref) => {
+      const previous = this.publishedVisible.get(key);
+      if (!this.addresses(ref, reachableRows)) {
+        this.publishedVisible.set(key, false);
+        return previous === true;
+      }
+      const next = this.visibleOf(this.session, ref.fieldId, ref.rowKey);
+      this.publishedVisible.set(key, next);
+      return previous === undefined || previous !== next;
+    });
     const arrays = this.arraySubscriptions.publish((fieldId) => {
       // A committed read returns the view it already holds while the structure holds, so a
       // changed identity is exactly what a list subscriber must be told about.
@@ -936,6 +989,7 @@ export class FormStore {
     this.announceMemo.clear();
     this.arrays.clear();
     this.visibilityMemo.clear();
+    this.publishedVisible.clear();
     this.sliceMemo.slices.clear();
     this.gateMemo.clear();
     this.layoutCache = undefined;
@@ -2114,10 +2168,25 @@ export class FormStore {
     rowKey: string | number | undefined,
   ): EngineFieldState {
     const dormant =
-      rowKey !== undefined && this.subscriptions.count(bindingRef(fieldId, rowKey)) > 0;
+      rowKey !== undefined &&
+      (this.subscriptions.count(bindingRef(fieldId, rowKey)) > 0 ||
+        this.visibilitySubscriptions.count(bindingRef(fieldId, rowKey)) > 0);
     return dormant
       ? session.engine.getFieldOrAbsent(fieldId, rowKey)
       : session.engine.getField(fieldId, rowKey);
+  }
+
+  private visibleOf(
+    session: Session,
+    fieldId: string,
+    rowKey: string | number | undefined,
+  ): boolean {
+    fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
+    if (rowKey === undefined) {
+      const field = this.fieldsById(session.engine.getFormState()).get(fieldId);
+      if (field !== undefined) return field.visible;
+    }
+    return this.engineStateOf(session, fieldId, rowKey).visible;
   }
 
   private propsOf(

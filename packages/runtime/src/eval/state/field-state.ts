@@ -1823,10 +1823,11 @@ function foldedRequired(
   addressed: boolean,
   requirement: boolean,
 ): RequiredStatus {
-  if (rows.some((row) => row.missingRequired === 'missing')) return 'missing';
-  if (rows.some((row) => row.missingRequired === 'undetermined')) return 'undetermined';
+  const visible = rows.filter((row) => row.access !== 'hidden');
+  if (visible.some((row) => row.missingRequired === 'missing')) return 'missing';
+  if (visible.some((row) => row.missingRequired === 'undetermined')) return 'undetermined';
   // A row the server redacted is a handoff; one row's missing value still outranks it above.
-  if (rows.some((row) => row.missingRequired === 'deferred')) return 'deferred';
+  if (visible.some((row) => row.missingRequired === 'deferred')) return 'deferred';
   return !addressed && requirement ? 'undetermined' : 'satisfied';
 }
 

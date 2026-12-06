@@ -4,6 +4,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFieldVisible,
   useFormatMessage,
   useLayout,
   useWizard,
@@ -391,7 +392,7 @@ function MemberView(props: {
   readonly locale: string;
   readonly rowKey?: string | number;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
-}): ReactElement {
+}): ReactElement | null {
   const { member, rowKey } = props;
   const copy = useStudioCopy();
   switch (member.kind) {
@@ -412,8 +413,8 @@ function MemberView(props: {
       );
     case 'record':
       return (
-        <RecordView
-          node={member}
+        <VisibleContainerMemberView
+          member={member}
           locale={props.locale}
           onValueChange={props.onValueChange}
           {...(rowKey === undefined ? {} : { rowKey })}
@@ -424,9 +425,43 @@ function MemberView(props: {
       // the binding, so there is no list this adapter could paint. Say so instead of throwing
       // the form away; the outer rows still paint.
       return rowKey === undefined ? (
-        <RecordsView node={member} locale={props.locale} onValueChange={props.onValueChange} />
+        <VisibleContainerMemberView
+          member={member}
+          locale={props.locale}
+          onValueChange={props.onValueChange}
+        />
       ) : (
         <p data-nested-records={member.fieldId}>{copy.preview.nestedUnavailable}</p>
+      );
+  }
+}
+
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberView(props: {
+  readonly member: Exclude<RenderRecordNode['members'][number], { readonly kind: 'field' }>;
+  readonly locale: string;
+  readonly rowKey?: string | number;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement | null {
+  const visible = useFieldVisible(props.member.fieldId, props.rowKey);
+  if (!visible) return null;
+  switch (props.member.kind) {
+    case 'record':
+      return (
+        <RecordView
+          node={props.member}
+          locale={props.locale}
+          onValueChange={props.onValueChange}
+          {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
+        />
+      );
+    case 'records':
+      return (
+        <RecordsView
+          node={props.member}
+          locale={props.locale}
+          onValueChange={props.onValueChange}
+        />
       );
   }
 }

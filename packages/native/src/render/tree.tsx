@@ -10,6 +10,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFieldVisible,
   useFormFields,
   useFormState,
   useIdPrefix,
@@ -1039,36 +1040,6 @@ function MemberView({
     // so in a localized sentence instead of throwing out of render.
     return <NestedRecordsRefusal fieldId={member.fieldId} />;
   }
-  return (
-    <VisibleMemberView
-      member={member}
-      translate={translate}
-      enclosingLevel={enclosingLevel}
-      orderPath={orderPath}
-      {...(rowKey === undefined ? {} : { rowKey })}
-      rowName={rowName}
-    />
-  );
-}
-
-/** One addressable record member, omitted when its binding is not visible. */
-function VisibleMemberView({
-  member,
-  translate,
-  enclosingLevel,
-  orderPath,
-  rowKey,
-  rowName,
-}: {
-  readonly member: RenderRecordNode['members'][number];
-  readonly translate: RenderTranslate;
-  readonly enclosingLevel: RenderHeadingLevel;
-  readonly orderPath: string;
-  readonly rowKey?: string | number;
-  readonly rowName: string | undefined;
-}): ReactElement | null {
-  const { visible } = useField(member.fieldId, rowKey);
-  if (!visible) return null;
   if (member.kind === 'field') {
     return (
       <InputOrderContext.Provider value={orderPath}>
@@ -1093,6 +1064,7 @@ function VisibleMemberView({
   );
 }
 
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
 function ContainerMemberView({
   member,
   translate,
@@ -1107,9 +1079,11 @@ function ContainerMemberView({
   readonly orderPath: string;
   readonly rowKey?: string | number;
   readonly rowName: string | undefined;
-}): ReactElement {
+}): ReactElement | null {
+  const visible = useFieldVisible(member.fieldId, rowKey);
   const layoutComponents = useLayoutComponents();
   const activeTheme = useNativeTheme();
+  if (!visible) return null;
   switch (member.kind) {
     case 'record': {
       const content = (

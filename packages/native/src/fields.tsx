@@ -262,7 +262,10 @@ interface ResolvedErrorItem {
   readonly text: string;
 }
 
-/** One control, bound to its session binding. */
+/**
+ * One control, bound to its session binding. Returns `null` when `!field.visible` (including
+ * hidden bindings and absent rows).
+ */
 export function Control({
   node,
   rowKey,
