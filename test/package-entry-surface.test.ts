@@ -322,6 +322,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'declaresAlternatives',
   'effectiveColumns',
   'hostCopy',
+  'nativeDefer',
   'renderNativeFormError',
   'sizeClassForWidth',
   'theme',
