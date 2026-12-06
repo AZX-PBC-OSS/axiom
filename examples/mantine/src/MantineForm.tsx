@@ -519,7 +519,37 @@ function MemberControl({
   readonly member: RenderRecordsNode['members'][number];
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}): ReactElement | null {
+  if (member.kind === 'records' && rowKey !== undefined) {
+    // v1 addresses no row for an array nested inside another array's row: the engine refuses
+    // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
+    return (
+      <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
+        {HOST_COPY.nestedListRefused}
+      </Text>
+    );
+  }
+  return (
+    <VisibleMemberControl
+      member={member}
+      translate={translate}
+      {...(rowKey === undefined ? {} : { rowKey })}
+    />
+  );
+}
+
+/** One addressable record member, omitted when its binding is not visible. */
+function VisibleMemberControl({
+  member,
+  rowKey,
+  translate,
+}: {
+  readonly member: RenderRecordsNode['members'][number];
+  readonly rowKey?: string | number;
+  readonly translate: RenderTranslate;
+}): ReactElement | null {
+  const { visible } = useField(member.fieldId, rowKey);
+  if (!visible) return null;
   switch (member.kind) {
     case 'field':
       return (
@@ -538,15 +568,7 @@ function MemberControl({
         />
       );
     case 'records':
-      // v1 addresses no row for an array nested inside another array's row: the engine refuses
-      // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
-      return rowKey === undefined ? (
-        <RecordsView node={member} translate={translate} />
-      ) : (
-        <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
-          {HOST_COPY.nestedListRefused}
-        </Text>
-      );
+      return <RecordsView node={member} translate={translate} />;
   }
 }
 

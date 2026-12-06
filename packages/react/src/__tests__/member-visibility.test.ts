@@ -42,4 +42,49 @@ describe('a member of a hidden record', () => {
     expect(store.getFieldProps('f_member').visible).toBe(true);
     expect(store.getFieldProps('f_member').value).toBe('member-one');
   });
+
+  it('hides a hidden scalar member inside a visible record while keeping visible siblings', () => {
+    const store = open([
+      ...ACCESS.filter((entry) => entry.fieldId !== 'f_member' && entry.fieldId !== 'f_extra'),
+      { fieldId: 'f_member', access: 'hidden' },
+      { fieldId: 'f_extra', access: 'read_write' },
+    ]);
+
+    expect(store.getFieldProps('f_record').visible).toBe(true);
+    expect(store.getFieldProps('f_member').visible).toBe(false);
+    expect(store.getFieldProps('f_member').value).toBeUndefined();
+    expect(store.getFieldProps('f_extra').visible).toBe(true);
+  });
+
+  it('reflects per-row hidden access on repeating row member bindings', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: {
+          ...INITIAL_VALUES,
+          f_rows: [
+            { f_row_key: 'row_1', f_row_value: 'visible-row' },
+            { f_row_key: 'row_2', f_row_value: 'hidden-row-secret' },
+          ],
+        },
+        access: [
+          ...ACCESS,
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_row_value', access: 'read_write' },
+          { fieldId: 'f_row_value', rowKey: 'row_2', access: 'hidden' },
+        ],
+      },
+      'test',
+    );
+
+    const visibleRow = store.getFieldProps('f_row_value', 'row_1');
+    const hiddenRow = store.getFieldProps('f_row_value', 'row_2');
+
+    expect(visibleRow.visible).toBe(true);
+    expect(visibleRow.value).toBe('visible-row');
+
+    expect(hiddenRow.visible).toBe(false);
+    expect(hiddenRow.access).toBe('hidden');
+    expect(hiddenRow.value).toBeUndefined();
+  });
 });

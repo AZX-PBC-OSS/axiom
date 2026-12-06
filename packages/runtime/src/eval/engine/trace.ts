@@ -17,7 +17,7 @@ import { freezeTree } from '../seal.js';
 import { closureOf, NO_CHANGES } from './deps.js';
 import type { EngineGraph } from './deps.js';
 import type { EnginePatch } from './patches.js';
-import { rowStateOf } from './snapshot.js';
+import { isBindingVisible, rowStateOf } from './snapshot.js';
 
 /**
  * The counted facts one committed pass records, `[ENGINE-7.1.1]`.
@@ -150,7 +150,7 @@ export function explainFieldOf(
     lookups: rules.flatMap((rule) => rule.lookups),
     diagnostics: rules.flatMap((rule) => rule.diagnostics),
     witness: {
-      visible: field.visible,
+      visible: isBindingVisible(field, row),
       enabled: row?.enabled ?? field.enabled,
       required: row?.required ?? field.required,
       fillable: row?.fillable ?? field.fillable,

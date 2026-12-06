@@ -1006,6 +1006,17 @@ function RecordView({
   );
 }
 
+/** Localized refusal painted where a repeating row declares a nested repeating array. */
+function NestedRecordsRefusal({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const copy = useHostCopy();
+  const activeTheme = useNativeTheme();
+  return (
+    <Text style={treeStylesFor(activeTheme).muted} testID={`nested-records:${fieldId}`}>
+      {copy.nestedListRefused()}
+    </Text>
+  );
+}
+
 /** One record member: a control, a nested record, or a nested repeating record. */
 function MemberView({
   member,
@@ -1021,7 +1032,43 @@ function MemberView({
   readonly orderPath: string;
   readonly rowKey?: string | number;
   readonly rowName: string | undefined;
-}): ReactElement {
+}): ReactElement | null {
+  if (member.kind === 'records' && rowKey !== undefined) {
+    // v1 addresses no row for an array nested inside another array's row: the engine refuses
+    // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
+    // so in a localized sentence instead of throwing out of render.
+    return <NestedRecordsRefusal fieldId={member.fieldId} />;
+  }
+  return (
+    <VisibleMemberView
+      member={member}
+      translate={translate}
+      enclosingLevel={enclosingLevel}
+      orderPath={orderPath}
+      {...(rowKey === undefined ? {} : { rowKey })}
+      rowName={rowName}
+    />
+  );
+}
+
+/** One addressable record member, omitted when its binding is not visible. */
+function VisibleMemberView({
+  member,
+  translate,
+  enclosingLevel,
+  orderPath,
+  rowKey,
+  rowName,
+}: {
+  readonly member: RenderRecordNode['members'][number];
+  readonly translate: RenderTranslate;
+  readonly enclosingLevel: RenderHeadingLevel;
+  readonly orderPath: string;
+  readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
+}): ReactElement | null {
+  const { visible } = useField(member.fieldId, rowKey);
+  if (!visible) return null;
   if (member.kind === 'field') {
     return (
       <InputOrderContext.Provider value={orderPath}>
@@ -1061,7 +1108,6 @@ function ContainerMemberView({
   readonly rowKey?: string | number;
   readonly rowName: string | undefined;
 }): ReactElement {
-  const copy = useHostCopy();
   const layoutComponents = useLayoutComponents();
   const activeTheme = useNativeTheme();
   switch (member.kind) {
@@ -1092,20 +1138,13 @@ function ContainerMemberView({
       return content;
     }
     case 'records':
-      // v1 addresses no row for an array nested inside another array's row: the engine refuses
-      // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
-      // so in a localized sentence instead of throwing out of render.
-      return rowKey === undefined ? (
+      return (
         <NodeView
           node={member}
           translate={translate}
           enclosingLevel={enclosingLevel}
           orderPath={orderPath}
         />
-      ) : (
-        <Text style={treeStylesFor(activeTheme).muted} testID={`nested-records:${member.fieldId}`}>
-          {copy.nestedListRefused()}
-        </Text>
       );
   }
 }

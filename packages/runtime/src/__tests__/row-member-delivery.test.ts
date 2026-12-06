@@ -125,4 +125,88 @@ describe('a readable row member is delivered beside a withheld sibling', () => {
       { f_key: 'r2', f_masked: 'open' },
     ]);
   });
+
+  it('marks only the per-row hidden binding invisible while keeping sibling rows visible', () => {
+    const engine = createEngine(schema(), {
+      input: {
+        values: {
+          f_rows: [
+            { f_key: 'r1', f_note: 'first', f_masked: 'open' },
+            { f_key: 'r2', f_note: SECRET, f_masked: 'open' },
+          ],
+        },
+        access: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_key', access: 'read_write' },
+          { fieldId: 'f_note', access: 'read_write' },
+          { fieldId: 'f_masked', access: 'read_write' },
+          { fieldId: 'f_note', rowKey: 'r2', access: 'hidden' },
+        ],
+      },
+      ports: {},
+    });
+
+    const visibleRow = engine.getField('f_note', 'r1');
+    const hiddenRow = engine.getField('f_note', 'r2');
+
+    expect(visibleRow.visible).toBe(true);
+    expect(visibleRow.access).toBe('read_write');
+    expect(visibleRow.value).toEqual({ kind: 'value', value: 'first' });
+
+    expect(hiddenRow.visible).toBe(false);
+    expect(hiddenRow.access).toBe('hidden');
+    expect(hiddenRow.value).toEqual({ kind: 'withheld', reason: 'hidden' });
+    expect(engine.explainField('f_note', 'r2').witness.visible).toBe(false);
+    expect(canonicalizeRestricted(engine.getFormState())).not.toContain(SECRET);
+  });
+
+  it('notifies read-only row subscribers when a field-level visibility rule toggles', () => {
+    const conditionalSchema: CompiledSchema = {
+      schemaId: 'row_member_conditional_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' }, ...FIELDS],
+      rules: [
+        {
+          ruleId: 'r_note_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_note',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_show' },
+        },
+      ],
+    };
+    const engine = createEngine(conditionalSchema, {
+      input: {
+        values: {
+          f_show: false,
+          f_rows: [{ f_key: 'r1', f_note: 'first', f_masked: 'open' }],
+        },
+        access: [
+          { fieldId: 'f_show', access: 'read_write' },
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_key', access: 'read_write' },
+          { fieldId: 'f_note', access: 'read_only' },
+          { fieldId: 'f_masked', access: 'read_write' },
+        ],
+      },
+      ports: {},
+    });
+
+    let notifications = 0;
+    const unsubscribe = engine.subscribe('f_note', 'r1', () => {
+      notifications += 1;
+    });
+    expect(engine.getField('f_note', 'r1').visible).toBe(false);
+
+    engine.setValue({ fieldId: 'f_show' }, true, 'user');
+    expect(notifications).toBe(1);
+    expect(engine.getField('f_note', 'r1').visible).toBe(true);
+
+    engine.setValue({ fieldId: 'f_show' }, false, 'user');
+    expect(notifications).toBe(2);
+    expect(engine.getField('f_note', 'r1').visible).toBe(false);
+    unsubscribe();
+  });
 });
