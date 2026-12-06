@@ -2318,6 +2318,12 @@ describe('typed host capture action ports', () => {
     expect(await screen.findByText(/2\.5 MB/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
 
+    // react-native-web's Pressable updates PressResponder inside useEffect, which can lag behind
+    // the DOM commit that MutationObserver observes inside waitFor; flush passive effects first.
+    await waitFor(() =>
+      expect(screen.getByLabelText('Attach file').getAttribute('aria-disabled')).not.toBe('true'),
+    );
+    await act(async () => {});
     fireEvent.click(screen.getByLabelText('Attach file'));
     expect(await screen.findByText(/Site photo takes/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');

@@ -195,9 +195,10 @@ storybook-static
 
 # Coverage lanes choose their own output directory (`--coverage.reportsDirectory`), so a run can
 # land outside the `coverage` entry above. The harness lanes that measure a single package use a
-# dotted prefix.
+# dotted prefix. Vitest sharded blob reports land under `.vitest/`.
 /coverage-*/
 /.harness-*/
+.vitest/
 
 # The packed-consumer and integration-guide proofs install a throwaway tree under the Web example
 # so Node resolves that app's `node_modules`; an interrupted run leaves it behind. Adopter audits

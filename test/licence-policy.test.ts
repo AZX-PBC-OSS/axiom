@@ -278,7 +278,7 @@ function suiteJobsMissingTrivy(workflowPath: string, yamlText: string): readonly
     const steps: readonly unknown[] = job['steps'];
     const runsSuite = steps.some((step) => {
       if (!isRecord(step) || typeof step['run'] !== 'string') return false;
-      return /\bpnpm\s+(?:test(?::hermetic|:unit)?|coverage)\b|tools\/escrow-check\.sh/u.test(
+      return /\bpnpm\s+(?:test(?::hermetic|:unit)?|coverage)\b|\bvitest\s+run\b[^\n]*--shard=/u.test(
         step['run'],
       );
     });

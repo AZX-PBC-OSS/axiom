@@ -22,6 +22,10 @@ const inline = [workspacePackagePattern(workspace.map((entry) => entry.name))];
 /** The emitted modules V8 instruments, one glob per package source directory. */
 const coverageInclude = publishedPackages.map((entry) => `${entry.directory}/dist/**/*.js`);
 
+// Sharded coverage runs write partial Vitest blobs combined later by `--merge-reports`.
+// Coverage floors apply to complete runs (unsharded or merged), never to an individual shard.
+const isSharded = process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
+
 // Workspace packages resolve through their package.json `exports` against the
 // build output that `pretest` refreshes, so tests import the same entry points
 // a consumer does. There are no source aliases to drift from package manifests.
@@ -142,27 +146,31 @@ export default defineConfig({
       //   runtime:  93.63 lines / 98.08 functions / 85.15 branches (prior tighter floor retained)
       //   compiler: 85.25 lines / 89.36 functions / 76.30 branches
       //   builder:  93.33 lines / 96.71 functions / 84.61 branches
-      thresholds: {
-        lines: 88.5,
-        functions: 92.8,
-        branches: 80.3,
-        statements: 85.8,
-        'packages/runtime/src/**': {
-          lines: 93,
-          functions: 97,
-          branches: 84,
-        },
-        'packages/compiler/src/**': {
-          lines: 83.7,
-          functions: 87.8,
-          branches: 74.8,
-        },
-        'packages/builder/src/**': {
-          lines: 91.8,
-          functions: 95.2,
-          branches: 83.1,
-        },
-      },
+      ...(isSharded
+        ? {}
+        : {
+            thresholds: {
+              lines: 88.5,
+              functions: 92.8,
+              branches: 80.3,
+              statements: 85.8,
+              'packages/runtime/src/**': {
+                lines: 93,
+                functions: 97,
+                branches: 84,
+              },
+              'packages/compiler/src/**': {
+                lines: 83.7,
+                functions: 87.8,
+                branches: 74.8,
+              },
+              'packages/builder/src/**': {
+                lines: 91.8,
+                functions: 95.2,
+                branches: 83.1,
+              },
+            },
+          }),
     },
   },
 });
