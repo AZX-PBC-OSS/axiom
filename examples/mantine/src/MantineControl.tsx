@@ -349,7 +349,9 @@ export function MantineControl({
             : { inputMode: node.hints.web.inputMode })}
           value={field.text}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            field.setValue(event.currentTarget.value);
+            const next = event.currentTarget.value;
+            if (next === '') field.setNull();
+            else field.setValue(next);
           }}
         />
       );
@@ -361,7 +363,9 @@ export function MantineControl({
           minRows={2}
           value={field.text}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
-            field.setValue(event.currentTarget.value);
+            const next = event.currentTarget.value;
+            if (next === '') field.setNull();
+            else field.setValue(next);
           }}
         />
       );

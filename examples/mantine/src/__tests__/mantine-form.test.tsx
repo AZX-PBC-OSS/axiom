@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { compile } from '@azx-pbc/axiom-compiler';
 import { MantineProvider } from '@mantine/core';
 import { FormProvider, renderLayout, useField } from '@azx-pbc/axiom-react';
 import type { RenderControlNode } from '@azx-pbc/axiom-react';
@@ -715,5 +716,184 @@ describe('the host-owned draft and receipt', () => {
     render(<App />);
 
     expect(await screen.findByText(/The stored draft was refused/u)).toBeTruthy();
+  });
+});
+
+describe('Mantine adapter parity for clearing text and nested row containers', () => {
+  function RawFieldValue({
+    fieldId,
+    rowKey,
+  }: {
+    readonly fieldId: string;
+    readonly rowKey?: string | number;
+  }): ReactElement {
+    const field = useField(fieldId, rowKey);
+    return (
+      <output data-testid={`raw-${fieldId}-${String(rowKey ?? '')}`}>
+        {JSON.stringify(field.value ?? null)}
+      </output>
+    );
+  }
+
+  it('writes null instead of empty string when clearing text and textarea inputs', () => {
+    const compiled = compile(
+      JSON.stringify({
+        schemaId: 's_mantine_clear_text',
+        schemaVersion: 1,
+        exprVersion: 1,
+        locales: ['en'],
+        defaultLocale: 'en',
+        fields: [
+          { fieldId: 'f_short', primitive: 'string', control: 'text', labelKey: 'l.short' },
+          { fieldId: 'f_notes', primitive: 'string', control: 'textarea', labelKey: 'l.notes' },
+        ],
+        rules: [],
+        layout: [
+          {
+            kind: 'section',
+            titleKey: 'l.section',
+            columns: 1,
+            children: [
+              { kind: 'field', fieldId: 'f_short', colSpan: 1 },
+              { kind: 'field', fieldId: 'f_notes', colSpan: 1 },
+            ],
+          },
+        ],
+        messages: {
+          'form.title': { en: 'Clear text' },
+          'l.section': { en: 'Fields' },
+          'l.short': { en: 'Short text' },
+          'l.notes': { en: 'Long notes' },
+        },
+      }),
+    );
+    if (!compiled.ok) throw new Error('clear text schema failed to compile');
+
+    render(
+      <MantineProvider>
+        <FormProvider
+          compiled={compiled.schema}
+          initialValues={{ f_short: 'Hello', f_notes: 'Details' }}
+          access={[
+            { fieldId: 'f_short', access: 'read_write' },
+            { fieldId: 'f_notes', access: 'read_write' },
+          ]}
+        >
+          <MantineForm />
+          <RawFieldValue fieldId="f_short" />
+          <RawFieldValue fieldId="f_notes" />
+        </FormProvider>
+      </MantineProvider>,
+    );
+
+    const shortInput = screen.getByRole('textbox', { name: 'Short text' });
+    const notesInput = screen.getByRole('textbox', { name: 'Long notes' });
+    fireEvent.change(shortInput, { target: { value: '' } });
+    fireEvent.change(notesInput, { target: { value: '' } });
+
+    expect(screen.getByTestId('raw-f_short-').textContent).toBe('null');
+    expect(screen.getByTestId('raw-f_notes-').textContent).toBe('null');
+  });
+
+  it('forwards rowKey into nested record members and guards nested repeating records inside a row', () => {
+    const compiled = compile(
+      JSON.stringify({
+        schemaId: 's_mantine_nested_row',
+        schemaVersion: 1,
+        exprVersion: 1,
+        locales: ['en'],
+        defaultLocale: 'en',
+        fields: [
+          {
+            fieldId: 'f_rooms',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_room_id' },
+            labelKey: 'l.rooms',
+            fields: [
+              { fieldId: 'f_room_id', primitive: 'string', control: 'text', labelKey: 'l.room_id' },
+              {
+                fieldId: 'f_spec',
+                primitive: 'record',
+                labelKey: 'l.spec',
+                fields: [
+                  {
+                    fieldId: 'f_wattage',
+                    primitive: 'string',
+                    control: 'text',
+                    labelKey: 'l.wattage',
+                  },
+                ],
+              },
+              {
+                fieldId: 'f_subitems',
+                primitive: 'array',
+                rowKey: { mode: 'assigned' },
+                labelKey: 'l.subitems',
+                fields: [
+                  { fieldId: 'f_tag', primitive: 'string', control: 'text', labelKey: 'l.tag' },
+                ],
+              },
+            ],
+          },
+        ],
+        rules: [],
+        layout: [
+          {
+            kind: 'section',
+            titleKey: 'l.section',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_rooms', colSpan: 1 }],
+          },
+        ],
+        messages: {
+          'form.title': { en: 'Nested rows' },
+          'l.section': { en: 'Rooms' },
+          'l.rooms': { en: 'Rooms' },
+          'l.room_id': { en: 'Room' },
+          'l.spec': { en: 'Specification' },
+          'l.wattage': { en: 'Wattage' },
+          'l.subitems': { en: 'Subitems' },
+          'l.tag': { en: 'Tag' },
+        },
+      }),
+    );
+    if (!compiled.ok) throw new Error('nested row schema failed to compile');
+
+    render(
+      <MantineProvider>
+        <FormProvider
+          compiled={compiled.schema}
+          initialValues={{
+            f_rooms: [
+              { f_room_id: 'kitchen', f_spec: { f_wattage: '100W' } },
+              { f_room_id: 'garage', f_spec: { f_wattage: '200W' } },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_rooms', access: 'read_write' },
+            { fieldId: 'f_room_id', access: 'read_write' },
+            { fieldId: 'f_spec', access: 'read_write' },
+            { fieldId: 'f_wattage', access: 'read_write' },
+            { fieldId: 'f_subitems', access: 'read_write' },
+            { fieldId: 'f_tag', access: 'read_write' },
+          ]}
+        >
+          <MantineForm />
+          <RawFieldValue fieldId="f_wattage" rowKey="kitchen" />
+          <RawFieldValue fieldId="f_wattage" rowKey="garage" />
+        </FormProvider>
+      </MantineProvider>,
+    );
+
+    const kitchenRow = screen.getByTestId('row-kitchen');
+    const garageRow = screen.getByTestId('row-garage');
+    expect(within(kitchenRow).getByTestId('nested-records-f_subitems').textContent).toContain(
+      'contains another list',
+    );
+    const garageWattage = within(garageRow).getByRole('textbox', { name: 'Wattage' });
+    fireEvent.change(garageWattage, { target: { value: '250W' } });
+
+    expect(screen.getByTestId('raw-f_wattage-kitchen').textContent).toBe('"100W"');
+    expect(screen.getByTestId('raw-f_wattage-garage').textContent).toBe('"250W"');
   });
 });
