@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.10](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.9...v0.0.10) (2026-12-06)
+
+
+### Added
+
+* pre-release hardening, preview/renderer parity, and studio decomposition ([0dec556](https://github.com/AZX-PBC-OSS/axiom/commit/0dec55660547e64eeb79f3e159ee9f53dd9a4e6c)), closes [#18](https://github.com/AZX-PBC-OSS/axiom/issues/18) [#19](https://github.com/AZX-PBC-OSS/axiom/issues/19) [#20](https://github.com/AZX-PBC-OSS/axiom/issues/20) [#21](https://github.com/AZX-PBC-OSS/axiom/issues/21) [#22](https://github.com/AZX-PBC-OSS/axiom/issues/22) [#23](https://github.com/AZX-PBC-OSS/axiom/issues/23) [#24](https://github.com/AZX-PBC-OSS/axiom/issues/24) [#25](https://github.com/AZX-PBC-OSS/axiom/issues/25) [#26](https://github.com/AZX-PBC-OSS/axiom/issues/26) [#27](https://github.com/AZX-PBC-OSS/axiom/issues/27)
+
 ## [0.0.9](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.8...v0.0.9) (2026-12-02)
 
 
