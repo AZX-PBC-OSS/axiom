@@ -18,7 +18,7 @@ catalog:
   # Determinism outranks host dedupe for this published plural contract.
   make-plural: 8.2.0
   # Compiler (browser-safe + CLI)
-  "@cfworker/json-schema": ^4.1.7
+  "@cfworker/json-schema": ^4.1.8
   "@messageformat/parser": ^5.2.0
   "@types/papaparse": 5.5.2
   leven: ^4.1.0
@@ -36,7 +36,7 @@ catalog:
   # Space activate what has focus, and a pointer path that a covered or disabled element would
   # refuse. `fireEvent` dispatches one bare event and skips that state machine, so it cannot prove
   # a control is reachable, only that it answers a handler. MIT.
-  "@testing-library/user-event": 14.6.13
+  "@testing-library/user-event": 14.6.14
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
   react: 19.3.1
@@ -80,7 +80,7 @@ catalog:
   "@mantine/hooks": 9.8.3
   dayjs: 1.11.23
   # Mobile target (Expo 58 / RN 0.88.1)
-  expo: 58.1.0
+  expo: 58.1.1
   react-native: 0.88.1
   # The device's SQLite store. Expo ships the SDK-matched build of expo-sqlite, so the
   # native module and the JS API are one release; MIT.
@@ -89,7 +89,7 @@ catalog:
   expo-system-ui: 58.0.7
   # Web target tooling
   "@rolldown/plugin-babel": 0.3.2
-  "@vitejs/plugin-react": 6.3.0
+  "@vitejs/plugin-react": 6.3.1
   # Babel host and React Compiler plugin for `packages/react` compiler verification tests and the
   # Vite/Rolldown example apps (`examples/web`, `examples/studio`, `examples/mantine`), kept in
   # those packages' devDependencies (never root) so published peer resolution stays isolated.
@@ -98,22 +98,22 @@ catalog:
   # types), and `@rolldown/plugin-babel@0.3.2` accepts `^7.29.0 || ^8.0.0-rc.1`, so pinning
   # `@babel/core: "catalog:"` on the example lanes keeps every compiler host on one declared pin
   # instead of resolving an undeclared transitive Babel 8 copy.
-  "@babel/core": 7.29.13
+  "@babel/core": 8.1.0
   # The declarations Babel 7 does not ship (DefinitelyTyped, MIT, types only).
   "@types/babel__core": 7.20.5
   babel-plugin-react-compiler: 1.0.0
-  vite: 8.4.0
+  vite: 8.4.1
   # The browser lane: one Chromium project, traces on failure. Apache-2.0.
-  "@playwright/test": 1.65.1
+  "@playwright/test": 1.65.2
   # Storybook is a review surface, never a runtime dependency: the framework, its Vite builder,
   # the accessibility addon and the docs addon are devDependencies of `examples/storybook`
   # only. 10.6.9 is the release that names Vite 8 and Vitest 5 in its peer ranges.
   # The axe Playwright integration is the automated sweep over the built storybook's story
   # iframes; `@storybook/addon-a11y` supplies the panel and the same axe rules.
-  storybook: 10.6.9
-  "@storybook/react-vite": 10.6.9
-  "@storybook/addon-a11y": 10.6.9
-  "@storybook/addon-docs": 10.6.9
+  storybook: 10.6.10
+  "@storybook/react-vite": 10.6.10
+  "@storybook/addon-a11y": 10.6.10
+  "@storybook/addon-docs": 10.6.10
   "@axe-core/playwright": 4.14.1
   # React Native's own web implementation, used as the platform boundary the device components
   # are executed against in tests: the components under test are this repository's, the
@@ -123,8 +123,8 @@ catalog:
   # A real syntax parser for the gates that must read code rather than text: the pinned
   # TypeScript exposes no parser API, so a literal-level check would otherwise be a hand-rolled
   # tokenizer. MIT, and already in the workspace's dependency graph through the bundlers.
-  "@babel/parser": 8.1.3
-  "@biomejs/biome": 2.6.9
+  "@babel/parser": 8.1.5
+  "@biomejs/biome": 2.6.10
   "@types/node": 26.6.11
   # The declarations `semver` does not ship. DefinitelyTyped, MIT, types only: nothing reaches a
   # tarball, and the release preflight is the consumer that makes semver's own import visible to
@@ -133,7 +133,7 @@ catalog:
   # Must track the `vitest` catalog entry exactly: the v8 provider reaches into
   # vitest's internals and a mismatched major/minor fails to load.
   "@vitest/coverage-v8": 5.1.2
-  fake-indexeddb: 6.2.8
+  fake-indexeddb: 6.2.9
   fast-check: 4.11.0
   jsdom: 31.0.1
   # Architecture, dead-code, package and mutation tooling. These are standard tools rather
@@ -149,9 +149,9 @@ catalog:
   "@size-limit/esbuild": 14.3.0
   "@size-limit/file": 14.3.0
   publint: 0.3.25
-  oxlint: 1.95.0
+  oxlint: 1.96.0
   oxlint-tsgolint: 7.0.2009
-  tsdown: 0.23.7
+  tsdown: 0.23.8
   tsx: 4.23.15
   typescript: 7.0.2
   vitest: 5.1.2
