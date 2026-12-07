@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useInsertionEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import type {
   AccessSource,
@@ -170,6 +162,13 @@ export interface SessionProps {
   /**
    * Reports what each publish delivered and what the pass behind it evaluated. A development
    * tool or a test reads this instead of a private counter.
+   *
+   * Every committed-state publish reaches the callback the current render states, including one
+   * a descendant control raises from its own layout effect while this render's change is being
+   * adopted. Those arrive before any passive `useEffect` runs. A publish a descendant raises in
+   * its layout effect already derives every channel from the committed state, so it carries this
+   * render's change too and the two are delivered as one; a render that commits nothing publishes
+   * nothing.
    */
   readonly onPublish?: (trace: PublishTrace) => void;
   /**
@@ -281,31 +280,27 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
     props.config,
   );
   // Insertion effects run before child layout effects. Adopting the candidate and installing the
-  // interceptor here is what makes a child that writes from its own layout effect answer to this
-  // commit's access and confirmation policy, rather than the previous commit's. No notification
-  // is scheduled in this phase.
-  const publishOnLayout = useRef(false);
+  // observer and interceptor here is what makes a child that writes from its own layout effect
+  // answer to this commit's access and confirmation policy, and report that write to this
+  // commit's `onPublish`, rather than the previous commit's. Neither registration notifies a
+  // subscriber, so this phase stays free of the updates it must not schedule.
   useInsertionEffect(() => {
-    publishOnLayout.current = store.commit(candidate);
+    store.commit(candidate);
     store.interceptWrites(props.onWriteProposed);
+    store.observePublishes(props.onPublish);
     return () => {
       store.interceptWrites(undefined);
-    };
-  });
-  // Delivered after the commit and before paint. The observer is installed first, so the publish
-  // this render causes reaches *this* render's callback rather than the previous render's. The
-  // publish tells a control that bailed out of this render to re-read its snapshot in time to
-  // replace a value the host just revoked. A commit that adopted nothing publishes nothing, so an
-  // unrelated re-render does not re-derive every control's props. The observer stays registered
-  // after the commit because a write inside an event handler publishes before the tree renders again.
-  useLayoutEffect(() => {
-    store.observePublishes(props.onPublish);
-    const shouldPublish = publishOnLayout.current;
-    publishOnLayout.current = false;
-    if (shouldPublish) store.publish();
-    return () => {
       store.observePublishes(undefined);
     };
+  });
+  // Layout effects run children first, so every descendant has written by now. Delivering the
+  // publish this render owes here, before paint and before any passive effect, is what tells a
+  // control that bailed out of this render to re-read its snapshot in time to replace a value the
+  // host just revoked. A descendant's layout write published already, and that publish delivered
+  // this commit's change too, so there is nothing left to deliver; a render that committed
+  // nothing owes nothing, so an unrelated re-render does not re-derive every control's props.
+  useLayoutEffect(() => {
+    store.flushPendingPublish();
   });
   // The session's mount state, so a submission that settles after unmount publishes nothing.
   useEffect(() => {
