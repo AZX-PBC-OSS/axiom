@@ -156,7 +156,7 @@ jobs:
           pnpm packages:styles
           pnpm typecheck
       - name: coverage shard
-        run: pnpm exec vitest run --reporter=blob --coverage --coverage.reporter=none --shard=${{ matrix.shard }}/4
+        run: pnpm exec vitest run --reporter=default --reporter=blob --coverage --coverage.reporter=none --shard=${{ matrix.shard }}/4
       - name: native coverage shard
         if: matrix.shard == 1
         run: pnpm --dir examples/mobile-rn-expo exec vitest run --coverage
