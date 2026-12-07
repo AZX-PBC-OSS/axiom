@@ -56,6 +56,12 @@ export interface EvaluationState {
   readonly isWithheld: (fieldId: string) => boolean;
   /** The one access answer this evaluation resolved, so the report and every read share it. */
   readonly accessWindow: AccessWindow;
+  /**
+   * Whether any field in this evaluation can be withheld from quoting — by `onHide: 'exclude'`,
+   * redaction, a non-readable access level, or an ambiguous declaration id. When false, every
+   * scoped quoting check is provably permitted and `withScopedQuote` skips resolver installation.
+   */
+  readonly quoteWithholdingActive: boolean;
   readonly evaluator: ExpressionEvaluator;
   readonly diagnostics: Diagnostic[];
   /**

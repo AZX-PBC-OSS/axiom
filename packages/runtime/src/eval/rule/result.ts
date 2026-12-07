@@ -297,7 +297,7 @@ function walkedDeclaration(
 export function withScopedDelivery<T>(
   state: EvaluationState,
   visit: () => T,
-  currentRowKey: string | number | undefined = state.currentRowKey,
+  currentRowKey?: string | number,
 ): T {
   return withScopedWithholding(state, 'delivery', visit, currentRowKey);
 }
@@ -314,8 +314,9 @@ export function withScopedDelivery<T>(
 export function withScopedQuote<T>(
   state: EvaluationState,
   visit: () => T,
-  currentRowKey: string | number | undefined = state.currentRowKey,
+  currentRowKey?: string | number,
 ): T {
+  if (!state.quoteWithholdingActive) return visit();
   return withScopedWithholding(state, 'quote', visit, currentRowKey);
 }
 
@@ -357,7 +358,9 @@ function withScopedWithholding<T>(
     if (origin === undefined) return undefined;
     const keys = keysFor(origin);
     return (index, memberPath) => {
-      const rowKey = keys?.[index] ?? (index === scope.index ? currentRowKey : undefined);
+      const rowKey =
+        keys?.[index] ??
+        (index === scope.index ? (currentRowKey ?? state.currentRowKey) : undefined);
       if (rowKey === undefined) {
         // A neighbour beyond the bound reads a decided empty value, so no row is asked of it.
         if (index < 0 || index >= scope.elements.length) return undefined;

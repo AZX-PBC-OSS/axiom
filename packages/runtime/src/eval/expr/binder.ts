@@ -406,26 +406,28 @@ export function scopedQuoteWithheld(
   paths: BinderPaths,
   path: string,
 ): boolean {
-  const read = scopedReadOf(scopes, paths, path);
-  if (read === undefined) return false;
+  const segments = paths.segmentsOf(path);
+  const head = segments[0] ?? '';
+  const scope = scopeFor(scopes, head);
+  if (scope === undefined) return false;
+  const index = elementIndex(scope, head);
   // All three facts live on the scope: one that removed nothing, installed no quoting resolver
-  // and produced no unquotable element cannot withhold the read, so a window that only asks a
-  // delivery question pays one property test per read rather than a walk.
+  // and produced no unquotable element cannot withhold the read, so the unrestricted hot path
+  // avoids slicing and joining member paths on every item read.
   if (
-    read.scope.withheld === undefined &&
-    read.scope.quote === undefined &&
-    read.scope.quoteWithheld?.[read.index] !== true
+    scope.withheld === undefined &&
+    scope.quote === undefined &&
+    scope.quoteWithheld?.[index] !== true
   ) {
     return false;
   }
+  if (scope.quoteWithheld?.[index] === true) return true;
+  const memberSegments = segments.slice(1);
+  const memberPath = memberSegments.join('.');
   const removed =
-    withheldMember(read.scope, read.index, read.memberPath) !== undefined ||
-    withheldBelow(read.scope, read.index, read.memberSegments) !== undefined;
-  return (
-    removed ||
-    read.scope.quoteWithheld?.[read.index] === true ||
-    read.scope.quote?.(read.index, read.memberPath) !== undefined
-  );
+    withheldMember(scope, index, memberPath) !== undefined ||
+    withheldBelow(scope, index, memberSegments) !== undefined;
+  return removed || scope.quote?.(index, memberPath) !== undefined;
 }
 
 /** The declared path a binder path names, so a member read through the binder keeps the

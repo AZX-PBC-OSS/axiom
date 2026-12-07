@@ -169,12 +169,17 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
   }
 
   if (rule.scope === 'item') {
+    // Install the quoting answer once for the whole item rule rather than once per row so
+    // `keysByOrigin` and the scope resolver are shared across every row and any comprehension
+    // opened inside a row inherits it through `enterBinderScope`.
     return {
-      results: evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
+      results: withScopedQuote(state, () =>
+        evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
+      ),
     };
   }
 
-  const body = evaluateBody(state, rule);
+  const body = withScopedQuote(state, () => evaluateBody(state, rule));
   return {
     results: [body.result],
     ...(body.gate === undefined ? {} : { gate: body.gate }),
@@ -196,9 +201,7 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
  */
 function evaluateBody(state: EvaluationState, rule: CompiledRule): RuleBody {
   const deferredMark = state.reader.deferredMark();
-  // A comprehension creates its binder after the body begins. Install the quoting answer for
-  // every rule scope so dataset operands cannot outrun the reader's earlier source-read taint.
-  const body = withScopedQuote(state, () => evaluateBodyAt(state, rule));
+  const body = evaluateBodyAt(state, rule);
   const undecided = body.undecided === true || body.result.status === 'UNKNOWN';
   if (undecided && state.reader.deferredSince(deferredMark, rule.ruleId)) {
     state.reader.noteHandoff(rule.ruleId, state.currentRowKey);
