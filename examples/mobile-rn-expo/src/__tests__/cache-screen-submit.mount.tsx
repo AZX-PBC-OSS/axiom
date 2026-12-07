@@ -303,7 +303,9 @@ describe('the assembled cached journey over the device database', () => {
     // record already books is on screen formatted by the active locale's display port, selected as
     // the value the record carries, and no option states the raw wire window instead.
     expect(await screen.findByText(startingLabel)).toBeDefined();
-    expect(screen.getByText(bookedLabel)).toBeDefined();
+    expect(
+      await screen.findByRole('radio', { name: `Visit window: ${bookedLabel}` }),
+    ).toBeDefined();
     expect(chosenWindowLabel()).toContain(startingLabel);
     expect(document.body.textContent ?? '').not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u);
 

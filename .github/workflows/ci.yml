@@ -156,7 +156,7 @@ jobs:
           pnpm packages:styles
           pnpm typecheck
       - name: coverage shard
-        run: pnpm exec vitest run --reporter=blob --coverage --coverage.reporter=none --shard=${{ matrix.shard }}/4
+        run: pnpm exec vitest run --reporter=default --reporter=blob --coverage --coverage.reporter=none --shard=${{ matrix.shard }}/4
       - name: native coverage shard
         if: matrix.shard == 1
         run: pnpm --dir examples/mobile-rn-expo exec vitest run --coverage
@@ -166,6 +166,7 @@ jobs:
           name: vitest-coverage-blob-${{ matrix.shard }}
           path: .vitest/blob
           include-hidden-files: true
+          if-no-files-found: error
           retention-days: 1
 
   # Merges the four shard coverage blobs and enforces the V8 floors in vitest.config.ts.
@@ -205,11 +206,22 @@ jobs:
   check-node:
     name: checks (Node 26)
     needs: [static-checks, test-hermetic, test-coverage-merge]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: all Node 26 checks passed
-        run: echo "static-checks, test-hermetic, and test-coverage-merge all succeeded"
+      - name: verify all Node 26 checks passed
+        env:
+          STATIC_CHECKS_RESULT: ${{ needs.static-checks.result }}
+          TEST_HERMETIC_RESULT: ${{ needs.test-hermetic.result }}
+          TEST_COVERAGE_MERGE_RESULT: ${{ needs.test-coverage-merge.result }}
+        run: |
+          set -euo pipefail
+          if [ "${STATIC_CHECKS_RESULT:-}" != "success" ] || [ "${TEST_HERMETIC_RESULT:-}" != "success" ] || [ "${TEST_COVERAGE_MERGE_RESULT:-}" != "success" ]; then
+            echo "Required Node 26 checks did not all succeed: static-checks=${STATIC_CHECKS_RESULT:-unset} test-hermetic=${TEST_HERMETIC_RESULT:-unset} test-coverage-merge=${TEST_COVERAGE_MERGE_RESULT:-unset}" >&2
+            exit 1
+          fi
+          echo "static-checks, test-hermetic, and test-coverage-merge all succeeded"
 
   # Browser verification split into four parallel, independently retryable lanes (Storybook,
   # Web, Studio, Personas) once `static-checks` is green, feeding the `browser checks (Chromium)` gate.
@@ -349,11 +361,23 @@ jobs:
   check-browser:
     name: browser checks (Chromium)
     needs: [browser-storybook, browser-web, browser-studio, browser-personas]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: all browser checks passed
-        run: echo "browser-storybook, browser-web, browser-studio, and browser-personas all succeeded"
+      - name: verify all browser checks passed
+        env:
+          BROWSER_STORYBOOK_RESULT: ${{ needs.browser-storybook.result }}
+          BROWSER_WEB_RESULT: ${{ needs.browser-web.result }}
+          BROWSER_STUDIO_RESULT: ${{ needs.browser-studio.result }}
+          BROWSER_PERSONAS_RESULT: ${{ needs.browser-personas.result }}
+        run: |
+          set -euo pipefail
+          if [ "${BROWSER_STORYBOOK_RESULT:-}" != "success" ] || [ "${BROWSER_WEB_RESULT:-}" != "success" ] || [ "${BROWSER_STUDIO_RESULT:-}" != "success" ] || [ "${BROWSER_PERSONAS_RESULT:-}" != "success" ]; then
+            echo "Required browser checks did not all succeed: browser-storybook=${BROWSER_STORYBOOK_RESULT:-unset} browser-web=${BROWSER_WEB_RESULT:-unset} browser-studio=${BROWSER_STUDIO_RESULT:-unset} browser-personas=${BROWSER_PERSONAS_RESULT:-unset}" >&2
+            exit 1
+          fi
+          echo "browser-storybook, browser-web, browser-studio, and browser-personas all succeeded"
 
   # `publish.yml` is the highest-value file in this repository and nothing read it: a YAML slip, an
   # expression a context does not allow, or a credential persisted into `.git/config` only surfaced
@@ -473,11 +497,21 @@ jobs:
   check-node-minimum:
     name: checks (Node 24 floor)
     needs: [static-checks, test-node-minimum]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: all Node 24 floor shards passed
-        run: echo "all four Node 24 floor shards and native tests succeeded"
+      - name: verify all Node 24 floor checks passed
+        env:
+          STATIC_CHECKS_RESULT: ${{ needs.static-checks.result }}
+          TEST_NODE_MINIMUM_RESULT: ${{ needs.test-node-minimum.result }}
+        run: |
+          set -euo pipefail
+          if [ "${STATIC_CHECKS_RESULT:-}" != "success" ] || [ "${TEST_NODE_MINIMUM_RESULT:-}" != "success" ]; then
+            echo "Required Node 24 floor checks did not all succeed: static-checks=${STATIC_CHECKS_RESULT:-unset} test-node-minimum=${TEST_NODE_MINIMUM_RESULT:-unset}" >&2
+            exit 1
+          fi
+          echo "all four Node 24 floor shards and native tests succeeded"
 
   # The engine lane: the corpus bundle is built here, then compiled to bytecode
   # and executed by the exact Hermes V1 release React Native 0.88.1 pins, and its stdout

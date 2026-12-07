@@ -50,16 +50,16 @@ export function specifiersIn(source: string): readonly string[] {
 }
 
 /** The relative specifiers of one file that reach outside the application. */
-function escapingSpecifiers(file: string, source: string): readonly string[] {
-  return specifiersIn(source).filter((specifier) => {
+function escapingSpecifiers(file: string, specifiers: readonly string[]): readonly string[] {
+  return specifiers.filter((specifier) => {
     if (!specifier.startsWith('.')) return false;
     return path.resolve(path.dirname(file), specifier).split(path.sep).includes('packages');
   });
 }
 
-/** The specifiers in one source that name a package outside the closed set. */
-function foreignPackages(source: string): readonly string[] {
-  return specifiersIn(source).filter((specifier) => {
+/** The specifiers of one file that name a package outside the closed set. */
+function foreignPackages(specifiers: readonly string[]): readonly string[] {
+  return specifiers.filter((specifier) => {
     if (!specifier.startsWith('@azx-pbc/')) return false;
     const door = specifier.split('/').slice(0, 2).join('/');
     return !PACKAGES.has(door);
@@ -82,19 +82,20 @@ describe('the studio application', () => {
     const files = sourceFiles();
     // A scan that read no files, or parsed no import, would report an empty problem list.
     expect(files.length).toBeGreaterThanOrEqual(50);
-    const edges = files.flatMap((file) => moduleEdges(readFileSync(file, 'utf8')));
-    expect(edges.length).toBeGreaterThanOrEqual(100);
 
+    let edgeCount = 0;
     const problems: string[] = [];
     for (const file of files) {
-      const source = readFileSync(file, 'utf8');
-      for (const specifier of escapingSpecifiers(file, source)) {
+      const specifiers = specifiersIn(readFileSync(file, 'utf8'));
+      edgeCount += specifiers.length;
+      for (const specifier of escapingSpecifiers(file, specifiers)) {
         problems.push(`${path.relative(ROOT, file)} imports ${specifier}`);
       }
-      for (const specifier of foreignPackages(source)) {
+      for (const specifier of foreignPackages(specifiers)) {
         problems.push(`${path.relative(ROOT, file)} imports ${specifier}`);
       }
     }
+    expect(edgeCount).toBeGreaterThanOrEqual(100);
     expect(problems).toEqual([]);
   });
 
@@ -104,12 +105,13 @@ describe('the studio application', () => {
       "import x from '@azx-pbc/other';",
       "const runtime = await import('../../packages/runtime/src/index.js');",
     ].join('\n');
+    const plantedSpecifiers = specifiersIn(planted);
 
-    expect(escapingSpecifiers(path.join(SRC, 'planted.ts'), planted)).toEqual([
+    expect(escapingSpecifiers(path.join(SRC, 'planted.ts'), plantedSpecifiers)).toEqual([
       '../../packages/compiler/src/index.js',
       '../../packages/runtime/src/index.js',
     ]);
-    expect(foreignPackages(planted)).toEqual(['@azx-pbc/other']);
+    expect(foreignPackages(plantedSpecifiers)).toEqual(['@azx-pbc/other']);
 
     // A comment is not an import: the AST reader must not invent an edge the runtime never makes.
     const commented = [
