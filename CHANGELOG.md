@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.12](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.11...v0.0.12) (2026-12-07)
+
+
+### Fixed
+
+* **runtime,web,native:** separate quote eligibility from delivery for write_only values ([#40](https://github.com/AZX-PBC-OSS/axiom/issues/40)) ([6930e81](https://github.com/AZX-PBC-OSS/axiom/commit/6930e812b0e0568cdc4a7482c48b66474d0abc62))
+
 ## [0.0.11](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.10...v0.0.11) (2026-12-06)
 
 
