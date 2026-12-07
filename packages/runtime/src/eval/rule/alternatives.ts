@@ -1,6 +1,7 @@
 import type { CompiledRule } from '../../model/types.js';
 import { evaluateSuggestions } from '../suggestions.js';
 import type { EvaluatedAlternatives } from '../suggestions.js';
+import { statedRowKey } from './current-row.js';
 import type { EvaluationState } from './state.js';
 
 /**
@@ -47,8 +48,10 @@ export function ruleAlternatives(
   const isolated = alternativesStateOf(state);
   // The row is an argument of this call, not a field of the shared isolate: the isolate is
   // cached for the pass, and writing the row into it would let one verdict's row survive into
-  // the next reader of a state nobody re-derived.
+  // the next reader of a state nobody re-derived. It is the identity the report may state, not
+  // the row being judged: an alternative can only be applied to a row the caller can name, so a
+  // key the access answer refuses states no alternative rather than a target nobody can address.
   return isolated.evaluator.withBinderScopes(state.evaluator.scopes, () =>
-    evaluateSuggestions(isolated, suggestions, state.currentRowKey),
+    evaluateSuggestions(isolated, suggestions, statedRowKey(state)),
   );
 }

@@ -81,6 +81,14 @@ export interface EvaluationState {
    */
   currentRowKey: string | number | undefined;
   /**
+   * Whether an engine output may state `currentRowKey`.
+   *
+   * A natural key is the record's own data, so a key the access answer refuses to quote is one no
+   * result, diagnostic or derived row entry may spell (`ACCESS-1.3.4`) while every one of them
+   * still decides the row it names. It is bound with the key and never set alone.
+   */
+  currentRowStateable: boolean;
+  /**
    * The diagnostics a `visible` rule recorded while it was evaluated to answer an
    * `is_relevant` question. They stay in the report — they are facts about
    * the record — but they belong to that rule's evaluation, not to the rule that asked, so the

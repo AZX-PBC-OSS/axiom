@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { FormProvider, renderLayout, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  renderLayout,
+  seededIdFactory,
+  useForm,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
 import type {
   AccessEntry,
   CompiledField,
@@ -9,9 +15,10 @@ import type {
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Control, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import { Control, ErrorSummary, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
 
 /**
@@ -998,5 +1005,121 @@ describe('hidden members inside visible records and repeating rows', () => {
     expect(renders.get('f_row_val@string:r2')).toBe(beforeRow2Val);
     expect(renders.get('f_row_key@string:r2')).toBe(beforeRow2Key);
     expect(renders.get('f_nested_b')).toBe(beforeNestedB);
+  });
+});
+
+describe('write_only diagnostic message non-disclosure', () => {
+  it('never renders a session-written write_only password value in ErrorSummary or field error detail', async () => {
+    const schema: CompiledSchema = {
+      schemaId: 's_write_only_password_error',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password', labelKey: 'field.pin' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_pin_min',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_echo',
+          expr: {
+            kind: 'compare',
+            op: '>=',
+            args: [
+              { kind: 'call', op: 'len', args: [{ kind: 'path', path: 'f_pin' }] },
+              { kind: 'literal', domain: 'integer', value: 12 },
+            ],
+          },
+          params: { pin: { kind: 'path', path: 'f_pin' } },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'section.auth',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_pin', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'section.auth': {
+          en: {
+            source: 'Authentication',
+            nodes: [{ kind: 'content', value: 'Authentication' }],
+            locale: 'en',
+          },
+        },
+        'field.pin': {
+          en: {
+            source: 'Access PIN',
+            nodes: [{ kind: 'content', value: 'Access PIN' }],
+            locale: 'en',
+          },
+        },
+        'validate.pin_echo': {
+          en: {
+            source: 'The PIN reads {pin}',
+            nodes: [
+              { kind: 'content', value: 'The PIN reads ' },
+              { kind: 'argument', name: 'pin' },
+            ],
+            locale: 'en',
+          },
+        },
+      },
+    };
+
+    function Harness(): ReactElement {
+      const translate = useFormatMessage('en');
+      const form = useForm();
+      return (
+        <div>
+          <ErrorSummary fields={schema.fields} translate={translate} />
+          <RenderedForm fields={schema.fields} translate={translate} />
+          <button
+            type="button"
+            onClick={() => {
+              void form.handleSubmit(() => undefined);
+            }}
+          >
+            Submit
+          </button>
+        </div>
+      );
+    }
+
+    const { container } = render(
+      <FormCopyContext.Provider value={formCopy('en')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{}}
+          access={[{ fieldId: 'f_pin', access: 'write_only' }]}
+          idPrefix="wo-pin"
+          idFactory={seededIdFactory('wo-pin')}
+        >
+          <Harness />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+
+    const input = screen.getByLabelText('Access PIN');
+    if (!(input instanceof HTMLInputElement)) throw new Error('expected password input');
+    expect(input.type).toBe('password');
+
+    const user = userEvent.setup();
+    await user.type(input, 'PIN-9931');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    // The blocking rule still fires, the input remains masked with the session-written value,
+    // and neither ErrorSummary nor the inline error detail may print the secret in plain text.
+    expect(input.value).toBe('PIN-9931');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(container.textContent).not.toContain('PIN-9931');
   });
 });

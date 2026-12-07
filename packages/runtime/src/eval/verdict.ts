@@ -135,7 +135,7 @@ export function submissionVerdict(
       input,
       rowCounts: evaluation.rowCounts(),
       optionAvailability: evaluation.optionAvailability(),
-      undecided: evaluation.undecidedCauses(),
+      undecided: evaluation.undecidedCauses(reportBody),
       layoutHidden: evaluation.layoutHidden(),
     },
     options,

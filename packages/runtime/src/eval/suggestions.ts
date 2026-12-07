@@ -20,7 +20,7 @@ import {
 import { declarationOf } from './addressing.js';
 import { BudgetExceededError } from './budget.js';
 import type { Evaluated } from './expr/value.js';
-import { withScopedDelivery } from './rule/result.js';
+import { withScopedQuote } from './rule/result.js';
 import { noteRowTemplateMemberWalk } from './state/measurement.js';
 import type { EvaluationState } from './rule/state.js';
 
@@ -93,7 +93,7 @@ export function evaluateSuggestions(
   suggestions: readonly CompiledSuggestion[],
   currentRowKey: string | number | undefined,
 ): EvaluatedAlternatives {
-  return withScopedDelivery(
+  return withScopedQuote(
     state,
     () => {
       const evaluated: EvaluatedSuggestion[] = [];
@@ -344,7 +344,7 @@ function evaluateValue(
   const target = state.prepared.fieldById.get(targetRef.fieldId);
   if (target === undefined) return undefined;
   const mark = state.reader.taintMark();
-  const binderMark = state.evaluator.binderTaintMark();
+  const binderMark = state.evaluator.binderQuoteMark();
   let evaluated: Evaluated;
   try {
     evaluated = state.evaluator.evaluate(node);
@@ -360,7 +360,7 @@ function evaluateValue(
   // covers values derived from a withheld record too: `values`, `len` and aggregates can discard
   // the source metadata while retaining an answer the access boundary did not permit.
   if (
-    state.evaluator.touchedBinderWithheld(binderMark) ||
+    state.evaluator.touchedBinderQuote(binderMark) ||
     evaluated.withheldMembers !== undefined ||
     evaluated.withheldRows !== undefined ||
     state.reader.taintedSince(mark).length > 0

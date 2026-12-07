@@ -3698,7 +3698,7 @@
     },
     {
       "item": "row-scoped rules and ranking identity",
-      "reason": "An item-scoped rule answers once per row and needs the session identity a stateless vector does not carry, so the oracle refuses row scope rather than guessing it; the per-row measure fixture is recorded as a `hand` derivation for this reason.",
+      "reason": "An item-scoped rule answers once per row and needs the session identity a stateless vector does not carry, so the oracle refuses row scope rather than guessing it; the per-row measure fixture is recorded as a `hand` derivation for this reason. The `rowKey` such a result states is therefore outside the oracle's model too, which is why the identity a `write_only` key may not spell has no golden vector and is proved by the runtime suites instead.",
       "test": "packages/runtime/src/__tests__/item-rules.test.ts",
       "clauses": [],
       "diagnostics": []
@@ -3748,6 +3748,13 @@
     {
       "item": "submission projection and onHide exclusion",
       "reason": "The submission projection is a second document the evaluation does not report, and an oracle that modelled it would be reproducing a projection the report contract does not carry.",
+      "test": "packages/runtime/src/__tests__/no-disclosure.test.ts",
+      "clauses": [],
+      "diagnostics": []
+    },
+    {
+      "item": "disclosure tainting of message payloads",
+      "reason": "`params_of` evaluates a parameter and states the value its expression read. The oracle models the access answer and this session's writes for reads, but no disclosure taint for payloads: neither an `allowMaskedRead` lift nor a `write_only` value the session wrote is refused, so a payload the runtime withholds from a vector cannot be reproduced here. The runtime suite owns the withholding on every quoting surface — message parameters, suggestion values, presentation readouts and dataset lookup keys — for both answers.",
       "test": "packages/runtime/src/__tests__/no-disclosure.test.ts",
       "clauses": [],
       "diagnostics": []

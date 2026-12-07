@@ -93,16 +93,17 @@ function formStateOf(
   input: EvaluationInput,
   options: FormStateOptions,
 ): FormState {
+  const report = evaluation.runBody();
   return deriveFormState(
     compiled,
     {
-      report: evaluation.runBody(),
+      report,
       access: evaluation.accessWindow(),
       computed: evaluation.computedValues(),
       input,
       rowCounts: evaluation.rowCounts(),
       optionAvailability: evaluation.optionAvailability(),
-      undecided: evaluation.undecidedCauses(),
+      undecided: evaluation.undecidedCauses(report),
       layoutHidden: evaluation.layoutHidden(),
     },
     options,
@@ -495,7 +496,7 @@ export function evaluateGate(
     input,
     rowCounts: evaluation.rowCounts(),
     optionAvailability: evaluation.optionAvailability(),
-    undecided: evaluation.undecidedCauses(),
+    undecided: evaluation.undecidedCauses(report),
     layoutHidden: evaluation.layoutHidden(),
   };
   const factBlocked =

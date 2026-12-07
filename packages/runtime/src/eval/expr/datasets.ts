@@ -47,10 +47,28 @@ function outputMemberDomains(
 /** The evaluator operations the dataset built-ins need. */
 export interface DatasetContext {
   evaluate(node: ExprNode): Evaluated;
-  taintMark(): number;
-  touchedWithheld(mark: number): boolean;
+  /**
+   * The position of every stream a quoted value can arrive through: the reader's taint log and
+   * the binder reads built before it.
+   */
+  quoteMark(): QuoteMark;
+  /** Whether a read since `mark` named a value a payload may not quote. */
+  quotedSince(mark: QuoteMark): boolean;
   readonly lookups: LookupHost;
   recordResolution(resolution: SetResolution | LookupResolution): void;
+}
+
+/**
+ * One position in the two disclosure streams, taken together.
+ *
+ * A dataset operand becomes `lookups[].key`, `keys` or `asOf` in a sealed report, so it asks the
+ * quoting question about both: a declared path taints the reader's log, and a member a binder
+ * scope bound before this window opened taints the binder's counter. One mark covers both so a
+ * caller cannot measure one window against the other's stream.
+ */
+export interface QuoteMark {
+  readonly reader: number;
+  readonly binder: number;
 }
 
 /** The output record a decided row returns: a `PASS` row always carries one. */
@@ -120,12 +138,12 @@ function setMembership(
   asOfNode: ExprNode | undefined,
 ): Evaluated {
   if (valueNode === undefined) throw new AxiomError('ENGINE_ERROR', 'in_set takes two operands');
-  const valueMark = context.taintMark();
+  const valueMark = context.quoteMark();
   const operand = context.evaluate(valueNode);
   // The membership value becomes `lookups[].key`, so a value the report must withhold — hidden
-  // and excluded, or withheld from delivery by access — is not a key it can state: the question
-  // goes undecided and no provenance is recorded.
-  if (context.touchedWithheld(valueMark)) return valueOf(UNKNOWN);
+  // and excluded, refused by access, or a `write_only` value this session wrote — is not a key it
+  // can state: the question goes undecided and no provenance is recorded.
+  if (context.quotedSince(valueMark)) return valueOf(UNKNOWN);
   if (operand.kind === 'absent') return valueOf(UNKNOWN);
   if (isUndetermined(operand.value)) return operand;
   // A table the store cannot reach is `STALE_DATA` whichever shape the operand has: the
@@ -208,11 +226,11 @@ function keyValues(
     const values: ScalarWireValue[] = [];
     let undetermined: Undetermined | undefined;
     for (const item of node.items) {
-      const mark = context.taintMark();
+      const mark = context.quoteMark();
       const evaluated = context.evaluate(item);
       // A key member the report must withhold is a key it cannot state: the lookup is
       // undecided and records no provenance, rather than resolving on a withheld value.
-      if (context.touchedWithheld(mark)) {
+      if (context.quotedSince(mark)) {
         undetermined = foldUndetermined(undetermined, UNKNOWN);
         continue;
       }
@@ -239,9 +257,9 @@ function keyValues(
       ? { kind: 'values', values }
       : { kind: 'undetermined', value: valueOf(undetermined) };
   }
-  const mark = context.taintMark();
+  const mark = context.quoteMark();
   const evaluated = context.evaluate(node);
-  if (context.touchedWithheld(mark)) {
+  if (context.quotedSince(mark)) {
     return { kind: 'undetermined', value: valueOf(UNKNOWN) };
   }
   if (evaluated.kind === 'absent') {
@@ -275,11 +293,11 @@ function asOfValue(
       readonly value: Evaluated;
     } {
   if (node === undefined) return { kind: 'values', value: undefined };
-  const mark = context.taintMark();
+  const mark = context.quoteMark();
   const evaluated = context.evaluate(node);
   // An as-of date travels in the provenance, so a withheld value for it makes the call
   // undecided rather than quoting what the report must withhold.
-  if (context.touchedWithheld(mark)) {
+  if (context.quotedSince(mark)) {
     return { kind: 'undetermined', value: valueOf(UNKNOWN) };
   }
   if (evaluated.kind === 'absent' || evaluated.value === null) {

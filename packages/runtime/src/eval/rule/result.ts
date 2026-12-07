@@ -19,9 +19,15 @@ import { toWireValue } from '../../model/wire.js';
 import type { ReadRef } from '../../graph/index.js';
 import { fieldKey, permitsReadOf } from '../access/projection.js';
 import type { BudgetExceededError } from '../budget.js';
-import type { BinderScope, ScopedDelivery } from '../expr/binder.js';
+import type {
+  BinderScope,
+  BinderScopeResolver,
+  ScopedDelivery,
+  ScopedWithholding,
+} from '../expr/binder.js';
 import type { Evaluated } from '../expr/value.js';
 import type { EvaluationState } from './state.js';
+import { statedRowKey } from './current-row.js';
 import { recordEngineError } from './diagnostics.js';
 
 /** What one rule body produced: its result and any gate or screen section it owns. */
@@ -89,6 +95,7 @@ export function baseResult(
   severity: Severity,
   params: Readonly<Record<string, WireValue>> | undefined,
 ): RuleResult {
+  const rowKey = statedRowKey(state);
   return {
     ruleId: rule.ruleId,
     ruleHash: ruleHashOf(state, rule),
@@ -99,7 +106,7 @@ export function baseResult(
     status,
     ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
     ...(params === undefined ? {} : { params }),
-    ...(state.currentRowKey === undefined ? {} : { rowKey: state.currentRowKey }),
+    ...(rowKey === undefined ? {} : { rowKey }),
   };
 }
 
@@ -135,12 +142,15 @@ export function outcomeResult(
 /**
  * The field references one result states, with the row named for a read the item scope
  * made.
+ *
+ * A reference's `rowKey` is the row's identity, so it is stated only where that identity may be
+ * (`[ACCESS-1.3.4]`): the read is still attributed to the field it crossed.
  */
 export function fieldRefsOf(
   state: EvaluationState,
   readRefs: readonly ReadRef[],
 ): readonly FieldRef[] {
-  const rowKey = state.currentRowKey;
+  const rowKey = statedRowKey(state);
   return readRefs.map(
     (ref): FieldRef =>
       ref.rowScoped && rowKey !== undefined
@@ -182,47 +192,62 @@ export interface PayloadOwner {
 }
 
 /**
- * Whether delivery withholds the value one reference names, `[ACCESS-1.3.4]`.
+ * Whether the identity that names the rows of an array may be stated in an engine output.
  *
- * The answer weighs every declaration the target sits under and the row it belongs to, exactly
- * as the write guard and a writer's reported value do. It is the delivery question, never
- * `mayRead`: `allowMaskedRead` lifts a mask for expression reads and never for delivery.
+ * A natural key is the record's own data, so a key the access answer refuses to quote is one no
+ * report, diagnostic or derived row entry may spell (`[ACCESS-1.3.4]`, `[ACCESS-7.1.6]`): a
+ * `write_only` member — stored, or written in this session — is delivered to the rule and never
+ * stated. The rule still decides for each row; only which row it decided stays unstated. A
+ * host-assigned key is the manifest's rather than the record's, and a value-mode array's element is
+ * its own identity, so only a natural key member is asked here.
  */
-export function deliveryWithheld(state: EvaluationState, ref: FieldRef): boolean {
-  return withheldReference(state, ref.fieldId, ref.rowKey);
+export function rowIdentityStateable(state: EvaluationState, arrayField: CompiledField): boolean {
+  if (arrayField.rowKey?.mode !== 'natural') return true;
+  const identityFieldId = arrayField.rowKey.fieldId;
+  if (identityFieldId === undefined) return false;
+  // The key member's own answer, exactly as the derivation asks it: a row's key is the value of
+  // that declaration, so a container answer folded over its rows says nothing about the one
+  // member this identity *is* (`[ACCESS-1.3.1]`).
+  return !withheldField(state, 'quote', identityFieldId, undefined);
 }
 
-/** Whether delivery withholds one declared field, optionally for one row. */
+/** Whether one declared field's value is withheld, optionally for one row. */
 function withheldReference(
   state: EvaluationState,
+  withholding: ScopedWithholding,
   fieldId: string,
   rowKey: string | number | undefined,
 ): boolean {
   const walked = walkedDeclaration(state, fieldId);
-  if (walked === undefined) return false;
-  return withheldDeclarations(state, walked.declared, rowKey);
+  // A declaration no single path names has no answer to state. Delivery reads it as permitted
+  // because the read it guards already refused; a payload has no such guard, so it fails closed
+  // rather than quoting a value nothing named.
+  if (walked === undefined) return withholding === 'quote';
+  return withheldDeclarations(state, withholding, walked.declared, rowKey);
 }
 
 /**
- * Whether any declaration on one path withholds delivery for this reader.
+ * Whether any declaration on one path withholds its value for this reader.
  *
  * The path is the answer `reader.walked` states, never a single `fieldId`: an intrinsic member
  * such as `mime` is not a declared field, so asking the leaf alone would miss the masked array
  * that holds it. The answer is the same conjunction the write guard and a writer's reported value
- * use: a `visible` rule that excludes the field, a host redaction, or resolved access that does
- * not permit the read for the row named.
+ * use: a `visible` rule that excludes the field, and then — for a payload — the access answer
+ * that withholds delivery, or for one that quotes — the access answer that refuses quoting.
  */
 function withheldDeclarations(
   state: EvaluationState,
+  withholding: ScopedWithholding,
   declared: readonly string[],
   rowKey: string | number | undefined,
 ): boolean {
-  return declared.some((id) => withheldField(state, id, rowKey));
+  return declared.some((id) => withheldField(state, withholding, id, rowKey));
 }
 
-/** Whether one declaration withholds delivery, for a row or field-wide. */
+/** Whether one declaration's value is withheld, for a row or field-wide. */
 function withheldField(
   state: EvaluationState,
+  withholding: ScopedWithholding,
   fieldId: string,
   rowKey: string | number | undefined,
 ): boolean {
@@ -231,6 +256,7 @@ function withheldField(
   // the same one the disclosure taint asks, so a payload and a read cannot disagree about it.
   if (state.isWithheld(fieldId)) return true;
   const at: FieldRef = rowKey === undefined ? { fieldId } : { fieldId, rowKey };
+  if (withholding === 'quote') return !state.accessWindow.mayQuote(at);
   if (state.accessWindow.isRedacted(at)) return true;
   return !permitsReadOf(
     state.accessWindow.accessFor(at),
@@ -260,8 +286,7 @@ function walkedDeclaration(
  * A row scope is built before the payload, alternative or condition that reads it, so the
  * reader's disclosure taint recorded the array read before any of their marks. The resolver
  * restores that fact for a scope the host can no longer see: the binder asks it whether the
- * member a read names is delivered but withheld, and a consumer that would quote the read
- * drops it.
+ * member a read names is withheld, and a consumer that would quote the read drops it.
  *
  * The row keys are resolved before `visit` runs, so the read that names them cannot enter the
  * window a caller is about to mark. An array whose identity cannot name the row it is reading
@@ -274,8 +299,34 @@ export function withScopedDelivery<T>(
   visit: () => T,
   currentRowKey: string | number | undefined = state.currentRowKey,
 ): T {
+  return withScopedWithholding(state, 'delivery', visit, currentRowKey);
+}
+
+/**
+ * Runs `visit` with the quoting resolver installed on every binder scope in force.
+ *
+ * It is {@link withScopedDelivery} for a consumer that would quote the read into a payload: a
+ * `write_only` value this session wrote is delivered to the expression and is still not one a
+ * message parameter, a suggestion or a presentation readout may state (`[ACCESS-1.3.4]`). A
+ * consumer that only decides a boolean condition keeps the delivery answer, because the session
+ * write is exactly what lets `availableWhen` and `visibleWhen` decide.
+ */
+export function withScopedQuote<T>(
+  state: EvaluationState,
+  visit: () => T,
+  currentRowKey: string | number | undefined = state.currentRowKey,
+): T {
+  return withScopedWithholding(state, 'quote', visit, currentRowKey);
+}
+
+/** Installs one withholding's scoped resolver for the duration of `visit`. */
+function withScopedWithholding<T>(
+  state: EvaluationState,
+  withholding: ScopedWithholding,
+  visit: () => T,
+  currentRowKey: string | number | undefined,
+): T {
   const scopes = state.evaluator.scopes;
-  if (scopes.length === 0) return visit();
   const keysByOrigin = new Map<string, readonly (string | number)[] | undefined>();
   const keysFor = (origin: string): readonly (string | number)[] | undefined => {
     if (keysByOrigin.has(origin)) return keysByOrigin.get(origin);
@@ -292,40 +343,60 @@ export function withScopedDelivery<T>(
     keysByOrigin.set(origin, keys);
     return keys;
   };
-  const previous: { readonly scope: BinderScope; readonly at: ScopedDelivery | undefined }[] = [];
-  // The `try` wraps the resolve-and-install loop as well as the visit: `rowKeysOf` can raise,
-  // and a resolver installed on an earlier scope must not survive a later scope's failure.
+  const previous: {
+    readonly scope: BinderScope;
+    readonly slot: 'delivery' | 'quote';
+    readonly at: ScopedDelivery | undefined;
+  }[] = [];
+  // The two withholding questions live on separate slots, so a read inside this window answers
+  // this one and a predicate evaluating a boolean beside it keeps its own answer.
+  const slot = withholding;
+  const resolver: BinderScopeResolver = (scope) => {
+    const origin = scope.origin;
+    // A scope over an authored list names no declaration, so withholding asks nothing of it.
+    if (origin === undefined) return undefined;
+    const keys = keysFor(origin);
+    return (index, memberPath) => {
+      const rowKey = keys?.[index] ?? (index === scope.index ? currentRowKey : undefined);
+      if (rowKey === undefined) {
+        // A neighbour beyond the bound reads a decided empty value, so no row is asked of it.
+        if (index < 0 || index >= scope.elements.length) return undefined;
+        // Neither the array's identity nor the caller can name this row: a repeated business key
+        // or an unbracketed manifest. The two questions answer differently. Delivery is resolved
+        // per reference and a template rule states every row, so it fails closed. Quoting asks
+        // `mayQuote`, which folds the declaration's own answer, its row defaults and its row
+        // entries, so it states what no row restricts — withholding every read there would refuse
+        // `decide_keys(t, [m.member])` for every row of a record whose key merely repeats, which
+        // is data the report still decides about (`[IDENT-2.1.9]`).
+        return withholding === 'quote'
+          ? withheldScopedRead(state, 'quote', origin, undefined, memberPath)
+          : [];
+      }
+      return withheldScopedRead(state, withholding, origin, rowKey, memberPath);
+    };
+  };
+  const previousResolver = state.evaluator.installScopeResolver(slot, resolver);
+  // The `try` wraps installation as well as the visit: a resolver installed on an earlier scope
+  // must not survive a later scope's failure, and a scope created during the visit inherits the
+  // same answer through `enterBinderScope`.
   try {
     for (const scope of scopes) {
-      const origin = scope.origin;
-      // A scope over an authored list names no declaration, so delivery asks nothing of it.
-      if (origin === undefined) continue;
-      const keys = keysFor(origin);
-      previous.push({ scope, at: scope.delivery });
-      scope.delivery = (index, memberPath) => {
-        const rowKey = keys?.[index] ?? (index === scope.index ? currentRowKey : undefined);
-        if (rowKey === undefined) {
-          // A neighbour beyond the bound reads a decided empty value, so no row is asked of it.
-          if (index < 0 || index >= scope.elements.length) return undefined;
-          // Neither the array's identity nor the row the caller states can name this read. A
-          // field-wide answer could permit quoting a value a row-scoped rule withholds, so the
-          // resolver fails closed instead of granting.
-          return [];
-        }
-        return withheldScopedRead(state, origin, rowKey, memberPath);
-      };
+      if (scope.origin === undefined) continue;
+      previous.push({ scope, slot, at: scope[slot] });
+      scope[slot] = resolver(scope);
     }
     return visit();
   } finally {
     for (const entry of previous) {
-      if (entry.at === undefined) delete entry.scope.delivery;
-      else entry.scope.delivery = entry.at;
+      if (entry.at === undefined) delete entry.scope[entry.slot];
+      else entry.scope[entry.slot] = entry.at;
     }
+    state.evaluator.installScopeResolver(slot, previousResolver);
   }
 }
 
 /**
- * The member paths delivery withholds below one scoped read, relative to that read.
+ * The member paths one withholding withholds below one scoped read, relative to that read.
  *
  * An empty list states the read's own value is withheld (a lifted scalar mask); paths state
  * withheld members of a delivered record or row payload. `undefined` states nothing is
@@ -333,6 +404,7 @@ export function withScopedDelivery<T>(
  */
 function withheldScopedRead(
   state: EvaluationState,
+  withholding: ScopedWithholding,
   origin: string,
   rowKey: string | number | undefined,
   memberPath: string,
@@ -343,8 +415,8 @@ function withheldScopedRead(
     // The container's own delivery answer comes first: a member-less array (an array of
     // `media_ref` or `money`, or a scalar list) has no declared fields, so walking descendants
     // would answer "nothing withheld" for a value the container itself withholds.
-    if (withheldReference(state, field.fieldId, rowKey)) return [];
-    const paths = withheldDescendants(state, field, rowKey, '');
+    if (withheldReference(state, withholding, field.fieldId, rowKey)) return [];
+    const paths = withheldDescendants(state, withholding, field, rowKey, '');
     return paths.length === 0 ? undefined : paths;
   }
   const walked = state.reader.walked(`${origin}.${memberPath}`);
@@ -352,14 +424,15 @@ function withheldScopedRead(
   // Every declaration the path crosses is weighed, exactly as a read of the whole record is:
   // an intrinsic member such as `mime` is not itself a declared field, so asking only the leaf
   // would let a masked array deliver its payload anyway.
-  if (withheldDeclarations(state, walked.declared, rowKey)) return [];
-  const paths = withheldDescendants(state, walked.field, rowKey, '');
+  if (withheldDeclarations(state, withholding, walked.declared, rowKey)) return [];
+  const paths = withheldDescendants(state, withholding, walked.field, rowKey, '');
   return paths.length === 0 ? undefined : paths;
 }
 
-/** The dotted paths below one declaration that delivery withholds, relative to it. */
+/** The dotted paths below one declaration that one withholding withholds, relative to it. */
 function withheldDescendants(
   state: EvaluationState,
+  withholding: ScopedWithholding,
   field: CompiledField,
   rowKey: string | number | undefined,
   prefix: string,
@@ -367,8 +440,8 @@ function withheldDescendants(
   const paths: string[] = [];
   for (const member of field.fields ?? []) {
     const path = prefix === '' ? member.fieldId : `${prefix}.${member.fieldId}`;
-    if (withheldReference(state, member.fieldId, rowKey)) paths.push(path);
-    else paths.push(...withheldDescendants(state, member, rowKey, path));
+    if (withheldReference(state, withholding, member.fieldId, rowKey)) paths.push(path);
+    else paths.push(...withheldDescendants(state, withholding, member, rowKey, path));
   }
   return paths;
 }
@@ -384,9 +457,9 @@ export function paramsOf(
   // but must not become the missing or refused input that readiness attributes to the outcome.
   state.reader.enterPayload();
   try {
-    return withScopedDelivery(state, () => {
+    return withScopedQuote(state, () => {
       const mark = state.reader.taintMark();
-      const binderMark = state.evaluator.binderTaintMark();
+      const binderMark = state.evaluator.binderQuoteMark();
       const params: Record<string, WireValue> = {};
       for (const [name, node] of Object.entries(nodes)) {
         let evaluated: Evaluated;
@@ -419,14 +492,14 @@ export function paramsOf(
           return undefined;
         }
       }
-      // A parameter that read a value the report must withhold (a hidden, excluded field, or one
-      // whose resolved access withholds delivery) is the one place a report would quote it. A
-      // binder read is the same fact for a row scope built before this window; the parameter list
-      // is message payload, so the provenance-free answer is to state no payload rather than a
-      // partially redacted one.
+      // A parameter that read a value the report must withhold — a hidden, excluded field, a
+      // field whose access withholds delivery, or a `write_only` value this session wrote — is the
+      // one place a report would quote it. A binder read is the same fact for a row scope built
+      // before this window; the parameter list is message payload, so the provenance-free answer
+      // is to state no payload rather than a partially redacted one.
       if (
         state.reader.taintedSince(mark).length > 0 ||
-        state.evaluator.touchedBinderWithheld(binderMark)
+        state.evaluator.touchedBinderQuote(binderMark)
       ) {
         return undefined;
       }

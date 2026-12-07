@@ -22,6 +22,15 @@ import { permitsUserWrite } from './write.js';
 import { accessFor, projectAccessEntries, resolveOverlay, ruleReadFor } from './overlay.js';
 
 /**
+ * The session writes quoting never sees.
+ *
+ * A session write unlocks delivery: the editing control, the rules and the submission projection
+ * read the value the respondent typed. It never unlocks a payload that would state that value, so
+ * the quoting answer resolves the same projection against this empty set.
+ */
+const NO_SESSION_WRITES: ReadonlySet<string> = new Set();
+
+/**
  * One evaluation's access answer, resolved once.
  *
  * The window is the only place a read asks "may I see this": the reader, a gate's input
@@ -47,6 +56,17 @@ export interface AccessWindow {
   accessFor(ref: FieldRef): FieldAccess;
   /** Whether a *rule* may read one reference; `allowMaskedRead` applies here and only here. */
   mayRead(ref: FieldRef): boolean;
+  /**
+   * Whether a payload may quote one reference's value, `[ACCESS-1.3.4]`.
+   *
+   * It is the quoting question, never the read question. A value this session wrote is readable
+   * and deliverable, and still not one a message parameter, a suggestion, a presentation readout
+   * or a lookup key may state. The answer resolves the same projection with no session writes at
+   * all, so a `write_only` entry — field-wide, row-exact or template, and whether the value is
+   * stored or written — is never quotable, exactly as `allowMaskedRead` never lifts quoting. A
+   * redacted reference is not quotable either: that value is the server's.
+   */
+  mayQuote(ref: FieldRef): boolean;
   /** The delivery answer a UI binding renders: access, readability and writability. */
   field(ref: FieldRef): FieldAccessState;
   /** The projection and session writes a submission reads, so the two cannot disagree. */
@@ -339,6 +359,18 @@ export function createAccessWindow(
       if (overlay !== undefined) return ruleReadFor(overlay, ref, sessionWriteKeys);
       const access = resolve(ref);
       return permitsReadOf(access, fieldKey(ref), sessionWriteKeys);
+    },
+    mayQuote(ref) {
+      // Resolving the projection with no session writes reuses the row-fold algebra `accessFor`
+      // uses, so a container carrying one withheld row fails closed here as a whole.
+      return (
+        !isRedacted(ref) &&
+        permitsReadOf(
+          resolveProjectedAccess(projection, ref, NO_SESSION_WRITES),
+          fieldKey(ref),
+          NO_SESSION_WRITES,
+        )
+      );
     },
     field(ref) {
       const access = resolve(ref);

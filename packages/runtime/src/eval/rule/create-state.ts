@@ -164,6 +164,7 @@ export function createEvaluationState(
     ruleDiagnostics: new Map(),
     currentRule: undefined,
     currentRowKey: undefined,
+    currentRowStateable: false,
     relevanceDiagnostics: new Set(),
     diagnosticOwners: new Map(),
     gateDenialsByRule: new Map(),
