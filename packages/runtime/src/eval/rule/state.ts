@@ -56,6 +56,12 @@ export interface EvaluationState {
   readonly isWithheld: (fieldId: string) => boolean;
   /** The one access answer this evaluation resolved, so the report and every read share it. */
   readonly accessWindow: AccessWindow;
+  /**
+   * Whether any field in this evaluation can be withheld from quoting — by `onHide: 'exclude'`,
+   * redaction, a non-readable access level, or an ambiguous declaration id. When false, every
+   * scoped quoting check is provably permitted and `withScopedQuote` skips resolver installation.
+   */
+  readonly quoteWithholdingActive: boolean;
   readonly evaluator: ExpressionEvaluator;
   readonly diagnostics: Diagnostic[];
   /**
@@ -80,6 +86,14 @@ export interface EvaluationState {
    * while it is set name that row, so no row's answer can be reported against another.
    */
   currentRowKey: string | number | undefined;
+  /**
+   * Whether an engine output may state `currentRowKey`.
+   *
+   * A natural key is the record's own data, so a key the access answer refuses to quote is one no
+   * result, diagnostic or derived row entry may spell (`ACCESS-1.3.4`) while every one of them
+   * still decides the row it names. It is bound with the key and never set alone.
+   */
+  currentRowStateable: boolean;
   /**
    * The diagnostics a `visible` rule recorded while it was evaluated to answer an
    * `is_relevant` question. They stay in the report — they are facts about

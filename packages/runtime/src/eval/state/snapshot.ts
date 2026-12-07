@@ -156,7 +156,7 @@ export function evaluateForm(
     input,
     rowCounts: evaluation.rowCounts(),
     optionAvailability: evaluation.optionAvailability(),
-    undecided: evaluation.undecidedCauses(),
+    undecided: evaluation.undecidedCauses(report),
     // Presentation is the authority for a section predicate; this evaluation owns the reader
     // that answers it, so readiness and the painted page cannot disagree about the same record.
     layoutHidden: evaluation.layoutHidden(),

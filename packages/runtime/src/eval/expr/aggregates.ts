@@ -17,6 +17,7 @@ import type { EqualityScope, SequenceElement } from '../../expr/sequences.js';
 import { foldUndetermined, outcomeToValue } from './operands.js';
 import { valueOf, withheldRowsOf } from './value.js';
 import type { Evaluated, EvaluatedValue } from './value.js';
+import type { QuoteMark } from './datasets.js';
 
 /** The built-ins whose operand may be a comprehension. */
 export type AggregateOperator =
@@ -54,6 +55,12 @@ export interface AggregateContext {
   recordItemMembersOf(path: string): Readonly<Record<string, LiteralDomain>> | undefined;
   /** The comprehension scopes currently in force, innermost last. */
   readonly scopes: BinderScope[];
+  /** Enters a new scope with the active consumers' withholding answers installed. */
+  enterBinderScope(scope: BinderScope): void;
+  /** Marks both disclosure streams before a comprehension source is produced. */
+  quoteMark(): QuoteMark;
+  /** Whether producing one source element read a value quoting refuses. */
+  quotedSince(mark: QuoteMark): boolean;
 }
 
 /**
@@ -127,8 +134,12 @@ export function forEachElement(
     index: 0,
     ...(source.withheld === undefined ? {} : { withheld: source.withheld }),
     ...(source.undetermined === undefined ? {} : { undetermined: source.undetermined }),
+    ...(source.quoteWithheld === undefined ? {} : { quoteWithheld: source.quoteWithheld }),
   };
-  context.scopes.push(scope);
+  // A scope created during evaluation inherits the withholding answer the consumer in force
+  // installed, so a comprehension over an array a payload may not quote binds elements that are
+  // not quotable one at a time (`ACCESS-1.3.4`).
+  context.enterBinderScope(scope);
   const depth = context.beginComprehension();
   try {
     // Depth zero is the comprehension the rule itself reads: its declared source is the work
@@ -183,8 +194,13 @@ function sequenceOf(context: AggregateContext, node: ExprNode): EvaluatedSequenc
     // An authored literal reaches the compiler's source-token budget first; only a hand-built
     // artifact can carry enough items to reach this cap.
     context.refuseElements(node.items.length);
+    const quoteWithheld: boolean[] = [];
     const elements = node.items.map((item) => {
+      // A list source has no declaration a scoped resolver can ask later. Mark each element's own
+      // production so the binder carries the fact after the source read has left the stream's window.
+      const quoteMark = context.quoteMark();
       const evaluated = context.evaluate(item);
+      quoteWithheld.push(context.quotedSince(quoteMark));
       if (evaluated.kind === 'absent') return valueOf(UNKNOWN);
       // A record field read carries its value and its closed members, but not each member's
       // declared domain. A keyed aggregate over a list literal needs them, and the element's
@@ -201,9 +217,12 @@ function sequenceOf(context: AggregateContext, node: ExprNode): EvaluatedSequenc
       origin: undefined,
       elementDomains: elementDomainsOf(elements),
       ...(withheld === undefined ? {} : { withheld }),
+      ...(quoteWithheld.some(Boolean) ? { quoteWithheld } : {}),
     };
   }
+  const sourceQuoteMark = context.quoteMark();
   const evaluated = context.evaluate(node);
+  const sourceQuoteWithheld = context.quotedSince(sourceQuoteMark);
   if (evaluated.kind === 'absent') return { kind: 'undetermined', value: valueOf(UNKNOWN) };
   if (isUndetermined(evaluated.value)) return { kind: 'undetermined', value: evaluated };
   if (evaluated.value === null) return { kind: 'undetermined', value: valueOf(UNKNOWN) };
@@ -257,6 +276,11 @@ function sequenceOf(context: AggregateContext, node: ExprNode): EvaluatedSequenc
     ...(evaluated.undeterminedRows === undefined
       ? {}
       : { undetermined: evaluated.undeterminedRows }),
+    // A computed source with no declaration cannot answer per-element access later. If producing
+    // it read an unquotable value, fail closed for its elements rather than losing that fact.
+    ...(origin === undefined && sourceQuoteWithheld
+      ? { quoteWithheld: evaluated.value.map(() => true) }
+      : {}),
   };
 }
 

@@ -61,11 +61,14 @@ export interface ExpressionHost {
    */
   rowKeyOf(arrayPath: string, index: number): string | number | undefined;
   /**
-   * Marks the current position in the disclosure-taint stream. A read of a hidden, excluded
-   * field taints the stream so a caller can keep the value out of the report.
+   * Marks the current position in the disclosure-taint stream. A read of a value a payload may
+   * not state taints the stream so a caller can keep that value out of the report.
    */
   taintMark?(): number;
-  /** The hidden, excluded fields a read since `mark` touched. */
+  /**
+   * The fields a read since `mark` touched whose value a payload must not state: a hidden and
+   * excluded one, one delivery withholds, or a `write_only` value this session wrote.
+   */
   taintedSince?(mark: number): readonly string[];
   /**
    * Records that the rule in force read an input that held no decided value, `RULES-2.1.1`.

@@ -169,6 +169,13 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
     this.computed = computed;
     this.declarationPaths = buildDeclarationPaths(index.fieldsByPath);
     this.memo = new ReadMemo(index);
+    // The declarations a session write unlocks for delivery and not for quoting. Resolving it once
+    // keeps the per-read answer a set hit, and it is the one way a delivered array cell can carry
+    // a value a payload must not state.
+    const sessionWrittenUnquotable = new Set<string>();
+    for (const ref of input.sessionWrites ?? []) {
+      if (!access.mayQuote(ref)) sessionWrittenUnquotable.add(ref.fieldId);
+    }
     this.withheldTaint = new WithheldTaint(
       withheld,
       (path) => this.walked(path),
@@ -179,6 +186,11 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
         const ref: FieldRef = { fieldId };
         return !permitsReadOf(access.accessFor(ref), fieldKey(ref), access.sessionWriteKeys);
       },
+      // Quoting refuses a `write_only` value this session wrote, and nothing `allowMaskedRead`
+      // lifts. A redacted field stays off this stream because its value travels as `DEFERRED` on
+      // the value channel, which every quoting caller already refuses.
+      (fieldId) => !access.isRedacted({ fieldId }) && !access.mayQuote({ fieldId }),
+      (fieldId) => sessionWrittenUnquotable.has(fieldId),
     );
     this.overlay = new ComputedReads(computed, this.declarationPaths, (fieldId) =>
       this.index.assignedRowKeys?.(fieldId),
@@ -285,11 +297,23 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
 
   /**
    * The withheld fields a read since `mark` touched, deduplicated and in read order. An empty
-   * list means no value the report must withhold was read: a hidden-and-excluded field, or a
-   * field whose resolved access withholds delivery.
+   * list means no value the report must withhold was read: a hidden-and-excluded field, a field
+   * whose resolved access withholds delivery, or a `write_only` value this session wrote, which
+   * delivery unlocks and quoting does not.
    */
   taintedSince(mark: number): readonly string[] {
     return this.withheldTaint.since(mark);
+  }
+
+  /**
+   * The fields a read since `mark` touched whose value *delivery* withholds.
+   *
+   * It is the same stream as {@link taintedSince} without the quote-only entries, so a caller that
+   * decides a boolean condition rather than stating a payload keeps the answer a session write
+   * unlocks (`[ACCESS-1.3.1]`).
+   */
+  deliveryTaintedSince(mark: number): readonly string[] {
+    return this.withheldTaint.deliverySince(mark);
   }
 
   /** Records the withheld fields one path's read touched, with the sideband it removed. */

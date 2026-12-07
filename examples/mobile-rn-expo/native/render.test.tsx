@@ -9,6 +9,7 @@ import {
   useField,
   useForm,
   useFormState,
+  useFormatMessage,
 } from '@azx-pbc/axiom-react';
 import type {
   FormHandle,
@@ -3366,5 +3367,119 @@ describe('hidden record and repeating-row members', () => {
     );
 
     expect(container.innerHTML).toBe('');
+  });
+});
+
+describe('write_only diagnostic message non-disclosure on native', () => {
+  it('never renders a session-written write_only password value in ErrorSummary or field error detail', () => {
+    const schema: CompiledSchema = {
+      schemaId: 's_native_write_only_password_error',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password', labelKey: 'field.pin' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_pin_min',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_echo',
+          expr: {
+            kind: 'compare',
+            op: '>=',
+            args: [
+              { kind: 'call', op: 'len', args: [{ kind: 'path', path: 'f_pin' }] },
+              { kind: 'literal', domain: 'integer', value: 12 },
+            ],
+          },
+          params: { pin: { kind: 'path', path: 'f_pin' } },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'section.auth',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_pin', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'section.auth': {
+          en: {
+            source: 'Authentication',
+            nodes: [{ kind: 'content', value: 'Authentication' }],
+            locale: 'en',
+          },
+        },
+        'field.pin': {
+          en: {
+            source: 'Access PIN',
+            nodes: [{ kind: 'content', value: 'Access PIN' }],
+            locale: 'en',
+          },
+        },
+        'validate.pin_echo': {
+          en: {
+            source: 'The PIN reads {pin}',
+            nodes: [
+              { kind: 'content', value: 'The PIN reads ' },
+              { kind: 'argument', name: 'pin' },
+            ],
+            locale: 'en',
+          },
+        },
+      },
+    };
+
+    function Harness(): ReactElement {
+      const translate = useFormatMessage('en');
+      const form = useForm();
+      return (
+        <>
+          <ErrorSummary fields={schema.fields} translate={translate} />
+          <RenderedForm fields={schema.fields} translate={translate} />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void form.handleSubmit(() => undefined);
+            }}
+          >
+            <Text>Submit</Text>
+          </Pressable>
+        </>
+      );
+    }
+
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{}}
+        access={[{ fieldId: 'f_pin', access: 'write_only' }]}
+        idPrefix="native-wo-pin"
+        idFactory={seededIdFactory('native-wo-pin')}
+      >
+        <Harness />
+      </FormProvider>,
+    );
+
+    const control = screen.getByTestId('control:f_pin:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('expected masked password input');
+    expect(input.type).toBe('password');
+
+    fireEvent.change(input, { target: { value: 'PIN-9931' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    // The masked input retains the session-written value and the blocking rule fires,
+    // yet neither ErrorSummary nor the field error detail may print the secret in plain text.
+    expect(input.value).toBe('PIN-9931');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(container.textContent).not.toContain('PIN-9931');
   });
 });

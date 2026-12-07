@@ -31,6 +31,7 @@ import {
   MARKERS,
   compare,
   at,
+  compiled,
   exact,
   overlay,
   withheldInput,
@@ -235,6 +236,80 @@ describe('a withheld value is never amplified', () => {
       expect(keyMember?.rows ?? []).toEqual([]);
     },
   );
+
+  it('states no session-written write_only natural key in rule results or row state', () => {
+    const schema = compiled({
+      schemaId: 'security_session_written_row_identity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'password' },
+            { fieldId: 'f_cell', primitive: 'string', control: 'text' },
+            { fieldId: 'f_optional', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_cell',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_cell',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm',
+          expr: compare('==', at('$it.f_cell'), at('$it.f_cell')),
+        },
+        {
+          ruleId: 'r_undecided',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_optional',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm',
+          expr: compare('==', at('$it.f_optional'), {
+            kind: 'literal',
+            domain: 'string',
+            value: 'filled',
+          }),
+        },
+      ],
+      messages: { m: { en: 'The row is invalid.' } },
+    });
+    const input: EvaluationInput = {
+      values: { f_rows: [{ f_key: MARKERS.rowKey, f_cell: 'open' }] },
+      overlay: overlay([exact('f_key', 'write_only')]),
+      sessionWrites: [{ fieldId: 'f_key', rowKey: MARKERS.rowKey }],
+    };
+
+    // The rules still answer for their row; not one engine output spells which row that is.
+    const report = evaluate(schema, input, {});
+    const state = describeFormState(schema, input, {});
+    const snapshot = evaluateForm(schema, input, {});
+    expect({
+      ruleCount: report.rules.length,
+      ruleKeysWithheld: report.rules.every((result) => result.rowKey === undefined),
+      reportOmitsKey: !canonicalText(report).includes(MARKERS.rowKey),
+      rowStateOmitsKey: !canonicalText(state).includes(MARKERS.rowKey),
+    }).toEqual({
+      ruleCount: 2,
+      ruleKeysWithheld: true,
+      reportOmitsKey: true,
+      rowStateOmitsKey: true,
+    });
+    // Readiness keeps the missing-input cause, keyed without the identity the report cannot state.
+    expect(snapshot.undecided.get('r_undecided')).toEqual([
+      { refused: false, missingInput: true, handoff: false, engineError: false },
+    ]);
+  });
 
   it('still addresses rows when only a sibling cell is withheld', () => {
     // The negative control: withholding a cell is not withholding the identity.

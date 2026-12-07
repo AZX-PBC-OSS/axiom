@@ -1,5 +1,6 @@
 import { ProvenanceLedger } from '../../lookup/pass.js';
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
+import type { CompiledField } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import { toEvaluationContext, toLookupPort } from '../../model/wire.js';
 import { budgetForSchema } from '../budget.js';
@@ -43,6 +44,40 @@ export interface EvaluationOptions {
    * the evaluation reading one answer instead of resolving the overlay twice.
    */
   readonly accessWindow?: AccessWindow;
+}
+
+/**
+ * Whether any declaration in this evaluation can be refused by the quoting check.
+ *
+ * Quoting refuses only a field hidden with `onHide: 'exclude'`, a redacted reference, an entry
+ * outside `read_write`/`read_only`, or a duplicate field id whose declaration path fails closed.
+ * Computing this once per evaluation lets unrestricted item-rule hot paths skip per-read quoting
+ * walks without weakening any withholding rule.
+ */
+function hasUnquotableAccess(
+  accessWindow: AccessWindow,
+  redactedCount: number,
+  fieldsByPath: ReadonlyMap<string, CompiledField>,
+): boolean {
+  if (redactedCount > 0 || accessWindow.redactedFields().size > 0) return true;
+  const { access } = accessWindow.snapshotAccess();
+  for (const level of access.entries.values()) {
+    if (level !== 'read_write' && level !== 'read_only') return true;
+  }
+  if (access.rowDefaults !== undefined) {
+    for (const level of access.rowDefaults.values()) {
+      if (level !== 'read_write' && level !== 'read_only') return true;
+    }
+  }
+  for (const rows of access.rowEntries.values()) {
+    if (rows.some((row) => row.access !== 'read_write' && row.access !== 'read_only')) return true;
+  }
+  const seen = new Set<string>();
+  for (const field of fieldsByPath.values()) {
+    if (seen.has(field.fieldId)) return true;
+    seen.add(field.fieldId);
+  }
+  return false;
 }
 
 /**
@@ -91,6 +126,9 @@ export function createEvaluationState(
   const columnsOf = declaredColumnsOf(env.lookup);
   const accessWindow =
     options.accessWindow ?? createAccessWindow(compiled.fields, checkedInput, env);
+  const quoteWithholdingActive =
+    prepared.withholdable.size > 0 ||
+    hasUnquotableAccess(accessWindow, checkedInput.redacted?.length ?? 0, prepared.fieldsByPath);
   // The callbacks below outlive this function's first statements and read the state they are
   // part of: a refusal is recorded against it, and a visibility question asks its rules. It is
   // assigned before any read reaches the reader or the evaluator.
@@ -153,6 +191,7 @@ export function createEvaluationState(
     isVisible: (fieldId) => isFieldVisible(state, fieldId),
     isWithheld: (fieldId) => isWithheldField(state, fieldId),
     accessWindow,
+    quoteWithholdingActive,
     evaluator,
     diagnostics: [],
     provenance,
@@ -164,6 +203,7 @@ export function createEvaluationState(
     ruleDiagnostics: new Map(),
     currentRule: undefined,
     currentRowKey: undefined,
+    currentRowStateable: false,
     relevanceDiagnostics: new Set(),
     diagnosticOwners: new Map(),
     gateDenialsByRule: new Map(),

@@ -19,7 +19,13 @@ import type { Evaluated, EvaluatedValue } from './expr/value.js';
 import { valueOf } from './expr/value.js';
 import { optionCodeValue } from './options.js';
 import { withoutUnreadableMembers } from './reader/member-access.js';
-import { deliveryWithheld, paramsOf, withScopedDelivery } from './rule/result.js';
+import { bindRow, restoreRow, saveRow, statedRowKey } from './rule/current-row.js';
+import {
+  paramsOf,
+  rowIdentityStateable,
+  withScopedDelivery,
+  withScopedQuote,
+} from './rule/result.js';
 import type { EvaluationState } from './rule/state.js';
 import { noteAvailabilityCondition } from './state/measurement.js';
 import { evaluateSuggestions } from './suggestions.js';
@@ -279,15 +285,11 @@ class RowScopes {
     });
     const withheld =
       read.withheldRows ?? rowKeys.map((rowKey) => state.reader.withheldAt(arrayPath, rowKey));
-    // A natural key delivery withholds must not name a row: keying the binding by it would put
-    // the key in the snapshot and a readiness blocker. The row keeps its position so the other
-    // rows, and a condition reading a neighbour, still address the record it states.
-    const addressed = addressing.rows.flatMap((row, index) =>
-      identity !== undefined && deliveryWithheld(state, { fieldId: identity, rowKey: row.rowKey })
-        ? []
-        : [{ row, index }],
-    );
-    return addressed.map(({ row, index }) => ({
+    // A row identity the access answer refuses must not name a row: keying the binding by it
+    // would put the key in the snapshot and a readiness blocker. The row keeps its position so
+    // the other rows, and a condition reading a neighbour, still address the record it states.
+    if (!rowIdentityStateable(state, array)) return [];
+    return addressing.rows.map((row, index) => ({
       arrayFieldId: array.fieldId,
       rowKey: row.rowKey,
       index,
@@ -431,25 +433,21 @@ function rowsBesideRefusal(
     const element = item === undefined ? valueOf(UNKNOWN) : valueOf(readable.rows[0] ?? values);
     elements.push({ ...element, closedMembers: memberIds });
   }
-  const identity = array.rowKey?.mode === 'natural' ? array.rowKey.fieldId : undefined;
   const ordered = withheld.some((row) => row.length > 0) ? withheld : undefined;
   const pending = undetermined.some((row) => row.length > 0) ? undetermined : undefined;
+  // A row identity the access answer refuses names no row, exactly as `RowScopes.build` decides
+  // it for the list it managed to read.
+  if (!rowIdentityStateable(state, array)) return { scopes: [], unaddressable: false };
   return {
-    scopes: addressing.rows.flatMap((row, index) =>
-      identity !== undefined && deliveryWithheld(state, { fieldId: identity, rowKey: row.rowKey })
-        ? []
-        : [
-            {
-              arrayFieldId: array.fieldId,
-              rowKey: row.rowKey,
-              index,
-              elements,
-              withheld: ordered,
-              undetermined: pending,
-              ...(undecided === undefined ? {} : { undecided }),
-            },
-          ],
-    ),
+    scopes: addressing.rows.map((row, index) => ({
+      arrayFieldId: array.fieldId,
+      rowKey: row.rowKey,
+      index,
+      elements,
+      withheld: ordered,
+      undetermined: pending,
+      ...(undecided === undefined ? {} : { undecided }),
+    })),
     unaddressable: false,
   };
 }
@@ -531,7 +529,7 @@ function evaluateBinding(
       // large form turns its later rows UNKNOWN after the earlier ones spend it.
       const previous = state.evaluator.beginRule();
       try {
-        const answer = availabilityOf(state, field, option, index, held, row?.scope.rowKey);
+        const answer = availabilityOf(state, field, option, index, held);
         if (answer !== undefined) answers.push(answer);
       } finally {
         state.evaluator.endRule(previous);
@@ -547,19 +545,25 @@ function evaluateBinding(
     };
   };
   if (row === undefined) return evaluate();
-  const previousRow = state.currentRowKey;
-  state.currentRowKey = row.scope.rowKey;
+  const array = state.prepared.fieldById.get(row.scope.arrayFieldId);
+  if (array === undefined) return evaluate();
+  const previousRow = saveRow(state);
+  bindRow(state, row.scope.rowKey, rowIdentityStateable(state, array));
   try {
     return state.evaluator.withItemScope(
       state.reader.declarationPathOf(row.scope.arrayFieldId),
       row.scope.elements,
       row.scope.index,
-      evaluate,
+      // The row was read before this condition ran, so its quoting answer travels with the
+      // binder rather than with the reader: an alternative or dataset operand naming a member
+      // this session wrote must not be sealed (`ACCESS-1.3.4`). A boolean condition keeps the
+      // delivery answer it installs over this one.
+      () => withScopedQuote(state, evaluate),
       row.scope.withheld,
       row.scope.undetermined,
     );
   } finally {
-    state.currentRowKey = previousRow;
+    restoreRow(state, previousRow);
   }
 }
 
@@ -576,7 +580,6 @@ function availabilityOf(
   option: FieldOption,
   index: number,
   held: readonly WireValue[],
-  currentRowKey: string | number | undefined,
 ): OptionAvailabilityAnswer | undefined {
   if (option.availableWhen === undefined) return undefined;
   noteAvailabilityCondition();
@@ -607,7 +610,7 @@ function availabilityOf(
   const at = `$.fields.${field.fieldId}.options[${String(index)}]`;
   const params = paramsOf(state, option.unavailableParams, { at: `${at}.unavailableParams` });
   const alternatives = holdsOption(field, option.code, held)
-    ? evaluateSuggestions(state, option.suggests ?? [], currentRowKey)
+    ? evaluateSuggestions(state, option.suggests ?? [], statedRowKey(state))
     : { suggestions: [] };
   return {
     code: option.code,
@@ -652,16 +655,17 @@ interface AvailabilityOutcome {
 function outcomeOf(state: EvaluationState, node: ExprNode): AvailabilityOutcome {
   return withScopedDelivery(state, () => {
     const mark = state.reader.taintMark();
-    const binderMark = state.evaluator.binderTaintMark();
+    const binderMark = state.evaluator.binderDeliveryMark();
     try {
       const status = state.evaluator.statusOf(state.evaluator.evaluate(node));
       // A row scope outlives the reader read that built it, so a revoked member a lifted read
-      // delivered is only visible to the binder's own stream. Either answer is a read this
-      // device may not state, and an availability condition on it decides nothing.
+      // delivered is only visible to the binder's own stream. Either answer is a value *delivery*
+      // withholds — a `write_only` value this session wrote is delivered, so it still decides
+      // (`[ACCESS-1.3.1]`) — and an availability condition on a withheld one decides nothing.
       return {
         status:
-          state.reader.taintedSince(mark).length > 0 ||
-          state.evaluator.touchedBinderWithheld(binderMark)
+          state.reader.deliveryTaintedSince(mark).length > 0 ||
+          state.evaluator.touchedBinderDelivery(binderMark)
             ? 'UNKNOWN'
             : status,
         raised: false,

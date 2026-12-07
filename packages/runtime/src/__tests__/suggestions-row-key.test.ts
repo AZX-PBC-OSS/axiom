@@ -5,6 +5,7 @@ import type {
   CompiledSchema,
   EvaluationInput,
 } from '@azx-pbc/axiom-runtime';
+import { bindRow } from '../eval/rule/current-row.js';
 import { createEvaluationState } from '../eval/rule/create-state.js';
 import { withScopedDelivery } from '../eval/rule/result.js';
 import { evaluateSuggestions } from '../eval/suggestions.js';
@@ -63,7 +64,7 @@ describe('the row an alternative is evaluated against', () => {
     );
     // The isolate is reused across verdicts, so a row written into it would answer for one this
     // call never judged. The argument is the row this evaluation names.
-    state.currentRowKey = 'state-row';
+    bindRow(state, 'state-row', true);
     expect(evaluateSuggestions(state, [DROP_CURRENT], 'argument-row').suggestions).toEqual([
       {
         labelKey: 'm.alt.drop',

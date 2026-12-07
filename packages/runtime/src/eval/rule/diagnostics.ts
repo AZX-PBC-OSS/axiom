@@ -2,6 +2,7 @@ import { diagnosticDoc } from '../../expr/diagnostics.js';
 import type { Diagnostic, DiagnosticCode, Severity } from '../../model/types.js';
 import type { AxiomError } from '../../model/errors.js';
 import { diagnosticOfEngineError } from '../error-diagnostic.js';
+import { statedRowKey } from './current-row.js';
 import type { EvaluationState } from './state.js';
 
 /** Records one diagnostic, naming the row in force and the rule it arose under. */
@@ -21,11 +22,12 @@ export function recordDiagnostic(
 ): void {
   const doc = diagnosticDoc(code);
   const { severity, ...rest } = context;
+  const rowKey = statedRowKey(state);
   const diagnostic: Diagnostic = {
     code,
     severity: severity ?? doc.severity,
     messageKey: doc.messageKey,
-    ...(state.currentRowKey === undefined ? {} : { rowKey: state.currentRowKey }),
+    ...(rowKey === undefined ? {} : { rowKey }),
     ...rest,
   };
   state.diagnostics.push(diagnostic);

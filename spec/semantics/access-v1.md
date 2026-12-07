@@ -45,7 +45,10 @@ and `hydrate`/`sync` confirm only an unchanged value.
 written in the current session, or a stored value the host names in `sessionWrites` to resume a
 draft it is allowed to read, so a format check on a newly typed value still runs. A stored or
 hydrated value that neither the session nor `sessionWrites` names is never shown, never sent to
-subscriptions or diagnostics, and never exported.
+subscriptions or diagnostics, and never exported. A value this session wrote reaches its control,
+every rule expression, an availability or visibility predicate and the submission projection; it is
+still never quoted into a message parameter, a suggestion value, a presentation readout or a dataset
+lookup key, because a session write unlocks delivery and never quoting (`ACCESS-1.3.4`).
 
 [ACCESS-1.3.5] An access answer is per reference, and an array is asked two ways. A rule that
 answers once per row asks about that row: a row-exact restriction is the row's answer, a member the
@@ -68,6 +71,14 @@ value an expression derives from a read `allowMaskedRead` lifts (`ACCESS-1.3.3`)
 expression's own output and MAY be emitted on a target whose own access permits delivery. A payload
 that would quote the lifted read itself — a message parameter, a lookup key or a presentation
 readout — is still refused, and a stored `write_only` value is never lifted (`ACCESS-1.3.2`).
+
+A `write_only` value this session wrote is delivered and is quotable by nothing: the same parameter,
+suggestion value, presentation readout or lookup-key refusal applies to it, and a dataset call whose
+key or as-of operand is such a value resolves `UNKNOWN` with no provenance, because a decided
+lookup states the key it resolved on and a report cannot omit one of its own members. A natural row
+key is a value too: a row whose key declaration answers `write_only` is a row the report, the
+diagnostics and the derived row entries never name, while every rule about it still decides — the
+refusal is the identity's spelling, never the verdict.
 
 ## 2. The overlay and precedence
 

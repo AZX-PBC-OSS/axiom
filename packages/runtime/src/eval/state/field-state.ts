@@ -1984,17 +1984,20 @@ function declaredDomainOf(field: CompiledField): readonly OptionValue[] {
 }
 
 /**
- * Whether the declaration that supplies a natural row's identity may be read by this device.
+ * Whether the declaration that supplies a natural row's identity may be stated by this device.
  *
  * A natural row key is a value of the key member, so an access answer that withholds the member
- * withholds the identity it would spell. A value-mode key *is* the item, and the array's own
- * delivery answer already decided that question (`declarationOwnDeliverable`), so only a key
- * member is asked here. The redaction set is consulted first because it collapses a row-scoped
- * `(fieldId, rowKey)` pair to the field, exactly as the reader does: a withheld member supplies
- * no key for any row.
+ * withholds the identity it would spell. That is the quoting answer rather than delivery: a
+ * `write_only` key this session wrote is delivered and still never stated
+ * (`[ACCESS-1.3.4]`), so a row whose only name is that value states no key. Resolving the same
+ * projection without the session writes is the stricter question, so a quotable declaration is one
+ * delivery also permits. A value-mode key *is* the item, and the array's own answer already decided
+ * that question (`declarationOwnDeliverable`), so only a key member is asked here. The redaction set is
+ * consulted first because it collapses a row-scoped `(fieldId, rowKey)` pair to the field,
+ * exactly as the reader does: a withheld member supplies no key for any row.
  */
-function identityReadable(context: FieldContext, fieldId: string): boolean {
-  return context.snapshot.access.delivery({ fieldId }).deliverable;
+function identityStateable(context: FieldContext, fieldId: string): boolean {
+  return context.snapshot.access.mayQuote({ fieldId });
 }
 
 /**
@@ -2048,19 +2051,17 @@ function addressRows(
   ) {
     return UNSUPPORTED_ADDRESSING;
   }
-  if (identityFieldId !== undefined && !identityReadable(context, identityFieldId)) {
+  if (identityFieldId !== undefined && !identityStateable(context, identityFieldId)) {
     return UNSUPPORTED_ADDRESSING;
   }
   if (
     identityFieldId !== undefined &&
     addressing.rows.some(
-      (row) =>
-        !context.snapshot.access.delivery({ fieldId: identityFieldId, rowKey: row.rowKey })
-          .deliverable,
+      (row) => !context.snapshot.access.mayQuote({ fieldId: identityFieldId, rowKey: row.rowKey }),
     )
   ) {
-    // A key is a value too: one row whose key is withheld makes the row set unaddressable rather
-    // than spelling that key through `addressableRows` or a row entry.
+    // A key is a value too: one row whose key may not be stated makes the row set unaddressable
+    // rather than spelling that key through `addressableRows` or a row entry.
     return UNSUPPORTED_ADDRESSING;
   }
   return { rowAddressing: addressing.mode, rows: addressing.rows };

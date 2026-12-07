@@ -22,13 +22,16 @@ import {
   domainOfPath as binderDomainOfPath,
   readScoped as binderReadScoped,
   scopeFor,
+  scopedQuoteWithheld,
   scopedRefusedFieldId,
   scopedUndecided,
 } from './expr/binder.js';
-import type { BinderScope } from './expr/binder.js';
+import { SCOPED_WITHHOLDINGS } from './expr/binder.js';
+import type { BinderScope, BinderScopeResolver, ScopedWithholding } from './expr/binder.js';
 import { callNode } from './expr/call-dispatch.js';
 import type { CallContext } from './expr/call-dispatch.js';
 import { evalMembership as membershipEval } from './expr/collections.js';
+import type { QuoteMark } from './expr/datasets.js';
 import { elementDomainsFor } from './expr/domains.js';
 import type { ExpressionHost, LookupHost, RuleHost } from './expr/host.js';
 import {
@@ -60,8 +63,15 @@ export class ExpressionEvaluator implements CallContext {
   private readonly ledger: NodeLedger;
   /** The comprehension scopes currently in force, innermost last. */
   readonly scopes: BinderScope[] = [];
-  /** Binder reads that returned a value carrying withheld members. */
-  private binderWithheld = 0;
+  /** Binder reads that returned a value carrying members delivery withholds. */
+  private binderDeliveryWithheld = 0;
+  /** Binder reads that named a value a payload may not quote (`ACCESS-1.3.4`). */
+  private binderQuoteWithheld = 0;
+  /** The withholding answer scopes created inside the active consumer inherit, by slot. */
+  private readonly scopeResolvers: Record<ScopedWithholding, BinderScopeResolver | undefined> = {
+    delivery: undefined,
+    quote: undefined,
+  };
   /** The path answers a binder scope gives, memoised for this evaluation. */
   readonly paths: BinderPaths = new BinderPaths();
   /** The provenance each distinct resolution in this pass stands for. */
@@ -129,26 +139,85 @@ export class ExpressionEvaluator implements CallContext {
   }
 
   /**
-   * Whether a read since `mark` touched a hidden, excluded field. A host that tracks no
-   * disclosure answers no, which is the guard-evaluation case where no schema holds a policy.
+   * The position of both quote-taint streams, so one window covers a declared read and a binder
+   * read.
    */
-  touchedWithheld(mark: number): boolean {
-    return (this.host.taintedSince?.(mark) ?? []).length > 0;
+  quoteMark(): QuoteMark {
+    return { reader: this.host.taintMark?.() ?? 0, binder: this.binderQuoteWithheld };
   }
 
-  /** The current disclosure-taint position, or a constant when the host tracks none. */
-  taintMark(): number {
-    return this.host.taintMark?.() ?? 0;
+  /**
+   * Whether a read since `mark` named a value a payload may not quote (`ACCESS-1.3.4`).
+   *
+   * Both streams are consulted because a dataset operand arrives through either: a declared path
+   * is a reader read, and a member a binder scope bound before this window opened never reaches
+   * that reader — an item rule's rows are read once for every rule its array carries, so
+   * `$it.f_pin` is a binder read the reader's log cannot see.
+   */
+  quotedSince(mark: QuoteMark): boolean {
+    return (
+      (this.host.taintedSince?.(mark.reader) ?? []).length > 0 ||
+      this.binderQuoteWithheld !== mark.binder
+    );
   }
 
-  /** The current position in binder reads that carried withheld members. */
-  binderTaintMark(): number {
-    return this.binderWithheld;
+  /**
+   * The current position in binder reads that carried a member delivery withholds.
+   *
+   * A boolean predicate asks this: `availableWhen` and `visibleWhen` may decide about a value
+   * this session wrote and may not decide about one delivery refuses (`ACCESS-1.3.1`).
+   */
+  binderDeliveryMark(): number {
+    return this.binderDeliveryWithheld;
   }
 
-  /** Whether a binder read since `mark` carried withheld members into this expression. */
-  touchedBinderWithheld(mark: number): boolean {
-    return this.binderWithheld !== mark;
+  /** Whether a binder read since `mark` carried a member delivery withholds. */
+  touchedBinderDelivery(mark: number): boolean {
+    return this.binderDeliveryWithheld !== mark;
+  }
+
+  /**
+   * The current position in binder reads that named a value a payload may not quote.
+   *
+   * A consumer that would seal the read into a report asks this rather than the delivery answer:
+   * a message parameter, a suggestion value or a lookup key states the value it read, and one
+   * this session wrote is delivered and never stated (`ACCESS-1.3.4`).
+   */
+  binderQuoteMark(): number {
+    return this.binderQuoteWithheld;
+  }
+
+  /** Whether a binder read since `mark` named a value a payload may not quote. */
+  touchedBinderQuote(mark: number): boolean {
+    return this.binderQuoteWithheld !== mark;
+  }
+
+  /**
+   * Installs the withholding answer scopes created during this consumer inherit.
+   *
+   * Returns the interrupted answer so nested delivery and quote consumers restore one another.
+   */
+  installScopeResolver(
+    slot: ScopedWithholding,
+    resolver: BinderScopeResolver | undefined,
+  ): BinderScopeResolver | undefined {
+    const previous = this.scopeResolvers[slot];
+    this.scopeResolvers[slot] = resolver;
+    return previous;
+  }
+
+  /**
+   * Enters a scope created during evaluation, with every active withholding answer installed.
+   *
+   * A comprehension is created after its owner's payload or predicate began, so installing only
+   * on the scopes already in force would leave its reads outside that owner's access answer.
+   */
+  enterBinderScope(scope: BinderScope): void {
+    for (const slot of SCOPED_WITHHOLDINGS) {
+      const answer = this.scopeResolvers[slot]?.(scope);
+      if (answer !== undefined) scope[slot] = answer;
+    }
+    this.scopes.push(scope);
   }
 
   /**
@@ -180,7 +249,7 @@ export class ExpressionEvaluator implements CallContext {
       ...(withheld === undefined ? {} : { withheld }),
       ...(undetermined === undefined ? {} : { undetermined }),
     };
-    this.scopes.push(scope);
+    this.enterBinderScope(scope);
     try {
       return visit();
     } finally {
@@ -382,10 +451,15 @@ export class ExpressionEvaluator implements CallContext {
       (evaluated.withheldMembers !== undefined || evaluated.withheldRows !== undefined)
     ) {
       // The host's taint stream cannot see a binder read: the row was read before this evaluator
-      // received its scope. Remember it here so an output filter can refuse even a scalar or an
-      // aggregate that no longer carries the source value's metadata.
-      this.binderWithheld += 1;
+      // received its scope. Remember it here so a delivery predicate can refuse even a scalar or
+      // an aggregate that no longer carries the source value's metadata.
+      this.binderDeliveryWithheld += 1;
     }
+    // The quoting answer travels on its own channel: a `write_only` value this session wrote is
+    // delivered to the expression, so nothing above refuses it, and it is still a value no
+    // payload may state. A dataset call asks this counter, which is what keeps an `in_set` or
+    // `lookup` operand read through a binder out of `lookups[].key` (`ACCESS-1.3.4`).
+    if (scopedQuoteWithheld(this.scopes, this.paths, path)) this.binderQuoteWithheld += 1;
     return evaluated;
   }
 

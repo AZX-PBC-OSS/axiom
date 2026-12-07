@@ -13,8 +13,11 @@ import type {
   CompiledField,
   CompiledRule,
   CompiledSchema,
+  EvaluationInput,
   EvaluationReport,
   ExprNode,
+  FieldRef,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -403,5 +406,922 @@ describe('allowMaskedRead is a read lift, never a delivery lift', () => {
     const card = view[0];
     if (card?.kind !== 'summary_card') throw new Error('the layout has no summary card');
     expect(card.readouts?.map((readout) => readout.value)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('session-written write_only values are withheld from diagnostic payloads', () => {
+  const SESSION_PIN = 'PIN-9931';
+
+  /**
+   * The record a respondent typed the PIN into, with the session write that unlocked its control.
+   *
+   * `f_pin` is `write_only`, so `[ACCESS-1.3.1]` lets this session's own value reach the control,
+   * the rules and the submission projection, and nothing may quote it.
+   */
+  function pinInput(
+    values: Readonly<Record<string, WireValue>>,
+    writes: readonly FieldRef[] = [{ fieldId: 'f_pin' }],
+    writeOnlyFieldId = 'f_pin',
+  ): EvaluationInput {
+    return {
+      values: { ...values },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: writeOnlyFieldId, access: 'write_only' }],
+      },
+      sessionWrites: writes,
+    };
+  }
+
+  const trueLiteral: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
+  const pinLength: ExprNode = {
+    kind: 'compare',
+    op: '>=',
+    args: [
+      { kind: 'call', op: 'len', args: [path('f_pin')] },
+      { kind: 'literal', domain: 'integer', value: 12 },
+    ],
+  };
+
+  it.each(['text', 'password'] as const)(
+    'keeps a session-written write_only %s field editable and validated while withholding rule and blocker params',
+    (control) => {
+      const compiled: CompiledSchema = {
+        schemaId: `no_disclosure_write_only_${control}`,
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [{ fieldId: 'f_pin', primitive: 'string', control }],
+        rules: [
+          {
+            ruleId: 'r_pin_block',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_pin',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'validate.pin_block',
+            expr: {
+              kind: 'compare',
+              op: '>=',
+              args: [
+                { kind: 'call', op: 'len', args: [path('f_pin')] },
+                { kind: 'literal', domain: 'integer', value: 12 },
+              ],
+            },
+            params: { pin: path('f_pin') },
+          },
+          {
+            ruleId: 'r_pin_warn',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_pin',
+            severity: 'warn',
+            evaluateOn: 'client',
+            messageKey: 'validate.pin_warn',
+            expr: {
+              kind: 'compare',
+              op: '==',
+              args: [path('f_pin'), stringLiteral('EXPECTED-LONG-PIN')],
+            },
+            params: { pin: path('f_pin') },
+          },
+        ],
+      };
+      const input = pinInput({ f_pin: SESSION_PIN });
+
+      const report = evaluate(compiled, input, {});
+      // `[ACCESS-1.3.1]`: session-written write_only values still evaluate format/length rules.
+      const blockRule = report.rules.find((result) => result.ruleId === 'r_pin_block');
+      const warnRule = report.rules.find((result) => result.ruleId === 'r_pin_warn');
+      expect(blockRule?.status).toBe('FAIL');
+      expect(warnRule?.status).toBe('FAIL');
+      // Diagnostic parameters must never quote the write_only value into the sealed report.
+      expect(blockRule?.params).toBeUndefined();
+      expect(warnRule?.params).toBeUndefined();
+      expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+      const state = describeFormState(compiled, input, {});
+      // The editing control keeps what the user typed, and submission still exports sessionWrites.
+      expect(state.verdict).toBe('BLOCKED');
+      const field = state.fields.find((entry) => entry.fieldId === 'f_pin');
+      expect(field?.value).toEqual({ kind: 'value', value: SESSION_PIN });
+      expect(exportSubmission(compiled, input, {})).toEqual({ f_pin: SESSION_PIN });
+      // Neither field messages nor blockers may carry the write_only secret in params.
+      expect(
+        field?.messages.find((entry) => entry.ruleId === 'r_pin_block')?.params,
+      ).toBeUndefined();
+      expect(
+        field?.messages.find((entry) => entry.ruleId === 'r_pin_warn')?.params,
+      ).toBeUndefined();
+      const blocker = state.blockers.find(
+        (entry) => entry.kind === 'rule' && entry.ruleId === 'r_pin_block',
+      );
+      expect(blocker).toBeDefined();
+      expect(blocker?.kind === 'rule' ? blocker.params : undefined).toBeUndefined();
+    },
+  );
+
+  it('withholds params referencing a session-written write_only member inside a nested record', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_record',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_auth',
+          primitive: 'record',
+          fields: [
+            { fieldId: 'f_label', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_member_param',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.member_param',
+          expr: { kind: 'compare', op: '==', args: [path('f_auth.f_pin'), stringLiteral('other')] },
+          params: { pin: path('f_auth.f_pin') },
+        },
+        {
+          ruleId: 'r_record_param',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.record_param',
+          expr: { kind: 'compare', op: '==', args: [path('f_auth.f_pin'), stringLiteral('other')] },
+          params: { auth: path('f_auth') },
+        },
+      ],
+    };
+    const input = pinInput({ f_auth: { f_label: 'badge', f_pin: SESSION_PIN } });
+
+    const report = evaluate(compiled, input, {});
+    expect(report.rules.map((result) => [result.ruleId, result.status, result.params])).toEqual([
+      ['r_member_param', 'FAIL', undefined],
+      ['r_record_param', 'FAIL', undefined],
+    ]);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('withholds params referencing a session-written write_only cell in a repeating row', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_rows',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_row_pin',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.row_pin',
+          expr: {
+            kind: 'compare',
+            op: '>=',
+            args: [
+              { kind: 'call', op: 'len', args: [path('$it.f_pin')] },
+              { kind: 'literal', domain: 'integer', value: 12 },
+            ],
+          },
+          params: { pin: path('$it.f_pin') },
+        },
+      ],
+    };
+    const input = pinInput(
+      {
+        f_rows: [{ f_row_key: 'r1', f_pin: SESSION_PIN }],
+      },
+      [{ fieldId: 'f_pin', rowKey: 'r1' }],
+    );
+
+    const report = evaluate(compiled, input, {});
+    expect(report.rules).toHaveLength(1);
+    expect(report.rules[0]?.status).toBe('FAIL');
+    expect(report.rules[0]?.params).toBeUndefined();
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+    const state = describeFormState(compiled, input, {});
+    const blocker = state.blockers.find(
+      (entry) => entry.kind === 'rule' && entry.ruleId === 'r_row_pin',
+    );
+    expect(blocker).toBeDefined();
+    expect(blocker?.kind === 'rule' ? blocker.params : undefined).toBeUndefined();
+  });
+
+  it('withholds option unavailableParams referencing a session-written write_only field', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_option_params',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        {
+          fieldId: 'f_mode',
+          primitive: 'string',
+          control: 'select',
+          options: [
+            {
+              code: 'fast',
+              labelKey: 'opt.fast',
+              availableWhen: {
+                kind: 'compare',
+                op: '>=',
+                args: [
+                  { kind: 'call', op: 'len', args: [path('f_pin')] },
+                  { kind: 'literal', domain: 'integer', value: 12 },
+                ],
+              },
+              unavailableMessageKey: 'opt.fast.unavailable',
+              unavailableParams: { pin: path('f_pin') },
+            },
+          ],
+        },
+      ],
+    };
+    const input = pinInput({ f_pin: SESSION_PIN, f_mode: 'fast' });
+
+    const state = describeFormState(compiled, input, {});
+    const mode = state.fields.find((entry) => entry.fieldId === 'f_mode');
+    const fast = mode?.unavailableOptions?.find((entry) => entry.code === 'fast');
+    expect(fast?.messageKey).toBe('opt.fast.unavailable');
+    expect(fast?.params).toBeUndefined();
+    const blocker = state.blockers.find((entry) => entry.kind === 'unavailableOption');
+    expect(blocker).toBeDefined();
+    expect(blocker?.kind === 'unavailableOption' ? blocker.params : undefined).toBeUndefined();
+  });
+
+  /** One field, so a gate, a screen or an alternative has somewhere to read the PIN from. */
+  const PIN_ONLY: readonly CompiledField[] = [
+    { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+  ];
+
+  function gateSchema(): CompiledSchema {
+    return {
+      schemaId: 'no_disclosure_write_only_gate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: PIN_ONLY,
+      rules: [
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'gate.blocked',
+          expr: trueLiteral,
+          gate: {
+            hard: false,
+            items: [
+              {
+                itemId: 'g_pin',
+                messageKey: 'gate.pin',
+                expr: pinLength,
+                params: { pin: path('f_pin') },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  it('withholds a gate item params that quotes a session-written write_only field', () => {
+    const report = evaluate(gateSchema(), pinInput({ f_pin: SESSION_PIN }), {});
+    const gate = report.gates?.['r_gate'];
+    if (gate === undefined || !('items' in gate)) throw new Error('the gate stated no items');
+    // The item still decides from the value the session holds; only its payload is refused.
+    expect(gate.items.map((item) => [item.itemId, item.status, item.params])).toEqual([
+      ['g_pin', 'FAIL', undefined],
+    ]);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('withholds a screen reason params that quotes a session-written write_only field', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_screen',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: PIN_ONLY,
+      rules: [
+        {
+          ruleId: 'r_screen',
+          kind: 'screen',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'screen.rows',
+          expr: trueLiteral,
+          reasons: [
+            {
+              code: 'pin_short',
+              messageKey: 'screen.pin_short',
+              when: trueLiteral,
+              params: { pin: path('f_pin') },
+            },
+          ],
+        },
+      ],
+    };
+    const report = evaluate(compiled, pinInput({ f_pin: SESSION_PIN }), {});
+    const reasons = report.screens?.['r_screen']?.reasons ?? [];
+    expect(reasons.map((reason) => [reason.code, reason.params])).toEqual([
+      ['pin_short', undefined],
+    ]);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('offers no alternative value that quotes a session-written write_only field', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: PIN_ONLY,
+      rules: [
+        {
+          ruleId: 'r_pin',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin',
+          expr: pinLength,
+          suggests: [
+            {
+              labelKey: 'suggest.reuse',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_pin' }, value: path('f_pin') }],
+            },
+          ],
+        },
+      ],
+    };
+    const report = evaluate(compiled, pinInput({ f_pin: SESSION_PIN }), {});
+    const result = report.rules.find((entry) => entry.ruleId === 'r_pin');
+    expect(result?.status).toBe('FAIL');
+    expect(Object.hasOwn(result ?? {}, 'suggestions')).toBe(false);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('states no chrome readout that quotes a session-written write_only value, yet still decides visibility', () => {
+    const compiled: CompiledSchema = {
+      ...gateSchema(),
+      rules: [],
+      layout: [
+        {
+          kind: 'callout',
+          tone: 'warning',
+          textKey: 'layout.pin',
+          params: { pin: path('f_pin') },
+          visibleWhen: pinLength,
+        },
+        {
+          kind: 'summary_card',
+          titleKey: 'layout.summary',
+          readouts: [{ labelKey: 'layout.pin', value: path('f_pin') }],
+        },
+      ],
+    };
+    const view = evaluatePresentation(compiled, pinInput({ f_pin: SESSION_PIN }));
+    expectNoSentinel('session presentation', canonicalizeRestricted(view));
+    const callout = view[0];
+    if (callout?.kind !== 'callout') throw new Error('the layout has no callout');
+    // The session's own value decides chrome, which states no value either way.
+    expect(callout.visible).toBe(false);
+    expect(callout.params).toBeUndefined();
+    const card = view[1];
+    if (card?.kind !== 'summary_card') throw new Error('the layout has no summary card');
+    expect(card.readouts?.map((readout) => readout.value)).toEqual([undefined]);
+  });
+
+  it('records no lookup key for a dataset question asked of a session-written write_only field', () => {
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_lookup',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: PIN_ONLY,
+      rules: [
+        {
+          ruleId: 'r_in_set',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: { kind: 'call', op: 'in_set', args: [path('t_pins'), path('f_pin')] },
+        },
+      ],
+    };
+    const report = evaluate(compiled, pinInput({ f_pin: SESSION_PIN }), { lookup: store });
+    // The membership value becomes `lookups[].key`, which a sealed report cannot omit once the
+    // question is decided, so the question goes undecided and records no provenance.
+    expect(report.lookups ?? []).toEqual([]);
+    expect(report.rules.find((entry) => entry.ruleId === 'r_in_set')?.status).toBe('UNKNOWN');
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('records no lookup key for a dataset question inside a binder-held array comprehension', () => {
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_nested_lookup',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_pins',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_nested_in_set',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_pins',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: {
+            kind: 'call',
+            op: 'all',
+            args: [
+              {
+                kind: 'comprehension',
+                binder: { name: 'pin' },
+                source: path('$it.f_pins'),
+                predicate: {
+                  kind: 'call',
+                  op: 'in_set',
+                  args: [path('t_pins'), path('pin')],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const input = pinInput(
+      { f_rows: [{ f_row_key: 'r1', f_pins: [SESSION_PIN] }] },
+      [{ fieldId: 'f_pins', rowKey: 'r1' }],
+      'f_pins',
+    );
+
+    const report = evaluate(compiled, input, { lookup: store });
+    const result = report.rules.find((entry) => entry.ruleId === 'r_nested_in_set');
+    expect({
+      lookups: report.lookups ?? [],
+      status: result?.status,
+      reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+    }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+  });
+
+  it('records no lookup key for a dataset question inside a declared-array comprehension', () => {
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_declared_lookup',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_pins',
+          primitive: 'array',
+          options: [{ code: SESSION_PIN, labelKey: 'pin.hidden' }],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_declared_in_set',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: {
+            kind: 'call',
+            op: 'all',
+            args: [
+              {
+                kind: 'comprehension',
+                binder: { name: 'pin' },
+                source: path('f_pins'),
+                predicate: {
+                  kind: 'call',
+                  op: 'in_set',
+                  args: [path('t_pins'), path('pin')],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const input = pinInput({ f_pins: [SESSION_PIN] }, [{ fieldId: 'f_pins' }], 'f_pins');
+
+    const report = evaluate(compiled, input, { lookup: store });
+    const result = report.rules.find((entry) => entry.ruleId === 'r_declared_in_set');
+    expect({
+      lookups: report.lookups ?? [],
+      status: result?.status,
+      reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+    }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+  });
+
+  it.each([
+    { name: 'list-literal', source: { kind: 'list', items: [path('f_pin')] } },
+    {
+      name: 'computed list',
+      source: {
+        kind: 'call',
+        op: 'reverse',
+        args: [{ kind: 'list', items: [path('f_pin')] }],
+      },
+    },
+  ] as const satisfies readonly { readonly name: string; readonly source: ExprNode }[])(
+    'records no lookup key for a dataset question inside a $name comprehension',
+    ({ source }) => {
+      const store = new MemoryLookupStore([
+        {
+          tableId: 't_pins',
+          tableVersion: 1,
+          binding: 'behavior',
+          kind: 'set',
+          values: [SESSION_PIN],
+        },
+      ]);
+      const compiled: CompiledSchema = {
+        schemaId: 'no_disclosure_write_only_list_lookup',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: PIN_ONLY,
+        rules: [
+          {
+            ruleId: 'r_list_in_set',
+            kind: 'validate',
+            scope: 'record',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'validate.pin_listed',
+            expr: {
+              kind: 'call',
+              op: 'all',
+              args: [
+                {
+                  kind: 'comprehension',
+                  binder: { name: 'pin' },
+                  source,
+                  predicate: {
+                    kind: 'call',
+                    op: 'in_set',
+                    args: [path('t_pins'), path('pin')],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      };
+
+      const report = evaluate(compiled, pinInput({ f_pin: SESSION_PIN }), { lookup: store });
+      const result = report.rules.find((entry) => entry.ruleId === 'r_list_in_set');
+      expect({
+        lookups: report.lookups ?? [],
+        status: result?.status,
+        reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+      }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+    },
+  );
+
+  it('records no lookup key for a dataset question inside a binder-valued list comprehension', () => {
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_scoped_list_lookup',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_scoped_list_in_set',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: {
+            kind: 'call',
+            op: 'all',
+            args: [
+              {
+                kind: 'comprehension',
+                binder: { name: 'pin' },
+                source: { kind: 'list', items: [path('$it.f_pin')] },
+                predicate: {
+                  kind: 'call',
+                  op: 'in_set',
+                  args: [path('t_pins'), path('pin')],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const input = pinInput({ f_rows: [{ f_row_key: 'r1', f_pin: SESSION_PIN }] }, [
+      { fieldId: 'f_pin', rowKey: 'r1' },
+    ]);
+
+    const report = evaluate(compiled, input, { lookup: store });
+    const result = report.rules.find((entry) => entry.ruleId === 'r_scoped_list_in_set');
+    expect({
+      lookups: report.lookups ?? [],
+      status: result?.status,
+      reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+    }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+  });
+
+  it('records no lookup key for a dataset question over an array whose rows repeat a key', () => {
+    // A repeated natural key names no row, so the read is answered at the declaration: the
+    // `write_only` member stays unquotable even though the session wrote the value and delivery
+    // therefore shows it (`[ACCESS-1.3.4]`).
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_repeated_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_repeated_in_set',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: {
+            kind: 'call',
+            op: 'all',
+            args: [
+              {
+                kind: 'comprehension',
+                binder: { name: 'row' },
+                source: path('f_rows'),
+                predicate: {
+                  kind: 'call',
+                  op: 'in_set',
+                  args: [path('t_pins'), path('row.f_pin')],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: 'dup', f_pin: SESSION_PIN },
+          { f_key: 'dup', f_pin: SESSION_PIN },
+        ],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_pin', access: 'write_only' }],
+      },
+      sessionWrites: [{ fieldId: 'f_pin', rowKey: 'dup' }],
+    };
+
+    const report = evaluate(compiled, input, { lookup: store });
+    const result = report.rules.find((entry) => entry.ruleId === 'r_repeated_in_set');
+    expect({
+      lookups: report.lookups ?? [],
+      status: result?.status,
+      reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+    }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+  });
+
+  it('records no lookup key for a dataset question asked through a repeating-row binder', () => {
+    const store = new MemoryLookupStore([
+      {
+        tableId: 't_pins',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [SESSION_PIN],
+      },
+    ]);
+    const compiled: CompiledSchema = {
+      schemaId: 'no_disclosure_write_only_scoped_lookup',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_scoped_in_set',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pin_listed',
+          expr: { kind: 'call', op: 'in_set', args: [path('t_pins'), path('$it.f_pin')] },
+        },
+      ],
+    };
+    const input = pinInput({ f_rows: [{ f_row_key: 'r1', f_pin: SESSION_PIN }] }, [
+      { fieldId: 'f_pin', rowKey: 'r1' },
+    ]);
+
+    const report = evaluate(compiled, input, { lookup: store });
+    const result = report.rules.find((entry) => entry.ruleId === 'r_scoped_in_set');
+    expect({
+      lookups: report.lookups ?? [],
+      status: result?.status,
+      reportOmitsPin: !canonicalizeRestricted(report).includes(SESSION_PIN),
+    }).toEqual({ lookups: [], status: 'UNKNOWN', reportOmitsPin: true });
+  });
+});
+
+describe('a partly withheld array quoted by one parameter', () => {
+  const SESSION_PIN = 'PIN-9931';
+
+  /** Two rows of one array, so one row can carry a withheld cell the other still carries. */
+  function arraySchema(): CompiledSchema {
+    return {
+      schemaId: 'no_disclosure_write_only_array_rows',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_rows',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.rows',
+          expr: {
+            kind: 'compare',
+            op: '>',
+            args: [
+              { kind: 'call', op: 'len', args: [path('f_rows')] },
+              { kind: 'literal', domain: 'integer', value: 2 },
+            ],
+          },
+          params: { rows: path('f_rows') },
+        },
+      ],
+    };
+  }
+
+  const INPUT = {
+    values: {
+      f_rows: [
+        { f_key: 'r1', f_pin: SESSION_PIN },
+        { f_key: 'r2', f_pin: 'stored-secret' },
+      ],
+    },
+    overlay: {
+      accessVersion: 1,
+      defaultAccess: 'read_write' as const,
+      rules: [{ kind: 'exact' as const, match: 'f_pin', access: 'write_only' as const }],
+    },
+  };
+
+  it('withholds the parameter when a session write left one row carrying the value', () => {
+    // Row `r2` was stripped, so the union of removed paths names `f_pin`; row `r1` still carries
+    // the cell this session wrote, which no payload may quote.
+    const report = evaluate(
+      arraySchema(),
+      { ...INPUT, sessionWrites: [{ fieldId: 'f_pin', rowKey: 'r1' }] },
+      {},
+    );
+    const result = report.rules.find((entry) => entry.ruleId === 'r_rows');
+    expect(result?.status).toBe('FAIL');
+    expect(result?.params).toBeUndefined();
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+  });
+
+  it('keeps the parameter when every row was stripped of the withheld member', () => {
+    // With no session write both rows lost `f_pin`, so the array the parameter would quote carries
+    // no withheld cell and the payload is the record's own readable data.
+    const report = evaluate(arraySchema(), INPUT, {});
+    const result = report.rules.find((entry) => entry.ruleId === 'r_rows');
+    expect(result?.params).toEqual({ rows: [{ f_key: 'r1' }, { f_key: 'r2' }] });
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
   });
 });

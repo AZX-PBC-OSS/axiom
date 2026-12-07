@@ -20,6 +20,7 @@ import type { Evaluated } from '../expr/value.js';
 import { foldScreen, screenStatus } from '../report/fold.js';
 import { isBlocking } from '../seal.js';
 import { markComputedUndetermined, resolveWriter } from './compute.js';
+import { clearRow, restoreRow, saveRow } from './current-row.js';
 import { recordDiagnostic, recordEngineError } from './diagnostics.js';
 import { ruleAlternatives } from './alternatives.js';
 import { deferredGate, gateItem } from './gate.js';
@@ -32,6 +33,7 @@ import {
   outcomeResult,
   paramsOf,
   recordAlternativeBudget,
+  withScopedQuote,
 } from './result.js';
 import type { PayloadOwner, RuleBody } from './result.js';
 import { deferredScreen, derivedScreenReasons, screenReasons } from './screen.js';
@@ -63,7 +65,7 @@ export function evaluateRuleOnce(state: EvaluationState, rule: CompiledRule): Ru
   // a pass trace that only counted successes would understate the work an artifact did.
   state.onRuleEvaluated?.(rule.ruleId);
   const previousRule = state.currentRule;
-  const previousRowKey = state.currentRowKey;
+  const previousRow = saveRow(state);
   const previousDiagnostics = state.currentDiagnostics;
   // Each rule spends its own node allowance: twelve item rules over thirty thousand rows
   // must not charge the twelfth to the first. A nested rule (`rule_ok`, `is_relevant`)
@@ -77,7 +79,7 @@ export function evaluateRuleOnce(state: EvaluationState, rule: CompiledRule): Ru
   // one: a rule evaluated because another rule asked about it (`rule_ok`, `is_relevant`)
   // reports its own scope's row, which for every other scope is none.
   // An item-scope rule sets the row it is working on itself.
-  state.currentRowKey = undefined;
+  clearRow(state);
   try {
     const evaluated = evaluateRuleSafely(state, rule);
     state.ruleOutcomes.set(rule, evaluated);
@@ -85,7 +87,7 @@ export function evaluateRuleOnce(state: EvaluationState, rule: CompiledRule): Ru
     return evaluated;
   } finally {
     state.currentRule = previousRule;
-    state.currentRowKey = previousRowKey;
+    restoreRow(state, previousRow);
     state.currentDiagnostics = previousDiagnostics;
     state.reader.enterRule(previousRule?.ruleId);
     state.evaluator.endRule(previousSpend);
@@ -167,12 +169,17 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
   }
 
   if (rule.scope === 'item') {
+    // Install the quoting answer once for the whole item rule rather than once per row so
+    // `keysByOrigin` and the scope resolver are shared across every row and any comprehension
+    // opened inside a row inherits it through `enterBinderScope`.
     return {
-      results: evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
+      results: withScopedQuote(state, () =>
+        evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
+      ),
     };
   }
 
-  const body = evaluateBody(state, rule);
+  const body = withScopedQuote(state, () => evaluateBody(state, rule));
   return {
     results: [body.result],
     ...(body.gate === undefined ? {} : { gate: body.gate }),

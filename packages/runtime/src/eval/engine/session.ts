@@ -418,7 +418,7 @@ function runPass(
       ? evaluation.assembleBody([...contributions.values()], optionDiagnostics)
       : base.report;
   const access = evaluation.accessWindow();
-  const freshUndecided = evaluation.undecidedCauses();
+  const freshUndecided = evaluation.undecidedCauses(report);
   const undecided =
     base === undefined
       ? freshUndecided

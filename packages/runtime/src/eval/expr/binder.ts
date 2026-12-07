@@ -47,15 +47,77 @@ export interface BinderScope {
    * *below* the read value, relative to it, or an empty list when the value itself is
    * withheld. `undefined` states that delivery withholds nothing.
    *
-   * The resolver is installed for the duration of one payload or alternative evaluation, so a
-   * row scope built before that evaluation can still answer the question the reader's taint
-   * stream answered before the scope existed.
+   * The resolver is installed for the duration of one boolean predicate, so a row scope built
+   * before that evaluation can still answer the question the reader's taint stream answered
+   * before the scope existed. A caller that decides something asks this one.
    */
   delivery?: ScopedDelivery | undefined;
+  /**
+   * The same question asked about quoting rather than delivery (`ACCESS-1.3.4`), resolved for
+   * the element and member path a read names.
+   *
+   * A `write_only` value this session wrote is delivered to the expression — the control, the
+   * rules and the submission projection read it — and is still one no message parameter, no
+   * lookup key and no presentation readout may state. Only a payload's resolver answers here,
+   * so a consumer that decides a boolean keeps the delivery answer and only a consumer that
+   * would quote the read is refused. Both slots are separate because one read answers both
+   * questions differently and a consumer must not inherit the other's answer.
+   */
+  quote?: ScopedDelivery | undefined;
+  /**
+   * Elements whose own production read a value quoting refuses, in element order.
+   *
+   * A list literal or computed source has no declaration the quoting resolver can ask. This
+   * carries the fact from the source evaluation into the binder it creates, so a dataset operand
+   * cannot lose it merely because the source was read before the dataset call's mark.
+   */
+  readonly quoteWithheld?: readonly boolean[] | undefined;
 }
 
-/** One scoped read's delivery answer: the member paths withheld below it, relative to it. */
+/**
+ * The two withholding questions one binder scope answers: whether delivery withholds a value, or
+ * whether quoting refuses a value delivery permits (`[ACCESS-1.3.4]`).
+ */
+export type ScopedWithholding = 'delivery' | 'quote';
+
+/** Both slots, so a scope created during evaluation is offered each active answer in turn. */
+export const SCOPED_WITHHOLDINGS: readonly ScopedWithholding[] = ['delivery', 'quote'];
+
+/** One scoped read's withholding answer: the member paths withheld below it, relative to it. */
 export type ScopedDelivery = (index: number, memberPath: string) => readonly string[] | undefined;
+
+/** Installs the active withholding answer on a scope when that scope is created. */
+export type BinderScopeResolver = (scope: BinderScope) => ScopedDelivery | undefined;
+
+/** One path a binder scope names: the scope in force and the member path below it. */
+interface ScopedRead {
+  readonly scope: BinderScope;
+  /** The binder name the path heads with, whose offset `$prev`/`$next` states. */
+  readonly head: string;
+  readonly index: number;
+  readonly memberSegments: readonly string[];
+  readonly memberPath: string;
+}
+
+/** The scope in force for one path, and the row-relative member path it names. */
+function scopedReadOf(
+  scopes: readonly BinderScope[],
+  paths: BinderPaths,
+  path: string,
+): ScopedRead | undefined {
+  const segments = paths.segmentsOf(path);
+  const head = segments[0] ?? '';
+  const scope = scopeFor(scopes, head);
+  if (scope === undefined) return undefined;
+  const memberSegments = segments.slice(1);
+  return {
+    scope,
+    head,
+    index: elementIndex(scope, head),
+    memberSegments,
+    memberPath: memberSegments.join('.'),
+  };
+}
 
 /** A comprehension operand resolved to its elements, or to the sentinel that decides it. */
 export type EvaluatedSequence =
@@ -74,6 +136,8 @@ export type EvaluatedSequence =
       readonly withheld?: readonly (readonly string[])[] | undefined;
       /** The members each element could not produce, with the sentinel each read states. */
       readonly undetermined?: UndeterminedRows | undefined;
+      /** Elements whose own production read a value quoting refuses. */
+      readonly quoteWithheld?: readonly boolean[] | undefined;
     }
   | { readonly kind: 'undetermined'; readonly value: EvaluatedValue };
 
@@ -258,11 +322,9 @@ export function scopedRefusedFieldId(
   paths: BinderPaths,
   path: string,
 ): string | undefined {
-  const segments = paths.segmentsOf(path);
-  const head = segments[0] ?? '';
-  const scope = scopeFor(scopes, head);
-  if (scope === undefined) return undefined;
-  const withheld = withheldMember(scope, elementIndex(scope, head), segments.slice(1).join('.'));
+  const read = scopedReadOf(scopes, paths, path);
+  if (read === undefined) return undefined;
+  const withheld = withheldMember(read.scope, read.index, read.memberPath);
   if (withheld === undefined) return undefined;
   const members = withheld.split('.');
   return members[members.length - 1];
@@ -274,13 +336,9 @@ export function scopedUndecided(
   paths: BinderPaths,
   path: string,
 ): ScopedUndecided | undefined {
-  const segments = paths.segmentsOf(path);
-  const head = segments[0] ?? '';
-  const scope = scopeFor(scopes, head);
-  if (scope === undefined) return undefined;
-  const index = elementIndex(scope, head);
-  const memberSegments = segments.slice(1);
-  const memberPath = memberSegments.join('.');
+  const read = scopedReadOf(scopes, paths, path);
+  if (read === undefined) return undefined;
+  const { scope, head, index, memberPath } = read;
   if (isWithheldMember(scope, index, memberPath)) return 'withheld';
   const undetermined = undeterminedMember(scope, index, memberPath);
   if (undetermined !== undefined) {
@@ -297,15 +355,11 @@ export function readScoped(
   paths: BinderPaths,
   path: string,
 ): Evaluated | undefined {
-  const segments = paths.segmentsOf(path);
-  const head = segments[0] ?? '';
-  const scope = scopeFor(scopes, head);
-  if (scope === undefined) return undefined;
+  const read = scopedReadOf(scopes, paths, path);
+  if (read === undefined) return undefined;
+  const { scope, head, index, memberSegments, memberPath } = read;
   // A member this device may not read is `UNKNOWN`, never the `absent` its removal from the
   // row would otherwise state: the record holds a value, so no absence is confirmed.
-  const index = elementIndex(scope, head);
-  const memberSegments = segments.slice(1);
-  const memberPath = memberSegments.join('.');
   const undetermined = undeterminedMember(scope, index, memberPath);
   if (undetermined !== undefined) return valueOf(undetermined);
   if (isWithheldMember(scope, index, memberPath)) {
@@ -314,9 +368,10 @@ export function readScoped(
   const evaluated = descendMember(binderValue(scope, head), memberSegments, path);
   const withheld = withheldBelow(scope, index, memberSegments);
   // A member delivery withholds but the read lift still delivers is not stripped from the
-  // value, so `withheld` cannot name it. Ask the scope's installed resolver and carry the same
-  // fact beside the delivered value: a consumer that would quote it drops the payload, while
-  // the expression keeps the value its read lift permits (`ACCESS-1.3.4`).
+  // value, so `withheld` cannot name it. Ask the resolver the caller installed — a predicate
+  // installs the delivery answer, a payload the quoting one — and carry the same fact beside
+  // the delivered value, so the expression keeps the value its read lift permits while the
+  // consumer that may not state it refuses (`ACCESS-1.3.4`).
   const withheldDelivery = scope.delivery?.(index, memberPath);
   const fact = mergedWithheld(withheld, withheldDelivery);
   // A record can be rebound by a list literal or a nested comprehension. Carry the access
@@ -334,6 +389,45 @@ function mergedWithheld(
   if (removed === undefined) return restricted;
   if (restricted === undefined) return removed;
   return [...new Set([...removed, ...restricted])];
+}
+
+/**
+ * Whether one scoped read names a value a payload may not quote (`ACCESS-1.3.4`).
+ *
+ * Three facts make it one: the read removed a member from the row (`withheld`), the quoting
+ * resolver a payload installed refuses it, or producing this binder's element read an unquotable
+ * value. A member the read removed is not in the value the expression received, so a payload
+ * stating the read states the rest of it — and the fact that a member is missing is itself the
+ * refusal. A consumer that would seal the read into a report, a suggestion or a lookup key asks
+ * this rather than the delivery answer.
+ */
+export function scopedQuoteWithheld(
+  scopes: readonly BinderScope[],
+  paths: BinderPaths,
+  path: string,
+): boolean {
+  const segments = paths.segmentsOf(path);
+  const head = segments[0] ?? '';
+  const scope = scopeFor(scopes, head);
+  if (scope === undefined) return false;
+  const index = elementIndex(scope, head);
+  // All three facts live on the scope: one that removed nothing, installed no quoting resolver
+  // and produced no unquotable element cannot withhold the read, so the unrestricted hot path
+  // avoids slicing and joining member paths on every item read.
+  if (
+    scope.withheld === undefined &&
+    scope.quote === undefined &&
+    scope.quoteWithheld?.[index] !== true
+  ) {
+    return false;
+  }
+  if (scope.quoteWithheld?.[index] === true) return true;
+  const memberSegments = segments.slice(1);
+  const memberPath = memberSegments.join('.');
+  const removed =
+    withheldMember(scope, index, memberPath) !== undefined ||
+    withheldBelow(scope, index, memberSegments) !== undefined;
+  return removed || scope.quote?.(index, memberPath) !== undefined;
 }
 
 /** The declared path a binder path names, so a member read through the binder keeps the

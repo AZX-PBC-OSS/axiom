@@ -12,6 +12,7 @@ import type {
   WireValue,
 } from '../../model/types.js';
 import { effectiveTier } from '../../model/access.js';
+import { rowKeyToken } from '../../model/wire.js';
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import { isUndetermined, ROW_COUNT_CEILING } from '../../model/types.js';
@@ -260,11 +261,39 @@ export class Evaluation {
   /**
    * Why each rule binding that came back `UNKNOWN` did, `RULES-2.1.1`.
    *
-   * A full evaluation decides every declared rule, so this is the whole answer; a session that
-   * re-evaluated only a closure merges its own with the bindings it replayed.
+   * The report is the authority for which row identities may be stated. A cause for any other
+   * row goes row-less, both to withhold that identity and to merge its facts into the row-less
+   * result readiness classifies. Internal rule addressing keeps the raw key.
    */
-  undecidedCauses(): ReadonlyMap<string, readonly UndecidedBinding[]> {
-    return this.state.reader.undecidedCauses();
+  undecidedCauses(report: ReportFacts): ReadonlyMap<string, readonly UndecidedBinding[]> {
+    const causes = this.state.reader.undecidedCauses();
+    if (causes.size === 0) return causes;
+    const statedByRule = new Map<string, Set<string>>();
+    for (const result of report.rules) {
+      if (result.rowKey === undefined) continue;
+      const keys = statedByRule.get(result.ruleId) ?? new Set<string>();
+      keys.add(rowKeyToken(result.rowKey));
+      statedByRule.set(result.ruleId, keys);
+    }
+    return new Map(
+      [...causes].map(([ruleId, bindings]) => {
+        const stated = statedByRule.get(ruleId);
+        return [
+          ruleId,
+          bindings.map((binding) => {
+            if (binding.rowKey === undefined || stated?.has(rowKeyToken(binding.rowKey)) === true) {
+              return binding;
+            }
+            return {
+              refused: binding.refused,
+              missingInput: binding.missingInput,
+              handoff: binding.handoff,
+              engineError: binding.engineError,
+            };
+          }),
+        ];
+      }),
+    );
   }
 
   /** The writer entries that actually own values after the pass, including per-row entries. */
@@ -334,9 +363,10 @@ export class Evaluation {
         try {
           const evaluated = evaluate(node);
           // A visible rule does not stop an expression reading a withheld value, but chrome is
-          // output just like a report payload: a value delivery withholds must not decide what
-          // is shown.
-          if (state.reader.taintedSince(withheldMark).length > 0) return 'UNKNOWN';
+          // output just like a report payload: a value *delivery* withholds must not decide what
+          // is shown. A `write_only` value this session wrote is delivered, so it still decides
+          // (`[ACCESS-1.3.1]`) — the value it decides about is never stated either way.
+          if (state.reader.deliveryTaintedSince(withheldMark).length > 0) return 'UNKNOWN';
           return state.evaluator.statusOf(evaluated);
         } catch (error) {
           // Chrome fails visible: an undecided or failed predicate never hides the form.

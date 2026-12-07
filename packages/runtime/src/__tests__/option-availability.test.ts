@@ -2862,4 +2862,30 @@ describe('a visibility exclusion withholds delivery', () => {
     // Only `exclude` is unstateable to delivery; `preserve` keeps the captured value.
     expect(result.params).toEqual({ secret: 'classified' });
   });
+
+  it('leaves an availability condition undecided when it reads an excluded value', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_secret', primitive: 'string', control: 'text', onHide: 'exclude' },
+      planField({
+        availableWhen: { kind: 'compare', op: '==', args: [path('f_secret'), string('open')] },
+      }),
+    ];
+    const hide: CompiledRule = {
+      ruleId: 'r_hide_secret',
+      kind: 'visible',
+      scope: 'field',
+      fieldId: 'f_secret',
+      evaluateOn: 'client',
+      expr: boolean(false),
+    };
+    const state = describeFormState(schema(fields, [hide]), {
+      values: { f_secret: 'open', f_plan: 'gold' },
+    });
+    // The condition would decide `true` from a value delivery excludes, so it decides nothing:
+    // an availability answer is a read of the value, never a state of the form.
+    expect(state.fields.find((field) => field.fieldId === 'f_plan')?.unavailableOptions).toEqual([
+      { code: 'gold', state: 'undetermined', cause: 'unknown' },
+    ]);
+    expect(state.verdict).toBe('UNDETERMINED');
+  });
 });
