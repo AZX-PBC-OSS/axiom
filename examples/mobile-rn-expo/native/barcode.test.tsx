@@ -186,11 +186,9 @@ function storedValue(): string {
 }
 
 /**
- * Presses the scan trigger after a previous scan settles.
- *
- * `react-native-web`'s `Pressable` updates `PressResponder` inside a passive `useEffect`, which
- * can still be queued when `waitFor` returns after the DOM commit. Flushing passive effects first
- * ensures `PressResponder` picks up `disabled: false` before the retry click dispatches.
+ * Presses the scan trigger after a previous scan settles, defensively flushing any pending React
+ * effects so `react-native-web`'s `Pressable` has updated its responder state before the retry
+ * click dispatches.
  */
 async function pressScanRetry(trigger: HTMLElement): Promise<void> {
   await act(async () => {});
