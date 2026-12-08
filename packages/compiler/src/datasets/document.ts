@@ -28,6 +28,7 @@ import { nonTextSourceDetail } from '../ingest/document.js';
 import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';
 import { collapseValidatorErrors } from '../schema/collapse.js';
 import { DATASET_V1 } from '../schema/schema-v1.generated.js';
+import { boundedDiagnosticLabel } from './diagnostics.js';
 import type {
   CompiledDatasetDeclaration,
   DatasetCompileResult,
@@ -714,15 +715,6 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
   return cellDiagnostics;
 }
 
-const MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH = 64;
-
-/** Bounds an untrusted identifier or unit string on code-point boundaries before interpolating it into prose. */
-function boundedUnitDiagnosticLabel(text: string): string {
-  const codePoints = Array.from(text);
-  if (codePoints.length <= MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH) return text;
-  return `${codePoints.slice(0, MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH).join('')}...`;
-}
-
 /**
  * Checks O(N) uniqueness of `columns[].units` with a `Set<string>` in place of `@cfworker/json-schema`'s
  * quadratic `uniqueItems` walk.
@@ -749,7 +741,7 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
           diagnostic(
             'DATASET_INVALID',
             `$.columns[${String(index)}].units`,
-            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${boundedUnitDiagnosticLabel(columnId)}\``} declares duplicate unit code \`${boundedUnitDiagnosticLabel(unit)}\`; list each unit code once`,
+            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${boundedDiagnosticLabel(columnId)}\``} declares duplicate unit code \`${boundedDiagnosticLabel(unit)}\`; list each unit code once`,
             undefined,
             columnId,
           ),

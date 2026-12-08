@@ -232,9 +232,9 @@ function isSameDocument(before: unknown, after: unknown): boolean {
 
 /**
  * Uniform 16 MiB input byte ceiling owned by `axiom-cli diff` for both schema and dataset
- * positionals. Deliberately matches the 16 MiB dataset input ceiling while remaining independently
- * owned by `axiom-cli diff` so schema-diff and dataset-compiler envelopes cannot silently drift
- * into each other.
+ * positionals so editing dataset limits does not silently change `diff`. `cli.test.ts` pins
+ * this constant equal to the 16 MiB dataset input ceiling so moving only one is caught
+ * explicitly.
  */
 const MAX_DIFF_INPUT_BYTES: number = 16 * 1024 * 1024;
 

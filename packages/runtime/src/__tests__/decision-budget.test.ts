@@ -159,6 +159,7 @@ describe('the decision ceiling', { timeout: 300_000 }, () => {
   it('admits a duplicate-keyed array when offending rows fit within the decision ceiling', () => {
     // 490,000 ordinary decisions (98,000 rows * 5 item rules) plus 2 duplicate rows inside a
     // 20,000-row array produces 490,002 decisions, well within the 500,000 ceiling.
+    // The 20,000-row array is load-bearing because charging every row would total 510,000 > 500,000 and refuse.
     const twoArraySchema = compile(
       JSON.stringify({
         schemaId: 'decision_budget_duplicate_rows_legal',

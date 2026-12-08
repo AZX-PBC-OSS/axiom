@@ -85,12 +85,13 @@ export default defineConfig({
       // `pnpm personas` command: it starts two servers over built `dist`, which the unit lane
       // must never do.
       'test/personas/**/*.spec.ts',
-      // Performance smoke suites assert both CPU/wall-clock timings and process-wide `maxRSS`
-      // ceilings, so they run serially in `vitest.performance.config.ts` rather than beside
-      // parallel workers: `pnpm perf` runs the scale cliffs (`test/performance/cliff.smoke.test.ts`)
-      // and `pnpm perf:all` runs all five smoke files (cliffs plus memory, offline, keystroke, and
-      // compile-share observations). Discovery must not collect them here, where core and memory
-      // contention would skew both timings and process RSS readings.
+      // Performance smoke suites run serially in `vitest.performance.config.ts` rather than beside
+      // parallel workers: `cliff.smoke.test.ts` asserts CPU/wall-clock timings and process-wide
+      // `maxRSS` ceilings, `memory.smoke.test.ts` asserts process-wide `maxRSS` ceilings, and
+      // `offline.smoke.test.ts`, `keystroke.smoke.test.ts`, and `compile-share.smoke.test.ts`
+      // assert timing/share ceilings. `pnpm perf` runs `cliff.smoke.test.ts` and `pnpm perf:all`
+      // runs all five. Discovery must not collect them here, where core and memory contention
+      // would skew timings and process RSS readings.
       'test/performance/**/*.smoke.test.ts',
     ],
     // The workspace resolves one package through several symlinks (`node_modules/@azx-pbc/…`

@@ -70,3 +70,15 @@ export type DatasetCompileResult =
 export type DatasetInstallationResult =
   | { readonly ok: true; readonly datasets: readonly CompiledDataset[] }
   | { readonly ok: false; readonly diagnostics: readonly DatasetDiagnostic[] };
+
+const MAX_DIAGNOSTIC_LABEL_CODE_POINTS = 64;
+
+/**
+ * Bounds an untrusted identifier or unit label on code-point boundaries for prose or CLI
+ * presentation without splitting UTF-16 surrogate pairs.
+ */
+export function boundedDiagnosticLabel(text: string): string {
+  const codePoints = Array.from(text);
+  if (codePoints.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return text;
+  return `${codePoints.slice(0, MAX_DIAGNOSTIC_LABEL_CODE_POINTS).join('')}...`;
+}

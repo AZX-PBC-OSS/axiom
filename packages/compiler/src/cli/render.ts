@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { assertNever, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from '../compile/warning.js';
+import { boundedDiagnosticLabel } from '../datasets/diagnostics.js';
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
@@ -306,7 +307,9 @@ export function reportSchemaDiagnostics(
 function datasetLocation(diagnostic: DatasetDiagnostic): string {
   const parts: string[] = [];
   if (diagnostic.row !== undefined) parts.push(`row ${String(diagnostic.row)}`);
-  if (diagnostic.column !== undefined) parts.push(`column ${diagnostic.column}`);
+  if (diagnostic.column !== undefined) {
+    parts.push(`column ${boundedDiagnosticLabel(diagnostic.column)}`);
+  }
   return parts.length === 0 ? 'table' : parts.join(', ');
 }
 

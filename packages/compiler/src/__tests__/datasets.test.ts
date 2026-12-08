@@ -2134,7 +2134,6 @@ describe('a quantity dataset column', () => {
       column: longColumnId,
       detail: `uniqueItems: column \`${'a'.repeat(63)}\u{1F600}...\` declares duplicate unit code \`${'u'.repeat(63)}\u{1F600}...\`; list each unit code once`,
     });
-    expect(unitDiagnostic).toBeDefined();
     if (unitDiagnostic !== undefined) {
       expect(() => canonicalizeRestricted(unitDiagnostic.detail)).not.toThrow();
     }

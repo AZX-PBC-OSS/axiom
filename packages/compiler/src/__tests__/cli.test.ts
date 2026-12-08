@@ -1030,6 +1030,34 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stderr).toContain('"<202e>EVIL"');
     expect(run.stderr).not.toContain('\u202e');
   });
+
+  it('bounds an over-long astral columnId on code-point boundaries in CLI diagnostics', async () => {
+    const prefix = `${'a'.repeat(63)}\u{1F600}`;
+    const tail = 'x'.repeat(200);
+    const longColumnId = `${prefix}${tail}`;
+    const csv = await scratchFile('overlong-col.csv', 'rowId,o\nrow_a,ok\n');
+    const declaration = await scratchDocument('overlong-col.declaration.json', {
+      tableId: 't_overlong_col',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        {
+          columnId: longColumnId,
+          primitive: 'quantity',
+          role: 'key',
+          units: ['kg', 'kg'],
+          scale: 2,
+        },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', csv, '--declaration', declaration]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain(`column ${prefix}...`);
+    expect(run.stderr).not.toContain('x'.repeat(20));
+  });
 });
 
 /**
