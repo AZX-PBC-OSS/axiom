@@ -120,7 +120,7 @@ export function ControlsFixture(): ReactElement {
   if (selected === undefined) throw new Error(`unknown controls fixture doc: ${docName}`);
   const copy = useMemo(() => formCopy(locale), [locale]);
   const actions = useMemo<HostActions>(
-    () => ({ capturePosition: () => captureBrowserPosition() }),
+    () => ({ capturePosition: (_fieldId, request) => captureBrowserPosition(request) }),
     [],
   );
   return (

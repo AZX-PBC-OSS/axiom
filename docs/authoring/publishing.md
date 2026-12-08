@@ -396,12 +396,7 @@ literal `null` for JSON null. String values use JSON string quotes (for example 
 `""`, `"null"`, and `"001"` unambiguous. Numbers, dates, and instants must use canonical format:
 values such as `1.50`, `01`, `-0`, `1e3`, and `+1` fail with the exact row and column.
 
-CSV matrices are capped at 8 MiB, 1,000 rows, 256 columns, and 64 KiB per cell. Complex shapes
-that do not fit a flat grid (nested records, arrays, money, attachments, timeslots, redactions,
-capabilities, or row-key assertions) are rejected with guidance to use a JSON suite. The dataset
-CSV reader enforces the same limits with `CSV_BOUNDS`. Use `exportScenarioCsv` to export scenarios
-deterministically; it neutralises spreadsheet formula prefixes and quotes string values so they
-round-trip cleanly.
+CSV scenario matrices are capped at 8 MiB, 1,000 rows, 256 columns, and 64 KiB per cell (`CSV_BOUNDS`). Complex shapes that do not fit a flat grid (nested records, arrays, money, attachments, timeslots, redactions, capabilities, or row-key assertions) are rejected with guidance to use a JSON suite. Supporting datasets compiled through `@azx-pbc/axiom-compiler` or `axiom-cli` enforce unified limits across both CSV (`CSV_BOUNDS`) and JSON (`DATASET_BOUNDS`): 16 MiB UTF-8 input, 50,000 rows or `set` entries, 256 logical columns, and 64 KiB UTF-8 per cell (runtime `parseLookupTableDocument` is a separate boundary). Use `exportScenarioCsv` to export scenarios deterministically; it neutralises spreadsheet formula prefixes and quotes string values so they round-trip cleanly.
 
 ## 4. Run the gate
 

@@ -24,6 +24,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { documentPath } from '../document-path.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
+import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';
 import { collapseValidatorErrors } from '../schema/collapse.js';
 import { DATASET_V1 } from '../schema/schema-v1.generated.js';
 import type {
@@ -31,6 +32,13 @@ import type {
   DatasetCompileResult,
   DatasetDiagnostic,
 } from './diagnostics.js';
+import {
+  MAX_DATASET_CELL_BYTES,
+  MAX_DATASET_COLUMNS,
+  MAX_DATASET_INPUT_BYTES,
+  MAX_DATASET_ROWS,
+  reservedDatasetColumnCount,
+} from './limits.js';
 
 /**
  * The dataset compiler's document checks: ingestion, the closed dataset metaschema, and the
@@ -469,11 +477,206 @@ function catalogGuide(value: unknown): readonly DatasetDiagnostic[] {
     : [];
 }
 
+function scalarExceedsCellBytes(cell: unknown): boolean {
+  if (typeof cell === 'string') return exceedsUtf8Bytes(cell, MAX_DATASET_CELL_BYTES);
+  if (isRecord(cell)) {
+    for (const member of Object.values(cell)) {
+      if (typeof member === 'string' && exceedsUtf8Bytes(member, MAX_DATASET_CELL_BYTES)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * Ingests and checks one dataset document that is already a value: the path the CSV
- * front-end joins, so both formats pass through one set of semantic checks.
+ * Raw structural bounds checked before JSON Schema validation.
+ *
+ * Uses plain indexed loops to avoid per-row closure allocations on up to 50,000 entries and
+ * fails fast on row, entry, or column count overflow before walking cells or running the
+ * metaschema validator.
  */
-export function inspectDatasetDocument(value: unknown): DatasetCompileResult {
+function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] {
+  if (!isRecord(value)) return [];
+  const rawRows = value['rows'];
+  if (Array.isArray(rawRows) && rawRows.length > MAX_DATASET_ROWS) {
+    const firstPast = MAX_DATASET_ROWS + 1;
+    return [
+      diagnostic(
+        'DATASET_BOUNDS',
+        `$.rows[${String(MAX_DATASET_ROWS)}]`,
+        `the table carries more than ${String(MAX_DATASET_ROWS)} data rows; row ${String(firstPast)} is the first past the limit`,
+        firstPast,
+      ),
+    ];
+  }
+  const rawValues = value['values'];
+  if (Array.isArray(rawValues) && rawValues.length > MAX_DATASET_ROWS) {
+    const firstPast = MAX_DATASET_ROWS + 1;
+    return [
+      diagnostic(
+        'DATASET_BOUNDS',
+        `$.values[${String(MAX_DATASET_ROWS)}]`,
+        `the set carries more than ${String(MAX_DATASET_ROWS)} entries; entry ${String(firstPast)} is the first past the limit`,
+      ),
+    ];
+  }
+  const rawColumns = value['columns'];
+  if (Array.isArray(rawColumns)) {
+    const reserved = reservedDatasetColumnCount(value['kind']);
+    const logicalWidth = rawColumns.length + reserved;
+    if (logicalWidth > MAX_DATASET_COLUMNS) {
+      const firstPastIndex = MAX_DATASET_COLUMNS - reserved;
+      const offending = rawColumns[firstPastIndex];
+      const columnId =
+        isRecord(offending) && typeof offending['columnId'] === 'string'
+          ? offending['columnId']
+          : undefined;
+      return [
+        diagnostic(
+          'DATASET_BOUNDS',
+          `$.columns[${String(firstPastIndex)}]`,
+          `the table declares ${String(logicalWidth)} logical columns (including reserved columns); the limit is ${String(MAX_DATASET_COLUMNS)}, so column ${String(MAX_DATASET_COLUMNS + 1)} is the first past it`,
+          undefined,
+          columnId,
+        ),
+      ];
+    }
+  }
+
+  const cellDiagnostics: DatasetDiagnostic[] = [];
+  if (Array.isArray(rawColumns)) {
+    for (let index = 0; index < rawColumns.length; index += 1) {
+      const column = rawColumns[index];
+      if (
+        isRecord(column) &&
+        typeof column['columnId'] === 'string' &&
+        exceedsUtf8Bytes(column['columnId'], MAX_DATASET_CELL_BYTES)
+      ) {
+        cellDiagnostics.push(
+          diagnostic(
+            'DATASET_BOUNDS',
+            `$.columns[${String(index)}].columnId`,
+            `column ${String(index + 1)} identifier exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte cell limit`,
+          ),
+        );
+      }
+    }
+  }
+  if (Array.isArray(rawValues)) {
+    for (let index = 0; index < rawValues.length; index += 1) {
+      if (scalarExceedsCellBytes(rawValues[index])) {
+        cellDiagnostics.push(
+          diagnostic(
+            'DATASET_BOUNDS',
+            `$.values[${String(index)}]`,
+            `entry ${String(index + 1)} exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte cell limit`,
+          ),
+        );
+      }
+    }
+  }
+  if (Array.isArray(rawRows)) {
+    const keyColumnIds: (string | undefined)[] = [];
+    if (Array.isArray(rawColumns)) {
+      for (let index = 0; index < rawColumns.length; index += 1) {
+        const column = rawColumns[index];
+        if (isRecord(column) && column['role'] === 'key') {
+          keyColumnIds.push(
+            typeof column['columnId'] === 'string' ? column['columnId'] : undefined,
+          );
+        }
+      }
+    }
+    for (let index = 0; index < rawRows.length; index += 1) {
+      const row = rawRows[index];
+      if (!isRecord(row)) continue;
+      const rowNumber = index + 1;
+      const at = `$.rows[${String(index)}]`;
+      if (
+        typeof row['rowId'] === 'string' &&
+        exceedsUtf8Bytes(row['rowId'], MAX_DATASET_CELL_BYTES)
+      ) {
+        cellDiagnostics.push(
+          diagnostic(
+            'DATASET_BOUNDS',
+            `${at}.rowId`,
+            `row ${String(rowNumber)}, column \`rowId\`: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
+            rowNumber,
+            'rowId',
+          ),
+        );
+      }
+      const key = row['key'];
+      if (Array.isArray(key)) {
+        if (key.length > MAX_DATASET_COLUMNS) {
+          cellDiagnostics.push(
+            diagnostic(
+              'DATASET_BOUNDS',
+              `${at}.key[${String(MAX_DATASET_COLUMNS)}]`,
+              `row ${String(rowNumber)} carries ${String(key.length)} key cells; the limit is ${String(MAX_DATASET_COLUMNS)}`,
+              rowNumber,
+            ),
+          );
+        } else {
+          for (let keyIndex = 0; keyIndex < key.length; keyIndex += 1) {
+            if (scalarExceedsCellBytes(key[keyIndex])) {
+              const columnId = keyColumnIds[keyIndex];
+              cellDiagnostics.push(
+                diagnostic(
+                  'DATASET_BOUNDS',
+                  `${at}.key[${String(keyIndex)}]`,
+                  `row ${String(rowNumber)}${columnId === undefined ? '' : `, column \`${columnId}\``}: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
+                  rowNumber,
+                  columnId,
+                ),
+              );
+            }
+          }
+        }
+      }
+      const output = row['output'];
+      if (isRecord(output)) {
+        const entries = Object.entries(output);
+        if (entries.length > MAX_DATASET_COLUMNS) {
+          cellDiagnostics.push(
+            diagnostic(
+              'DATASET_BOUNDS',
+              `${at}.output`,
+              `row ${String(rowNumber)} carries ${String(entries.length)} output cells; the limit is ${String(MAX_DATASET_COLUMNS)}`,
+              rowNumber,
+            ),
+          );
+        } else {
+          for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+            const entry = entries[entryIndex];
+            if (entry === undefined) continue;
+            const [name, cell] = entry;
+            if (scalarExceedsCellBytes(cell)) {
+              cellDiagnostics.push(
+                diagnostic(
+                  'DATASET_BOUNDS',
+                  `${at}.output.${name}`,
+                  `row ${String(rowNumber)}, column \`${name}\`: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
+                  rowNumber,
+                  name,
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+  return cellDiagnostics;
+}
+
+/**
+ * Validates one dataset document that has already passed input and structural bounds checks.
+ * Shared by JSON ingestion (after `datasetBoundsDiagnostics`) and CSV ingestion (which enforces
+ * the same bounds under `CSV_BOUNDS`).
+ */
+export function validateDatasetDocument(value: unknown): DatasetCompileResult {
   const validation = datasetValidator.validate(value);
   if (!validation.valid) {
     // The validator states one mistake as the stack of keywords it failed, from the root
@@ -501,11 +704,34 @@ export function inspectDatasetDocument(value: unknown): DatasetCompileResult {
   return { ok: true, dataset: { document, declaration: datasetDeclaration(document) } };
 }
 
+/**
+ * Ingests and checks one dataset document that is already a value, enforcing dataset bounds
+ * before metaschema validation.
+ */
+function inspectDatasetDocument(value: unknown): DatasetCompileResult {
+  const bounds = datasetBoundsDiagnostics(value);
+  if (bounds.length > 0) return { ok: false, diagnostics: bounds };
+  return validateDatasetDocument(value);
+}
+
 /** Ingests and checks one dataset document written as JSON text. */
 export function inspectDatasetText(source: string): DatasetCompileResult {
   const nonText = nonTextSourceDetail(source, 'the dataset');
   if (nonText !== undefined) {
     return { ok: false, diagnostics: [diagnostic('JSON_INGEST_ERROR', '$', nonText)] };
+  }
+  const crossing = utf8Crossing(source, MAX_DATASET_INPUT_BYTES);
+  if (crossing !== undefined) {
+    return {
+      ok: false,
+      diagnostics: [
+        diagnostic(
+          'DATASET_BOUNDS',
+          '$',
+          `the dataset text exceeds the ${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit at byte ${String(crossing.offset)}`,
+        ),
+      ],
+    };
   }
   let value: unknown;
   try {

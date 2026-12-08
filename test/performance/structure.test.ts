@@ -12,7 +12,7 @@ import {
   ENGINE_SCALE_EXPECTED,
   FORM_SCALE_EXPECTED,
   GROWTH_SHAPES,
-  MAX_DATA_ROWS,
+  MAX_DATASET_ROWS,
   compiledFormScale,
   csvDataset,
   declaredRows,
@@ -26,6 +26,7 @@ import {
   formScaleEnvironment,
   formScaleRecord,
   formScaleTable,
+  jsonDataset,
   mountForm,
   plannedNodes,
   plannedVisits,
@@ -214,6 +215,14 @@ interface StructureObservation {
     readonly firstDetail: string;
     readonly canonicalisations: number;
   };
+  readonly refusedJson: {
+    readonly rows: number;
+    readonly ok: false;
+    readonly codes: readonly string[];
+    readonly firstPath: string;
+    readonly firstDetail: string;
+    readonly canonicalisations: number;
+  };
 }
 
 /** Runs the compile structure workload once. No clock is read anywhere in it. */
@@ -237,16 +246,17 @@ function observeCompileStructure(): StructureObservation {
     artifacts.add(JSON.stringify(expectCompiled(compile(deterministicSource), 'determinism')));
   }
 
+  const boundCsv = csvDataset(MAX_DATASET_ROWS);
   const bound = compileDataset({
     format: 'csv',
-    text: csvDataset(MAX_DATA_ROWS),
+    text: boundCsv,
     declaration: CSV_DECLARATION,
   });
   if (!bound.ok) throw new Error('the row-bound table did not compile');
   const canonicalisationsBefore = restrictedCanonicalizations();
   compileDataset({
     format: 'csv',
-    text: csvDataset(MAX_DATA_ROWS),
+    text: boundCsv,
     declaration: CSV_DECLARATION,
   });
   const canonicalisations = restrictedCanonicalizations() - canonicalisationsBefore;
@@ -258,6 +268,14 @@ function observeCompileStructure(): StructureObservation {
     declaration: CSV_DECLARATION,
   });
   const refusedCanonicalisations = restrictedCanonicalizations() - refusedCanonicalisationsBefore;
+
+  const refusedJsonCanonicalisationsBefore = restrictedCanonicalizations();
+  const refusedJson = compileDataset({
+    format: 'json',
+    text: jsonDataset(100_000),
+  });
+  const refusedJsonCanonicalisations =
+    restrictedCanonicalizations() - refusedJsonCanonicalisationsBefore;
 
   return {
     growth,
@@ -272,7 +290,7 @@ function observeCompileStructure(): StructureObservation {
       observeDiagnostics('50 expression errors', manyErrorDocument(50, 'expression')),
     ],
     bound: {
-      rows: MAX_DATA_ROWS,
+      rows: MAX_DATASET_ROWS,
       ok: true,
       sha256: bound.dataset.declaration.sha256,
       canonicalisations,
@@ -283,6 +301,14 @@ function observeCompileStructure(): StructureObservation {
       codes: refused.ok ? [] : refused.diagnostics.map((diagnostic) => diagnostic.code),
       firstDetail: refused.ok ? '' : (refused.diagnostics[0]?.detail ?? ''),
       canonicalisations: refusedCanonicalisations,
+    },
+    refusedJson: {
+      rows: 100_000,
+      ok: false,
+      codes: refusedJson.ok ? [] : refusedJson.diagnostics.map((diagnostic) => diagnostic.code),
+      firstPath: refusedJson.ok ? '' : (refusedJson.diagnostics[0]?.path ?? ''),
+      firstDetail: refusedJson.ok ? '' : (refusedJson.diagnostics[0]?.detail ?? ''),
+      canonicalisations: refusedJsonCanonicalisations,
     },
   };
 }
@@ -491,9 +517,9 @@ describe('the compile path at scale', { timeout: 600_000 }, () => {
     expect(expression.stable).toBe(true);
   });
 
-  it('refuses an oversized CSV at the declared row bound without walking its rows', () => {
-    const { bound, refused } = compileObserved();
-    expect(bound.rows).toBe(MAX_DATA_ROWS);
+  it('refuses oversized CSV and JSON datasets at the declared row bound without walking their rows', () => {
+    const { bound, refused, refusedJson } = compileObserved();
+    expect(bound.rows).toBe(MAX_DATASET_ROWS);
     expect(bound.ok).toBe(true);
     expect(bound.sha256).toMatch(/^[0-9a-f]{64}$/);
     // The pinned digest and one canonical key text per row: a second digest or a per-cell
@@ -506,13 +532,23 @@ describe('the compile path at scale', { timeout: 600_000 }, () => {
     expect(refused.rows).toBe(100_000);
     expect(refused.ok).toBe(false);
     expect(refused.codes).toEqual(['CSV_BOUNDS']);
-    expect(refused.firstDetail).toContain(`row ${String(MAX_DATA_ROWS + 1)}`);
+    expect(refused.firstDetail).toContain(`row ${String(MAX_DATASET_ROWS + 1)}`);
     // The refusal is found by the capped parse, before any row is keyed: a walk over the file's
     // 100,000 rows would be 100,000 canonicalisations, not the one discarded declaration pin.
     expect(
       refused.canonicalisations,
-      `${String(refused.canonicalisations)} restricted canonicalisations for a refused 100,000-row file`,
+      `${String(refused.canonicalisations)} restricted canonicalisations for a refused 100,000-row CSV file`,
     ).toBeLessThanOrEqual(2);
+
+    expect(refusedJson.rows).toBe(100_000);
+    expect(refusedJson.ok).toBe(false);
+    expect(refusedJson.codes).toEqual(['DATASET_BOUNDS']);
+    expect(refusedJson.firstPath).toBe(`$.rows[${String(MAX_DATASET_ROWS)}]`);
+    expect(refusedJson.firstDetail).toContain(`row ${String(MAX_DATASET_ROWS + 1)}`);
+    expect(
+      refusedJson.canonicalisations,
+      `${String(refusedJson.canonicalisations)} restricted canonicalisations for a refused 100,000-row JSON file`,
+    ).toBe(0);
   });
 });
 

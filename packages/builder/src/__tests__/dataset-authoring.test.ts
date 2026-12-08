@@ -1145,6 +1145,24 @@ describe('a stored dataset is read back through the compiler', () => {
     expect(read.refusal.code).toBe('INVALID_STRUCTURE');
   });
 
+  it('maps an over-bound JSON dataset to INVALID_STRUCTURE preserving path and detail', () => {
+    const overCell = 'x'.repeat(64 * 1024 + 1);
+    const read = readDatasetDocument(
+      JSON.stringify({
+        tableId: 't_over_cell',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [overCell],
+      }),
+    );
+    expect(read.ok).toBe(false);
+    if (read.ok) throw new Error('an over-bound dataset must not load');
+    expect(read.refusal.code).toBe('INVALID_STRUCTURE');
+    expect(read.refusal.path).toBe('$.values[0]');
+    expect(read.refusal.detail).toContain('65536-byte');
+  });
+
   it('refuses a command whose members are not the contract’s', () => {
     expect(parseDatasetCommand({ kind: 'addDatasetRow', tableId: 't_prices' })).toMatchObject({
       ok: false,

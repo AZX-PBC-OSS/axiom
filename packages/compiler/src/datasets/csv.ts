@@ -12,17 +12,16 @@ import type {
 import { parseCanonicalScalarCell } from '../csv/scalar.js';
 import type { CellResult } from '../csv/scalar.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
+import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';
 import { OUTCOME_NAMES, isOutcome } from '../vocabulary.js';
-import {
-  MAX_CELL_BYTES,
-  MAX_COLUMNS,
-  MAX_DATA_ROWS,
-  MAX_INPUT_BYTES,
-  exceedsUtf8Bytes,
-  utf8Crossing,
-} from '../csv/limits.js';
-import { inspectDatasetDocument } from './document.js';
+import { validateDatasetDocument } from './document.js';
 import type { DatasetCompileResult, DatasetDiagnostic } from './diagnostics.js';
+import {
+  MAX_DATASET_CELL_BYTES,
+  MAX_DATASET_COLUMNS,
+  MAX_DATASET_INPUT_BYTES,
+  MAX_DATASET_ROWS,
+} from './limits.js';
 
 /**
  * The CSV front-end of the dataset compiler.
@@ -37,11 +36,10 @@ import type { DatasetCompileResult, DatasetDiagnostic } from './diagnostics.js';
  * not the canonical spelling of its primitive is refused with the row and column it is in,
  * never coerced.
  *
- * The file is held whole by the caller, so it carries the same declared bounds as the scenario
- * matrix (`csv/limits.ts`): the input's bytes are counted before the byte-order mark is removed,
+ * The file is held whole by the caller, so it enforces the unified dataset bounds declared in
+ * `datasets/limits.ts`: the input's bytes are counted before the byte-order mark is removed,
  * the parse stops at the row bound, and the header's width and every cell are refused with the
- * row and column an author must open. A CSV is one allocation in CI; a bound that only existed
- * in the matrix let one file exhaust the job.
+ * row and column an author must open.
  */
 
 /** What a CSV file cannot state about itself. */
@@ -184,14 +182,14 @@ export function compileCsvDataset(
   if (nonText !== undefined) {
     return { ok: false, diagnostics: [diagnostic('DATASET_INVALID', '$', nonText)] };
   }
-  const crossing = utf8Crossing(text, MAX_INPUT_BYTES);
+  const crossing = utf8Crossing(text, MAX_DATASET_INPUT_BYTES);
   if (crossing !== undefined) {
     return {
       ok: false,
       diagnostics: [
         boundsExceeded(
           '$',
-          `the dataset text exceeds the ${String(MAX_INPUT_BYTES)}-byte (8 MiB) input limit at byte ${String(crossing.offset)}`,
+          `the dataset text exceeds the ${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit at byte ${String(crossing.offset)}`,
         ),
       ],
     };
@@ -200,20 +198,20 @@ export function compileCsvDataset(
   // above measured the bytes the file actually carries, mark included.
   const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
 
-  const template = inspectDatasetDocument({ ...declaration, rows: [] });
+  const template = validateDatasetDocument({ ...declaration, rows: [] });
   if (!template.ok) return template;
   const expected = expectedHeader(template.dataset.document);
-  if (expected.length > MAX_COLUMNS) {
+  if (expected.length > MAX_DATASET_COLUMNS) {
     // The declaration fixes the header's width, so the bound is known before the file is parsed
     // and a table that could never fit is refused without allocating a row of it.
     return {
       ok: false,
       diagnostics: [
         boundsExceeded(
-          `$.header[${String(MAX_COLUMNS)}]`,
-          `the table declares ${String(expected.length)} columns (header included); the limit is ${String(MAX_COLUMNS)}, so header column ${String(MAX_COLUMNS + 1)} is the first past it`,
+          `$.header[${String(MAX_DATASET_COLUMNS)}]`,
+          `the table declares ${String(expected.length)} columns (header included); the limit is ${String(MAX_DATASET_COLUMNS)}, so header column ${String(MAX_DATASET_COLUMNS + 1)} is the first past it`,
           undefined,
-          expected[MAX_COLUMNS],
+          expected[MAX_DATASET_COLUMNS],
         ),
       ],
     };
@@ -227,8 +225,8 @@ export function compileCsvDataset(
     // would let a stray semicolon choose the format.
     delimiter: ',',
     // The parse is capped one record past the bound, so the tail of an oversized file is never
-    // materialised: the header plus 1,001 data rows is enough to know the bound was crossed.
-    preview: MAX_DATA_ROWS + 2,
+    // materialised: the header plus 50,001 data rows is enough to know the bound was crossed.
+    preview: MAX_DATASET_ROWS + 2,
   });
   const parseDiagnostics = parsed.errors.map((error) =>
     diagnostic(
@@ -247,16 +245,16 @@ export function compileCsvDataset(
   // of the file. When it did, the rows are read again one at a time, up to the bound, so the file
   // is either refused at the first row past the limit or compiled whole.
   if (parsed.meta.truncated) {
-    const capped = readCappedRows(source, MAX_DATA_ROWS);
+    const capped = readCappedRows(source, MAX_DATASET_ROWS);
     if (capped.errors.length > 0) return { ok: false, diagnostics: capped.errors };
     if (capped.over) {
-      const firstPast = MAX_DATA_ROWS + 1;
+      const firstPast = MAX_DATASET_ROWS + 1;
       return {
         ok: false,
         diagnostics: [
           boundsExceeded(
-            `$.rows[${String(MAX_DATA_ROWS)}]`,
-            `the table carries more than ${String(MAX_DATA_ROWS)} data rows; row ${String(firstPast)} is the first past the limit`,
+            `$.rows[${String(MAX_DATASET_ROWS)}]`,
+            `the table carries more than ${String(MAX_DATASET_ROWS)} data rows; row ${String(firstPast)} is the first past the limit`,
             firstPast,
           ),
         ],
@@ -264,28 +262,28 @@ export function compileCsvDataset(
     }
     header = capped.rows[0] ?? header;
     data = capped.rows.slice(1);
-  } else if (data.length > MAX_DATA_ROWS) {
-    const firstPast = MAX_DATA_ROWS + 1;
+  } else if (data.length > MAX_DATASET_ROWS) {
+    const firstPast = MAX_DATASET_ROWS + 1;
     return {
       ok: false,
       diagnostics: [
         boundsExceeded(
-          `$.rows[${String(MAX_DATA_ROWS)}]`,
-          `the table carries more than ${String(MAX_DATA_ROWS)} data rows; row ${String(firstPast)} is the first past the limit`,
+          `$.rows[${String(MAX_DATASET_ROWS)}]`,
+          `the table carries more than ${String(MAX_DATASET_ROWS)} data rows; row ${String(firstPast)} is the first past the limit`,
           firstPast,
         ),
       ],
     };
   }
-  if (header.length > MAX_COLUMNS) {
+  if (header.length > MAX_DATASET_COLUMNS) {
     return {
       ok: false,
       diagnostics: [
         boundsExceeded(
-          `$.header[${String(MAX_COLUMNS)}]`,
-          `the header declares ${String(header.length)} columns; the limit is ${String(MAX_COLUMNS)}, so header column ${String(MAX_COLUMNS + 1)} is the first past it`,
+          `$.header[${String(MAX_DATASET_COLUMNS)}]`,
+          `the header declares ${String(header.length)} columns; the limit is ${String(MAX_DATASET_COLUMNS)}, so header column ${String(MAX_DATASET_COLUMNS + 1)} is the first past it`,
           undefined,
-          header[MAX_COLUMNS] ?? expected[MAX_COLUMNS],
+          header[MAX_DATASET_COLUMNS] ?? expected[MAX_DATASET_COLUMNS],
         ),
       ],
     };
@@ -293,13 +291,13 @@ export function compileCsvDataset(
 
   const headerDiagnostics: DatasetDiagnostic[] = [];
   for (const [index, name] of header.entries()) {
-    if (!exceedsUtf8Bytes(name, MAX_CELL_BYTES)) continue;
+    if (!exceedsUtf8Bytes(name, MAX_DATASET_CELL_BYTES)) continue;
     // The bound is stated before the name is compared or reported: a 64 KiB header cell would
     // otherwise travel through every diagnostic that quotes it.
     headerDiagnostics.push(
       boundsExceeded(
         `$.header[${String(index)}]`,
-        `header column ${String(index + 1)} exceeds the ${String(MAX_CELL_BYTES)}-byte cell limit`,
+        `header column ${String(index + 1)} exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte cell limit`,
         undefined,
         expected[index],
       ),
@@ -364,11 +362,11 @@ export function compileCsvDataset(
     // Every cell is measured before any is typed: a 64 KiB value would otherwise be read into a
     // record the table could not publish and the terminal could not print.
     const oversized = cells.flatMap((cell, position) =>
-      exceedsUtf8Bytes(cell, MAX_CELL_BYTES)
+      exceedsUtf8Bytes(cell, MAX_DATASET_CELL_BYTES)
         ? [
             boundsExceeded(
               `${at}['${header[position] ?? expected[position] ?? ''}']`,
-              `row ${rowNumber}, column \`${header[position] ?? expected[position] ?? ''}\`: the cell exceeds the ${String(MAX_CELL_BYTES)}-byte limit`,
+              `row ${rowNumber}, column \`${header[position] ?? expected[position] ?? ''}\`: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
               rowNumber,
               expected[position] ?? header[position],
             ),
@@ -451,5 +449,5 @@ export function compileCsvDataset(
   }
   if (cellDiagnostics.length > 0) return { ok: false, diagnostics: cellDiagnostics };
 
-  return inspectDatasetDocument({ ...template.dataset.document, rows });
+  return validateDatasetDocument({ ...template.dataset.document, rows });
 }

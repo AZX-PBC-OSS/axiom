@@ -3,7 +3,8 @@ import { compile, compileDataset } from '@azx-pbc/axiom-compiler';
 import { evaluate } from '@azx-pbc/axiom-runtime';
 import {
   CSV_DECLARATION,
-  MAX_DATA_ROWS,
+  MAX_DATASET_INPUT_BYTES,
+  MAX_DATASET_ROWS,
   csvDataset,
   decisionArtifact,
   decisionRows,
@@ -11,6 +12,7 @@ import {
   engineRowsRecord,
   expectCompiled,
   flatScaleDocument,
+  jsonDataset,
 } from './fixtures.js';
 
 /**
@@ -96,7 +98,7 @@ function cliffMessage(label: string, measured: number, ceiling: number): string 
 }
 
 describe('the scale cliffs', { timeout: 300_000 }, () => {
-  it('refuses a hostile 100,000-row dataset without approaching the memory ceiling', () => {
+  it('refuses a hostile 100,000-row CSV dataset without approaching the memory ceiling', () => {
     // This case runs first on purpose: `maxRSS` is the process peak, so reading it before the
     // compiles and the wide evaluation is what makes it the dataset path's own peak rather than a
     // larger operation's.
@@ -108,11 +110,31 @@ describe('the scale cliffs', { timeout: 300_000 }, () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error('the hostile dataset compiled');
     expect(outcome.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['CSV_BOUNDS']);
-    expect(outcome.diagnostics[0]?.detail).toContain(`row ${String(MAX_DATA_ROWS + 1)}`);
+    expect(outcome.diagnostics[0]?.detail).toContain(`row ${String(MAX_DATASET_ROWS + 1)}`);
     const maxRssBytes = process.resourceUsage().maxRSS * 1024;
     expect(
       maxRssBytes,
-      `the hostile dataset left a ${(maxRssBytes / 1024 / 1024).toFixed(0)} MiB process peak ` +
+      `the hostile CSV dataset left a ${(maxRssBytes / 1024 / 1024).toFixed(0)} MiB process peak ` +
+        `over a ${String(HOSTILE_DATASET_MAX_RSS_BYTES / 1024 / 1024)} MiB ceiling`,
+    ).toBeLessThan(HOSTILE_DATASET_MAX_RSS_BYTES);
+  });
+
+  it('refuses a hostile 100,000-row JSON dataset before schema validation without approaching the memory ceiling', () => {
+    const source = jsonDataset(100_000);
+    expect(Buffer.byteLength(source, 'utf8')).toBeLessThanOrEqual(MAX_DATASET_INPUT_BYTES);
+    const outcome = compileDataset({
+      format: 'json',
+      text: source,
+    });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error('the hostile JSON dataset compiled');
+    expect(outcome.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['DATASET_BOUNDS']);
+    expect(outcome.diagnostics[0]?.path).toBe(`$.rows[${String(MAX_DATASET_ROWS)}]`);
+    expect(outcome.diagnostics[0]?.detail).toContain(`row ${String(MAX_DATASET_ROWS + 1)}`);
+    const maxRssBytes = process.resourceUsage().maxRSS * 1024;
+    expect(
+      maxRssBytes,
+      `the hostile JSON dataset left a ${(maxRssBytes / 1024 / 1024).toFixed(0)} MiB process peak ` +
         `over a ${String(HOSTILE_DATASET_MAX_RSS_BYTES / 1024 / 1024)} MiB ceiling`,
     ).toBeLessThan(HOSTILE_DATASET_MAX_RSS_BYTES);
   });

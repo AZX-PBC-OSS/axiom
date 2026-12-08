@@ -145,7 +145,9 @@ CSV cells use strict typing without coercion:
 - Integers, decimals, dates, and instants use canonical syntax (`1.50`, `01`, `-0`, `1e3`, and `+1` are rejected).
 - Expectations use `outcome:PASS|FAIL|UNKNOWN|DEFERRED`, `screen:SCREEN_PASS|SCREEN_FAIL|SCREEN_REFER`, or `value:<typed cell>`. `expect.hidden.<fieldId>` takes `true` or `false`. Per-row item values require a JSON suite.
 
-Both scenario and dataset CSV readers enforce hard bounds (`CSV_BOUNDS`): 8 MiB UTF-8 input, 1,000 data rows, 256 columns, and 64 KiB per decoded cell. Complex types that do not fit a flat grid (nested records, arrays, `money`, `media_ref`, `signature_ref`, `timeslot`, redactions, capabilities, access overlays, and row-key assertions) fail with a diagnostic pointing you to JSON scenario suites.
+Scenario CSV matrices enforce hard bounds (`CSV_BOUNDS`): 8 MiB UTF-8 input, 1,000 data rows, 256 columns, and 64 KiB per decoded cell. Complex types that do not fit a flat grid (nested records, arrays, `money`, `media_ref`, `signature_ref`, `timeslot`, redactions, capabilities, access overlays, and row-key assertions) fail with a diagnostic pointing you to JSON scenario suites.
+
+Supporting dataset compilation (`compileDataset`, `compileDatasetInstallation`, and `axiom-cli`) enforces unified bounds across both CSV (`CSV_BOUNDS`) and JSON (`DATASET_BOUNDS`) documents: 16 MiB UTF-8 input, 50,000 data rows (or `set` `values` entries), 256 logical columns (including reserved `rowId` and `outcome` columns), and 64 KiB UTF-8 per scalar string cell. Runtime `parseLookupTableDocument` in `@azx-pbc/axiom-runtime` is a separate device ingestion boundary and does not enforce these compiler ceilings.
 
 `exportScenarioCsv(suite, compiled)` writes the deterministic inverse with CRLF line endings, fixed column order, and a leading `'` to neutralize spreadsheet formulas on raw cells. `parseScenarioCsv` strips that prefix on raw numeric cells so values like `-5` round-trip cleanly, while quoted JSON strings like `"=1+1"` stay intact. Suites containing features a CSV cannot represent fail with `{ ok: false, diagnostics }`.
 

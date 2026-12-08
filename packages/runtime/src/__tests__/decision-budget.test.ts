@@ -159,4 +159,110 @@ describe('the decision ceiling', () => {
     ledger.spendDecisions(budget.decisions, 'item rule');
     expect(() => ledger.spendDecisions(1, 'item rule')).toThrow(/report decisions/);
   });
+
+  it('reserves only offending duplicate rows rather than the whole array length', {
+    timeout: 60_000,
+  }, () => {
+    // 490,000 ordinary decisions (98,000 rows * 5 item rules) plus 2 duplicate rows inside a
+    // 20,000-row array produces 490,002 decisions, well within the 500,000 ceiling.
+    const twoArraySchema = compile(
+      JSON.stringify({
+        schemaId: 'decision_budget_duplicate_rows',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_code' },
+            fields: [
+              { fieldId: 'f_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+          {
+            fieldId: 'f_dups',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_dup_code' },
+            fields: [
+              { fieldId: 'f_dup_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_dup_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+        ],
+        rules: [
+          ...Array.from({ length: 5 }, (_unused, index) => ({
+            ruleId: `r_row_${String(index)}`,
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_rows',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_amount >= 0',
+          })),
+          {
+            ruleId: 'r_dup',
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_dups',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_dup_amount >= 0',
+          },
+        ],
+        messages: { 'm.row': { en: 'row' } },
+      }),
+    );
+    if (!twoArraySchema.ok) throw new Error(JSON.stringify(twoArraySchema.diagnostics));
+
+    const baseRows = rows(98_000);
+    const legalDupRows = Array.from({ length: 20_000 }, (_unused, index) => ({
+      f_dup_code: index < 2 ? 'dup_pair' : `u${String(index)}`,
+      f_dup_amount: 1,
+    }));
+
+    const legalReport = evaluate(twoArraySchema.schema, {
+      values: { f_rows: baseRows, f_dups: legalDupRows },
+    });
+    expect(
+      legalReport.diagnostics.some((diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED'),
+    ).toBe(false);
+    const dupResults = legalReport.rules.filter((entry) => entry.ruleId === 'r_dup');
+    expect(dupResults).toHaveLength(2);
+    expect(
+      dupResults.every((entry) => entry.status === 'FAIL' && entry.rowKey === 'dup_pair'),
+    ).toBe(true);
+    expect(legalReport.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'ROW_IDENTITY',
+        ruleId: 'r_dup',
+        fieldId: 'f_dups',
+        rowKey: 'dup_pair',
+      }),
+    );
+
+    // An actually over-ceiling duplicate shape (490,000 + 10,002 = 500,002 > 500,000) still
+    // refuses cleanly with COST_BUDGET_EXCEEDED.
+    const overCeilingDupRows = Array.from({ length: 20_000 }, (_unused, index) => ({
+      f_dup_code: index < 10_002 ? 'dup_flood' : `u${String(index)}`,
+      f_dup_amount: 1,
+    }));
+    const refusedReport = evaluate(twoArraySchema.schema, {
+      values: { f_rows: baseRows, f_dups: overCeilingDupRows },
+    });
+    expect(refusedReport.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'COST_BUDGET_EXCEEDED',
+        ruleId: 'r_dup',
+        params: expect.objectContaining({
+          limit: 500_000,
+          dimension: 'decisions',
+          operation: 'item rule',
+        }),
+      }),
+    );
+    expect(refusedReport.rules.filter((entry) => entry.ruleId === 'r_dup')).toHaveLength(1);
+  });
 });

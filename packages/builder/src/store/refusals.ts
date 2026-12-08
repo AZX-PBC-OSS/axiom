@@ -290,7 +290,7 @@ export function datasetRefusal(
  * `compileDataset` also reads CSV, which states `INVALID_HEADER` and `CSV_BOUNDS`, and
  * `compileDatasetInstallation` states `OVERLAPPING_WINDOW` for a set of individually valid tables.
  * Neither door is this store's: `checkDatasetCandidate` and `readDatasetDocument` compile one JSON
- * table, so the refusal mapping is total over these six and never sees the other three.
+ * table, so the refusal mapping is total over these seven codes and never sees the other three.
  */
 type DatasetDocumentDiagnosticCode = Exclude<
   DatasetDiagnosticCode,
@@ -310,7 +310,7 @@ function isDatasetDocumentDiagnosticCode(
  * else. A row diagnostic is a 1-based table row rather than an id, and its detail already names the
  * row it found; the declared column travels structurally because the diagnostic states it. The code
  * is the compiler's own reason: a duplicate identifier or key stays that reason, an uncanonical
- * cell stays `INVALID_CELL`, and a table-level semantic complaint is the candidate's structure.
+ * cell stays `INVALID_CELL`, and a table-level semantic or bounds complaint is the candidate's structure.
  */
 export function datasetDiagnosticRefusal(diagnostic: DatasetDiagnostic): AuthoringRefusal {
   const subject: DatasetRefusalSubject =
@@ -330,6 +330,7 @@ export function datasetDiagnosticRefusal(diagnostic: DatasetDiagnostic): Authori
       return datasetRefusal('INVALID_CELL', diagnostic.path, diagnostic.detail, subject);
     case 'INVALID_ROW':
       return datasetRefusal('INVALID_ROW', diagnostic.path, diagnostic.detail, subject);
+    case 'DATASET_BOUNDS':
     case 'DATASET_INVALID':
     case 'JSON_INGEST_ERROR':
       return datasetRefusal('INVALID_STRUCTURE', diagnostic.path, diagnostic.detail, subject);

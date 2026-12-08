@@ -1604,7 +1604,7 @@ function SubmitPanel({
   const actions = useMemo<HostActions>(
     () => ({
       scanBarcode: (fieldId, request) => scanBarcode(fieldId, request),
-      capturePosition: () => captureBrowserPosition(),
+      capturePosition: (_fieldId, request) => captureBrowserPosition(request),
       ...(record === undefined
         ? {}
         : {

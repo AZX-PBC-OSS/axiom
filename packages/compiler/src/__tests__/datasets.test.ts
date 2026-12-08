@@ -833,57 +833,58 @@ describe('CSV dataset bounds', () => {
     return lines.join('\n');
   }
 
-  it('accepts a dataset at the 8 MiB input limit and refuses the next byte', () => {
-    const atLimit = blobTextOfBytes(1_000, 8 * 1024 * 1024);
+  it('accepts a dataset at the 16 MiB input limit and refuses the next byte', () => {
+    const atLimit = blobTextOfBytes(1_000, 16 * 1024 * 1024);
     expect(compiled(csv(atLimit, blobTable)).rows).toHaveLength(1_000);
-    expect(refusal(csv(blobTextOfBytes(1_000, 8 * 1024 * 1024 + 1), blobTable))).toEqual([
+    expect(refusal(csv(blobTextOfBytes(1_000, 16 * 1024 * 1024 + 1), blobTable))).toEqual([
       expect.objectContaining({
         code: 'CSV_BOUNDS',
         path: '$',
-        detail: detailContaining('at byte 8388609'),
+        detail: detailContaining('at byte 16777217'),
       }),
     ]);
-  }, 30_000); // Hang guard for an 8 MiB / 1,000-row CSV parse under V8 coverage instrumentation.
+  }, 30_000); // Hang guard for a 16 MiB / 1,000-row CSV parse under V8 coverage instrumentation.
 
   it('refuses a byte-order mark that pushes the dataset past the input limit', () => {
     // The mark is part of the file, so a dataset at the limit plus a mark is over it. Removing
     // the mark before counting would accept three bytes the file carries.
-    expect(refusal(csv(`\uFEFF${blobTextOfBytes(1_000, 8 * 1024 * 1024)}`, blobTable))).toEqual([
+    expect(refusal(csv(`\uFEFF${blobTextOfBytes(1_000, 16 * 1024 * 1024)}`, blobTable))).toEqual([
       expect.objectContaining({
         code: 'CSV_BOUNDS',
         path: '$',
-        detail: detailContaining('at byte 8388609'),
+        detail: detailContaining('at byte 16777217'),
       }),
     ]);
     // One mark is ignored when the file is within the limit, exactly as the matrix reader does.
     expect(compiled(csv('\uFEFFrowId,blob\nrow_1,x', blobTable)).rows).toHaveLength(1);
   });
 
-  it('accepts 1,000 data rows and names row 1,001 as the first past the limit', () => {
-    expect(compiled(csv(rowText(1_000), blobTable)).rows).toHaveLength(1_000);
+  it('accepts 50,000 data rows and names row 50,001 as the first past the limit', () => {
+    expect(compiled(csv(rowText(30_000), blobTable)).rows).toHaveLength(30_000);
+    expect(compiled(csv(rowText(50_000), blobTable)).rows).toHaveLength(50_000);
     // A blank line is not a data row, even when it is what a capped parse stopped on, and a table
     // whose rows are interleaved with them is still compiled whole rather than cut at the preview.
-    expect(compiled(csv(`${rowText(1_000)}\n\n\n`, blobTable)).rows).toHaveLength(1_000);
-    expect(compiled(csv(rowText(1_000).replaceAll('\n', '\n\n'), blobTable)).rows).toHaveLength(
-      1_000,
+    expect(compiled(csv(`${rowText(50_000)}\n\n\n`, blobTable)).rows).toHaveLength(50_000);
+    expect(compiled(csv(rowText(50_000).replaceAll('\n', '\n\n'), blobTable)).rows).toHaveLength(
+      50_000,
     );
-    expect(refusal(csv(rowText(1_001), blobTable))).toEqual([
+    expect(refusal(csv(rowText(50_001), blobTable))).toEqual([
       expect.objectContaining({
         code: 'CSV_BOUNDS',
-        path: '$.rows[1000]',
-        row: 1_001,
-        detail: detailContaining('row 1001 is the first past the limit'),
+        path: '$.rows[50000]',
+        row: 50_001,
+        detail: detailContaining('row 50001 is the first past the limit'),
       }),
     ]);
     // A file long enough for the capped parse to stop early is refused the same way: the rows
     // past the cap are never materialised, and the report still names the first one.
-    expect(refusal(csv(rowText(2_000), blobTable))).toEqual([
-      expect.objectContaining({ code: 'CSV_BOUNDS', path: '$.rows[1000]', row: 1_001 }),
+    expect(refusal(csv(rowText(60_000), blobTable))).toEqual([
+      expect.objectContaining({ code: 'CSV_BOUNDS', path: '$.rows[50000]', row: 50_001 }),
     ]);
-    expect(refusal(csv(`${rowText(1_001)}\n\n`, blobTable))).toEqual([
-      expect.objectContaining({ code: 'CSV_BOUNDS', path: '$.rows[1000]', row: 1_001 }),
+    expect(refusal(csv(`${rowText(50_001)}\n\n`, blobTable))).toEqual([
+      expect.objectContaining({ code: 'CSV_BOUNDS', path: '$.rows[50000]', row: 50_001 }),
     ]);
-  });
+  }, 60_000);
 
   it('accepts 256 header columns and refuses a declaration or a header past that', () => {
     const names = Array.from({ length: 255 }, (_unused, index) => `c${String(index)}`);
@@ -949,6 +950,272 @@ describe('CSV dataset bounds', () => {
         path: '$.header[1]',
         column: 'blob',
         detail: detailContaining('header column 2 exceeds'),
+      }),
+    ]);
+  });
+});
+
+describe('JSON dataset bounds', () => {
+  function jsonLookupRows(count: number): string {
+    const rows: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      rows.push(`{"rowId":"r${String(index)}","key":["k${String(index)}"],"output":{"v":"1"}}`);
+    }
+    return (
+      '{"tableId":"t_json_rows","tableVersion":1,"binding":"behavior","kind":"lookup",' +
+      '"hitPolicy":"UNIQUE","columns":[' +
+      '{"columnId":"k","primitive":"string","role":"key"},' +
+      '{"columnId":"v","primitive":"string","role":"output"}],' +
+      `"rows":[${rows.join(',')}]}`
+    );
+  }
+
+  function jsonSetValues(count: number): string {
+    const values: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      values.push(`"v${String(index)}"`);
+    }
+    return (
+      '{"tableId":"t_json_set","tableVersion":1,"binding":"behavior","kind":"set",' +
+      `"values":[${values.join(',')}]}`
+    );
+  }
+
+  it('refuses JSON text over 16 MiB with DATASET_BOUNDS before parsing JSON', () => {
+    // Deliberately malformed JSON text past 16 MiB proves the byte ceiling fires before the JSON
+    // parser runs (emitting DATASET_BOUNDS rather than JSON_INGEST_ERROR).
+    const malformedOverLimit = `{${' '.repeat(16 * 1024 * 1024)}`;
+    expect(refusal(compileDataset({ format: 'json', text: malformedOverLimit }))).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$',
+        detail: detailContaining('at byte 16777217'),
+      }),
+    ]);
+
+    // A valid JSON set document exactly at 16 MiB compiles cleanly; adding a leading BOM pushes
+    // it past 16 MiB and refuses before parsing.
+    const count = 1_000;
+    const prefix =
+      '{"tableId":"t_bytes","tableVersion":1,"binding":"behavior","kind":"set","values":[';
+    const suffix = ']}';
+    const fixed =
+      prefix.length +
+      suffix.length +
+      Array.from({ length: count }, (_u, i) => `"v${String(i)}"`).join(',').length;
+    const delta = 16 * 1024 * 1024 - fixed;
+    const pad = Math.floor(delta / count);
+    const extra = delta - pad * count;
+    const entries = Array.from(
+      { length: count },
+      (_u, i) => `"v${String(i)}${'a'.repeat(pad + (i === count - 1 ? extra : 0))}"`,
+    );
+    const exactJson = `${prefix}${entries.join(',')}${suffix}`;
+    expect(exactJson.length).toBe(16 * 1024 * 1024);
+    expect(compiled(compileDataset({ format: 'json', text: exactJson })).values).toHaveLength(
+      count,
+    );
+    expect(refusal(compileDataset({ format: 'json', text: `\uFEFF${exactJson}` }))).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$',
+        detail: detailContaining('at byte 16777217'),
+      }),
+    ]);
+  }, 30_000);
+
+  it('accepts 30,000 and 50,000 JSON lookup rows and refuses row 50,001 with DATASET_BOUNDS', () => {
+    expect(
+      compiled(compileDataset({ format: 'json', text: jsonLookupRows(30_000) })).rows,
+    ).toHaveLength(30_000);
+    expect(
+      compiled(compileDataset({ format: 'json', text: jsonLookupRows(50_000) })).rows,
+    ).toHaveLength(50_000);
+    expect(refusal(compileDataset({ format: 'json', text: jsonLookupRows(50_001) }))).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.rows[50000]',
+        row: 50_001,
+        detail: detailContaining('row 50001 is the first past the limit'),
+      }),
+    ]);
+  }, 60_000);
+
+  it('accepts 50,000 JSON set entries and refuses entry 50,001 with DATASET_BOUNDS', () => {
+    expect(
+      compiled(compileDataset({ format: 'json', text: jsonSetValues(50_000) })).values,
+    ).toHaveLength(50_000);
+    expect(refusal(compileDataset({ format: 'json', text: jsonSetValues(50_001) }))).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.values[50000]',
+        detail: detailContaining('entry 50001 is the first past the limit'),
+      }),
+    ]);
+  }, 60_000);
+
+  it('enforces 256 logical columns on JSON lookup and decision_table documents', () => {
+    const lookupColumns = Array.from({ length: 255 }, (_unused, index) => ({
+      columnId: `c${String(index)}`,
+      primitive: 'string',
+      role: index === 0 ? 'key' : 'output',
+    }));
+    const lookupRowOutput = Object.fromEntries(
+      lookupColumns.slice(1).map((column) => [column.columnId, 'x']),
+    );
+    const legalLookup = {
+      tableId: 't_wide_lookup',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: lookupColumns,
+      rows: [{ rowId: 'r0', key: ['k0'], output: lookupRowOutput }],
+    };
+    expect(
+      compiled(compileDataset({ format: 'json', text: JSON.stringify(legalLookup) })).columns,
+    ).toHaveLength(255);
+    expect(
+      refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            ...legalLookup,
+            columns: [...lookupColumns, { columnId: 'c255', primitive: 'string', role: 'output' }],
+          }),
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.columns[255]',
+        column: 'c255',
+        detail: detailContaining('257 logical columns'),
+      }),
+    ]);
+
+    const decisionColumns = Array.from({ length: 254 }, (_unused, index) => ({
+      columnId: `d${String(index)}`,
+      primitive: 'string',
+      role: index === 0 ? 'key' : 'output',
+    }));
+    const decisionRowOutput = Object.fromEntries(
+      decisionColumns.slice(1).map((column) => [column.columnId, 'x']),
+    );
+    const legalDecision = {
+      tableId: 't_wide_decision',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'decision_table',
+      hitPolicy: 'UNIQUE',
+      columns: decisionColumns,
+      rows: [{ rowId: 'r0', key: ['k0'], outcome: 'PASS', output: decisionRowOutput }],
+    };
+    expect(
+      compiled(compileDataset({ format: 'json', text: JSON.stringify(legalDecision) })).columns,
+    ).toHaveLength(254);
+    expect(
+      refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            ...legalDecision,
+            columns: [
+              ...decisionColumns,
+              { columnId: 'd254', primitive: 'string', role: 'output' },
+            ],
+          }),
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.columns[254]',
+        column: 'd254',
+        detail: detailContaining('257 logical columns'),
+      }),
+    ]);
+  });
+
+  it('enforces the 64 KiB UTF-8 cell limit across JSON keys, outputs, and set entries', () => {
+    const atLimit = 'a'.repeat(64 * 1024);
+    const overLimit = `${atLimit}a`;
+    const lookupAtLimit = {
+      tableId: 't_cell_json',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'note', primitive: 'string', role: 'output' },
+      ],
+      rows: [{ rowId: 'r0', key: [atLimit], output: { note: atLimit } }],
+    };
+    expect(
+      compiled(compileDataset({ format: 'json', text: JSON.stringify(lookupAtLimit) })).rows,
+    ).toHaveLength(1);
+
+    expect(
+      refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            ...lookupAtLimit,
+            rows: [{ rowId: 'r0', key: [overLimit], output: { note: 'ok' } }],
+          }),
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.rows[0].key[0]',
+        row: 1,
+        column: 'k',
+        detail: detailContaining('65536-byte limit'),
+      }),
+    ]);
+
+    expect(
+      refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            ...lookupAtLimit,
+            rows: [{ rowId: 'r0', key: ['ok'], output: { note: overLimit } }],
+          }),
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.rows[0].output.note',
+        row: 1,
+        column: 'note',
+        detail: detailContaining('65536-byte limit'),
+      }),
+    ]);
+
+    // Multi-byte UTF-8 characters (3 bytes each) exceed 64 KiB even when JS string length < 64 KiB.
+    const multiByteOver = '\u2603'.repeat(21_846); // 21,846 * 3 = 65,538 bytes > 65,536
+    expect(
+      refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            tableId: 't_utf8_set',
+            tableVersion: 1,
+            binding: 'behavior',
+            kind: 'set',
+            values: [multiByteOver],
+          }),
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$.values[0]',
+        detail: detailContaining('65536-byte cell limit'),
       }),
     ]);
   });

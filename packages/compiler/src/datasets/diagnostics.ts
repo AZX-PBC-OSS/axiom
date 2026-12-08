@@ -8,14 +8,15 @@ import type { DatasetDeclaration, LookupTableDocument } from '@azx-pbc/axiom-run
  * the table's own 1-based row number — for a CSV that is the first line after the header
  * — so a JSON row and a CSV row report the same way.
  *
- * `CSV_BOUNDS` is the one a JSON document cannot produce: a CSV file that exceeds the
- * byte, row, column or cell limits declared in `csv/limits.ts` is refused before its rows
- * are typed, and the diagnostic names the row and column — or, for the file's own size, the
- * byte offset — where the limit was crossed.
+ * `CSV_BOUNDS` and `DATASET_BOUNDS` enforce the unified dataset bounds declared in
+ * `datasets/limits.ts` (input bytes, rows or entries, logical columns, and cell bytes) before
+ * rows are typed or schema-validated: CSV datasets emit `CSV_BOUNDS` and JSON datasets emit
+ * `DATASET_BOUNDS`, naming the row and column or byte offset where the limit was crossed.
  */
 export type DatasetDiagnosticCode =
   | 'JSON_INGEST_ERROR'
   | 'DATASET_INVALID'
+  | 'DATASET_BOUNDS'
   | 'INVALID_HEADER'
   | 'INVALID_CELL'
   | 'INVALID_ROW'

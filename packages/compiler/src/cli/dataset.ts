@@ -5,7 +5,7 @@
 import { parseArgs } from 'node:util';
 import { compileDataset, compileDatasetInstallation } from '../datasets/index.js';
 import type { CompiledDataset, DatasetSource } from '../datasets/index.js';
-import { MAX_INPUT_BYTES } from '../csv/limits.js';
+import { MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import {
   COMMAND_PARSE,
   HELP_OPTION,
@@ -58,9 +58,12 @@ export async function loadDatasets(
   const labelled: { readonly file: string; readonly source: DatasetSource }[] = [];
   for (const file of files) {
     const csv = isCsvPath(file);
-    // A CSV source carries the CSV front-end's declared input-byte bound, so it is refused by
-    // the reader before a large file is buffered. A JSON table document declares no bound.
-    const read = csv ? await readText(file, { maxBytes: MAX_INPUT_BYTES }) : await readText(file);
+    // Both CSV and JSON dataset sources share the unified dataset input-byte bound, so oversized
+    // files are refused at stat or stream crossing before buffering.
+    const read = await readText(file, {
+      maxBytes: MAX_DATASET_INPUT_BYTES,
+      boundsCode: csv ? 'CSV_BOUNDS' : 'DATASET_BOUNDS',
+    });
     if (!read.ok) return { ok: false, exitCode: read.exitCode };
     if (!csv) {
       labelled.push({ file, source: { format: 'json', text: read.text } });

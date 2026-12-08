@@ -1,35 +1,72 @@
-import type { HostPositionResult } from '@azx-pbc/axiom-web';
+import type { HostPositionResult, PositionCaptureRequest } from '@azx-pbc/axiom-web';
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason !== undefined
+    ? signal.reason
+    : new DOMException('Position capture aborted', 'AbortError');
+}
 
 /** Captures the browser's current position, mapping every platform outcome cleanly. */
-export function captureBrowserPosition(): Promise<HostPositionResult> {
+export function captureBrowserPosition(
+  request?: PositionCaptureRequest,
+): Promise<HostPositionResult> {
+  const signal = request?.signal;
+  if (signal?.aborted) {
+    return Promise.reject(abortReason(signal));
+  }
   if (typeof navigator === 'undefined' || navigator.geolocation === undefined) {
     return Promise.resolve({ outcome: 'unavailable' });
   }
-  return new Promise<HostPositionResult>((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          outcome: 'granted',
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          ...(Number.isFinite(position.coords.accuracy)
-            ? { accuracy: position.coords.accuracy }
-            : {}),
-          capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
-        });
-      },
-      (error) => {
-        if (error.code === error.PERMISSION_DENIED) {
-          resolve({ outcome: 'denied' });
-          return;
-        }
-        if (error.code === error.TIMEOUT) {
-          resolve({ outcome: 'timed-out' });
-          return;
-        }
-        resolve({ outcome: 'unavailable' });
-      },
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 30_000 },
-    );
+  return new Promise<HostPositionResult>((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const finish = (result: HostPositionResult): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(
+        signal === undefined
+          ? new DOMException('Position capture aborted', 'AbortError')
+          : abortReason(signal),
+      );
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          finish({
+            outcome: 'granted',
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            ...(Number.isFinite(position.coords.accuracy)
+              ? { accuracy: position.coords.accuracy }
+              : {}),
+            capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
+          });
+        },
+        (error) => {
+          if (error.code === error.PERMISSION_DENIED) {
+            finish({ outcome: 'denied' });
+            return;
+          }
+          if (error.code === error.TIMEOUT) {
+            finish({ outcome: 'timed-out' });
+            return;
+          }
+          finish({ outcome: 'unavailable' });
+        },
+        { enableHighAccuracy: false, timeout: 10_000, maximumAge: 30_000 },
+      );
+    } catch {
+      finish({ outcome: 'unavailable' });
+    }
   });
 }

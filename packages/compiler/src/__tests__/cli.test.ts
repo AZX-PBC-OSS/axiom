@@ -5,7 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
-import { MAX_CELL_BYTES, MAX_INPUT_BYTES } from '../csv/limits.js';
+import { MAX_INPUT_BYTES } from '../csv/limits.js';
+import { MAX_DATASET_CELL_BYTES, MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import {
   cliPath,
   removeScratchDirs,
@@ -58,25 +59,25 @@ function fieldById(document: Record<string, unknown>, fieldId: string): Record<s
 }
 
 /**
- * A path whose stat already proves it over the CSV input bound, with no permission to read it.
+ * A path whose stat already proves it over `limit`, with no permission to read it.
  *
  * The file is sparse, so the test writes no megabytes, and unreadable, so a reader that opened it
  * before deciding would report EACCES instead of the bound. The size refusal is therefore the
  * only outcome the boundary can produce.
  */
-async function oversizedCsvPath(name: string): Promise<string> {
+async function oversizedPath(name: string, limit: number): Promise<string> {
   const file = path.join(await scratchDir(), name);
   await writeFile(file, '');
-  await truncate(file, MAX_INPUT_BYTES + 1);
+  await truncate(file, limit + 1);
   await chmod(file, 0o000);
   return file;
 }
 
 /**
- * A dataset CSV of exactly the declared input bound, with every other bound satisfied.
+ * A dataset CSV of exactly the 16 MiB dataset input bound, with every other bound satisfied.
  *
  * The padding sits in one declared output cell so the only boundary this fixture crosses is the
- * input size: 1000 data rows, four columns and a last cell well under 64 KiB. The text is ASCII,
+ * input size: 1,000 data rows, four columns and a last cell well under 64 KiB. The text is ASCII,
  * so a code-unit count is its UTF-8 byte count.
  */
 function exactLimitCsv(): string {
@@ -84,17 +85,17 @@ function exactLimitCsv(): string {
   const rows: string[] = [];
   for (let index = 0; index < 999; index += 1) {
     const label = String(index).padStart(4, '0');
-    rows.push(`row_${label},CODE_${String(index)},BAND,${'x'.repeat(8364)}\n`);
+    rows.push(`row_${label},CODE_${String(index)},BAND,${'x'.repeat(16_750)}\n`);
   }
   const prefix = 'row_0999,CODE_999,BAND,';
   const used = header.length + rows.reduce((total, row) => total + row.length, 0);
-  const lastPadding = MAX_INPUT_BYTES - used - prefix.length - 1;
-  if (lastPadding <= 0 || lastPadding > MAX_CELL_BYTES) {
+  const lastPadding = MAX_DATASET_INPUT_BYTES - used - prefix.length - 1;
+  if (lastPadding <= 0 || lastPadding > MAX_DATASET_CELL_BYTES) {
     throw new Error('the exact-limit fixture no longer fits the cell bound');
   }
   rows.push(`${prefix}${'x'.repeat(lastPadding)}\n`);
   const text = header + rows.join('');
-  if (text.length !== MAX_INPUT_BYTES) {
+  if (text.length !== MAX_DATASET_INPUT_BYTES) {
     throw new Error('the exact-limit fixture is not exactly at the bound');
   }
   return text;
@@ -1051,27 +1052,40 @@ describe('bounded CSV input', () => {
   });
 
   it('refuses an over-size dataset CSV at the stat boundary, without reading it', async () => {
-    const csv = await oversizedCsvPath('over-limit.csv');
+    const csv = await oversizedPath('over-limit.csv', MAX_DATASET_INPUT_BYTES);
     const declarationFile = await scratchDocument('over.declaration.json', declaration('t_over'));
     const run = runAxiom(['compile-dataset', csv, '--declaration', declarationFile]);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe('');
     expect(run.stderr).toContain(csv);
-    expect(run.stderr).toContain(`${String(MAX_INPUT_BYTES)}-byte (8 MiB) input limit`);
-    expect(run.stderr).toContain(String(MAX_INPUT_BYTES + 1));
+    expect(run.stderr).toContain('CSV_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
   });
 
-  it('refuses an over-size scenario matrix at the read boundary', async () => {
+  it('refuses an over-size dataset JSON at the stat boundary, without reading it', async () => {
+    const jsonFile = await oversizedPath('over-limit.dataset.json', MAX_DATASET_INPUT_BYTES);
+    const run = runAxiom(['compile-dataset', jsonFile]);
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(jsonFile);
+    expect(run.stderr).toContain('DATASET_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
+  });
+
+  it('refuses an over-size scenario matrix at the 8 MiB read boundary', async () => {
     const schema = await scratchDocument('suite.schema.json', amountDocument());
-    const suite = await oversizedCsvPath('over-limit.suite.csv');
+    const suite = await oversizedPath('over-limit.suite.csv', MAX_INPUT_BYTES);
     const run = runAxiom(['test', schema, '--suite', suite]);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe('');
     expect(run.stderr).toContain(suite);
+    expect(run.stderr).toContain('CSV_BOUNDS');
     expect(run.stderr).toContain(`${String(MAX_INPUT_BYTES)}-byte (8 MiB) input limit`);
   });
 
-  it('reads a dataset CSV exactly at the input bound', async () => {
+  it('reads a dataset CSV exactly at the 16 MiB input bound', async () => {
     const schema = await scratchDocument('limit.schema.json', amountDocument());
     const csv = await scratchFile('at-limit.csv', exactLimitCsv());
     const declarationFile = await scratchDocument('limit.declaration.json', declaration('t_limit'));
@@ -1088,7 +1102,7 @@ describe('bounded CSV input', () => {
     const readPath = pathToFileURL(path.join(path.dirname(cliPath), 'cli', 'read.js')).href;
     const script = [
       `import { readText } from ${JSON.stringify(readPath)};`,
-      "const result = await readText('-', { maxBytes: 8 });",
+      "const result = await readText('-', { maxBytes: 8, boundsCode: 'DATASET_BOUNDS' });",
       'process.exitCode = result.ok ? 0 : result.exitCode;',
     ].join('\n');
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
@@ -1098,6 +1112,7 @@ describe('bounded CSV input', () => {
     expect(result.status).toBe(2);
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('<stdin>');
+    expect(result.stderr).toContain('DATASET_BOUNDS');
     expect(result.stderr).toContain('8-byte input limit at byte 9');
   });
 });
