@@ -318,19 +318,22 @@ describe('a native capture request carries a cancellation signal', () => {
     const mounted = mountedCapture();
     startCaptures();
 
-    for (const field of FIELDS) expect(mounted.host.requestsOf(field.fieldId)).toHaveLength(0);
-    // Each control states the failure in its own catalogue sentence rather than painting success.
-    for (const sentence of [
-      ENGLISH.captureFailed(),
-      ENGLISH.mediaFailed(),
-      ENGLISH.barcodeFailed(),
-      ENGLISH.positionFailed(),
-    ]) {
-      expect(screen.getAllByText(sentence)).toHaveLength(1);
+    for (const field of FIELDS) {
+      expect(mounted.host.requestsOf(field.fieldId)).toHaveLength(0);
+      expect(triggerOf(field.fieldId).getAttribute('aria-disabled')).not.toBe('true');
     }
-    // The controls whose failure model carries a detail also show the cause, as an operator-facing
-    // diagnostic under the localized sentence; the position control states one localized sentence.
-    expect(screen.getAllByText(/cannot cancel a capture/u)).toHaveLength(3);
+    // Each control states the refusal using only its localized catalogue sentences, with no
+    // unlocalized implementation prose leaked to the reader.
+    expect(within(controlOf('f_signature')).getByRole('alert').textContent).toBe(
+      `${ENGLISH.captureFailed()}${ENGLISH.signerFailed()}`,
+    );
+    expect(within(controlOf('f_media')).getByRole('alert').textContent).toBe(ENGLISH.mediaFailed());
+    expect(within(controlOf('f_code')).getByRole('alert').textContent).toBe(
+      ENGLISH.barcodeFailed(),
+    );
+    expect(within(controlOf('f_position')).getByRole('alert').textContent).toBe(
+      ENGLISH.positionFailed(),
+    );
   });
 
   it('aborts every in-flight signal when its binding is hidden', () => {
@@ -373,13 +376,29 @@ describe('a native capture request carries a cancellation signal', () => {
   it('aborts every in-flight signal when the session resets, and waits for the reader again', () => {
     const mounted = mountedCapture();
     startCaptures();
+    const firstSignals = mounted.signals();
 
     mounted.reset();
 
-    for (const signal of mounted.signals()) expect(signal?.aborted).toBe(true);
+    for (const signal of firstSignals) expect(signal?.aborted).toBe(true);
     for (const field of FIELDS) {
       expect(triggerOf(field.fieldId).getAttribute('aria-disabled')).not.toBe('true');
     }
+
+    // Starting each capture again after reset must hand the host a fresh live signal.
+    startCaptures();
+    const secondSignals = mounted.signals();
+    for (const [index, field] of FIELDS.entries()) {
+      expect(mounted.host.requestsOf(field.fieldId)).toHaveLength(2);
+      const first = firstSignals[index];
+      const second = secondSignals[index];
+      expect(second).toBeInstanceOf(AbortSignal);
+      expect(second).not.toBe(first);
+      expect(second?.aborted).toBe(false);
+    }
+
+    mounted.leave();
+    for (const second of secondSignals) expect(second?.aborted).toBe(true);
   });
 
   it('releases a settled capture instead of aborting it on a later unmount', async () => {
@@ -496,7 +515,12 @@ describe('a capture control rebound to another binding', () => {
 
     view.rerender(<ReboundSurface host={host} fieldId="f_other" />);
 
-    expect(screen.getByTestId('control:f_other:')).toBeDefined();
+    expect(screen.queryByTestId('control:f_code:')).toBeNull();
+    expect(
+      within(screen.getByTestId('control:f_other:'))
+        .getByRole('button')
+        .getAttribute('aria-disabled'),
+    ).not.toBe('true');
     expect(host.signalOf('f_code')?.aborted).toBe(true);
   });
 });

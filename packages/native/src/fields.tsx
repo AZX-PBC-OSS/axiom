@@ -60,7 +60,6 @@ import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
 import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
 import { createHostAbortController } from './capture.js';
-import type { HostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
 import type {
@@ -1481,18 +1480,15 @@ function SignatureEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    let controller: HostAbortController;
-    try {
-      controller = createHostAbortController();
-    } catch (error) {
-      // A device that cannot cancel a capture must not open one: state the refusal itself.
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a capture must not open one: state the localized refusal.
       inFlight.current = false;
       setPending(false);
-      setFailure(
-        error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
-      );
+      setFailure(copy.signerFailed());
       return;
     }
+    const { controller } = created;
     const attempt = asyncBinding.begin(() => controller.abort());
     const request: SignatureCaptureRequest = {
       label,
@@ -1965,16 +1961,15 @@ function MediaEntryCore({
     inFlightRef.current = true;
     setPending(true);
     setFailure(undefined);
-    let controller: HostAbortController;
-    try {
-      controller = createHostAbortController();
-    } catch (error) {
-      // A device that cannot cancel a capture must not open one: state the refusal itself.
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a capture must not open one: state the localized refusal.
       inFlightRef.current = false;
       setPending(false);
-      setFailure(mediaFailureOf(error, copy));
+      setFailure({ kind: 'failed', sentence: copy.mediaFailed() });
       return;
     }
+    const { controller } = created;
     const attempt = asyncBinding.begin(() => controller.abort());
     const { accept, minBytes, maxBytes } = node.declaration;
     const request: MediaCaptureRequest = {
@@ -2191,16 +2186,15 @@ function BarcodeEntry({
     if (scanBarcode === undefined || inFlight.current) return;
     inFlight.current = true;
     setScanning(true);
-    let controller: HostAbortController;
-    try {
-      controller = createHostAbortController();
-    } catch (error) {
-      // A device that cannot cancel a scan must not open one: state the refusal itself.
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a scan must not open one: state the localized refusal.
       inFlight.current = false;
       setScanning(false);
-      setFailure(error instanceof Error && error.message !== '' ? { detail: error.message } : {});
+      setFailure({});
       return;
     }
+    const { controller } = created;
     const editVersion = manualEditVersion.current;
     const attempt = asyncBinding.begin(() => controller.abort());
     const request: BarcodeScanRequest = {
@@ -2642,18 +2636,15 @@ function PositionEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    let controller: HostAbortController;
-    try {
-      controller = createHostAbortController();
-    } catch {
-      // A device that cannot cancel a position request must not open one. This control states
-      // every failure as one of its own localized sentences, so the refusal reads the same as a
-      // denied or unavailable device rather than leaking a diagnostic into the reader's text.
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a position request must not open one: state the localized refusal.
       inFlight.current = false;
       setPending(false);
       setFailure(copy.positionFailed());
       return;
     }
+    const { controller } = created;
     const editVersion = manualEditVersion.current;
     const attempt = asyncBinding.begin(() => controller.abort());
     const request: PositionCaptureRequest = {

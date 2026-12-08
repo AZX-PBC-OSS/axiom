@@ -1,10 +1,15 @@
 import type { HostAbortSignal } from './host.js';
 
 /** The cancellable controller one native capture hands its host. */
-export interface HostAbortController {
+interface HostAbortController {
   readonly signal: HostAbortSignal;
   abort: () => void;
 }
+
+/** The outcome of asking the host runtime for a capture cancellation controller. */
+export type HostAbortControllerResult =
+  | { readonly outcome: 'ready'; readonly controller: HostAbortController }
+  | { readonly outcome: 'unavailable' };
 
 /**
  * The platform's `AbortController`, which React Native provides but a bare Hermes runtime need not.
@@ -15,17 +20,16 @@ export interface HostAbortController {
 declare const AbortController: (new () => HostAbortController) | undefined;
 
 /**
- * The controller a host capture request carries its signal from.
+ * The controller a host capture request carries its signal from, or an unavailable outcome when
+ * the runtime provides no `AbortController`.
  *
- * A device without `AbortController` cannot cancel a capture, so this refuses before the host
+ * A device without `AbortController` cannot cancel a capture, so callers refuse before the host
  * opens a scanner, camera or permission sheet rather than launching foreground work nothing can
- * stop. The caller states the failure, so the device never silently opens uncancellable UI.
+ * stop.
  */
-export function createHostAbortController(): HostAbortController {
+export function createHostAbortController(): HostAbortControllerResult {
   if (typeof AbortController !== 'function') {
-    throw new Error(
-      'This device cannot cancel a capture: AbortController is unavailable on its runtime.',
-    );
+    return { outcome: 'unavailable' };
   }
-  return new AbortController();
+  return { outcome: 'ready', controller: new AbortController() };
 }

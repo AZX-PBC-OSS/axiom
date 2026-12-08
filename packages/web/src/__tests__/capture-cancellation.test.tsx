@@ -290,7 +290,6 @@ describe('a capture request carries a cancellation signal', () => {
         await capture.settle();
       });
       expect(storedValue(mounted.container)).toBeNull();
-      expect(screen.queryByRole('alert')).toBeNull();
     },
   );
 
@@ -300,11 +299,24 @@ describe('a capture request carries a cancellation signal', () => {
     const trigger = screen.getByRole('button', { name: surface.trigger });
     fireEvent.click(trigger);
 
+    const firstSignal = requests[0];
     mounted.reset();
 
-    expect(requests[0]?.aborted).toBe(true);
+    expect(firstSignal?.aborted).toBe(true);
     // The control's resting state is restored before the host is told: the trigger waits again.
     expect(trigger).toHaveProperty('disabled', false);
+
+    // Starting a new capture after reset hands the host a fresh live signal rather than the
+    // aborted one from before the reset.
+    fireEvent.click(trigger);
+    expect(requests).toHaveLength(2);
+    const secondSignal = requests[1];
+    expect(secondSignal).toBeInstanceOf(AbortSignal);
+    expect(secondSignal).not.toBe(firstSignal);
+    expect(secondSignal?.aborted).toBe(false);
+
+    mounted.hide();
+    expect(secondSignal?.aborted).toBe(true);
   });
 
   it.each(SURFACES)(

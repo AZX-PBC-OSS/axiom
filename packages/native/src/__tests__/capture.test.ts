@@ -11,7 +11,10 @@ import { createHostAbortController } from '../capture.js';
 
 describe('the native capture abort controller', () => {
   it('hands the host the platform signal and notifies its abort listeners once', () => {
-    const controller = createHostAbortController();
+    const created = createHostAbortController();
+    expect(created.outcome).toBe('ready');
+    if (created.outcome !== 'ready') return;
+    const { controller } = created;
     expect(controller.signal).toBeInstanceOf(AbortSignal);
     expect(controller.signal.aborted).toBe(false);
 
@@ -23,12 +26,11 @@ describe('the native capture abort controller', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses to start a capture the device cannot cancel', () => {
+  it('reports unavailable when the runtime cannot cancel a capture', () => {
     // Hermes is the renderer's target, not a guarantee of the controller: a runtime without one
-    // must refuse before the host opens a camera, scanner or permission sheet.
+    // reports unavailable so callers refuse before opening a camera, scanner or permission sheet.
     vi.stubGlobal('AbortController', undefined);
 
-    expect(() => createHostAbortController()).toThrow(Error);
-    expect(() => createHostAbortController()).toThrow(/AbortController/u);
+    expect(createHostAbortController()).toEqual({ outcome: 'unavailable' });
   });
 });
