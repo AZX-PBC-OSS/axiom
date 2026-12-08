@@ -11,9 +11,8 @@
     "packages/runtime/src/model/members.generated.ts"
   ],
   // Naming `plugins` replaces oxlint's default set, and `typescript` is in that default set: an
-  // array without it silently disables every `typescript/*` rule, including the ones named below.
-  // The plugin is therefore listed explicitly, and `test/packaging/lint-gate.test.ts` fails if it
-  // is dropped again.
+  // array without it silently disables every `typescript/*` rule, including the ones named below,
+  // so the plugin is listed explicitly here.
   "plugins": ["import", "vitest", "react", "typescript"],
   "options": {
     // Type awareness stays on: three of the six TypeScript rules below
@@ -855,6 +854,7 @@
                   "@azx-pbc/**",
                   "!@azx-pbc/axiom-builder",
                   "!@azx-pbc/axiom-compiler",
+                  "!@azx-pbc/axiom-compiler/testing",
                   "!@azx-pbc/axiom-form-builder",
                   "!@azx-pbc/axiom-form-builder/styles.css",
                   "!@azx-pbc/axiom-form-builder/rules.css",
@@ -866,6 +866,7 @@
                   "!@azx-pbc/axiom-runtime/messages",
                   "!@azx-pbc/axiom-runtime/messages/categories",
                   "!@azx-pbc/axiom-runtime/docs",
+                  "!@azx-pbc/axiom-runtime/testing",
                   "!@azx-pbc/axiom-web",
                   "!@azx-pbc/axiom-web/format",
                   "!@azx-pbc/axiom-web/styles.css",
@@ -874,7 +875,7 @@
                 "message": "Studio may import only its declared workspace packages (builder, compiler, form-builder, react, runtime, web) through their published entries."
               },
               {
-                "regex": "^\\.\\./(?:.*/)?packages(?:/|$)",
+                "regex": "(?:^|/)\\.\\./(?:.*/)?packages(?:/|$)",
                 "message": "Studio must import workspace packages through their published entries rather than relative paths into packages/."
               }
             ]

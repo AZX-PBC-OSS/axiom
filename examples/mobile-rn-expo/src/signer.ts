@@ -282,6 +282,9 @@ export function createReferenceSigner(options: ReferenceSignerOptions): Referenc
     fieldId: string,
     request?: SignatureCaptureRequest,
   ): Promise<SignatureCaptureOutcome> => {
+    if (request?.signal?.aborted) {
+      return finish({ kind: 'cancelled', fieldId });
+    }
     const declaration = findDeclaration(artifact.fields, fieldId);
     if (declaration === undefined) {
       return finish({
@@ -345,6 +348,9 @@ export function createReferenceSigner(options: ReferenceSignerOptions): Referenc
       try {
         capturedMediaId = await captureMediaRef(fieldId, request);
       } catch {
+        if (request?.signal?.aborted) {
+          return finish({ kind: 'cancelled', fieldId });
+        }
         return finish({
           kind: 'refused',
           reason: 'media_capture_failed',
@@ -352,7 +358,7 @@ export function createReferenceSigner(options: ReferenceSignerOptions): Referenc
           message: 'The signature could not be captured. Try again.',
         });
       }
-      if (capturedMediaId === undefined) {
+      if (request?.signal?.aborted || capturedMediaId === undefined) {
         return finish({ kind: 'cancelled', fieldId });
       }
       if (!IDENTIFIER_PATTERN.test(capturedMediaId)) {
@@ -435,6 +441,10 @@ export function createReferenceSigner(options: ReferenceSignerOptions): Referenc
             ? error.message
             : `Signature value for ${fieldId} failed wire validation.`,
       });
+    }
+
+    if (request?.signal?.aborted) {
+      return finish({ kind: 'cancelled', fieldId });
     }
 
     // `[ACCESS-1.2.4]`: a `signature_ref` is always written with `origin: 'system'`, never `user`.

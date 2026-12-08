@@ -433,4 +433,112 @@ describe('the capture transport', () => {
     );
     expect(received).toHaveLength(1);
   });
+
+  it('skips the signer request and leaves the form unchanged when aborted while captureImage is pending', async () => {
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info fixture did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory('request-info-abort-pending-image')}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    const form = capturedForm;
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    const imageStarted = Promise.withResolvers<void>();
+    const imageAnswer = Promise.withResolvers<{ readonly id: string } | undefined>();
+    const capture = signatureCaptureWith(form, fixture, 'default', () => {
+      imageStarted.resolve();
+      return imageAnswer.promise;
+    });
+
+    const pending = capture('f_signature', { label: 'Signature', signal: controller.signal });
+    await imageStarted.promise;
+    controller.abort();
+    imageAnswer.resolve({ id: 'm_aborted_after_start' });
+
+    expect(await pending).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+
+  it('forwards the request signal to the signer transport and ignores an in-flight abort', async () => {
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info fixture did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory('request-info-abort-inflight-signer')}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    const form = capturedForm;
+
+    const fetchStarted = Promise.withResolvers<void>();
+    let requestSignal: AbortSignal | undefined;
+    let rejectRequest: ((reason?: unknown) => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+        requestSignal = init?.signal ?? undefined;
+        fetchStarted.resolve();
+        return new Promise<Response>((_resolve, reject) => {
+          rejectRequest = reject;
+          requestSignal?.addEventListener(
+            'abort',
+            () => {
+              reject(new DOMException('the signer request was aborted', 'AbortError'));
+            },
+            { once: true },
+          );
+        });
+      }),
+    );
+
+    const controller = new AbortController();
+    const capture = signatureCaptureWith(form, fixture, 'default', async () => ({
+      id: 'm_inflight_1',
+    }));
+
+    const pending = capture('f_signature', { label: 'Signature', signal: controller.signal });
+    await fetchStarted.promise;
+    controller.abort();
+    const aborted = requestSignal?.aborted === true;
+    if (!aborted) {
+      // Let a broken path settle without turning the assertion into a timeout.
+      rejectRequest?.(new DOMException('the test ended the request', 'AbortError'));
+    }
+
+    expect(await pending).toBeUndefined();
+    expect(requestSignal).toBe(controller.signal);
+    expect(aborted).toBe(true);
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
 });

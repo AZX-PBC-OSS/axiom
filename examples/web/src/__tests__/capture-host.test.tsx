@@ -247,65 +247,45 @@ describe('the capture dialog', () => {
     expect(addSpy).not.toHaveBeenCalled();
   });
 
-  it('removes its abort listener on confirm, cancel, and unmount', async () => {
-    // Confirm path
-    const confirmController = new AbortController();
-    const confirmAdd = vi.spyOn(confirmController.signal, 'addEventListener');
-    const confirmRemove = vi.spyOn(confirmController.signal, 'removeEventListener');
-    const confirmed = vi.fn<(value: unknown) => void>();
-    const first = render(
-      <SignalCaptureHarness
-        kind="barcode"
-        signal={confirmController.signal}
-        onSettled={confirmed}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
-    const confirmDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Use this code' }));
-    await waitFor(() => expect(confirmed).toHaveBeenCalledWith(BARCODE_PRESETS[0]));
-    expect(confirmRemove).toHaveBeenCalledTimes(1);
-    expect(confirmRemove.mock.calls[0]?.[1]).toBe(confirmAdd.mock.calls[0]?.[1]);
-    first.unmount();
+  it.each([
+    {
+      name: 'confirm',
+      expected: BARCODE_PRESETS[0],
+      exit: (dialog: HTMLElement) => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Use this code' }));
+      },
+    },
+    {
+      name: 'cancel',
+      expected: undefined,
+      exit: (dialog: HTMLElement) => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      },
+    },
+    {
+      name: 'unmount',
+      expected: undefined,
+      exit: (_dialog: HTMLElement, unmount: () => void) => {
+        unmount();
+      },
+    },
+  ] as const)('removes its abort listener on $name', async ({ expected, exit }) => {
+    const controller = new AbortController();
+    const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+    const settled = vi.fn<(value: unknown) => void>();
 
-    // Cancel path
-    const cancelController = new AbortController();
-    const cancelAdd = vi.spyOn(cancelController.signal, 'addEventListener');
-    const cancelRemove = vi.spyOn(cancelController.signal, 'removeEventListener');
-    const cancelled = vi.fn<(value: unknown) => void>();
-    const second = render(
-      <SignalCaptureHarness
-        kind="barcode"
-        signal={cancelController.signal}
-        onSettled={cancelled}
-      />,
+    const view = render(
+      <SignalCaptureHarness kind="barcode" signal={controller.signal} onSettled={settled} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
-    const cancelDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(cancelled).toHaveBeenCalledWith(undefined));
-    expect(cancelRemove).toHaveBeenCalledTimes(1);
-    expect(cancelRemove.mock.calls[0]?.[1]).toBe(cancelAdd.mock.calls[0]?.[1]);
-    second.unmount();
+    const dialog = await screen.findByRole('dialog');
+    exit(dialog, view.unmount);
 
-    // Unmount path
-    const unmountController = new AbortController();
-    const unmountAdd = vi.spyOn(unmountController.signal, 'addEventListener');
-    const unmountRemove = vi.spyOn(unmountController.signal, 'removeEventListener');
-    const unmounted = vi.fn<(value: unknown) => void>();
-    const third = render(
-      <SignalCaptureHarness
-        kind="barcode"
-        signal={unmountController.signal}
-        onSettled={unmounted}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
-    expect(await screen.findByRole('dialog')).toBeDefined();
-    third.unmount();
-    await waitFor(() => expect(unmounted).toHaveBeenCalledWith(undefined));
-    expect(unmountRemove).toHaveBeenCalledTimes(1);
-    expect(unmountRemove.mock.calls[0]?.[1]).toBe(unmountAdd.mock.calls[0]?.[1]);
+    await waitFor(() => expect(settled).toHaveBeenCalledWith(expected));
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(removeSpy.mock.calls[0]?.[0]).toBe('abort');
+    expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
   });
 });
 

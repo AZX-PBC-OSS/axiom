@@ -24,9 +24,9 @@ import type { HostAbortSignal, HostActions, HostPositionResult } from '@azx-pbc/
  *
  * A native scanner, camera, signing sheet or permission prompt is foreground work the host opens,
  * and the renderer cannot close it. Every capture request therefore carries a signal, which the
- * host watches; it aborts when the control leaves the page, when the record resets, and when a
- * newer interaction supersedes the request. A settlement releases the signal instead, so an
- * ordinary answer is never reported to the host as a cancellation.
+ * host watches; it aborts when the control leaves the page or when the record resets. A settlement
+ * releases the signal instead, so an ordinary answer is never reported to the host as a
+ * cancellation.
  *
  * One document paints all four capture controls in a single session, so each case exercises the
  * same production wiring the renderer ships: the control dispatch, the keyed entries, and the

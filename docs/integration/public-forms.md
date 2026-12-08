@@ -379,16 +379,11 @@ function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactE
         if (request?.signal?.aborted) return undefined;
         const declaration = props.compiled.fields.find((field) => field.fieldId === fieldId);
         if (declaration === undefined) return `Unknown signature field ${fieldId}.`;
-        const controller = new AbortController();
-        const onAbort = (): void => {
-          controller.abort();
-        };
-        request?.signal?.addEventListener('abort', onAbort);
         try {
           const response = await requestConsentSignature(
             fieldId,
             form.getValues(),
-            controller.signal,
+            request?.signal,
           );
           if (request?.signal?.aborted) return undefined;
           if (!response.ok) return response.detail;
@@ -406,8 +401,6 @@ function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactE
         } catch (error) {
           if (request?.signal?.aborted) return undefined;
           throw error;
-        } finally {
-          request?.signal?.removeEventListener('abort', onAbort);
         }
       },
     }),

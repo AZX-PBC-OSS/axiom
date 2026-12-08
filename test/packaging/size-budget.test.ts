@@ -9,6 +9,7 @@ import {
   budgetProblems,
   describeMeasurement,
   measureBudgets,
+  measureEntry,
   moduleGraphOf,
   publishedAssetDoors,
   publishedCodeDoors,
@@ -141,6 +142,22 @@ describe('published entry graph', () => {
     expect(problems[0]).toContain('by 3.0 KiB');
     expect(problems[1]).toContain('gzip');
   });
+
+  it(
+    'matches uncached single-entry measurements for both leaf and cross-package doors',
+    async () => {
+      for (const entryName of ['runtime-evaluate', 'compiler-cli'] as const) {
+        const cached = measured.find((entry) => entry.budget.entry === entryName);
+        expect(cached, `missing measured entry for ${entryName}`).toBeDefined();
+        if (cached === undefined) continue;
+        const uncached = await measureEntry(REPOSITORY_ROOT, cached.budget);
+        expect(uncached.modules).toEqual(cached.modules);
+        expect(uncached.raw).toBe(cached.raw);
+        expect(uncached.gzip).toBe(cached.gzip);
+      }
+    },
+    MEASURE_TIMEOUT_MS,
+  );
 });
 
 describe('shipped dependency graph', () => {
