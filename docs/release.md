@@ -77,14 +77,18 @@ Configure these outside the repository in GitHub and npm settings:
 1. **Optional automatic tag trigger:** Configure a GitHub App (`RELEASE_PLEASE_APP_ID` variable + `RELEASE_PLEASE_APP_PRIVATE_KEY` secret) or fine-grained PAT (`RELEASE_PLEASE_TOKEN` with `contents` and `pull-requests` write) if you want `release-please` tag pushes to trigger `publish.yml` automatically. With default `GITHUB_TOKEN`, dispatch `publish.yml` manually using `gh workflow run publish.yml --ref vX.Y.Z -f tag=vX.Y.Z`.
 2. **Protected `npm` environment:** Require reviewers and restrict deployments to `v*` tags in GitHub repository settings so every publish requires human approval and blocks non-tag dispatches.
 3. **npm Trusted Publishers:** Bind every `@azx-pbc/axiom*` package to this repository, `.github/workflows/publish.yml`, and the `npm` environment. Keep 2FA enforced and long-lived publish tokens disabled.
-4. **Branch protection on `main`:** Require pull requests with reviews, disable force-pushes, and require these CI status checks from `.github/workflows/ci.yml`:
-   - `checks (Node 26)`
-   - `checks (Node 24 floor)`
-   - `browser checks (Chromium)`
-   - `workflows`
-   - `Hermes V1 bytecode parity`
-   - `Expo export and compiler exclusion`
-   - `clean-runner escrow`
+4. **Branch protection on `main`:** Require pull requests with reviews, disable force-pushes, and require these CI status checks:
+   - From `.github/workflows/ci.yml`:
+     - `checks (Node 26)`
+     - `checks (Node 24 floor)`
+     - `browser checks (Chromium)`
+     - `workflows`
+     - `dependency review` (pull requests)
+     - `Hermes V1 bytecode parity`
+     - `Expo export and compiler exclusion`
+     - `clean-runner escrow`
+   - From `.github/workflows/codeql.yml`:
+     - `analyse (javascript-typescript)`
 
    Because `publish.yml` rejects any tag not reachable from `origin/main`, protecting `main` ensures every released commit passed review and CI.
 5. **Pinned GitHub Actions:** Require full 40-character commit SHAs for all `uses:` entries (audited by `zizmor` in the `workflows` CI job).

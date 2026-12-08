@@ -567,8 +567,8 @@ function FormSession({
           ? {}
           : { signedAt: `${fixture.vector.env.recordDate}T00:00:00.000Z` }),
         translate,
-        captureMediaRef: async (fieldId) => {
-          const media = await captureMedia(fieldId, { accept: ['image/*'] });
+        captureMediaRef: async (fieldId, request) => {
+          const media = await captureMedia(fieldId, { ...(request ?? {}), accept: ['image/*'] });
           const id = media?.['id'];
           return typeof id === 'string' ? id : undefined;
         },

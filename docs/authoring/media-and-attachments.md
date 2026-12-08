@@ -234,9 +234,9 @@ Every capture request carries an optional `signal` beside its `label`, and the b
 requests carry it too: all four open foreground work your app controls. Register an `'abort'`
 listener, check `signal?.aborted` before opening a picker, camera, scanner or permission prompt,
 close that UI or release the hardware when it fires, and remove the listener on every exit. The
-signal aborts when the control leaves the page, when the record resets, or when a newer capture
-supersedes the request; an ordinary answer never aborts it, and a host that ignores the member
-keeps working because the adapter still drops a late answer.
+signal aborts when the control leaves the page or when the record resets; an ordinary answer never
+aborts it, and a host that ignores the member keeps working because the adapter still drops a late
+answer.
 
 The demo server in `examples/web` stores uploads under random lowercase IDs, verifies the content
 type from the file bytes instead of trusting the request header, and returns the `media_ref`. In

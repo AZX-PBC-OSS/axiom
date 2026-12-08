@@ -144,6 +144,38 @@ describe('the demo media store', () => {
   });
 });
 
+/** One page wired to trigger media, signature, or barcode captures with an explicit signal. */
+function SignalCaptureHarness({
+  kind,
+  signal,
+  onSettled,
+}: {
+  readonly kind: 'media' | 'signature' | 'barcode';
+  readonly signal: AbortSignal;
+  readonly onSettled: (value: unknown) => void;
+}): ReactElement {
+  const host = useCaptureHost();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          const pending =
+            kind === 'media'
+              ? host.media('f_photo', { label: 'Cover photo', accept: ['image/*'], signal })
+              : kind === 'signature'
+                ? host.signature('f_sig', { label: 'Consent signature', signal })
+                : host.barcode('f_asset_code', { label: 'Asset barcode', signal });
+          void pending.then(onSettled);
+        }}
+      >
+        Start capture
+      </button>
+      {host.dialog}
+    </>
+  );
+}
+
 describe('the capture dialog', () => {
   it('aborts the upload when the dialog closes while the server is storing', async () => {
     const signals: (AbortSignal | undefined)[] = [];
@@ -172,6 +204,108 @@ describe('the capture dialog', () => {
     // reference nobody will adopt.
     expect(signals[0]?.aborted).toBe(true);
     expect(screen.getByTestId('answer').textContent).toBe('none');
+  });
+
+  it.each(['media', 'signature', 'barcode'] as const)(
+    'dismisses a pending %s dialog, settles undefined, and removes its abort listener when the request signal aborts',
+    async (kind) => {
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+      const settled = vi.fn<(value: unknown) => void>();
+
+      render(<SignalCaptureHarness kind={kind} signal={controller.signal} onSettled={settled} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
+      expect(await screen.findByRole('dialog')).toBeDefined();
+      expect(addSpy).toHaveBeenCalledTimes(1);
+
+      controller.abort();
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(settled).toHaveBeenCalledWith(undefined);
+      });
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy.mock.calls[0]?.[0]).toBe('abort');
+      expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
+    },
+  );
+
+  it('resolves undefined without opening the dialog when the request signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const settled = vi.fn<(value: unknown) => void>();
+
+    render(<SignalCaptureHarness kind="media" signal={controller.signal} onSettled={settled} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
+
+    await waitFor(() => {
+      expect(settled).toHaveBeenCalledWith(undefined);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(addSpy).not.toHaveBeenCalled();
+  });
+
+  it('removes its abort listener on confirm, cancel, and unmount', async () => {
+    // Confirm path
+    const confirmController = new AbortController();
+    const confirmAdd = vi.spyOn(confirmController.signal, 'addEventListener');
+    const confirmRemove = vi.spyOn(confirmController.signal, 'removeEventListener');
+    const confirmed = vi.fn<(value: unknown) => void>();
+    const first = render(
+      <SignalCaptureHarness
+        kind="barcode"
+        signal={confirmController.signal}
+        onSettled={confirmed}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Use this code' }));
+    await waitFor(() => expect(confirmed).toHaveBeenCalledWith(BARCODE_PRESETS[0]));
+    expect(confirmRemove).toHaveBeenCalledTimes(1);
+    expect(confirmRemove.mock.calls[0]?.[1]).toBe(confirmAdd.mock.calls[0]?.[1]);
+    first.unmount();
+
+    // Cancel path
+    const cancelController = new AbortController();
+    const cancelAdd = vi.spyOn(cancelController.signal, 'addEventListener');
+    const cancelRemove = vi.spyOn(cancelController.signal, 'removeEventListener');
+    const cancelled = vi.fn<(value: unknown) => void>();
+    const second = render(
+      <SignalCaptureHarness
+        kind="barcode"
+        signal={cancelController.signal}
+        onSettled={cancelled}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
+    const cancelDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(cancelled).toHaveBeenCalledWith(undefined));
+    expect(cancelRemove).toHaveBeenCalledTimes(1);
+    expect(cancelRemove.mock.calls[0]?.[1]).toBe(cancelAdd.mock.calls[0]?.[1]);
+    second.unmount();
+
+    // Unmount path
+    const unmountController = new AbortController();
+    const unmountAdd = vi.spyOn(unmountController.signal, 'addEventListener');
+    const unmountRemove = vi.spyOn(unmountController.signal, 'removeEventListener');
+    const unmounted = vi.fn<(value: unknown) => void>();
+    const third = render(
+      <SignalCaptureHarness
+        kind="barcode"
+        signal={unmountController.signal}
+        onSettled={unmounted}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start capture' }));
+    expect(await screen.findByRole('dialog')).toBeDefined();
+    third.unmount();
+    await waitFor(() => expect(unmounted).toHaveBeenCalledWith(undefined));
+    expect(unmountRemove).toHaveBeenCalledTimes(1);
+    expect(unmountRemove.mock.calls[0]?.[1]).toBe(unmountAdd.mock.calls[0]?.[1]);
   });
 });
 

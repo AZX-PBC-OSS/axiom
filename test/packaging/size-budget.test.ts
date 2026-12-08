@@ -15,6 +15,7 @@ import {
   publishedDoors,
 } from '../../tools/verify-package-size.js';
 import type { MeasuredEntry } from '../../tools/verify-package-size.js';
+import { HANG_GUARD_MS } from './support.js';
 
 /**
  * Verifies the published module graph, dependency manifest parity, and `.size-limit.ts` door
@@ -143,9 +144,15 @@ describe('published entry graph', () => {
 });
 
 describe('shipped dependency graph', () => {
-  it('declares every module a shipped file imports, and imports every dependency it declares', async () => {
-    expect(await allDependencyProblems()).toEqual([]);
-  });
+  // Parses every shipped `.js` and `.d.ts` file across all eight packages; under parallel V8
+  // coverage instrumentation that full-tree walk can exceed Vitest's 5 s default timeout.
+  it(
+    'declares every module a shipped file imports, and imports every dependency it declares',
+    async () => {
+      expect(await allDependencyProblems()).toEqual([]);
+    },
+    HANG_GUARD_MS,
+  );
 
   it('keeps the YAML parser out of the JSON compile graph', async () => {
     const graph = await moduleGraphOf(

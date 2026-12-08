@@ -56,7 +56,7 @@ Rows whose tooling exists without a recorded baseline are marked **Not measured*
 
 `pnpm personas` builds both example apps, serves `examples/web` (port 4173) and `examples/studio` (port 4174) from built `dist`, and exits non-zero on any Playwright failure in both `browser-personas` and `tools/escrow-check.sh`. `vitest.config.ts` excludes `test/personas/**/*.spec.ts` so browser suites run in dedicated lanes.
 
-`pnpm test:hermetic` runs the full Vitest suite with `isolate: false` and shuffled file/case order (resetting the module registry between files) to catch global mutations or order dependencies that isolated runs can hide.
+`pnpm test:hermetic` runs the full Vitest suite with `isolate: false` and shuffled file/case order so workers share the module registry across files, while `setupFiles: ['./test/support/hermetic.setup.ts']` restores stubbed globals and environment variables after every case to catch module-state leaks or order dependencies that isolated runs can hide.
 
 ## 2. Correctness
 

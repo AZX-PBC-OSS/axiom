@@ -390,4 +390,47 @@ describe('the capture transport', () => {
       chromeFor('es').signatureInvalidPayload,
     );
   });
+
+  it('forwards the capture request signal to captureImage and short-circuits when aborted', async () => {
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info fixture did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory('request-info-abort')}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+
+    const controller = new AbortController();
+    const received: { fieldId: string; signal: AbortSignal | undefined }[] = [];
+    const capture = signatureCaptureWith(
+      capturedForm,
+      fixture,
+      'default',
+      async (fieldId, request) => {
+        received.push({ fieldId, signal: request?.signal });
+        return undefined;
+      },
+    );
+    expect(await capture('f_signature', { label: 'Signature', signal: controller.signal })).toBe(
+      undefined,
+    );
+    expect(received).toEqual([{ fieldId: 'f_signature', signal: controller.signal }]);
+
+    controller.abort();
+    expect(await capture('f_signature', { label: 'Signature', signal: controller.signal })).toBe(
+      undefined,
+    );
+    expect(received).toHaveLength(1);
+  });
 });
