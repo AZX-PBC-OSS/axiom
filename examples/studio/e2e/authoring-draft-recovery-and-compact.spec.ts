@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pageTab, sourceText, writeSource } from './journeys.js';
+import { openFixtureSourceInTwoTabs, sourceText, writeSource } from './journeys.js';
 
 /**
  * Draft recovery journeys and compact / 200%-zoom authoring.
@@ -14,15 +14,7 @@ test.describe('draft recovery and leave safety', () => {
   test('adopts another tab’s draft on conflict and discards a restored draft cleanly', async ({
     context,
   }) => {
-    const first = await context.newPage();
-    await first.goto('/');
-    await first.locator('[data-fixture="time_window_booking"]').click();
-    await pageTab(first, 'Source').click();
-
-    const second = await context.newPage();
-    await second.goto('/');
-    await second.locator('[data-fixture="time_window_booking"]').click();
-    await pageTab(second, 'Source').click();
+    const { first, second } = await openFixtureSourceInTwoTabs(context, 'time_window_booking');
 
     const firstEdited = (await sourceText(first)).replace(
       'What is this window for?',

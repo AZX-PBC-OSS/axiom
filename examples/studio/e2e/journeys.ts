@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { ruleTemplateMessageRequirement } from '@azx-pbc/axiom-form-builder';
 import type { RuleTemplateId } from '@azx-pbc/axiom-form-builder';
 
@@ -40,6 +40,39 @@ export async function openFixture(page: Page, name: FixtureName): Promise<void> 
   // work are attached from the first open even while Questions is the tab on screen.
   await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
   await expect(page.locator('[data-outstanding]')).toBeAttached();
+}
+
+/**
+ * Opens one fixture on the Source tab in two separate pages of the same browser context.
+ *
+ * Both pages navigate to the gallery and settle there before either selects the fixture:
+ * 1. `openSurface` writes `LAST_OPENED_KEY` synchronously and `useDraftAutosave` writes the
+ *    payload after `DRAFT_AUTOSAVE_DELAY_MS` (400 ms); if `second.goto('/')` runs after that
+ *    400 ms save lands, `readBoot` auto-restores straight into the workspace instead of showing
+ *    the templates gallery where `[data-fixture=...]` lives.
+ * 2. Both tabs must open the fixture before either tab edits, so both derive their edits from
+ *    the fixture's original text rather than `second` restoring an already-edited payload.
+ */
+export async function openFixtureSourceInTwoTabs(
+  context: BrowserContext,
+  fixtureId: string,
+): Promise<{ readonly first: Page; readonly second: Page }> {
+  const selector = `[data-fixture="${fixtureId}"]`;
+  const first = await context.newPage();
+  await first.goto('/');
+  await expect(first.locator(selector)).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.locator(selector)).toBeVisible();
+
+  await first.locator(selector).click();
+  await pageTab(first, 'Source').click();
+
+  await second.locator(selector).click();
+  await pageTab(second, 'Source').click();
+
+  return { first, second };
 }
 
 /**

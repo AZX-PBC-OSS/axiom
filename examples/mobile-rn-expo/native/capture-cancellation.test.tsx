@@ -315,25 +315,31 @@ describe('a native capture request carries a cancellation signal', () => {
     // Hermes is the renderer's target, not a guarantee of the controller. A device that cannot
     // cancel a capture must not open one, so the host is never asked.
     vi.stubGlobal('AbortController', undefined);
-    const mounted = mountedCapture();
-    startCaptures();
+    try {
+      const mounted = mountedCapture();
+      startCaptures();
 
-    for (const field of FIELDS) {
-      expect(mounted.host.requestsOf(field.fieldId)).toHaveLength(0);
-      expect(triggerOf(field.fieldId).getAttribute('aria-disabled')).not.toBe('true');
+      for (const field of FIELDS) {
+        expect(mounted.host.requestsOf(field.fieldId)).toHaveLength(0);
+        expect(triggerOf(field.fieldId).getAttribute('aria-disabled')).not.toBe('true');
+      }
+      // Each control states the refusal using only its localized catalogue sentences, with no
+      // unlocalized implementation prose leaked to the reader.
+      expect(within(controlOf('f_signature')).getByRole('alert').textContent).toBe(
+        `${ENGLISH.captureFailed()}${ENGLISH.signerFailed()}`,
+      );
+      expect(within(controlOf('f_media')).getByRole('alert').textContent).toBe(
+        ENGLISH.mediaFailed(),
+      );
+      expect(within(controlOf('f_code')).getByRole('alert').textContent).toBe(
+        ENGLISH.barcodeFailed(),
+      );
+      expect(within(controlOf('f_position')).getByRole('alert').textContent).toBe(
+        ENGLISH.positionFailed(),
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
-    // Each control states the refusal using only its localized catalogue sentences, with no
-    // unlocalized implementation prose leaked to the reader.
-    expect(within(controlOf('f_signature')).getByRole('alert').textContent).toBe(
-      `${ENGLISH.captureFailed()}${ENGLISH.signerFailed()}`,
-    );
-    expect(within(controlOf('f_media')).getByRole('alert').textContent).toBe(ENGLISH.mediaFailed());
-    expect(within(controlOf('f_code')).getByRole('alert').textContent).toBe(
-      ENGLISH.barcodeFailed(),
-    );
-    expect(within(controlOf('f_position')).getByRole('alert').textContent).toBe(
-      ENGLISH.positionFailed(),
-    );
   });
 
   it('aborts every in-flight signal when its binding is hidden', () => {
