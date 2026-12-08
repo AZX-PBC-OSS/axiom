@@ -209,6 +209,21 @@ export interface FormHandle {
    * a value in a `signature_ref`. Use `exportSubmission()` for the projection to send.
    */
   getValues(): Readonly<Record<string, WireValue>>;
+  /**
+   * Returns a defensive copy of the current committed session's assigned-row identity manifest,
+   * keyed by array `fieldId` (`{}` when no assigned arrays are declared, `{ [fieldId]: [] }` for
+   * a reconciled empty assigned array).
+   *
+   * This is session persistence bookkeeping for the host, like `getValues()`, not an
+   * access-filtered or disclosure-filtered control view: hidden, masked, and stored `write_only`
+   * assigned arrays retain their ids so a full draft saved from `getValues()` and
+   * `getRowManifest()` resumes cleanly through `rowManifest`.
+   *
+   * Do not use this manifest to render row counts or diagnostics for withheld containers. A host
+   * saving a projected subset via `exportSubmission()` must align manifest entries with the rows
+   * present in that projection before replaying via `rowManifest`.
+   */
+  getRowManifest(): Readonly<Record<string, readonly string[]>>;
   /** The engine's identity-stable per-binding snapshot, selected rather than rebuilt. */
   getField(fieldId: string, rowKey?: string | number): EngineFieldState;
   /** The form-level summary committed state currently states. */
@@ -1471,6 +1486,7 @@ export class FormStore {
       reset: (values) => this.reset(values),
       exportSubmission: (options) => this.exportSubmission(options),
       getValues: () => this.session.engine.values(),
+      getRowManifest: () => this.session.engine.rowManifest(),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
       getReport: () => this.session.engine.report(),

@@ -7,12 +7,21 @@ import type { Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEngine, SessionRefusedError } from '@azx-pbc/axiom-runtime';
-import type { CompiledSchema, Engine, IdFactory } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessEntry,
+  CompiledSchema,
+  Engine,
+  IdFactory,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import { FormProvider } from '../FormProvider.js';
 import { FormStore } from '../form-store.js';
+import type { FormHandle } from '../form-store.js';
+import type { FieldArray } from '../store/array-bindings.js';
 import { seededIdFactory } from '../store/ids.js';
 import { useField } from '../useField.js';
 import { useFieldArray } from '../useFieldArray.js';
+import { useForm } from '../useForm.js';
 
 /**
  * Row identity is the host's, and it is the one fact a merge turns on.
@@ -387,4 +396,202 @@ describe('a resumed record that carries its session writes', () => {
       reason: 'write_only',
     });
   });
+});
+
+interface ProviderLog {
+  readonly handles: Map<string, FormHandle>;
+  readonly arrays: Map<string, FieldArray>;
+}
+
+function createProviderLog(): ProviderLog {
+  return { handles: new Map(), arrays: new Map() };
+}
+
+function SessionReader({
+  log,
+  withArray = false,
+}: {
+  readonly log: ProviderLog;
+  readonly withArray?: boolean;
+}): ReactElement {
+  log.handles.set('form', useForm());
+  return withArray ? createElement(ArrayReader, { log }) : createElement('span');
+}
+
+function ArrayReader({ log }: { readonly log: ProviderLog }): ReactElement {
+  log.arrays.set('f_rows', useFieldArray('f_rows'));
+  return createElement(Screen);
+}
+
+function formHandleOf(log: ProviderLog): FormHandle {
+  const handle = log.handles.get('form');
+  if (handle === undefined) throw new Error('expected FormHandle to render');
+  return handle;
+}
+
+function arrayOf(log: ProviderLog): FieldArray {
+  const array = log.arrays.get('f_rows');
+  if (array === undefined) throw new Error('expected FieldArray to render');
+  return array;
+}
+
+describe('FormHandle.getRowManifest()', () => {
+  it('starts empty for an empty assigned array and tracks append, move, remove, and reset', () => {
+    const log = createProviderLog();
+    render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: { f_rows: [] },
+          access: ACCESS,
+          idFactory: seededIdFactory('draft-empty'),
+        },
+        createElement(SessionReader, { log, withArray: true }),
+      ),
+    );
+
+    expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: [] });
+
+    act(() => {
+      arrayOf(log).append({ f_qty: 1 });
+      arrayOf(log).append({ f_qty: 2 });
+    });
+    expect(formHandleOf(log).getRowManifest()).toEqual({
+      f_rows: ['draft_empty_1', 'draft_empty_2'],
+    });
+
+    act(() => {
+      arrayOf(log).move(0, 1);
+    });
+    expect(formHandleOf(log).getRowManifest()).toEqual({
+      f_rows: ['draft_empty_2', 'draft_empty_1'],
+    });
+
+    act(() => {
+      arrayOf(log).remove('draft_empty_2');
+    });
+    expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: ['draft_empty_1'] });
+
+    act(() => {
+      formHandleOf(log).reset();
+    });
+    expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: [] });
+
+    act(() => {
+      formHandleOf(log).reset({ f_rows: [{ f_qty: 9 }] });
+    });
+    expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: ['draft_empty_3'] });
+  });
+
+  it('returns a defensive copy so mutating the record or row array does not affect the session', () => {
+    const log = createProviderLog();
+    render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: VALUES,
+          access: ACCESS,
+          idFactory: seededIdFactory('draft-7'),
+        },
+        createElement(SessionReader, { log }),
+      ),
+    );
+
+    const first = formHandleOf(log).getRowManifest();
+    const rows = first['f_rows'];
+    expect(rows).toEqual(['draft_7_1', 'draft_7_2']);
+    if (rows === undefined) throw new Error('expected f_rows manifest entry');
+
+    Reflect.set(rows, 0, 'tampered');
+    Array.prototype.push.call(rows, 'injected');
+    Reflect.set(first, 'f_rows', ['replaced']);
+    Reflect.set(first, 'f_extra', ['extra']);
+
+    const next = formHandleOf(log).getRowManifest();
+    expect(next).not.toBe(first);
+    expect(next).toEqual({ f_rows: ['draft_7_1', 'draft_7_2'] });
+  });
+
+  it('round-trips a full draft saved from getValues() and getRowManifest() into a fresh FormProvider', () => {
+    const first = createProviderLog();
+    const mounted = render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: VALUES,
+          access: ACCESS,
+          idFactory: seededIdFactory('session-a'),
+        },
+        createElement(SessionReader, { log: first, withArray: true }),
+      ),
+    );
+
+    act(() => {
+      arrayOf(first).append({ f_qty: 3 });
+      arrayOf(first).remove('session_a_1');
+    });
+    const savedValues: Readonly<Record<string, WireValue>> = formHandleOf(first).getValues();
+    const savedManifest = formHandleOf(first).getRowManifest();
+    expect(savedManifest).toEqual({ f_rows: ['session_a_2', 'session_a_3'] });
+    mounted.unmount();
+
+    const resumed = createProviderLog();
+    render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: savedValues,
+          access: ACCESS,
+          idFactory: seededIdFactory('session-b'),
+          rowManifest: savedManifest,
+        },
+        createElement(SessionReader, { log: resumed, withArray: true }),
+      ),
+    );
+
+    expect(formHandleOf(resumed).getRowManifest()).toEqual(savedManifest);
+    expect(formHandleOf(resumed).getField('f_rows').addressableRows).toEqual([
+      'session_a_2',
+      'session_a_3',
+    ]);
+    expect(formHandleOf(resumed).getValues()).toEqual(savedValues);
+
+    act(() => {
+      arrayOf(resumed).append({ f_qty: 4 });
+    });
+    expect(formHandleOf(resumed).getRowManifest()).toEqual({
+      f_rows: ['session_a_2', 'session_a_3', 'session_b_1'],
+    });
+  });
+
+  it.each(['hidden', 'masked', 'write_only'] as const)(
+    'retains assigned row ids when the container is %s while addressableRows stays withheld',
+    (containerAccess) => {
+      const log = createProviderLog();
+      const withheldAccess: readonly AccessEntry[] = ACCESS.map((entry) =>
+        entry.fieldId === 'f_rows' ? { ...entry, access: containerAccess } : entry,
+      );
+      render(
+        createElement(
+          FormProvider,
+          {
+            compiled: SCHEMA,
+            initialValues: VALUES,
+            access: withheldAccess,
+            idFactory: seededIdFactory('draft-7'),
+          },
+          createElement(SessionReader, { log }),
+        ),
+      );
+
+      const handle = formHandleOf(log);
+      expect(handle.getValues()).toEqual(VALUES);
+      expect(handle.getRowManifest()).toEqual({ f_rows: ['draft_7_1', 'draft_7_2'] });
+      expect(handle.getField('f_rows').addressableRows).toEqual([]);
+    },
+  );
 });
