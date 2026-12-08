@@ -3,6 +3,7 @@ import type { BuiltinOperator, ComparisonOperator, ExprNode } from '@azx-pbc/axi
 import { ExpressionCompileError } from '../diagnostics.js';
 import { spellStringLiteral, spellSource } from '../print/spell.js';
 import { closestNames, spreadsheetSuggestions } from '../suggest.js';
+import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { Token } from '../lexer.js';
 import {
   COMPREHENSION_AGGREGATES,
@@ -700,7 +701,7 @@ function parseCall(stream: TokenStream, token: Token & { kind: 'identifier' }): 
     throw new ExpressionCompileError(
       'UNKNOWN_IDENTIFIER',
       token.offset,
-      `\`${name}\` is not a built-in of Expr v1`,
+      `\`${boundedDiagnosticLabel(name)}\` is not a built-in of Expr v1`,
       [...new Set([...closestNames(name, [...BUILTIN_NAMES]), ...spreadsheetSuggestions(name)])],
     );
   }

@@ -2,10 +2,7 @@ import { restrictedNumberTextRefusal, restrictedValueRefusal } from '@azx-pbc/ax
 import { isAlias, isMap, isNode, isPair, isScalar, isSeq, parseAllDocuments } from 'yaml';
 import type { Node, Scalar, YAMLMap } from 'yaml';
 import { documentMemberPath } from '../document-path.js';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 
 /**
  * The YAML authoring front door.
@@ -263,7 +260,7 @@ function parserRefusal(document: {
     return refusal(
       site?.path ?? '$',
       'duplicate_member',
-      `duplicate object member ${JSON.stringify(truncateCodePoints(site?.key ?? '', MAX_DIAGNOSTIC_LABEL_CODE_POINTS))}`,
+      `duplicate object member ${JSON.stringify(boundedDiagnosticLabel(site?.key ?? ''))}`,
       site?.offset ?? duplicate.pos[0],
     );
   }

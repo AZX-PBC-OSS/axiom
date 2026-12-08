@@ -1,4 +1,5 @@
 import type { CallNode, ExprNode } from '@azx-pbc/axiom-runtime';
+import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { CheckContext } from './context.js';
 import type { Operands } from './operands.js';
 import type { StaticType } from './types.js';
@@ -9,7 +10,7 @@ export type RecordOperator = 'keys' | 'values';
 
 /** The expression a refusal names, in the shape the author wrote. */
 function describeExpression(node: ExprNode): string {
-  if (node.kind === 'path') return `\`${node.path}\``;
+  if (node.kind === 'path') return `\`${boundedDiagnosticLabel(node.path)}\``;
   if (node.kind === 'call') return `\`${node.op}(…)\``;
   return `a \`${node.kind}\` expression`;
 }

@@ -62,6 +62,19 @@ export function truncateCodePoints(text: string, maxCodePoints: number): string 
   return truncateCodePointsRange(text, 0, text.length, maxCodePoints);
 }
 
+/**
+ * Bounds an untrusted diagnostic label, identifier, or value to at most
+ * `MAX_DIAGNOSTIC_LABEL_CODE_POINTS` (64) Unicode code points without splitting UTF-16
+ * surrogate pairs.
+ *
+ * Legal identifiers (`^[a-z][a-z0-9_]{0,63}$`) and admitted metaschema enum values fit within
+ * the 64-code-point ceiling and pass through unchanged. Longer values keep their first 64 code
+ * points followed by `...` (up to 67 code points).
+ */
+export function boundedDiagnosticLabel(text: string): string {
+  return truncateCodePoints(text, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+}
+
 /** The code-point index of `find` in `text`, or `-1` when it does not occur. */
 export function codePointIndexOf(text: string, find: string): number {
   const subject = Array.from(text);

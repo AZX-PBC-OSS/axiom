@@ -3,10 +3,7 @@ import { Validator } from '@cfworker/json-schema';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
 import { documentPath, documentSegments } from '../document-path.js';
 import { closestNames } from '../expr/suggest.js';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { collapseValidatorErrors } from './collapse.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { refusedMemberDetail, refusedMembersDetail, refusalOwnerOf } from './member-wording.js';
@@ -185,7 +182,7 @@ function enumRefusal(
     return { detail: `${error.keyword}: ${error.error}`, suggestions: [] };
   }
   const suggestions = closestNames(value, values);
-  const label = quoted(truncateCodePoints(value, MAX_DIAGNOSTIC_LABEL_CODE_POINTS));
+  const label = quoted(boundedDiagnosticLabel(value));
   if (suggestions.length === 0) {
     return {
       detail: `${label} is not one of the values this member admits; it admits ${values.map(quoted).join(', ')}`,
@@ -337,7 +334,7 @@ function describeRefusal(
         detail:
           member === undefined
             ? `${error.keyword}: ${error.error}`
-            : `${quoted(truncateCodePoints(member, MAX_DIAGNOSTIC_LABEL_CODE_POINTS))} is not a member of this object; remove it or use an admitted member.`,
+            : `${quoted(boundedDiagnosticLabel(member))} is not a member of this object; remove it or use an admitted member.`,
         suggestions: rootMemberSuggestions(error),
       };
     }

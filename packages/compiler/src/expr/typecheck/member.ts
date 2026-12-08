@@ -1,5 +1,6 @@
 import type { CallNode } from '@azx-pbc/axiom-runtime';
 import { withArticle } from '../../article.js';
+import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { CheckContext } from './context.js';
 import type { StaticType } from './types.js';
 import { descendType } from './paths.js';
@@ -41,13 +42,13 @@ export function memberType(ctx: CheckContext, node: CallNode): StaticType {
   if (type.kind === 'list') {
     throw ctx.mismatch(
       base,
-      `\`member\` reads one record, but this expression is ${withArticle(typeName(type))}; read the member inside a comprehension, such as \`max(r in lookup(t, [k]): r.${name.value})\``,
+      `\`member\` reads one record, but this expression is ${withArticle(typeName(type))}; read the member inside a comprehension, such as \`max(r in lookup(t, [k]): r.${boundedDiagnosticLabel(name.value)})\``,
     );
   }
   if (type.kind !== 'record') {
     throw ctx.mismatch(
       base,
-      `\`member\` requires a record, got ${typeName(type)}; \`${name.value}\` is not a member of ${withArticle(typeName(type))}`,
+      `\`member\` requires a record, got ${typeName(type)}; \`${boundedDiagnosticLabel(name.value)}\` is not a member of ${withArticle(typeName(type))}`,
     );
   }
   if (type.open) {

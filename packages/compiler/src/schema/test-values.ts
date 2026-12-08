@@ -6,10 +6,7 @@ import {
   wireDeclarationOf,
 } from '@azx-pbc/axiom-runtime';
 import type { WireDeclaration } from '@azx-pbc/axiom-runtime';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { declaredContextRoots, declaredFields, listAt } from './document.js';
 
@@ -57,7 +54,7 @@ export function testValueDiagnostics(
             diagnostics.push({
               code: 'INVALID_TEST_VALUE',
               path,
-              detail: `test vector names \`${fieldId}\`, which is not a declared top-level field; a vector keys \`values\` the way the engine reads it, so a record member is supplied inside its container `,
+              detail: `test vector names \`${boundedDiagnosticLabel(fieldId)}\`, which is not a declared top-level field; a vector keys \`values\` the way the engine reads it, so a record member is supplied inside its container `,
             });
             continue;
           }
@@ -77,7 +74,7 @@ export function testValueDiagnostics(
             diagnostics.push({
               code: 'INVALID_TEST_VALUE',
               path,
-              detail: `test vector names context \`${truncateCodePoints(rootPath, MAX_DIAGNOSTIC_LABEL_CODE_POINTS)}\`, which is not a declared context root`,
+              detail: `test vector names context \`${boundedDiagnosticLabel(rootPath)}\`, which is not a declared context root`,
             });
             continue;
           }

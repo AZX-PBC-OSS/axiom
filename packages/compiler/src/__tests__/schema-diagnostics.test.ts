@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSchema, parseDocumentPath } from '@azx-pbc/axiom-compiler';
+import { checkSchema, closedShapeErrors, parseDocumentPath } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { documentPath } from '../document-path.js';
 import { checkSchema as checkSchemaFromSource } from '../schema/check.js';
@@ -428,6 +428,134 @@ describe('a single document mistake', () => {
     expect(badVectorContext.detail).toContain(`\`ctx.${'r'.repeat(60)}...\``);
     expect(badVectorContext.detail).not.toContain('tail');
   });
+
+  it('bounds over-long fieldId and ruleId in curated pre-metaschema refusals while preserving raw paths', () => {
+    const longFieldId = `f_${'a'.repeat(80)}_tail`;
+    const longRuleId = `r_${'b'.repeat(80)}_tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [
+        {
+          fieldId: longFieldId,
+          primitive: 'string',
+          control: 'text',
+          minItems: 1,
+        },
+      ],
+      messages: { m_ok: { en: 'ok' } },
+      rules: [
+        {
+          ruleId: longRuleId,
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ok',
+          expr: 'true',
+          note: '   ',
+        },
+      ],
+    });
+
+    const minItemsDiagnostic = diagnostics.find((entry) => entry.path === '$.fields[0].minItems');
+    expect(minItemsDiagnostic).toBeDefined();
+    expect(minItemsDiagnostic?.instancePath).toEqual(['fields', 0, 'minItems']);
+    expect(minItemsDiagnostic?.detail).toContain(`\`f_${'a'.repeat(62)}...\``);
+    expect(minItemsDiagnostic?.detail).not.toContain('_tail');
+    expect(minItemsDiagnostic?.detail).toContain('did you mean `minLength`?');
+
+    const noteDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[0].note');
+    expect(noteDiagnostic).toBeDefined();
+    expect(noteDiagnostic?.instancePath).toEqual(['rules', 0, 'note']);
+    expect(noteDiagnostic?.detail).toContain(`\`r_${'b'.repeat(62)}...\``);
+    expect(noteDiagnostic?.detail).not.toContain('_tail');
+    expect(noteDiagnostic?.detail).toContain('remove `note`');
+  });
+
+  it('bounds over-long fieldId and contextPath in metaschema not-clause member wording', () => {
+    const longFieldId = `f_${'m'.repeat(80)}_tail`;
+    const longContextPath = `ctx.${'k'.repeat(80)}.tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      context: {
+        roots: [
+          {
+            path: longContextPath,
+            primitive: 'string',
+            items: { primitive: 'string' },
+          },
+        ],
+      },
+      fields: [
+        {
+          fieldId: longFieldId,
+          primitive: 'string',
+          control: 'text',
+          items: { primitive: 'string' },
+        },
+      ],
+      rules: [],
+    });
+
+    const fieldNotDiagnostic = diagnostics.find(
+      (entry) => entry.path === '$.fields[0]' && entry.keyword === 'not',
+    );
+    expect(fieldNotDiagnostic).toBeDefined();
+    expect(fieldNotDiagnostic?.detail).toContain(`\`f_${'m'.repeat(62)}...\``);
+    expect(fieldNotDiagnostic?.detail).not.toContain('_tail');
+    expect(fieldNotDiagnostic?.detail).toContain('declare `items` on an `array` field');
+
+    const rootNotDiagnostic = diagnostics.find(
+      (entry) => entry.path === '$.context.roots[0]' && entry.keyword === 'not',
+    );
+    expect(rootNotDiagnostic).toBeDefined();
+    expect(rootNotDiagnostic?.detail).toContain(`\`ctx.${'k'.repeat(60)}...\``);
+    expect(rootNotDiagnostic?.detail).not.toContain('.tail');
+    expect(rootNotDiagnostic?.detail).toContain('declare `items` on an `array` field');
+  });
+
+  it('bounds over-long unknown bare identifiers and context paths in expression diagnostics', () => {
+    const longBare = `${'x'.repeat(100)}tail`;
+    const longContext = `${'a.'.repeat(50)}tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [VALID_FIELD],
+      messages: { m_bare: { en: 'bare' }, m_ctx: { en: 'ctx' } },
+      rules: [
+        {
+          ruleId: 'r_bare',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_bare',
+          expr: `present(${longBare})`,
+        },
+        {
+          ruleId: 'r_ctx',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ctx',
+          expr: `present(context.${longContext})`,
+        },
+      ],
+    });
+
+    const bareDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[0].expr');
+    expect(bareDiagnostic?.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(bareDiagnostic?.detail).toContain(`\`${'x'.repeat(64)}...\``);
+    expect(bareDiagnostic?.detail).not.toContain('tail');
+
+    const contextDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[1].expr');
+    expect(contextDiagnostic?.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(contextDiagnostic?.detail).toContain(`\`context.${'a.'.repeat(32)}...\``);
+    expect(contextDiagnostic?.detail).not.toContain('tail');
+  });
 });
 
 describe('actionable refusals', () => {
@@ -689,6 +817,27 @@ describe('cascade collapse', () => {
       '$.fields[0].visibleWhen.bogusExtra',
     ]);
     expect(diagnostics.map((entry) => entry.keyword)).toEqual(['enum', 'unevaluatedProperties']);
+  });
+
+  it('retains a forbidden properties:false member refusal alongside an invalid sibling in closedShapeErrors', () => {
+    const diagnostics = closedShapeErrors({
+      ...BASE,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'bogus',
+          minItems: 1,
+        },
+      ],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => ({ path: entry.path, keyword: entry.keyword }))).toEqual(
+      expect.arrayContaining([
+        { path: '$.fields[0].minItems', keyword: 'properties' },
+        { path: '$.fields[0].control', keyword: 'enum' },
+      ]),
+    );
   });
 });
 

@@ -9,6 +9,7 @@ import { withArticle } from '../../article.js';
 import { ExpressionCompileError } from '../diagnostics.js';
 import { closestByLeaf, closestNames, spreadsheetSuggestions } from '../suggest.js';
 import type { LeafCandidate } from '../suggest.js';
+import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { CheckContext } from './context.js';
 import type { StaticType } from './types.js';
 import { primitiveType, staticTypeOf, staticTypeOfDomain, typeName } from './types.js';
@@ -84,7 +85,7 @@ export function pathType(ctx: CheckContext, node: PathNode): StaticType {
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `\`${sigil}\` is not in scope here; \`$row\` names an item rule's row, and \`$it\`, \`$i\`, \`$prev\` and \`$next\` are comprehension binders`,
+        `\`${boundedDiagnosticLabel(sigil)}\` is not in scope here; \`$row\` names an item rule's row, and \`$it\`, \`$i\`, \`$prev\` and \`$next\` are comprehension binders`,
         ['$row', '$it', '$i', '$prev', '$next'],
       );
     }
@@ -118,11 +119,12 @@ export function pathType(ctx: CheckContext, node: PathNode): StaticType {
   }
   const field = ctx.fields.get(first);
   if (field === undefined) {
+    const firstLabel = boundedDiagnosticLabel(first);
     if (ctx.fields.size === 0) {
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `\`${first}\` is not a context root; a guard compiled without a record may read only context roots and literals`,
+        `\`${firstLabel}\` is not a context root; a guard compiled without a record may read only context roots and literals`,
         [
           ...new Set([
             ...spreadsheetSuggestions(first),
@@ -134,7 +136,7 @@ export function pathType(ctx: CheckContext, node: PathNode): StaticType {
     throw new ExpressionCompileError(
       'UNKNOWN_IDENTIFIER',
       offset,
-      `\`${first}\` is not a declared field or context root`,
+      `\`${firstLabel}\` is not a declared field or context root`,
       fieldSuggestions(ctx, first),
     );
   }
@@ -160,8 +162,10 @@ function contextPathType(
         return lowerPathToLen(node, `context.${prefix}`);
       }
     }
+    const pathLabel = boundedDiagnosticLabel(path);
     const arrayRoot = arrayRootOf(ctx, path);
     if (arrayRoot !== undefined) {
+      const arrayRootLabel = boundedDiagnosticLabel(arrayRoot);
       const member = path.slice(arrayRoot.length + 1).split('.')[0] ?? '';
       // A scalar or attachment array has no row, so its refusal names the binder rather than
       // a member the element never had.
@@ -170,28 +174,29 @@ function contextPathType(
         throw new ExpressionCompileError(
           'TYPE_MISMATCH',
           offset,
-          `\`context.${path}\` reads a member of \`context.${arrayRoot}\`, whose elements are ${declared.items.primitive} values; element access uses a comprehension binder such as \`$it\`, never a member path`,
+          `\`context.${pathLabel}\` reads a member of \`context.${arrayRootLabel}\`, whose elements are ${declared.items.primitive} values; element access uses a comprehension binder such as \`$it\`, never a member path`,
         );
       }
       throw new ExpressionCompileError(
         'TYPE_MISMATCH',
         offset,
-        `\`context.${path}\` reads a member of the array \`context.${arrayRoot}\`; a row has no identity until a binder names it, so address the row as \`$it.${member}\` inside an item rule`,
+        `\`context.${pathLabel}\` reads a member of the array \`context.${arrayRootLabel}\`; a row has no identity until a binder names it, so address the row as \`$it.${boundedDiagnosticLabel(member)}\` inside an item rule`,
       );
     }
     const recordRoot = recordRootOf(ctx, path);
     if (recordRoot !== undefined) {
+      const recordRootLabel = boundedDiagnosticLabel(recordRoot);
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `\`context.${path}\` reads a member of \`context.${recordRoot}\`, a \`record\` context root; v1 reads a context root as one value, never its members, so declare \`context.${path}\` as its own root (a nested member is declared by its full dotted path) or move the related rows into a dataset table`,
+        `\`context.${pathLabel}\` reads a member of \`context.${recordRootLabel}\`, a \`record\` context root; v1 reads a context root as one value, never its members, so declare \`context.${pathLabel}\` as its own root (a nested member is declared by its full dotted path) or move the related rows into a dataset table`,
         [`context.${recordRoot}`],
       );
     }
     throw new ExpressionCompileError(
       'UNKNOWN_IDENTIFIER',
       offset,
-      `\`context.${path}\` is not a declared context root`,
+      `\`context.${pathLabel}\` is not a declared context root`,
       closestNames(path, [...ctx.contextRoots.keys()]),
     );
   }
@@ -266,32 +271,35 @@ function declaredPathType(
           throw new ExpressionCompileError(
             'TYPE_MISMATCH',
             offset,
-            `an integer has no member \`${trailing}\`; check the name, or read the member from a record that declares it`,
+            `an integer has no member \`${boundedDiagnosticLabel(trailing)}\`; check the name, or read the member from a record that declares it`,
           );
         }
         return lowerPathToLen(node, walked);
       }
       const path = `${walked}.${rest.slice(index).join('.')}`;
+      const pathLabel = boundedDiagnosticLabel(path);
+      const walkedLabel = boundedDiagnosticLabel(walked);
       // A scalar or attachment array has no row, so telling its author to project a member
       // would name a member the element never had; the binder is the whole repair there.
       if (current.items !== undefined) {
         throw new ExpressionCompileError(
           'TYPE_MISMATCH',
           offset,
-          `\`${path}\` reads a member of \`${walked}\`, whose elements are ${current.items.primitive} values; element access uses a comprehension binder such as \`$it\`, never a member path`,
+          `\`${pathLabel}\` reads a member of \`${walkedLabel}\`, whose elements are ${current.items.primitive} values; element access uses a comprehension binder such as \`$it\`, never a member path`,
         );
       }
       const member = segment;
+      const memberLabel = boundedDiagnosticLabel(member);
       const declaration = current.fields?.find((field) => field.fieldId === member);
       const projection = memberProjection(walked, member, declaration);
       const repair =
         projection === undefined
-          ? `address the row as \`$it.${member}\` inside an item rule`
-          : `write \`${projection}\`, or address the row as \`$it.${member}\` inside an item rule`;
+          ? `address the row as \`$it.${memberLabel}\` inside an item rule`
+          : `write \`${projection}\`, or address the row as \`$it.${memberLabel}\` inside an item rule`;
       throw new ExpressionCompileError(
         'TYPE_MISMATCH',
         offset,
-        `\`${path}\` reads a member of the array \`${walked}\`; a row has no identity until a binder names it, so ${repair}`,
+        `\`${pathLabel}\` reads a member of the array \`${walkedLabel}\`; a row has no identity until a binder names it, so ${repair}`,
       );
     }
     // A record's declared member and an intrinsic primitive's member are the same read
@@ -305,7 +313,7 @@ function declaredPathType(
           throw new ExpressionCompileError(
             'TYPE_MISMATCH',
             offset,
-            `an integer has no member \`${trailing}\`; check the name, or read the member from a record that declares it`,
+            `an integer has no member \`${boundedDiagnosticLabel(trailing)}\`; check the name, or read the member from a record that declares it`,
           );
         }
         return lowerPathToLen(node, walked);
@@ -313,7 +321,7 @@ function declaredPathType(
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `${current.fieldId} has no member \`${segment}\``,
+        `${boundedDiagnosticLabel(current.fieldId)} has no member \`${boundedDiagnosticLabel(segment)}\``,
         closestNames(
           segment,
           (current.fields ?? intrinsicMembers(current.primitive) ?? []).map(
@@ -394,16 +402,17 @@ export function descendType(
         throw new ExpressionCompileError(
           'TYPE_MISMATCH',
           offset,
-          `an integer has no member \`${trailing}\`; check the name, or read the member from a record that declares it`,
+          `an integer has no member \`${boundedDiagnosticLabel(trailing)}\`; check the name, or read the member from a record that declares it`,
         );
       }
       return lowerPathToLen(lowerTarget.node, walked);
     }
+    const segmentLabel = boundedDiagnosticLabel(segment);
     if (current.kind === 'list') {
       throw new ExpressionCompileError(
         'TYPE_MISMATCH',
         offset,
-        `${withArticle(typeName(current))} has no member \`${segment}\`; an element is reached through a comprehension binder such as \`$it\`, never by a member path`,
+        `${withArticle(typeName(current))} has no member \`${segmentLabel}\`; an element is reached through a comprehension binder such as \`$it\`, never by a member path`,
       );
     }
     // A binder may hold an intrinsic primitive, whose members the registry declares
@@ -419,7 +428,7 @@ export function descendType(
       throw new ExpressionCompileError(
         'TYPE_MISMATCH',
         offset,
-        `${withArticle(typeName(current))} has no member \`${segment}\`; check the name, or read the member from a record that declares it`,
+        `${withArticle(typeName(current))} has no member \`${segmentLabel}\`; check the name, or read the member from a record that declares it`,
       );
     }
     const member = current.fields.find((candidate) => candidate.fieldId === segment);
@@ -427,7 +436,7 @@ export function descendType(
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `${typeName(current)} has no member \`${segment}\``,
+        `${typeName(current)} has no member \`${segmentLabel}\``,
         closestNames(
           segment,
           current.fields.map((candidate) => candidate.fieldId),

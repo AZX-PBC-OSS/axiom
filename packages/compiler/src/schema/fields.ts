@@ -1,10 +1,7 @@
 import { isRecord, tryDecimalString } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle, withArticle } from '../article.js';
 import { closestNames } from '../expr/suggest.js';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import {
   BOUNDED_CONTROLS,
   CHOOSER_CONTROLS,
@@ -21,10 +18,6 @@ import {
   listAt,
   textAt,
 } from './document.js';
-
-function boundLabel(value: string): string {
-  return truncateCodePoints(value, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
-}
 
 /** Whether a declaration is a scalar or attachment array: `items`, never `fields`. */
 function isScalarArray(field: Record<string, unknown>): boolean {
@@ -136,7 +129,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
           detail: `\`step\` is the increment a number control advances by; field \`${fieldId}\` is ${indefiniteArticle(primitive)} \`${String(primitive)}\` value, so it declares no \`step\``,
         });
       } else if (!positive) {
-        const stepLabel = boundLabel(String(step));
+        const stepLabel = boundedDiagnosticLabel(String(step));
         diagnostics.push({
           code: 'SCHEMA_INVALID',
           path: `${at}.step`,
@@ -204,7 +197,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
         diagnostics.push({
           code: 'INVALID_CONTROL',
           path: `${at}.options[${String(index)}].code`,
-          detail: `field \`${fieldId}\` holds \`${optionPrimitive}\` values, so its option codes must be ${expectation}; \`${boundLabel(String(code))}\` is outside that domain`,
+          detail: `field \`${fieldId}\` holds \`${optionPrimitive}\` values, so its option codes must be ${expectation}; \`${boundedDiagnosticLabel(String(code))}\` is outside that domain`,
         });
       });
     }
@@ -224,7 +217,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
     if (source['kind'] === 'field') {
       const target = textAt(source, 'fieldId');
       if (target === undefined) continue;
-      const targetLabel = boundLabel(target);
+      const targetLabel = boundedDiagnosticLabel(target);
       const declared = declarations.get(target);
       if (target === fieldId) {
         diagnostics.push({
@@ -282,7 +275,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
     }
     for (const [index, dependency] of listAt(source, 'dependsOn').entries()) {
       if (typeof dependency !== 'string') continue;
-      const dependencyLabel = boundLabel(dependency);
+      const dependencyLabel = boundedDiagnosticLabel(dependency);
       const dependencySite = declarations.get(dependency);
       if (dependencySite === undefined) {
         diagnostics.push({

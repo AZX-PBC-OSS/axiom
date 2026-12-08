@@ -61,8 +61,10 @@ export interface SchemaDiagnostic {
   readonly path: string;
   /**
    * The concrete cause. Ordinary cause prose is preserved verbatim, while document-echoed
-   * labels and values may be bounded to 64 code points with a `...` suffix; the raw value
-   * stays in the caller's document, located by `instancePath` where present.
+   * labels and values may be bounded to 64 code points followed by `...` (up to 67 code
+   * points). `path` (and `instancePath`, when present) locates the refused document node
+   * rather than every separately echoed identifier; the raw text remains in the caller's
+   * document (or on dedicated structured fields such as `messageKey` when carried).
    */
   readonly detail: string;
   /**

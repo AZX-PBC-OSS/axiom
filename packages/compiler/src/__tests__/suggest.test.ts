@@ -79,26 +79,35 @@ describe('closestNames', () => {
   });
 
   it('matches UTF-16 code-unit distance semantics on astral surrogate-pair strings', () => {
-    // Each astral emoji occupies two UTF-16 code units, so length 6 yields bound 3.
+    // Each astral emoji occupies two UTF-16 code units, so length 6 yields bound 3
+    // (whereas 4 code points would yield bound 2).
     const candidate = 'ab\u{1F600}\u{1F601}';
     expect(candidate.length).toBe(6);
-    // Replacing one surrogate pair (2 code units) plus one ASCII char is distance 3 (admitted).
-    expect(closestNames('xb\u{1F600}\u{1F602}', [candidate])).toEqual([candidate]);
-    // Replacing both astral chars with distinct non-sharing code units is distance 4 (rejected).
-    expect(closestNames('abzzzz', [candidate])).toEqual([]);
+    // U+1F601 and U+1F602 share the high surrogate 0xD83D, so changing `ab` -> `xy` and
+    // low surrogate 0xDE01 -> 0xDE02 is UTF-16 distance 3 (admitted under length-6 bound 3).
+    expect(closestNames('xy\u{1F600}\u{1F602}', [candidate])).toEqual([candidate]);
+    // U+20000 (0xD840 0xDC00) differs in both surrogate code units, so changing `ab` -> `xy`
+    // plus U+1F601 -> U+20000 is UTF-16 distance 4 (rejected even though code-point distance is 3).
+    expect(closestNames('xy\u{1F600}\u{20000}', [candidate])).toEqual([]);
   });
 
-  it('handles oversized names and oversized equal-length candidates without false admissions', () => {
-    const base = 'a'.repeat(10_000);
-    const farSameLength = 'b'.repeat(10_000);
-    const nearSameLength = `${'a'.repeat(9_997)}bbb`;
-    const justPastBound = `${'a'.repeat(9_996)}bbbb`;
-    const oversizedName = 'c'.repeat(20_000);
+  it('enforces the 256 UTF-16 code-unit suggestion length ceiling', () => {
+    const nameAtLimit = `a${'x'.repeat(254)}b`;
+    const nearAtLimit = `c${'x'.repeat(254)}d`;
+    expect(nameAtLimit.length).toBe(256);
+    expect(nearAtLimit.length).toBe(256);
+    expect(closestNames(nameAtLimit, [nearAtLimit])).toEqual([nearAtLimit]);
 
-    expect(closestNames(base, [farSameLength, nearSameLength, justPastBound])).toEqual([
-      nearSameLength,
-    ]);
-    expect(closestNames(oversizedName, ['fields', 'rules', base])).toEqual([]);
+    const namePastLimit = `a${'x'.repeat(255)}b`;
+    const nearPastLimit = `c${'x'.repeat(255)}d`;
+    expect(namePastLimit.length).toBe(257);
+    expect(nearPastLimit.length).toBe(257);
+    expect(closestNames(namePastLimit, [nearPastLimit])).toEqual([]);
+    expect(closestNames(namePastLimit, ['fields', 'rules'])).toEqual([]);
+
+    const exact256 = 'x'.repeat(256);
+    const candidate257 = 'x'.repeat(257);
+    expect(closestNames(exact256, [candidate257])).toEqual([]);
   });
 
   it('deduplicates candidates, excludes exact matches, breaks ties lexicographically, and respects limit', () => {
@@ -154,21 +163,33 @@ describe('closestByLeaf', () => {
     expect(closestByLeaf('xy', candidates)).toEqual([]);
   });
 
-  it('handles astral leaves, oversized equal-length leaves, dedup, tie-breaking, and limit', () => {
+  it('enforces the 256 UTF-16 code-unit suggestion length ceiling on leaves', () => {
+    const nameAtLimit = `a${'x'.repeat(254)}b`;
+    const nearAtLimit = `c${'x'.repeat(254)}d`;
+    expect(closestByLeaf(nameAtLimit, [{ leaf: nearAtLimit, suggestion: 'r.at_limit' }])).toEqual([
+      'r.at_limit',
+    ]);
+
+    const namePastLimit = `a${'x'.repeat(255)}b`;
+    const nearPastLimit = `c${'x'.repeat(255)}d`;
+    expect(
+      closestByLeaf(namePastLimit, [{ leaf: nearPastLimit, suggestion: 'r.past_limit' }]),
+    ).toEqual([]);
+    expect(closestByLeaf(namePastLimit, [{ leaf: 'fields', suggestion: 'r.fields' }])).toEqual([]);
+
+    const exact256 = 'x'.repeat(256);
+    const leaf257 = 'x'.repeat(257);
+    expect(closestByLeaf(exact256, [{ leaf: leaf257, suggestion: 'r.leaf_257' }])).toEqual([]);
+  });
+
+  it('handles astral leaves, dedup, tie-breaking, and limit', () => {
     const astralLeaf = 'ab\u{1F600}\u{1F601}';
     expect(
-      closestByLeaf('xb\u{1F600}\u{1F602}', [{ leaf: astralLeaf, suggestion: 'r.astral' }]),
+      closestByLeaf('xy\u{1F600}\u{1F602}', [{ leaf: astralLeaf, suggestion: 'r.astral' }]),
     ).toEqual(['r.astral']);
-    expect(closestByLeaf('abzzzz', [{ leaf: astralLeaf, suggestion: 'r.astral' }])).toEqual([]);
-
-    const longBase = 'a'.repeat(10_000);
     expect(
-      closestByLeaf(longBase, [
-        { leaf: 'b'.repeat(10_000), suggestion: 'r.far' },
-        { leaf: `${'a'.repeat(9_997)}bbb`, suggestion: 'r.near' },
-        { leaf: `${'a'.repeat(9_996)}bbbb`, suggestion: 'r.too_far' },
-      ]),
-    ).toEqual(['r.near']);
+      closestByLeaf('xy\u{1F600}\u{20000}', [{ leaf: astralLeaf, suggestion: 'r.astral' }]),
+    ).toEqual([]);
 
     const tied: readonly LeafCandidate[] = [
       { leaf: 'f_postcode', suggestion: 'f_postcode' },

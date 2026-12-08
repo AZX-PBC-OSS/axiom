@@ -13,14 +13,13 @@
  * - A `propertyNames` child is a property-name string appended to the container, not a node in
  *   the document, so it is folded into the container the caller can locate.
  * - A `false` leaf carries the innermost member refusal that the member wrapper above it names
- *   in prose, so it survives as the cause and the wrapper is dropped.
+ *   in prose, so it survives as the cause and the wrapper is dropped, except when a failing
+ *   `properties` sibling causes `unevaluatedProperties` to cascade a `false` leaf onto a valid
+ *   declared member.
  */
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { IDENTIFIER_PATTERN, metaschemaAt } from './pointer.js';
 import { notePropertyNameFoldVisit } from './measurement.js';
 import { SCHEMA_V1 } from './schema-v1.generated.js';
@@ -72,7 +71,7 @@ function extractPropertyName(error: string): string | undefined {
 
 function boundedPropertyNameError(error: string, rawName: string | undefined): string {
   if (rawName === undefined) return error;
-  const bounded = truncateCodePoints(rawName, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+  const bounded = boundedDiagnosticLabel(rawName);
   if (bounded === rawName) return error;
   return `${PROPERTY_NAME_PREFIX}${bounded}${PROPERTY_NAME_SUFFIX}`;
 }
@@ -267,7 +266,7 @@ function causeOf(
   const member = `"${rawMember}"`;
   const container = findMemberWrapper(members, parentLocationKey(at), rawMember);
   if (container === undefined) return unit;
-  const boundedMember = truncateCodePoints(rawMember, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+  const boundedMember = boundedDiagnosticLabel(rawMember);
   const error =
     boundedMember === rawMember
       ? container.error
@@ -334,6 +333,8 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
         const parentKey = parentLocationKey(at);
         if (declaredByFailingProperties.get(parentKey)?.has(rawMember)) {
           const wrapper = findMemberWrapper(members, parentKey, rawMember);
+          // First-match wrapper order distinguishes an `unevaluatedProperties` cascade from a
+          // genuine `properties: false` member refusal (`wrapper.keyword === 'properties'`).
           if (wrapper?.keyword === 'unevaluatedProperties') return false;
         }
       }

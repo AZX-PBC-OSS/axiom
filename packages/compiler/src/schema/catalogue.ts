@@ -1,17 +1,10 @@
 import { compareCodePoints, isRecord } from '@azx-pbc/axiom-runtime';
 import { documentPath } from '../document-path.js';
-import {
-  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
-  truncateCodePoints,
-} from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { canonicalLocale, isLocaleTag } from '../messages/locale.js';
 import { messageKeyUses } from '../messages/slots.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { listAt, textAt } from './document.js';
-
-function boundLabel(value: string): string {
-  return truncateCodePoints(value, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
-}
 
 /**
  * One declared locale a catalogue entry does not state: the unit an authoring store hands a
@@ -112,6 +105,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
     else locales.push(gap.locale);
   }
 
+  // Raw locale tags echoed below are capped at 12 characters by `$defs.localeCode` before this pass runs.
   declared.forEach((locale, index) => {
     const at = documentPath(`#/locales/${String(index)}`, document);
     if (!isLocaleTag(locale)) {
@@ -153,7 +147,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
         code: 'MESSAGE_LOCALE',
         path: catalogueLocation(document, key),
         messageKey: key,
-        detail: `message \`${boundLabel(key)}\` has no ${quotedList(missing)} ${
+        detail: `message \`${boundedDiagnosticLabel(key)}\` has no ${quotedList(missing)} ${
           missing.length === 1 ? 'entry' : 'entries'
         }, and the document declares \`locales\` [${list}]; write the missing entry under each declared locale`,
       });
@@ -204,7 +198,7 @@ function catalogueKeyDiagnostics(
   declared: DeclaredLocales | undefined,
 ): readonly SchemaDiagnostic[] {
   const diagnostics: SchemaDiagnostic[] = [];
-  const label = boundLabel(key);
+  const label = boundedDiagnosticLabel(key);
   for (const locale of Object.keys(entry)) {
     const at = catalogueLocation(document, key, locale);
     const compiled = entry[locale];
@@ -217,7 +211,7 @@ function catalogueKeyDiagnostics(
           messageKey: key,
           locale: carried,
           expected: locale,
-          detail: `message \`${label}\` is filed under \`${locale}\` but its compiled entry carries \`${boundLabel(carried)}\`; the entry's locale must be its catalogue key so its text and plural rules cannot disagree`,
+          detail: `message \`${label}\` is filed under \`${locale}\` but its compiled entry carries \`${boundedDiagnosticLabel(carried)}\`; the entry's locale must be its catalogue key so its text and plural rules cannot disagree`,
         });
       }
     }
@@ -262,6 +256,6 @@ export function unresolvedMessageKeys(
     .map((use) => ({
       code: 'UNRESOLVED_MESSAGE_KEY',
       path: use.path,
-      detail: `message key \`${boundLabel(use.key)}\` is not declared in \`messages\`; declare the key in \`messages\`, or point \`messageKey\` at a declared key`,
+      detail: `message key \`${boundedDiagnosticLabel(use.key)}\` is not declared in \`messages\`; declare the key in \`messages\`, or point \`messageKey\` at a declared key`,
     }));
 }

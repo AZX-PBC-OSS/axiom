@@ -725,6 +725,59 @@ describe('axiom-cli check', () => {
     );
     expect(line).not.toContain('tail');
   });
+
+  it('bounds over-long labels in curated pre-metaschema and expression UNKNOWN_IDENTIFIER CLI output while preserving repair prose', async () => {
+    const longFieldId = `f_${'a'.repeat(80)}_tail`;
+    const curatedSchema = await scratchDocument('overlong-curated-field.schema.json', {
+      schemaId: 'overlong_curated_field',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: longFieldId, primitive: 'string', control: 'text', minItems: 1 }],
+      rules: [],
+    });
+    const curatedRun = runAxiom(['check', curatedSchema]);
+    expect(curatedRun.status).toBe(1);
+    const minItemsLine = curatedRun.stderr
+      .trim()
+      .split('\n')
+      .find((line) => line.includes('$.fields[0].minItems:'));
+    expect(minItemsLine).toBeDefined();
+    expect(minItemsLine).toContain(`\`f_${'a'.repeat(62)}...\``);
+    expect(minItemsLine).not.toContain('_tail');
+    expect(minItemsLine).toContain('did you mean `minLength`?');
+
+    const longIdent = `${'x'.repeat(100)}tail`;
+    const exprSchema = await scratchDocument('overlong-expr-ident.schema.json', {
+      schemaId: 'overlong_expr_ident',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { m_ok: { en: 'ok' } },
+      rules: [
+        {
+          ruleId: 'r_ok',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ok',
+          expr: `present(${longIdent})`,
+        },
+      ],
+    });
+    const exprRun = runAxiom(['check', exprSchema]);
+    expect(exprRun.status).toBe(1);
+    const exprLine = exprRun.stderr
+      .trim()
+      .split('\n')
+      .find((line) => line.includes('$.rules[0].expr:'));
+    expect(exprLine).toBeDefined();
+    expect(exprLine).toContain('$.rules[0].expr: UNKNOWN_IDENTIFIER:');
+    expect(exprLine).toContain(`\`${'x'.repeat(64)}...\``);
+    expect(exprLine).not.toContain('tail');
+    expect(exprLine).toContain('Use a declared field, context root, table or rule id');
+  });
 });
 
 describe('axiom-cli compile', () => {
