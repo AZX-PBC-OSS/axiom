@@ -2393,7 +2393,7 @@ describe('axiom-cli diff', () => {
     expect(cliParagraph).toMatch(/cannot be written/u);
   });
 
-  it('refuses an over-size dataset using the *.set.json convention at the stat boundary', async () => {
+  it('refuses an over-size dataset file regardless of filename at the stat boundary', async () => {
     const before = await scratchDocument('before.set.json', regionTable());
     const oversized = await oversizedPath('over-limit.set.json', MAX_DATASET_INPUT_BYTES);
     const run = runAxiom(['diff', before, oversized]);

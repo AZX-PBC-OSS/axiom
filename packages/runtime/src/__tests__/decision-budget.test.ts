@@ -142,7 +142,7 @@ describe('the decision ceiling', { timeout: 300_000 }, () => {
     expect(state.verdict).toBe('UNDETERMINED');
   });
 
-  it('checks the block before it commits the charge', () => {
+  it('checks the block before it commits the charge', { timeout: 5_000 }, () => {
     // The ledger's own contract: `ensureDecisionRoom` refuses without spending, and
     // `spendDecisions` records what a rule actually produced. Splitting them is what keeps a
     // hostile row count from allocating the block a report would have carried.
@@ -156,9 +156,7 @@ describe('the decision ceiling', { timeout: 300_000 }, () => {
     expect(() => ledger.spendDecisions(1, 'item rule')).toThrow(/report decisions/);
   });
 
-  it('admits a duplicate-keyed array when offending rows fit within the decision ceiling', {
-    timeout: 300_000,
-  }, () => {
+  it('admits a duplicate-keyed array when offending rows fit within the decision ceiling', () => {
     // 490,000 ordinary decisions (98,000 rows * 5 item rules) plus 2 duplicate rows inside a
     // 20,000-row array produces 490,002 decisions, well within the 500,000 ceiling.
     const twoArraySchema = compile(
@@ -239,9 +237,7 @@ describe('the decision ceiling', { timeout: 300_000 }, () => {
     );
   });
 
-  it('refuses an over-ceiling duplicate-keyed array by offending-row sum before allocating results', {
-    timeout: 300_000,
-  }, () => {
+  it('refuses an over-ceiling duplicate-keyed array before allocating per-row results or ROW_IDENTITY diagnostics', () => {
     const duplicateSchema = compile(
       JSON.stringify({
         schemaId: 'decision_budget_duplicate_rows_refusal',
@@ -275,15 +271,15 @@ describe('the decision ceiling', { timeout: 300_000 }, () => {
     );
     if (!duplicateSchema.ok) throw new Error(JSON.stringify(duplicateSchema.diagnostics));
 
-    // Over-ceiling duplicate shape across diverging groups without a 490,000-decision warm-up:
+    // 500,012 rows with 500,002 offending rows across diverging duplicate groups:
     //   - 1 group of 200,000 rows (`dup_large`)
     //   - 1 group of 150,000 rows (`dup_medium`)
     //   - 1 group of 100,000 rows (`dup_small`)
     //   - 25,001 pairs of 2 rows (`dup_pair_0` .. `dup_pair_25000`, 50,002 rows)
     //   - 10 unique rows
-    // Distinct duplicate groups (25,004) and the largest group (200,000) stay well under the
-    // 500,000 ceiling, while total offending rows (500,002) cross it and must refuse before
-    // allocating duplicate rule results or ROW_IDENTITY diagnostics.
+    // Because the whole array is also above 500,000 rows, offending-row-sum versus whole-array
+    // discrimination is pinned by the legal near-ceiling case above; this case pins pre-allocation
+    // refusal (`would produce` detail and zero `ROW_IDENTITY` diagnostics) on the duplicate path.
     const overCeilingDupRows = Array.from({ length: 500_012 }, (_unused, index) => {
       let code: string;
       if (index < 200_000) code = 'dup_large';

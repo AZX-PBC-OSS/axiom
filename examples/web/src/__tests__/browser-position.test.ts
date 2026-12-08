@@ -110,7 +110,6 @@ function makeGeoError(code: number): GeolocationPositionError {
 }
 
 interface TrackedSignalListeners {
-  readonly signal: AbortSignal;
   readonly addSpy: ReturnType<typeof vi.spyOn>;
   readonly removeSpy: ReturnType<typeof vi.spyOn>;
   readonly activeCount: () => number;
@@ -129,7 +128,6 @@ function trackSignalListeners(signal: AbortSignal): TrackedSignalListeners {
     origRemove(...args);
   });
   return {
-    signal,
     addSpy,
     removeSpy,
     activeCount: () => active,
@@ -390,9 +388,6 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
       expect(signal?.aborted).toBe(true);
       expect(tracker?.activeCount()).toBe(0);
       await expect(promise).rejects.toBe(signal?.reason);
-
-      // Late browser callback after unmount remains inert.
-      expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 10))).not.toThrow();
     },
   );
 

@@ -14,7 +14,12 @@ import type {
   DatasetDiagnostic,
 } from '@azx-pbc/axiom-compiler';
 import type { LookupTableDocument } from '@azx-pbc/axiom-runtime';
-import { canonicalHash, compareCodePoints, parseLookupTableDocument } from '@azx-pbc/axiom-runtime';
+import {
+  canonicalHash,
+  canonicalizeRestricted,
+  compareCodePoints,
+  parseLookupTableDocument,
+} from '@azx-pbc/axiom-runtime';
 
 /** A data-bound price table document, in the form the compiler emits. */
 const priceJson = JSON.stringify({
@@ -2070,7 +2075,7 @@ describe('a quantity dataset column', () => {
     ]);
   });
 
-  it('refuses duplicate unit codes declared on a CSV dataset declaration', () => {
+  it('refuses duplicate unit codes and metaschema errors together on a CSV dataset declaration', () => {
     const declaration: CsvDatasetDeclaration = {
       tableId: 't_q_csv_dup_units',
       tableVersion: 1,
@@ -2078,7 +2083,7 @@ describe('a quantity dataset column', () => {
       kind: 'lookup',
       hitPolicy: 'UNIQUE',
       columns: [
-        { columnId: 'k', primitive: 'quantity', role: 'key', units: ['kg', 'lb', 'kg'], scale: 2 },
+        { columnId: 'k', primitive: 'quantity', role: 'key', units: ['kg', 'lb', 'kg'], scale: 9 },
         { columnId: 'o', primitive: 'string', role: 'output' },
       ],
     };
@@ -2087,12 +2092,75 @@ describe('a quantity dataset column', () => {
     expect(diagnostics).toEqual([
       {
         code: 'DATASET_INVALID',
+        path: '$.columns[0].scale',
+        detail: 'maximum: 9 is greater than 6.',
+      },
+      {
+        code: 'DATASET_INVALID',
         path: '$.columns[0].units',
         column: 'k',
         detail:
           'uniqueItems: column `k` declares duplicate unit code `kg`; list each unit code once',
       },
     ]);
+  });
+
+  it('preserves raw columnId and truncates over-long astral labels on code-point boundaries', () => {
+    const longColumnId = `${'a'.repeat(63)}\u{1F600}tail`;
+    const longUnit = `${'u'.repeat(63)}\u{1F600}extra`;
+    const overlongDocument = JSON.stringify({
+      tableId: 't_q_astral_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        {
+          columnId: longColumnId,
+          primitive: 'quantity',
+          role: 'key',
+          units: [longUnit, longUnit],
+          scale: 2,
+        },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [],
+    });
+    const diagnostics = refusal(compileDataset({ format: 'json', text: overlongDocument }));
+    const unitDiagnostic = diagnostics.find((entry) => entry.path === '$.columns[0].units');
+    expect(unitDiagnostic).toEqual({
+      code: 'DATASET_INVALID',
+      path: '$.columns[0].units',
+      column: longColumnId,
+      detail: `uniqueItems: column \`${'a'.repeat(63)}\u{1F600}...\` declares duplicate unit code \`${'u'.repeat(63)}\u{1F600}...\`; list each unit code once`,
+    });
+    expect(unitDiagnostic).toBeDefined();
+    if (unitDiagnostic !== undefined) {
+      expect(() => canonicalizeRestricted(unitDiagnostic.detail)).not.toThrow();
+    }
+  });
+
+  it('falls back to 1-based column numbering and omits column when columnId is empty', () => {
+    const emptyColumnId = JSON.stringify({
+      tableId: 't_q_empty_col',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: '', primitive: 'quantity', role: 'key', units: ['kg', 'kg'], scale: 2 },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [],
+    });
+    const diagnostics = refusal(compileDataset({ format: 'json', text: emptyColumnId }));
+    const unitDiagnostic = diagnostics.find((entry) => entry.path === '$.columns[0].units');
+    expect(unitDiagnostic).toEqual({
+      code: 'DATASET_INVALID',
+      path: '$.columns[0].units',
+      detail: 'uniqueItems: column 1 declares duplicate unit code `kg`; list each unit code once',
+    });
+    expect(unitDiagnostic?.column).toBeUndefined();
   });
 
   it('compiles a quantity column declaring 10,000 unique valid unit codes', () => {

@@ -7,7 +7,6 @@ import {
   isRecord,
 } from '@azx-pbc/axiom-runtime';
 import { compileDataset, diffDatasets } from '../datasets/index.js';
-import { MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import { compileDocument } from '../compile-yaml.js';
 import type { CompileOptions, CompileSuccess } from '../compile.js';
 import { documentFormatOf } from '../ingest/document.js';
@@ -231,11 +230,19 @@ function isSameDocument(before: unknown, after: unknown): boolean {
   return canonicalizeRestricted(before) === canonicalizeRestricted(after);
 }
 
+/**
+ * Uniform 16 MiB input byte ceiling owned by `axiom-cli diff` for both schema and dataset
+ * positionals. Deliberately matches the 16 MiB dataset input ceiling while remaining independently
+ * owned by `axiom-cli diff` so schema-diff and dataset-compiler envelopes cannot silently drift
+ * into each other.
+ */
+const MAX_DIFF_INPUT_BYTES: number = 16 * 1024 * 1024;
+
 async function readClassified(target: string, cap: DiagnosticCap): Promise<DocumentRead> {
   // Enforce a uniform 16 MiB input ceiling across both schemas and datasets (files at stat and
   // standard input at the stream crossing) because document kind is determined only after parsing.
   const read = await readText(target, {
-    maxBytes: MAX_DATASET_INPUT_BYTES,
+    maxBytes: MAX_DIFF_INPUT_BYTES,
     boundsCode: 'INPUT_BOUNDS',
   });
   if (!read.ok) return { ok: false, exitCode: read.exitCode };

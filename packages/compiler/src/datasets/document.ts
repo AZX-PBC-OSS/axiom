@@ -716,11 +716,11 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
 
 const MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH = 64;
 
-/** Bounds an untrusted identifier or unit string before interpolating it into a diagnostic. */
+/** Bounds an untrusted identifier or unit string on code-point boundaries before interpolating it into prose. */
 function boundedUnitDiagnosticLabel(text: string): string {
-  return text.length <= MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH
-    ? text
-    : `${text.slice(0, MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH)}...`;
+  const codePoints = Array.from(text);
+  if (codePoints.length <= MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH) return text;
+  return `${codePoints.slice(0, MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH).join('')}...`;
 }
 
 /**
@@ -740,9 +740,7 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
     const seen = new Set<string>();
     const rawColumnId = column['columnId'];
     const columnId =
-      typeof rawColumnId === 'string' && rawColumnId.length > 0
-        ? boundedUnitDiagnosticLabel(rawColumnId)
-        : undefined;
+      typeof rawColumnId === 'string' && rawColumnId.length > 0 ? rawColumnId : undefined;
     for (let unitIndex = 0; unitIndex < units.length; unitIndex += 1) {
       const unit = units[unitIndex];
       if (typeof unit !== 'string') continue;
@@ -751,7 +749,7 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
           diagnostic(
             'DATASET_INVALID',
             `$.columns[${String(index)}].units`,
-            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${columnId}\``} declares duplicate unit code \`${boundedUnitDiagnosticLabel(unit)}\`; list each unit code once`,
+            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${boundedUnitDiagnosticLabel(columnId)}\``} declares duplicate unit code \`${boundedUnitDiagnosticLabel(unit)}\`; list each unit code once`,
             undefined,
             columnId,
           ),

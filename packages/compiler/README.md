@@ -61,7 +61,7 @@ pnpm exec axiom-cli diff published.json draft.json
 
 > **Note:** Always run `pnpm exec axiom-cli` (or `npx --no-install axiom-cli`) after installing `@azx-pbc/axiom-compiler`. Running bare `npx axiom-cli` without the package installed resolves an unrelated third-party `axiom-cli` package from npm.
 
-The CLI provides `check`, `compile`, `compile-dataset`, `test`, `diff`, and `explain-deps`. Every command that reports schema diagnostics (`check`, `compile`, `test`, `diff`, and `explain-deps`) accepts `--max-diagnostics=N|all` (default 200); `compile-dataset` does not. Exit codes are `0` on success, `1` on validation, compile, test, or publish-readiness failure, and `2` on a usage error, an unreadable file, bytes that are not valid UTF-8, an input-bound refusal (`CSV_BOUNDS`, `DATASET_BOUNDS`, or `INPUT_BOUNDS`), or a file that cannot be written.
+The CLI provides `check`, `compile`, `compile-dataset`, `test`, `diff`, and `explain-deps`. Every command that reports schema diagnostics (`check`, `compile`, `test`, `diff`, and `explain-deps`) accepts `--max-diagnostics=N|all` (default 200); `compile-dataset` does not. Exit codes are `0` on success, `1` on validation, compile, test, or publish-readiness failure, and `2` on a usage error, an unreadable file, bytes that are not valid UTF-8, an input read over its declared byte limit (`CSV_BOUNDS`, `DATASET_BOUNDS`, or `INPUT_BOUNDS`), or a file that cannot be written.
 
 ## Public surface
 

@@ -85,10 +85,12 @@ export default defineConfig({
       // `pnpm personas` command: it starts two servers over built `dist`, which the unit lane
       // must never do.
       'test/personas/**/*.spec.ts',
-      // The scale cliffs are CPU and wall-clock ceilings, so they run serially in the manual cliff
-      // lane (`pnpm perf`, `vitest.performance.config.ts`) rather than beside a parallel sibling's
-      // build. Discovery must not collect them here, where contending for the same cores would
-      // make a cliff read like a cliff that moved.
+      // Performance smoke suites assert both CPU/wall-clock timings and process-wide `maxRSS`
+      // ceilings, so they run serially in `vitest.performance.config.ts` rather than beside
+      // parallel workers: `pnpm perf` runs the scale cliffs (`test/performance/cliff.smoke.test.ts`)
+      // and `pnpm perf:all` runs all five smoke files (cliffs plus memory, offline, keystroke, and
+      // compile-share observations). Discovery must not collect them here, where core and memory
+      // contention would skew both timings and process RSS readings.
       'test/performance/**/*.smoke.test.ts',
     ],
     // The workspace resolves one package through several symlinks (`node_modules/@azx-pbc/…`
