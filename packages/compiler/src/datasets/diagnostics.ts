@@ -1,5 +1,10 @@
 import type { DatasetDeclaration, LookupTableDocument } from '@azx-pbc/axiom-runtime';
-import { truncateCodePoints } from '../expr/values/code-points.js';
+import {
+  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  truncateCodePoints,
+  truncateCodePointsRange,
+} from '../expr/values/code-points.js';
 
 /**
  * The dataset compiler's verdicts (`spec/semantics/datasets-v1.md` §1–3) and internal
@@ -73,9 +78,6 @@ export type DatasetInstallationResult =
   | { readonly ok: true; readonly datasets: readonly CompiledDataset[] }
   | { readonly ok: false; readonly diagnostics: readonly DatasetDiagnostic[] };
 
-const MAX_DIAGNOSTIC_LABEL_CODE_POINTS = 64;
-const MAX_DIAGNOSTIC_PATH_CODE_POINTS = 256;
-
 /**
  * Bounds an untrusted identifier or unit label to at most `MAX_DIAGNOSTIC_LABEL_CODE_POINTS`
  * (64) code points for prose or CLI presentation without splitting UTF-16 surrogate pairs.
@@ -89,31 +91,18 @@ export function boundedDiagnosticLabel(text: string): string {
   return truncateCodePoints(text, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
 }
 
-/** Bounds one `.`-delimited slice `[start, end)` to 64 code points without slicing the full segment. */
-function boundedSegment(source: string, start: number, end: number): string {
-  if (end - start <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) {
-    return source.slice(start, end);
-  }
-  let offset = start;
-  let count = 0;
-  while (offset < end && count < MAX_DIAGNOSTIC_LABEL_CODE_POINTS) {
-    const cp = source.codePointAt(offset);
-    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
-    count += 1;
-  }
-  return offset >= end ? source.slice(start, end) : `${source.slice(start, offset)}...`;
-}
-
 /**
  * Bounds a dataset diagnostic document path for CLI presentation without altering legal paths.
  *
- * Each `.`-separated segment is bounded with `boundedDiagnosticLabel`, and the joined path is
- * capped at `MAX_DIAGNOSTIC_PATH_CODE_POINTS` (256) code points (plus `...` if exceeded) on
- * code-point boundaries so UTF-16 surrogate pairs are never split. Every legal dataset path
- * (such as `$.rows[49999].output.<64-char-id>`) stays unchanged, while oversized member names
- * and pathological dotted keys are strictly bounded in CLI stderr.
+ * Each `.`-separated segment is bounded to `MAX_DIAGNOSTIC_LABEL_CODE_POINTS` (64) code points
+ * via `truncateCodePointsRange`, and the joined path is capped at
+ * `MAX_DIAGNOSTIC_PATH_CODE_POINTS` (256) code points (plus `...` if exceeded) on code-point
+ * boundaries so UTF-16 surrogate pairs are never split. Every legal dataset path (such as
+ * `$.rows[49999].output.<64-char-id>`) stays unchanged, while oversized member names and
+ * pathological dotted keys are strictly bounded in CLI stderr.
  */
 export function boundedDiagnosticPath(path: string): string {
+  // Check the label ceiling (64, not 256) so segments over 64 code points inside a shorter path are never bypassed.
   if (path.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return path;
   // Stream `.`-separated segments and stop at the 257th code point so megabyte-scale untrusted
   // paths never materialise `split('.')` or `Array.from` buffers.
@@ -131,7 +120,7 @@ export function boundedDiagnosticPath(path: string): string {
     }
     const dot = path.indexOf('.', start);
     const end = dot === -1 ? path.length : dot;
-    const segment = boundedSegment(path, start, end);
+    const segment = truncateCodePointsRange(path, start, end, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
     const remaining = MAX_DIAGNOSTIC_PATH_CODE_POINTS - emitted;
     let segOffset = 0;
     let segCount = 0;

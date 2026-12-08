@@ -1277,35 +1277,30 @@ describe('JSON dataset bounds', () => {
       name: '63 ASCII code points',
       label: `a${'b'.repeat(62)}`,
       expectedLabel: `a${'b'.repeat(62)}`,
-      truncated: false,
     },
     {
       name: '64 ASCII code points (longest legal columnId)',
       label: `a${'b'.repeat(63)}`,
       expectedLabel: `a${'b'.repeat(63)}`,
-      truncated: false,
     },
     {
       name: '64 code points ending in an astral scalar',
       label: `${'a'.repeat(63)}\u{1F600}`,
       expectedLabel: `${'a'.repeat(63)}\u{1F600}`,
-      truncated: false,
     },
     {
       name: '65 ASCII code points',
       label: `a${'b'.repeat(64)}`,
       expectedLabel: `a${'b'.repeat(63)}...`,
-      truncated: true,
     },
     {
       name: '65 code points with an astral scalar at code point 64',
       label: `${'a'.repeat(63)}\u{1F600}z`,
       expectedLabel: `${'a'.repeat(63)}\u{1F600}...`,
-      truncated: true,
     },
   ])(
     'applies the 64-code-point label ceiling on the boundary for $name',
-    ({ label, expectedLabel, truncated }) => {
+    ({ label, expectedLabel }) => {
       const overLimit = 'c'.repeat(65_540);
       const diagnostics = refusal(
         compileDataset({
@@ -1346,11 +1341,6 @@ describe('JSON dataset bounds', () => {
           detail: `row 1, column \`${expectedLabel}\`: the cell exceeds the 65536-byte limit`,
         },
       ]);
-      if (!truncated) {
-        for (const entry of diagnostics) {
-          expect(entry.detail).not.toContain('...');
-        }
-      }
     },
   );
 });

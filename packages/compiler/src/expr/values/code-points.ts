@@ -12,24 +12,52 @@ export function codePointLength(text: string): number {
 }
 
 /**
- * Truncates `text` to at most `maxCodePoints` Unicode code points, appending `suffix` when
- * truncated, without splitting UTF-16 surrogate pairs.
+ * Maximum Unicode code points preserved when echoing an untrusted identifier, column, or
+ * member label in diagnostics. Derived from `spec/metaschema/{dataset,schema}.v1.json`
+ * `$defs.identifier` (`^[a-z][a-z0-9_]{0,63}$`) so legal identifiers are never truncated.
  */
-export function truncateCodePoints(
+export const MAX_DIAGNOSTIC_LABEL_CODE_POINTS: number = 64;
+
+/**
+ * Maximum Unicode code points preserved when displaying an untrusted document path in CLI
+ * diagnostic output.
+ */
+export const MAX_DIAGNOSTIC_PATH_CODE_POINTS: number = 256;
+
+/**
+ * Truncates the slice `[start, end)` of `text` to at most `maxCodePoints` Unicode code points,
+ * appending `'...'` when truncated, without splitting UTF-16 surrogate pairs or materialising
+ * an intermediate full-slice copy.
+ */
+export function truncateCodePointsRange(
   text: string,
+  start: number,
+  end: number,
   maxCodePoints: number,
-  suffix: string = '...',
 ): string {
-  if (text.length <= maxCodePoints) return text;
+  if (end - start <= maxCodePoints) {
+    return start === 0 && end === text.length ? text : text.slice(start, end);
+  }
   // Streaming with `codePointAt` avoids materialising an `Array.from` buffer over megabyte-scale untrusted strings.
-  let offset = 0;
+  let offset = start;
   let count = 0;
-  while (offset < text.length && count < maxCodePoints) {
+  while (offset < end && count < maxCodePoints) {
     const cp = text.codePointAt(offset);
     offset += cp !== undefined && cp > 0xffff ? 2 : 1;
     count += 1;
   }
-  return offset >= text.length ? text : `${text.slice(0, offset)}${suffix}`;
+  if (offset >= end) {
+    return start === 0 && end === text.length ? text : text.slice(start, end);
+  }
+  return `${text.slice(start, offset)}...`;
+}
+
+/**
+ * Truncates `text` to at most `maxCodePoints` Unicode code points, appending `'...'` when
+ * truncated, without splitting UTF-16 surrogate pairs.
+ */
+export function truncateCodePoints(text: string, maxCodePoints: number): string {
+  return truncateCodePointsRange(text, 0, text.length, maxCodePoints);
 }
 
 /** The code-point index of `find` in `text`, or `-1` when it does not occur. */

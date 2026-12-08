@@ -555,6 +555,45 @@ describe('axiom-cli check', () => {
     expect(withTable.stderr).toBe('');
     expect(withTable.status).toBe(0);
   });
+
+  it('bounds an over-long astral root member path at 256 code points in SCHEMA_INVALID CLI output', async () => {
+    // Non-identifier root members render as `$["..."]` (3 leading code points before the name),
+    // so 252 ASCII chars place U+1F600 at code point 256 to pin surrogate-safe path truncation.
+    const pathPrefix = `${'u'.repeat(252)}\u{1F600}`;
+    const longMember = `${pathPrefix}${'z'.repeat(200)}`;
+    const schema = await scratchDocument('overlong-root-member.schema.json', {
+      schemaId: 'overlong_root',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      rules: [],
+      [longMember]: true,
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain(`$["${pathPrefix}...: SCHEMA_INVALID`);
+    expect(run.stderr).toContain(`\`${'u'.repeat(64)}...\``);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
+
+  it('preserves a legal long dotted messageKey path intact in SCHEMA_INVALID CLI output', async () => {
+    // A legal dotted `messageKey` with a segment longer than 64 chars stays under the 256-code-point
+    // schema display cap and must not be `.`-split or segment-truncated.
+    const dottedKey = `section_one.${'segment_'.repeat(10)}leaf`;
+    const schema = await scratchDocument('long-dotted-message-key.schema.json', {
+      schemaId: 'long_dotted_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { [dottedKey]: {} },
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain(`$.messages["${dottedKey}"]: SCHEMA_INVALID`);
+  });
 });
 
 describe('axiom-cli compile', () => {
@@ -1147,6 +1186,8 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stderr).toContain('DATASET_INVALID');
     expect(run.stderr).toContain('propertyNames');
     expect(run.stderr).toContain(`Property name "${prefix}..." does not match schema.`);
+    expect(run.stderr).toContain('the member name must match');
+    expect(run.stderr).not.toContain('the value must match');
     expect(run.stderr).toContain('^[a-z][a-z0-9_]{0,63}$');
     expect(run.stderr).not.toContain('z'.repeat(20));
   });

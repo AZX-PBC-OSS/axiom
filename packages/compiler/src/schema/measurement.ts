@@ -40,3 +40,22 @@ export function noteWriterComparison(): void {
 export function writerComparisons(): number {
   return writerComparisonCount;
 }
+
+/**
+ * The owner and candidate checks the `propertyNames` fold has performed.
+ *
+ * A measurement hook, never an input. Indexing `propertyNames` children once by parent location
+ * and keyword location keeps folding linear in the error list; counting the visits lets a test
+ * prove linear scaling without a wall-clock assertion.
+ */
+let propertyNameFoldVisitCount = 0;
+
+/** Records one entry or owner check visited while folding `propertyNames` errors. */
+export function notePropertyNameFoldVisit(): void {
+  propertyNameFoldVisitCount += 1;
+}
+
+/** The visits the `propertyNames` fold performed since the process started. */
+export function propertyNameFoldVisits(): number {
+  return propertyNameFoldVisitCount;
+}

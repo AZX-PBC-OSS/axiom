@@ -13,6 +13,7 @@ import { boundedDiagnosticLabel, boundedDiagnosticPath } from '../datasets/diagn
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
+import { MAX_DIAGNOSTIC_PATH_CODE_POINTS, truncateCodePoints } from '../expr/values/code-points.js';
 import { documentFormatOf } from '../ingest/document.js';
 import type { DocumentFormat } from '../ingest/document.js';
 import { ingestDocument } from '../ingest/yaml-document.js';
@@ -208,7 +209,8 @@ function withRepair(detail: string, clause: string): string {
 /** One diagnostic line, without the document prefix, with the repair the diagnostic carries. */
 function diagnosticText(diagnostic: SchemaDiagnostic): string {
   const expected = diagnostic.expected === undefined ? '' : `expected \`${diagnostic.expected}\``;
-  let text = `${diagnostic.path}: ${diagnostic.code}: ${diagnostic.detail}`;
+  const boundedPath = truncateCodePoints(diagnostic.path, MAX_DIAGNOSTIC_PATH_CODE_POINTS);
+  let text = `${boundedPath}: ${diagnostic.code}: ${diagnostic.detail}`;
   text = withRepair(text, suggestionText(diagnostic));
   text = withRepair(text, expected);
   return withRepair(text, unstatedRepair(diagnostic));

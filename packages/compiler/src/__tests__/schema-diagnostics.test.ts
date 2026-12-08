@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { checkSchema, parseDocumentPath } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { documentPath } from '../document-path.js';
+import { checkSchema as checkSchemaFromSource } from '../schema/check.js';
+import { propertyNameFoldVisits } from '../schema/measurement.js';
 
 /**
  * One document mistake produces one diagnostic. The closed metaschema is validated
@@ -471,6 +473,89 @@ describe('propertyNames', () => {
     expect(diagnostic.keyword).toBe('propertyNames');
     expect(diagnostic.detail).toContain('EN_us');
     expect(diagnostic.instancePath).toEqual(['messages', 'm_ok']);
+  });
+
+  it('bounds an over-long illegal locale key and prefers the concrete pattern cause over $ref', () => {
+    const prefix = `EN_${'a'.repeat(61)}`;
+    const longLocale = `${prefix}${'x'.repeat(20)}`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { [longLocale]: 'ok' } },
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.messages.m_ok');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain(`Property name "${prefix}..." does not match schema.`);
+    expect(diagnostic.detail).toContain('String does not match pattern.');
+    expect(diagnostic.detail).not.toContain('A subschema had errors.');
+    expect(diagnostic.detail).not.toContain('x'.repeat(20));
+  });
+
+  it('names the member name as the subject for an identifier-keyed propertyNames refusal', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_ok',
+            expr: 'present(f_ok)',
+            testCases: [
+              { caseId: 'c_bad', values: { BadField: 'x' }, expected: 'PASS' },
+              { caseId: 'c_ok', values: {}, expected: 'UNKNOWN' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.rules[0].testCases[0].values');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain('Property name "BadField" does not match schema.');
+    expect(diagnostic.detail).toContain('the member name must match');
+    expect(diagnostic.detail).not.toContain('the value must match');
+    expect(diagnostic.detail).not.toContain('A subschema had errors.');
+  });
+
+  it('folds many propertyNames failures in linear work', () => {
+    const documentWithIllegalKeys = (count: number): string => {
+      const messages: Record<string, { readonly en: string }> = {};
+      for (let index = 0; index < count; index += 1) {
+        messages[`M_${String(index).padStart(4, '0')}`] = { en: 'ok' };
+      }
+      return JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages,
+        rules: [],
+      });
+    };
+
+    const smallBefore = propertyNameFoldVisits();
+    const smallResult = checkSchemaFromSource(documentWithIllegalKeys(100));
+    const smallVisits = propertyNameFoldVisits() - smallBefore;
+
+    const largeBefore = propertyNameFoldVisits();
+    const largeResult = checkSchemaFromSource(documentWithIllegalKeys(400));
+    const largeVisits = propertyNameFoldVisits() - largeBefore;
+
+    expect(smallResult.ok).toBe(false);
+    expect(largeResult.ok).toBe(false);
+    if (smallResult.ok || largeResult.ok) return;
+    expect(smallResult.diagnostics).toHaveLength(100);
+    expect(largeResult.diagnostics).toHaveLength(400);
+    expect(smallVisits).toBeGreaterThan(0);
+    // Four times the illegal keys must stay linear (~4x visits), not quadratic (~16x).
+    expect(largeVisits).toBeLessThanOrEqual(smallVisits * 5);
   });
 
   it('bounds an over-long undeclared root member name in unevaluatedProperties detail', () => {
