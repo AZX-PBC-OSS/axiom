@@ -374,7 +374,7 @@ describe('the licence policy', () => {
     ]).toEqual([]);
   });
 
-  it('mirrors trivy.yaml allow-list and cdxgen tar/spdx waivers in dependency-review', async () => {
+  it('mirrors trivy.yaml allow-list and build-time licence waivers in dependency-review', async () => {
     // The PR diff gate (`actions/dependency-review-action`) and the full-tree audit gate
     // (`trivy.yaml` + `.github/trivyignore.yaml`) must agree on the allowed licences and on the
     // build-time `@cyclonedx/cdxgen` packages whose non-allow-listed licences are waived.
@@ -391,7 +391,7 @@ describe('the licence policy', () => {
     expect([...review.allowLicenses].sort()).toEqual([...allowedLicences].sort());
 
     const waivers = readTrivyLicenceWaivers(trivyIgnoreYaml);
-    const waivedPackages = ['spdx-exceptions', 'spdx-license-ids', 'tar'] as const;
+    const waivedPackages = ['minimatch', 'spdx-exceptions', 'spdx-license-ids', 'tar'] as const;
     for (const packageName of waivedPackages) {
       const licence = installedCdxgenDepLicence(packageName);
       expect(

@@ -383,20 +383,66 @@ function parseIntegerText(text: string, separators: NumericSeparators): ParseOut
   return { kind: 'value', value };
 }
 
+/** Matches a single Unicode currency symbol code point (BMP or astral). */
+const CURRENCY_SYMBOL = /^\p{Sc}$/u;
+
+/** The UTF-16 width (1 for BMP, 2 for astral) of a leading currency symbol, or 0 if absent. */
+function leadingCurrencyWidth(text: string): number {
+  const codePoint = text.codePointAt(0);
+  if (codePoint === undefined) return 0;
+  const width = codePoint > 0xffff ? 2 : 1;
+  return CURRENCY_SYMBOL.test(text.slice(0, width)) ? width : 0;
+}
+
+/** The UTF-16 width (1 for BMP, 2 for astral) of a trailing currency symbol, or 0 if absent. */
+function trailingCurrencyWidth(text: string): number {
+  if (text.length === 0) return 0;
+  const lastUnit = text.charCodeAt(text.length - 1);
+  // A low surrogate preceded by a high surrogate forms one astral code point of width 2.
+  const isSurrogatePair =
+    lastUnit >= 0xdc00 &&
+    lastUnit <= 0xdfff &&
+    text.length >= 2 &&
+    text.charCodeAt(text.length - 2) >= 0xd800 &&
+    text.charCodeAt(text.length - 2) <= 0xdbff;
+  const width = isSurrogatePair ? 2 : 1;
+  return CURRENCY_SYMBOL.test(text.slice(text.length - width)) ? width : 0;
+}
+
 /**
- * A currency symbol at either edge of a pasted amount.
+ * Strips at most one edge currency symbol (leading, after a leading sign, or trailing) in linear
+ * time without regex backtracking.
  *
  * The declaration names the currency, so a symbol the text carries is not part of the amount:
- * `$1,234.56` and `1.234,56 €` read as the digits they surround. Only an edge symbol is removed;
- * a space between digits is not a declared group mark, so `1 234,56` is refused rather than
- * guessed at. Pasted spaces are normalised to the plain space before this read, so a no-break
- * space refuses exactly where the plain space refuses. The sign survives a leading symbol, so
- * `-$12.50` is a negative amount.
+ * `$1,234.56` and `1.234,56 €` read as the digits they surround, and `-$12.50` / `- $12.50` keep
+ * the sign. Only one edge symbol is removed, so duplicate or conflicting symbols (`$$12.50`,
+ * `$12.50 €`), interior symbols (`12 € 34`), and a sign separated from digits with no symbol
+ * (`- 12.50`) remain intact for the decimal parser to refuse.
  */
-const CURRENCY_SYMBOL_EDGE = /^(\s*[-+]?\s*)\p{Sc}\s*|\s*\p{Sc}\s*$/gu;
-
 function withoutCurrencySymbol(text: string): string {
-  return text.replace(CURRENCY_SYMBOL_EDGE, '$1');
+  const trimmed = text.trim();
+  if (trimmed === '') return '';
+
+  const first = trimmed[0];
+  if (first === '-' || first === '+') {
+    const afterSign = trimmed.slice(1).trimStart();
+    const width = leadingCurrencyWidth(afterSign);
+    if (width > 0) {
+      return `${first}${afterSign.slice(width).trimStart()}`;
+    }
+  }
+
+  const leading = leadingCurrencyWidth(trimmed);
+  if (leading > 0) {
+    return trimmed.slice(leading).trimStart();
+  }
+
+  const trailing = trailingCurrencyWidth(trimmed);
+  if (trailing > 0) {
+    return trimmed.slice(0, trimmed.length - trailing).trimEnd();
+  }
+
+  return trimmed;
 }
 
 function parseMoneyText(

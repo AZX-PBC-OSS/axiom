@@ -144,6 +144,28 @@ function headingLines(text: string): readonly string[] {
 }
 
 /**
+ * Strips inline HTML tags from a heading in one linear pass.
+ *
+ * Tracking nesting depth ensures nested or malformed angle-bracket constructs (such as `<a<b>c>`)
+ * leave no tag fragments behind without relying on regex backtracking.
+ */
+function stripHtmlTags(text: string): string {
+  let result = '';
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '<') {
+      depth += 1;
+    } else if (char === '>') {
+      if (depth > 0) depth -= 1;
+    } else if (depth === 0) {
+      result += char;
+    }
+  }
+  return result;
+}
+
+/**
  * GitHub's heading slug, narrowed to what this documentation uses.
  *
  * Lowercase; HTML, images and links reduced to their text; code markers and emphasis removed;
@@ -151,10 +173,7 @@ function headingLines(text: string): readonly string[] {
  * `### \`ENGINE_ERROR\`` and its anchor is `#engine_error`.
  */
 function slugify(heading: string): string {
-  return heading
-    .trim()
-    .toLowerCase()
-    .replace(/<[^>]*>/g, '')
+  return stripHtmlTags(heading.trim().toLowerCase())
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
@@ -395,6 +414,34 @@ describe('the documentation link gate', () => {
     const files = [
       { path: 'README.md', text: '# Readme\n\n[ENGINE_ERROR](./diagnostics.md#engine_error)\n' },
       { path: 'diagnostics.md', text: '# Diagnostics\n\n### `ENGINE_ERROR`\n' },
+    ];
+    expect(audit(files, memoryIo(files)).problems).toEqual([]);
+  });
+
+  it('strips inline and nested HTML tags when slugging headings', () => {
+    const files = [
+      {
+        path: 'README.md',
+        text: [
+          '# Readme',
+          '',
+          '[code](./guide.md#code-tag)',
+          '[span](./guide.md#new-feature)',
+          '[nested](./guide.md#clean-title)',
+          '',
+        ].join('\n'),
+      },
+      {
+        path: 'guide.md',
+        text: [
+          '# Guide',
+          '',
+          '## <code>code</code> tag',
+          '## <span class="badge">New</span> feature',
+          '## <a<b>c>Clean title',
+          '',
+        ].join('\n'),
+      },
     ];
     expect(audit(files, memoryIo(files)).problems).toEqual([]);
   });

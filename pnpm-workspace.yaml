@@ -181,12 +181,13 @@ allowBuilds:
 #   `input` form tar 8 documents. 8.0.2 is the first release carrying every patch; delete the
 #   patch and its `patchedDependencies` entry once cdxgen declares tar >= 8 itself.
 # - minimatch 10 -> 11: @expo/fingerprint, @npmcli/map-workspaces, and @stryker-mutator/core
-#   import `minimatch` / `Minimatch`. GHSA-c859-jr93-m5j4 is patched in 11.0.8.
+#   import `minimatch` / `Minimatch`. GHSA-c859-jr93-m5j4 is patched in 11.0.8 and
+#   GHSA-3924-r96c-gp9w is patched in 11.0.10.
 overrides:
   body-parser: ^2.4.0
   cross-spawn: ^7.1.2
   glob: ^14.0.2
-  minimatch: ^11.0.8
+  minimatch: ^11.0.10
   qs: ^6.17.1
   tar: ^8.0.2
 

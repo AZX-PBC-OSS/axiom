@@ -441,12 +441,13 @@ jobs:
           license-check: true
           vulnerability-check: true
           allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-DFS-2016
-          # `@cyclonedx/cdxgen` brings three expiring waivers from `.github/trivyignore.yaml`:
-          # its manifest reader pulls the SPDX data tables `spdx-exceptions` (CC-BY-3.0) and
-          # `spdx-license-ids` (CC0-1.0), and its Docker image extraction pulls `tar`
-          # (BlueOak-1.0.0). Naming them here keeps the review-time gate reading the policy
-          # rather than re-waiving them silently.
-          allow-dependencies-licenses: pkg:npm/spdx-exceptions, pkg:npm/spdx-license-ids, pkg:npm/tar
+          # Build-time dependencies carrying expiring waivers in `.github/trivyignore.yaml`
+          # (nothing in `packages/*` ships any of them): `@cyclonedx/cdxgen` pulls the SPDX data
+          # tables `spdx-exceptions` (CC-BY-3.0) and `spdx-license-ids` (CC0-1.0), plus `tar`
+          # and `minimatch` (both BlueOak-1.0.0; `minimatch` is also pulled by Expo and Stryker).
+          # Naming them here keeps the review-time gate aligned with the audit policy rather than
+          # re-waiving them silently.
+          allow-dependencies-licenses: pkg:npm/minimatch, pkg:npm/spdx-exceptions, pkg:npm/spdx-license-ids, pkg:npm/tar
           # A comment would need `pull-requests: write`; the check itself is the record.
           comment-summary-in-pr: never
           warn-only: false
