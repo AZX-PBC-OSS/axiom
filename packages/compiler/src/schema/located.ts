@@ -40,6 +40,24 @@ export function locationKey(at: readonly string[]): string {
   return JSON.stringify(at);
 }
 
+/**
+ * Serialises the parent instance location `at[0 .. at.length - 2]` in the exact `JSON.stringify`
+ * format `locationKey` emits, without allocating an intermediate `at.slice(0, -1)` array.
+ */
+export function parentLocationKey(at: readonly string[]): string {
+  const parentLength = at.length - 1;
+  if (parentLength <= 0) return '[]';
+  const first = at[0];
+  if (first === undefined) return '[]';
+  if (parentLength === 1) return `[${JSON.stringify(first)}]`;
+  let key = `[${JSON.stringify(first)}`;
+  for (let i = 1; i < parentLength; i += 1) {
+    const segment = at[i];
+    if (segment !== undefined) key += `,${JSON.stringify(segment)}`;
+  }
+  return `${key}]`;
+}
+
 /** Whether `prefix` names the same location as, or an ancestor of, `at`. */
 export function isPrefix(prefix: readonly string[], at: readonly string[]): boolean {
   if (prefix.length > at.length) return false;

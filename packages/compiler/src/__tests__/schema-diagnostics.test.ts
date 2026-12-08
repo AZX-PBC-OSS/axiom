@@ -227,6 +227,33 @@ describe('a single document mistake', () => {
     expect(diagnostic.suggestions).toEqual(['f_ok']);
     expect(diagnostic.detail).toContain('did you mean f_ok?');
   });
+
+  it('preserves raw path and enum detail on structured SchemaDiagnostic for programmatic callers', () => {
+    const longMember = `${'u'.repeat(300)}tail`;
+    const memberDiagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+        rules: [],
+        [longMember]: true,
+      }),
+    );
+    expect(memberDiagnostic.path).toBe(`$.${longMember}`);
+    expect(memberDiagnostic.instancePath).toEqual([longMember]);
+
+    const longControl = `${'v'.repeat(1200)}tail`;
+    const enumDiagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: longControl }],
+        rules: [],
+      }),
+    );
+    expect(enumDiagnostic.path).toBe('$.fields[0].control');
+    expect(enumDiagnostic.keyword).toBe('enum');
+    expect(enumDiagnostic.detail).toContain(`\`${longControl}\``);
+    expect(enumDiagnostic.detail).toContain('it admits `text`');
+  });
 });
 
 describe('actionable refusals', () => {

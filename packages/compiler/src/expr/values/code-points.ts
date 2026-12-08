@@ -25,6 +25,13 @@ export const MAX_DIAGNOSTIC_LABEL_CODE_POINTS: number = 64;
 export const MAX_DIAGNOSTIC_PATH_CODE_POINTS: number = 256;
 
 /**
+ * Maximum Unicode code points preserved when displaying a diagnostic detail in CLI output.
+ * Leaves full headroom for every legitimate compiler diagnostic (including full enum and control
+ * lists) while strictly capping untrusted echoed values.
+ */
+export const MAX_DIAGNOSTIC_DETAIL_CODE_POINTS: number = 1024;
+
+/**
  * Truncates the slice `[start, end)` of `text` to at most `maxCodePoints` Unicode code points,
  * appending `'...'` when truncated, without splitting UTF-16 surrogate pairs or materialising
  * an intermediate full-slice copy.

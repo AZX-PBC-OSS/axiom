@@ -24,7 +24,14 @@ import { IDENTIFIER_PATTERN, metaschemaAt } from './pointer.js';
 import { notePropertyNameFoldVisit } from './measurement.js';
 import { SCHEMA_V1 } from './schema-v1.generated.js';
 import type { LocatedError } from './located.js';
-import { isPrefix, locate, locationKey, memberIndex, sameLocation } from './located.js';
+import {
+  isPrefix,
+  locate,
+  locationKey,
+  memberIndex,
+  parentLocationKey,
+  sameLocation,
+} from './located.js';
 import { applyUnionDecisions, decideUnions } from './unions.js';
 
 /**
@@ -82,24 +89,6 @@ interface ChildSlot {
 interface OwnerChildren {
   readonly all: ChildSlot;
   readonly byName: Map<string, ChildSlot>;
-}
-
-/**
- * Serialises the parent instance location `at[0 .. at.length - 2]` in the exact `JSON.stringify`
- * format `locationKey` emits, without allocating an intermediate `at.slice(0, -1)` array.
- */
-function parentLocationKey(at: readonly string[]): string {
-  const parentLength = at.length - 1;
-  if (parentLength <= 0) return '[]';
-  const first = at[0];
-  if (first === undefined) return '[]';
-  if (parentLength === 1) return `[${JSON.stringify(first)}]`;
-  let key = `[${JSON.stringify(first)}`;
-  for (let i = 1; i < parentLength; i += 1) {
-    const segment = at[i];
-    if (segment !== undefined) key += `,${JSON.stringify(segment)}`;
-  }
-  return `${key}]`;
 }
 
 function recordChildSlot(

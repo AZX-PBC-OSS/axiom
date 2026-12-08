@@ -13,7 +13,11 @@ import { boundedDiagnosticLabel, boundedDiagnosticPath } from '../datasets/diagn
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
-import { MAX_DIAGNOSTIC_PATH_CODE_POINTS, truncateCodePoints } from '../expr/values/code-points.js';
+import {
+  MAX_DIAGNOSTIC_DETAIL_CODE_POINTS,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 import { documentFormatOf } from '../ingest/document.js';
 import type { DocumentFormat } from '../ingest/document.js';
 import { ingestDocument } from '../ingest/yaml-document.js';
@@ -209,8 +213,11 @@ function withRepair(detail: string, clause: string): string {
 /** One diagnostic line, without the document prefix, with the repair the diagnostic carries. */
 function diagnosticText(diagnostic: SchemaDiagnostic): string {
   const expected = diagnostic.expected === undefined ? '' : `expected \`${diagnostic.expected}\``;
+  // Schema paths use whole-string truncation rather than dataset dot-splitting (`boundedDiagnosticPath`),
+  // because a legal dotted `messageKey` can contain segments longer than 64 code points.
   const boundedPath = truncateCodePoints(diagnostic.path, MAX_DIAGNOSTIC_PATH_CODE_POINTS);
-  let text = `${boundedPath}: ${diagnostic.code}: ${diagnostic.detail}`;
+  const boundedDetail = truncateCodePoints(diagnostic.detail, MAX_DIAGNOSTIC_DETAIL_CODE_POINTS);
+  let text = `${boundedPath}: ${diagnostic.code}: ${boundedDetail}`;
   text = withRepair(text, suggestionText(diagnostic));
   text = withRepair(text, expected);
   return withRepair(text, unstatedRepair(diagnostic));
@@ -325,8 +332,9 @@ export function reportDatasetDiagnostics(
     const action = diagnostic.detail.toLowerCase().includes(anchor.toLowerCase())
       ? ''
       : `; ${repair}`;
+    const boundedDetail = truncateCodePoints(diagnostic.detail, MAX_DIAGNOSTIC_DETAIL_CODE_POINTS);
     printErrorLine(
-      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${diagnostic.detail}${action} [${boundedDiagnosticPath(diagnostic.path)}]`,
+      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${boundedDetail}${action} [${boundedDiagnosticPath(diagnostic.path)}]`,
     );
   }
 }

@@ -594,6 +594,26 @@ describe('axiom-cli check', () => {
     expect(run.stderr).toContain('SCHEMA_INVALID');
     expect(run.stderr).toContain(`$.messages["${dottedKey}"]: SCHEMA_INVALID`);
   });
+
+  it('bounds an over-long astral enum value at 1,024 code points in SCHEMA_INVALID CLI output', async () => {
+    // `enumRefusal` opens with a backtick before quoting the rejected value (1 leading code point),
+    // so 1,022 ASCII chars place U+1F600 at code point 1,024 to pin surrogate-safe detail truncation.
+    const detailPrefix = `${'v'.repeat(1022)}\u{1F600}`;
+    const longControl = `${detailPrefix}${'z'.repeat(2000)}`;
+    const schema = await scratchDocument('overlong-enum-control.schema.json', {
+      schemaId: 'overlong_enum_control',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: longControl }],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain(`$.fields[0].control: SCHEMA_INVALID: \`${detailPrefix}...`);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+    expect(run.stderr).toContain('Change the member the detail names');
+  });
 });
 
 describe('axiom-cli compile', () => {
