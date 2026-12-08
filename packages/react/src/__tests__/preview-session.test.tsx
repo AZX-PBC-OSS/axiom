@@ -501,14 +501,19 @@ describe('a preview session follows the inputs a host replaces', () => {
         <SessionReaders log={log} fieldIds={['f_scores']} gates={false} />
       </PreviewFormProvider>,
     );
-    const minted = (handleOf(log).getField('f_scores').addressableRows ?? []).map(String);
+    const initialManifest = handleOf(log).getRowManifest();
+    const minted = initialManifest['f_scores'] ?? [];
     expect(minted).toHaveLength(2);
     expect(new Set(minted).size).toBe(2);
+    expect(handleOf(log).getField('f_scores').addressableRows).toEqual(minted);
 
     act(() => {
       fieldOf(log, 'f_scores').setValue(['1.5', '2', '3.25']);
     });
-    expect(handleOf(log).getField('f_scores').addressableRows).toHaveLength(3);
+    expect(handleOf(log).getRowManifest()['f_scores']).toHaveLength(3);
+    expect(handleOf(log).getField('f_scores').addressableRows).toEqual(
+      handleOf(log).getRowManifest()['f_scores'],
+    );
     unmount();
 
     // A resumed draft replays the ids it was written with, so it addresses the same rows.
@@ -519,12 +524,13 @@ describe('a preview session follows the inputs a host replaces', () => {
         initialValues={{ f_scores: ['1.5', '2'] }}
         access={ASSIGNED_ACCESS}
         idFactory={seededIdFactory('other')}
-        rowManifest={{ f_scores: [...minted] }}
+        rowManifest={initialManifest}
         idPrefix="draft"
       >
         <SessionReaders log={resumed} fieldIds={['f_scores']} gates={false} />
       </PreviewFormProvider>,
     );
+    expect(handleOf(resumed).getRowManifest()).toEqual(initialManifest);
     expect(handleOf(resumed).getField('f_scores').addressableRows).toEqual(minted);
   });
 

@@ -82,6 +82,12 @@ describe('the handle’s session operations', () => {
     expect(handle.getField('f_total').computation).toEqual({ kind: 'value', value: '3' });
   });
 
+  it('returns an empty row manifest when the schema declares no assigned arrays', () => {
+    const store = open();
+
+    expect(store.handle().getRowManifest()).toEqual({});
+  });
+
   it('leaves the session usable when an imperative overlay is refused', () => {
     const store = new FormStore({ compiled: HOOKS_SCHEMA, initialValues: HOOKS_VALUES }, 'test');
     const handle = store.handle();

@@ -8,7 +8,6 @@ import {
   isUsableDraft,
   resumableRowManifest,
   rowIdScope,
-  sessionRowManifest,
 } from '../drafts';
 
 /**
@@ -134,31 +133,6 @@ describe('the draft a screen may resume', () => {
 });
 
 describe('the row identities of one open session', () => {
-  it('states the assigned lists the session addresses, and no natural ones', () => {
-    const addressed: Readonly<Record<string, readonly string[]>> = {
-      f_ingredients: ['flour', 'sugar'],
-      f_notes: ['note_a', 'note_b'],
-    };
-    expect(
-      sessionRowManifest({ ...ASSIGNED, fields: [...NATURAL.fields, ...ASSIGNED.fields] }, (id) =>
-        addressed[id] === undefined ? undefined : [...addressed[id]],
-      ),
-    ).toEqual({ f_notes: ['note_a', 'note_b'] });
-  });
-
-  it('leaves out an assigned list the session addresses no rows for', () => {
-    expect(sessionRowManifest(ASSIGNED, () => [])).toEqual({});
-    expect(sessionRowManifest(ASSIGNED, () => undefined)).toEqual({});
-  });
-
-  it('states an assigned list declared inside a record container', () => {
-    expect(
-      sessionRowManifest(RECORD_ASSIGNED, (fieldId) =>
-        fieldId === 'f_notes' ? ['row_a', 'row_b'] : undefined,
-      ),
-    ).toEqual({ f_notes: ['row_a', 'row_b'] });
-  });
-
   it('mints a different row-id scope for every opened session', () => {
     const first = rowIdScope('s_rows');
     const second = rowIdScope('s_rows');
@@ -282,10 +256,7 @@ describe('the row keys a submission files', () => {
     engine.remove('f_notes', 'row_a', 'user');
     engine.append('f_notes', { f_text: 'three' }, 'user');
 
-    const live = sessionRowManifest(
-      ASSIGNED,
-      (fieldId) => engine.getField(fieldId).addressableRows,
-    );
+    const live = engine.rowManifest();
     expect(live).toEqual({ f_notes: ['row_b', 'minted_1'] });
     expect(draftRowKeysOf(ASSIGNED, engine.values(), live)).toEqual({
       f_notes: ['row_b', 'minted_1'],

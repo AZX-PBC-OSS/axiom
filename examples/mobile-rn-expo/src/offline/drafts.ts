@@ -64,27 +64,6 @@ export function isUsableDraft(
 }
 
 /**
- * The identity manifest the open session holds, as a draft stores it.
- *
- * The session is the only authority on row identity: it mints an id when a row is added and
- * keeps it while the row survives a removal or a reorder, so a list of values cannot say which
- * row is which. `addressableRows` is the session's own answer for one list, and it states no
- * ids for a list whose identity the access answer withholds, which is a list this device may
- * not address either.
- */
-export function sessionRowManifest(
-  artifact: CompiledSchema,
-  addressableRows: (fieldId: string) => readonly (string | number)[] | undefined,
-): Readonly<Record<string, readonly (string | number)[]>> {
-  const manifest: Record<string, readonly (string | number)[]> = {};
-  for (const { field } of assignedArraysOf(artifact)) {
-    const rows = addressableRows(field.fieldId);
-    if (rows !== undefined && rows.length > 0) manifest[field.fieldId] = rows;
-  }
-  return manifest;
-}
-
-/**
  * The manifest a resumed draft replays into the provider, or `undefined` when it cannot.
  *
  * Replay is all or nothing. The session refuses a manifest that names a different number of rows

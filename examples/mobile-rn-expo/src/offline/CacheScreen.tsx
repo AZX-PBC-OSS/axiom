@@ -43,7 +43,6 @@ import {
   isUsableDraft,
   resumableRowManifest,
   rowIdScope,
-  sessionRowManifest,
 } from './drafts';
 import type { ResumedDraft } from './drafts';
 
@@ -932,14 +931,7 @@ function CachedSubmit({
                   // The keys travel beside the values: the session's live identity is the only
                   // statement of which row is which, so a row that survived a removal keeps its id
                   // and a row added since carries the id the session minted for it.
-                  const rowKeys = draftRowKeysOf(
-                    state.artifact,
-                    values,
-                    sessionRowManifest(
-                      state.artifact,
-                      (fieldId) => form.getField(fieldId).addressableRows,
-                    ),
-                  );
+                  const rowKeys = draftRowKeysOf(state.artifact, values, form.getRowManifest());
                   const queued = await commitSubmission(state.store, {
                     report: {
                       reportId,
