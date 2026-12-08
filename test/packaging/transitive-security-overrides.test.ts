@@ -14,6 +14,7 @@ import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { extractTar } from '@cyclonedx/cdxgen/managers/docker';
+import semver from 'semver';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -98,6 +99,28 @@ async function tarFromCdxgen(): Promise<TarModule> {
     path.resolve(path.dirname(tarManifestPath), tarManifest.module),
   ).href;
   return (await import(tarModule)) as TarModule;
+}
+
+const MINIMATCH_MINIMUM_VERSION = '11.0.10';
+
+/** Resolves `minimatch/package.json` from a specific installed consumer manifest inside `ROOT`. */
+function minimatchVersionFrom(consumerManifestPath: string): string {
+  const canonicalRoot = realpathSync(ROOT);
+  const requireFromConsumer = createRequire(realpathSync(consumerManifestPath));
+  const minimatchManifestPath = realpathSync(requireFromConsumer.resolve('minimatch/package.json'));
+  if (!minimatchManifestPath.startsWith(`${canonicalRoot}${path.sep}`)) {
+    throw new Error(`minimatch resolved outside workspace root: ${minimatchManifestPath}`);
+  }
+  const manifest: unknown = requireFromConsumer(minimatchManifestPath);
+  if (
+    typeof manifest !== 'object' ||
+    manifest === null ||
+    !('version' in manifest) ||
+    typeof manifest.version !== 'string'
+  ) {
+    throw new Error(`${minimatchManifestPath} declares no string version`);
+  }
+  return manifest.version;
 }
 
 describe('the transitive security overrides', () => {
@@ -223,5 +246,42 @@ describe('the transitive security overrides', () => {
 
     expect(matcher.matches(path.join(ROOT, 'packages/runtime/src/index.ts'))).toBe(true);
     expect(matcher.matches(path.join(ROOT, 'README.md'))).toBe(false);
+  });
+
+  it('resolves minimatch >= 11.0.10 for every workspace consumer', () => {
+    const cdxgenManifest = realpathSync(
+      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
+    );
+    const requireFromCdxgen = createRequire(cdxgenManifest);
+    const mapWorkspacesManifest = requireFromCdxgen.resolve('@npmcli/map-workspaces/package.json');
+    const globManifest = requireFromCdxgen.resolve('glob/package.json');
+
+    const requireFromExample = createRequire(
+      path.join(ROOT, 'examples/mobile-rn-expo/package.json'),
+    );
+    const requireFromExpo = createRequire(requireFromExample.resolve('expo/package.json'));
+    const fingerprintManifest = requireFromExpo.resolve('@expo/fingerprint/package.json');
+
+    const requireFromRoot = createRequire(path.join(ROOT, 'package.json'));
+    const strykerManifest = requireFromRoot.resolve('@stryker-mutator/core/package.json');
+
+    const consumers = [
+      ['@npmcli/map-workspaces', mapWorkspacesManifest],
+      ['glob (via @cyclonedx/cdxgen)', globManifest],
+      ['@expo/fingerprint', fingerprintManifest],
+      ['@stryker-mutator/core', strykerManifest],
+    ] as const;
+
+    for (const [label, consumerManifest] of consumers) {
+      const version = minimatchVersionFrom(consumerManifest);
+      expect(
+        semver.valid(version),
+        `${label} resolved invalid minimatch version ${version}`,
+      ).toBeTruthy();
+      expect(
+        semver.gte(version, MINIMATCH_MINIMUM_VERSION),
+        `${label} resolved minimatch@${version}, expected >= ${MINIMATCH_MINIMUM_VERSION}`,
+      ).toBe(true);
+    }
   });
 });

@@ -253,17 +253,37 @@ function readTrivyAllowedLicences(yamlText: string): readonly string[] {
   return parsed['license']['notice'].filter((entry): entry is string => typeof entry === 'string');
 }
 
-/** Resolves a package's declared SPDX licence from `@cyclonedx/cdxgen`'s installed dependency tree. */
-function installedCdxgenDepLicence(packageName: string): string {
-  const cdxgenManifest = realpathSync(
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
+ * Resolves an installed workspace build-tool package manifest's declared SPDX licence without
+ * escaping the repository's own `node_modules` tree.
+ */
+function installedBuildToolLicence(packageName: string): string {
+  const canonicalRoot = realpathSync(repoRoot);
+  const searchOrigins = [
     path.join(repoRoot, 'node_modules/@cyclonedx/cdxgen/package.json'),
-  );
-  const requireFromCdxgen = createRequire(cdxgenManifest);
-  const manifest: unknown = requireFromCdxgen(`${packageName}/package.json`);
-  if (!isRecord(manifest) || typeof manifest['license'] !== 'string') {
-    throw new Error(`${packageName}/package.json declares no string license`);
+    path.join(repoRoot, 'package.json'),
+    path.join(repoRoot, 'examples/mobile-rn-expo/package.json'),
+  ];
+  for (const origin of searchOrigins) {
+    const requireFromOrigin = createRequire(realpathSync(origin));
+    let manifestPath: string;
+    try {
+      manifestPath = realpathSync(requireFromOrigin.resolve(`${packageName}/package.json`));
+    } catch {
+      continue;
+    }
+    if (!manifestPath.startsWith(`${canonicalRoot}${path.sep}`)) continue;
+    const manifest: unknown = requireFromOrigin(manifestPath);
+    if (!isRecord(manifest) || typeof manifest['license'] !== 'string') {
+      throw new Error(`${packageName}/package.json declares no string license`);
+    }
+    return manifest['license'];
   }
-  return manifest['license'];
+  throw new Error(`${packageName}/package.json could not be resolved inside the workspace`);
 }
 
 /** Jobs in a workflow file that execute the Vitest suite (and therefore this licence-policy gate). */
@@ -374,10 +394,11 @@ describe('the licence policy', () => {
     ]).toEqual([]);
   });
 
-  it('mirrors trivy.yaml allow-list and build-time licence waivers in dependency-review', async () => {
+  it('backs every dependency-review licence exemption with an active pnpm-lock.yaml Trivy waiver', async () => {
     // The PR diff gate (`actions/dependency-review-action`) and the full-tree audit gate
-    // (`trivy.yaml` + `.github/trivyignore.yaml`) must agree on the allowed licences and on the
-    // build-time `@cyclonedx/cdxgen` packages whose non-allow-listed licences are waived.
+    // (`trivy.yaml` + `.github/trivyignore.yaml`) must agree on `allow-licenses`, and every
+    // package exempted via `allow-dependencies-licenses` in `ci.yml` must carry an active,
+    // unexpired `pnpm-lock.yaml` waiver in `.github/trivyignore.yaml` for its installed licence.
     const [ciYaml, trivyYaml, trivyIgnoreYaml] = await Promise.all([
       readFile(path.join(repoRoot, CI_WORKFLOW), 'utf8'),
       readFile(path.join(repoRoot, 'trivy.yaml'), 'utf8'),
@@ -390,17 +411,35 @@ describe('the licence policy', () => {
     expect(review.warnOnly).toBe(false);
     expect([...review.allowLicenses].sort()).toEqual([...allowedLicences].sort());
 
+    expect(
+      review.allowDependenciesLicenses.length,
+      `${CI_WORKFLOW}#dependency-review must declare non-empty allow-dependencies-licenses`,
+    ).toBeGreaterThan(0);
+
+    const allowedPackages = review.allowDependenciesLicenses.map((purl) => {
+      const match = /^pkg:npm\/([^@]+)$/u.exec(purl);
+      expect(
+        match,
+        `allow-dependencies-licenses entry ${purl} must be an unversioned npm purl`,
+      ).not.toBeNull();
+      return match?.[1] ?? '';
+    });
+    expect(
+      new Set(allowedPackages).size,
+      'allow-dependencies-licenses must not list duplicate packages',
+    ).toBe(allowedPackages.length);
+
     const waivers = readTrivyLicenceWaivers(trivyIgnoreYaml);
-    const waivedPackages = ['minimatch', 'spdx-exceptions', 'spdx-license-ids', 'tar'] as const;
-    for (const packageName of waivedPackages) {
-      const licence = installedCdxgenDepLicence(packageName);
+    for (const packageName of allowedPackages) {
+      const licence = installedBuildToolLicence(packageName);
       expect(
         allowedLicences,
-        `${packageName} must exercise a package-specific waiver`,
+        `${packageName} must exercise a package-specific waiver rather than an allow-listed licence`,
       ).not.toContain(licence);
       const waiver = waivers.find(
-        (waiver) =>
-          waiver.id === licence && new RegExp(`\\b${packageName}\\b`, 'u').test(waiver.statement),
+        (entry) =>
+          entry.id === licence &&
+          new RegExp(`\\b${escapeRegExp(packageName)}\\b`, 'u').test(entry.statement),
       );
       expect(
         waiver,
@@ -418,15 +457,6 @@ describe('the licence policy', () => {
         Date.parse(waiver?.expiredAt ?? ''),
         `${packageName}'s waiver must not already be expired`,
       ).toBeGreaterThan(Date.now());
-      expect(review.allowDependenciesLicenses).toContain(`pkg:npm/${packageName}`);
     }
-
-    // The mirror runs both ways. An allowance with no waiver behind it is a licence decision
-    // nobody recorded: `dependency-review-action` takes no expiry input, so such an entry would
-    // outlive the waiver it mirrors, and the scheduled audit lane reports the package only once
-    // it is already on `main`.
-    expect([...review.allowDependenciesLicenses].sort()).toEqual(
-      waivedPackages.map((packageName) => `pkg:npm/${packageName}`).sort(),
-    );
   });
 });

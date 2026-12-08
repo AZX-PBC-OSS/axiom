@@ -143,25 +143,63 @@ function headingLines(text: string): readonly string[] {
   return headings;
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isHtmlTagOpener(text: string, index: number): boolean {
+  if (text.charCodeAt(index) !== 60 /* '<' */) return false;
+  const next = text.charCodeAt(index + 1);
+  if (isAsciiLetter(next)) return true;
+  return next === 47 /* '/' */ && isAsciiLetter(text.charCodeAt(index + 2));
+}
+
 /**
- * Strips inline HTML tags from a heading in one linear pass.
+ * Strips inline HTML tags from a heading in one linear pass without regexes.
  *
- * Tracking nesting depth ensures nested or malformed angle-bracket constructs (such as `<a<b>c>`)
- * leave no tag fragments behind without relying on regex backtracking.
+ * Only `<` followed by an ASCII letter (or `/` and an ASCII letter) with a closing `>` ahead
+ * starts a tag; literal comparisons such as `10 < epsilon` or unclosed `<` sequences stay
+ * verbatim so heading anchors are never truncated.
  */
 function stripHtmlTags(text: string): string {
   let result = '';
-  let depth = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '<') {
-      depth += 1;
-    } else if (char === '>') {
-      if (depth > 0) depth -= 1;
-    } else if (depth === 0) {
-      result += char;
+  let nextGt = text.indexOf('>');
+  let index = 0;
+
+  while (index < text.length) {
+    if (isHtmlTagOpener(text, index)) {
+      if (nextGt !== -1 && nextGt <= index) {
+        nextGt = text.indexOf('>', index + 1);
+      }
+      if (nextGt === -1) {
+        result += text.slice(index);
+        break;
+      }
+      let nestedOpener = -1;
+      for (let cursor = index + 1; cursor < nextGt; cursor += 1) {
+        if (isHtmlTagOpener(text, cursor)) {
+          nestedOpener = cursor;
+          break;
+        }
+      }
+      if (nestedOpener !== -1) {
+        result += text.slice(index, nestedOpener);
+        index = nestedOpener;
+      } else {
+        index = nextGt + 1;
+      }
+      continue;
     }
+
+    const nextLt = text.indexOf('<', index + 1);
+    if (nextLt === -1) {
+      result += text.slice(index);
+      break;
+    }
+    result += text.slice(index, nextLt);
+    index = nextLt;
   }
+
   return result;
 }
 
@@ -418,16 +456,17 @@ describe('the documentation link gate', () => {
     expect(audit(files, memoryIo(files)).problems).toEqual([]);
   });
 
-  it('strips inline and nested HTML tags when slugging headings', () => {
+  it('strips inline HTML tags while preserving literal angle brackets when slugging headings', () => {
     const files = [
       {
         path: 'README.md',
         text: [
           '# Readme',
           '',
-          '[code](./guide.md#code-tag)',
+          '[bold](./guide.md#bold-lead)',
+          '[code](./guide.md#foo-bar)',
           '[span](./guide.md#new-feature)',
-          '[nested](./guide.md#clean-title)',
+          '[comparison](./guide.md#values-below-10-epsilon)',
           '',
         ].join('\n'),
       },
@@ -436,13 +475,36 @@ describe('the documentation link gate', () => {
         text: [
           '# Guide',
           '',
-          '## <code>code</code> tag',
+          '## <b>Bold</b> lead',
+          '## <code>foo</code> bar',
           '## <span class="badge">New</span> feature',
-          '## <a<b>c>Clean title',
+          '## Values below 10 < epsilon',
           '',
         ].join('\n'),
       },
     ];
-    expect(audit(files, memoryIo(files)).problems).toEqual([]);
+    const result = audit(files, memoryIo(files));
+    expect(result.links).toBe(4);
+    expect(result.anchors).toBe(4);
+    expect(result.problems).toEqual([]);
+  });
+
+  it('reports a truncated anchor when a heading contains a literal less-than sign', () => {
+    const files = [
+      {
+        path: 'README.md',
+        text: '# Readme\n\n[truncated](./guide.md#values-below-10-)\n',
+      },
+      {
+        path: 'guide.md',
+        text: '# Guide\n\n## Values below 10 < epsilon\n',
+      },
+    ];
+    const result = audit(files, memoryIo(files));
+    expect(result.links).toBe(1);
+    expect(result.anchors).toBe(1);
+    expect(result.problems).toEqual([
+      'README.md:3 links ./guide.md#values-below-10-, which names no heading',
+    ]);
   });
 });

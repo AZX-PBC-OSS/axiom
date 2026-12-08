@@ -162,16 +162,31 @@ describe('a money entry reads the locale marks', () => {
     },
   );
 
+  it('refuses pasted money amounts whose minor units exceed the decimal precision budget', () => {
+    expect(parseEntry(`${'1'.repeat(40)}.50`, contract('en'))).toEqual({
+      kind: 'invalid',
+      reason: 'buffer.money.not_amount',
+    });
+    expect(parseEntry(`${'1'.repeat(34)}.50`, contract('en'))).toEqual({
+      kind: 'invalid',
+      reason: 'buffer.money.not_amount',
+    });
+    expect(parseEntry(`${'1'.repeat(32)}.50`, contract('en'))).toEqual({
+      kind: 'value',
+      value: money(`${'1'.repeat(32)}50`),
+    });
+  });
+
   it('handles large whitespace-heavy inputs without currency symbols in linear time', () => {
-    expect(parseEntry(`1${' '.repeat(50_000)}2`, contract('en'))).toEqual({
+    expect(parseEntry(`1${' '.repeat(100_000)}2`, contract('en'))).toEqual({
       kind: 'invalid',
       reason: 'buffer.decimal.digits',
     });
-    expect(parseEntry(`${' '.repeat(50_000)}1`, contract('en'))).toEqual({
+    expect(parseEntry(`${' '.repeat(100_000)}1`, contract('en'))).toEqual({
       kind: 'value',
       value: money('100'),
     });
-    expect(parseEntry(`${' '.repeat(50_000)}-${' '.repeat(50_000)}1`, contract('en'))).toEqual({
+    expect(parseEntry(`${' '.repeat(100_000)}-${' '.repeat(100_000)}1`, contract('en'))).toEqual({
       kind: 'invalid',
       reason: 'buffer.decimal.digits',
     });
@@ -303,6 +318,16 @@ describe('a buffered money control', () => {
     fireEvent.blur(input());
     expect(stored()).toEqual(money('1250'));
     expect(at('error')).toBe('');
+  });
+
+  it('commits a pasted amount with a currency symbol through the buffered control', () => {
+    render(<Harness locale="en" />);
+    type('$1,234.56');
+
+    expect(input().value).toBe('$1,234.56');
+    expect(at('kind')).toBe('value');
+    expect(at('error')).toBe('');
+    expect(stored()).toEqual(money('123456'));
   });
 
   it('refuses a fraction past the declared scale and names the scale', () => {

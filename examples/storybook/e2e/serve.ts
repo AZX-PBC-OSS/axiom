@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
  * The a11y and screenshot lanes must read the bytes `storybook build` emitted, not a dev
  * server's live module graph: a story that compiles in development but not in the build is
  * exactly the failure this server makes visible. The server resolves under one root and
- * refuses any path or symlink that escapes it.
+ * refuses any path or symlink that escapes it. Keeping this small custom reader instead of
+ * `sirv` or `send` avoids another tool dependency while enforcing explicit `realpath`-resolved
+ * containment and `open`-then-`stat` under one root.
  */
 
 const ROOT = path.resolve(fileURLToPath(new URL('../storybook-static', import.meta.url)));
@@ -63,6 +65,33 @@ function writeText(response: ServerResponse, status: number, body: string): void
   }
 }
 
+function errorCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return undefined;
+  }
+  return typeof error.code === 'string' ? error.code : undefined;
+}
+
+function isMissingFileError(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+function reportServerError(operation: string, targetPath: string, error: unknown): void {
+  const code = errorCodeOf(error);
+  const detail = error instanceof Error ? error.message : String(error);
+  const label = code !== undefined ? `${code}: ${detail}` : detail;
+  process.stderr.write(`storybook-static ${operation} failed for ${targetPath}: ${label}\n`);
+}
+
+function failServerError(response: ServerResponse): void {
+  if (!response.headersSent) {
+    writeText(response, 500, 'internal server error');
+  } else if (!response.destroyed) {
+    response.destroy();
+  }
+}
+
 async function handleRequest(
   requestUrl: string | undefined,
   response: ServerResponse,
@@ -71,8 +100,13 @@ async function handleRequest(
   let canonicalRoot: string;
   try {
     canonicalRoot = await realpath(root);
-  } catch {
-    writeText(response, 404, 'not found');
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      writeText(response, 404, 'not found');
+      return;
+    }
+    reportServerError('realpath(root)', root, error);
+    failServerError(response);
     return;
   }
 
@@ -89,8 +123,13 @@ async function handleRequest(
   let resolvedPath: string;
   try {
     resolvedPath = await realpath(target.path);
-  } catch {
-    writeText(response, 404, 'not found');
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      writeText(response, 404, 'not found');
+      return;
+    }
+    reportServerError('realpath', target.path, error);
+    failServerError(response);
     return;
   }
 
@@ -101,15 +140,19 @@ async function handleRequest(
   }
 
   let handle: FileHandle | undefined;
+  let stage: 'open' | 'stat' | 'stream' = 'open';
   try {
     handle = await open(resolvedPath, 'r');
+    stage = 'stat';
     const details = await handle.stat();
     if (!details.isFile()) {
-      await handle.close();
+      const toClose = handle;
       handle = undefined;
+      await toClose.close().catch(() => {});
       writeText(response, 404, 'not found');
       return;
     }
+    stage = 'stream';
     const type = MIME[path.extname(resolvedPath).toLowerCase()] ?? 'application/octet-stream';
     const stream = handle.createReadStream();
     // Ownership of the file descriptor transfers to the read stream (`autoClose: true`).
@@ -118,12 +161,11 @@ async function handleRequest(
       response.once('close', () => {
         if (!stream.destroyed) stream.destroy();
       });
-      stream.on('error', () => {
-        if (!response.headersSent) {
-          writeText(response, 500, 'internal server error');
-        } else if (!response.destroyed) {
-          response.destroy();
-        }
+      // `writeHead(200, ...)` runs synchronously before streaming starts, so headers are always
+      // sent by the time a read error arrives on the stream.
+      stream.on('error', (error) => {
+        reportServerError('read-stream', resolvedPath, error);
+        if (!response.destroyed) response.destroy();
       });
       response.writeHead(200, {
         'content-type': type,
@@ -135,11 +177,16 @@ async function handleRequest(
       stream.destroy();
       throw error;
     }
-  } catch {
+  } catch (error) {
     if (handle !== undefined) {
       await handle.close().catch(() => {});
     }
-    writeText(response, 404, 'not found');
+    if (stage !== 'stream' && isMissingFileError(error)) {
+      writeText(response, 404, 'not found');
+      return;
+    }
+    reportServerError(stage, resolvedPath, error);
+    failServerError(response);
   }
 }
 
@@ -147,12 +194,9 @@ async function handleRequest(
 export function createStaticServer(root: string): Server {
   const resolvedRoot = path.resolve(root);
   return createServer((request, response) => {
-    handleRequest(request.url, response, resolvedRoot).catch(() => {
-      if (!response.headersSent) {
-        writeText(response, 500, 'internal server error');
-      } else if (!response.destroyed) {
-        response.destroy();
-      }
+    handleRequest(request.url, response, resolvedRoot).catch((error: unknown) => {
+      reportServerError('request', request.url ?? '/', error);
+      failServerError(response);
     });
   });
 }
