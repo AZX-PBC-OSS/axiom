@@ -7,7 +7,12 @@ import {
 import type { CompiledField, PathNode } from '@azx-pbc/axiom-runtime';
 import { withArticle } from '../../article.js';
 import { ExpressionCompileError } from '../diagnostics.js';
-import { closestByLeaf, closestNames, spreadsheetSuggestions } from '../suggest.js';
+import {
+  closestByLeaf,
+  closestNames,
+  MAX_SUGGESTION_LENGTH,
+  spreadsheetSuggestions,
+} from '../suggest.js';
 import type { LeafCandidate } from '../suggest.js';
 import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { CheckContext } from './context.js';
@@ -63,6 +68,7 @@ function itemRowCandidates(ctx: CheckContext): readonly LeafCandidate[] {
  * through a record, and, inside an item rule, members of the row through `$it`.
  */
 function fieldSuggestions(ctx: CheckContext, name: string): readonly string[] {
+  if (name.length > MAX_SUGGESTION_LENGTH) return [];
   return [
     ...new Set([
       ...spreadsheetSuggestions(name),
@@ -189,7 +195,7 @@ function contextPathType(
       throw new ExpressionCompileError(
         'UNKNOWN_IDENTIFIER',
         offset,
-        `\`context.${pathLabel}\` reads a member of \`context.${recordRootLabel}\`, a \`record\` context root; v1 reads a context root as one value, never its members, so declare \`context.${pathLabel}\` as its own root (a nested member is declared by its full dotted path) or move the related rows into a dataset table`,
+        `\`context.${pathLabel}\` reads a member of \`context.${recordRootLabel}\`, a \`record\` context root; v1 reads a context root as one value, never its members, so declare the full dotted path as its own root (a nested member is declared by its full dotted path) or move the related rows into a dataset table`,
         [`context.${recordRoot}`],
       );
     }

@@ -91,6 +91,24 @@ describe('a member read below a record context root', () => {
     if (compiled.ok) return;
     expect(compiled.diagnostics[0]?.detail).toContain('`context.customer`');
   });
+
+  it('bounds an over-long member path in prose without telling the author to declare a truncated path', () => {
+    const longSegment = `${'a'.repeat(80)}_tail`;
+    const compiled = compile(
+      document(CUSTOMER, {
+        kind: 'call',
+        op: 'present',
+        args: [{ kind: 'path', path: `context.customer.${longSegment}` }],
+      }),
+    );
+    expect(compiled.ok).toBe(false);
+    if (compiled.ok) return;
+    const detail = compiled.diagnostics[0]?.detail ?? '';
+    expect(detail).toContain(`\`context.customer.${'a'.repeat(55)}...\``);
+    expect(detail).not.toContain('_tail');
+    expect(detail).not.toMatch(/declare `[^`]*\.\.\.`/);
+    expect(detail).toContain('declare the full dotted path as its own root');
+  });
 });
 
 describe('the record context root v1 can read', () => {

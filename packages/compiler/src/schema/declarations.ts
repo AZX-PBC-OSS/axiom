@@ -452,10 +452,7 @@ const OPTION_AVAILABILITY_MEMBERS = [
  * compiler could evaluate, so the sentence names the member and the repair instead of leaving the
  * author to infer it from the pair.
  */
-function optionAuthorityDetail(
-  field: Record<string, unknown>,
-  fieldId: string | undefined,
-): string {
+function optionAuthorityDetail(field: Record<string, unknown>, label: string): string {
   const stated = new Set<string>();
   for (const option of listAt(field, 'options')) {
     if (!isRecord(option)) continue;
@@ -466,8 +463,6 @@ function optionAuthorityDetail(
   if (stated.size === 0) {
     return '`options` and `optionSource` are two authorities for one value domain, not both: remove `options` to keep the dynamic source, or remove `optionSource` to keep the static list';
   }
-  const label =
-    fieldId === undefined ? 'this field' : `field \`${boundedDiagnosticLabel(fieldId)}\``;
   return `${label} takes its codes from \`optionSource\` and its \`options\` state ${[...stated].join(', ')}; availability and alternatives are a declaration about codes the document declares, and a dynamically sourced code has none to evaluate — remove \`optionSource\` to keep the declared codes and their availability, or remove \`options\` and the availability they state to keep the dynamic source`;
 }
 
@@ -499,7 +494,10 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'optionSource',
-            optionAuthorityDetail(field, rawFieldId),
+            optionAuthorityDetail(
+              field,
+              rawFieldId === undefined ? fieldId : `field \`${fieldId}\``,
+            ),
             [13],
           ),
         );
@@ -1544,6 +1542,9 @@ function declarationMemberDiagnostics(
  * A natural `rowKey` is checked against the declaration it names: the
  * metaschema cannot see across the two declarations, and an unresolvable key would silently
  * leave every item without the identity a row-scoped access rule is matched against.
+ *
+ * Runs after closed-shape acceptance, where `$defs.identifier` already caps field and rule
+ * identifiers at 64 characters.
  */
 export function declarationDiagnostics(
   document: Record<string, unknown>,

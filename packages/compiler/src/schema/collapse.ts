@@ -226,8 +226,16 @@ function findMemberWrapper(
 ): OutputUnit | undefined {
   // The validator quotes the member's own spelling, not its JSON escape, so the name is
   // matched as it appears in the document (`Property "extra" does not match ...`).
+  // Prefer a non-`unevaluatedProperties` wrapper so a genuine `properties: false` refusal never
+  // depends on validator emission order.
   const quoted = `"${rawMember}"`;
-  return members.get(parentKey)?.find((candidate) => candidate.error.includes(quoted));
+  let fallback: OutputUnit | undefined;
+  for (const candidate of members.get(parentKey) ?? []) {
+    if (!candidate.error.includes(quoted)) continue;
+    if (candidate.keyword !== 'unevaluatedProperties') return candidate;
+    fallback ??= candidate;
+  }
+  return fallback;
 }
 
 /**
@@ -333,8 +341,8 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
         const parentKey = parentLocationKey(at);
         if (declaredByFailingProperties.get(parentKey)?.has(rawMember)) {
           const wrapper = findMemberWrapper(members, parentKey, rawMember);
-          // First-match wrapper order distinguishes an `unevaluatedProperties` cascade from a
-          // genuine `properties: false` member refusal (`wrapper.keyword === 'properties'`).
+          // `findMemberWrapper` prefers a specific wrapper over `unevaluatedProperties`,
+          // distinguishing a cascade from a genuine `properties: false` member refusal.
           if (wrapper?.keyword === 'unevaluatedProperties') return false;
         }
       }

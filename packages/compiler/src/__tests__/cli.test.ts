@@ -652,7 +652,7 @@ describe('axiom-cli check', () => {
     expect(line).toContain('Change the member the detail names');
   });
 
-  it('bounds over-long message keys in UNRESOLVED_MESSAGE_KEY and MESSAGE_LOCALE CLI output while preserving repair prose', async () => {
+  it('bounds over-long message keys in UNRESOLVED_MESSAGE_KEY, MESSAGE_LOCALE, and MESSAGE_BINDING CLI output while preserving repair prose', async () => {
     const longKey = `msg.${'a'.repeat(80)}.tail`;
     const unresolvedSchema = await scratchDocument('overlong-unresolved-msg-key.schema.json', {
       schemaId: 'overlong_unresolved_msg_key',
@@ -698,6 +698,35 @@ describe('axiom-cli check', () => {
       `MESSAGE_LOCALE: message \`msg.${'a'.repeat(60)}...\` has no \`fr\` entry, and the document declares \`locales\` [en, fr]; write the missing entry under each declared locale`,
     );
     expect(localeLine).not.toContain(`message \`${longKey}\``);
+
+    const bindingSchema = await scratchDocument('overlong-binding-msg-key.schema.json', {
+      schemaId: 'overlong_binding_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { [longKey]: { en: 'Missing {missing_arg}' } },
+      rules: [
+        {
+          ruleId: 'r_ok',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: longKey,
+          expr: 'present(f_ok)',
+        },
+      ],
+    });
+    const bindingRun = runAxiom(['check', bindingSchema]);
+    expect(bindingRun.status).toBe(1);
+    const bindingLines = bindingRun.stderr.trim().split('\n');
+    expect(bindingLines).toHaveLength(1);
+    const bindingLine = bindingLines[0] ?? '';
+    expect(bindingLine).toContain(
+      `$.rules[0].messageKey: MESSAGE_BINDING: message \`msg.${'a'.repeat(60)}...\` interpolates \`missing_arg\``,
+    );
+    expect(bindingLine).not.toContain('tail');
   });
 
   it('bounds an over-long duplicate context root path in DUPLICATE_IDENTIFIER CLI output', async () => {
@@ -3175,26 +3204,25 @@ describe('axiom-cli --max-diagnostics', () => {
     expect(lines[3]).toContain('… and 206 more diagnostics withheld');
   });
 
-  // The matrix is five commands times four invalid caps: twenty spawned processes, each paying
-  // Node's start-up cost. That is a matrix worth keeping — the point is that every reporting
-  // command's own reader rejects the value — but it is not a five-second case under load
-  // (observed 6.1 s), so the budget is stated instead of the coverage being trimmed.
-  it('refuses a cap that is neither a positive integer nor `all` on every reporting command', async () => {
-    const schema = await scratchFile('any.schema.json', '{}\n');
-    for (const command of ['check', 'compile', 'test', 'diff', 'explain-deps']) {
+  // Split by command so each case launches four child processes under the file-level hang guard
+  // instead of stacking all twenty synchronous launches inside one timeout.
+  it.each(['check', 'compile', 'test', 'diff', 'explain-deps'] as const)(
+    'refuses a cap that is neither a positive integer nor `all` on `%s`',
+    async (command) => {
+      const schema = await scratchFile(`any-${command}.schema.json`, '{}\n');
       const target = command === 'diff' ? [schema, schema] : [schema];
       for (const value of ['0', 'none', '-1', '2.5']) {
         const run = runAxiom([command, ...target, `--max-diagnostics=${value}`]);
         expect(run.status, `${command} ${value}`).toBe(2);
         expect(run.stderr, `${command} ${value}`).toContain('usage');
-        // Named by this command's own reader, so the option was parsed and rejected —
+        // Named by this command's own reader, so the option was parsed and rejected,
         // not an unknown-option refusal from a command that never declared it.
         expect(run.stderr, `${command} ${value}`).toContain(
           `--max-diagnostics is a positive integer or \`all\`, not \`${value}\``,
         );
       }
-    }
-  }, 30_000);
+    },
+  );
 
   it('runs every reporting command to completion with the cap in force', async () => {
     const schema = await duplicatedFieldsSchema('capped-commands.json');

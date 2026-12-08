@@ -294,6 +294,25 @@ describe('a refused member is named on its declaration', () => {
     ).toBe(false);
   });
 
+  it('bounds an over-long malformed duration unit entry in SCHEMA_INVALID output', () => {
+    const longUnit = `${'d'.repeat(80)}_tail`;
+    const result = checkSchema(
+      JSON.stringify(
+        documentWith({
+          primitive: 'duration',
+          control: 'duration',
+          unit: longUnit,
+        }),
+      ),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const diagnostic = at(result.diagnostics, '$.fields[0].unit')[0];
+    expect(diagnostic).toBeDefined();
+    expect(diagnostic?.detail).toContain(`"${'d'.repeat(64)}..."`);
+    expect(diagnostic?.detail).not.toContain('_tail');
+  });
+
   it('covers every member the field and itemDeclaration definitions refuse by `false`', () => {
     // A guard against the walk going vacuous: the members each definition refuses must be in it.
     // The counts are asserted exactly so a clause that refuses a new member fails here, which is

@@ -210,6 +210,33 @@ describe('closed option codes', () => {
     const result = compile(source(document));
     expect(result.ok).toBe(true);
   });
+
+  it('bounds over-long compared and declared option codes in UNKNOWN_OPTION prose while preserving raw suggestions', () => {
+    const longDeclared = `${'d'.repeat(80)}_decl_tail`;
+    const longCompared = `${'c'.repeat(80)}_cmp_tail`;
+    const document = base();
+    document.fields = [
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'select',
+        options: [{ code: longDeclared, labelKey: GOLD }],
+      },
+      field('f_name', 'string', 'text'),
+      field('f_count', 'integer', 'integer'),
+    ];
+    document.rules = [validate(`f_plan == "${longCompared}"`)];
+    const result = compile(source(document));
+    const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
+    expect(entry).toBeDefined();
+    expect(entry?.detail).toContain(`\`${'c'.repeat(64)}...\``);
+    expect(entry?.detail).toContain(`\`${'d'.repeat(64)}...\``);
+    expect(entry?.detail).not.toContain('_cmp_tail');
+    expect(entry?.detail).not.toContain('_decl_tail');
+    expect(entry?.detail).toContain("add the code to the field's `options`");
+    expect(entry?.detail).not.toMatch(/add `[^`]*\.\.\.`/);
+    expect(entry?.suggestions).toContain(longDeclared);
+  });
 });
 
 describe('layout step references', () => {

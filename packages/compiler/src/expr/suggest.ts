@@ -3,10 +3,11 @@ import leven from 'leven';
 /**
  * Maximum UTF-16 code-unit length scored for edit-distance suggestions.
  *
- * Covers 4x the 64-character identifier ceiling and practical human-typed dotted paths while
- * capping `leven` DP work strictly to O(1) per candidate even on oversized near-matches.
+ * Measured in UTF-16 code units (independent of `MAX_DIAGNOSTIC_PATH_CODE_POINTS`, which counts
+ * Unicode code points), covering identifiers and practical dotted paths while capping `leven` DP
+ * work strictly to O(1) per candidate even on oversized near-matches.
  */
-const MAX_SUGGESTION_LENGTH = 256;
+export const MAX_SUGGESTION_LENGTH: number = 256;
 
 /**
  * Bounded edit-distance suggestions for a name the compiler could not resolve.
@@ -48,7 +49,9 @@ function maxDistance(candidate: string): number {
  * the distance stays within `maxDistance(candidate)`, or `undefined` otherwise.
  */
 function scoreCandidate(name: string, candidate: string): number | undefined {
-  if (candidate.length > MAX_SUGGESTION_LENGTH) return undefined;
+  if (name.length > MAX_SUGGESTION_LENGTH || candidate.length > MAX_SUGGESTION_LENGTH) {
+    return undefined;
+  }
   const bound = maxDistance(candidate);
   if (Math.abs(name.length - candidate.length) > bound) return undefined;
   if (candidate === name) return 0;

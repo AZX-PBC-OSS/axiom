@@ -4,6 +4,11 @@ import { AxiomError } from '@azx-pbc/axiom-runtime';
 import type { CompiledMessage, MessageNode } from '@azx-pbc/axiom-runtime';
 import { cardinalCategories } from '@azx-pbc/axiom-runtime/messages/categories';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
+import {
+  boundedDiagnosticLabel,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 
 /**
  * ICU MessageFormat 1 compilation, `spec/semantics/model-v1.md` section 6.
@@ -113,12 +118,15 @@ function casesOf(
   for (const [index, selectCase] of select.cases.entries()) {
     const at = `${path}.cases[${String(index)}]`;
     if (cases.has(selectCase.key)) {
-      throw new MessageFailure(at, `branch \`${selectCase.key}\` is declared twice`);
+      throw new MessageFailure(
+        at,
+        `branch \`${boundedDiagnosticLabel(selectCase.key)}\` is declared twice`,
+      );
     }
     if (select.type === 'plural' && !isPluralKey(selectCase.key, pluralKeys)) {
       throw new MessageFailure(
         at,
-        `plural branch \`${selectCase.key}\` is neither an \`=n\` match nor a CLDR category a declared locale selects (${[...pluralKeys].join(', ')})`,
+        `plural branch \`${boundedDiagnosticLabel(selectCase.key)}\` is neither an \`=n\` match nor a CLDR category a declared locale selects (${[...pluralKeys].join(', ')})`,
       );
     }
     const branch = nodesOf(selectCase.tokens, at, pluralKeys, pluralRefusal);
@@ -177,7 +185,7 @@ function nodesOf(
         // a formatter would need a locale database the runtime does not carry.
         throw new MessageFailure(
           at,
-          `the \`${token.key}\` formatter is outside the supported ICU MF1 subset`,
+          `the \`${boundedDiagnosticLabel(token.key)}\` formatter is outside the supported ICU MF1 subset`,
         );
     }
   }
@@ -212,7 +220,12 @@ export function compileMessage(
       return { ok: false, diagnostics: [{ path: error.path, detail: error.message }] };
     }
     if (error instanceof Error) {
-      return { ok: false, diagnostics: [{ path: '', detail: error.message }] };
+      return {
+        ok: false,
+        diagnostics: [
+          { path: '', detail: truncateCodePoints(error.message, MAX_DIAGNOSTIC_PATH_CODE_POINTS) },
+        ],
+      };
     }
     throw error;
   }
