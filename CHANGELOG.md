@@ -3,6 +3,19 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.13](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.12...v0.0.13) (2026-12-08)
+
+
+### Added
+
+* **react,native,web:** pass abort signals on HostActions capture requests ([#48](https://github.com/AZX-PBC-OSS/axiom/issues/48)) ([99016f0](https://github.com/AZX-PBC-OSS/axiom/commit/99016f08504f583b577c167bf1cf3278c3407dbb))
+
+
+### Fixed
+
+* **ci,studio,native:** harden CI gates, eliminate coverage-shard timeout, and fix native test races ([#43](https://github.com/AZX-PBC-OSS/axiom/issues/43)) ([e969273](https://github.com/AZX-PBC-OSS/axiom/commit/e9692732571b87bbfb8d2e7800bcd44ff8ec9329))
+* **react:** observe descendant layout-effect publishes in SessionProvider ([#47](https://github.com/AZX-PBC-OSS/axiom/issues/47)) ([06e9631](https://github.com/AZX-PBC-OSS/axiom/commit/06e96314d3736ea74ecb02d0f967a7c5c34a9df2))
+
 ## [0.0.12](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.11...v0.0.12) (2026-12-07)
 
 
