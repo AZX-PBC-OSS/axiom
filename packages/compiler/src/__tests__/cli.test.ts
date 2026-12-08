@@ -1032,6 +1032,8 @@ describe('axiom-cli compile-dataset', () => {
   });
 
   it('bounds an over-long astral columnId on code-point boundaries in CLI diagnostics', async () => {
+    // Duplicate `units: ['kg', 'kg']` triggers `uniqueItems:` so the CLI prints the `column`
+    // prefix; placing U+1F600 at code point 64 (after 63 ASCII chars) pins surrogate-safe slicing.
     const prefix = `${'a'.repeat(63)}\u{1F600}`;
     const tail = 'x'.repeat(200);
     const longColumnId = `${prefix}${tail}`;
@@ -1055,8 +1057,66 @@ describe('axiom-cli compile-dataset', () => {
     });
     const run = runAxiom(['compile-dataset', csv, '--declaration', declaration]);
     expect(run.status).toBe(1);
+    expect(run.stderr).toContain('uniqueItems:');
     expect(run.stderr).toContain(`column ${prefix}...`);
     expect(run.stderr).not.toContain('x'.repeat(20));
+  });
+
+  it('bounds an over-long astral output key across location, detail, and path in DATASET_BOUNDS CLI output', async () => {
+    const prefix = `${'k'.repeat(63)}\u{1F600}`;
+    const longOutputKey = `${prefix}${'z'.repeat(200)}`;
+    const oversizedKeyDoc = await scratchDocument('overlong-output-key.dataset.json', {
+      tableId: 't_overlong_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [longOutputKey]: 'c'.repeat(65_540) },
+        },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', oversizedKeyDoc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('DATASET_BOUNDS');
+    expect(run.stderr).toContain(`column ${prefix}...`);
+    expect(run.stderr).toContain(`column \`${prefix}...\``);
+    expect(run.stderr).toContain(`[$.rows[0].output.${prefix}...]`);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+
+    // A dotted key keeps every segment below 64 code points, so this pins the 256-code-point
+    // joined path cap with U+1F600 at code point 256 (`$.rows[0].output.` is 17 chars).
+    const dottedKey = `${'a.'.repeat(119)}\u{1F600}.tail`;
+    const dottedKeyDoc = await scratchDocument('dotted-output-key.dataset.json', {
+      tableId: 't_dotted_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [dottedKey]: 'c'.repeat(65_540) },
+        },
+      ],
+    });
+    const dottedRun = runAxiom(['compile-dataset', dottedKeyDoc]);
+    expect(dottedRun.status).toBe(1);
+    expect(dottedRun.stderr).toContain('DATASET_BOUNDS');
+    expect(dottedRun.stderr).toContain(`[$.rows[0].output.${'a.'.repeat(119)}\u{1F600}...]`);
+    expect(dottedRun.stderr).not.toContain('.tail]');
   });
 });
 

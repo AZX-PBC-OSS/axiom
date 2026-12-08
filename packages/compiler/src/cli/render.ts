@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { assertNever, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from '../compile/warning.js';
-import { boundedDiagnosticLabel } from '../datasets/diagnostics.js';
+import { boundedDiagnosticLabel, boundedDiagnosticPath } from '../datasets/diagnostics.js';
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
@@ -324,7 +324,7 @@ export function reportDatasetDiagnostics(
       ? ''
       : `; ${repair}`;
     printErrorLine(
-      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${diagnostic.detail}${action} [${diagnostic.path}]`,
+      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${diagnostic.detail}${action} [${boundedDiagnosticPath(diagnostic.path)}]`,
     );
   }
 }

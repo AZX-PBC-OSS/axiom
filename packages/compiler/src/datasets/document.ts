@@ -670,7 +670,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
                 diagnostic(
                   'DATASET_BOUNDS',
                   `${at}.key[${String(keyIndex)}]`,
-                  `row ${String(rowNumber)}${columnId === undefined ? '' : `, column \`${columnId}\``}: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
+                  `row ${String(rowNumber)}${columnId === undefined ? '' : `, column \`${boundedDiagnosticLabel(columnId)}\``}: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
                   rowNumber,
                   columnId,
                 ),
@@ -701,7 +701,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
                 diagnostic(
                   'DATASET_BOUNDS',
                   `${at}.output.${name}`,
-                  `row ${String(rowNumber)}, column \`${name}\`: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
+                  `row ${String(rowNumber)}, column \`${boundedDiagnosticLabel(name)}\`: the cell exceeds the ${String(MAX_DATASET_CELL_BYTES)}-byte limit`,
                   rowNumber,
                   name,
                 ),

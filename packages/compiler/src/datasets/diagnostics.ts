@@ -1,7 +1,8 @@
 import type { DatasetDeclaration, LookupTableDocument } from '@azx-pbc/axiom-runtime';
 
 /**
- * The dataset compiler's verdicts, `spec/semantics/datasets-v1.md` §1–3.
+ * The dataset compiler's verdicts (`spec/semantics/datasets-v1.md` §1–3) and internal
+ * presentation-label bounding helpers for prose details and CLI output.
  *
  * A dataset problem is located the way an author debugs it: the table row and the column
  * that disagree, plus the document path every compiler diagnostic already uses. A row is
@@ -72,13 +73,35 @@ export type DatasetInstallationResult =
   | { readonly ok: false; readonly diagnostics: readonly DatasetDiagnostic[] };
 
 const MAX_DIAGNOSTIC_LABEL_CODE_POINTS = 64;
+const MAX_DIAGNOSTIC_PATH_CODE_POINTS = 256;
 
 /**
- * Bounds an untrusted identifier or unit label on code-point boundaries for prose or CLI
- * presentation without splitting UTF-16 surrogate pairs.
+ * Bounds an untrusted identifier or unit label to at most `MAX_DIAGNOSTIC_LABEL_CODE_POINTS`
+ * (64) code points for prose or CLI presentation without splitting UTF-16 surrogate pairs.
+ *
+ * The 64-code-point ceiling matches `spec/metaschema/dataset.v1.json` `$defs.identifier`
+ * (`^[a-z][a-z0-9_]{0,63}$`), so legal identifiers are never truncated. Values past the
+ * ceiling keep their first 64 code points plus a three-ASCII-dot (`...`) truncation suffix
+ * (yielding at most 67 code points).
  */
 export function boundedDiagnosticLabel(text: string): string {
   const codePoints = Array.from(text);
   if (codePoints.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return text;
   return `${codePoints.slice(0, MAX_DIAGNOSTIC_LABEL_CODE_POINTS).join('')}...`;
+}
+
+/**
+ * Bounds a dataset diagnostic document path for CLI presentation without altering legal paths.
+ *
+ * Each `.`-separated segment is bounded with `boundedDiagnosticLabel`, and the joined path is
+ * capped at `MAX_DIAGNOSTIC_PATH_CODE_POINTS` (256) code points (plus `...` if exceeded) on
+ * code-point boundaries so UTF-16 surrogate pairs are never split. Every legal dataset path
+ * (such as `$.rows[50000].output.<64-char-id>`) stays unchanged, while oversized member names
+ * and pathological dotted keys are strictly bounded in CLI stderr.
+ */
+export function boundedDiagnosticPath(path: string): string {
+  const bounded = path.split('.').map(boundedDiagnosticLabel).join('.');
+  const codePoints = Array.from(bounded);
+  if (codePoints.length <= MAX_DIAGNOSTIC_PATH_CODE_POINTS) return bounded;
+  return `${codePoints.slice(0, MAX_DIAGNOSTIC_PATH_CODE_POINTS).join('')}...`;
 }

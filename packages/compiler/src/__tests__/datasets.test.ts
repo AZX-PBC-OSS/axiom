@@ -1224,6 +1224,56 @@ describe('JSON dataset bounds', () => {
       }),
     ]);
   });
+
+  it('preserves raw column and path while bounding over-long astral labels in DATASET_BOUNDS details', () => {
+    const keyPrefix = `${'m'.repeat(63)}\u{1F600}`;
+    const longKeyColumnId = `${keyPrefix}${'y'.repeat(200)}`;
+    const outPrefix = `${'k'.repeat(63)}\u{1F600}`;
+    const longOutputKey = `${outPrefix}${'z'.repeat(200)}`;
+    const overLimit = 'c'.repeat(65_540);
+    const diagnostics = refusal(
+      compileDataset({
+        format: 'json',
+        text: JSON.stringify({
+          tableId: 't_bounds_astral',
+          tableVersion: 1,
+          binding: 'behavior',
+          kind: 'lookup',
+          hitPolicy: 'UNIQUE',
+          columns: [
+            { columnId: longKeyColumnId, primitive: 'string', role: 'key' },
+            { columnId: 'o', primitive: 'string', role: 'output' },
+          ],
+          rows: [
+            {
+              rowId: 'r0',
+              key: [overLimit],
+              output: { [longOutputKey]: overLimit },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(diagnostics).toEqual([
+      {
+        code: 'DATASET_BOUNDS',
+        path: '$.rows[0].key[0]',
+        row: 1,
+        column: longKeyColumnId,
+        detail: `row 1, column \`${keyPrefix}...\`: the cell exceeds the 65536-byte limit`,
+      },
+      {
+        code: 'DATASET_BOUNDS',
+        path: `$.rows[0].output.${longOutputKey}`,
+        row: 1,
+        column: longOutputKey,
+        detail: `row 1, column \`${outPrefix}...\`: the cell exceeds the 65536-byte limit`,
+      },
+    ]);
+    for (const entry of diagnostics) {
+      expect(() => canonicalizeRestricted(entry.detail)).not.toThrow();
+    }
+  });
 });
 
 describe('CSV declaration boundary', () => {
