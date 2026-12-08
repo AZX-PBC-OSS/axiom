@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { addBlock, pageTab, sourceText, writeSource } from './journeys.js';
+import {
+  addBlock,
+  openFixtureSourceInTwoTabs,
+  pageTab,
+  sourceText,
+  writeSource,
+} from './journeys.js';
 
 /**
  * **What the Studio keeps on this device**: the one durability it can offer.
@@ -147,23 +153,7 @@ test.describe('the saved draft', () => {
     // the entry states one of those documents, never a blend. When the document it holds is not
     // the one a tab is editing, that tab stops writing and says so: replacing work it has never
     // seen is the author's decision, and keeping the tab's own work is the other choice.
-    // Open both tabs at the gallery before either selects a fixture: creating the second page
-    // hides the first, which triggers its `visibilitychange` flush and writes the last-opened
-    // pointer into shared storage if a draft is already open. Both tabs then open the same
-    // fixture before either edits so each starts from the fixture's own text.
-    const first = await context.newPage();
-    await first.goto('/');
-    await expect(first.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    const second = await context.newPage();
-    await second.goto('/');
-    await expect(second.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    await first.locator('[data-fixture="time_window_booking"]').click();
-    await first.getByRole('tab', { name: 'Source' }).click();
-
-    await second.locator('[data-fixture="time_window_booking"]').click();
-    await second.getByRole('tab', { name: 'Source' }).click();
+    const { first, second } = await openFixtureSourceInTwoTabs(context, 'time_window_booking');
 
     const firstSource = (await sourceText(first)).replace(
       'What is this window for?',
@@ -206,19 +196,7 @@ test.describe('the saved draft', () => {
   test('a tab that keeps its own draft writes it, and the next reload opens it', async ({
     context,
   }) => {
-    const first = await context.newPage();
-    await first.goto('/');
-    await expect(first.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    const second = await context.newPage();
-    await second.goto('/');
-    await expect(second.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    await first.locator('[data-fixture="time_window_booking"]').click();
-    await first.getByRole('tab', { name: 'Source' }).click();
-
-    await second.locator('[data-fixture="time_window_booking"]').click();
-    await second.getByRole('tab', { name: 'Source' }).click();
+    const { first, second } = await openFixtureSourceInTwoTabs(context, 'time_window_booking');
 
     const firstSource = (await sourceText(first)).replace(
       'What is this window for?',

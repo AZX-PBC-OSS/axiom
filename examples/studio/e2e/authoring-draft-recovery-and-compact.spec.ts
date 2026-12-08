@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pageTab, sourceText, writeSource } from './journeys.js';
+import { openFixtureSourceInTwoTabs, sourceText, writeSource } from './journeys.js';
 
 /**
  * Draft recovery journeys and compact / 200%-zoom authoring.
@@ -14,22 +14,7 @@ test.describe('draft recovery and leave safety', () => {
   test('adopts another tab’s draft on conflict and discards a restored draft cleanly', async ({
     context,
   }) => {
-    // Open both tabs at the gallery before either selects a fixture: creating the second page
-    // hides the first, which triggers its `visibilitychange` flush and writes the last-opened
-    // pointer into shared storage if a draft is already open.
-    const first = await context.newPage();
-    await first.goto('/');
-    await expect(first.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    const second = await context.newPage();
-    await second.goto('/');
-    await expect(second.locator('[data-fixture="time_window_booking"]')).toBeVisible();
-
-    await first.locator('[data-fixture="time_window_booking"]').click();
-    await pageTab(first, 'Source').click();
-
-    await second.locator('[data-fixture="time_window_booking"]').click();
-    await pageTab(second, 'Source').click();
+    const { first, second } = await openFixtureSourceInTwoTabs(context, 'time_window_booking');
 
     const firstEdited = (await sourceText(first)).replace(
       'What is this window for?',
