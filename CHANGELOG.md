@@ -3,6 +3,20 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.14](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.13...v0.0.14) (2026-12-08)
+
+
+### Added
+
+* **react:** expose FormHandle.getRowManifest() for assigned-row persistence ([#52](https://github.com/AZX-PBC-OSS/axiom/issues/52)) ([ea7a56f](https://github.com/AZX-PBC-OSS/axiom/commit/ea7a56f6467e5f40aac216b26eed61e9a07ad632))
+
+
+### Fixed
+
+* **security:** harden currency parsing, static server containment, HTML stripping, and minimatch override ([#54](https://github.com/AZX-PBC-OSS/axiom/issues/54)) ([bad24a2](https://github.com/AZX-PBC-OSS/axiom/commit/bad24a2d48b7a00d41b7516647dbe694444becea))
+* **test:** restore stubbed globals between shared-worker files and remove studio multi-tab race ([#50](https://github.com/AZX-PBC-OSS/axiom/issues/50)) ([10fe327](https://github.com/AZX-PBC-OSS/axiom/commit/10fe3270d5395c22a96d5f18a8450a266126de57))
+* wire host capture cancellation, studio lint boundary, and test/doc parity ([#53](https://github.com/AZX-PBC-OSS/axiom/issues/53)) ([d246723](https://github.com/AZX-PBC-OSS/axiom/commit/d246723f0e383e846308a6d81e4755ed04959545))
+
 ## [0.0.13](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.12...v0.0.13) (2026-12-08)
 
 
