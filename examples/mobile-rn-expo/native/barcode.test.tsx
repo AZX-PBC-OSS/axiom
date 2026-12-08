@@ -268,7 +268,10 @@ describe('a barcode with a host scan action', () => {
     mount({ actions: { scanBarcode } });
     fireEvent.click(triggerOrThrow());
     await waitFor(() => {
-      expect(scanBarcode).toHaveBeenCalledWith('f_code', { label: 'Asset barcode' });
+      expect(scanBarcode).toHaveBeenCalledWith('f_code', {
+        label: 'Asset barcode',
+        signal: expect.any(AbortSignal),
+      });
     });
   });
 

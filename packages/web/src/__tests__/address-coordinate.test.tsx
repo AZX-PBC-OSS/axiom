@@ -385,7 +385,10 @@ describe('a coordinate editor', () => {
     mount({ field: COORDINATE, actions: { capturePosition } });
     fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
     await waitFor(() => {
-      expect(capturePosition).toHaveBeenCalledWith('f_location', { label: 'Location' });
+      expect(capturePosition).toHaveBeenCalledWith('f_location', {
+        label: 'Location',
+        signal: expect.any(AbortSignal),
+      });
     });
     cleanup();
     capturePosition.mockClear();
@@ -447,6 +450,7 @@ describe('a coordinate editor', () => {
       expect(capturePosition).toHaveBeenCalledWith('f_location', {
         label: 'Location',
         rowKey: 'stop-south',
+        signal: expect.any(AbortSignal),
       });
     });
   });

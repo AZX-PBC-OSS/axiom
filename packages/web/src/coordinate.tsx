@@ -289,6 +289,7 @@ export function CoordinateEditor({
   };
   const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     if (editVersion !== manualEditVersion.current) {
       // The reader typed the point while this request was pending. The request is over, so the
       // control stops claiming to wait, and its fix cannot replace the typed answer.
@@ -347,6 +348,7 @@ export function CoordinateEditor({
   };
   const failure = (error: unknown, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     if (editVersion !== manualEditVersion.current) {
       setState(IDLE);
       return;
@@ -359,8 +361,9 @@ export function CoordinateEditor({
   };
   const capture = (): void => {
     if (capturePosition === undefined) return;
+    const controller = new AbortController();
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin();
+    const attempt = asyncBinding.begin(() => controller.abort());
     setState({ kind: 'requesting' });
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
@@ -368,6 +371,7 @@ export function CoordinateEditor({
       void capturePosition(fieldId, {
         label,
         ...(rowKey === undefined ? {} : { rowKey }),
+        signal: controller.signal,
       }).then(
         (result) => settle(result, editVersion, attempt),
         (error: unknown) => failure(error, editVersion, attempt),

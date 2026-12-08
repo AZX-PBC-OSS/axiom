@@ -44,6 +44,8 @@ export interface MediaCaptureRequest {
   readonly maxBytes?: number;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
   readonly rowKey?: string | number;
+  /** Aborts when the capture stops mattering; check `aborted` before opening a picker. */
+  readonly signal?: AbortSignal;
 }
 
 /** The context a capture action passes, so a host dialog can name the field and row it signs for. */
@@ -51,6 +53,8 @@ export interface SignatureCaptureRequest {
   readonly label?: string;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
   readonly rowKey?: string | number;
+  /** Aborts when the capture stops mattering; dismiss the signing dialog when it fires. */
+  readonly signal?: AbortSignal;
 }
 
 /** The context a scan action passes, so a host scanner can name the field and row it reads for. */
@@ -58,6 +62,8 @@ export interface BarcodeScanRequest {
   readonly label?: string;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
   readonly rowKey?: string | number;
+  /** Aborts when the scan stops mattering; release the scanner when it fires. */
+  readonly signal?: AbortSignal;
 }
 
 /** The context a position capture passes, so a host prompt can name the field and row it reads for. */
@@ -65,6 +71,8 @@ export interface PositionCaptureRequest {
   readonly label?: string;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
   readonly rowKey?: string | number;
+  /** Aborts when the capture stops mattering; stop the location request when it fires. */
+  readonly signal?: AbortSignal;
 }
 
 /**

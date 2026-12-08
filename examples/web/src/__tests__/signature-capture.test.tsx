@@ -84,7 +84,10 @@ describe('a captured signature control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign field.signature' }));
     // The renderer passes the label it painted, so the host's capture ceremony names the field.
     await vi.waitFor(() =>
-      expect(capture).toHaveBeenCalledWith('f_signature', { label: 'field.signature' }),
+      expect(capture).toHaveBeenCalledWith('f_signature', {
+        label: 'field.signature',
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
 

@@ -59,6 +59,7 @@ import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
 import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
+import { createHostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
 import type {
@@ -1463,6 +1464,7 @@ function SignatureEntry({
   }
   const settle = (detail: string | undefined, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setPending(false);
     setFailure(detail);
@@ -1478,10 +1480,20 @@ function SignatureEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    const attempt = asyncBinding.begin();
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a capture must not open one: state the localized refusal.
+      inFlight.current = false;
+      setPending(false);
+      setFailure(copy.signerFailed());
+      return;
+    }
+    const { controller } = created;
+    const attempt = asyncBinding.begin(() => controller.abort());
     const request: SignatureCaptureRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+      signal: controller.signal,
     };
     try {
       void captureSignature(field.fieldId, request).then(
@@ -1949,7 +1961,16 @@ function MediaEntryCore({
     inFlightRef.current = true;
     setPending(true);
     setFailure(undefined);
-    const attempt = asyncBinding.begin();
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a capture must not open one: state the localized refusal.
+      inFlightRef.current = false;
+      setPending(false);
+      setFailure({ kind: 'failed', sentence: copy.mediaFailed() });
+      return;
+    }
+    const { controller } = created;
+    const attempt = asyncBinding.begin(() => controller.abort());
     const { accept, minBytes, maxBytes } = node.declaration;
     const request: MediaCaptureRequest = {
       label,
@@ -1957,6 +1978,7 @@ function MediaEntryCore({
       ...(accept === undefined ? {} : { accept }),
       ...(minBytes === undefined ? {} : { minBytes }),
       ...(maxBytes === undefined ? {} : { maxBytes }),
+      signal: controller.signal,
     };
     invokeMediaCapture(
       captureMedia,
@@ -1964,6 +1986,7 @@ function MediaEntryCore({
       request,
       (reference) => {
         if (!asyncBinding.owns(attempt)) return;
+        asyncBinding.finish(attempt);
         inFlightRef.current = false;
         setPending(false);
         if (reference === undefined) return;
@@ -1999,6 +2022,7 @@ function MediaEntryCore({
       },
       (error) => {
         if (!asyncBinding.owns(attempt)) return;
+        asyncBinding.finish(attempt);
         inFlightRef.current = false;
         setPending(false);
         setFailure(mediaFailureOf(error, copy));
@@ -2162,11 +2186,21 @@ function BarcodeEntry({
     if (scanBarcode === undefined || inFlight.current) return;
     inFlight.current = true;
     setScanning(true);
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a scan must not open one: state the localized refusal.
+      inFlight.current = false;
+      setScanning(false);
+      setFailure({});
+      return;
+    }
+    const { controller } = created;
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin();
+    const attempt = asyncBinding.begin(() => controller.abort());
     const request: BarcodeScanRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+      signal: controller.signal,
     };
     invokeBarcodeScan(
       scanBarcode,
@@ -2174,6 +2208,7 @@ function BarcodeEntry({
       request,
       (scanned) => {
         if (!asyncBinding.owns(attempt)) return;
+        asyncBinding.finish(attempt);
         inFlight.current = false;
         setScanning(false);
         // A newer manual answer owns the field. The old scan still settles its pending state, but
@@ -2193,6 +2228,7 @@ function BarcodeEntry({
       },
       (error) => {
         if (!asyncBinding.owns(attempt)) return;
+        asyncBinding.finish(attempt);
         inFlight.current = false;
         setScanning(false);
         if (editVersion !== manualEditVersion.current) return;
@@ -2557,6 +2593,7 @@ function PositionEntry({
 
   const fail = (sentence: string, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setPending(false);
     if (editVersion !== manualEditVersion.current) return;
@@ -2564,6 +2601,7 @@ function PositionEntry({
   };
   const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setPending(false);
     if (editVersion !== manualEditVersion.current) return;
@@ -2598,11 +2636,21 @@ function PositionEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const created = createHostAbortController();
+    if (created.outcome === 'unavailable') {
+      // A device that cannot cancel a position request must not open one: state the localized refusal.
+      inFlight.current = false;
+      setPending(false);
+      setFailure(copy.positionFailed());
+      return;
+    }
+    const { controller } = created;
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin();
+    const attempt = asyncBinding.begin(() => controller.abort());
     const request: PositionCaptureRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+      signal: controller.signal,
     };
     try {
       void capturePosition(field.fieldId, request).then(

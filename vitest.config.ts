@@ -122,13 +122,14 @@ export default defineConfig({
         // Generated tables are emitted from the metaschema by `pnpm metaschema:gen`;
         // they are data with no hand-written behaviour to regress.
         'packages/*/dist/**/*.generated.js',
-        // React Native component modules import `react-native` (Flow syntax) and cannot be
-        // executed without the `react-native-web` alias owned by
-        // `examples/mobile-rn-expo/vitest.config.mts`. `pnpm coverage` runs that native pass
-        // right after this one with dedicated thresholds over these ten modules, while the pure
-        // native modules (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here.
-        // `display.js` is a hook only mounted components call, so it mounts in that lane rather
-        // than this one.
+        // Native UI modules and their internal helpers execute in the mounted device lane owned
+        // by `examples/mobile-rn-expo/vitest.config.mts`, where `react-native` resolves through
+        // `react-native-web`. `pnpm coverage` runs that native pass right after this one with
+        // dedicated thresholds over these eleven modules, while the pure native modules
+        // (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here. `capture.js` and
+        // `display.js` are internal helpers reached only through mounted components, so they are
+        // measured in the device lane rather than this one.
+        'packages/native/dist/capture.js',
         'packages/native/dist/configurator.js',
         'packages/native/dist/controls.js',
         'packages/native/dist/display.js',

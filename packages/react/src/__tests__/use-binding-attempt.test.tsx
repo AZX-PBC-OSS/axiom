@@ -37,10 +37,10 @@ function current(attempts: readonly BindingAttempt[]): BindingAttempt {
 }
 
 /** Starts one interaction inside a React act scope, and answers the epoch it owns. */
-function begin(attempt: BindingAttempt): number {
+function begin(attempt: BindingAttempt, onAbort?: () => void): number {
   let epoch = 0;
   act(() => {
-    epoch = attempt.begin();
+    epoch = attempt.begin(onAbort);
   });
   return epoch;
 }
@@ -129,5 +129,165 @@ describe('an asynchronous interaction owns its answer', () => {
     expect(later).not.toBe(earlier);
     expect(current(attempts).owns(earlier)).toBe(false);
     expect(current(attempts).owns(later)).toBe(true);
+  });
+});
+
+describe('an interaction cancels the host work it no longer needs', () => {
+  it('aborts the previous interaction when a newer one begins', () => {
+    const attempts: BindingAttempt[] = [];
+    render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={() => {}}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    const firstAbort = vi.fn<() => void>();
+    begin(current(attempts), firstAbort);
+    const secondAbort = vi.fn<() => void>();
+    begin(current(attempts), secondAbort);
+
+    expect(firstAbort).toHaveBeenCalledTimes(1);
+    expect(secondAbort).not.toHaveBeenCalled();
+  });
+
+  it('keeps a re-entrant interaction current when an abort listener begins one', () => {
+    const attempts: BindingAttempt[] = [];
+    const mounted = render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={() => {}}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    let reentrant: number | undefined;
+    const reentrantAbort = vi.fn<() => void>();
+    const superseded = begin(current(attempts), () => {
+      reentrant = begin(current(attempts), reentrantAbort);
+    });
+    const superseding = begin(current(attempts), () => {});
+
+    if (reentrant === undefined) throw new Error('the abort listener never began an interaction');
+    // The outer `begin` owns the epoch it took, not the one its listener installed afterwards.
+    expect(reentrant).toBeGreaterThan(superseding);
+    expect(current(attempts).owns(superseding)).toBe(false);
+    expect(current(attempts).owns(reentrant)).toBe(true);
+    expect(current(attempts).owns(superseded)).toBe(false);
+
+    mounted.unmount();
+    expect(reentrantAbort).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores the resting state before it tells the host the writer changed', () => {
+    const attempts: BindingAttempt[] = [];
+    const order: string[] = [];
+    const retire = vi.fn<() => void>(() => {
+      order.push('retire');
+    });
+    const { rerender } = render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={retire}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    let ownedInsideAbort: boolean | undefined;
+    const first = begin(current(attempts), () => {
+      order.push('abort');
+      ownedInsideAbort = current(attempts).owns(first);
+    });
+    rerender(
+      <AttemptRecorder
+        writer="record-b"
+        retire={retire}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    expect(retire).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['retire', 'abort']);
+    expect(ownedInsideAbort).toBe(false);
+  });
+
+  it('aborts an in-flight interaction on unmount without retiring the binding', () => {
+    const attempts: BindingAttempt[] = [];
+    const retire = vi.fn<() => void>();
+    const mounted = render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={retire}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    const abort = vi.fn<() => void>();
+    begin(current(attempts), abort);
+    mounted.unmount();
+
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(retire).not.toHaveBeenCalled();
+  });
+
+  it('releases a settled interaction without aborting it', () => {
+    const attempts: BindingAttempt[] = [];
+    const mounted = render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={() => {}}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    const abort = vi.fn<() => void>();
+    const settled = begin(current(attempts), abort);
+    act(() => {
+      current(attempts).finish(settled);
+    });
+    mounted.unmount();
+
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it('never releases a newer interaction from a stale finish', () => {
+    const attempts: BindingAttempt[] = [];
+    const mounted = render(
+      <AttemptRecorder
+        writer="record-a"
+        retire={() => {}}
+        onAttempt={(next) => attempts.push(next)}
+      />,
+    );
+
+    const settled = begin(current(attempts), () => {});
+    const abort = vi.fn<() => void>();
+    begin(current(attempts), abort);
+    act(() => {
+      current(attempts).finish(settled);
+    });
+    mounted.unmount();
+
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts an interaction exactly once when StrictMode replays the effects', () => {
+    const attempts: BindingAttempt[] = [];
+    const abort = vi.fn<() => void>();
+    const mounted = render(
+      <StrictMode>
+        <AttemptRecorder
+          writer="record-a"
+          retire={() => {}}
+          onAttempt={(next) => attempts.push(next)}
+        />
+      </StrictMode>,
+    );
+
+    begin(current(attempts), abort);
+    mounted.unmount();
+
+    expect(abort).toHaveBeenCalledTimes(1);
   });
 });

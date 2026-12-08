@@ -7,12 +7,15 @@ import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
+  HostAbortSignal as NativeHostAbortSignal,
   HostActions as NativeHostActions,
   HostPositionResult as NativeHostPositionResult,
+  MediaCaptureRequest as NativeMediaCaptureRequest,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
   NativeViewportProviderProps,
   PositionCaptureRequest as NativePositionCaptureRequest,
+  SignatureCaptureRequest as NativeSignatureCaptureRequest,
 } from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
@@ -593,16 +596,26 @@ describe('the web host door', () => {
     expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{
       readonly label?: string;
       readonly rowKey?: string | number;
+      readonly signal?: AbortSignal;
     }>();
     expectTypeOf<SignatureCaptureRequest>().toEqualTypeOf<{
       readonly label?: string;
       readonly rowKey?: string | number;
+      readonly signal?: AbortSignal;
     }>();
     expectTypeOf<PositionCaptureRequest>().toEqualTypeOf<{
       readonly label?: string;
       readonly rowKey?: string | number;
+      readonly signal?: AbortSignal;
     }>();
-    expectTypeOf<MediaCaptureRequest['rowKey']>().toEqualTypeOf<string | number | undefined>();
+    expectTypeOf<MediaCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly accept?: readonly string[];
+      readonly minBytes?: number;
+      readonly maxBytes?: number;
+      readonly rowKey?: string | number;
+      readonly signal?: AbortSignal;
+    }>();
     expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
       ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
     >();
@@ -635,10 +648,11 @@ describe('the native host doors', () => {
     >();
   });
 
-  it('publishes the scan and position requests and optional capabilities as types', () => {
+  it('publishes the capture requests and optional capabilities as types', () => {
     expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{
       readonly label?: string;
       readonly rowKey?: string | number;
+      readonly signal?: NativeHostAbortSignal;
     }>();
     expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
       | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
@@ -647,7 +661,37 @@ describe('the native host doors', () => {
     expectTypeOf<NativePositionCaptureRequest>().toEqualTypeOf<{
       readonly label?: string;
       readonly rowKey?: string | number;
+      readonly signal?: NativeHostAbortSignal;
     }>();
+    expectTypeOf<NativeSignatureCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+      readonly signal?: NativeHostAbortSignal;
+    }>();
+    expectTypeOf<NativeMediaCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+      readonly accept?: readonly string[];
+      readonly minBytes?: number;
+      readonly maxBytes?: number;
+      readonly signal?: NativeHostAbortSignal;
+    }>();
+    expectTypeOf<NativeHostAbortSignal>().toEqualTypeOf<{
+      readonly aborted: boolean;
+      readonly reason?: unknown;
+      addEventListener(
+        type: 'abort',
+        listener: () => void,
+        options?: boolean | { readonly once?: boolean },
+      ): void;
+      removeEventListener(type: 'abort', listener: () => void, options?: boolean): void;
+    }>();
+    expectTypeOf<AbortSignal>().toExtend<NativeHostAbortSignal>();
+    // The signal's shape is declared here because the renderer has no ambient host types; only
+    // the type crosses the door, never a value under that name.
+    expect(exportedNamesFromModule('packages/native/dist/index.js')).not.toContain(
+      'HostAbortSignal',
+    );
     expectTypeOf<NativeHostActions['capturePosition']>().toEqualTypeOf<
       | ((
           fieldId: string,

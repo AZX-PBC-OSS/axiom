@@ -462,7 +462,9 @@ describe('the default fixture list', () => {
     await waitFor(() => {
       expect(screen.getByLabelText(copy.removeMedia('Voice note'))).toBeDefined();
     });
-    expect(requests).toEqual([{ label: 'Voice note', accept: ['audio/*'] }]);
+    expect(requests).toEqual([
+      { label: 'Voice note', accept: ['audio/*'], signal: expect.any(AbortSignal) },
+    ]);
     openFixture('barcode-entry');
     expect(screen.getByLabelText(copy.scanBarcode('Asset barcode'))).toBeDefined();
   });

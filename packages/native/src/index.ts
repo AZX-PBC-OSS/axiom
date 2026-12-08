@@ -14,6 +14,7 @@ export { Control } from './fields.js';
 export { HostActionsContext, useHostActions } from './host.js';
 export type {
   BarcodeScanRequest,
+  HostAbortSignal,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,
