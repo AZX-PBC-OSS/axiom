@@ -321,6 +321,7 @@ export type ProviderProps = FormProviderProps;
 - **`valueDisplay`:** Formats non-editable values (such as booleans and lists) without hardcoding English. Memoize or hoist this function so provider re-renders do not re-derive bindings.
 - **`showErrors`:** Controls UI error visibility (`'touched'`, `'always'`, `'submit'`) without affecting rule evaluation or submission verdicts.
 - **`maskedDisplay`:** Supplies static placeholder text for masked values without inspecting the underlying secret or its length.
+- **`onPublish`:** Observes every committed-state publish: what the publish notified and what the pass behind it evaluated. A control that writes from its own layout effect is reported to the callback the carrying render states, before any passive effect runs, and a commit's change reaches it once rather than twice. Intended for tests and development tooling rather than as a state channel.
 - **Common pitfalls:** Read `field.text` or `useFieldValue` instead of formatting `field.value` ad hoc; keep `read_only` inputs focusable (do not equate `disabled` with `!mayWrite`); pass a deterministic `idFactory` (such as `seededIdFactory`) for SSR hydration stability.
 
 ### 4.4 Web renderer customization (`@azx-pbc/axiom-web`)

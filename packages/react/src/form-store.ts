@@ -431,6 +431,18 @@ export class FormStore {
       }
     | undefined;
   private previewed: FormCandidate | undefined;
+  /**
+   * Whether committed state has moved without a publish delivering it.
+   *
+   * A provider adopts a render's candidate in the insertion phase, where notifying a subscriber
+   * is not allowed, and delivers the change at the layout boundary. A publish a control raised in
+   * between derives every channel from the same committed state, so it delivers the change too.
+   * `markChanged()` records this publish debt for `flushPendingPublish()` unless the caller
+   * publishes immediately; `pendingPublish` stays separate from `snapshotEpoch` because
+   * repaint-only updates (`blur`, submit bookkeeping) advance the epoch without owing a
+   * committed-state publish.
+   */
+  private pendingPublish = false;
   private hostOverrides: FormStoreOverrides;
   private imperativeOverlay: AccessOverlay | undefined;
   /** Inputs an event handler installed, which stay in force while the props name none. */
@@ -834,6 +846,9 @@ export class FormStore {
    * from the engine's own last-pass trace.
    */
   publish(): void {
+    // Cleared before any listener runs, so a commit a listener raises re-entrantly is still
+    // pending when this publish returns rather than being swallowed by it.
+    this.pendingPublish = false;
     // Sticky reveals are session history, so they are reconciled at the first moment committed
     // state is read as a whole: before any subscriber derives. A binding whose failure is still
     // true keeps its painted key; a binding whose failure was corrected drops it here, which is
@@ -906,6 +921,19 @@ export class FormStore {
    */
   observePublishes(listener: ((trace: PublishTrace) => void) | undefined): void {
     this.publishListener = listener;
+  }
+
+  /**
+   * Delivers the publish committed state still owes, unless a publish already carried it.
+   *
+   * A provider commits a render's candidate in the insertion phase, where notifying a subscriber
+   * is not allowed, so it delivers the change at the layout boundary. A control that wrote from
+   * its own layout effect published first, and that publish derived every channel from the same
+   * committed state; delivering a second one would only repeat it.
+   */
+  flushPendingPublish(): void {
+    if (!this.pendingPublish) return;
+    this.publish();
   }
 
   /**
@@ -2742,13 +2770,15 @@ export class FormStore {
   }
 
   /**
-   * Records that committed state moved on: nothing previewed survives it, and the next read
-   * re-derives. A caller that publishes does so deliberately, so a reconfigure applied during a
-   * render stays silent until the commit boundary delivers it.
+   * Records that committed state moved on: nothing previewed survives it, the next read
+   * re-derives, and the change is owed to subscribers until a publish delivers it. A caller that
+   * publishes does so deliberately, so a reconfigure applied during a render stays silent until
+   * the commit boundary delivers it.
    */
   private markChanged(): void {
     this.previewed = undefined;
     this.snapshotEpoch += 1;
+    this.pendingPublish = true;
   }
 
   /** One committed-state change, delivered to its subscribers now. */
