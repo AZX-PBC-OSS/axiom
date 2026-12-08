@@ -1429,12 +1429,14 @@ function SignatureEntry({
   }
   const settle = (detail: string | undefined, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setPending(false);
     setFailure(detail);
   };
   const fail = (error: unknown, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setPending(false);
     setFailure(
@@ -1446,13 +1448,15 @@ function SignatureEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    const attempt = asyncBinding.begin();
+    const controller = new AbortController();
+    const attempt = asyncBinding.begin(() => controller.abort());
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
       void captureSignature(field.fieldId, {
         label,
         ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+        signal: controller.signal,
       }).then(
         (detail) => settle(detail, attempt),
         (error: unknown) => fail(error, attempt),
@@ -2614,7 +2618,8 @@ function MediaEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    const attempt = asyncBinding.begin();
+    const controller = new AbortController();
+    const attempt = asyncBinding.begin(() => controller.abort());
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2622,11 +2627,13 @@ function MediaEntry({
         ...(minBytes === undefined ? {} : { minBytes }),
         ...(maxBytes === undefined ? {} : { maxBytes }),
         ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+        signal: controller.signal,
       }).then(
         (reference) => {
           // A picker can outlive the control or record that opened it. Its answer belongs to
           // neither a later binding nor a reset session.
           if (!asyncBinding.owns(attempt)) return;
+          asyncBinding.finish(attempt);
           inFlight.current = false;
           setPending(false);
           if (reference === undefined) return;
@@ -2639,6 +2646,7 @@ function MediaEntry({
         },
         (error: unknown) => {
           if (!asyncBinding.owns(attempt)) return;
+          asyncBinding.finish(attempt);
           inFlight.current = false;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
@@ -2646,6 +2654,7 @@ function MediaEntry({
       );
     } catch (error) {
       if (!asyncBinding.owns(attempt)) return;
+      asyncBinding.finish(attempt);
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
@@ -2899,7 +2908,8 @@ function MediaListEntryCore({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
-    const attempt = asyncBinding.begin();
+    const controller = new AbortController();
+    const attempt = asyncBinding.begin(() => controller.abort());
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2907,9 +2917,11 @@ function MediaListEntryCore({
         ...(minBytes === undefined ? {} : { minBytes }),
         ...(maxBytes === undefined ? {} : { maxBytes }),
         ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+        signal: controller.signal,
       }).then(
         (reference) => {
           if (!asyncBinding.owns(attempt)) return;
+          asyncBinding.finish(attempt);
           inFlight.current = false;
           setPending(false);
           if (reference === undefined) return;
@@ -2922,6 +2934,7 @@ function MediaListEntryCore({
         },
         (error: unknown) => {
           if (!asyncBinding.owns(attempt)) return;
+          asyncBinding.finish(attempt);
           inFlight.current = false;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
@@ -2929,6 +2942,7 @@ function MediaListEntryCore({
       );
     } catch (error) {
       if (!asyncBinding.owns(attempt)) return;
+      asyncBinding.finish(attempt);
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
@@ -3617,6 +3631,7 @@ function BarcodeEntry({
   };
   const settle = (scanned: unknown, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
     // a string is a decoded code; in particular, null must not become the authored empty value.
     if (scanned !== undefined && typeof scanned !== 'string') {
@@ -3634,6 +3649,7 @@ function BarcodeEntry({
   };
   const fail = (error: unknown, editVersion: number, attempt: number): void => {
     if (!asyncBinding.owns(attempt)) return;
+    asyncBinding.finish(attempt);
     inFlight.current = false;
     setScanning(false);
     if (editVersion !== manualEditVersion.current) return;
@@ -3646,12 +3662,14 @@ function BarcodeEntry({
     if (scanBarcode === undefined || inFlight.current) return;
     inFlight.current = true;
     setScanning(true);
+    const controller = new AbortController();
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin();
+    const attempt = asyncBinding.begin(() => controller.abort());
     try {
       void scanBarcode(field.fieldId, {
         label,
         ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+        signal: controller.signal,
       }).then(
         (scanned) => settle(scanned, editVersion, attempt),
         (error: unknown) => fail(error, editVersion, attempt),

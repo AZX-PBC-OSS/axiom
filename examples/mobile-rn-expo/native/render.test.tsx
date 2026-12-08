@@ -660,7 +660,10 @@ describe('the device adapters host capabilities', () => {
     );
     fireEvent.click(screen.getByLabelText('Sign field.signature (required)'));
     await waitFor(() =>
-      expect(capture).toHaveBeenCalledWith('f_signature', { label: 'field.signature' }),
+      expect(capture).toHaveBeenCalledWith('f_signature', {
+        label: 'field.signature',
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
 
@@ -2637,35 +2640,44 @@ describe('host action rowKey forwarding', () => {
     });
 
     const topMediaReq = captureMedia.mock.calls[0]?.[1];
-    expect(topMediaReq).toEqual({ label: 'Top photo', accept: ['image/jpeg'] });
+    expect(topMediaReq).toEqual({
+      label: 'Top photo',
+      accept: ['image/jpeg'],
+      signal: expect.any(AbortSignal),
+    });
     expect('rowKey' in (topMediaReq ?? {})).toBe(false);
     expect(captureMedia.mock.calls[1]).toEqual([
       'f_row_photo',
-      { label: 'Stop photo', rowKey: 'dock_a', accept: ['image/jpeg'] },
+      {
+        label: 'Stop photo',
+        rowKey: 'dock_a',
+        accept: ['image/jpeg'],
+        signal: expect.any(AbortSignal),
+      },
     ]);
 
     const topSigReq = captureSignature.mock.calls[0]?.[1];
-    expect(topSigReq).toEqual({ label: 'Top signature' });
+    expect(topSigReq).toEqual({ label: 'Top signature', signal: expect.any(AbortSignal) });
     expect('rowKey' in (topSigReq ?? {})).toBe(false);
     expect(captureSignature.mock.calls[1]).toEqual([
       'f_row_sig',
-      { label: 'Stop signature', rowKey: 'dock_a' },
+      { label: 'Stop signature', rowKey: 'dock_a', signal: expect.any(AbortSignal) },
     ]);
 
     const topScanReq = scanBarcode.mock.calls[0]?.[1];
-    expect(topScanReq).toEqual({ label: 'Top barcode' });
+    expect(topScanReq).toEqual({ label: 'Top barcode', signal: expect.any(AbortSignal) });
     expect('rowKey' in (topScanReq ?? {})).toBe(false);
     expect(scanBarcode.mock.calls[1]).toEqual([
       'f_row_code',
-      { label: 'Stop barcode', rowKey: 'dock_a' },
+      { label: 'Stop barcode', rowKey: 'dock_a', signal: expect.any(AbortSignal) },
     ]);
 
     const topPosReq = capturePosition.mock.calls[0]?.[1];
-    expect(topPosReq).toEqual({ label: 'Top position' });
+    expect(topPosReq).toEqual({ label: 'Top position', signal: expect.any(AbortSignal) });
     expect('rowKey' in (topPosReq ?? {})).toBe(false);
     expect(capturePosition.mock.calls[1]).toEqual([
       'f_row_pos',
-      { label: 'Stop position', rowKey: 'dock_a' },
+      { label: 'Stop position', rowKey: 'dock_a', signal: expect.any(AbortSignal) },
     ]);
   });
 });

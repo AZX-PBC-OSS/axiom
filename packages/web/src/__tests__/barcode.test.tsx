@@ -143,7 +143,10 @@ describe('a barcode with a host scan action', () => {
     mount({ actions: { scanBarcode } });
     fireEvent.click(trigger());
     await waitFor(() => {
-      expect(scanBarcode).toHaveBeenCalledWith('f_value', { label: 'Serial number' });
+      expect(scanBarcode).toHaveBeenCalledWith('f_value', {
+        label: 'Serial number',
+        signal: expect.any(AbortSignal),
+      });
     });
   });
 
@@ -209,6 +212,7 @@ describe('a barcode with a host scan action', () => {
       expect(scanBarcode).toHaveBeenCalledWith('f_code', {
         label: 'Serial number',
         rowKey: 'bin-2',
+        signal: expect.any(AbortSignal),
       });
     });
   });

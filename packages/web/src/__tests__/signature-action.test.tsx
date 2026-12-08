@@ -128,7 +128,10 @@ describe('a signature binding', () => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(captureSignature).toHaveBeenCalledTimes(1);
-    expect(captureSignature).toHaveBeenCalledWith('f_signature', { label: 'l.signature' });
+    expect(captureSignature).toHaveBeenCalledWith('f_signature', {
+      label: 'l.signature',
+      signal: expect.any(AbortSignal),
+    });
     expect(button.disabled).toBe(true);
     expect(button.getAttribute('aria-busy')).toBe('true');
 
@@ -291,6 +294,7 @@ describe('a signature binding', () => {
       expect(captureSignature).toHaveBeenCalledWith('f_signature', {
         label: 'l.signature',
         rowKey: 'row-beta',
+        signal: expect.any(AbortSignal),
       });
     });
   });

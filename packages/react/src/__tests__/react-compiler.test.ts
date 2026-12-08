@@ -151,7 +151,19 @@ interface LoggedEvent {
   readonly event: LoggerEvent;
 }
 
+/**
+ * One module's compiler events, computed once.
+ *
+ * The sweep is CPU-bound and three cases ask the same question of the same source, so compiling
+ * each module again per case would triple the gate's cost for no new evidence. The cache is keyed
+ * by the repository-relative file, and the transform is pure over the source the module record
+ * carries.
+ */
+const COMPILED = new Map<string, readonly LoggedEvent[]>();
+
 function compile(module: SourceModule): readonly LoggedEvent[] {
+  const cached = COMPILED.get(module.file);
+  if (cached !== undefined) return cached;
   const logged: LoggedEvent[] = [];
   transformSync(module.source, {
     filename: module.file,
@@ -174,6 +186,7 @@ function compile(module: SourceModule): readonly LoggedEvent[] {
       ],
     ],
   });
+  COMPILED.set(module.file, logged);
   return logged;
 }
 

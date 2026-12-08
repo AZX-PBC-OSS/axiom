@@ -2116,6 +2116,7 @@ describe('typed host capture action ports', () => {
         label: 'Site photo',
         accept: ['image/jpeg'],
         maxBytes: 5_000_000,
+        signal: expect.any(AbortSignal),
       });
       expect(JSON.parse(valueOf('f_photo'))).toEqual(captured);
     });
@@ -2404,10 +2405,24 @@ describe('typed host capture action ports', () => {
     expect(await screen.findByText(/Le fichier est une vidéo MP4/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
+    // The refusal can paint before react-native-web's passive effect re-arms Pressable. Wait for
+    // the trigger and flush that effect before the next press instead of clicking a stale responder.
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('Site photo: Joindre un fichier').getAttribute('aria-disabled'),
+      ).not.toBe('true'),
+    );
+    await act(async () => {});
     fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/le minimum est 1 ko/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('Site photo: Joindre un fichier').getAttribute('aria-disabled'),
+      ).not.toBe('true'),
+    );
+    await act(async () => {});
     fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/la limite est 5 Mo/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
@@ -3772,7 +3787,10 @@ describe('a signature capture', () => {
     const sign = screen.getByLabelText('Sign Note');
     fireEvent.click(sign);
 
-    expect(captureSignature).toHaveBeenCalledWith('f_sig', { label: 'Note' });
+    expect(captureSignature).toHaveBeenCalledWith('f_sig', {
+      label: 'Note',
+      signal: expect.any(AbortSignal),
+    });
     // The signer's sheet is open: a second press must not start a ceremony that would race the
     // first one over the same attestation.
     expect(sign.getAttribute('aria-disabled')).toBe('true');

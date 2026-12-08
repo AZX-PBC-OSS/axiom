@@ -1682,6 +1682,7 @@ describe('media capture rejection-after-reset, rejection-after-revocation, and r
       expect(captureMedia).toHaveBeenCalledWith('f_voice', {
         label: 'Voice note',
         rowKey: 'visit-9',
+        signal: expect.any(AbortSignal),
       });
     });
     scalarView.unmount();
@@ -1709,6 +1710,7 @@ describe('media capture rejection-after-reset, rejection-after-revocation, and r
       expect(captureMedia).toHaveBeenCalledWith('f_photos', {
         label: 'Photos',
         rowKey: 'visit-12',
+        signal: expect.any(AbortSignal),
       });
     });
     listView.unmount();
@@ -1729,7 +1731,10 @@ describe('media capture rejection-after-reset, rejection-after-revocation, and r
     );
     fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
     await waitFor(() => {
-      expect(captureMedia).toHaveBeenCalledWith('f_photos', { label: 'Photos' });
+      expect(captureMedia).toHaveBeenCalledWith('f_photos', {
+        label: 'Photos',
+        signal: expect.any(AbortSignal),
+      });
     });
   });
 });

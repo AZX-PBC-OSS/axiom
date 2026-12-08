@@ -271,7 +271,7 @@ export function mountControl(
 }
 
 /** The record the session holds, read through the binding rather than through the markup. */
-function FieldValueReader(): ReactElement {
+export function FieldValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
