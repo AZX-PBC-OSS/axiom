@@ -472,6 +472,22 @@ describe('propertyNames', () => {
     expect(diagnostic.detail).toContain('EN_us');
     expect(diagnostic.instancePath).toEqual(['messages', 'm_ok']);
   });
+
+  it('bounds an over-long undeclared root member name in unevaluatedProperties detail', () => {
+    const prefix = `${'u'.repeat(63)}\u{1F600}`;
+    const longMember = `${prefix}${'z'.repeat(120)}`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        rules: [],
+        [longMember]: true,
+      }),
+    );
+    expect(diagnostic.keyword).toBe('unevaluatedProperties');
+    expect(diagnostic.detail).toContain(`\`${prefix}...\``);
+    expect(diagnostic.detail).not.toContain('z'.repeat(20));
+  });
 });
 
 describe('per-variant node closure', () => {

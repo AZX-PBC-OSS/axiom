@@ -11,6 +11,27 @@ export function codePointLength(text: string): number {
   return Array.from(text).length;
 }
 
+/**
+ * Truncates `text` to at most `maxCodePoints` Unicode code points, appending `suffix` when
+ * truncated, without splitting UTF-16 surrogate pairs.
+ */
+export function truncateCodePoints(
+  text: string,
+  maxCodePoints: number,
+  suffix: string = '...',
+): string {
+  if (text.length <= maxCodePoints) return text;
+  // Streaming with `codePointAt` avoids materialising an `Array.from` buffer over megabyte-scale untrusted strings.
+  let offset = 0;
+  let count = 0;
+  while (offset < text.length && count < maxCodePoints) {
+    const cp = text.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  return offset >= text.length ? text : `${text.slice(0, offset)}${suffix}`;
+}
+
 /** The code-point index of `find` in `text`, or `-1` when it does not occur. */
 export function codePointIndexOf(text: string, find: string): number {
   const subject = Array.from(text);

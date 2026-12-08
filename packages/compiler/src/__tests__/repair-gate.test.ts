@@ -167,6 +167,60 @@ describe('what a terminal prints', () => {
     });
 
     expect(output).toContain('table.csv: row 3: DUPLICATE_KEY:');
+    expect(output).toContain('[$.rows[2].key]');
     expect(output).toMatch(/choose a key no other row of the table states/iu);
   });
+
+  it.each([
+    {
+      name: '255-code-point joined path',
+      path: `$.rows[0].output.${'a.'.repeat(119)}`,
+      expectedPath: `$.rows[0].output.${'a.'.repeat(119)}`,
+    },
+    {
+      name: '256-code-point ASCII joined path',
+      path: `$.rows[0].output.${'a.'.repeat(119)}b`,
+      expectedPath: `$.rows[0].output.${'a.'.repeat(119)}b`,
+    },
+    {
+      name: '256-code-point joined path ending in an astral scalar',
+      path: `$.rows[0].output.${'a.'.repeat(119)}\u{1F600}`,
+      expectedPath: `$.rows[0].output.${'a.'.repeat(119)}\u{1F600}`,
+    },
+    {
+      name: '257-code-point ASCII joined path',
+      path: `$.rows[0].output.${'a.'.repeat(119)}bc`,
+      expectedPath: `$.rows[0].output.${'a.'.repeat(119)}b...`,
+    },
+    {
+      name: '257-code-point joined path with an astral scalar at code point 256',
+      path: `$.rows[0].output.${'a.'.repeat(119)}\u{1F600}z`,
+      expectedPath: `$.rows[0].output.${'a.'.repeat(119)}\u{1F600}...`,
+    },
+    {
+      name: 'over-long segments interacting with the 256-code-point total cap',
+      path: `${'a'.repeat(65)}.${'b'.repeat(65)}.${'c'.repeat(65)}.${'d'.repeat(65)}`,
+      expectedPath: `${'a'.repeat(64)}....${'b'.repeat(64)}....${'c'.repeat(64)}....${'d'.repeat(52)}...`,
+    },
+    {
+      name: 'segment truncation suffix crossing the 256-code-point cap',
+      path: `${'a.'.repeat(95)}${'d'.repeat(65)}`,
+      expectedPath: `${'a.'.repeat(95)}${'d'.repeat(64)}.....`,
+    },
+  ])(
+    'bounds dataset diagnostic paths at the 256-code-point ceiling for $name',
+    ({ path, expectedPath }) => {
+      const output = stderrOf(() => {
+        reportDatasetDiagnostics('table.json', [
+          {
+            code: 'DATASET_INVALID',
+            path,
+            detail: 'detail text',
+          },
+        ]);
+      });
+
+      expect(output).toContain(`[${expectedPath}]`);
+    },
+  );
 });

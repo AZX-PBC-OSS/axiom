@@ -1,4 +1,5 @@
 import type { DatasetDeclaration, LookupTableDocument } from '@azx-pbc/axiom-runtime';
+import { truncateCodePoints } from '../expr/values/code-points.js';
 
 /**
  * The dataset compiler's verdicts (`spec/semantics/datasets-v1.md` §1–3) and internal
@@ -85,9 +86,22 @@ const MAX_DIAGNOSTIC_PATH_CODE_POINTS = 256;
  * (yielding at most 67 code points).
  */
 export function boundedDiagnosticLabel(text: string): string {
-  const codePoints = Array.from(text);
-  if (codePoints.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return text;
-  return `${codePoints.slice(0, MAX_DIAGNOSTIC_LABEL_CODE_POINTS).join('')}...`;
+  return truncateCodePoints(text, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+}
+
+/** Bounds one `.`-delimited slice `[start, end)` to 64 code points without slicing the full segment. */
+function boundedSegment(source: string, start: number, end: number): string {
+  if (end - start <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) {
+    return source.slice(start, end);
+  }
+  let offset = start;
+  let count = 0;
+  while (offset < end && count < MAX_DIAGNOSTIC_LABEL_CODE_POINTS) {
+    const cp = source.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  return offset >= end ? source.slice(start, end) : `${source.slice(start, offset)}...`;
 }
 
 /**
@@ -96,12 +110,44 @@ export function boundedDiagnosticLabel(text: string): string {
  * Each `.`-separated segment is bounded with `boundedDiagnosticLabel`, and the joined path is
  * capped at `MAX_DIAGNOSTIC_PATH_CODE_POINTS` (256) code points (plus `...` if exceeded) on
  * code-point boundaries so UTF-16 surrogate pairs are never split. Every legal dataset path
- * (such as `$.rows[50000].output.<64-char-id>`) stays unchanged, while oversized member names
+ * (such as `$.rows[49999].output.<64-char-id>`) stays unchanged, while oversized member names
  * and pathological dotted keys are strictly bounded in CLI stderr.
  */
 export function boundedDiagnosticPath(path: string): string {
-  const bounded = path.split('.').map(boundedDiagnosticLabel).join('.');
-  const codePoints = Array.from(bounded);
-  if (codePoints.length <= MAX_DIAGNOSTIC_PATH_CODE_POINTS) return bounded;
-  return `${codePoints.slice(0, MAX_DIAGNOSTIC_PATH_CODE_POINTS).join('')}...`;
+  if (path.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return path;
+  // Stream `.`-separated segments and stop at the 257th code point so megabyte-scale untrusted
+  // paths never materialise `split('.')` or `Array.from` buffers.
+  const chunks: string[] = [];
+  let emitted = 0;
+  let start = 0;
+  let isFirst = true;
+  while (true) {
+    if (!isFirst) {
+      if (emitted === MAX_DIAGNOSTIC_PATH_CODE_POINTS) {
+        return `${chunks.join('')}...`;
+      }
+      chunks.push('.');
+      emitted += 1;
+    }
+    const dot = path.indexOf('.', start);
+    const end = dot === -1 ? path.length : dot;
+    const segment = boundedSegment(path, start, end);
+    const remaining = MAX_DIAGNOSTIC_PATH_CODE_POINTS - emitted;
+    let segOffset = 0;
+    let segCount = 0;
+    while (segOffset < segment.length && segCount < remaining) {
+      const cp = segment.codePointAt(segOffset);
+      segOffset += cp !== undefined && cp > 0xffff ? 2 : 1;
+      segCount += 1;
+    }
+    if (segOffset < segment.length) {
+      if (segOffset > 0) chunks.push(segment.slice(0, segOffset));
+      return `${chunks.join('')}...`;
+    }
+    if (segment.length > 0) chunks.push(segment);
+    emitted += segCount;
+    if (dot === -1) return chunks.join('');
+    start = dot + 1;
+    isFirst = false;
+  }
 }

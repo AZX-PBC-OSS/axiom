@@ -2,6 +2,7 @@ import { restrictedNumberTextRefusal, restrictedValueRefusal } from '@azx-pbc/ax
 import { isAlias, isMap, isNode, isPair, isScalar, isSeq, parseAllDocuments } from 'yaml';
 import type { Node, Scalar, YAMLMap } from 'yaml';
 import { documentMemberPath } from '../document-path.js';
+import { truncateCodePoints } from '../expr/values/code-points.js';
 
 /**
  * The YAML authoring front door.
@@ -78,6 +79,8 @@ const PARSE_OPTIONS = {
   logLevel: 'silent',
   prettyErrors: false,
 } as const;
+
+const MAX_MEMBER_LABEL_CODE_POINTS = 64;
 
 const DUPLICATE_KEY_CODE = 'DUPLICATE_KEY';
 const TAG_PROBLEM_CODE = 'TAG_RESOLVE_FAILED';
@@ -259,7 +262,7 @@ function parserRefusal(document: {
     return refusal(
       site?.path ?? '$',
       'duplicate_member',
-      `duplicate object member ${JSON.stringify(site?.key ?? '')}`,
+      `duplicate object member ${JSON.stringify(truncateCodePoints(site?.key ?? '', MAX_MEMBER_LABEL_CODE_POINTS))}`,
       site?.offset ?? duplicate.pos[0],
     );
   }

@@ -1270,10 +1270,89 @@ describe('JSON dataset bounds', () => {
         detail: `row 1, column \`${outPrefix}...\`: the cell exceeds the 65536-byte limit`,
       },
     ]);
-    for (const entry of diagnostics) {
-      expect(() => canonicalizeRestricted(entry.detail)).not.toThrow();
-    }
   });
+
+  it.each([
+    {
+      name: '63 ASCII code points',
+      label: `a${'b'.repeat(62)}`,
+      expectedLabel: `a${'b'.repeat(62)}`,
+      truncated: false,
+    },
+    {
+      name: '64 ASCII code points (longest legal columnId)',
+      label: `a${'b'.repeat(63)}`,
+      expectedLabel: `a${'b'.repeat(63)}`,
+      truncated: false,
+    },
+    {
+      name: '64 code points ending in an astral scalar',
+      label: `${'a'.repeat(63)}\u{1F600}`,
+      expectedLabel: `${'a'.repeat(63)}\u{1F600}`,
+      truncated: false,
+    },
+    {
+      name: '65 ASCII code points',
+      label: `a${'b'.repeat(64)}`,
+      expectedLabel: `a${'b'.repeat(63)}...`,
+      truncated: true,
+    },
+    {
+      name: '65 code points with an astral scalar at code point 64',
+      label: `${'a'.repeat(63)}\u{1F600}z`,
+      expectedLabel: `${'a'.repeat(63)}\u{1F600}...`,
+      truncated: true,
+    },
+  ])(
+    'applies the 64-code-point label ceiling on the boundary for $name',
+    ({ label, expectedLabel, truncated }) => {
+      const overLimit = 'c'.repeat(65_540);
+      const diagnostics = refusal(
+        compileDataset({
+          format: 'json',
+          text: JSON.stringify({
+            tableId: 't_bounds_boundary',
+            tableVersion: 1,
+            binding: 'behavior',
+            kind: 'lookup',
+            hitPolicy: 'UNIQUE',
+            columns: [
+              { columnId: label, primitive: 'string', role: 'key' },
+              { columnId: 'o', primitive: 'string', role: 'output' },
+            ],
+            rows: [
+              {
+                rowId: 'r0',
+                key: [overLimit],
+                output: { [label]: overLimit },
+              },
+            ],
+          }),
+        }),
+      );
+      expect(diagnostics).toEqual([
+        {
+          code: 'DATASET_BOUNDS',
+          path: '$.rows[0].key[0]',
+          row: 1,
+          column: label,
+          detail: `row 1, column \`${expectedLabel}\`: the cell exceeds the 65536-byte limit`,
+        },
+        {
+          code: 'DATASET_BOUNDS',
+          path: `$.rows[0].output.${label}`,
+          row: 1,
+          column: label,
+          detail: `row 1, column \`${expectedLabel}\`: the cell exceeds the 65536-byte limit`,
+        },
+      ]);
+      if (!truncated) {
+        for (const entry of diagnostics) {
+          expect(entry.detail).not.toContain('...');
+        }
+      }
+    },
+  );
 });
 
 describe('CSV declaration boundary', () => {

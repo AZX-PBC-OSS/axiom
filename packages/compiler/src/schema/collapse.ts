@@ -16,6 +16,7 @@
  *   in prose, so it survives as the cause and the wrapper is dropped.
  */
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
+import { truncateCodePoints } from '../expr/values/code-points.js';
 import { IDENTIFIER_PATTERN, metaschemaAt } from './pointer.js';
 import { SCHEMA_V1 } from './schema-v1.generated.js';
 import type { LocatedError } from './located.js';
@@ -61,21 +62,59 @@ function isPropertyNameChild(child: LocatedError, owners: readonly LocatedError[
   );
 }
 
+const MAX_PROPERTY_LABEL_CODE_POINTS = 64;
+const PROPERTY_NAME_PREFIX = 'Property name "';
+const PROPERTY_NAME_SUFFIX = '" does not match schema.';
+
+function extractPropertyName(error: string): string | undefined {
+  if (!error.startsWith(PROPERTY_NAME_PREFIX) || !error.endsWith(PROPERTY_NAME_SUFFIX)) {
+    return undefined;
+  }
+  return error.slice(PROPERTY_NAME_PREFIX.length, error.length - PROPERTY_NAME_SUFFIX.length);
+}
+
+function boundedPropertyNameError(error: string, rawName: string | undefined): string {
+  if (rawName === undefined) return error;
+  const bounded = truncateCodePoints(rawName, MAX_PROPERTY_LABEL_CODE_POINTS);
+  if (bounded === rawName) return error;
+  return `${PROPERTY_NAME_PREFIX}${bounded}${PROPERTY_NAME_SUFFIX}`;
+}
+
 /**
  * Every reason with each `propertyNames` child folded into its container: the container is
  * kept, with the child's own refusal appended so the message still names what the name missed,
  * and the property-name location is dropped.
  */
-function foldPropertyNames(located: readonly LocatedError[]): readonly LocatedError[] {
+function foldPropertyNames(
+  located: readonly LocatedError[],
+  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  schema: Schema,
+): readonly LocatedError[] {
   const owners = located.filter(({ unit }) => unit.keyword === 'propertyNames');
   if (owners.length === 0) return located;
   return located.flatMap((entry) => {
     if (isPropertyNameChild(entry, owners)) return [];
     if (entry.unit.keyword !== 'propertyNames') return [entry];
-    const child = located.find((candidate) => isPropertyNameChild(candidate, [entry]));
-    if (child === undefined) return [entry];
+    const rawName = extractPropertyName(entry.unit.error);
+    const ownerError = boundedPropertyNameError(entry.unit.error, rawName);
+    const children = located.filter((candidate) => isPropertyNameChild(candidate, [entry]));
+    const matchedByName =
+      rawName === undefined
+        ? children
+        : children.filter((candidate) => candidate.at[candidate.at.length - 1] === rawName);
+    const candidates = matchedByName.length > 0 ? matchedByName : children;
+    const child =
+      candidates.find((candidate) => !PASS_THROUGH_KEYWORDS.has(candidate.unit.keyword)) ??
+      candidates[0];
+    if (child === undefined) {
+      return [{ unit: { ...entry.unit, error: ownerError }, at: entry.at }];
+    }
+    const childCause = causeOf(child.unit, child.at, members, schema);
     return [
-      { unit: { ...entry.unit, error: `${entry.unit.error} ${child.unit.error}` }, at: entry.at },
+      {
+        unit: { ...entry.unit, error: `${ownerError} ${childCause.error}` },
+        at: entry.at,
+      },
     ];
   });
 }
@@ -109,16 +148,22 @@ function causeOf(
   if (unit.keyword !== 'false') return unit;
   // The validator quotes the member's own spelling, not its JSON escape, so the name is
   // matched as it appears in the document (`Property "extra" does not match …`).
-  const member = `"${at[at.length - 1] ?? ''}"`;
+  const rawMember = at[at.length - 1] ?? '';
+  const member = `"${rawMember}"`;
   const container = members
     .get(locationKey(at.slice(0, -1)))
     ?.find((candidate) => candidate.error.includes(member));
   if (container === undefined) return unit;
+  const boundedMember = truncateCodePoints(rawMember, MAX_PROPERTY_LABEL_CODE_POINTS);
+  const error =
+    boundedMember === rawMember
+      ? container.error
+      : container.error.replace(member, () => `"${boundedMember}"`);
   return {
     ...unit,
     keyword: container.keyword,
     keywordLocation: container.keywordLocation,
-    error: container.error,
+    error,
   };
 }
 
@@ -129,7 +174,7 @@ function causeOf(
 function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonly OutputUnit[] {
   const located = locate(errors);
   const members = memberIndex(located);
-  const adjusted = foldPropertyNames(located);
+  const adjusted = foldPropertyNames(located, members, schema);
   const decisions = decideUnions(adjusted, schema);
   const independent = applyUnionDecisions(adjusted, decisions);
   // A `false` leaf carries the innermost member refusal; it counts as a cause even though the

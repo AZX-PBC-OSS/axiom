@@ -1090,7 +1090,9 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stderr).toContain(`column \`${prefix}...\``);
     expect(run.stderr).toContain(`[$.rows[0].output.${prefix}...]`);
     expect(run.stderr).not.toContain('z'.repeat(20));
+  });
 
+  it('bounds a dotted output key at the 256-code-point path cap on an astral boundary in DATASET_BOUNDS CLI output', async () => {
     // A dotted key keeps every segment below 64 code points, so this pins the 256-code-point
     // joined path cap with U+1F600 at code point 256 (`$.rows[0].output.` is 17 chars).
     const dottedKey = `${'a.'.repeat(119)}\u{1F600}.tail`;
@@ -1117,6 +1119,51 @@ describe('axiom-cli compile-dataset', () => {
     expect(dottedRun.stderr).toContain('DATASET_BOUNDS');
     expect(dottedRun.stderr).toContain(`[$.rows[0].output.${'a.'.repeat(119)}\u{1F600}...]`);
     expect(dottedRun.stderr).not.toContain('.tail]');
+  });
+
+  it('bounds an over-long illegal output member name and explains the identifier grammar in DATASET_INVALID CLI output', async () => {
+    const prefix = `A${'b'.repeat(62)}\u{1F600}`;
+    const longIllegalKey = `${prefix}${'z'.repeat(200)}`;
+    const doc = await scratchDocument('overlong-illegal-output-key.dataset.json', {
+      tableId: 't_overlong_illegal_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [longIllegalKey]: 'ok' },
+        },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', doc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('DATASET_INVALID');
+    expect(run.stderr).toContain('propertyNames');
+    expect(run.stderr).toContain(`Property name "${prefix}..." does not match schema.`);
+    expect(run.stderr).toContain('^[a-z][a-z0-9_]{0,63}$');
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
+
+  it('bounds an over-long duplicate object member name in JSON_INGEST_ERROR CLI output', async () => {
+    const prefix = `${'k'.repeat(63)}\u{1F600}`;
+    const longDuplicateKey = `${prefix}${'z'.repeat(200)}`;
+    const quotedKey = JSON.stringify(longDuplicateKey);
+    const doc = await scratchFile(
+      'overlong-duplicate-key.dataset.json',
+      `{${quotedKey}:1,${quotedKey}:2}`,
+    );
+    const run = runAxiom(['compile-dataset', doc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('JSON_INGEST_ERROR');
+    expect(run.stderr).toContain(`duplicate object member ${JSON.stringify(`${prefix}...`)}`);
+    expect(run.stderr).not.toContain('z'.repeat(20));
   });
 });
 
