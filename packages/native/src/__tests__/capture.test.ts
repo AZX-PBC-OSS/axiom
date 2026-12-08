@@ -30,7 +30,10 @@ describe('the native capture abort controller', () => {
     // Hermes is the renderer's target, not a guarantee of the controller: a runtime without one
     // reports unavailable so callers refuse before opening a camera, scanner or permission sheet.
     vi.stubGlobal('AbortController', undefined);
-
-    expect(createHostAbortController()).toEqual({ outcome: 'unavailable' });
+    try {
+      expect(createHostAbortController()).toEqual({ outcome: 'unavailable' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

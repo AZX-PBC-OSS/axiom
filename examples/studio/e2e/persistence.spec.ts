@@ -147,17 +147,21 @@ test.describe('the saved draft', () => {
     // the entry states one of those documents, never a blend. When the document it holds is not
     // the one a tab is editing, that tab stops writing and says so: replacing work it has never
     // seen is the author's decision, and keeping the tab's own work is the other choice.
+    // Open both tabs at the gallery before either selects a fixture: creating the second page
+    // hides the first, which triggers its `visibilitychange` flush and writes the last-opened
+    // pointer into shared storage if a draft is already open. Both tabs then open the same
+    // fixture before either edits so each starts from the fixture's own text.
     const first = await context.newPage();
     await first.goto('/');
+    await expect(first.locator('[data-fixture="time_window_booking"]')).toBeVisible();
+
+    const second = await context.newPage();
+    await second.goto('/');
+    await expect(second.locator('[data-fixture="time_window_booking"]')).toBeVisible();
+
     await first.locator('[data-fixture="time_window_booking"]').click();
     await first.getByRole('tab', { name: 'Source' }).click();
 
-    // The second tab opens the same fixture before either tab edits, so both tabs start from the
-    // fixture's own text and each makes the edit it asserts. Opening it after the first edit let
-    // `readBoot` restore that payload and the second edit replaced a sentence that was no longer
-    // there, so the test could pass with one edit only.
-    const second = await context.newPage();
-    await second.goto('/');
     await second.locator('[data-fixture="time_window_booking"]').click();
     await second.getByRole('tab', { name: 'Source' }).click();
 
@@ -204,11 +208,15 @@ test.describe('the saved draft', () => {
   }) => {
     const first = await context.newPage();
     await first.goto('/');
-    await first.locator('[data-fixture="time_window_booking"]').click();
-    await first.getByRole('tab', { name: 'Source' }).click();
+    await expect(first.locator('[data-fixture="time_window_booking"]')).toBeVisible();
 
     const second = await context.newPage();
     await second.goto('/');
+    await expect(second.locator('[data-fixture="time_window_booking"]')).toBeVisible();
+
+    await first.locator('[data-fixture="time_window_booking"]').click();
+    await first.getByRole('tab', { name: 'Source' }).click();
+
     await second.locator('[data-fixture="time_window_booking"]').click();
     await second.getByRole('tab', { name: 'Source' }).click();
 
