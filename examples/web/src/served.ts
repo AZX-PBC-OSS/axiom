@@ -258,6 +258,7 @@ export async function captureServedSignature(
   principal?: string,
   mediaRefId?: string,
   locale?: string,
+  signal?: AbortSignal,
 ): Promise<SignatureCapture> {
   const chrome = chromeFor(locale);
   let response: Response;
@@ -266,6 +267,7 @@ export async function captureServedSignature(
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/signature`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
+      ...(signal === undefined ? {} : { signal }),
       body: JSON.stringify({
         values,
         ...(mediaRefId === undefined ? {} : { mediaRefId }),

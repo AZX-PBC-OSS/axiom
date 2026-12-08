@@ -141,13 +141,17 @@ export function signatureCaptureWith(
   form: FormHandle,
   fixture: AdmittedFixture,
   principal: string,
-  captureImage: (label: string) => Promise<WireRecord | undefined>,
+  captureImage: (
+    fieldId: string,
+    request?: SignatureCaptureRequest,
+  ) => Promise<WireRecord | undefined>,
   locale?: string,
 ): (fieldId: string, request?: SignatureCaptureRequest) => Promise<string | undefined> {
   return async (fieldId, request) => {
+    if (request?.signal?.aborted) return undefined;
     const chrome = chromeFor(locale);
-    const image = await captureImage(request?.label ?? fieldId);
-    if (image === undefined) return undefined;
+    const image = await captureImage(fieldId, request);
+    if (image === undefined || request?.signal?.aborted) return undefined;
     const mediaRefId = typeof image['id'] === 'string' ? image['id'] : undefined;
     if (mediaRefId === undefined) return chrome.signatureMissingReference;
     const values = visibleValuesOf(form, fixture);
@@ -157,7 +161,9 @@ export function signatureCaptureWith(
       principal,
       mediaRefId,
       locale,
+      request?.signal,
     );
+    if (request?.signal?.aborted) return undefined;
     if (outcome.kind === 'failed') return outcome.detail;
     // A response signed over an earlier record is stale. Never adopt it over a later edit.
     if (!sameWireValue(values, visibleValuesOf(form, fixture))) {

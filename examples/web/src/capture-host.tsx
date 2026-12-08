@@ -87,6 +87,9 @@ function useModalDialog(): {
     } else {
       dialog.setAttribute('open', '');
     }
+    return () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    };
   }, []);
   const close = (): void => {
     const dialog = ref.current;
@@ -264,9 +267,15 @@ function BarcodeDialog({
 export function useCaptureHost(): CaptureHost {
   const [pending, setPending] = useState<Pending | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const rememberOpener = (): void => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  };
+  const active = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      active.current?.();
+    },
+    [],
+  );
+
   useEffect(() => {
     if (pending !== null) return;
     const target = opener.current;
@@ -275,9 +284,11 @@ export function useCaptureHost(): CaptureHost {
     // A close effect can run before the renderer's promise continuation enables the trigger.
     // The next frame follows both updates; focusing only in `dialog.close()` is too early.
     const frame = window.requestAnimationFrame(() => {
-      const active = document.activeElement;
+      const activeElement = document.activeElement;
       const focusStayedOnPage =
-        active === null || active === document.body || active === document.documentElement;
+        activeElement === null ||
+        activeElement === document.body ||
+        activeElement === document.documentElement;
       // A destination the reader chose before this frame is newer than the close. Only a focus
       // the close left on the page itself still belongs back on the opener.
       if (target.isConnected && focusStayedOnPage) target.focus();
@@ -285,40 +296,77 @@ export function useCaptureHost(): CaptureHost {
     return () => window.cancelAnimationFrame(frame);
   }, [pending]);
 
-  const media = useCallback(
-    (fieldId: string, request?: MediaCaptureRequest) =>
-      new Promise<WireRecord | undefined>((resolve) => {
-        rememberOpener();
-        setPending({ kind: 'media', fieldId, request, resolve });
-      }),
-    [],
-  );
-  const signature = useCallback(
-    (fieldId: string, request?: SignatureCaptureRequest) =>
-      new Promise<WireRecord | undefined>((resolve) => {
-        rememberOpener();
-        setPending({ kind: 'signature', fieldId, request, resolve });
-      }),
-    [],
-  );
-  const barcode = useCallback(
-    (fieldId: string, request?: BarcodeScanRequest) =>
-      new Promise<string | undefined>((resolve) => {
-        rememberOpener();
-        setPending({ kind: 'barcode', fieldId, request, resolve });
-      }),
+  const start = useCallback(
+    <T,>(
+      signal: AbortSignal | undefined,
+      build: (resolve: (value: T | undefined) => void) => Pending,
+    ): Promise<T | undefined> => {
+      if (signal?.aborted) return Promise.resolve(undefined);
+      active.current?.();
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return new Promise<T | undefined>((resolve) => {
+        let settled = false;
+        let entry: Pending | undefined;
+        const settle = (value: T | undefined): void => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          if (active.current === cancel) active.current = null;
+          setPending((current) => (current === entry ? null : current));
+          resolve(value);
+        };
+        const onAbort = (): void => {
+          settle(undefined);
+        };
+        const cancel = (): void => {
+          settle(undefined);
+        };
+        entry = build(settle);
+        active.current = cancel;
+        signal?.addEventListener('abort', onAbort);
+        setPending(entry);
+      });
+    },
     [],
   );
 
+  const media = useCallback(
+    (fieldId: string, request?: MediaCaptureRequest) =>
+      start<WireRecord>(request?.signal, (resolve) => ({
+        kind: 'media',
+        fieldId,
+        request,
+        resolve,
+      })),
+    [start],
+  );
+  const signature = useCallback(
+    (fieldId: string, request?: SignatureCaptureRequest) =>
+      start<WireRecord>(request?.signal, (resolve) => ({
+        kind: 'signature',
+        fieldId,
+        request,
+        resolve,
+      })),
+    [start],
+  );
+  const barcode = useCallback(
+    (fieldId: string, request?: BarcodeScanRequest) =>
+      start<string>(request?.signal, (resolve) => ({
+        kind: 'barcode',
+        fieldId,
+        request,
+        resolve,
+      })),
+    [start],
+  );
+
   const finish = (reference: WireRecord | undefined): void => {
-    const current = pending;
-    setPending(null);
-    if (current?.kind === 'media' || current?.kind === 'signature') current.resolve(reference);
+    if (pending?.kind === 'media' || pending?.kind === 'signature') pending.resolve(reference);
   };
   const finishBarcode = (code: string | undefined): void => {
-    const current = pending;
-    setPending(null);
-    if (current?.kind === 'barcode') current.resolve(code);
+    if (pending?.kind === 'barcode') pending.resolve(code);
   };
 
   return {

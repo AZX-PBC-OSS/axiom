@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { HostAbortSignal } from '@azx-pbc/axiom-native';
 import {
   createEngine,
   evaluateSubmission,
@@ -26,6 +27,17 @@ import type { SignatureCaptureOutcome } from '../signer';
  */
 
 const SIGNED_AT = '2026-10-14T15:30:00.000Z';
+
+interface RuntimeAbortController {
+  readonly signal: HostAbortSignal;
+  abort: () => void;
+}
+
+/**
+ * The platform's `AbortController`, declared locally so this test stays on the native app's
+ * ES2022 type floor while driving real runtime signals.
+ */
+declare const AbortController: new () => RuntimeAbortController;
 
 const TRUE_EXPR: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
 
@@ -531,5 +543,89 @@ describe('createReferenceSigner', () => {
     expect(outcomes).toHaveLength(2);
     expect(engine.values()['f_delivery_signature']).toBeUndefined();
     expect(signer.captures()).toEqual([]);
+  });
+
+  it('returns cancelled without invoking captureMediaRef when the request signal is already aborted', async () => {
+    const access = accessEntries();
+    const engine = createEngine(PROOF_OF_DELIVERY_SCHEMA, {
+      input: {
+        values: {
+          f_delivery_ref: 'DEL-2026-0412',
+          f_recipient_name: 'Jordan Rivera',
+          f_item_count: 3,
+        },
+        access,
+      },
+      env: { tier: 'client' },
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+    const captureMediaRef = vi.fn<() => Promise<string | undefined>>(
+      async () => 'm_should_not_run',
+    );
+    const outcomes: SignatureCaptureOutcome[] = [];
+    const signer = createReferenceSigner({
+      form: engine,
+      artifact: PROOF_OF_DELIVERY_SCHEMA,
+      signedAt: SIGNED_AT,
+      captureMediaRef,
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+
+    const outcome = await signer.capture('f_delivery_signature', { signal: controller.signal });
+    expect(outcome).toEqual({ kind: 'cancelled', fieldId: 'f_delivery_signature' });
+    expect(captureMediaRef).not.toHaveBeenCalled();
+    expect(outcomes).toEqual([outcome]);
+    expect(engine.values()['f_delivery_signature']).toBeUndefined();
+    expect(signer.captures()).toEqual([]);
+    expect(signer.latestCapture('f_delivery_signature')).toBeUndefined();
+  });
+
+  it('returns cancelled without mutating form state when aborted while captureMediaRef is pending', async () => {
+    const access = accessEntries();
+    const engine = createEngine(PROOF_OF_DELIVERY_SCHEMA, {
+      input: {
+        values: {
+          f_delivery_ref: 'DEL-2026-0412',
+          f_recipient_name: 'Jordan Rivera',
+          f_item_count: 3,
+        },
+        access,
+      },
+      env: { tier: 'client' },
+    });
+
+    const controller = new AbortController();
+    let resolveMedia: ((id: string | undefined) => void) | undefined;
+    let mediaStarted = false;
+    const captureMediaRef = vi.fn<() => Promise<string | undefined>>(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          mediaStarted = true;
+          resolveMedia = resolve;
+        }),
+    );
+    const outcomes: SignatureCaptureOutcome[] = [];
+    const signer = createReferenceSigner({
+      form: engine,
+      artifact: PROOF_OF_DELIVERY_SCHEMA,
+      signedAt: SIGNED_AT,
+      captureMediaRef,
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+
+    const pending = signer.capture('f_delivery_signature', { signal: controller.signal });
+    expect(mediaStarted).toBe(true);
+
+    controller.abort();
+    resolveMedia?.('m_sig_pad_late');
+
+    const outcome = await pending;
+    expect(outcome).toEqual({ kind: 'cancelled', fieldId: 'f_delivery_signature' });
+    expect(outcomes).toEqual([outcome]);
+    expect(engine.values()['f_delivery_signature']).toBeUndefined();
+    expect(signer.captures()).toEqual([]);
+    expect(signer.latestCapture('f_delivery_signature')).toBeUndefined();
   });
 });

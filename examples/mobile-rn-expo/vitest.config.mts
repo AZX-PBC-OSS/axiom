@@ -115,13 +115,13 @@ export default defineConfig({
       include: [
         '**/packages/native/dist/{capture,configurator,controls,display,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
       ],
-      // Floors sit 1.5 points under the live measured baseline on this tree (built from 9ef2ed7,
-      // measured 2026-12-05): 92.05 lines / 95.09 functions / 82.50 branches / 90.58 statements.
+      // Floors sit 1.5 points under the live measured baseline on this tree (built from 10fe327,
+      // measured 2026-12-07): 93.70 lines / 95.88 functions / 85.14 branches / 92.50 statements.
       thresholds: {
-        lines: 90.5,
-        functions: 93.6,
-        branches: 81.0,
-        statements: 89.1,
+        lines: 92.2,
+        functions: 94.4,
+        branches: 83.6,
+        statements: 91.0,
       },
     },
   },

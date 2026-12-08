@@ -32,10 +32,11 @@ export const PACKAGE_DIRECTORIES = [
 /**
  * The timeout every packaging case carries.
  *
- * A hang guard for the child `pnpm pack`, `npm pack` and `git` processes a case spawns, not a
- * latency budget: the assertion reads the archive or the script's output, never how long the
- * process took. It is deliberately far above any observed duration, so a slow runner fails on a
- * real hang instead of on build load.
+ * A hang guard for both the child `pnpm pack`, `npm pack`, and `git` processes a case spawns and
+ * long in-process packaging walks (such as parsing every shipped `dist` file under parallel
+ * coverage), not a latency budget: the assertion reads the archive, graph, or script output,
+ * never how long the work took. It is deliberately far above any observed duration, so a slow
+ * runner fails on a real hang instead of on build load.
  */
 export const HANG_GUARD_MS = 120_000;
 

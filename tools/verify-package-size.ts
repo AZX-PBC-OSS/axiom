@@ -367,18 +367,39 @@ export function packageNameOf(specifier: string): string {
   return first.startsWith('@') && second !== undefined ? `${first}/${second}` : first;
 }
 
-/**
- * Every JavaScript module one entry reaches through static relative and workspace `@azx-pbc/*`
- * imports, sorted.
- *
- * A missing module or an unresolved workspace package subpath is an error rather than a short
- * graph: an entry whose graph cannot be read has not been built, and a gate that measured
- * nothing would pass.
- */
-export async function moduleGraphOf(
+interface GraphReadCache {
+  readonly specifiers: Map<string, Promise<readonly string[]>>;
+  readonly bytes: Map<string, Promise<Buffer>>;
+}
+
+function readSpecifiersCached(
+  file: string,
+  cache: GraphReadCache | undefined,
+): Promise<readonly string[]> {
+  if (cache === undefined) {
+    return readFile(file, 'utf8').then(importSpecifiersOf);
+  }
+  const existing = cache.specifiers.get(file);
+  if (existing !== undefined) return existing;
+  const pending = readFile(file, 'utf8').then(importSpecifiersOf);
+  cache.specifiers.set(file, pending);
+  return pending;
+}
+
+function readBytesCached(file: string, cache: GraphReadCache | undefined): Promise<Buffer> {
+  if (cache === undefined) return readFile(file);
+  const existing = cache.bytes.get(file);
+  if (existing !== undefined) return existing;
+  const pending = readFile(file);
+  cache.bytes.set(file, pending);
+  return pending;
+}
+
+async function walkModuleGraph(
   root: string,
   packageDirectory: string,
   entryModule: string,
+  cache: GraphReadCache | undefined,
 ): Promise<readonly string[]> {
   const workspace = workspaceExportIndex(root);
   const entry = path.join(root, packageDirectory, entryModule);
@@ -388,7 +409,7 @@ export async function moduleGraphOf(
     const file = pending.pop();
     if (file === undefined || reached.has(file)) continue;
     reached.add(file);
-    for (const specifier of importSpecifiersOf(await readFile(file, 'utf8'))) {
+    for (const specifier of await readSpecifiersCached(file, cache)) {
       if (isRelative(specifier)) {
         pending.push(path.resolve(path.dirname(file), specifier));
         continue;
@@ -408,10 +429,34 @@ export async function moduleGraphOf(
   return [...reached].sort();
 }
 
-/** One entry's graph, measured. */
-export async function measureEntry(root: string, budget: EntryBudget): Promise<MeasuredEntry> {
-  const modules = await moduleGraphOf(root, path.join('packages', budget.package), budget.module);
-  const contents = await Promise.all(modules.map((file) => readFile(file)));
+/**
+ * Every JavaScript module one entry reaches through static relative and workspace `@azx-pbc/*`
+ * imports, sorted.
+ *
+ * A missing module or an unresolved workspace package subpath is an error rather than a short
+ * graph: an entry whose graph cannot be read has not been built, and a gate that measured
+ * nothing would pass.
+ */
+export async function moduleGraphOf(
+  root: string,
+  packageDirectory: string,
+  entryModule: string,
+): Promise<readonly string[]> {
+  return walkModuleGraph(root, packageDirectory, entryModule, undefined);
+}
+
+async function measureEntryWithCache(
+  root: string,
+  budget: EntryBudget,
+  cache: GraphReadCache | undefined,
+): Promise<MeasuredEntry> {
+  const modules = await walkModuleGraph(
+    root,
+    path.join('packages', budget.package),
+    budget.module,
+    cache,
+  );
+  const contents = await Promise.all(modules.map((file) => readBytesCached(file, cache)));
   const raw = contents.reduce((total, content) => total + content.length, 0);
   // One concatenation of the graph in a fixed order: the same bytes on every run, so a dither
   // in one module cannot be lost against another's.
@@ -424,14 +469,20 @@ export async function measureEntry(root: string, budget: EntryBudget): Promise<M
   };
 }
 
+/** One entry's graph, measured. */
+export async function measureEntry(root: string, budget: EntryBudget): Promise<MeasuredEntry> {
+  return measureEntryWithCache(root, budget, undefined);
+}
+
 /** Every budgeted entry, measured. */
 export async function measureBudgets(
   root: string = REPOSITORY_ROOT,
   budgets: readonly EntryBudget[] = ENTRY_BUDGETS,
 ): Promise<readonly MeasuredEntry[]> {
-  const measured: MeasuredEntry[] = [];
-  for (const budget of budgets) measured.push(await measureEntry(root, budget));
-  return measured;
+  // Doors share most of the runtime/compiler closure; request-scoped memoization avoids
+  // re-reading and re-parsing the same built `.js` modules across all entries.
+  const cache: GraphReadCache = { specifiers: new Map(), bytes: new Map() };
+  return Promise.all(budgets.map((budget) => measureEntryWithCache(root, budget, cache)));
 }
 
 /** Bytes as the report spells them: KiB below a mebibyte, MiB above. */
@@ -493,9 +544,12 @@ export function budgetProblems(measured: readonly MeasuredEntry[]): readonly str
  */
 const HOST_PLATFORM_PEERS: ReadonlySet<string> = new Set(['react-dom', 'expo']);
 
-/** Every published module under one package's built `dist`, sorted, by file extension. */
-async function shippedFiles(directory: string, extension: string): Promise<readonly string[]> {
-  const found: string[] = [];
+/** Every shipped JavaScript module and declaration file under one package's built `dist`. */
+async function shippedDistFiles(
+  directory: string,
+): Promise<{ readonly js: readonly string[]; readonly dts: readonly string[] }> {
+  const js: string[] = [];
+  const dts: string[] = [];
   const pending = [directory];
   while (pending.length > 0) {
     const current = pending.pop();
@@ -504,15 +558,11 @@ async function shippedFiles(directory: string, extension: string): Promise<reado
     for (const entry of entries) {
       const file = path.join(current, entry.name);
       if (entry.isDirectory()) pending.push(file);
-      else if (entry.name.endsWith(extension)) found.push(file);
+      else if (entry.name.endsWith('.js')) js.push(file);
+      else if (entry.name.endsWith('.d.ts')) dts.push(file);
     }
   }
-  return found.sort();
-}
-
-/** Every JavaScript module under one package's built `dist`, sorted. */
-function shippedModules(directory: string): Promise<readonly string[]> {
-  return shippedFiles(directory, '.js');
+  return { js: js.sort(), dts: dts.sort() };
 }
 
 /**
@@ -564,11 +614,10 @@ export async function dependencyProblems(
   const imported = new Set<string>();
   const undeclared = new Set<string>();
   const dist = path.join(directory, 'dist');
+  const { js, dts } = await shippedDistFiles(dist);
   const published = [
-    ...(await shippedModules(dist)).map(
-      async (file) => [file, importSpecifiersOf(await readFile(file, 'utf8'))] as const,
-    ),
-    ...(await shippedFiles(dist, '.d.ts')).map(
+    ...js.map(async (file) => [file, importSpecifiersOf(await readFile(file, 'utf8'))] as const),
+    ...dts.map(
       async (file) => [file, declarationSpecifiersOf(await readFile(file, 'utf8'))] as const,
     ),
   ];
@@ -632,11 +681,10 @@ export async function allDependencyProblems(
           .map((pkg) => pkg.package)
           .sort()
       : [...new Set(budgets.map((budget) => budget.package))].sort();
-  const problems: string[] = [];
-  for (const packageName of packages) {
-    problems.push(...(await dependencyProblems(root, packageName)));
-  }
-  return problems;
+  const perPackage = await Promise.all(
+    packages.map((packageName) => dependencyProblems(root, packageName)),
+  );
+  return perPackage.flat();
 }
 
 interface Arguments {

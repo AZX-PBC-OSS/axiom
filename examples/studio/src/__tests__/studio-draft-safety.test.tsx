@@ -77,22 +77,24 @@ describe('the studio draft store', () => {
     render(<App />);
     openTemplate('time_window_booking');
     await editSourceText('A reviewer note');
+    let aKey = '';
     await waitFor(() => {
-      expect(draftKeyFor('time_window_booking')).not.toBe('');
+      aKey = draftKeyFor('time_window_booking');
+      expect(globalThis.localStorage.getItem(aKey)).toContain('A reviewer note');
     });
-    const aKey = draftKeyFor('time_window_booking');
-    const aBytes = globalThis.localStorage.getItem(aKey) ?? '';
-    expect(aBytes).toContain('A reviewer note');
 
     backToTemplates();
     openTemplate('feedback_survey');
     await editSourceText('A different note');
     await waitFor(() => {
-      expect(draftKeyFor('feedback_survey')).not.toBe('');
+      const bKey = draftKeyFor('feedback_survey');
+      expect(globalThis.localStorage.getItem(bKey)).toContain('A different note');
     });
     // B's write did not reach A's key.
-    expect(globalThis.localStorage.getItem(aKey)).toContain('A reviewer note');
-    expect(globalThis.localStorage.getItem(aKey)).not.toContain('A different note');
+    await waitFor(() => {
+      expect(globalThis.localStorage.getItem(aKey)).toContain('A reviewer note');
+      expect(globalThis.localStorage.getItem(aKey)).not.toContain('A different note');
+    });
 
     backToTemplates();
     openTemplate('time_window_booking');
@@ -107,10 +109,11 @@ describe('the studio draft store', () => {
     const first = render(<App />);
     openTemplate('time_window_booking');
     await editSourceText('A reviewer note');
+    let stored: string | null = null;
     await waitFor(() => {
-      expect(draftKeyFor('time_window_booking')).not.toBe('');
+      stored = globalThis.localStorage.getItem(draftKeyFor('time_window_booking'));
+      expect(stored).toContain('A reviewer note');
     });
-    const stored = globalThis.localStorage.getItem(draftKeyFor('time_window_booking'));
     first.unmount();
     cleanup();
     if (stored === null) throw new Error('the first session stored nothing');

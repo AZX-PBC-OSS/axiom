@@ -471,7 +471,11 @@ describe('the host shell', () => {
     // sometimes misses on a loaded machine.
     await waitFor(
       () => {
-        expect(captureMedia).toHaveBeenCalledWith('f_signature', { accept: ['image/*'] });
+        expect(captureMedia).toHaveBeenCalledWith('f_signature', {
+          accept: ['image/*'],
+          label: 'Signature',
+          signal: expect.any(AbortSignal),
+        });
       },
       { timeout: 5_000 },
     );

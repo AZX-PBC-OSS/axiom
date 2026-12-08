@@ -339,6 +339,7 @@ type SubmitResponse =
 declare function requestConsentSignature(
   fieldId: string,
   values: Readonly<Record<string, WireValue>>,
+  signal?: AbortSignal,
 ): Promise<SignerResponse>;
 
 declare function postPublicConsent(
@@ -374,22 +375,33 @@ function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactE
 
   const actions = useMemo<HostActions>(
     () => ({
-      captureSignature: async (fieldId) => {
+      captureSignature: async (fieldId, request) => {
+        if (request?.signal?.aborted) return undefined;
         const declaration = props.compiled.fields.find((field) => field.fieldId === fieldId);
         if (declaration === undefined) return `Unknown signature field ${fieldId}.`;
-        const response = await requestConsentSignature(fieldId, form.getValues());
-        if (!response.ok) return response.detail;
-        const written = form.batch([
-          {
-            kind: 'value',
-            ref: { fieldId },
-            value: toWireValue(response.signature, '$.signature', wireDeclarationOf(declaration)),
-            origin: 'system',
-          },
-        ]);
-        return written.outcome === 'refused'
-          ? 'The form refused the captured signature.'
-          : undefined;
+        try {
+          const response = await requestConsentSignature(
+            fieldId,
+            form.getValues(),
+            request?.signal,
+          );
+          if (request?.signal?.aborted) return undefined;
+          if (!response.ok) return response.detail;
+          const written = form.batch([
+            {
+              kind: 'value',
+              ref: { fieldId },
+              value: toWireValue(response.signature, '$.signature', wireDeclarationOf(declaration)),
+              origin: 'system',
+            },
+          ]);
+          return written.outcome === 'refused'
+            ? 'The form refused the captured signature.'
+            : undefined;
+        } catch (error) {
+          if (request?.signal?.aborted) return undefined;
+          throw error;
+        }
       },
     }),
     [form, props.compiled.fields],

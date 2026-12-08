@@ -9,12 +9,14 @@ import {
   budgetProblems,
   describeMeasurement,
   measureBudgets,
+  measureEntry,
   moduleGraphOf,
   publishedAssetDoors,
   publishedCodeDoors,
   publishedDoors,
 } from '../../tools/verify-package-size.js';
 import type { MeasuredEntry } from '../../tools/verify-package-size.js';
+import { HANG_GUARD_MS } from './support.js';
 
 /**
  * Verifies the published module graph, dependency manifest parity, and `.size-limit.ts` door
@@ -140,12 +142,34 @@ describe('published entry graph', () => {
     expect(problems[0]).toContain('by 3.0 KiB');
     expect(problems[1]).toContain('gzip');
   });
+
+  it(
+    'matches uncached single-entry measurements for both leaf and cross-package doors',
+    async () => {
+      for (const entryName of ['runtime-evaluate', 'compiler-cli'] as const) {
+        const cached = measured.find((entry) => entry.budget.entry === entryName);
+        expect(cached, `missing measured entry for ${entryName}`).toBeDefined();
+        if (cached === undefined) continue;
+        const uncached = await measureEntry(REPOSITORY_ROOT, cached.budget);
+        expect(uncached.modules).toEqual(cached.modules);
+        expect(uncached.raw).toBe(cached.raw);
+        expect(uncached.gzip).toBe(cached.gzip);
+      }
+    },
+    MEASURE_TIMEOUT_MS,
+  );
 });
 
 describe('shipped dependency graph', () => {
-  it('declares every module a shipped file imports, and imports every dependency it declares', async () => {
-    expect(await allDependencyProblems()).toEqual([]);
-  });
+  // Parses every shipped `.js` and `.d.ts` file across all eight packages; under parallel V8
+  // coverage instrumentation that full-tree walk can exceed Vitest's 5 s default timeout.
+  it(
+    'declares every module a shipped file imports, and imports every dependency it declares',
+    async () => {
+      expect(await allDependencyProblems()).toEqual([]);
+    },
+    HANG_GUARD_MS,
+  );
 
   it('keeps the YAML parser out of the JSON compile graph', async () => {
     const graph = await moduleGraphOf(
