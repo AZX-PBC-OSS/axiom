@@ -1,5 +1,4 @@
 import {
-  asDecimalString,
   AxiomError,
   DECIMAL_TEXT_PATTERN,
   formatPlainDate,
@@ -7,6 +6,7 @@ import {
   isRecord,
   moneyFromMinor,
   parsePlainDate,
+  tryDecimalString,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, MoneyValue, WireValue } from '@azx-pbc/axiom-runtime';
 
@@ -383,20 +383,69 @@ function parseIntegerText(text: string, separators: NumericSeparators): ParseOut
   return { kind: 'value', value };
 }
 
+/** Matches a single Unicode currency symbol code point (BMP or astral). */
+const CURRENCY_SYMBOL = /^\p{Sc}$/u;
+
 /**
- * A currency symbol at either edge of a pasted amount.
+ * The UTF-16 width (1 for BMP, 2 for astral) of a currency symbol at the start or end of `text`,
+ * or `0` if absent.
+ */
+function edgeCurrencyWidth(text: string, edge: 'start' | 'end'): number {
+  if (text.length === 0) return 0;
+  let start: number;
+  let width: number;
+  if (edge === 'start') {
+    const codePoint = text.codePointAt(0);
+    if (codePoint === undefined) return 0;
+    start = 0;
+    width = codePoint > 0xffff ? 2 : 1;
+  } else {
+    const lastUnit = text.charCodeAt(text.length - 1);
+    // A low surrogate preceded by a high surrogate forms one astral code point of width 2.
+    const isSurrogatePair =
+      lastUnit >= 0xdc00 &&
+      lastUnit <= 0xdfff &&
+      text.length >= 2 &&
+      text.charCodeAt(text.length - 2) >= 0xd800 &&
+      text.charCodeAt(text.length - 2) <= 0xdbff;
+    width = isSurrogatePair ? 2 : 1;
+    start = text.length - width;
+  }
+  return CURRENCY_SYMBOL.test(text.slice(start, start + width)) ? width : 0;
+}
+
+/**
+ * Strips at most one edge currency symbol (leading, after a leading sign, or trailing) in linear
+ * time without regex backtracking.
  *
  * The declaration names the currency, so a symbol the text carries is not part of the amount:
- * `$1,234.56` and `1.234,56 €` read as the digits they surround. Only an edge symbol is removed;
- * a space between digits is not a declared group mark, so `1 234,56` is refused rather than
- * guessed at. Pasted spaces are normalised to the plain space before this read, so a no-break
- * space refuses exactly where the plain space refuses. The sign survives a leading symbol, so
- * `-$12.50` is a negative amount.
+ * `$1,234.56` and `1.234,56 €` read as the digits they surround, and `-$12.50`, `- $12.50`, and
+ * `$-12.50` keep the sign. At most one edge symbol is removed, leaving any extra symbol
+ * (`$$12.50`, `$12.50 €`, `12.50 €€`), interior symbol (`12 € 34`), or sign separated from digits
+ * with no symbol (`- 12.50`) intact for the decimal parser to refuse.
  */
-const CURRENCY_SYMBOL_EDGE = /^(\s*[-+]?\s*)\p{Sc}\s*|\s*\p{Sc}\s*$/gu;
-
 function withoutCurrencySymbol(text: string): string {
-  return text.replace(CURRENCY_SYMBOL_EDGE, '$1');
+  // `parseEntry` trims `text` and handles blank input before dispatching here.
+  const first = text[0];
+  if (first === '-' || first === '+') {
+    const afterSign = text.slice(1).trimStart();
+    const width = edgeCurrencyWidth(afterSign, 'start');
+    if (width > 0) {
+      return `${first}${afterSign.slice(width).trimStart()}`;
+    }
+  }
+
+  const leading = edgeCurrencyWidth(text, 'start');
+  if (leading > 0) {
+    return text.slice(leading).trimStart();
+  }
+
+  const trailing = edgeCurrencyWidth(text, 'end');
+  if (trailing > 0) {
+    return text.slice(0, text.length - trailing).trimEnd();
+  }
+
+  return text;
 }
 
 function parseMoneyText(
@@ -429,9 +478,13 @@ function parseMoneyText(
   const digits = `${whole.replace('-', '')}${fraction.padEnd(scale, '0')}`;
   const canonical = stripLeadingZeros(digits);
   const minor = canonical === '0' || !decimal.value.startsWith('-') ? canonical : `-${canonical}`;
+  const brandedMinor = tryDecimalString(minor);
+  if (brandedMinor === undefined) {
+    return { kind: 'invalid', reason: 'buffer.money.not_amount' };
+  }
   return {
     kind: 'value',
-    value: moneyFromMinor(asDecimalString(minor), currency, scale, 'half_up'),
+    value: moneyFromMinor(brandedMinor, currency, scale, 'half_up'),
   };
 }
 

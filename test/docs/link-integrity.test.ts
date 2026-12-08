@@ -143,6 +143,66 @@ function headingLines(text: string): readonly string[] {
   return headings;
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isHtmlTagOpener(text: string, index: number): boolean {
+  if (text.charCodeAt(index) !== 60 /* '<' */) return false;
+  const next = text.charCodeAt(index + 1);
+  if (isAsciiLetter(next)) return true;
+  return next === 47 /* '/' */ && isAsciiLetter(text.charCodeAt(index + 2));
+}
+
+/**
+ * Strips inline HTML tags from a heading in one linear pass without regexes.
+ *
+ * Only `<` followed by an ASCII letter (or `/` and an ASCII letter) with a closing `>` ahead
+ * starts a tag; literal comparisons such as `10 < epsilon` or unclosed `<` sequences stay
+ * verbatim so heading anchors are never truncated.
+ */
+function stripHtmlTags(text: string): string {
+  let result = '';
+  let nextGt = text.indexOf('>');
+  let index = 0;
+
+  while (index < text.length) {
+    if (isHtmlTagOpener(text, index)) {
+      if (nextGt !== -1 && nextGt <= index) {
+        nextGt = text.indexOf('>', index + 1);
+      }
+      if (nextGt === -1) {
+        result += text.slice(index);
+        break;
+      }
+      let nestedOpener = -1;
+      for (let cursor = index + 1; cursor < nextGt; cursor += 1) {
+        if (isHtmlTagOpener(text, cursor)) {
+          nestedOpener = cursor;
+          break;
+        }
+      }
+      if (nestedOpener !== -1) {
+        result += text.slice(index, nestedOpener);
+        index = nestedOpener;
+      } else {
+        index = nextGt + 1;
+      }
+      continue;
+    }
+
+    const nextLt = text.indexOf('<', index + 1);
+    if (nextLt === -1) {
+      result += text.slice(index);
+      break;
+    }
+    result += text.slice(index, nextLt);
+    index = nextLt;
+  }
+
+  return result;
+}
+
 /**
  * GitHub's heading slug, narrowed to what this documentation uses.
  *
@@ -151,10 +211,7 @@ function headingLines(text: string): readonly string[] {
  * `### \`ENGINE_ERROR\`` and its anchor is `#engine_error`.
  */
 function slugify(heading: string): string {
-  return heading
-    .trim()
-    .toLowerCase()
-    .replace(/<[^>]*>/g, '')
+  return stripHtmlTags(heading.trim().toLowerCase())
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
@@ -397,5 +454,57 @@ describe('the documentation link gate', () => {
       { path: 'diagnostics.md', text: '# Diagnostics\n\n### `ENGINE_ERROR`\n' },
     ];
     expect(audit(files, memoryIo(files)).problems).toEqual([]);
+  });
+
+  it('strips inline HTML tags while preserving literal angle brackets when slugging headings', () => {
+    const files = [
+      {
+        path: 'README.md',
+        text: [
+          '# Readme',
+          '',
+          '[bold](./guide.md#bold-lead)',
+          '[code](./guide.md#foo-bar)',
+          '[span](./guide.md#new-feature)',
+          '[comparison](./guide.md#values-below-10-epsilon)',
+          '',
+        ].join('\n'),
+      },
+      {
+        path: 'guide.md',
+        text: [
+          '# Guide',
+          '',
+          '## <b>Bold</b> lead',
+          '## <code>foo</code> bar',
+          '## <span class="badge">New</span> feature',
+          '## Values below 10 < epsilon',
+          '',
+        ].join('\n'),
+      },
+    ];
+    const result = audit(files, memoryIo(files));
+    expect(result.links).toBe(4);
+    expect(result.anchors).toBe(4);
+    expect(result.problems).toEqual([]);
+  });
+
+  it('reports a truncated anchor when a heading contains a literal less-than sign', () => {
+    const files = [
+      {
+        path: 'README.md',
+        text: '# Readme\n\n[truncated](./guide.md#values-below-10-)\n',
+      },
+      {
+        path: 'guide.md',
+        text: '# Guide\n\n## Values below 10 < epsilon\n',
+      },
+    ];
+    const result = audit(files, memoryIo(files));
+    expect(result.links).toBe(1);
+    expect(result.anchors).toBe(1);
+    expect(result.problems).toEqual([
+      'README.md:3 links ./guide.md#values-below-10-, which names no heading',
+    ]);
   });
 });
