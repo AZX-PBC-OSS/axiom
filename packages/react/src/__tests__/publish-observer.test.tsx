@@ -111,6 +111,37 @@ function PassiveListener({ onRun }: { readonly onRun: () => void }): null {
   return null;
 }
 
+/** Paints the errors a binding currently reveals under the session's `showErrors` policy. */
+function VisibleErrorStatus({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  const label = field.showError
+    ? field.visibleErrors
+        .map((error) =>
+          error.kind === 'validate' ? `${error.kind}:${error.messageKey}` : error.kind,
+        )
+        .join(',')
+    : 'none';
+  return <output aria-label={`${fieldId} errors`}>{label}</output>;
+}
+
+/** Commits a write from its layout-effect cleanup when `value` changes away from a non-null token. */
+function LayoutCleanupWriter({
+  fieldId,
+  value,
+}: {
+  readonly fieldId: string;
+  readonly value: string | null;
+}): null {
+  const { setValue } = useField(fieldId);
+  useLayoutEffect(() => {
+    if (value === null) return;
+    return () => {
+      setValue(value);
+    };
+  }, [setValue, value]);
+  return null;
+}
+
 interface TreeProps {
   readonly provider: Mount;
   readonly values: Readonly<Record<string, WireValue>>;
@@ -119,6 +150,7 @@ interface TreeProps {
   readonly token: string | null;
   readonly log: Log;
   readonly showErrors?: ShowErrorsPolicy;
+  readonly errorFieldId?: string;
   readonly onPublish?: (trace: PublishTrace) => void;
   readonly onWriteProposed?: (proposal: WriteProposal) => void;
   readonly layoutError?: string;
@@ -136,6 +168,9 @@ function Tree(props: TreeProps): ReactElement {
       <>
         <HandleReader log={props.log} />
         <LayoutWriter fieldId={props.fieldId} token={props.token} log={props.log} />
+        {props.errorFieldId === undefined ? null : (
+          <VisibleErrorStatus fieldId={props.errorFieldId} />
+        )}
         {props.layoutError === undefined ? null : <LayoutFailure message={props.layoutError} />}
       </>
     ),
@@ -262,21 +297,29 @@ describe('a commit that changes the session', () => {
 
   it('delivers one trace, not the write and a second one from the commit boundary', () => {
     const log = createLog();
+    const values: Readonly<Record<string, WireValue>> = { ...INITIAL_VALUES, f_a: '0' };
     const view = render(
       <Tree
         provider={COMPILED.mount}
-        {...RECORD_TREE}
+        values={values}
+        access={ACCESS}
+        fieldId="f_b"
+        errorFieldId="f_a"
         token={null}
         log={log}
         onPublish={(trace) => log.traces.push(trace)}
       />,
     );
+    expect(screen.getByRole('status', { name: 'f_a errors' }).textContent).toBe('none');
     log.traces.length = 0;
 
     view.rerender(
       <Tree
         provider={COMPILED.mount}
-        {...RECORD_TREE}
+        values={values}
+        access={ACCESS}
+        fieldId="f_b"
+        errorFieldId="f_a"
         showErrors="always"
         token="7"
         log={log}
@@ -288,7 +331,20 @@ describe('a commit that changes the session', () => {
     // the display change this render committed. A second publish would only repeat it, and the
     // empty trace it states would tell a host a pass delivered nothing; `publish` notifies each
     // layout subscriber once, so one trace is also one notification to the chrome.
-    expect(log.traces.map((trace) => trace.bindings)).toEqual([['f_a']]);
+    expect(log.traces).toEqual([
+      {
+        bindings: ['f_b'],
+        arrays: [],
+        ruleEvaluations: {
+          r_total: 1,
+          r_flag_enabled: 1,
+        },
+      },
+    ]);
+    expect(handleOf(log).getField('f_b').value).toEqual({ kind: 'value', value: '7' });
+    expect(screen.getByRole('status', { name: 'f_a errors' }).textContent).toBe(
+      'validate:validate.a_minimum',
+    );
   });
 
   it('delivers the revocation when the descendant layout write it carries is refused', () => {
@@ -330,26 +386,33 @@ describe('a commit that changes the session', () => {
   it('delivers the commit that only announced a staged write', () => {
     const log = createLog();
     const traces: PublishTrace[] = [];
+    const values: Readonly<Record<string, WireValue>> = {
+      ...PENDING_VALUES,
+      f_secret: 'too-long-value',
+    };
     const view = render(
       <Tree
         provider={{ compiled: PENDING_SCHEMA }}
-        values={PENDING_VALUES}
+        values={values}
         access={PENDING_ACCESS}
         fieldId="f_plan"
+        errorFieldId="f_secret"
         token={null}
         log={log}
         onPublish={(trace) => traces.push(trace)}
         onWriteProposed={(proposal) => log.proposals.push(proposal)}
       />,
     );
+    expect(screen.getByRole('status', { name: 'f_secret errors' }).textContent).toBe('none');
     traces.length = 0;
 
     view.rerender(
       <Tree
         provider={{ compiled: PENDING_SCHEMA }}
-        values={PENDING_VALUES}
+        values={values}
         access={PENDING_ACCESS}
         fieldId="f_plan"
+        errorFieldId="f_secret"
         showErrors="always"
         token="gold"
         log={log}
@@ -363,8 +426,78 @@ describe('a commit that changes the session', () => {
     expect({
       writes: log.writes,
       proposals: log.proposals.length,
-      traces: traces.length,
-    }).toEqual({ writes: ['returned'], proposals: 1, traces: 1 });
+      traces,
+      plan: handleOf(log).getField('f_plan').value,
+      visibleError: screen.getByRole('status', { name: 'f_secret errors' }).textContent,
+    }).toEqual({
+      writes: ['returned'],
+      proposals: 1,
+      traces: [{ bindings: [], arrays: [], ruleEvaluations: {} }],
+      plan: { kind: 'value', value: 'bronze' },
+      visibleError: 'validate:m.secret',
+    });
+  });
+});
+
+describe('a write from a descendant layout-effect cleanup', () => {
+  it('still reaches the previously installed onPublish callback during a re-render', () => {
+    const log = createLog();
+    const previous: PublishTrace[] = [];
+    const current: PublishTrace[] = [];
+    const view = render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={INITIAL_VALUES}
+        access={ACCESS}
+        onPublish={(trace) => previous.push(trace)}
+      >
+        <HandleReader log={log} />
+        <LayoutCleanupWriter fieldId="f_a" value="7" />
+      </FormProvider>,
+    );
+    previous.length = 0;
+
+    view.rerender(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={INITIAL_VALUES}
+        access={ACCESS}
+        onPublish={(trace) => current.push(trace)}
+      >
+        <HandleReader log={log} />
+        <LayoutCleanupWriter fieldId="f_a" value={null} />
+      </FormProvider>,
+    );
+
+    // React runs child layout-effect cleanups in the mutation phase before the provider's own
+    // insertion effect installs the re-render's `onPublish`, so the cleanup write reaches the
+    // previously installed callback while subsequent writes reach the new one.
+    expect({
+      previous,
+      current,
+      value: handleOf(log).getField('f_a').value,
+    }).toEqual({
+      previous: [
+        {
+          bindings: ['f_a'],
+          arrays: [],
+          ruleEvaluations: {
+            r_a_minimum: 1,
+            r_total: 1,
+            r_flag_visible: 1,
+            r_hidden_compute: 1,
+          },
+        },
+      ],
+      current: [],
+      value: { kind: 'value', value: '7' },
+    });
+
+    act(() => {
+      handleOf(log).setValue('f_a', '8');
+    });
+    expect(previous).toHaveLength(1);
+    expect(current.map((trace) => trace.bindings)).toEqual([['f_a']]);
   });
 });
 

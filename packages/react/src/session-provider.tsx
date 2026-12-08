@@ -163,10 +163,13 @@ export interface SessionProps {
    * Reports what each publish delivered and what the pass behind it evaluated. A development
    * tool or a test reads this instead of a private counter.
    *
-   * Every committed-state publish reaches the callback the current render states, including one
-   * a descendant control raises from its own layout effect while this render's change is being
-   * adopted. Those arrive before any passive `useEffect` runs. A publish a descendant raises in
-   * its layout effect already derives every channel from the committed state, so it carries this
+   * Committed-state publishes from descendant layout effects and later work (passive effects,
+   * event handlers, and imperative writes) reach the callback the current render states.
+   * Publishes owed by the commit or raised from a descendant layout effect arrive before any
+   * passive `useEffect` runs. Publishes raised earlier in the mutation phase (such as a
+   * descendant's layout-effect cleanup, ref detach, or insertion effect during a re-render)
+   * still observe the previously installed callback. A publish a descendant raises in its
+   * layout effect already derives every channel from the committed state, so it carries this
    * render's change too and the two are delivered as one; a render that commits nothing publishes
    * nothing.
    */

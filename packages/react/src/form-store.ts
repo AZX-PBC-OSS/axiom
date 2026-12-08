@@ -437,6 +437,10 @@ export class FormStore {
    * A provider adopts a render's candidate in the insertion phase, where notifying a subscriber
    * is not allowed, and delivers the change at the layout boundary. A publish a control raised in
    * between derives every channel from the same committed state, so it delivers the change too.
+   * `markChanged()` records this publish debt for `flushPendingPublish()` unless the caller
+   * publishes immediately; `pendingPublish` stays separate from `snapshotEpoch` because
+   * repaint-only updates (`blur`, submit bookkeeping) advance the epoch without owing a
+   * committed-state publish.
    */
   private pendingPublish = false;
   private hostOverrides: FormStoreOverrides;
