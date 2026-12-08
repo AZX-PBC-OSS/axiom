@@ -243,26 +243,42 @@ describe('the decision ceiling', () => {
       }),
     );
 
-    // An actually over-ceiling duplicate shape (490,000 + 10,002 = 500,002 > 500,000) still
-    // refuses cleanly with COST_BUDGET_EXCEEDED.
-    const overCeilingDupRows = Array.from({ length: 20_000 }, (_unused, index) => ({
-      f_dup_code: index < 10_002 ? 'dup_flood' : `u${String(index)}`,
-      f_dup_amount: 1,
-    }));
+    // An actually over-ceiling duplicate shape across multiple groups of differing sizes:
+    //   - 1 group of 4,000 rows (`dup_large`)
+    //   - 1 group of 2,500 rows (`dup_medium`)
+    //   - 1 group of 1,500 rows (`dup_small`)
+    //   - 1,001 pairs of 2 rows (`dup_pair_0` .. `dup_pair_1000`, 2,002 rows)
+    //   - 9,998 unique rows
+    // Here distinct duplicate groups (1,004) and largest single group (4,000) both stay far below
+    // the remaining 10,000-decision allowance, while total offending rows (10,002) cross the
+    // 500,000 ceiling (490,000 + 10,002 = 500,002) and must refuse before allocating results.
+    const overCeilingDupRows = Array.from({ length: 20_000 }, (_unused, index) => {
+      let code: string;
+      if (index < 4_000) code = 'dup_large';
+      else if (index < 6_500) code = 'dup_medium';
+      else if (index < 8_000) code = 'dup_small';
+      else if (index < 10_002) code = `dup_pair_${String(Math.floor((index - 8_000) / 2))}`;
+      else code = `u${String(index)}`;
+      return { f_dup_code: code, f_dup_amount: 1 };
+    });
     const refusedReport = evaluate(twoArraySchema.schema, {
       values: { f_rows: baseRows, f_dups: overCeilingDupRows },
     });
-    expect(refusedReport.diagnostics).toContainEqual(
-      expect.objectContaining({
-        code: 'COST_BUDGET_EXCEEDED',
-        ruleId: 'r_dup',
-        params: expect.objectContaining({
-          limit: 500_000,
-          dimension: 'decisions',
-          operation: 'item rule',
-        }),
-      }),
+    const refusal = refusedReport.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED' && diagnostic.ruleId === 'r_dup',
     );
+    expect(refusal?.params).toEqual({
+      limit: 500_000,
+      dimension: 'decisions',
+      operation: 'item rule',
+      detail:
+        'the item rule would produce more report decisions than this evaluation allows (limit 500000)',
+    });
+    expect(
+      refusedReport.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'ROW_IDENTITY' && diagnostic.ruleId === 'r_dup',
+      ),
+    ).toBe(false);
     expect(refusedReport.rules.filter((entry) => entry.ruleId === 'r_dup')).toHaveLength(1);
   });
 });

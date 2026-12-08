@@ -6,7 +6,13 @@ function abortReason(signal: AbortSignal): unknown {
     : new DOMException('Position capture aborted', 'AbortError');
 }
 
-/** Captures the browser's current position, mapping every platform outcome cleanly. */
+/**
+ * Captures the browser's current position, mapping platform position outcomes cleanly.
+ *
+ * `navigator.geolocation.getCurrentPosition` is not platform-cancellable: aborting the signal
+ * detaches observation, removes the abort listener, and makes late browser callbacks inert via the
+ * settled latch while the underlying browser request runs until its timeout.
+ */
 export function captureBrowserPosition(
   request?: PositionCaptureRequest,
 ): Promise<HostPositionResult> {
@@ -19,8 +25,10 @@ export function captureBrowserPosition(
   }
   return new Promise<HostPositionResult>((resolve, reject) => {
     let settled = false;
+    let removeAbortListener: (() => void) | undefined;
     const cleanup = (): void => {
-      signal?.removeEventListener('abort', onAbort);
+      removeAbortListener?.();
+      removeAbortListener = undefined;
     };
     const finish = (result: HostPositionResult): void => {
       if (settled) return;
@@ -28,17 +36,22 @@ export function captureBrowserPosition(
       cleanup();
       resolve(result);
     };
-    const onAbort = (): void => {
+    const fail = (error: unknown): void => {
       if (settled) return;
       settled = true;
       cleanup();
-      reject(
-        signal === undefined
-          ? new DOMException('Position capture aborted', 'AbortError')
-          : abortReason(signal),
-      );
+      reject(error);
     };
-    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal !== undefined) {
+      const activeSignal = signal;
+      const onAbort = (): void => {
+        fail(abortReason(activeSignal));
+      };
+      activeSignal.addEventListener('abort', onAbort, { once: true });
+      removeAbortListener = () => {
+        activeSignal.removeEventListener('abort', onAbort);
+      };
+    }
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -65,8 +78,8 @@ export function captureBrowserPosition(
         },
         { enableHighAccuracy: false, timeout: 10_000, maximumAge: 30_000 },
       );
-    } catch {
-      finish({ outcome: 'unavailable' });
+    } catch (error) {
+      fail(error);
     }
   });
 }

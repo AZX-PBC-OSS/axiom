@@ -2015,6 +2015,48 @@ describe('a quantity dataset column', () => {
     expect(result.ok ? [] : result.diagnostics).toEqual([]);
   });
 
+  it('refuses a duplicate unit code in columns[].units with DATASET_INVALID', () => {
+    const duplicateUnits = JSON.stringify({
+      tableId: 't_q_dup_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'quantity', role: 'key', units: ['kg', 'lb', 'kg'], scale: 2 },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [{ rowId: 'row_kg', key: [{ value: '1.5', unit: 'kg' }], output: { o: 'match' } }],
+    });
+    const diagnostics = refusal(compileDataset({ format: 'json', text: duplicateUnits }));
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_INVALID',
+        path: '$.columns[0].units',
+        column: 'k',
+        detail: expect.stringContaining('kg'),
+      }),
+    ]);
+  });
+
+  it('compiles a quantity column declaring 10,000 unique valid unit codes linearly', () => {
+    const units = Array.from({ length: 10_000 }, (_unused, index) => `u${String(index)}`);
+    const largeUnits = JSON.stringify({
+      tableId: 't_q_many_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'quantity', role: 'key', units, scale: 2 },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [{ rowId: 'row_u0', key: [{ value: '1.5', unit: 'u0' }], output: { o: 'match' } }],
+    });
+    const declaration = datasetOf(largeUnits);
+    expect(declaration.columns?.[0]?.units).toHaveLength(10_000);
+  });
+
   it('refuses a decimal quantity in a column that declares no scale, naming the column', () => {
     const undeclaredScale = JSON.stringify({
       tableId: 't_q',

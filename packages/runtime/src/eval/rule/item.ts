@@ -90,7 +90,7 @@ export function evaluateItemRule(
   }
   // An item rule answers once per row, so its row count is the block of report entries it is
   // about to allocate. Checking before mapping keys or row wrappers refuses an over-ceiling
-  // array before per-row allocations exist.
+  // array before allocating row-key, row-wrapper, or report arrays.
   state.evaluator.ensureDecisionRoom(array.value.length, 'item rule');
   const rowKeys = addressing.rows.map((row) => row.rowKey);
   // A declared row is a closed record: its members are the array's declared fields, in

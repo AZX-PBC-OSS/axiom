@@ -1,4 +1,5 @@
 import { Validator } from '@cfworker/json-schema';
+import type { Schema } from '@cfworker/json-schema';
 import {
   AxiomError,
   DATASET_SCALAR_PRIMITIVES,
@@ -51,7 +52,49 @@ import {
  * names the row and the column rather than only a JSON path.
  */
 
-const datasetValidator: Validator = new Validator(DATASET_V1, '2020-12', false);
+/**
+ * Returns a shallow copy of the dataset metaschema with `uniqueItems` omitted from
+ * `$defs.column.properties.units`.
+ *
+ * `@cfworker/json-schema` implements `uniqueItems` with a nested quadratic loop, which makes a
+ * large unit domain on a quantity column expensive before any semantic check runs. Uniqueness of
+ * `columns[].units` is enforced in O(N) via `Set<string>` inside `validateDatasetDocument`.
+ */
+function withoutColumnUnitsUniqueItems(schema: Schema): Schema {
+  const defs: unknown = schema.$defs;
+  if (!isRecord(defs)) throw new Error('dataset metaschema is missing $defs');
+  const column: unknown = defs['column'];
+  if (!isRecord(column)) throw new Error('dataset metaschema is missing $defs.column');
+  const properties: unknown = column['properties'];
+  if (!isRecord(properties)) {
+    throw new Error('dataset metaschema is missing $defs.column.properties');
+  }
+  const units: unknown = properties['units'];
+  if (!isRecord(units)) {
+    throw new Error('dataset metaschema is missing $defs.column.properties.units');
+  }
+  const unitsWithoutUniqueItems: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(units)) {
+    if (key !== 'uniqueItems') unitsWithoutUniqueItems[key] = entry;
+  }
+  return {
+    ...schema,
+    $defs: {
+      ...defs,
+      column: {
+        ...column,
+        properties: {
+          ...properties,
+          units: unitsWithoutUniqueItems,
+        },
+      },
+    },
+  };
+}
+
+const DATASET_VALIDATOR_SCHEMA: Schema = withoutColumnUnitsUniqueItems(DATASET_V1);
+
+const datasetValidator: Validator = new Validator(DATASET_VALIDATOR_SCHEMA, '2020-12', false);
 
 function refuseDocument(message: string): never {
   // The metaschema just accepted this document, so a member it requires is missing or of
@@ -672,6 +715,43 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
 }
 
 /**
+ * Checks O(N) uniqueness of `columns[].units` with a `Set<string>` in place of `@cfworker/json-schema`'s
+ * quadratic `uniqueItems` walk.
+ */
+function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagnostic[] {
+  if (!isRecord(value)) return [];
+  const columns = value['columns'];
+  if (!Array.isArray(columns)) return [];
+  const diagnostics: DatasetDiagnostic[] = [];
+  for (let index = 0; index < columns.length; index += 1) {
+    const column = columns[index];
+    if (!isRecord(column)) continue;
+    const units = column['units'];
+    if (!Array.isArray(units)) continue;
+    const seen = new Set<string>();
+    const columnId = typeof column['columnId'] === 'string' ? column['columnId'] : undefined;
+    for (let unitIndex = 0; unitIndex < units.length; unitIndex += 1) {
+      const unit = units[unitIndex];
+      if (typeof unit !== 'string') continue;
+      if (seen.has(unit)) {
+        diagnostics.push(
+          diagnostic(
+            'DATASET_INVALID',
+            `$.columns[${String(index)}].units`,
+            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${columnId}\``} declares duplicate unit code \`${unit}\`; list each unit code once`,
+            undefined,
+            columnId,
+          ),
+        );
+        break;
+      }
+      seen.add(unit);
+    }
+  }
+  return diagnostics;
+}
+
+/**
  * Validates one dataset document that has already passed input and structural bounds checks.
  * Shared by JSON ingestion (after `datasetBoundsDiagnostics`) and CSV ingestion (which enforces
  * the same bounds under `CSV_BOUNDS`).
@@ -687,7 +767,7 @@ export function validateDatasetDocument(value: unknown): DatasetCompileResult {
       ok: false,
       diagnostics: [
         ...catalogGuide(value),
-        ...collapseValidatorErrors(validation.errors, DATASET_V1).map((error) =>
+        ...collapseValidatorErrors(validation.errors, DATASET_VALIDATOR_SCHEMA).map((error) =>
           diagnostic(
             'DATASET_INVALID',
             documentPath(error.instanceLocation, value),
@@ -697,6 +777,8 @@ export function validateDatasetDocument(value: unknown): DatasetCompileResult {
       ],
     };
   }
+  const duplicateUnits = columnUnitsUniquenessDiagnostics(value);
+  if (duplicateUnits.length > 0) return { ok: false, diagnostics: duplicateUnits };
   if (!isRecord(value)) refuseDocument('the document is not an object');
   const document = readTable(value);
   const diagnostics = tableDiagnostics(document);

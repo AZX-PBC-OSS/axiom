@@ -189,10 +189,10 @@ Axiom is an embedded schema, validation, form-binding, and deterministic evaluat
   `@rollup/plugin-node-resolve` (`browser: true`) resolve the browser build automatically. If your
   Rollup config leaves `browser: false`, `node-resolve` picks up `papaparse`'s Node build with a
   guarded `require('stream')` path; set `browser: true` or alias `stream` to an empty module.
-- **Per-pass evaluation decision ceiling:** Each evaluation pass enforces `MAX_DECISIONS = 500,000`
+- **Per-pass evaluation decision ceiling:** Each evaluation pass enforces a ceiling of 500,000
   report decisions (`rules * rows`, where a whole-record rule counts as one decision and an item
   rule counts per evaluated row, or per offending row on duplicate keys). Item rules check remaining
-  decision room before allocating per-row structures and refuse over-ceiling shapes with
+  decision room before allocating row-wrapper and report arrays and refuse over-ceiling shapes with
   `COST_BUDGET_EXCEEDED` (`dimension: "decisions"`) rather than truncating the report.
 - **Compiler and CLI input bounds:** Scenario CSV matrices enforce 8 MiB UTF-8 input, 1,000 data
   rows, 256 columns, and 64 KiB per decoded cell (`CSV_BOUNDS`). Supporting dataset compilation

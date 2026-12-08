@@ -23,7 +23,7 @@ updates:
         patterns:
           - "*"
     # Keep @babel/core on Babel 7 while babel-plugin-react-compiler targets Babel 7 types.
-    # Semver-major ignores only suppress version updates; security updates remain active.
+    # Security advisories for this lockfile are surfaced through the weekly dependency-audit workflow.
     ignore:
       - dependency-name: "@babel/core"
         update-types: ["version-update:semver-major"]

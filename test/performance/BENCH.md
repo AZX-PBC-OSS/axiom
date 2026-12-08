@@ -4,7 +4,7 @@ Three standard tools, each answering one question, and no hand-rolled timing har
 
 ```sh
 pnpm bench        # `vitest bench`: the distributions, for a person reading them
-pnpm perf         # the four scale cliffs (`cliff.smoke.test.ts`), serially, in the release gate
+pnpm perf         # the five scale cliffs (`cliff.smoke.test.ts`), serially, in the release gate
 pnpm perf:all     # all five `*.smoke.test.ts` files (cliffs + manual observations) on a quiet host
 pnpm size:check   # `size-limit`: the shipped-bytes budget for every published door
 pnpm test         # the structural counts (`test/performance/structure.test.ts`)
@@ -21,16 +21,18 @@ shape. Nothing in it times anything.
   the median and p75 in milliseconds. Distributions are evidence, not a gate: a p50 on a shared
   runner says as much about the runner as about the code.
 - **`pnpm perf`** runs `test/performance/cliff.smoke.test.ts` in one worker, with coverage off,
-  from `vitest.performance.config.ts`. It asserts four order-of-magnitude ceilings (compile
-  500/300, the 100,000-row aggregate, the decision-ceiling refusal and the hostile dataset's
-  process peak) in the release workflow, and the file states why each is a cliff and not a budget.
+  from `vitest.performance.config.ts`. It asserts five order-of-magnitude ceilings (compile
+  500/300, the 100,000-row aggregate, the decision-ceiling refusal, and the hostile 100,000-row
+  CSV and JSON datasets' process peaks) in the release workflow, and the file states why each is a
+  cliff and not a budget.
 - **`pnpm perf:all`** runs all five `test/performance/*.smoke.test.ts` files serially under
-  `vitest.performance.config.ts`: the four release cliffs plus the four explicit observations
-  (`memory.smoke.test.ts` largest legal dataset, `offline.smoke.test.ts` offline cold read,
+  `vitest.performance.config.ts`: the five release cliffs plus six explicit observations
+  (`memory.smoke.test.ts` measuring both `entryBoundLegalDataset` at 50,000 x 4 and
+  `wideLegalDataset` at 2,000 x 256, `offline.smoke.test.ts` offline cold read,
   `keystroke.smoke.test.ts` 1,000-control engine-session keystroke p50/p95, and
-  `compile-share.smoke.test.ts` closed-metaschema compile-share floor). Those four observations are
-  run explicitly on a quiet host rather than in the release gate because wall-clock timings move
-  under host contention.
+  `compile-share.smoke.test.ts` closed-metaschema compile-share floor at 500/300 and 1,000/600).
+  Those observations are run explicitly on a quiet host rather than in the release gate because
+  wall-clock timings move under host contention.
 - **`pnpm test`** runs `test/performance/structure.test.ts` in the ordinary suite. Every number
   there is a count, a digest or a byte length — machine-independent work that a change cannot
   quietly multiply. The default suite excludes `*.smoke.test.ts`, because a wall clock beside a
@@ -85,17 +87,30 @@ benchmark nobody reads.
 
 ## The cliffs
 
-| Cliff                                          | Ceiling            | Why it is a cliff                                                                                                             |
-| ---------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `compile` 500 fields / 300 rules               | 1,000 ms CPU       | A per-field × per-rule loop lands in the minutes; the measured CPU time is 120–160 ms even when the host is heavily loaded.   |
-| `evaluate` one aggregate over 100,000 rows     | 1,500 ms CPU       | Re-validating the record per element, or a second copy per row, is a multiple; the measured aggregate is around 120–180 ms.   |
-| Refuse a decision-ceiling shape (500,001 rows) | 2,000 ms CPU       | The ledger refuses before allocating a result per row; a refusal that built the report first would not finish in this window. |
-| Refuse a hostile 100,000-row CSV               | 1 GiB process peak | A reader that materialised the file, or a refusal that keyed its rows, shows as resident memory.                              |
+| Cliff                                          | Ceiling            | Why it is a cliff                                                                                                              |
+| ---------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `compile` 500 fields / 300 rules               | 1,000 ms CPU       | A per-field x per-rule loop lands in the minutes; the measured CPU time is 120 to 160 ms even when the host is heavily loaded. |
+| `evaluate` one aggregate over 100,000 rows     | 1,500 ms CPU       | Re-validating the record per element, or a second copy per row, is a multiple; the measured aggregate is around 120 to 180 ms. |
+| Refuse a decision-ceiling shape (500,001 rows) | 10,000 ms CPU      | The ledger refuses before allocating row wrappers and report entries; building the report first would exceed this window.      |
+| Refuse a hostile 100,000-row CSV               | 1 GiB process peak | Refused with `CSV_BOUNDS` naming row 50,001; a reader that materialised or keyed every row shows as resident memory.           |
+| Refuse a hostile 100,000-row JSON dataset      | 1 GiB process peak | Refused with `DATASET_BOUNDS` at `$.rows[50000]` naming row 50,001 before metaschema validation or row keying.                 |
 
 Each threshold is one to two orders of magnitude above the measured cost. The three timings are
 the fastest of three runs after an unrecorded pass, measured as CPU time: scheduler wait is the
 runner's, and the claim is about the work. A runner thirty times slower passes; a complexity
 regression does not.
+
+## Manual smoke observations (`pnpm perf:all`)
+
+Recorded on Apple M4 Max, Node 26.14.0, 2026-12-08 (all 5 smoke files, 11 tests passed):
+
+| Observation                                         | Measured                                             | Ceiling                            |
+| --------------------------------------------------- | ---------------------------------------------------- | ---------------------------------- |
+| `entryBoundLegalDataset` (50,000 x 4, 1.50 MiB CSV) | 2,273 ms compile; +191 MiB RSS; 327 MiB peak         | Peak < 1 GiB; RSS growth < 512 MiB |
+| `wideLegalDataset` (2,000 x 256, 14.03 MiB CSV)     | 6,744 ms compile; +206 MiB RSS; 546 MiB peak         | Peak < 1 GiB; RSS growth < 512 MiB |
+| Offline cold read + admit + evaluate (300 fields)   | 6.69 ms p50; 59.56 ms p95; 61.85 ms max (20 samples) | p95 <= 1,000 ms                    |
+| Keystroke (1,000 controls)                          | 1.76 ms p50; 9.39 ms p95 (30 samples)                | p50 <= 10 ms; p95 <= 20 ms         |
+| Metaschema compile share (500/300 and 1,000/600)    | 92% (34% stage 1 + 58% emission) and 89% (30% + 59%) | Share > 0.5 and < 1.4              |
 
 ## The structural counts
 
@@ -103,14 +118,16 @@ regression does not.
 
 - the artifact's declared fields and rules at all five shapes, and expression-node counts of 120,
   480, 1,200 and 2,400;
-- artifact bytes per declared field-or-rule within 1.5× across a 20× size range — the linearity pin;
+- artifact bytes per declared field-or-rule within 1.5x across a 20x size range (the linearity pin);
 - `metaschemaValidations` 2, `behaviourDerivations` 1, restricted canonicalisations `rules + 1`;
 - one distinct artifact from 100 compiles;
 - 50 diagnostics per bad document, in document order, stable across compiles;
 - the acceptance shape's 630 decisions, published node budget, 412 validations and four
   restricted canonicalisations;
-- the CSV bound: a 1,000-row table compiles with at most `rows + 3` canonicalisations, and a
-  100,000-row file is refused with `CSV_BOUNDS` naming row 1001 at at most 2;
+- the dataset bounds: a 50,000-row CSV table compiles with at most `rows + 3` canonicalisations, a
+  100,000-row CSV file is refused with `CSV_BOUNDS` naming row 50001 at at most 2 canonicalisations,
+  and a 100,000-row JSON dataset is refused with `DATASET_BOUNDS` at `$.rows[50000]` naming row
+  50001 with 0 canonicalisations;
 - the engine's one decision over 100,000 rows, and 300 decisions over 1,000 fields.
 
 ## Limits

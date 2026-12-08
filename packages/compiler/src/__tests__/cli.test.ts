@@ -1074,6 +1074,22 @@ describe('bounded CSV input', () => {
     expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
   });
 
+  it('refuses an over-size dataset JSON in diff at the stat boundary, without reading it', async () => {
+    const before = await scratchDocument('before.dataset.json', regionTable());
+    const oversized = await oversizedPath('over-limit.dataset.json', MAX_DATASET_INPUT_BYTES);
+    try {
+      const run = runAxiom(['diff', before, oversized]);
+      expect(run.status).toBe(2);
+      expect(run.stdout).toBe('');
+      expect(run.stderr).toContain(oversized);
+      expect(run.stderr).toContain('DATASET_BOUNDS');
+      expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+      expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
+    } finally {
+      await chmod(oversized, 0o600);
+    }
+  });
+
   it('refuses an over-size scenario matrix at the 8 MiB read boundary', async () => {
     const schema = await scratchDocument('suite.schema.json', amountDocument());
     const suite = await oversizedPath('over-limit.suite.csv', MAX_INPUT_BYTES);

@@ -23,9 +23,10 @@ import type {
  * Row identity is a record value in two of three identity modes, and the rows a masked, hidden
  * or stored-`write_only` container holds are facts about values this device may not read. So is
  * their number: `count()` over the container, the rows an item rule would key, and the readout a
- * layout card renders are all derived from the same withheld list. This file walks every surface
- * the engine emits — report, diagnostics, explanation, presentation, submission projection and
- * the derived state — with one sentinel per position, so a surface that spells one fails here.
+ * layout card renders are all derived from the same withheld list. This file walks every
+ * access-filtered surface the engine emits (report, diagnostics, explanation, presentation,
+ * submission projection, and derived state, excluding unfiltered host persistence doors) with one
+ * sentinel per position, so a surface that spells one fails here.
  */
 
 const KEY = 'MARKER-row-key-4c1a';
