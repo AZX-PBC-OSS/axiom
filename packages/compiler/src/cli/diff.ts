@@ -1,5 +1,4 @@
 /** `axiom-cli diff`: compare two versions of one schema or one dataset table. */
-import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   artifactBehaviour,
@@ -232,22 +231,13 @@ function isSameDocument(before: unknown, after: unknown): boolean {
   return canonicalizeRestricted(before) === canonicalizeRestricted(after);
 }
 
-const DATASET_NAME_PATTERN = /(?:^|\.)dataset\.(?:json|ya?ml)$/u;
-
-/** Whether a path follows the dataset naming convention (`dataset.*` or `*.dataset.*`). */
-function isDatasetNamed(target: string): boolean {
-  return DATASET_NAME_PATTERN.test(path.basename(target).toLowerCase());
-}
-
 async function readClassified(target: string, cap: DiagnosticCap): Promise<DocumentRead> {
-  // Enforce the dataset input ceiling at stat or stream crossing for dataset-named paths while
-  // keeping schema documents unbounded.
-  const read = isDatasetNamed(target)
-    ? await readText(target, {
-        maxBytes: MAX_DATASET_INPUT_BYTES,
-        boundsCode: 'DATASET_BOUNDS',
-      })
-    : await readText(target);
+  // Enforce a uniform 16 MiB input ceiling across both schemas and datasets (files at stat and
+  // standard input at the stream crossing) because document kind is determined only after parsing.
+  const read = await readText(target, {
+    maxBytes: MAX_DATASET_INPUT_BYTES,
+    boundsCode: 'INPUT_BOUNDS',
+  });
   if (!read.ok) return { ok: false, exitCode: read.exitCode };
   // A diff compares two documents the author wrote, so each is read by the front door its
   // extension names; the value is what the comparison classifies, and the format decides how

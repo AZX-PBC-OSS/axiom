@@ -26,14 +26,15 @@ export function displayPath(target: string): string {
 }
 
 /** The diagnostic code emitted when a bounded read exceeds its declared byte limit. */
-type BoundsDiagnosticCode = 'CSV_BOUNDS' | 'DATASET_BOUNDS';
+type BoundsDiagnosticCode = 'CSV_BOUNDS' | 'DATASET_BOUNDS' | 'INPUT_BOUNDS';
 
 /**
- * How one read is bounded, when its format declares a bound.
+ * How one read is bounded, when its format or command declares a bound.
  *
- * Scenario CSV matrices and dataset files (both CSV and JSON) declare input-byte limits; callers
- * reading unbounded documents pass no options rather than inventing a number the contract does not
- * state. Pairing `maxBytes` and `boundsCode` keeps a bounded caller from omitting its prefix.
+ * Scenario CSV matrices, dataset files (both CSV and JSON), and `diff` inputs declare input-byte
+ * limits; callers reading unbounded documents pass no options rather than inventing a number the
+ * contract does not state. Pairing `maxBytes` and `boundsCode` keeps a bounded caller from
+ * omitting its prefix.
  */
 export interface BoundedTextReadOptions {
   readonly maxBytes: number;

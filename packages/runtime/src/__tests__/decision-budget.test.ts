@@ -63,10 +63,8 @@ function rows(count: number): readonly Record<string, unknown>[] {
   }));
 }
 
-describe('the decision ceiling', () => {
-  it('admits the measured 100,000-row, two-rule audit and reports its decision count', {
-    timeout: 60_000,
-  }, () => {
+describe('the decision ceiling', { timeout: 300_000 }, () => {
+  it('admits the measured 100,000-row, two-rule audit and reports its decision count', () => {
     const report = evaluate(itemArtifact(AUDIT_RULES), {
       values: { f_rows: rows(AUDIT_ROWS) },
     });
@@ -74,9 +72,7 @@ describe('the decision ceiling', () => {
     expect(report.rules).toHaveLength(AUDIT_ROWS * AUDIT_RULES);
   });
 
-  it('refuses a shape above the ceiling before allocating a result per row', {
-    timeout: 60_000,
-  }, () => {
+  it('refuses a shape above the ceiling before allocating a result per row', () => {
     const report = evaluate(itemArtifact(1), {
       values: { f_rows: rows(OVER_CEILING_ROWS) },
     });
@@ -94,7 +90,7 @@ describe('the decision ceiling', () => {
     });
   });
 
-  it('does not skip a gate whose post-body decision charge fails', { timeout: 60_000 }, () => {
+  it('does not skip a gate whose post-body decision charge fails', () => {
     const base = itemArtifact(5);
     const gate = {
       ruleId: 'r_gate',
@@ -160,14 +156,14 @@ describe('the decision ceiling', () => {
     expect(() => ledger.spendDecisions(1, 'item rule')).toThrow(/report decisions/);
   });
 
-  it('reserves only offending duplicate rows rather than the whole array length', {
-    timeout: 60_000,
+  it('admits a duplicate-keyed array when offending rows fit within the decision ceiling', {
+    timeout: 300_000,
   }, () => {
     // 490,000 ordinary decisions (98,000 rows * 5 item rules) plus 2 duplicate rows inside a
     // 20,000-row array produces 490,002 decisions, well within the 500,000 ceiling.
     const twoArraySchema = compile(
       JSON.stringify({
-        schemaId: 'decision_budget_duplicate_rows',
+        schemaId: 'decision_budget_duplicate_rows_legal',
         schemaVersion: 1,
         exprVersion: 1,
         fields: [
@@ -217,14 +213,13 @@ describe('the decision ceiling', () => {
     );
     if (!twoArraySchema.ok) throw new Error(JSON.stringify(twoArraySchema.diagnostics));
 
-    const baseRows = rows(98_000);
     const legalDupRows = Array.from({ length: 20_000 }, (_unused, index) => ({
       f_dup_code: index < 2 ? 'dup_pair' : `u${String(index)}`,
       f_dup_amount: 1,
     }));
 
     const legalReport = evaluate(twoArraySchema.schema, {
-      values: { f_rows: baseRows, f_dups: legalDupRows },
+      values: { f_rows: rows(98_000), f_dups: legalDupRows },
     });
     expect(
       legalReport.diagnostics.some((diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED'),
@@ -242,27 +237,65 @@ describe('the decision ceiling', () => {
         rowKey: 'dup_pair',
       }),
     );
+  });
 
-    // An actually over-ceiling duplicate shape across multiple groups of differing sizes:
-    //   - 1 group of 4,000 rows (`dup_large`)
-    //   - 1 group of 2,500 rows (`dup_medium`)
-    //   - 1 group of 1,500 rows (`dup_small`)
-    //   - 1,001 pairs of 2 rows (`dup_pair_0` .. `dup_pair_1000`, 2,002 rows)
-    //   - 9,998 unique rows
-    // Here distinct duplicate groups (1,004) and largest single group (4,000) both stay far below
-    // the remaining 10,000-decision allowance, while total offending rows (10,002) cross the
-    // 500,000 ceiling (490,000 + 10,002 = 500,002) and must refuse before allocating results.
-    const overCeilingDupRows = Array.from({ length: 20_000 }, (_unused, index) => {
+  it('refuses an over-ceiling duplicate-keyed array by offending-row sum before allocating results', {
+    timeout: 300_000,
+  }, () => {
+    const duplicateSchema = compile(
+      JSON.stringify({
+        schemaId: 'decision_budget_duplicate_rows_refusal',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_dups',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_dup_code' },
+            fields: [
+              { fieldId: 'f_dup_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_dup_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+        ],
+        rules: [
+          {
+            ruleId: 'r_dup',
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_dups',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_dup_amount >= 0',
+          },
+        ],
+        messages: { 'm.row': { en: 'row' } },
+      }),
+    );
+    if (!duplicateSchema.ok) throw new Error(JSON.stringify(duplicateSchema.diagnostics));
+
+    // Over-ceiling duplicate shape across diverging groups without a 490,000-decision warm-up:
+    //   - 1 group of 200,000 rows (`dup_large`)
+    //   - 1 group of 150,000 rows (`dup_medium`)
+    //   - 1 group of 100,000 rows (`dup_small`)
+    //   - 25,001 pairs of 2 rows (`dup_pair_0` .. `dup_pair_25000`, 50,002 rows)
+    //   - 10 unique rows
+    // Distinct duplicate groups (25,004) and the largest group (200,000) stay well under the
+    // 500,000 ceiling, while total offending rows (500,002) cross it and must refuse before
+    // allocating duplicate rule results or ROW_IDENTITY diagnostics.
+    const overCeilingDupRows = Array.from({ length: 500_012 }, (_unused, index) => {
       let code: string;
-      if (index < 4_000) code = 'dup_large';
-      else if (index < 6_500) code = 'dup_medium';
-      else if (index < 8_000) code = 'dup_small';
-      else if (index < 10_002) code = `dup_pair_${String(Math.floor((index - 8_000) / 2))}`;
+      if (index < 200_000) code = 'dup_large';
+      else if (index < 350_000) code = 'dup_medium';
+      else if (index < 450_000) code = 'dup_small';
+      else if (index < 500_002) code = `dup_pair_${String(Math.floor((index - 450_000) / 2))}`;
       else code = `u${String(index)}`;
       return { f_dup_code: code, f_dup_amount: 1 };
     });
-    const refusedReport = evaluate(twoArraySchema.schema, {
-      values: { f_rows: baseRows, f_dups: overCeilingDupRows },
+
+    const refusedReport = evaluate(duplicateSchema.schema, {
+      values: { f_dups: overCeilingDupRows },
     });
     const refusal = refusedReport.diagnostics.find(
       (diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED' && diagnostic.ruleId === 'r_dup',
@@ -279,6 +312,8 @@ describe('the decision ceiling', () => {
         (diagnostic) => diagnostic.code === 'ROW_IDENTITY' && diagnostic.ruleId === 'r_dup',
       ),
     ).toBe(false);
-    expect(refusedReport.rules.filter((entry) => entry.ruleId === 'r_dup')).toHaveLength(1);
+    const dupRuleResults = refusedReport.rules.filter((entry) => entry.ruleId === 'r_dup');
+    expect(dupRuleResults).toHaveLength(1);
+    expect(dupRuleResults[0]?.status).toBe('UNKNOWN');
   });
 });

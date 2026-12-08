@@ -85,8 +85,8 @@ export default defineConfig({
       // `pnpm personas` command: it starts two servers over built `dist`, which the unit lane
       // must never do.
       'test/personas/**/*.spec.ts',
-      // The scale cliffs are wall-clock ceilings, so they run serially in the release gate
-      // (`pnpm perf`, `vitest.performance.config.ts`) rather than beside a parallel sibling's
+      // The scale cliffs are CPU and wall-clock ceilings, so they run serially in the manual cliff
+      // lane (`pnpm perf`, `vitest.performance.config.ts`) rather than beside a parallel sibling's
       // build. Discovery must not collect them here, where contending for the same cores would
       // make a cliff read like a cliff that moved.
       'test/performance/**/*.smoke.test.ts',

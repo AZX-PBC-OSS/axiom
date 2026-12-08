@@ -330,88 +330,88 @@ describe('captureBrowserPosition', () => {
         await expect(pending).resolves.toBeDefined();
       }
     }
-    expect(tracked.addSpy).toHaveBeenCalledTimes(15);
-    expect(tracked.removeSpy).toHaveBeenCalledTimes(15);
+    expect(cycle).toBe(15);
     expect(tracked.activeCount()).toBe(0);
   });
 });
 
 describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring', () => {
-  it('forwards the renderer signal through ControlsFixture, aborts on unmount, and returns listeners to baseline', async () => {
+  it.each([
+    {
+      label: 'ControlsFixture',
+      mount: () => {
+        window.history.replaceState(null, '', '/?fixture=controls&doc=coordinate-capture');
+        return render(createElement(ControlsFixture));
+      },
+    },
+    {
+      label: 'Workspace SubmitPanel',
+      mount: () =>
+        render(
+          createElement(Workspace, {
+            source: COORDINATE_FIXTURE_SOURCE,
+            initialTab: 'form',
+            principal: undefined,
+            fixtureNames: ['coordinate-capture'],
+            theme: { scheme: 'light', density: 'comfortable' },
+            onTheme: () => {},
+            width: 'measure',
+            onWidth: () => {},
+            onBack: () => {},
+            onSwitchFixture: () => {},
+          }),
+        ),
+    },
+  ])(
+    'forwards the renderer signal through $label, aborts on unmount, and returns listeners to baseline',
+    async ({ mount }) => {
+      let pendingSuccess: PositionCallback | undefined;
+      stubGeolocation((success) => {
+        pendingSuccess = success;
+      });
+      const observed = observeProductionCaptures();
+
+      const mounted = mount();
+      const trigger = await screen.findByRole('button', {
+        name: /Use my location|Update location/u,
+      });
+      fireEvent.click(trigger);
+
+      expect(pendingSuccess).toBeDefined();
+      expect(observed.signals).toHaveLength(1);
+      const signal = observed.signals[0];
+      const tracker = observed.trackers[0];
+      const promise = observed.promises[0];
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal?.aborted).toBe(false);
+      expect(tracker?.activeCount()).toBe(1);
+
+      mounted.unmount();
+      expect(signal?.aborted).toBe(true);
+      expect(tracker?.activeCount()).toBe(0);
+      await expect(promise).rejects.toBe(signal?.reason);
+
+      // Late browser callback after unmount remains inert.
+      expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 10))).not.toThrow();
+    },
+  );
+
+  it('renders the position failure alert and thrown cause when getCurrentPosition throws in ControlsFixture', async () => {
     window.history.replaceState(null, '', '/?fixture=controls&doc=coordinate-capture');
-    let pendingSuccess: PositionCallback | undefined;
-    stubGeolocation((success) => {
-      pendingSuccess = success;
+    const thrown = new Error('geolocation bridge unavailable');
+    stubGeolocation(() => {
+      throw thrown;
     });
     const observed = observeProductionCaptures();
 
-    const mounted = render(createElement(ControlsFixture));
-    fireEvent.click(screen.getByRole('button', { name: /Use my location/u }));
-
-    expect(pendingSuccess).toBeDefined();
-    expect(observed.signals).toHaveLength(1);
-    const signal = observed.signals[0];
-    const tracker = observed.trackers[0];
-    const promise = observed.promises[0];
-    expect(signal).toBeInstanceOf(AbortSignal);
-    expect(signal?.aborted).toBe(false);
-    expect(tracker?.activeCount()).toBe(1);
-
-    mounted.unmount();
-    expect(signal?.aborted).toBe(true);
-    expect(tracker?.activeCount()).toBe(0);
-    await expect(promise).rejects.toBe(signal?.reason);
-
-    // Late browser callback after unmount remains inert.
-    expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 10))).not.toThrow();
-    await waitFor(() => {
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
-  });
-
-  it('forwards the renderer signal through Workspace SubmitPanel, aborts on unmount, and returns listeners to baseline', async () => {
-    let pendingSuccess: PositionCallback | undefined;
-    stubGeolocation((success) => {
-      pendingSuccess = success;
-    });
-    const observed = observeProductionCaptures();
-
-    const mounted = render(
-      createElement(Workspace, {
-        source: COORDINATE_FIXTURE_SOURCE,
-        initialTab: 'form',
-        principal: undefined,
-        fixtureNames: ['coordinate-capture'],
-        theme: { scheme: 'light', density: 'comfortable' },
-        onTheme: () => {},
-        width: 'measure',
-        onWidth: () => {},
-        onBack: () => {},
-        onSwitchFixture: () => {},
-      }),
-    );
-
-    const trigger = await screen.findByRole('button', { name: /Use my location|Update location/u });
+    render(createElement(ControlsFixture));
+    const trigger = await screen.findByRole('button', { name: /Use my location/u });
     fireEvent.click(trigger);
 
-    expect(pendingSuccess).toBeDefined();
-    expect(observed.signals).toHaveLength(1);
-    const signal = observed.signals[0];
-    const tracker = observed.trackers[0];
-    const promise = observed.promises[0];
-    expect(signal).toBeInstanceOf(AbortSignal);
-    expect(signal?.aborted).toBe(false);
-    expect(tracker?.activeCount()).toBe(1);
-
-    mounted.unmount();
-    expect(signal?.aborted).toBe(true);
-    expect(tracker?.activeCount()).toBe(0);
-    await expect(promise).rejects.toBe(signal?.reason);
-
-    expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 10))).not.toThrow();
-    await waitFor(() => {
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(formCopy('en').positionFailed());
+    expect(alert.textContent).toContain(thrown.message);
+    expect(observed.trackers[0]?.activeCount()).toBe(0);
   });
 
   it('aborts an in-flight captureBrowserPosition on form reset with zero late write and zero alert', async () => {

@@ -4,7 +4,7 @@ Three standard tools, each answering one question, and no hand-rolled timing har
 
 ```sh
 pnpm bench        # `vitest bench`: the distributions, for a person reading them
-pnpm perf         # the five scale cliffs (`cliff.smoke.test.ts`), serially, in the release gate
+pnpm perf         # the five scale cliffs (`cliff.smoke.test.ts`), run serially as a manual lane
 pnpm perf:all     # all five `*.smoke.test.ts` files (cliffs + manual observations) on a quiet host
 pnpm size:check   # `size-limit`: the shipped-bytes budget for every published door
 pnpm test         # the structural counts (`test/performance/structure.test.ts`)
@@ -21,18 +21,18 @@ shape. Nothing in it times anything.
   the median and p75 in milliseconds. Distributions are evidence, not a gate: a p50 on a shared
   runner says as much about the runner as about the code.
 - **`pnpm perf`** runs `test/performance/cliff.smoke.test.ts` in one worker, with coverage off,
-  from `vitest.performance.config.ts`. It asserts five order-of-magnitude ceilings (compile
-  500/300, the 100,000-row aggregate, the decision-ceiling refusal, and the hostile 100,000-row
-  CSV and JSON datasets' process peaks) in the release workflow, and the file states why each is a
-  cliff and not a budget.
+  from `vitest.performance.config.ts`. It is a manual serial cliff lane asserting five
+  order-of-magnitude ceilings (compile 500/300, the 100,000-row aggregate, the decision-ceiling
+  refusal, and the hostile 100,000-row CSV and JSON datasets' process peaks), and the file states
+  why each is a cliff and not a budget.
 - **`pnpm perf:all`** runs all five `test/performance/*.smoke.test.ts` files serially under
-  `vitest.performance.config.ts`: the five release cliffs plus six explicit observations
+  `vitest.performance.config.ts`: the five scale cliffs plus six explicit observations
   (`memory.smoke.test.ts` measuring both `entryBoundLegalDataset` at 50,000 x 4 and
   `wideLegalDataset` at 2,000 x 256, `offline.smoke.test.ts` offline cold read,
   `keystroke.smoke.test.ts` 1,000-control engine-session keystroke p50/p95, and
   `compile-share.smoke.test.ts` closed-metaschema compile-share floor at 500/300 and 1,000/600).
-  Those observations are run explicitly on a quiet host rather than in the release gate because
-  wall-clock timings move under host contention.
+  Both `pnpm perf` and `pnpm perf:all` are run manually on a quiet host rather than in CI or
+  release workflows because CPU and wall-clock timings move under host contention.
 - **`pnpm test`** runs `test/performance/structure.test.ts` in the ordinary suite. Every number
   there is a count, a digest or a byte length — machine-independent work that a change cannot
   quietly multiply. The default suite excludes `*.smoke.test.ts`, because a wall clock beside a

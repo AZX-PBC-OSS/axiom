@@ -92,8 +92,8 @@ Exit codes:
   0  the command succeeded (for \`diff\`, the comparison completed, changed or not)
   1  the document is invalid, the compile failed, a case failed, or the schema is not
      ready to publish
-  2  usage error, an unreadable file, or bytes that are not valid UTF-8, or a file that
-     cannot be written`;
+  2  usage error, an unreadable file, bytes that are not valid UTF-8, an input-bound
+     refusal (CSV_BOUNDS, DATASET_BOUNDS, or INPUT_BOUNDS), or a file that cannot be written`;
 
 /** Prints the help screen and reports success, which is what naming --help means. */
 export function showHelp(): number {

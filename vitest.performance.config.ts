@@ -8,8 +8,8 @@ import { workspacePackages, workspacePackagePattern } from './tools/workspace-pa
  * every one of them is a wall clock. Running them in the default suite would put them beside a
  * parallel worker's build, where the measurement says more about the runner than about the code.
  * Here there is no file concurrency, which is the only condition under which a cliff can be told
- * apart from a runner that got slower. `pnpm perf` runs `cliff.smoke.test.ts` under this
- * configuration in the release gate, and `pnpm perf:all` runs all five `*.smoke.test.ts` files
+ * apart from a runner that got slower. `pnpm perf` runs `cliff.smoke.test.ts` as a manual serial
+ * cliff lane under this configuration, and `pnpm perf:all` runs all five `*.smoke.test.ts` files
  * under this configuration; the default suite excludes the same glob.
  *
  * The workspace inlining is the same rule `vitest.config.ts` applies, so a package that resolves

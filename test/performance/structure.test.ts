@@ -38,9 +38,9 @@ import {
  *
  * Every number here is a count, a digest or a byte length: the work this code does on any
  * machine, so a change that quietly multiplies it fails here rather than as a slower benchmark
- * somebody has to notice. The clocks live in `cliff.smoke.test.ts`, which the release gate runs
- * serially, and the distributions live in the `*.bench.ts` files `pnpm bench` runs. Nothing in
- * this file is a latency target.
+ * somebody has to notice. The clocks live in `cliff.smoke.test.ts`, which `pnpm perf` runs
+ * serially as a manual lane, and the distributions live in the `*.bench.ts` files `pnpm bench`
+ * runs. Nothing in this file is a latency target.
  *
  * The counts are what make the design legible: two closed-metaschema walks per compile (one over
  * the authored document, one over the composed artifact), one behaviour derivation, one

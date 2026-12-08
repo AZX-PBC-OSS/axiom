@@ -18,7 +18,8 @@ import { expectCompiled, flatScaleDocument } from './fixtures.js';
  * disappeared.
  *
  * This file runs in the isolated performance project via `pnpm perf:all` (an explicit observation
- * lane, not the cliff-only release gate) and is excluded from the default suite and from coverage.
+ * lane, distinct from the manual `pnpm perf` cliff lane) and is excluded from the default suite
+ * and from coverage.
  */
 
 const COMPILE_SHARE_FLOOR = 0.5;

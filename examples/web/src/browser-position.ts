@@ -11,7 +11,8 @@ function abortReason(signal: AbortSignal): unknown {
  *
  * `navigator.geolocation.getCurrentPosition` is not platform-cancellable: aborting the signal
  * detaches observation, removes the abort listener, and makes late browser callbacks inert via the
- * settled latch while the underlying browser request runs until its timeout.
+ * settled latch. The `timeout` option only bounds acquisition after permission is granted; the
+ * browser owns any pending permission prompt lifetime.
  */
 export function captureBrowserPosition(
   request?: PositionCaptureRequest,
@@ -55,6 +56,7 @@ export function captureBrowserPosition(
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
+          if (settled) return;
           finish({
             outcome: 'granted',
             latitude: position.coords.latitude,
@@ -66,6 +68,7 @@ export function captureBrowserPosition(
           });
         },
         (error) => {
+          if (settled) return;
           if (error.code === error.PERMISSION_DENIED) {
             finish({ outcome: 'denied' });
             return;

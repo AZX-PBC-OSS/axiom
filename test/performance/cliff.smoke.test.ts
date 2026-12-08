@@ -16,7 +16,7 @@ import {
 } from './fixtures.js';
 
 /**
- * The four cliffs, and nothing else.
+ * The five cliffs, and nothing else.
  *
  * Each number below is an order-of-magnitude ceiling, not a latency budget. A budget would say
  * "this shape may take 40 ms", which is a schedule: it depends on the runner, the core count and
@@ -26,7 +26,7 @@ import {
  * thresholds sit one to two orders of magnitude above the measured cost on a quiet desktop: a
  * runner thirty times slower still passes, while a complexity regression does not.
  *
- * This file runs in the release gate (`pnpm perf`), serially, and is also included in
+ * This file runs as a manual serial cliff lane (`pnpm perf`), and is also included in
  * `pnpm perf:all`, never in the default parallel suite.
  * The wall clock is the measurement, and a parallel sibling's build contending for the same cores
  * is exactly what would make a cliff read like a cliff that moved. The distribution detail lives

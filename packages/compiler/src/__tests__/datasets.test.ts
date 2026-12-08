@@ -2030,16 +2030,72 @@ describe('a quantity dataset column', () => {
     });
     const diagnostics = refusal(compileDataset({ format: 'json', text: duplicateUnits }));
     expect(diagnostics).toEqual([
-      expect.objectContaining({
+      {
         code: 'DATASET_INVALID',
         path: '$.columns[0].units',
         column: 'k',
-        detail: expect.stringContaining('kg'),
-      }),
+        detail:
+          'uniqueItems: column `k` declares duplicate unit code `kg`; list each unit code once',
+      },
     ]);
   });
 
-  it('compiles a quantity column declaring 10,000 unique valid unit codes linearly', () => {
+  it('reports metaschema and duplicate-unit diagnostics together in one pass', () => {
+    const combinedInvalid = JSON.stringify({
+      tableId: 't_q_combined_invalid',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'quantity', role: 'key', units: ['kg', 'lb', 'kg'], scale: 7 },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [{ rowId: 'row_kg', key: [{ value: '1.5', unit: 'kg' }], output: { o: 'match' } }],
+    });
+    const diagnostics = refusal(compileDataset({ format: 'json', text: combinedInvalid }));
+    expect(diagnostics).toEqual([
+      {
+        code: 'DATASET_INVALID',
+        path: '$.columns[0].scale',
+        detail: 'maximum: 7 is greater than 6.',
+      },
+      {
+        code: 'DATASET_INVALID',
+        path: '$.columns[0].units',
+        column: 'k',
+        detail:
+          'uniqueItems: column `k` declares duplicate unit code `kg`; list each unit code once',
+      },
+    ]);
+  });
+
+  it('refuses duplicate unit codes declared on a CSV dataset declaration', () => {
+    const declaration: CsvDatasetDeclaration = {
+      tableId: 't_q_csv_dup_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'quantity', role: 'key', units: ['kg', 'lb', 'kg'], scale: 2 },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+    };
+    const csv = ['rowId,k,o', 'row_kg,"{""value"":""1.5"",""unit"":""kg""}",match'].join('\n');
+    const diagnostics = refusal(compileDataset({ format: 'csv', text: csv, declaration }));
+    expect(diagnostics).toEqual([
+      {
+        code: 'DATASET_INVALID',
+        path: '$.columns[0].units',
+        column: 'k',
+        detail:
+          'uniqueItems: column `k` declares duplicate unit code `kg`; list each unit code once',
+      },
+    ]);
+  });
+
+  it('compiles a quantity column declaring 10,000 unique valid unit codes', () => {
     const units = Array.from({ length: 10_000 }, (_unused, index) => `u${String(index)}`);
     const largeUnits = JSON.stringify({
       tableId: 't_q_many_units',

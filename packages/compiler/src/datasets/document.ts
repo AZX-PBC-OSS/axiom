@@ -714,6 +714,15 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
   return cellDiagnostics;
 }
 
+const MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH = 64;
+
+/** Bounds an untrusted identifier or unit string before interpolating it into a diagnostic. */
+function boundedUnitDiagnosticLabel(text: string): string {
+  return text.length <= MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH
+    ? text
+    : `${text.slice(0, MAX_UNIT_DIAGNOSTIC_LABEL_LENGTH)}...`;
+}
+
 /**
  * Checks O(N) uniqueness of `columns[].units` with a `Set<string>` in place of `@cfworker/json-schema`'s
  * quadratic `uniqueItems` walk.
@@ -729,7 +738,11 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
     const units = column['units'];
     if (!Array.isArray(units)) continue;
     const seen = new Set<string>();
-    const columnId = typeof column['columnId'] === 'string' ? column['columnId'] : undefined;
+    const rawColumnId = column['columnId'];
+    const columnId =
+      typeof rawColumnId === 'string' && rawColumnId.length > 0
+        ? boundedUnitDiagnosticLabel(rawColumnId)
+        : undefined;
     for (let unitIndex = 0; unitIndex < units.length; unitIndex += 1) {
       const unit = units[unitIndex];
       if (typeof unit !== 'string') continue;
@@ -738,7 +751,7 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
           diagnostic(
             'DATASET_INVALID',
             `$.columns[${String(index)}].units`,
-            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${columnId}\``} declares duplicate unit code \`${unit}\`; list each unit code once`,
+            `uniqueItems: ${columnId === undefined ? `column ${String(index + 1)}` : `column \`${columnId}\``} declares duplicate unit code \`${boundedUnitDiagnosticLabel(unit)}\`; list each unit code once`,
             undefined,
             columnId,
           ),
@@ -758,27 +771,30 @@ function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagn
  */
 export function validateDatasetDocument(value: unknown): DatasetCompileResult {
   const validation = datasetValidator.validate(value);
-  if (!validation.valid) {
+  const duplicateUnits = columnUnitsUniquenessDiagnostics(value);
+  if (!validation.valid || duplicateUnits.length > 0) {
     // The validator states one mistake as the stack of keywords it failed, from the root
     // `properties` down to the leaf that disagreed. Collapse it the way a schema refusal is
     // collapsed, so a table author reads the member to repair rather than the keyword path the
-    // metaschema happens to use.
+    // metaschema happens to use. Combine duplicate-unit diagnostics in the same pass so authors
+    // see both metaschema and unit-uniqueness errors together.
+    const schemaDiagnostics = validation.valid
+      ? []
+      : [
+          ...catalogGuide(value),
+          ...collapseValidatorErrors(validation.errors, DATASET_VALIDATOR_SCHEMA).map((error) =>
+            diagnostic(
+              'DATASET_INVALID',
+              documentPath(error.instanceLocation, value),
+              `${error.keyword}: ${error.error}`,
+            ),
+          ),
+        ];
     return {
       ok: false,
-      diagnostics: [
-        ...catalogGuide(value),
-        ...collapseValidatorErrors(validation.errors, DATASET_VALIDATOR_SCHEMA).map((error) =>
-          diagnostic(
-            'DATASET_INVALID',
-            documentPath(error.instanceLocation, value),
-            `${error.keyword}: ${error.error}`,
-          ),
-        ),
-      ],
+      diagnostics: [...schemaDiagnostics, ...duplicateUnits],
     };
   }
-  const duplicateUnits = columnUnitsUniquenessDiagnostics(value);
-  if (duplicateUnits.length > 0) return { ok: false, diagnostics: duplicateUnits };
   if (!isRecord(value)) refuseDocument('the document is not an object');
   const document = readTable(value);
   const diagnostics = tableDiagnostics(document);

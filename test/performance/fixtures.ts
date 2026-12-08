@@ -3,7 +3,7 @@
  *
  * One module owns every shape so a benchmark, the structural suite and the cliff smoke test
  * measure the same document rather than three near-copies that drift. Nothing here times
- * anything: the measurement is `vitest bench`'s (`*.bench.ts`) and the four cliffs are
+ * anything: the measurement is `vitest bench`'s (`*.bench.ts`) and the five cliffs are
  * `cliff.smoke.test.ts`'s. The counts these builders produce are the machine-independent half of
  * the lane — `structure.test.ts` pins them.
  *
