@@ -211,13 +211,15 @@ export interface FormHandle {
   getValues(): Readonly<Record<string, WireValue>>;
   /**
    * Returns a defensive copy of the current committed session's assigned-row identity manifest,
-   * keyed by array `fieldId` (`{}` when no assigned arrays are declared, `{ [fieldId]: [] }` for
-   * a reconciled empty assigned array).
+   * keyed by array `fieldId`. The record is `{}` when no assigned arrays are declared,
+   * `{ [fieldId]: [] }` for a reconciled empty assigned array, and an assigned array whose
+   * identity is unreconciled (for example, populated rows whose entry was omitted from a supplied
+   * `rowManifest`) is absent from the returned record.
    *
    * This is session persistence bookkeeping for the host, like `getValues()`, not an
-   * access-filtered or disclosure-filtered control view: hidden, masked, and stored `write_only`
-   * assigned arrays retain their ids so a full draft saved from `getValues()` and
-   * `getRowManifest()` resumes cleanly through `rowManifest`.
+   * access-filtered or disclosure-filtered control view: a `hidden` or `masked` assigned array, or
+   * a `write_only` value the session wrote, retains its ids so a full draft saved from
+   * `getValues()` and `getRowManifest()` resumes cleanly through `rowManifest`.
    *
    * Do not use this manifest to render row counts or diagnostics for withheld containers. A host
    * saving a projected subset via `exportSubmission()` must align manifest entries with the rows

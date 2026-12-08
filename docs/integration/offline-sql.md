@@ -330,9 +330,11 @@ Four device-specific facts are worth knowing when you port this adapter:
   overwrite answers nobody has read, while a draft that was read and cannot seed this version of
   the form is passed over and reported through the screen's `onDiagnostic` channel. A resume
   replays the saved row ids as the provider's `rowManifest`, and a submit reads the live manifest
-  directly from `form.getRowManifest()` (aligning it with the submitted projection via
-  `draftRowKeysOf()`), so a row that survives a removal keeps its identity and a row added since
-  keeps the one it was minted.
+  directly from `form.getRowManifest()` and passes it to `draftRowKeysOf()` alongside the
+  submitted projection (keeping an assigned field's ids when their count matches the submitted
+  rows, and omitting that field's manifest entry if a filtered projection dropped rows rather than
+  pairing an id with the wrong row), so a row that survives a removal keeps its identity and a row
+  added since keeps the one it was minted.
 
 `test/offline/device-store-parity.test.ts` runs this module against real SQLite files through
 `test/offline/device-sqlite-adapter.ts`, which models Expo's fresh-connection, deferred-`BEGIN`

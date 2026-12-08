@@ -228,6 +228,7 @@ describe('replaying a manifest', () => {
   it('keeps an assigned array its manifest omits unaddressable across a re-open', () => {
     const store = openStore({ idFactory: seededIdFactory('session-b'), rowManifest: {} });
     expect(store.handle().getField('f_rows').rowAddressing).toBe('unsupported');
+    expect(store.handle().getRowManifest()).toEqual({});
 
     store.configure({
       access: ACCESS.map((entry) =>
@@ -236,6 +237,7 @@ describe('replaying a manifest', () => {
     });
 
     expect(store.handle().getField('f_rows').rowAddressing).toBe('unsupported');
+    expect(store.handle().getRowManifest()).toEqual({});
     expect(rowIds(store)).toEqual([]);
     expect(store.handle().setValue('f_qty', 3, 'session_b_1')).toMatchObject({
       outcome: 'refused',
@@ -247,15 +249,19 @@ describe('replaying a manifest', () => {
   it('keeps assigned row ids when access hides and then reveals their container', () => {
     const store = openStore({ idFactory: seededIdFactory('draft-7') });
     const initial = rowIds(store);
+    const expectedManifest = { f_rows: ['draft_7_1', 'draft_7_2'] };
+    expect(store.handle().getRowManifest()).toEqual(expectedManifest);
     const hidden = ACCESS.map((entry) =>
       entry.fieldId === 'f_rows' ? { ...entry, access: 'hidden' as const } : entry,
     );
 
     store.configure({ access: hidden });
     expect(rowIds(store)).toEqual([]);
+    expect(store.handle().getRowManifest()).toEqual(expectedManifest);
     store.configure({ access: ACCESS });
 
     expect(rowIds(store)).toEqual(initial);
+    expect(store.handle().getRowManifest()).toEqual(expectedManifest);
   });
 
   it.each([
@@ -407,18 +413,13 @@ function createProviderLog(): ProviderLog {
   return { handles: new Map(), arrays: new Map() };
 }
 
-function SessionReader({
-  log,
-  withArray = false,
-}: {
-  readonly log: ProviderLog;
-  readonly withArray?: boolean;
-}): ReactElement {
+function HandleReader({ log }: { readonly log: ProviderLog }): ReactElement {
   log.handles.set('form', useForm());
-  return withArray ? createElement(ArrayReader, { log }) : createElement('span');
+  return createElement('span');
 }
 
-function ArrayReader({ log }: { readonly log: ProviderLog }): ReactElement {
+function ArraySessionReader({ log }: { readonly log: ProviderLog }): ReactElement {
+  log.handles.set('form', useForm());
   log.arrays.set('f_rows', useFieldArray('f_rows'));
   return createElement(Screen);
 }
@@ -447,7 +448,7 @@ describe('FormHandle.getRowManifest()', () => {
           access: ACCESS,
           idFactory: seededIdFactory('draft-empty'),
         },
-        createElement(SessionReader, { log, withArray: true }),
+        createElement(ArraySessionReader, { log }),
       ),
     );
 
@@ -484,6 +485,25 @@ describe('FormHandle.getRowManifest()', () => {
     expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: ['draft_empty_3'] });
   });
 
+  it('reconciles an empty assigned array when opened with an empty rowManifest', () => {
+    const log = createProviderLog();
+    render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: { f_rows: [] },
+          access: ACCESS,
+          idFactory: seededIdFactory('draft-empty'),
+          rowManifest: {},
+        },
+        createElement(HandleReader, { log }),
+      ),
+    );
+
+    expect(formHandleOf(log).getRowManifest()).toEqual({ f_rows: [] });
+  });
+
   it('returns a defensive copy so mutating the record or row array does not affect the session', () => {
     const log = createProviderLog();
     render(
@@ -495,7 +515,7 @@ describe('FormHandle.getRowManifest()', () => {
           access: ACCESS,
           idFactory: seededIdFactory('draft-7'),
         },
-        createElement(SessionReader, { log }),
+        createElement(HandleReader, { log }),
       ),
     );
 
@@ -525,7 +545,7 @@ describe('FormHandle.getRowManifest()', () => {
           access: ACCESS,
           idFactory: seededIdFactory('session-a'),
         },
-        createElement(SessionReader, { log: first, withArray: true }),
+        createElement(ArraySessionReader, { log: first }),
       ),
     );
 
@@ -549,7 +569,7 @@ describe('FormHandle.getRowManifest()', () => {
           idFactory: seededIdFactory('session-b'),
           rowManifest: savedManifest,
         },
-        createElement(SessionReader, { log: resumed, withArray: true }),
+        createElement(ArraySessionReader, { log: resumed }),
       ),
     );
 
@@ -584,7 +604,7 @@ describe('FormHandle.getRowManifest()', () => {
             access: withheldAccess,
             idFactory: seededIdFactory('draft-7'),
           },
-          createElement(SessionReader, { log }),
+          createElement(HandleReader, { log }),
         ),
       );
 
