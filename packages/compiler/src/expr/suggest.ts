@@ -11,16 +11,23 @@ export function closestNames(
   candidates: readonly string[],
   limit = 3,
 ): readonly string[] {
-  const unique = [...new Set(candidates)].filter(
-    (candidate) =>
-      candidate !== name && Math.abs(name.length - candidate.length) <= maxDistance(candidate),
+  const seen = new Set<string>();
+  const scored: { readonly candidate: string; readonly distance: number }[] = [];
+  for (const candidate of candidates) {
+    if (candidate === name || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const bound = maxDistance(candidate);
+    if (Math.abs(name.length - candidate.length) > bound) continue;
+    // `maxDistance: bound` clamps distant candidates to `bound` and would wrongly admit them under
+    // `distance <= bound`; `bound + 1` keeps exact distances within the bound and clamps beyond it above `bound`.
+    const distance = leven(name, candidate, { maxDistance: bound + 1 });
+    if (distance <= bound) {
+      scored.push({ candidate, distance });
+    }
+  }
+  scored.sort((a, b) =>
+    a.distance === b.distance ? (a.candidate < b.candidate ? -1 : 1) : a.distance - b.distance,
   );
-  const scored = unique
-    .map((candidate) => ({ candidate, distance: leven(name, candidate) }))
-    .filter(({ candidate, distance }) => distance <= maxDistance(candidate))
-    .sort((a, b) =>
-      a.distance === b.distance ? (a.candidate < b.candidate ? -1 : 1) : a.distance - b.distance,
-    );
   return scored.slice(0, limit).map((entry) => entry.candidate);
 }
 
@@ -83,25 +90,26 @@ export function closestByLeaf(
   candidates: readonly LeafCandidate[],
   limit = 3,
 ): readonly string[] {
-  const unique = new Map<string, LeafCandidate>();
+  const seen = new Set<string>();
+  const scored: { readonly suggestion: string; readonly distance: number }[] = [];
   for (const candidate of candidates) {
-    if (candidate.suggestion !== name && !unique.has(candidate.suggestion)) {
-      unique.set(candidate.suggestion, candidate);
+    if (candidate.suggestion === name || seen.has(candidate.suggestion)) continue;
+    seen.add(candidate.suggestion);
+    const bound = maxDistance(candidate.leaf);
+    if (Math.abs(name.length - candidate.leaf.length) > bound) continue;
+    // `maxDistance: bound` clamps distant candidates to `bound` and would wrongly admit them under
+    // `distance <= bound`; `bound + 1` keeps exact distances within the bound and clamps beyond it above `bound`.
+    const distance = leven(name, candidate.leaf, { maxDistance: bound + 1 });
+    if (distance <= bound) {
+      scored.push({ suggestion: candidate.suggestion, distance });
     }
   }
-  return [...unique.values()]
-    .filter(
-      (candidate) => Math.abs(name.length - candidate.leaf.length) <= maxDistance(candidate.leaf),
-    )
-    .map((candidate) => ({ candidate, distance: leven(name, candidate.leaf) }))
-    .filter(({ candidate, distance }) => distance <= maxDistance(candidate.leaf))
-    .sort((left, right) =>
-      left.distance === right.distance
-        ? left.candidate.suggestion < right.candidate.suggestion
-          ? -1
-          : 1
-        : left.distance - right.distance,
-    )
-    .slice(0, limit)
-    .map(({ candidate }) => candidate.suggestion);
+  scored.sort((left, right) =>
+    left.distance === right.distance
+      ? left.suggestion < right.suggestion
+        ? -1
+        : 1
+      : left.distance - right.distance,
+  );
+  return scored.slice(0, limit).map(({ suggestion }) => suggestion);
 }

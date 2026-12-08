@@ -12,10 +12,18 @@ import {
 import { indefiniteArticle } from '../article.js';
 import { documentPath } from '../document-path.js';
 import { closestNames } from '../expr/suggest.js';
+import {
+  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { fieldDeclarations, listAt, textAt } from './document.js';
 import type { FieldDeclaration } from './document.js';
 import { noteWriterComparison } from './measurement.js';
+
+function boundLabel(value: string): string {
+  return truncateCodePoints(value, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+}
 
 /** Rule kinds that write a field, so two of them naming one field is conflict. */
 const WRITER_KINDS: ReadonlySet<string> = new Set(['compute', 'defaultCompute']);
@@ -708,7 +716,7 @@ export function memberAdmissibilityDiagnostics(
       const owner: readonly (string | number)[] = ['context', 'roots', index];
       const primitive = textAt(root, 'primitive');
       const path = textAt(root, 'path') ?? '$';
-      const label = `context root \`${path}\``;
+      const label = `context root \`${boundLabel(path)}\``;
       moneyDomainRefusals(document, owner, root, primitive, label, refusals);
       quantityUnitsRefusals(document, owner, root, primitive, label, refusals);
       durationUnitRefusals(document, owner, root, primitive, label, refusals);
@@ -1065,11 +1073,12 @@ function signatureCoverageDiagnostics(
       listAt(field, 'covers').forEach((target, targetIndex) => {
         if (typeof target !== 'string') return;
         const targetAt = `${at}.covers[${String(targetIndex)}]`;
+        const targetLabel = boundLabel(target);
         if (target === fieldId) {
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `signature field \`${target}\` covers itself; a signature cannot bind the value that carries its own digest`,
+            detail: `signature field \`${targetLabel}\` covers itself; a signature cannot bind the value that carries its own digest`,
           });
           return;
         }
@@ -1077,7 +1086,7 @@ function signatureCoverageDiagnostics(
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `signature field \`${fieldId ?? at}\` is declared inside \`${target}\` and cannot cover its own container; a signature cannot bind the value that carries its own digest`,
+            detail: `signature field \`${boundLabel(fieldId ?? at)}\` is declared inside \`${targetLabel}\` and cannot cover its own container; a signature cannot bind the value that carries its own digest`,
           });
           return;
         }
@@ -1085,16 +1094,17 @@ function signatureCoverageDiagnostics(
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `covers \`${target}\`, which this document does not declare; a signature can only bind the values of a declared field`,
+            detail: `covers \`${targetLabel}\`, which this document does not declare; a signature can only bind the values of a declared field`,
           });
           return;
         }
         const container = arrayMembers.get(target);
         if (container === undefined) return;
+        const containerLabel = boundLabel(container);
         diagnostics.push({
           code: 'SIGNATURE_COVERAGE',
           path: targetAt,
-          detail: `covers \`${target}\`, a member of the array \`${container}\`; a declared target names a field, never a row, so declare \`${container}\` itself — its value is the whole list`,
+          detail: `covers \`${targetLabel}\`, a member of the array \`${containerLabel}\`; a declared target names a field, never a row, so declare \`${containerLabel}\` itself — its value is the whole list`,
         });
       });
       const nextAncestors = fieldId === undefined ? ancestors : [...ancestors, fieldId];
@@ -1415,7 +1425,7 @@ function declarationMemberDiagnostics(
       ) {
         refuseAt(
           `${at}.${member}`,
-          `\`${member}\` on ${String(primitive)} field \`${fieldId}\` must be canonical decimal text; \`${boundText(bound)}\` is not — write it without an exponent, leading zeros or trailing fractional zeros`,
+          `\`${member}\` on ${String(primitive)} field \`${fieldId}\` must be canonical decimal text; \`${boundLabel(boundText(bound))}\` is not — write it without an exponent, leading zeros or trailing fractional zeros`,
         );
       }
       // A date/instant bound's shape is the metaschema's `pattern`; whether the calendar holds
@@ -1605,7 +1615,7 @@ export function declarationDiagnostics(
           diagnostics.push({
             code: 'DUPLICATE_IDENTIFIER',
             path: `${at}.options[${String(optionIndex)}].code`,
-            detail: `option code \`${String(code)}\` is declared more than once in field \`${fieldId ?? at}\`; choose an option \`code\` this field does not already use`,
+            detail: `option code \`${boundLabel(String(code))}\` is declared more than once in field \`${boundLabel(fieldId ?? at)}\`; choose an option \`code\` this field does not already use`,
           });
         }
         codes.add(key);
@@ -1767,7 +1777,7 @@ export function declarationDiagnostics(
         diagnostics.push({
           code: 'DUPLICATE_IDENTIFIER',
           path: `$.context.roots[${String(index)}].path`,
-          detail: `context root path \`${rootPath}\` is declared more than once; list each root \`path\` once`,
+          detail: `context root path \`${boundLabel(rootPath)}\` is declared more than once; list each root \`path\` once`,
         });
       }
       paths.add(rootPath);

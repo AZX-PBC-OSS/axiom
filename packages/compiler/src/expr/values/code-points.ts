@@ -12,9 +12,11 @@ export function codePointLength(text: string): number {
 }
 
 /**
- * Maximum Unicode code points preserved when echoing an untrusted identifier, column, or
- * member label in diagnostics. Derived from `spec/metaschema/{dataset,schema}.v1.json`
- * `$defs.identifier` (`^[a-z][a-z0-9_]{0,63}$`) so legal identifiers are never truncated.
+ * Maximum Unicode code points preserved when echoing an untrusted identifier, column,
+ * member label, or value in diagnostics. Derived from `spec/metaschema/{dataset,schema}.v1.json`
+ * `$defs.identifier` (`^[a-z][a-z0-9_]{0,63}$`, 64 code points) and metaschema enum vocabularies
+ * (longest admitted value is 22 code points) so legal identifiers and admitted enum choices are
+ * never truncated.
  */
 export const MAX_DIAGNOSTIC_LABEL_CODE_POINTS: number = 64;
 

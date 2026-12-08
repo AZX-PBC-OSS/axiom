@@ -6,6 +6,10 @@ import {
   wireDeclarationOf,
 } from '@azx-pbc/axiom-runtime';
 import type { WireDeclaration } from '@azx-pbc/axiom-runtime';
+import {
+  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { declaredContextRoots, declaredFields, listAt } from './document.js';
 
@@ -73,7 +77,7 @@ export function testValueDiagnostics(
             diagnostics.push({
               code: 'INVALID_TEST_VALUE',
               path,
-              detail: `test vector names context \`${rootPath}\`, which is not a declared context root`,
+              detail: `test vector names context \`${truncateCodePoints(rootPath, MAX_DIAGNOSTIC_LABEL_CODE_POINTS)}\`, which is not a declared context root`,
             });
             continue;
           }

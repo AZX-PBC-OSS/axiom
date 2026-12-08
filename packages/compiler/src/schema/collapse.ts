@@ -15,6 +15,7 @@
  * - A `false` leaf carries the innermost member refusal that the member wrapper above it names
  *   in prose, so it survives as the cause and the wrapper is dropped.
  */
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
 import {
   MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
@@ -219,6 +220,17 @@ function foldPropertyNames(
   return folded;
 }
 
+function findMemberWrapper(
+  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  parentKey: string,
+  rawMember: string,
+): OutputUnit | undefined {
+  // The validator quotes the member's own spelling, not its JSON escape, so the name is
+  // matched as it appears in the document (`Property "extra" does not match ...`).
+  const quoted = `"${rawMember}"`;
+  return members.get(parentKey)?.find((candidate) => candidate.error.includes(quoted));
+}
+
 /**
  * The concrete cause of one collapsed error, in the terms the author has to act on. A
  * `pattern` failure names the grammar it missed rather than restating that it missed one,
@@ -251,13 +263,9 @@ function causeOf(
   // by the member its message names: an object can refuse several members at once, and the
   // message about one of them says nothing about another.
   if (unit.keyword !== 'false') return unit;
-  // The validator quotes the member's own spelling, not its JSON escape, so the name is
-  // matched as it appears in the document (`Property "extra" does not match …`).
   const rawMember = at[at.length - 1] ?? '';
   const member = `"${rawMember}"`;
-  const container = members
-    .get(locationKey(at.slice(0, -1)))
-    ?.find((candidate) => candidate.error.includes(member));
+  const container = findMemberWrapper(members, parentLocationKey(at), rawMember);
   if (container === undefined) return unit;
   const boundedMember = truncateCodePoints(rawMember, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
   const error =
@@ -282,6 +290,26 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
   const adjusted = foldPropertyNames(located, members, schema);
   const decisions = decideUnions(adjusted, schema);
   const independent = applyUnionDecisions(adjusted, decisions);
+  // Precompute members declared (not forbidden with `false`) by failing `properties` subschemas.
+  // In Draft 2020-12 `allOf`/`if`/`then` + sibling `unevaluatedProperties: false`, a failing
+  // `then` discards its `properties` annotations and causes `unevaluatedProperties` to emit
+  // cascading `false` leaves on valid declared siblings.
+  const declaredByFailingProperties = new Map<string, Set<string>>();
+  for (const entry of independent) {
+    if (entry.unit.keyword !== 'properties') continue;
+    const props = metaschemaAt(entry.unit.keywordLocation, schema);
+    if (!isRecord(props)) continue;
+    const key = locationKey(entry.at);
+    let names = declaredByFailingProperties.get(key);
+    for (const [member, subschema] of Object.entries(props)) {
+      if (subschema === false) continue;
+      if (names === undefined) {
+        names = new Set<string>();
+        declaredByFailingProperties.set(key, names);
+      }
+      names.add(member);
+    }
+  }
   // A `false` leaf carries the innermost member refusal; it counts as a cause even though the
   // wrapper at the same location names it in prose.
   const causes = independent.filter(({ unit }) => !PASS_THROUGH_KEYWORDS.has(unit.keyword));
@@ -300,7 +328,16 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
       const beneath = causes.some(
         (cause) => cause !== entry && isPrefix(at, cause.at) && !sameLocation(at, cause.at),
       );
-      return !beside && !beneath;
+      if (beside || beneath) return false;
+      const rawMember = at[at.length - 1];
+      if (rawMember !== undefined) {
+        const parentKey = parentLocationKey(at);
+        if (declaredByFailingProperties.get(parentKey)?.has(rawMember)) {
+          const wrapper = findMemberWrapper(members, parentKey, rawMember);
+          if (wrapper?.keyword === 'unevaluatedProperties') return false;
+        }
+      }
+      return true;
     }
     return true;
   });

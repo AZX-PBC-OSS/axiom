@@ -607,12 +607,15 @@ describe('axiom-cli check', () => {
     });
     const run = runAxiom(['check', schema]);
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain('SCHEMA_INVALID');
-    expect(run.stderr).toContain(
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain(
       `$.fields[0].control: SCHEMA_INVALID: \`${prefix}...\` is not one of the values this member admits; it admits \`text\``,
     );
-    expect(run.stderr).toContain('`timeslot`');
-    expect(run.stderr).not.toContain('z'.repeat(20));
+    expect(line).toContain('`timeslot`');
+    expect(line).toContain('Change the member the detail names');
+    expect(line).not.toContain('z'.repeat(20));
   });
 
   it('preserves the complete admitted operator list for a mistyped structured callOperator in SCHEMA_INVALID CLI output', async () => {
@@ -636,13 +639,91 @@ describe('axiom-cli check', () => {
     });
     const run = runAxiom(['check', schema]);
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain('SCHEMA_INVALID');
-    expect(run.stderr).toContain('$.fields[0].visibleWhen.op: SCHEMA_INVALID');
-    expect(run.stderr).toContain('`+`');
-    expect(run.stderr).toContain('`filter`');
-    expect(run.stderr).toContain('`mode`');
-    expect(run.stderr).toContain('`concat`');
-    expect(run.stderr).toContain('`reverse`');
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain('$.fields[0].visibleWhen.op: SCHEMA_INVALID:');
+    expect(line).not.toContain('visibleWhen.args');
+    expect(line).toContain('`+`');
+    expect(line).toContain('`filter`');
+    expect(line).toContain('`mode`');
+    expect(line).toContain('`concat`');
+    expect(line).toContain('`reverse`');
+    expect(line).toContain('Change the member the detail names');
+  });
+
+  it('bounds over-long message keys in UNRESOLVED_MESSAGE_KEY and MESSAGE_LOCALE CLI output while preserving repair prose', async () => {
+    const longKey = `msg.${'a'.repeat(80)}.tail`;
+    const unresolvedSchema = await scratchDocument('overlong-unresolved-msg-key.schema.json', {
+      schemaId: 'overlong_unresolved_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          requiredMessageKey: longKey,
+        },
+      ],
+      rules: [],
+    });
+    const unresolvedRun = runAxiom(['check', unresolvedSchema]);
+    expect(unresolvedRun.status).toBe(1);
+    const unresolvedLines = unresolvedRun.stderr.trim().split('\n');
+    expect(unresolvedLines).toHaveLength(1);
+    const unresolvedLine = unresolvedLines[0] ?? '';
+    expect(unresolvedLine).toContain(
+      `$.fields[0].requiredMessageKey: UNRESOLVED_MESSAGE_KEY: message key \`msg.${'a'.repeat(60)}...\` is not declared in \`messages\`; declare the key in \`messages\`, or point \`messageKey\` at a declared key`,
+    );
+    expect(unresolvedLine).not.toContain('tail');
+
+    const localeSchema = await scratchDocument('overlong-locale-msg-key.schema.json', {
+      schemaId: 'overlong_locale_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      locales: ['en', 'fr'],
+      defaultLocale: 'en',
+      messages: { [longKey]: { en: 'hello' } },
+      rules: [],
+    });
+    const localeRun = runAxiom(['check', localeSchema]);
+    expect(localeRun.status).toBe(1);
+    const localeLines = localeRun.stderr.trim().split('\n');
+    expect(localeLines).toHaveLength(1);
+    const localeLine = localeLines[0] ?? '';
+    expect(localeLine).toContain(
+      `MESSAGE_LOCALE: message \`msg.${'a'.repeat(60)}...\` has no \`fr\` entry, and the document declares \`locales\` [en, fr]; write the missing entry under each declared locale`,
+    );
+    expect(localeLine).not.toContain(`message \`${longKey}\``);
+  });
+
+  it('bounds an over-long duplicate context root path in DUPLICATE_IDENTIFIER CLI output', async () => {
+    const longRoot = `ctx.${'r'.repeat(80)}.tail`;
+    const schema = await scratchDocument('overlong-duplicate-root.schema.json', {
+      schemaId: 'overlong_duplicate_root',
+      schemaVersion: 1,
+      exprVersion: 1,
+      context: {
+        roots: [
+          { path: longRoot, primitive: 'string' },
+          { path: longRoot, primitive: 'integer' },
+        ],
+      },
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain(
+      `$.context.roots[1].path: DUPLICATE_IDENTIFIER: context root path \`ctx.${'r'.repeat(60)}...\` is declared more than once; list each root \`path\` once`,
+    );
+    expect(line).not.toContain('tail');
   });
 });
 
