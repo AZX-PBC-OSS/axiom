@@ -228,7 +228,7 @@ describe('a single document mistake', () => {
     expect(diagnostic.detail).toContain('did you mean f_ok?');
   });
 
-  it('preserves raw path and enum detail on structured SchemaDiagnostic for programmatic callers', () => {
+  it('preserves raw path on structured SchemaDiagnostic while bounding echoed member labels', () => {
     const longMember = `${'u'.repeat(300)}tail`;
     const memberDiagnostic = only(
       diagnosticsOf({
@@ -240,20 +240,44 @@ describe('a single document mistake', () => {
     );
     expect(memberDiagnostic.path).toBe(`$.${longMember}`);
     expect(memberDiagnostic.instancePath).toEqual([longMember]);
-
-    const longControl = `${'v'.repeat(1200)}tail`;
-    const enumDiagnostic = only(
-      diagnosticsOf({
-        ...BASE,
-        fields: [{ fieldId: 'f_ok', primitive: 'string', control: longControl }],
-        rules: [],
-      }),
-    );
-    expect(enumDiagnostic.path).toBe('$.fields[0].control');
-    expect(enumDiagnostic.keyword).toBe('enum');
-    expect(enumDiagnostic.detail).toContain(`\`${longControl}\``);
-    expect(enumDiagnostic.detail).toContain('it admits `text`');
+    expect(memberDiagnostic.detail).toContain(`\`${'u'.repeat(64)}...\``);
+    expect(memberDiagnostic.detail).not.toContain('tail');
   });
+
+  it.each([
+    {
+      name: '63-code-point ASCII enum value',
+      value: 'v'.repeat(63),
+      expectedLabel: 'v'.repeat(63),
+    },
+    {
+      name: '64-code-point enum value ending in an astral scalar',
+      value: `${'v'.repeat(63)}\u{1F600}`,
+      expectedLabel: `${'v'.repeat(63)}\u{1F600}`,
+    },
+    {
+      name: '65-code-point enum value with an astral scalar at code point 64',
+      value: `${'v'.repeat(63)}\u{1F600}z`,
+      expectedLabel: `${'v'.repeat(63)}\u{1F600}...`,
+    },
+  ])(
+    'bounds rejected enum values at 64 code points while keeping admitted values for $name',
+    ({ value, expectedLabel }) => {
+      const enumDiagnostic = only(
+        diagnosticsOf({
+          ...BASE,
+          fields: [{ fieldId: 'f_ok', primitive: 'string', control: value }],
+          rules: [],
+        }),
+      );
+      expect(enumDiagnostic.path).toBe('$.fields[0].control');
+      expect(enumDiagnostic.keyword).toBe('enum');
+      expect(enumDiagnostic.detail).toContain(
+        `\`${expectedLabel}\` is not one of the values this member admits; it admits \`text\``,
+      );
+      expect(enumDiagnostic.detail).toContain('`timeslot`');
+    },
+  );
 });
 
 describe('actionable refusals', () => {

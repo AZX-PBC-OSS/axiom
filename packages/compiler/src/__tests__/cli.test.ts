@@ -595,11 +595,9 @@ describe('axiom-cli check', () => {
     expect(run.stderr).toContain(`$.messages["${dottedKey}"]: SCHEMA_INVALID`);
   });
 
-  it('bounds an over-long astral enum value at 1,024 code points in SCHEMA_INVALID CLI output', async () => {
-    // `enumRefusal` opens with a backtick before quoting the rejected value (1 leading code point),
-    // so 1,022 ASCII chars place U+1F600 at code point 1,024 to pin surrogate-safe detail truncation.
-    const detailPrefix = `${'v'.repeat(1022)}\u{1F600}`;
-    const longControl = `${detailPrefix}${'z'.repeat(2000)}`;
+  it('bounds an over-long astral enum value at 64 code points while preserving the admitted list in SCHEMA_INVALID CLI output', async () => {
+    const prefix = `${'v'.repeat(63)}\u{1F600}`;
+    const longControl = `${prefix}${'z'.repeat(2000)}`;
     const schema = await scratchDocument('overlong-enum-control.schema.json', {
       schemaId: 'overlong_enum_control',
       schemaVersion: 1,
@@ -610,9 +608,41 @@ describe('axiom-cli check', () => {
     const run = runAxiom(['check', schema]);
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('SCHEMA_INVALID');
-    expect(run.stderr).toContain(`$.fields[0].control: SCHEMA_INVALID: \`${detailPrefix}...`);
+    expect(run.stderr).toContain(
+      `$.fields[0].control: SCHEMA_INVALID: \`${prefix}...\` is not one of the values this member admits; it admits \`text\``,
+    );
+    expect(run.stderr).toContain('`timeslot`');
     expect(run.stderr).not.toContain('z'.repeat(20));
-    expect(run.stderr).toContain('Change the member the detail names');
+  });
+
+  it('preserves the complete admitted operator list for a mistyped structured callOperator in SCHEMA_INVALID CLI output', async () => {
+    const schema = await scratchDocument('mistyped-call-operator.schema.json', {
+      schemaId: 'mistyped_call_operator',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          visibleWhen: {
+            kind: 'call',
+            op: 'zzz_not_an_op',
+            args: [{ kind: 'path', path: 'f_ok' }],
+          },
+        },
+      ],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain('$.fields[0].visibleWhen.op: SCHEMA_INVALID');
+    expect(run.stderr).toContain('`+`');
+    expect(run.stderr).toContain('`filter`');
+    expect(run.stderr).toContain('`mode`');
+    expect(run.stderr).toContain('`concat`');
+    expect(run.stderr).toContain('`reverse`');
   });
 });
 
@@ -951,6 +981,27 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stdout).toBe('');
     expect(run.stderr).toContain('INVALID_CELL');
     expect(run.stderr).toContain('row 2, column points');
+  });
+
+  it('preserves the complete expected column list on a wide CSV INVALID_HEADER diagnostic', async () => {
+    const outputs = Array.from({ length: 123 }, (_, index) => ({
+      columnId: `output_col_${String(index + 1).padStart(3, '0')}`,
+      primitive: 'string',
+      role: 'output',
+    }));
+    const csv = await scratchFile('wide-header.csv', 'rowId\n');
+    const declaration = await scratchDocument('wide-header.declaration.json', {
+      tableId: 't_wide_header',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [{ columnId: 'key_code', primitive: 'string', role: 'key' }, ...outputs],
+    });
+    const run = runAxiom(['compile-dataset', csv, '--declaration', declaration]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('INVALID_HEADER');
+    expect(run.stderr).toContain('output_col_123');
   });
 
   it('refuses two versions of one table whose effective windows overlap', async () => {

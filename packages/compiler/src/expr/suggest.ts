@@ -11,7 +11,10 @@ export function closestNames(
   candidates: readonly string[],
   limit = 3,
 ): readonly string[] {
-  const unique = [...new Set(candidates)].filter((candidate) => candidate !== name);
+  const unique = [...new Set(candidates)].filter(
+    (candidate) =>
+      candidate !== name && Math.abs(name.length - candidate.length) <= maxDistance(candidate),
+  );
   const scored = unique
     .map((candidate) => ({ candidate, distance: leven(name, candidate) }))
     .filter(({ candidate, distance }) => distance <= maxDistance(candidate))
@@ -87,6 +90,9 @@ export function closestByLeaf(
     }
   }
   return [...unique.values()]
+    .filter(
+      (candidate) => Math.abs(name.length - candidate.leaf.length) <= maxDistance(candidate.leaf),
+    )
     .map((candidate) => ({ candidate, distance: leven(name, candidate.leaf) }))
     .filter(({ candidate, distance }) => distance <= maxDistance(candidate.leaf))
     .sort((left, right) =>
