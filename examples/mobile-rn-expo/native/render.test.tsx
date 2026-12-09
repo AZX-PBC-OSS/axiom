@@ -2717,10 +2717,12 @@ describe('error summary row targeting, optional fields, and custom focus registr
     fireEvent.click(within(alert).getByRole('button', { name: /Count at least ten/u }));
     expect(document.activeElement).toBe(atticInput);
 
-    fireEvent.click(within(alert).getByRole('button', { name: /in Roof is required/u }));
+    fireEvent.click(within(alert).getByRole('button', { name: /in Roof still needs an answer/u }));
     expect(document.activeElement).toBe(roofInput);
 
-    fireEvent.click(within(alert).getByRole('button', { name: /in Cellar is required/u }));
+    fireEvent.click(
+      within(alert).getByRole('button', { name: /in Cellar still needs an answer/u }),
+    );
     expect(document.activeElement).toBe(cellarInput);
   });
 
@@ -2788,7 +2790,7 @@ describe('error summary row targeting, optional fields, and custom focus registr
 
     expect(screen.getByTestId('custom-has-registry').textContent).toBe('true');
     const shortcut = within(screen.getByRole('status')).getByRole('button', {
-      name: /Asset code is required/u,
+      name: /Asset code still needs an answer/u,
     });
     fireEvent.click(shortcut);
     expect(focusSpy).toHaveBeenCalledTimes(1);

@@ -46,7 +46,7 @@ export interface AccessOverlay {
    * `write_only` value is never lifted, and delivery to a device is never widened
    * (`[ACCESS-1.3.2]`, `[ACCESS-1.3.3]`).
    */
-  readonly allowMaskedRead?: readonly string[];
+  readonly allowMaskedRead?: readonly string[] | undefined;
   readonly rules: readonly AccessOverlayRule[];
 }
 
@@ -91,9 +91,9 @@ export type EvaluationInput = {
   /** Submitted values keyed by `fieldId`. Canonical wire values only. */
   readonly values: Readonly<Record<string, unknown>>;
   /** Declared context roots keyed without the `context.` prefix. */
-  readonly context?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   /** Values the server withheld from this device. */
-  readonly redacted?: readonly FieldRef[];
+  readonly redacted?: readonly FieldRef[] | undefined;
   /**
    * Values written in the current session.
    *
@@ -102,7 +102,7 @@ export type EvaluationInput = {
    * withhold. The match is per reference, so a write to one row or one field never unlocks a
    * sibling the server still holds.
    */
-  readonly sessionWrites?: readonly FieldRef[];
+  readonly sessionWrites?: readonly FieldRef[] | undefined;
 } & AccessSource;
 
 /**
@@ -117,11 +117,11 @@ export type EvaluationInput = {
  */
 export type SubmissionAuthority = {
   /** Declared context roots the host hydrated, keyed without the `context.` prefix. */
-  readonly context?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   /** Values the host withheld from the device that sent the body. */
-  readonly redacted?: readonly FieldRef[];
+  readonly redacted?: readonly FieldRef[] | undefined;
   /** Values written in the session that sent the body. */
-  readonly sessionWrites?: readonly FieldRef[];
+  readonly sessionWrites?: readonly FieldRef[] | undefined;
   /**
    * The record the server already holds, keyed by declared `fieldId`.
    *
@@ -132,9 +132,9 @@ export type SubmissionAuthority = {
    * under a `kind: 'access'` stance, which is what names the bindings the principal may write;
    * the body's value for a binding that stance refuses is a refusal, never an override.
    */
-  readonly heldValues?: Readonly<Record<string, unknown>>;
+  readonly heldValues?: Readonly<Record<string, unknown>> | undefined;
   /** The table store the host resolves declared datasets from. */
-  readonly lookup?: LookupPort;
+  readonly lookup?: LookupPort | undefined;
   /**
    * The authority is what only the host states, and the record is not part of it: `toSubmissionInput`
    * reads `values` from the body alone, so a `values` admitted here would be inert. The type
@@ -154,32 +154,41 @@ export interface EvaluationEnv {
    * local door: a server rule defers rather than running on a host that never claimed server
    * authority. A server host that decides those rules names `server` explicitly.
    */
-  readonly tier?: Tier;
+  readonly tier?: Tier | undefined;
   /**
    * The access version the caller believes it is evaluating under. It is not an authority:
    * a call that also supplies an overlay is refused when the two disagree, so a report
    * cannot state a version its overlay never had (`[ACCESS-5.1.1]`).
    */
-  readonly accessVersion?: number;
+  readonly accessVersion?: number | undefined;
   /**
    * The local record date the host supplies: what `context.record_date` reads
    * and the date an `in_set` call resolves a `data`-bound set against when
    * the call names no `asOf` of its own. Absent, such a call stays stale
    * (`missing_as_of`) rather than falling back to a clock.
    */
-  readonly recordDate?: string;
+  readonly recordDate?: string | undefined;
   /**
    * Non-authorisation capability flags the host environment supplies.
    * `has_cap` reports membership only: nothing in Expr infers access from a capability.
    */
-  readonly capabilities?: readonly string[];
+  readonly capabilities?: readonly string[] | undefined;
   /**
    * The lookup store this evaluation resolves declared datasets from.
    * Storage is a host decision, so the engine holds only this port; a store that keeps no
    * table for a name an expression requires leaves that table missing.
    */
-  readonly lookup?: LookupPort;
+  readonly lookup?: LookupPort | undefined;
 }
+
+/**
+ * The data-only evaluation environment carried by a submission door: every member of
+ * `EvaluationEnv` except `lookup`, which is a host port rather than JSON data and belongs on
+ * `SubmissionAuthority.lookup`.
+ */
+export type EvaluationEnvDocument = Omit<EvaluationEnv, 'lookup'> & {
+  readonly lookup?: never;
+};
 
 /** The tier a local evaluation runs at: the caller's explicit value, or the fail-closed default. */
 export function effectiveTier(env: Pick<EvaluationEnv, 'tier'>): Tier {

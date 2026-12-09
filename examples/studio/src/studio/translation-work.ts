@@ -6,27 +6,21 @@ import {
   translationGaps,
 } from '@azx-pbc/axiom-builder';
 import type { FieldCard } from '@azx-pbc/axiom-builder';
-import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { MachineTextEvidence } from './machine-text.js';
 import { documentLocales } from './translations.js';
 
 /**
- * The translation work one draft states, and the build findings that are that work.
+ * The translation work one draft states.
  *
  * A missing catalogue entry is a publishing fact: the strict artifact genuinely has no text for a
  * declared language, so a compile refuses it. It is not a malformed question, and painting it on
  * a card tells an author their field is broken when the only thing outstanding is a sentence a
- * translator has not written yet. This module separates the two vocabularies so the Studio can
- * keep the build refusal and still show the work where translation happens:
- *
- *  - `translationWork` is the list of sentences waiting for a translator, with the question that
- *    owns each one, the text to start from and the catalogue path. It also carries the copied
- *    rows the machine-text ledger tracks, so "missing" and "copied" are two states of one count.
- *  - `classifyBuildDiagnostics` sorts a compile's findings into the errors a card may paint and
- *    the translation notes that belong to the Languages panel.
- *
- * Both read `translationGaps`, the compiler's own completeness walk, so the panel, the checklist
- * and the publish gate cannot disagree about which sentences are outstanding.
+ * translator has not written yet. Diagnostic partitioning itself lives in `@azx-pbc/axiom-builder`
+ * (`partitionDiagnostics` / `isTranslationGapDiagnostic`), branching structurally on the compiler's
+ * `localeReason`; this module projects the translator's work list (`translationWork`) and already-
+ * translated rows (`translatedRows`) from `translationGaps`, the compiler's own completeness walk,
+ * so the panel, the checklist and the publish gate cannot disagree about which sentences are
+ * outstanding.
  */
 
 /** One sentence as the translation work list states it. */
@@ -205,41 +199,5 @@ export function translationWork(
     outstandingCount,
     totalCount,
     translatedCount: totalCount - missing.length,
-  };
-}
-
-/** A compile's findings, split into card errors and translation notes. */
-export interface ClassifiedDiagnostics {
-  /** Findings about the document's shape, its references or its expressions. */
-  readonly errors: readonly SchemaDiagnostic[];
-  /** The completeness findings the Languages panel renders as translator work. */
-  readonly notes: readonly SchemaDiagnostic[];
-}
-
-/**
- * Sorts a compile's findings by what an author can do about them.
- *
- * The completeness walk reports one `MESSAGE_LOCALE` per entry that lacks a declared locale; those
- * findings name a message key and no single locale, which is what distinguishes them from an
- * invalid tag or a `defaultLocale` outside the set. The split is cross-checked against the work
- * list as well, so only a sentence the panel actually lists becomes a note. The strict build and
- * the source door's inspection run the same walk, so both read their answer from here.
- */
-export function classifyBuildDiagnostics(
-  document: AuthoringDocument,
-  diagnostics: readonly SchemaDiagnostic[],
-): ClassifiedDiagnostics {
-  const workKeys = new Set(translationGaps(document).map((gap) => gap.messageKey));
-  const notes = diagnostics.filter(
-    (diagnostic) =>
-      diagnostic.code === 'MESSAGE_LOCALE' &&
-      diagnostic.messageKey !== undefined &&
-      diagnostic.locale === undefined &&
-      workKeys.has(diagnostic.messageKey),
-  );
-  const isNote = new Set(notes);
-  return {
-    errors: diagnostics.filter((diagnostic) => !isNote.has(diagnostic)),
-    notes,
   };
 }

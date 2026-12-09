@@ -42,7 +42,7 @@ export interface CoordinateEditorProps {
   /** The binding the host action acts on. */
   readonly fieldId: string;
   /** The repeating-row key when this coordinate sits inside a repeating record. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** The field's label and required marker, already translated for this page. */
   readonly legend: ReactNode;
   readonly label: string;

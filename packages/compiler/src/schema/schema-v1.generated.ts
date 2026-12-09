@@ -938,6 +938,10 @@ export const REPORT_V1: Schema = {
         "params": {
           "$ref": "#/$defs/params"
         },
+        "paramsWithheld": {
+          "description": "Present as `true` when at least one declared message parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
+        },
         "fields": {
           "type": "array",
           "items": {
@@ -996,6 +1000,20 @@ export const REPORT_V1: Schema = {
               "status": {
                 "const": "FAIL"
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
             }
           }
         }
@@ -1192,6 +1210,10 @@ export const REPORT_V1: Schema = {
         "params": {
           "$ref": "#/$defs/params"
         },
+        "paramsWithheld": {
+          "description": "Present as `true` when at least one declared item parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
+        },
         "fields": {
           "type": "array",
           "items": {
@@ -1199,6 +1221,22 @@ export const REPORT_V1: Schema = {
           }
         }
       },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "gateOverride": {
@@ -1250,8 +1288,28 @@ export const REPORT_V1: Schema = {
         },
         "params": {
           "$ref": "#/$defs/params"
+        },
+        "paramsWithheld": {
+          "description": "Present as `true` when at least one declared reason parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
         }
       },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "diagnosticCode": {

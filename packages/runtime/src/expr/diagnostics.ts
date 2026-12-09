@@ -110,6 +110,16 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
       'Verifying a signature recorded at schema version 2 with a catalogue that retains only version 1.',
     fix: 'Install the published artifact for the recorded schema version in the host catalogue, or retain that version for as long as its signatures must verify.',
   },
+  CLIENT_ARTIFACT_AT_SERVER_TIER: {
+    stage: 'runtime',
+    severity: 'block',
+    messageKey: 'runtime.client_artifact_at_server_tier',
+    cause:
+      'A compiled client artifact was passed to a server-tier evaluation. A client artifact carries deferred stubs for server-tier rules, so evaluating it at the server tier would credit stubs as checks that ran.',
+    example:
+      'Calling `evaluate(clientArtifact, input, { tier: "server" })` with an artifact whose `target` is `"client"`.',
+    fix: 'Pass the server-tier artifact when evaluating at the server tier, or pass `tier: "client"` when evaluating a client artifact.',
+  },
   EXPR_PARSE_ERROR: {
     stage: 'compile',
     severity: 'block',

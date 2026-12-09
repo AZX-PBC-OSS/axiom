@@ -10,12 +10,13 @@ import type { ParseDraft } from './readers.js';
 import {
   describe,
   fail,
+  hasDefinedOwn,
   onlyMembers,
   readChoice,
   readExpressionSource,
   readIdentifier,
   readLiteral,
-  readMessageKey,
+  readMessageKeyValue,
   readParams,
   readRecord,
   readRowKeyValue,
@@ -57,8 +58,9 @@ function readSuggestedRef(
   if (record === undefined) return undefined;
   onlyMembers(draftIn, record, ['fieldId', 'rowKey'], path);
   const fieldId = readIdentifier(draftIn, record, 'fieldId', path);
-  const rowKey = record['rowKey'];
-  const key = rowKey === undefined ? undefined : readRowKeyValue(draftIn, rowKey, `${path}.rowKey`);
+  const key = hasDefinedOwn(record, 'rowKey')
+    ? readRowKeyValue(draftIn, record['rowKey'], `${path}.rowKey`)
+    : undefined;
   if (fieldId === undefined || draftIn.refusal !== undefined) return undefined;
   return key === undefined ? { fieldId } : { fieldId, rowKey: key };
 }
@@ -142,7 +144,7 @@ function readAuthoredMessage(
   member: string,
   path: string,
 ): AuthoredMessage | undefined {
-  if (!Object.hasOwn(record, member)) return undefined;
+  if (!hasDefinedOwn(record, member)) return undefined;
   const slotPath = `${path}.${member}`;
   // The original command stated literal text directly. Keep reading that spelling while the
   // object arms add an explicit existing-key claim.
@@ -153,6 +155,8 @@ function readAuthoredMessage(
   const slot = readRecord(draftIn, record[member], slotPath, `\`${member}\``);
   if (slot === undefined) return undefined;
   onlyMembers(draftIn, slot, ['text', 'key'], slotPath);
+  // Keep `Object.hasOwn` strict here: `AuthoredMessage` keeps `key?: never` / `text?: never`, so
+  // `{ text: 'hi', key: undefined }` must still be refused rather than treated as single-armed.
   const hasText = Object.hasOwn(slot, 'text');
   const hasKey = Object.hasOwn(slot, 'key');
   if (hasText && hasKey) {
@@ -167,7 +171,7 @@ function readAuthoredMessage(
     return text === undefined ? undefined : { text };
   }
   if (hasKey) {
-    const key = readMessageKey(draftIn, slot, 'key', slotPath);
+    const key = readMessageKeyValue(draftIn, slot['key'], `${slotPath}.key`);
     return key === undefined ? undefined : { key };
   }
   return fail(
@@ -226,7 +230,7 @@ export function readSuggestionList(
   member: string,
   path: string,
 ): readonly SuggestionSpec[] | undefined {
-  if (!Object.hasOwn(record, member)) return undefined;
+  if (!hasDefinedOwn(record, member)) return undefined;
   const value = record[member];
   if (!Array.isArray(value)) {
     return fail(

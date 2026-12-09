@@ -5,12 +5,12 @@ import { scheduleText, usesHour12 } from '../schedule/timeslot.js';
 /** The controlled facts a time-of-day entry needs from its binding. */
 export interface TimeSegmentsProps {
   /** The id the field's label points at; the first segment carries it. */
-  readonly controlId?: string;
+  readonly controlId?: string | undefined;
   /** `HH:MM` or `HH:MM:SS`; the canonical wire text. */
   readonly value: string | undefined;
   readonly onChange: (text: string) => void;
   /** Clears a committed time back to empty when the binding permits writes. */
-  readonly onClear?: () => void;
+  readonly onClear?: (() => void) | undefined;
   readonly seconds: boolean;
   readonly locale: string | undefined;
   readonly disabled: boolean;

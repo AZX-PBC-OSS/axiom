@@ -42,6 +42,7 @@ const COPY_KEYS = [
   'undeterminedOption',
   'invalidSelection',
   'withheldValue',
+  'withheldMessage',
   'deferredValue',
   'notEditable',
   'rowKey',
@@ -158,6 +159,7 @@ const COPY_CASES = {
   freeformTagsCount: (copy) => copy.freeformTagsCount(2),
   invalidSelection: (copy) => copy.invalidSelection(),
   withheldValue: (copy) => copy.withheldValue(),
+  withheldMessage: (copy) => copy.withheldMessage(),
   deferredValue: (copy) => copy.deferredValue(),
   notEditable: (copy) => copy.notEditable('Amount', 'write_only'),
   rowKey: (copy) => copy.rowKey('Amount', 'kitchen'),
@@ -291,8 +293,10 @@ const NATIVE_SHARED = [
   'undeterminedOption',
   'loadMoreOptions',
   'deferredValue',
+  'withheldMessage',
   'notEditable',
   'rowKey',
+  'notAnswered',
   'sectionToggle',
   'stepsLabel',
   'stepAnnouncement',
@@ -412,8 +416,8 @@ const NATIVE_OWNED = [
  * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
  *   tally line of its own for unanswered fields, held values, refused writes, or a row's heading:
  *   a control shows the value it holds, the summary names each failing field, and a row is named
- *   by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`, `notAnswered`,
- *   `unanswered`, `rowHeading`).
+ *   by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`, `unanswered`,
+ *   `rowHeading`).
  * - A captured file or coordinate formats its media type, byte sizes, and recorded accuracy or
  *   capture timestamp through the display port rather than separate web summary chrome
  *   (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`, `positionAccuracyLabel`,
@@ -429,7 +433,6 @@ const NATIVE_OMITS = [
   'invalidSelection',
   'withheldValue',
   'unanswered',
-  'notAnswered',
   'selectPlaceholder',
   'comboboxHint',
   'deprecatedSuffix',

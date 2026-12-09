@@ -36,12 +36,12 @@ export interface ValueDomain extends ValueDomainFields {
 /** The members any declaration states its value domain with. */
 export interface ValueDomainDeclaration {
   readonly primitive: Primitive;
-  readonly currency?: string;
-  readonly scale?: number;
-  readonly units?: readonly string[];
-  readonly unit?: string;
-  readonly items?: FieldItem;
-  readonly fields?: readonly CompiledField[];
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
+  readonly units?: readonly string[] | undefined;
+  readonly unit?: string | undefined;
+  readonly items?: FieldItem | undefined;
+  readonly fields?: readonly CompiledField[] | undefined;
 }
 
 /**

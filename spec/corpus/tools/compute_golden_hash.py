@@ -2334,7 +2334,11 @@ def folded_rule_of(item: dict) -> str | None:
 
 
 def gate_item_result(
-    item: dict, status: str, params: dict | None, fields: list[dict]
+    item: dict,
+    status: str,
+    params: dict | None,
+    fields: list[dict],
+    params_withheld: bool = False,
 ) -> dict:
     """One gate item's result, shaped the same for an evaluated and a deferred gate."""
     result = {"itemId": item["itemId"]}
@@ -2345,6 +2349,8 @@ def gate_item_result(
     result["messageKey"] = item["messageKey"]
     if params is not None:
         result["params"] = params
+    elif params_withheld:
+        result["paramsWithheld"] = True
     if fields:
         result["fields"] = fields
     return result
@@ -2391,6 +2397,8 @@ class Report:
         self.gates: dict[str, dict] = {}
         self.screens: dict[str, dict] = {}
         self.denied: set[str] = set()
+        self.quote_withheld_reads: int = 0
+        self.deferred_reads: int = 0
         self.index_fields(schema["fields"])
         self.declared_field_paths = set(self.declaration_paths.values())
         # The reserved roots are readable without a declaration (`CTX-1.2.1`); an author may
@@ -2537,6 +2545,18 @@ class Report:
             return self.field_key({"fieldId": field_id}) in self.session_writes
         return access in ("read_write", "read_only")
 
+    def is_quote_withheld(self, field_id: str) -> bool:
+        """Whether a payload may not quote `field_id`, including a session-written `write_only`."""
+        return self.access.get(field_id, "read_only") in ("write_only", "masked", "hidden")
+
+    def has_quote_withheld_member(self, field: dict) -> bool:
+        for member in field.get("fields", []):
+            if self.is_quote_withheld(member["fieldId"]):
+                return True
+            if self.has_quote_withheld_member(member):
+                return True
+        return False
+
     def unreadable_member(self, field: dict) -> str | None:
         """The first member of a container read this device may not read, if any."""
         for member in field.get("fields", []):
@@ -2597,17 +2617,25 @@ class Report:
         # The refusal belongs to this read, whether or not the diagnostic is a cache hit.
         self.note_denials(refused)
         if denied:
+            self.quote_withheld_reads += 1
             return UNKNOWN
         if any(read_id in self.redacted_fields for read_id in read_fields):
+            self.deferred_reads += 1
             return DEFERRED
         # A record or array read carries every member it holds, so a member this device
         # may not read refuses the whole read (`[CANON-3.1.5]`).
         unreadable_member = self.unreadable_member(field)
         if unreadable_member is not None:
             self.note_denials([unreadable_member])
+            self.quote_withheld_reads += 1
             return UNKNOWN
         if self.has_redacted_member(field):
+            self.deferred_reads += 1
             return DEFERRED
+        if any(self.is_quote_withheld(read_id) for read_id in read_fields) or (
+            self.has_quote_withheld_member(field)
+        ):
+            self.quote_withheld_reads += 1
         if field_id in self.computed:
             raw = self.computed[field_id]
             if raw is ABSENT or isinstance(raw, Undetermined):
@@ -3217,11 +3245,14 @@ class Report:
             return "PASS" if value else "FAIL"
         raise EngineError("a rule expression must produce a boolean outcome")
 
-    def params_of(self, declaration: dict, rule_id: str) -> dict | None:
+    def params_of(self, declaration: dict, rule_id: str) -> tuple[dict | None, bool]:
         if "params" not in declaration:
-            return None
+            return None, False
         params = {}
+        withheld = False
         for name, node in declaration["params"].items():
+            taint_mark = self.quote_withheld_reads
+            deferred_mark = self.deferred_reads
             try:
                 value = self.evaluate(node)
             except EngineError as error:
@@ -3231,12 +3262,20 @@ class Report:
                 self.engine_error_diagnostic(
                     error, self.running_rule_kind(), ruleId=rule_id
                 )
-                return None
-            # Message payload, not the rule's outcome (`[EXPR-8.1.8]`).
+                return None, False
+            quote_withheld = self.quote_withheld_reads > taint_mark
+            # Message payload, not the rule's outcome (`[EXPR-8.1.8]`, `[RULES-1.1.8]`).
             if value is ABSENT or isinstance(value, Undetermined):
-                return None
+                return None, (
+                    withheld or quote_withheld or self.deferred_reads > deferred_mark
+                )
+            if quote_withheld:
+                withheld = True
+                continue
             params[name] = value
-        return params
+        if withheld:
+            return None, True
+        return params, False
 
     def rule_status_of(self, rule_id: str) -> str:
         """The status of a rule another expression folded, evaluated under its own identity."""
@@ -3290,7 +3329,15 @@ class Report:
             return self.status(self.evaluate(rule["expr"]))
         raise NotImplemented(f"rule_ok over a {kind} rule is not implemented by the oracle")
 
-    def rule_result(self, rule: dict, status: str, extra: dict, fields: list[dict], params) -> dict:
+    def rule_result(
+        self,
+        rule: dict,
+        status: str,
+        extra: dict,
+        fields: list[dict],
+        params: tuple[dict | None, bool],
+    ) -> dict:
+        param_values, params_withheld = params
         result = {
             "ruleId": rule["ruleId"],
             "ruleHash": canonical_hash(behaviour_of_rule(rule)),
@@ -3302,8 +3349,10 @@ class Report:
         }
         if "messageKey" in rule:
             result["messageKey"] = rule["messageKey"]
-        if params is not None:
-            result["params"] = params
+        if param_values is not None:
+            result["params"] = param_values
+        elif params_withheld:
+            result["paramsWithheld"] = True
         if fields:
             result["fields"] = fields
         result.update(extra)
@@ -3376,12 +3425,12 @@ class Report:
                         }
                     if rule["kind"] == "screen":
                         self.screens[rule["ruleId"]] = {"outcome": "DEFERRED", "reasons": []}
-                    results.append(self.rule_result(rule, "DEFERRED", {}, fields, None))
+                    results.append(self.rule_result(rule, "DEFERRED", {}, fields, (None, False)))
                     continue
                 kind = rule["kind"]
                 # A gate's own message payload is evaluated only once the gate is in force:
                 # an inactive gate reads nothing it would have judged (`RULES-2.1.14`).
-                params = None if kind == "gate" else self.params_of(rule, rule["ruleId"])
+                params = (None, False) if kind == "gate" else self.params_of(rule, rule["ruleId"])
                 if rule["scope"] in ("item", "array"):
                     raise NotImplemented("row-scoped rules are not implemented")
                 if kind in ("compute", "defaultCompute"):
@@ -3452,7 +3501,7 @@ class Report:
                     condition_denied = self.denied_since(condition_mark, rule["ruleId"])
                     if not active:
                         self.gates[rule["ruleId"]] = {"active": False}
-                        results.append(self.rule_result(rule, "PASS", {}, fields, None))
+                        results.append(self.rule_result(rule, "PASS", {}, fields, (None, False)))
                         continue
                     # Message arguments are payload, so their reads stay outside the window.
                     item_params = [
@@ -3463,8 +3512,9 @@ class Report:
                         gate_item_result(
                             item,
                             self.outcome_of(rule, item["expr"], item["itemId"]),
-                            item_params[index],
+                            item_params[index][0],
                             read_field_refs(item_expressions(item)),
+                            item_params[index][1],
                         )
                         for index, item in enumerate(declaration["items"])
                     ]
@@ -3519,10 +3569,12 @@ class Report:
                         # condition claims nothing (`RULES-2.1.3`).
                         if self.outcome_of(rule, reason["when"]) != "PASS":
                             continue
-                        reason_params = self.params_of(reason, rule["ruleId"])
+                        reason_params, reason_withheld = self.params_of(reason, rule["ruleId"])
                         entry = {"code": reason["code"], "messageKey": reason["messageKey"]}
                         if reason_params is not None:
                             entry["params"] = reason_params
+                        elif reason_withheld:
+                            entry["paramsWithheld"] = True
                         declared.append(entry)
                     self.screens[rule["ruleId"]] = {
                         "outcome": outcome,
@@ -3552,7 +3604,7 @@ class Report:
                 )
                 # The runtime states no dependency set for a rule that raised: the refusal
                 # replaced the result, and a consumer must not recompute from a partial one.
-                failed = self.rule_result(rule, "UNKNOWN", extra, [], None)
+                failed = self.rule_result(rule, "UNKNOWN", extra, [], (None, False))
                 if "messageKey" not in failed and rule["kind"] == "validate":
                     failed_message_key = DIAGNOSTICS["ENGINE_ERROR"][1]
                     failed["messageKey"] = failed_message_key

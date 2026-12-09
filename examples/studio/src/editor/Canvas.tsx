@@ -177,7 +177,7 @@ function fieldMenu(
         // than on every render of every row.
         const duplicate = duplicateField(document, fieldId);
         if (duplicate === undefined) return;
-        for (const command of duplicate.commands) onCommand(command);
+        onCommand(duplicate.commands);
         // The copy is what the author asked for; leaving the selection on the source makes the
         // next action hunt for the row that was just added beside it.
         onSelect({ kind: 'field', fieldId: duplicate.fieldId });

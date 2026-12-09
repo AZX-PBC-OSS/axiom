@@ -1,0 +1,761 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from '@testing-library/react';
+import { createRef } from 'react';
+import type { ReactElement } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  AccessEntry,
+  CompiledSchema,
+  FormBlocker,
+  OptionPage,
+  TimeslotValue,
+} from '@azx-pbc/axiom-runtime';
+import {
+  DEFAULT_OPTION_PAGE_SIZE,
+  FormProvider,
+  PreviewFormProvider,
+  deriveIssueItems,
+  fieldStepMap,
+  renderErrorSummary,
+  useAsyncOptions,
+  useClaimVerdictAnnouncement,
+  useField,
+  useFieldStepMap,
+  useFormState,
+  useRevealCoordinator,
+  useTimeslotClockProjector,
+  useWizard,
+} from '@azx-pbc/axiom-react';
+import type {
+  AsyncOptionList,
+  FieldError,
+  FieldProps,
+  FormHandle,
+  IssueCopy,
+  OptionPageSize,
+  OptionRequest,
+  RenderTranslate,
+  RevealCoordinator,
+  TimeslotClockProjector,
+  Wizard,
+} from '@azx-pbc/axiom-react';
+import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES, SLOT } from './advanced-fixture.js';
+import { previewSource } from '../../../../test/support/preview-source.js';
+
+afterEach(cleanup);
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+  });
+}
+
+describe('OptionPageSize, AsyncOptionList.dependsOn, and sticky meta', () => {
+  it('resolves provider optionPageSize (number and sourceId map), lets hook override, and stays off DisplayOptions', async () => {
+    const requests: OptionRequest[] = [];
+    const sources = {
+      s_choice: (request: OptionRequest): Promise<OptionPage> => {
+        requests.push(request);
+        const pageNum = request.cursor === null ? 1 : 2;
+        return Promise.resolve({
+          items: [{ value: `c-${String(pageNum)}`, labelKey: 'option.a' }],
+          nextCursor: pageNum === 1 ? 'p2' : null,
+          ...(pageNum === 1 ? { meta: { zone: 'UTC' } } : {}),
+        });
+      },
+      s_slots: (request: OptionRequest): Promise<OptionPage> => {
+        requests.push(request);
+        return Promise.resolve({
+          items: [{ value: SLOT, labelKey: 'option.a' }],
+          nextCursor: null,
+        });
+      },
+    };
+
+    let choiceList: AsyncOptionList | undefined;
+    let slotList: AsyncOptionList | undefined;
+    let unrelatedRenders = 0;
+
+    function Pickers({
+      explicitChoiceSize,
+    }: {
+      readonly explicitChoiceSize?: number;
+    }): ReactElement {
+      choiceList = useAsyncOptions('f_choice', undefined, explicitChoiceSize);
+      slotList = useAsyncOptions('f_slot');
+      return <span />;
+    }
+
+    function UnrelatedField(): ReactElement {
+      unrelatedRenders += 1;
+      const field = useField('f_other');
+      return <span>{String(field.value ?? '')}</span>;
+    }
+
+    const mount = (optionPageSize?: OptionPageSize, explicitChoiceSize?: number) => (
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={ADVANCED_ACCESS}
+        optionSources={sources}
+        optionPageSize={optionPageSize}
+      >
+        <Pickers {...(explicitChoiceSize === undefined ? {} : { explicitChoiceSize })} />
+        <UnrelatedField />
+      </FormProvider>
+    );
+
+    const view = render(mount({ s_choice: 12 }));
+    await settle();
+
+    expect(requests.find((r) => r.sourceId === 's_choice')?.pageSize).toBe(12);
+    expect(requests.find((r) => r.sourceId === 's_slots')?.pageSize).toBe(DEFAULT_OPTION_PAGE_SIZE);
+
+    // `dependsOn` is frozen and keeps referential identity across loadMore() with unchanged basisSignature.
+    const depsAfterPage1 = choiceList?.dependsOn;
+    expect(depsAfterPage1).toEqual({ f_kind: 'a' });
+    expect(Object.isFrozen(depsAfterPage1)).toBe(true);
+    expect(choiceList?.meta).toEqual({ zone: 'UTC' });
+
+    act(() => {
+      choiceList?.loadMore();
+    });
+    await settle();
+    expect(choiceList?.dependsOn).toBe(depsAfterPage1);
+    // Omitted meta on page 2 keeps page 1's meta.
+    expect(choiceList?.meta).toEqual({ zone: 'UTC' });
+
+    // Changing provider optionPageSize stays off DisplayOptions -> does not publish field changes.
+    const rendersBefore = unrelatedRenders;
+    view.rerender(mount(25));
+    await settle();
+    expect(requests.filter((r) => r.sourceId === 's_slots').at(-1)?.pageSize).toBe(25);
+    expect(requests.filter((r) => r.sourceId === 's_choice').at(-1)?.pageSize).toBe(25);
+    // Rerender of FormProvider re-rendered its direct child once, without creating a new field snapshot.
+    expect(unrelatedRenders).toBe(rendersBefore + 1);
+
+    // Hook/control explicit pageSize overrides provider optionPageSize.
+    view.rerender(mount(25, 7));
+    await settle();
+    expect(requests.filter((r) => r.sourceId === 's_choice').at(-1)?.pageSize).toBe(7);
+    expect(slotList?.items).toHaveLength(1);
+  });
+
+  it('rejects invalid optionPageSize values at the provider boundary', () => {
+    const invalids: readonly OptionPageSize[] = [
+      0,
+      -5,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      { s_choice: 0 },
+      { s_choice: -2 },
+    ];
+    for (const invalid of invalids) {
+      expect(() =>
+        render(
+          <FormProvider
+            compiled={ADVANCED_SCHEMA}
+            initialValues={ADVANCED_VALUES}
+            access={ADVANCED_ACCESS}
+            optionPageSize={invalid}
+          >
+            <span />
+          </FormProvider>,
+        ),
+      ).toThrow(RangeError);
+    }
+  });
+});
+
+const WIZARD_SCHEMA: CompiledSchema = {
+  schemaId: 'react_wizard_step_map_fixture',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    { fieldId: 'f_first', primitive: 'string', control: 'text', labelKey: 'l.first' },
+    {
+      fieldId: 'f_group',
+      primitive: 'record',
+      fields: [{ fieldId: 'f_nested', primitive: 'string', control: 'text', labelKey: 'l.nested' }],
+    },
+    {
+      fieldId: 'f_items',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_item_name' },
+      fields: [{ fieldId: 'f_item_name', primitive: 'string', control: 'text' }],
+    },
+    {
+      fieldId: 'f_sig',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      labelKey: 'l.sig',
+    },
+  ],
+  rules: [
+    {
+      ruleId: 'r_sig_enabled',
+      kind: 'enabled',
+      scope: 'field',
+      fieldId: 'f_sig',
+      evaluateOn: 'client',
+      expr: {
+        kind: 'compare',
+        op: '!=',
+        args: [
+          { kind: 'path', path: 'f_first' },
+          { kind: 'literal', domain: 'string', value: 'lock-sig' },
+        ],
+      },
+    },
+    {
+      ruleId: 'r_first_req',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_first',
+      severity: 'block',
+      evaluateOn: 'client',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+    },
+  ],
+  layout: [
+    {
+      kind: 'wizard',
+      children: [
+        {
+          kind: 'step',
+          stepId: 'step_one',
+          titleKey: 't.one',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_first', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_group', colSpan: 1 },
+          ],
+        },
+        {
+          kind: 'step',
+          stepId: 'step_two',
+          titleKey: 't.two',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_items', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_sig', colSpan: 1 },
+          ],
+        },
+      ],
+    },
+  ],
+  messages: {
+    'l.first': {
+      en: { source: 'First', locale: 'en', nodes: [{ kind: 'content', value: 'First' }] },
+    },
+    'l.nested': {
+      en: { source: 'Nested', locale: 'en', nodes: [{ kind: 'content', value: 'Nested' }] },
+    },
+    'l.sig': {
+      en: { source: 'Signature', locale: 'en', nodes: [{ kind: 'content', value: 'Signature' }] },
+    },
+    't.one': {
+      en: { source: 'Step 1', locale: 'en', nodes: [{ kind: 'content', value: 'Step 1' }] },
+    },
+    't.two': {
+      en: { source: 'Step 2', locale: 'en', nodes: [{ kind: 'content', value: 'Step 2' }] },
+    },
+  },
+};
+
+const WIZARD_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_first', access: 'read_write' },
+  { fieldId: 'f_group', access: 'read_write' },
+  { fieldId: 'f_nested', access: 'read_write' },
+  { fieldId: 'f_items', access: 'read_write' },
+  { fieldId: 'f_item_name', access: 'read_write' },
+  { fieldId: 'f_sig', access: 'read_write' },
+];
+
+describe('fieldStepMap, useFieldStepMap, RenderErrorItem.stepId, and RevealCoordinator', () => {
+  it('maps placed fields and nested members in both FormProvider and PreviewFormProvider and forwards stepId in renderErrorSummary', () => {
+    let compiledMap: ReadonlyMap<string, string> | undefined;
+    let previewMap: ReadonlyMap<string, string> | undefined;
+
+    function StepMapReader({
+      onMap,
+    }: {
+      readonly onMap: (map: ReadonlyMap<string, string>) => void;
+    }): ReactElement {
+      onMap(useFieldStepMap());
+      return <span />;
+    }
+
+    const view = render(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+      >
+        <StepMapReader
+          onMap={(m) => {
+            compiledMap = m;
+          }}
+        />
+      </FormProvider>,
+    );
+
+    expect(compiledMap?.get('f_first')).toBe('step_one');
+    expect(compiledMap?.get('f_group')).toBe('step_one');
+    expect(compiledMap?.get('f_nested')).toBe('step_one');
+    expect(compiledMap?.get('f_items')).toBe('step_two');
+    expect(compiledMap?.get('f_item_name')).toBe('step_two');
+    expect(compiledMap?.get('f_sig')).toBe('step_two');
+    expect(fieldStepMap([], WIZARD_SCHEMA.fields).size).toBe(0);
+
+    view.unmount();
+
+    render(
+      <PreviewFormProvider
+        preview={previewSource(WIZARD_SCHEMA)}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+      >
+        <StepMapReader
+          onMap={(m) => {
+            previewMap = m;
+          }}
+        />
+      </PreviewFormProvider>,
+    );
+    expect([...(previewMap ?? [])]).toEqual([...(compiledMap ?? [])]);
+
+    // `renderErrorSummary` forwards `stepId` on both field-named and target-only items.
+    const summary = renderErrorSummary({
+      idPrefix: 'p',
+      fields: WIZARD_SCHEMA.fields,
+      translate: (key) => key,
+      errors: [
+        { fieldId: 'f_first', stepId: 'step_one', message: 'Check first' },
+        { targetId: 'p-f_sig', stepId: 'step_two', message: 'Signature required' },
+      ],
+    });
+    expect(summary?.items).toEqual([
+      {
+        fieldId: 'f_first',
+        label: 'l.first',
+        targetId: 'p-f_first',
+        stepId: 'step_one',
+        message: 'Check first',
+      },
+      {
+        targetId: 'p-f_sig',
+        stepId: 'step_two',
+        message: 'Signature required',
+      },
+    ]);
+  });
+
+  it('coordinates cross-step reveals and clears on step mismatch or provider teardown', () => {
+    let reveal: RevealCoordinator | undefined;
+    let wizard: Wizard | undefined;
+
+    function CoordReader(): ReactElement {
+      reveal = useRevealCoordinator();
+      wizard = useWizard();
+      return <span data-testid="step">{wizard.stepId ?? ''}</span>;
+    }
+
+    const view = render(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+      >
+        <CoordReader />
+      </FormProvider>,
+    );
+
+    if (reveal === undefined || wizard === undefined) throw new Error('reader did not mount');
+
+    const seq1 = reveal.request('step_two', 'target-a');
+    expect(seq1).toBe(1);
+    expect(reveal.peek('step_one')).toBeUndefined();
+    expect(reveal.peek('step_two')).toEqual({
+      sequence: 1,
+      stepId: 'step_two',
+      targetId: 'target-a',
+      phase: 'pending',
+    });
+
+    // Moving wizard to matching step keeps the pending reveal intact.
+    act(() => {
+      wizard?.setStepId('step_two');
+    });
+    expect(reveal.peek('step_two')?.phase).toBe('pending');
+
+    // `markHandled` transitions phase -> 'handled' without clearing.
+    const handled = reveal.markHandled('step_two');
+    expect(handled).toEqual({
+      sequence: 1,
+      stepId: 'step_two',
+      targetId: 'target-a',
+      phase: 'handled',
+    });
+    expect(reveal.peek('step_two')?.phase).toBe('handled');
+
+    // `claim` returns once and clears.
+    expect(reveal.claim('step_two')).toEqual(handled);
+    expect(reveal.claim('step_two')).toBeUndefined();
+    expect(reveal.peek('step_two')).toBeUndefined();
+
+    // Stale clear cannot drop a newer request.
+    const seq2 = reveal.request('step_two', 'target-b');
+    const seq3 = reveal.request('step_two', 'target-c');
+    expect(seq3).toBeGreaterThan(seq2);
+    reveal.clear(seq2);
+    expect(reveal.peek('step_two')?.targetId).toBe('target-c');
+
+    // Moving to a mismatched step via WizardCursor.update automatically clears the entry.
+    act(() => {
+      wizard?.setStepId('step_one');
+    });
+    expect(reveal.peek('step_two')).toBeUndefined();
+
+    // Provider unmount clears any pending reveal.
+    reveal.request('step_one', 'target-d');
+    expect(reveal.peek('step_one')?.targetId).toBe('target-d');
+    view.unmount();
+    expect(reveal.peek('step_one')).toBeUndefined();
+  });
+});
+
+describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySign, and deriveIssueItems', () => {
+  it('delivers projectTimeslot through a narrow context off DisplayOptions', () => {
+    let outsideProjector: TimeslotClockProjector | undefined = () => undefined;
+    function OutsideReader(): ReactElement {
+      outsideProjector = useTimeslotClockProjector();
+      return <span />;
+    }
+    const outside = render(<OutsideReader />);
+    expect(outsideProjector).toBeUndefined();
+    outside.unmount();
+
+    const projectorA: TimeslotClockProjector = (slot: TimeslotValue) => ({
+      localDate: slot.localDate,
+      startMinutes: 540,
+      endMinutes: 600,
+      zoneLabel: 'EST',
+    });
+    const projectorB: TimeslotClockProjector = (slot: TimeslotValue) => ({
+      localDate: slot.localDate,
+      startMinutes: 600,
+      endMinutes: 660,
+      zoneLabel: 'UTC',
+    });
+
+    let seenProjector: TimeslotClockProjector | undefined;
+    let fieldSnapshot: FieldProps | undefined;
+
+    function Readers(): ReactElement {
+      seenProjector = useTimeslotClockProjector();
+      fieldSnapshot = useField('f_first');
+      return <span />;
+    }
+
+    const view = render(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+        projectTimeslot={projectorA}
+      >
+        <Readers />
+      </FormProvider>,
+    );
+
+    expect(seenProjector).toBe(projectorA);
+    const snapshotBefore = fieldSnapshot;
+    view.rerender(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+        projectTimeslot={projectorB}
+      >
+        <Readers />
+      </FormProvider>,
+    );
+    expect(seenProjector).toBe(projectorB);
+    expect(fieldSnapshot).toBe(snapshotBefore);
+  });
+
+  it('claims verdict announcements monotonically, survives reset(), and does not publish', async () => {
+    const handleRef = createRef<FormHandle>();
+    let publishes = 0;
+    let claimFn1: ((sequence: number) => boolean) | undefined;
+    let claimFn2: ((sequence: number) => boolean) | undefined;
+    let latestSequence = 0;
+
+    function Reader(): ReactElement {
+      const claim = useClaimVerdictAnnouncement();
+      const summary = useFormState();
+      claimFn1 ??= claim;
+      claimFn2 = claim;
+      latestSequence = summary.verdictSequence;
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{}}
+        access={WIZARD_ACCESS}
+        handleRef={handleRef}
+        onPublish={() => {
+          publishes += 1;
+        }}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(claimFn1).toBeDefined();
+    expect(claimFn1?.(0)).toBe(false);
+    expect(claimFn1?.(-1)).toBe(false);
+
+    // Trigger a refused submit so verdictSequence advances to 1.
+    await act(async () => {
+      await handleRef.current?.handleSubmit(() => {});
+    });
+    expect(latestSequence).toBe(1);
+    expect(claimFn1).toBe(claimFn2);
+
+    const publishesBeforeClaim = publishes;
+    expect(claimFn1?.(1)).toBe(true);
+    expect(claimFn1?.(1)).toBe(false);
+    expect(publishes).toBe(publishesBeforeClaim);
+
+    // Survives reset().
+    act(() => {
+      handleRef.current?.reset({});
+    });
+    expect(claimFn1?.(1)).toBe(false);
+
+    await act(async () => {
+      await handleRef.current?.handleSubmit(() => {});
+    });
+    expect(latestSequence).toBe(2);
+    expect(claimFn1?.(2)).toBe(true);
+    expect(claimFn1?.(2)).toBe(false);
+  });
+
+  it('derives FieldProps.maySign accurately across primitive, access, visibility, and enabled transitions', () => {
+    const handleRef = createRef<FormHandle>();
+    let firstField: FieldProps | undefined;
+    let sigField: FieldProps | undefined;
+
+    function Reader(): ReactElement {
+      firstField = useField('f_first');
+      sigField = useField('f_sig');
+      return <span />;
+    }
+
+    const view = render(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={WIZARD_ACCESS}
+        handleRef={handleRef}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(firstField?.maySign).toBe(false);
+    expect(sigField?.mayWrite).toBe(false);
+    expect(sigField?.maySign).toBe(true);
+
+    // Enabled rule fails -> maySign flips to false (and sameFieldProps replaces snapshot).
+    const prevSig = sigField;
+    act(() => {
+      handleRef.current?.setValue('f_first', 'lock-sig');
+    });
+    expect(sigField).not.toBe(prevSig);
+    expect(sigField?.maySign).toBe(false);
+
+    // Restore enabled, revoke read_write -> read_only => maySign false.
+    act(() => {
+      handleRef.current?.setValue('f_first', 'ok');
+    });
+    expect(sigField?.maySign).toBe(true);
+
+    view.rerender(
+      <FormProvider
+        compiled={WIZARD_SCHEMA}
+        initialValues={{ f_first: 'ok' }}
+        access={[
+          ...WIZARD_ACCESS.filter((e) => e.fieldId !== 'f_sig'),
+          { fieldId: 'f_sig', access: 'read_only' },
+        ]}
+        handleRef={handleRef}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+    expect(sigField?.maySign).toBe(false);
+  });
+
+  it('derives deduplicated issues with stepId attachment, paramsWithheld forwarding, and extraItems merging', () => {
+    const withheldCalls: string[] = [];
+    const translate: RenderTranslate = (key, _params, options) => {
+      if (options?.paramsWithheld === true) withheldCalls.push(key);
+      return `tr:${key}${options?.paramsWithheld === true ? ':withheld' : ''}`;
+    };
+
+    const copy: IssueCopy = {
+      required: (label, rowName) => `req:${label}${rowName === undefined ? '' : `@${rowName}`}`,
+      notAnswered: (label, rowName) =>
+        `waiting:${label}${rowName === undefined ? '' : `@${rowName}`}`,
+      cardinality: (label, bound, count, limit) => `card:${label}:${bound}:${count}/${limit}`,
+      mediaConstraint: (label, member, _limit, value) =>
+        `media:${label}:${member}:${String(value)}`,
+      rowCount: (label, expected, actual) => `rows:${label}:${actual}/${expected}`,
+      invalidValue: (label) => `invalid:${label}`,
+      unavailableOption: (label) => `unavail:${label}`,
+    };
+
+    const stepByField = new Map<string, string>([
+      ['f_first', 'step_one'],
+      ['f_sig', 'step_two'],
+    ]);
+
+    const visibleBlockers: readonly FormBlocker[] = [
+      {
+        kind: 'rule',
+        ruleId: 'r_1',
+        fieldId: 'f_first',
+        messageKey: 'm.rule',
+        paramsWithheld: true,
+      },
+      {
+        kind: 'gate',
+        gateId: 'g_1',
+        itemId: 'i_1',
+        messageKey: 'm.gate',
+        paramsWithheld: true,
+      },
+      {
+        kind: 'screen',
+        screenId: 'sc_1',
+        outcome: 'SCREEN_REFER',
+        messageKey: 'm.screen',
+        reasons: [{ code: 'C1', messageKey: 'm.reason', paramsWithheld: true }],
+      },
+      {
+        kind: 'unavailableOption',
+        fieldId: 'f_sig',
+        code: 'opt1',
+        messageKey: 'm.unavail',
+        paramsWithheld: true,
+      },
+      {
+        kind: 'required',
+        fieldId: 'f_first',
+        messageKey: 'm.req',
+        paramsWithheld: true,
+      },
+    ];
+
+    const visibleBlockingErrors: readonly FieldError[] = [
+      // Duplicate of rule blocker above -> deduplicated!
+      {
+        kind: 'validate',
+        blocking: true,
+        severity: 'block',
+        status: 'FAIL',
+        ruleId: 'r_1',
+        messageKey: 'm.rule',
+        paramsWithheld: true,
+      },
+      // Duplicate of gate blocker above -> deduplicated!
+      {
+        kind: 'gate',
+        blocking: true,
+        gateId: 'g_1',
+        itemId: 'i_1',
+        messageKey: 'm.gate',
+        paramsWithheld: true,
+      },
+      // Non-duplicated error -> preserved with paramsWithheld!
+      {
+        kind: 'validate',
+        blocking: true,
+        severity: 'block',
+        status: 'FAIL',
+        ruleId: 'r_extra',
+        messageKey: 'm.extra',
+        paramsWithheld: true,
+      },
+    ];
+
+    const unansweredBlockers: readonly FormBlocker[] = [
+      { kind: 'required', fieldId: 'f_sig' },
+      { kind: 'invalidOption', fieldId: 'f_first', value: 'bad' },
+    ];
+
+    const derived = deriveIssueItems({
+      summary: { visibleBlockers, unansweredBlockers, visibleBlockingErrors },
+      fields: WIZARD_SCHEMA.fields,
+      translate,
+      copy,
+      idPrefix: 'form',
+      stepByField,
+      extraItems: [
+        { fieldId: 'f_sig', targetId: 'form-f_sig', message: 'Signature stale' },
+        {
+          fieldId: 'f_sig',
+          targetId: 'form-f_sig',
+          stepId: 'custom_step',
+          message: 'Explicit step kept',
+        },
+      ],
+    });
+
+    expect(derived.failed).toBe(true);
+    expect(derived.count).toBe(derived.items.length);
+    // All withheld keys forwarded `{ paramsWithheld: true }`.
+    expect(withheldCalls).toEqual([
+      'm.rule',
+      'm.gate',
+      'm.reason',
+      'm.unavail',
+      'm.req',
+      'm.extra',
+    ]);
+    // Rule and gate duplicates were suppressed (only one `tr:m.rule:withheld` and one `tr:m.gate:withheld`).
+    expect(derived.items.filter((i) => i.message === 'tr:m.rule:withheld')).toHaveLength(1);
+    expect(derived.items.filter((i) => i.message === 'tr:m.gate:withheld')).toHaveLength(1);
+    // Unanswered invalidOption promoted to decided failure with stepId.
+    expect(derived.items).toContainEqual({
+      targetId: 'form-f_first',
+      stepId: 'step_one',
+      message: 'invalid:tr:l.first',
+    });
+    // Unanswered required placed as waiting question with stepId.
+    expect(derived.items).toContainEqual({
+      targetId: 'form-f_sig',
+      stepId: 'step_two',
+      message: 'waiting:tr:l.sig',
+    });
+    // Extra items merged with derived stepId when omitted, and preserved when explicitly set.
+    expect(derived.items.at(-2)).toEqual({
+      fieldId: 'f_sig',
+      targetId: 'form-f_sig',
+      stepId: 'step_two',
+      message: 'Signature stale',
+    });
+    expect(derived.items.at(-1)).toEqual({
+      fieldId: 'f_sig',
+      targetId: 'form-f_sig',
+      stepId: 'custom_step',
+      message: 'Explicit step kept',
+    });
+  });
+});

@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import { parseSource, sourceOf } from './expression.js';
 import {
   DEFAULT_RULE_SENTENCE_LABELS,
@@ -70,8 +72,8 @@ export interface RuleListProps {
   readonly messages?: Readonly<Record<string, string>> | undefined;
   readonly onEdit?: ((ruleId: string) => void) | undefined;
   readonly onRemove?: ((ruleId: string) => void) | undefined;
-  readonly labels?: Partial<RuleListLabels> | undefined;
-  readonly sentenceLabels?: Partial<RuleSentenceLabels> | undefined;
+  readonly labels?: DefinedPartial<RuleListLabels> | undefined;
+  readonly sentenceLabels?: DefinedPartial<RuleSentenceLabels> | undefined;
   readonly className?: string | undefined;
 }
 
@@ -84,12 +86,12 @@ export interface RuleListProps {
  * meaning for an expression it cannot read.
  */
 export function RuleList(props: RuleListProps): ReactElement {
-  const labels: RuleListLabels = { ...DEFAULT_RULE_LIST_LABELS, ...props.labels };
+  const labels: RuleListLabels = mergeDefined(DEFAULT_RULE_LIST_LABELS, props.labels);
   const severityLabels = labels.severity ?? DEFAULT_RULE_LIST_LABELS.severity;
-  const sentenceLabels: RuleSentenceLabels = {
-    ...DEFAULT_RULE_SENTENCE_LABELS,
-    ...props.sentenceLabels,
-  };
+  const sentenceLabels: RuleSentenceLabels = mergeDefined(
+    DEFAULT_RULE_SENTENCE_LABELS,
+    props.sentenceLabels,
+  );
   if (props.rules.length === 0) {
     return <p className={props.className}>{labels.empty}</p>;
   }

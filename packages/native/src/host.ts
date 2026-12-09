@@ -18,7 +18,7 @@ export type HostPositionResult =
       readonly latitude: number;
       readonly longitude: number;
       /** The horizontal radius in metres, when the platform reports one. */
-      readonly accuracy?: number;
+      readonly accuracy?: number | undefined;
       /**
        * The instant the reading was taken, when the platform reports one.
        *
@@ -26,7 +26,7 @@ export type HostPositionResult =
        * member for a timestamp, so the adapter does not store it: accepted for a host that
        * passes the platform's reading straight through, and dropped on the way to the record.
        */
-      readonly capturedAt?: string;
+      readonly capturedAt?: string | undefined;
     }
   | { readonly outcome: 'denied' }
   | { readonly outcome: 'unavailable' }
@@ -66,44 +66,44 @@ export interface HostAbortSignal {
  */
 export interface MediaCaptureRequest {
   /** The field's translated label, so a host sheet names what it is capturing for. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
-  readonly accept?: readonly string[];
+  readonly accept?: readonly string[] | undefined;
   /** The declaration's lower byte bound, when it states one. */
-  readonly minBytes?: number;
+  readonly minBytes?: number | undefined;
   /** The declaration's upper byte bound, when it states one. */
-  readonly maxBytes?: number;
+  readonly maxBytes?: number | undefined;
   /** Aborts when the capture stops mattering; check `aborted` before opening a picker. */
-  readonly signal?: HostAbortSignal;
+  readonly signal?: HostAbortSignal | undefined;
 }
 
 /** The label and optional row key a signature capture action carries, so a host sheet can name the field. */
 export interface SignatureCaptureRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the capture stops mattering; dismiss the signing sheet when it fires. */
-  readonly signal?: HostAbortSignal;
+  readonly signal?: HostAbortSignal | undefined;
 }
 
 /** The label and optional row key a scan action carries, so a host scanner can name the code it is reading. */
 export interface BarcodeScanRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the scan stops mattering; release the scanner when it fires. */
-  readonly signal?: HostAbortSignal;
+  readonly signal?: HostAbortSignal | undefined;
 }
 
 /** The label and optional row key a position capture action carries, so a host sheet can name the field. */
 export interface PositionCaptureRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the capture stops mattering; stop the location request when it fires. */
-  readonly signal?: HostAbortSignal;
+  readonly signal?: HostAbortSignal | undefined;
 }
 
 /**
@@ -123,10 +123,9 @@ export interface HostActions {
    * The values travel through the host's session because a signature binds what its signer was
    * shown: a branch the screen excluded is not signed.
    */
-  readonly captureSignature?: (
-    fieldId: string,
-    request?: SignatureCaptureRequest,
-  ) => Promise<string | undefined>;
+  readonly captureSignature?:
+    | ((fieldId: string, request?: SignatureCaptureRequest) => Promise<string | undefined>)
+    | undefined;
   /**
    * Asks the host for one `media_ref` for a field, usually by opening a camera or file picker.
    *
@@ -134,10 +133,9 @@ export interface HostActions {
    * reference and digest, and returns the closed `media_ref` record. The adapter writes the answer
    * (or appends it for a `media_ref[]` field).
    */
-  readonly captureMedia?: (
-    fieldId: string,
-    request?: MediaCaptureRequest,
-  ) => Promise<WireRecord | undefined>;
+  readonly captureMedia?:
+    | ((fieldId: string, request?: MediaCaptureRequest) => Promise<WireRecord | undefined>)
+    | undefined;
   /**
    * The preview URI a captured `media_ref` can be displayed from, when the host keeps one.
    *
@@ -145,7 +143,7 @@ export interface HostActions {
    * file's own name; a reference of any other type, or a handler that answers `undefined`, keeps
    * the text-only row the renderer always draws.
    */
-  readonly mediaSrc?: (reference: WireRecord) => string | undefined;
+  readonly mediaSrc?: ((reference: WireRecord) => string | undefined) | undefined;
   /**
    * Asks the host for one code read by a scanner or the camera, for a `barcode` field.
    *
@@ -155,20 +153,18 @@ export interface HostActions {
    * `undefined` and the empty string are the reader cancelling, which leaves the current value
    * alone rather than clearing a code they already typed.
    */
-  readonly scanBarcode?: (
-    fieldId: string,
-    request?: BarcodeScanRequest,
-  ) => Promise<string | undefined>;
+  readonly scanBarcode?:
+    | ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>)
+    | undefined;
   /**
    * Asks the host for the device's current position for a `coordinate` (`map`) field.
    *
    * Permission, hardware, and timeouts are the host's policy, and a denial is a stated outcome
    * rather than an empty promise.
    */
-  readonly capturePosition?: (
-    fieldId: string,
-    request?: PositionCaptureRequest,
-  ) => Promise<HostPositionResult>;
+  readonly capturePosition?:
+    | ((fieldId: string, request?: PositionCaptureRequest) => Promise<HostPositionResult>)
+    | undefined;
 }
 
 /** The capabilities in force; a device that supplies none keeps capture controls read-only. */

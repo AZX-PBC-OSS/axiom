@@ -1,7 +1,7 @@
 import { AxiomError } from '../model/errors.js';
-import type { EvaluationEnv, SubmissionAuthority } from '../model/access.js';
+import type { EvaluationEnvDocument, SubmissionAuthority } from '../model/access.js';
 import type { CompiledSchema } from '../model/schema.js';
-import type { ReportFacts } from '../model/types.js';
+import type { ReportFacts, WireRecord } from '../model/types.js';
 import { refusalOf } from '../model/wire.js';
 import { assertArtifactReceipt } from './receipt.js';
 import { Evaluation } from './rule/runner.js';
@@ -43,7 +43,7 @@ export type SubmissionDecision =
       readonly report: ReportFacts;
       readonly form: FormState;
       /** The `onHide: "exclude"` projection, the record this verdict describes. */
-      readonly values: Readonly<Record<string, unknown>>;
+      readonly values: WireRecord;
       /** Whether a server-tier decision remains; a handoff, never a block. */
       readonly deferred: boolean;
     }
@@ -83,7 +83,7 @@ export type SubmissionDecision =
 export function submissionVerdict(
   compiled: CompiledSchema,
   body: unknown,
-  env: EvaluationEnv = {},
+  env: EvaluationEnvDocument = {},
   authority: SubmissionAuthority = {},
   trust: SubmissionTrust = UNSTATED_TRUST,
   options: FormStateOptions = NO_FORM_STATE_OPTIONS,
@@ -137,6 +137,7 @@ export function submissionVerdict(
       optionAvailability: evaluation.optionAvailability(),
       undecided: evaluation.undecidedCauses(reportBody),
       layoutHidden: evaluation.layoutHidden(),
+      overridden: evaluation.overriddenResults(),
     },
     options,
   );

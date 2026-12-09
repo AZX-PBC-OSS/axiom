@@ -1,5 +1,6 @@
 import type {
   CompiledField,
+  FieldRef,
   GateItemResult,
   RuleResult,
   EvaluatedSuggestion,
@@ -93,6 +94,7 @@ export type FormUndeterminedCheck =
       readonly rowKey?: string | number;
       readonly messageKey?: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     }
   | {
       readonly kind: 'required';
@@ -100,6 +102,7 @@ export type FormUndeterminedCheck =
       readonly rowKey?: string | number;
       readonly messageKey?: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     }
   | {
       readonly kind: 'screen';
@@ -187,6 +190,7 @@ export type FormBlocker =
       readonly rowKey?: string | number;
       readonly messageKey: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
       /**
        * The alternatives the failing rule offers, `RULES-6.1.3`.
        *
@@ -228,6 +232,7 @@ export type FormBlocker =
        */
       readonly messageKey?: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     }
   | {
       readonly kind: 'gate';
@@ -235,6 +240,11 @@ export type FormBlocker =
       readonly itemId: string;
       readonly messageKey: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
+      /**
+       * The fields the failed gate item read (or that its folded `rule_ok` rule read), when any.
+       */
+      readonly fields?: readonly FieldRef[];
     }
   | {
       /**
@@ -365,6 +375,7 @@ export type FormBlocker =
       readonly code: string | number;
       readonly messageKey?: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
       readonly suggestions?: readonly EvaluatedSuggestion[];
     };
 
@@ -731,7 +742,11 @@ function deriveUndeterminedChecks(
           ruleId: result.ruleId,
           ...(fieldId === undefined ? {} : { fieldId }),
           ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
-          ...requiredMessage(result.messageKey ?? rule.messageKey, result.params),
+          ...requiredMessage(
+            result.messageKey ?? rule.messageKey,
+            result.params,
+            result.paramsWithheld,
+          ),
         });
       }
       continue;
@@ -753,7 +768,11 @@ function deriveUndeterminedChecks(
       ruleId: undecided.ruleId,
       ...(fieldId === undefined ? {} : { fieldId }),
       ...(undecided.rowKey === undefined ? {} : { rowKey: undecided.rowKey }),
-      ...requiredMessage(undecided.messageKey ?? rule.messageKey, undecided.params),
+      ...requiredMessage(
+        undecided.messageKey ?? rule.messageKey,
+        undecided.params,
+        undecided.paramsWithheld,
+      ),
     });
   }
   const requirementRules = undeterminedRequirementRules(
@@ -902,6 +921,7 @@ function readHeldBinding(
       code: answer.code,
       ...(answer.messageKey === undefined ? {} : { messageKey: answer.messageKey }),
       ...(answer.params === undefined ? {} : { params: answer.params }),
+      ...(answer.paramsWithheld === true ? { paramsWithheld: answer.paramsWithheld } : {}),
       ...(answer.suggestions === undefined ? {} : { suggestions: answer.suggestions }),
     });
   }
@@ -1042,7 +1062,11 @@ function undeterminedRequirementRules(
         kind: 'required',
         fieldId,
         ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
-        ...requiredMessage(result.messageKey ?? rule.messageKey, result.params),
+        ...requiredMessage(
+          result.messageKey ?? rule.messageKey,
+          result.params,
+          result.paramsWithheld,
+        ),
       });
     }
   }
@@ -1079,7 +1103,7 @@ function undeterminedRequirements(
         kind: 'required',
         fieldId: field.fieldId,
         rowKey: row.rowKey,
-        ...requiredMessage(row.requiredMessageKey, row.requiredParams),
+        ...requiredMessage(row.requiredMessageKey, row.requiredParams, row.requiredParamsWithheld),
       });
     }
     if (namedRow || !field.required || field.missingRequired !== 'undetermined') continue;
@@ -1087,7 +1111,11 @@ function undeterminedRequirements(
     checks.push({
       kind: 'required',
       fieldId: field.fieldId,
-      ...requiredMessage(field.requiredMessageKey, field.requiredParams),
+      ...requiredMessage(
+        field.requiredMessageKey,
+        field.requiredParams,
+        field.requiredParamsWithheld,
+      ),
     });
   }
   return checks;
@@ -1199,6 +1227,7 @@ function deriveBlockers(
       ...(fieldId === undefined ? {} : { fieldId }),
       messageKey: result.messageKey ?? rule.messageKey ?? diagnosticDoc('ENGINE_ERROR').messageKey,
       ...(result.params === undefined ? {} : { params: result.params }),
+      ...(result.paramsWithheld === true ? { paramsWithheld: result.paramsWithheld } : {}),
       ...suggestionsOf(result),
     });
   }
@@ -1222,7 +1251,11 @@ function deriveBlockers(
             fieldId: field.fieldId,
             rowKey: row.rowKey,
             ...(rowName === undefined ? {} : { rowName }),
-            ...requiredMessage(row.requiredMessageKey, row.requiredParams),
+            ...requiredMessage(
+              row.requiredMessageKey,
+              row.requiredParams,
+              row.requiredParamsWithheld,
+            ),
           });
         }
       }
@@ -1253,7 +1286,11 @@ function deriveBlockers(
       blockers.push({
         kind: 'required',
         fieldId: field.fieldId,
-        ...requiredMessage(field.requiredMessageKey, field.requiredParams),
+        ...requiredMessage(
+          field.requiredMessageKey,
+          field.requiredParams,
+          field.requiredParamsWithheld,
+        ),
       });
     }
     if (field.invalidValue !== undefined) {
@@ -1312,12 +1349,15 @@ function deriveBlockers(
     const failed = gate.items.filter((item) => item.status === 'FAIL');
     if (failed.length > 0) {
       for (const item of failed) {
+        const itemFields = gateItemBlockerFields(item, rules);
         blockers.push({
           kind: 'gate',
           gateId: gate.gateId,
           itemId: item.itemId,
           messageKey: item.messageKey,
           ...(item.params === undefined ? {} : { params: item.params }),
+          ...(item.paramsWithheld === true ? { paramsWithheld: item.paramsWithheld } : {}),
+          ...(itemFields === undefined ? {} : { fields: itemFields }),
         });
       }
       continue;
@@ -1438,6 +1478,7 @@ function unaddressedItemFailures(
         messageKey:
           result.messageKey ?? rule.messageKey ?? diagnosticDoc('ENGINE_ERROR').messageKey,
         ...(result.params === undefined ? {} : { params: result.params }),
+        ...(result.paramsWithheld === true ? { paramsWithheld: result.paramsWithheld } : {}),
         ...suggestionsOf(result),
       });
     }
@@ -1517,11 +1558,46 @@ function pushScaleBlocker(
 function requiredMessage(
   messageKey: string | undefined,
   params: Readonly<Record<string, WireValue>> | undefined,
-): { readonly messageKey?: string; readonly params?: Readonly<Record<string, WireValue>> } {
+  paramsWithheld: true | undefined,
+): {
+  readonly messageKey?: string;
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
+} {
   return {
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
+    ...(paramsWithheld === true ? { paramsWithheld } : {}),
   };
+}
+
+/**
+ * The fields a failed gate item references: its own evaluated reads when present, or the failing
+ * reads of the rule its `rule_ok(<ruleId>)` expression folds when the item itself read no fields.
+ */
+function gateItemBlockerFields(
+  item: GateItemResult,
+  rules: DerivedRules,
+): readonly FieldRef[] | undefined {
+  if (item.fields !== undefined && item.fields.length > 0) return item.fields;
+  if (item.ruleId === undefined) return undefined;
+  const rows = rules.rowResults.get(item.ruleId);
+  if (rows !== undefined && rows.size > 0) {
+    const seen = new Set<string>();
+    const refs: FieldRef[] = [];
+    for (const rowResult of rows.values()) {
+      if (rowResult.status !== 'FAIL') continue;
+      for (const ref of rowResult.fields ?? []) {
+        const key = fieldKey(ref);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        refs.push(ref);
+      }
+    }
+    if (refs.length > 0) return refs;
+  }
+  const folded = rules.firstResult.get(item.ruleId)?.fields;
+  return folded !== undefined && folded.length > 0 ? folded : undefined;
 }
 
 /**
@@ -1540,6 +1616,7 @@ function gateVerdictBlocker(rules: DerivedRules, gateId: string): FormBlocker {
     ruleId: gateId,
     messageKey: result?.messageKey ?? rule?.messageKey ?? diagnosticDoc('ENGINE_ERROR').messageKey,
     ...(result?.params === undefined ? {} : { params: result.params }),
+    ...(result?.paramsWithheld === true ? { paramsWithheld: result.paramsWithheld } : {}),
   };
 }
 
@@ -1603,6 +1680,7 @@ function undecidedBlockers(
           messageKey:
             result.messageKey ?? rule.messageKey ?? diagnosticDoc('ENGINE_ERROR').messageKey,
           ...(result.params === undefined ? {} : { params: result.params }),
+          ...(result.paramsWithheld === true ? { paramsWithheld: result.paramsWithheld } : {}),
         });
       }
       continue;
@@ -1618,6 +1696,7 @@ function undecidedBlockers(
       messageKey:
         undecided.messageKey ?? rule.messageKey ?? diagnosticDoc('ENGINE_ERROR').messageKey,
       ...(undecided.params === undefined ? {} : { params: undecided.params }),
+      ...(undecided.paramsWithheld === true ? { paramsWithheld: undecided.paramsWithheld } : {}),
     });
   }
   return blockers;
@@ -1683,6 +1762,7 @@ function addMessage(
     readonly status: Outcome;
     readonly messageKey: string;
     readonly params?: Readonly<Record<string, WireValue>>;
+    readonly paramsWithheld?: true;
   },
   fieldId: string,
   rowKey: string | number | undefined,
@@ -1696,6 +1776,7 @@ function addMessage(
     ...(rowKey === undefined ? {} : { rowKey }),
     messageKey: message.messageKey,
     ...(message.params === undefined ? {} : { params: message.params }),
+    ...(message.paramsWithheld === true ? { paramsWithheld: message.paramsWithheld } : {}),
     ...suggestionsOfRow(rules, message.ruleId, rowKey),
   });
 }

@@ -861,6 +861,7 @@
                   "!@azx-pbc/axiom-react",
                   "!@azx-pbc/axiom-runtime",
                   "!@azx-pbc/axiom-runtime/evaluate",
+                  "!@azx-pbc/axiom-runtime/describe",
                   "!@azx-pbc/axiom-runtime/lookup",
                   "!@azx-pbc/axiom-runtime/cache",
                   "!@azx-pbc/axiom-runtime/messages",

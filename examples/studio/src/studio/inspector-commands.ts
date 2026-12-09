@@ -1,98 +1,16 @@
-import type {
-  AuthoringCommand,
-  AuthoringDocument,
-  AuthoringField,
-  AuthoredMessage,
-  SuggestionSpec,
-} from '@azx-pbc/axiom-builder';
-import type { DecimalString } from '@azx-pbc/axiom-runtime';
+import type { AuthoredMessage, SuggestionSpec } from '@azx-pbc/axiom-builder';
 import type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
-import { studioCopy } from '../copy.js';
 
 /**
  * Studio rail command helpers alongside the shared `commandsForInspectorChange` bridge.
  *
  * `commandsForInspectorChange` and `InspectorOutcome` live in `@azx-pbc/axiom-form-builder` and
  * are re-exported here so there is a single source of truth. The Studio-specific rail helpers
- * (`decimalBoundCommands`, `optionAvailabilityCommands`, `ruleSuggestsCommands`) remain below.
+ * (`optionAvailabilityCommands`, `ruleSuggestsCommands`) remain below.
  */
 
 export { commandsForInspectorChange } from '@azx-pbc/axiom-form-builder';
 export type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
-
-function generatedDecimalMessage(
-  messageKey: string,
-  member: 'minimum' | 'maximum',
-  locale: string,
-): AuthoringCommand {
-  return {
-    kind: 'setMessageText',
-    messageKey,
-    locale,
-    text: studioCopy(locale).generatedMessages[member],
-  };
-}
-
-/**
- * The commands one decimal bound edit (`minimum`, `maximum`, or `step`) becomes.
- *
- * Decimal bounds are canonical decimal text in Axiom's restricted JSON, never floating-point
- * numbers, which is why this does not go through the package's `bounds` change. Preserving an
- * existing message key avoids clobbering custom wording when a bound value is adjusted; a newly
- * declared `minimum` or `maximum` mints its generated key and the sentence `locale` states.
- */
-export function decimalBoundCommands(
-  document: AuthoringDocument,
-  field: AuthoringField,
-  member: 'minimum' | 'maximum' | 'step',
-  value: DecimalString | null,
-  locale: string,
-): InspectorOutcome {
-  if (value === null) {
-    const declaration =
-      member === 'step'
-        ? { step: null }
-        : member === 'minimum'
-          ? { minimum: null, minimumMessageKey: null }
-          : { maximum: null, maximumMessageKey: null };
-    return {
-      commands: [{ kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration }],
-    };
-  }
-  if (member === 'step') {
-    // The rail's step row already refuses a non-positive step where the author types it; this
-    // keeps the store's contract at the command boundary too, rather than writing what it refuses.
-    if (value.startsWith('-') || value === '0') {
-      return { commands: [] };
-    }
-    return {
-      commands: [
-        { kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration: { step: value } },
-      ],
-    };
-  }
-  const existingKey = member === 'minimum' ? field.minimumMessageKey : field.maximumMessageKey;
-  const messageKey = existingKey ?? `${field.fieldId}.${member}`;
-  const declaration =
-    member === 'minimum'
-      ? {
-          minimum: value,
-          ...(existingKey === undefined ? { minimumMessageKey: messageKey } : {}),
-        }
-      : {
-          maximum: value,
-          ...(existingKey === undefined ? { maximumMessageKey: messageKey } : {}),
-        };
-  const text = document.messages[messageKey]?.[locale];
-  return {
-    commands: [
-      { kind: 'setFieldDeclaration', fieldId: field.fieldId, declaration },
-      ...(text === undefined || text === ''
-        ? [generatedDecimalMessage(messageKey, member, locale)]
-        : []),
-    ],
-  };
-}
 
 /**
  * The availability one option states, as the rail edits it.

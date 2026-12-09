@@ -11,6 +11,7 @@
  * Node entry point in `cli.ts`.
  */
 export { compile, compileInspected } from './compile.js';
+export { projectJsonSchema } from './project-json-schema.js';
 export { compileOverlay } from './overlay/compile-overlay.js';
 export type {
   CompileOverlayOptions,
@@ -47,6 +48,7 @@ export type {
   PublishVerification,
   PublishVerificationOptions,
 } from './publish/verify.js';
+export type { BoundDatasetPin } from '@azx-pbc/axiom-runtime/lookup';
 export type { PublishEnvironment } from './publish/environment.js';
 /**
  * What moved between two revisions of one artifact: the behaviour identity, the rules and the
@@ -125,7 +127,7 @@ export { closedShapeErrors, isEmptyDraftFields } from './schema/closed.js';
 export { missingTranslations } from './schema/catalogue.js';
 export type { TranslationGap } from './schema/catalogue.js';
 export type { SchemaCheck, SchemaDiagnostic, SchemaDiagnosticCode } from './schema/validate.js';
-export type { LayoutShapeReason } from './schema/diagnostic.js';
+export type { LayoutShapeReason, MessageLocaleReason } from './schema/diagnostic.js';
 /**
  * The repair each schema and dataset diagnostic code states, so a host that prints a diagnostic
  * itself can end the line with the action instead of the fact. `axiom-cli` reads the same rows.
@@ -136,8 +138,9 @@ export type { SchemaDiagnosticRepair } from './schema/repair.js';
 export { DATASET_DIAGNOSTIC_CODES, datasetDiagnosticRepair } from './datasets/repair.js';
 export type { DatasetDiagnosticRepair } from './datasets/repair.js';
 /**
- * The control matrix: which semantic hints each primitive admits. A host that maps a control
- * to a renderer reads this rather than spelling the pairing again.
+ * The control matrix and primitive domain registries: which semantic hints, value bounds, and
+ * option code kinds each primitive admits. A host that maps a control, bound editor, or option
+ * code reads these rather than spelling the pairing again.
  */
 export {
   CHOOSER_CONTROLS,
@@ -146,6 +149,8 @@ export {
   controlsFor,
   requiresControl,
 } from './schema/controls.js';
+export { VALUE_BOUND_KIND_BY_PRIMITIVE, optionCodeKindFor } from './schema/domains.js';
+export type { OptionCodeKind, ValueBoundKind } from './schema/domains.js';
 /**
  * The one locale-tag grammar: `spec/metaschema/schema.v1.json` `$defs.localeCode` carries the
  * same pattern text, and a drift test fails when the two disagree.
@@ -159,7 +164,11 @@ export { LOCALE_TAG_PATTERN, canonicalLocale, isLocaleTag } from './messages/loc
 export { parseDocumentPath } from './document-path.js';
 export type { DocumentPathParse } from './document-path.js';
 export { compileExpr } from './expr/compile-expr.js';
-export type { CompileExprResult } from './expr/compile-expr.js';
+export type {
+  CompileExprOptions,
+  CompileExprResult,
+  ExpressionDeclarationsInput,
+} from './expr/compile-expr.js';
 export { parseExpr } from './expr/parser.js';
 export type { ParseExprResult } from './expr/parser.js';
 /**
@@ -179,6 +188,7 @@ export type {
   CompiledDataset,
   CompiledDatasetDeclaration,
   CsvDatasetDeclaration,
+  DatasetColumnInput,
   DatasetCompileResult,
   DatasetDiagnostic,
   DatasetDiagnosticCode,
@@ -205,7 +215,7 @@ export type {
 } from './scenarios/document.js';
 export { runScenarioSuite } from './scenarios/runner.js';
 export type { ScenarioSuiteOptions } from './scenarios/runner.js';
-export type { CommittedEnvironment } from './scenarios/environment.js';
+export type { CommittedEnvironment, DeclaredEnvironmentInput } from './scenarios/environment.js';
 export { captureScenario } from './scenarios/capture.js';
 export type {
   CaptureOptions,

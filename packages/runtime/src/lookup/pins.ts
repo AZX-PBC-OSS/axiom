@@ -11,6 +11,19 @@ import type { PreparedTable } from './install.js';
  */
 export type DatasetPinMissReason = Extract<LookupMissReason, 'missing_table' | 'version_mismatch'>;
 
+/** A dataset pin resolved against a matching installed table version, carrying its SHA-256 digest. */
+export type BoundDatasetPin = {
+  readonly tableId: string;
+  readonly tableVersion: number;
+  readonly tableSha256: string;
+};
+
+/** A dataset pin that could not be resolved against the supplied documents, carrying its miss reason. */
+export type MissedDatasetPin = {
+  readonly tableId: string;
+  readonly reason: DatasetPinMissReason;
+};
+
 /**
  * One table the artifact pins, as an identity a caller can reproduce without evaluating.
  *
@@ -19,13 +32,7 @@ export type DatasetPinMissReason = Extract<LookupMissReason, 'missing_table' | '
  * provenance from. A table the supplied documents cannot answer with the pinned version has
  * no digest to state, so the reason it could not is bound instead.
  */
-export type ResolvedDatasetPin =
-  | {
-      readonly tableId: string;
-      readonly tableVersion: number;
-      readonly tableSha256: string;
-    }
-  | { readonly tableId: string; readonly reason: DatasetPinMissReason };
+export type ResolvedDatasetPin = BoundDatasetPin | MissedDatasetPin;
 
 /**
  * Every table a compiled artifact pins, resolved against the documents a caller supplies.

@@ -3,6 +3,7 @@ import type { MoveLayoutNodeCommand, PlaceFieldCommand } from './shapes.js';
 import type { ParseDraft } from './readers.js';
 import {
   fail,
+  hasDefinedOwn,
   onlyMembers,
   readIdentifier,
   readNodePath,
@@ -25,32 +26,35 @@ export function readLayoutNodeEdit(
 ): AuthoringLayoutNode | undefined {
   const node = readRecord(draftIn, value, path, 'a layout node');
   if (node === undefined) return undefined;
-  if (Object.hasOwn(node, 'children')) {
+  if (hasDefinedOwn(node, 'children')) {
     return fail(
       draftIn,
       `${path}.children`,
       'the tree below a node is not editable here; add a child with `addLayoutNode` and remove one with `removeLayoutNode`',
     );
   }
-  if (Object.hasOwn(node, 'columns')) {
+  if (hasDefinedOwn(node, 'columns')) {
     return fail(
       draftIn,
       `${path}.columns`,
       'a group’s column count is `setGroupColumns`, which narrows every child that no longer fits and reports what it narrowed',
     );
   }
-  const kind = node['kind'];
+  const kind = hasDefinedOwn(node, 'kind') ? node['kind'] : undefined;
   if (kind !== undefined && typeof kind !== 'string') {
     return fail(draftIn, `${path}.kind`, '`kind` is the node’s name, as text');
   }
-  if (Object.keys(node).every((member) => member === 'kind')) {
+  const entries = Object.entries(node).filter(([, memberValue]) => memberValue !== undefined);
+  if (entries.every(([member]) => member === 'kind')) {
     return fail(
       draftIn,
       path,
       'a layout edit states at least one member to change; `kind` is the node’s identity and is checked, not edited',
     );
   }
-  return node;
+  // Define own properties rather than assigning them, so a `__proto__` member stays own data and
+  // reaches the closed validator while explicit `undefined` members are stripped cleanly.
+  return Object.fromEntries(entries);
 }
 
 /** A declared field's placement, as `placeField` states it. */

@@ -15,7 +15,7 @@ export interface FormErrorBoundaryProps {
    * session is still mounted either way: the values already entered belong to the provider, not
    * to the subtree an error unmounted, so they are not discarded with it.
    */
-  readonly renderError?: FormRenderError;
+  readonly renderError?: FormRenderError | undefined;
 }
 
 interface State {

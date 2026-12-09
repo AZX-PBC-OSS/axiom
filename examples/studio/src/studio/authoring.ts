@@ -45,8 +45,24 @@ export type CommandOutcome =
   | { readonly accepted: true; readonly announcement?: string }
   | { readonly accepted: false };
 
-/** One command handler, with the sentence a specific edit wants announced on success. */
-export type CommandHandler = (command: AuthoringCommand, announcement?: string) => CommandOutcome;
+/** One command or an atomic batch of commands, with the sentence a specific edit wants announced on success. */
+export type CommandHandler = (
+  command: AuthoringCommand | readonly AuthoringCommand[],
+  announcement?: string,
+) => CommandOutcome;
+
+function isCommandBatch(
+  input: AuthoringCommand | readonly AuthoringCommand[],
+): input is readonly AuthoringCommand[] {
+  return Array.isArray(input);
+}
+
+/** Normalises one command or a command batch into the readonly batch shape for `dispatchAll`. */
+export function toCommandBatch(
+  input: AuthoringCommand | readonly AuthoringCommand[],
+): readonly AuthoringCommand[] {
+  return isCommandBatch(input) ? input : [input];
+}
 
 /** Whether the retained history has a step behind or ahead of the cursor. */
 export interface HistoryFlags {

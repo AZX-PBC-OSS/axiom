@@ -908,18 +908,21 @@ describe('a default computation yields to an override and returns when it is rem
       label: 'an active override keeps the written value',
       values: { f_default: 'typed', f_override: OVERRIDE_RECORD },
       expected: 'typed' as const,
+      overridden: true,
     },
     {
       label: 'a removed override restores the default',
       values: { f_default: 'typed', f_override: null },
       expected: 'draft' as const,
+      overridden: false,
     },
     {
       label: 'an absent override keeps the default in force',
       values: { f_default: 'typed' },
       expected: 'draft' as const,
+      overridden: false,
     },
-  ])('$label', ({ values, expected }) => {
+  ])('$label', ({ values, expected, overridden }) => {
     const schema = defaultDocument();
     const input: EvaluationInput = { values };
     const report = evaluate(schema, input, {});
@@ -927,7 +930,11 @@ describe('a default computation yields to an override and returns when it is rem
 
     expect(ruleOf(report, RULE_DEFAULT).status).toBe('PASS');
     expect(ruleOf(report, RULE_DEFAULT).value).toBe(expected);
-    expect(fieldOf(state, 'f_default').computation).toEqual({ kind: 'value', value: expected });
+    expect(fieldOf(state, 'f_default').computation).toEqual(
+      overridden
+        ? { kind: 'value', value: expected, overridden: true }
+        : { kind: 'value', value: expected },
+    );
   });
 });
 

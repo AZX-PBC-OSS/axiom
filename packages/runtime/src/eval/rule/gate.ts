@@ -5,8 +5,9 @@ import type {
   GateReport,
   Outcome,
   RuleGate,
-  WireValue,
 } from '../../model/types.js';
+import { NO_PARAMS, paramsMembers } from './result.js';
+import type { ParamsEvaluation } from './result.js';
 
 /**
  * The gate section a device reports for a gate rule only the server evaluates: every
@@ -16,7 +17,7 @@ import type {
  * record must still pass, and `evaluateGate` could only report a missing gate.
  */
 export function deferredGate(gate: RuleGate): GateReport {
-  return { items: gate.items.map((item) => gateItem(item, 'DEFERRED', undefined, [])) };
+  return { items: gate.items.map((item) => gateItem(item, 'DEFERRED', NO_PARAMS, [])) };
 }
 
 /**
@@ -34,7 +35,7 @@ function foldedRuleOf(item: GateItemDeclaration): string | undefined {
 export function gateItem(
   item: GateItemDeclaration,
   status: Outcome,
-  params: Readonly<Record<string, WireValue>> | undefined,
+  params: ParamsEvaluation,
   fields: readonly FieldRef[],
 ): GateItemResult {
   const ruleId = foldedRuleOf(item);
@@ -43,7 +44,7 @@ export function gateItem(
     ...(ruleId === undefined ? {} : { ruleId }),
     status,
     messageKey: item.messageKey,
-    ...(params === undefined ? {} : { params }),
+    ...paramsMembers(params),
     ...(fields.length === 0 ? {} : { fields }),
   };
 }

@@ -1,13 +1,16 @@
 import { andAll } from '../expr/logic.js';
+import { compareCodePoints } from '../expr/strings.js';
 import { AxiomError } from '../model/errors.js';
 import { isRecord, isWireArray, wireMembers } from '../model/values.js';
 import {
+  refusalOf,
   rowKeyToken,
   rowKeyValue,
   toFieldRef,
   toWireValue,
   wireDeclarationOf,
 } from '../model/wire.js';
+import type { BoundaryRefusal } from '../model/wire.js';
 import type {
   CompiledField,
   CompiledRule,
@@ -27,13 +30,14 @@ import {
   arrayFieldIds,
   fieldKey,
   mayRead,
+  permitsReadOf,
   redactionKey,
   resolveProjectedAccess,
   stillRedacted,
 } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
 import { permitsUserWrite } from './access/write.js';
-import { rowKeyOfItem } from './addressing.js';
+import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
 /**
@@ -64,7 +68,9 @@ export interface SubmissionSnapshot {
    * manifest for both its evaluation and this snapshot, and a session states its own committed
    * one, so neither can project rows an evaluation did not resolve.
    */
-  readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
+  readonly assignedRowKeys?:
+    | ((fieldId: string) => readonly (string | number)[] | undefined)
+    | undefined;
 }
 
 /** How a caller wants one evaluated snapshot projected. */
@@ -81,7 +87,7 @@ export interface SubmissionProjectionOptions {
    * withhold a covered value merely because it is not writable: the server holds that value, and
    * a signature the client sends is verified against the merged record.
    */
-  readonly writableOnly?: boolean;
+  readonly writableOnly?: boolean | undefined;
 }
 
 /**
@@ -98,24 +104,69 @@ export interface SubmissionExportOptions extends SubmissionProjectionOptions {
    * The committed ids of a host-assigned array, so a row-addressed rule, access entry or covered
    * signature names the row the session minted rather than a list position (`[IDENT-2.1.4]`).
    */
-  readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
+  readonly assignedRowKeys?:
+    | ((fieldId: string) => readonly (string | number)[] | undefined)
+    | undefined;
 }
+
+/**
+ * The non-throwing outcome of projecting or exporting a submission.
+ *
+ * The `ok: true` arm carries the projected `WireRecord`, the aligned assigned-row `rowManifest`,
+ * and the deduplicated, code-point-sorted `withheld` references (with natural-key values collapsed
+ * per `[ACCESS-1.3.4]`). The `ok: false` arm carries the structured `BoundaryRefusal` that the
+ * throwing doors raise as `AxiomError`.
+ */
+export type SubmissionExportResult =
+  | {
+      readonly ok: true;
+      readonly values: WireRecord;
+      readonly rowManifest: Readonly<Record<string, readonly string[]>>;
+      readonly withheld: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly refusal: BoundaryRefusal;
+    };
 
 /** Omits a value the projection does not permit, without ever reading the value. */
 const OMITTED: unique symbol = Symbol('omitted');
 
+/** Empty session-write set used for `[ACCESS-1.3.4]` quote eligibility checks. */
+const NO_SESSION_WRITES: ReadonlySet<string> = new Set();
+
 /**
- * One projection's state: the targets it withheld, and every signature it carries.
+ * One projection's state: the targets it withheld, the aligned assigned-row manifest, and every
+ * signature it carries.
  *
- * A withheld target is recorded whichever policy withheld it, because
- * asks whether a covered value travels, not why it did not.
+ * A withheld target is recorded whichever policy withheld it, because signature coverage asks
+ * whether a covered value travels, not why it did not.
  */
 interface ProjectionState {
   /** Every reference the input held and the projection does not carry whole, by `fieldKey`. */
   readonly withheld: Map<string, FieldRef>;
+  /** Public withheld keys with `[ACCESS-1.3.4]` natural-key collapse applied during the walk. */
+  readonly publicWithheld: Set<string>;
+  /** Assigned-row manifests aligned 1:1 with the exported rows of each assigned array. */
+  readonly rowManifest: Record<string, readonly string[]>;
   /** Every signature reference the projection carries, with the path it is projected at. */
   readonly signatures: ProjectedSignature[];
 }
+
+/** Enclosing row context carried through the projection walk for `[ACCESS-1.3.4]` collapse. */
+interface RowContext {
+  readonly rowKey: string | number | undefined;
+  /** The natural-key member `fieldId` of the enclosing array, when inside a natural-key row. */
+  readonly naturalKeyFieldId: string | undefined;
+  /** Whether the enclosing row's natural key may be stated in public `withheld` output. */
+  readonly naturalKeyStateable: boolean;
+}
+
+const TOP_LEVEL_ROW: RowContext = {
+  rowKey: undefined,
+  naturalKeyFieldId: undefined,
+  naturalKeyStateable: true,
+};
 
 interface ProjectedSignature {
   readonly fieldId: string;
@@ -327,6 +378,102 @@ function isWithheld(field: CompiledField, ref: FieldRef, policies: Policies): bo
 }
 
 /**
+ * Reconciles a host-assigned manifest against an exported array's length, returning a fresh
+ * string id list when every entry is a valid unique assigned row key, or `undefined` otherwise.
+ */
+function reconciledAssignedManifest(
+  manifest: readonly (string | number)[] | undefined,
+  count: number,
+): readonly string[] | undefined {
+  if (manifest === undefined || manifest.length !== count) return undefined;
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of manifest) {
+    const id = assignedRowKeyOf(entry);
+    if (id === undefined || seen.has(id)) return undefined;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Whether a natural-key row's identity may be stated in public `withheld` output under
+ * `[ACCESS-1.3.4]`: the key member must be quotable (not `masked`, `hidden`, `write_only` even
+ * when session-written, or redacted), not hidden-with-exclude, and not an undetermined sole
+ * computed field.
+ */
+function isNaturalKeyStateable(
+  arrayField: CompiledField,
+  itemKey: string | number | undefined,
+  policies: Policies,
+): boolean {
+  if (arrayField.rowKey?.mode !== 'natural') return true;
+  const keyFieldId = arrayField.rowKey.fieldId;
+  if (keyFieldId === undefined || itemKey === undefined) return false;
+  const keyField = arrayField.fields?.find((member) => member.fieldId === keyFieldId);
+  if (keyField === undefined) return false;
+  const fieldRef: FieldRef = { fieldId: keyFieldId };
+  const rowRef: FieldRef = { fieldId: keyFieldId, rowKey: itemKey };
+  if (isRedacted(fieldRef, policies) || isRedacted(rowRef, policies)) return false;
+  const projection = policies.snapshot.access.access;
+  if (
+    !permitsReadOf(
+      resolveProjectedAccess(projection, fieldRef, NO_SESSION_WRITES),
+      keyFieldId,
+      NO_SESSION_WRITES,
+    ) ||
+    !permitsReadOf(
+      resolveProjectedAccess(projection, rowRef, NO_SESSION_WRITES),
+      fieldKey(rowRef),
+      NO_SESSION_WRITES,
+    )
+  ) {
+    return false;
+  }
+  if (policies.isHidden(keyFieldId) && (keyField.onHide ?? policies.document) === 'exclude') {
+    return false;
+  }
+  const fieldTarget = policies.computed.get(keyFieldId);
+  if (fieldTarget !== undefined && fieldTarget.sole && fieldTarget.entry.kind !== 'decided') {
+    return false;
+  }
+  const rowTarget = policies.rowComputed.get(keyFieldId);
+  if (rowTarget !== undefined && rowTarget.sole) {
+    const entry = rowTarget.rows.get(rowKeyToken(itemKey));
+    if (entry?.kind !== 'decided') return false;
+  }
+  return true;
+}
+
+/**
+ * Records a withheld reference for both internal signature-coverage checks and the public
+ * `withheld` list, collapsing natural keys to `ref.fieldId` whenever stating the key would
+ * disclose a withheld or unquotable natural-key value (`[ACCESS-1.3.4]`).
+ */
+function recordWithheld(
+  state: ProjectionState,
+  ref: FieldRef,
+  rowContext: RowContext,
+  collapseRowKey = false,
+): void {
+  const key = fieldKey(ref);
+  state.withheld.set(key, ref);
+  if (ref.rowKey === undefined || collapseRowKey) {
+    state.publicWithheld.add(ref.fieldId);
+    return;
+  }
+  if (
+    rowContext.naturalKeyFieldId !== undefined &&
+    (ref.fieldId === rowContext.naturalKeyFieldId || !rowContext.naturalKeyStateable)
+  ) {
+    state.publicWithheld.add(ref.fieldId);
+    return;
+  }
+  state.publicWithheld.add(key);
+}
+
+/**
  * Projects one value for submission: access, then the declaration, then the value.
  *
  * A reference the projection may not export is decided before the payload is touched, so a
@@ -338,16 +485,17 @@ function isWithheld(field: CompiledField, ref: FieldRef, policies: Policies): bo
 function projectValue(
   field: CompiledField,
   raw: unknown,
-  rowKey: string | number | undefined,
+  rowContext: RowContext,
   path: string,
   policies: Policies,
   state: ProjectionState,
 ): WireValue | typeof OMITTED {
+  const { rowKey } = rowContext;
   const ref = refFor(field.fieldId, rowKey);
   // Access and `onHide` are decided before the payload — including a computed one — is touched,
   // so a value the device may not export never reaches the projection's output.
   if (isWithheld(field, ref, policies)) {
-    state.withheld.set(fieldKey(ref), ref);
+    recordWithheld(state, ref, rowContext);
     return OMITTED;
   }
   // A writable submission carries only the principal's answers. A non-writable value is the
@@ -363,7 +511,7 @@ function projectValue(
   if (target !== undefined) {
     if (target.entry.kind === 'decided') source = target.entry.value;
     else if (target.sole) {
-      state.withheld.set(fieldKey(ref), ref);
+      recordWithheld(state, ref, rowContext);
       return OMITTED;
     }
   }
@@ -377,14 +525,14 @@ function projectValue(
     } else if (rowTarget.sole) {
       // No decided entry for this row: the sole writer produced nothing here, so the
       // submitted member is not the field's value and must not travel.
-      state.withheld.set(fieldKey(ref), ref);
+      recordWithheld(state, ref, rowContext);
       return OMITTED;
     }
   }
   if (source === ABSENT_INPUT) {
     // A record absent from the submission may still hold a computed member.
     if (field.primitive === 'record' && hasComputedWithin(field, policies.computed)) {
-      return projectMembers(field, {}, rowKey, path, policies, state);
+      return projectMembers(field, {}, rowContext, path, policies, state);
     }
     return OMITTED;
   }
@@ -395,7 +543,7 @@ function projectValue(
     if (!isRecord(source)) {
       throw new AxiomError('ENGINE_ERROR', `not a record: ${path}`, path);
     }
-    return projectMembers(field, source, rowKey, path, policies, state);
+    return projectMembers(field, source, rowContext, path, policies, state);
   }
   if (field.primitive === 'array') {
     if (!Array.isArray(source)) {
@@ -405,13 +553,27 @@ function projectValue(
       // A scalar or attachment array has no rows to withhold: its items are values, so
       // access is decided for the field itself before any element is exported, and the whole
       // list is read against its item domain in one place.
-      return toWireValue(source, path, wireDeclarationOf(field));
+      const exported = toWireValue(source, path, wireDeclarationOf(field));
+      if (rowKey === undefined && field.rowKey?.mode === 'assigned') {
+        const reconciled = reconciledAssignedManifest(
+          policies.snapshot.assignedRowKeys?.(field.fieldId),
+          source.length,
+        );
+        if (reconciled !== undefined) state.rowManifest[field.fieldId] = reconciled;
+      }
+      return exported;
     }
     const items: WireValue[] = [];
     const assignedManifest =
       field.rowKey?.mode === 'assigned'
         ? policies.snapshot.assignedRowKeys?.(field.fieldId)
         : undefined;
+    const reconciled =
+      rowKey === undefined && field.rowKey?.mode === 'assigned'
+        ? reconciledAssignedManifest(assignedManifest, source.length)
+        : undefined;
+    const exportedIds: string[] | undefined = reconciled === undefined ? undefined : [];
+    const naturalKeyFieldId = field.rowKey?.mode === 'natural' ? field.rowKey.fieldId : undefined;
     for (const [index, item] of source.entries()) {
       if (!isRecord(item)) {
         throw new AxiomError('ENGINE_ERROR', `not a record: ${path}[${String(index)}]`, path);
@@ -430,15 +592,26 @@ function projectValue(
         isRedacted(rowRef, policies) ||
         !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
       ) {
-        state.withheld.set(fieldKey(rowRef), rowRef);
+        // A withheld row of a natural-key array must never spell its natural key (`[ACCESS-1.3.4]`).
+        recordWithheld(state, rowRef, rowContext, field.rowKey?.mode === 'natural');
         continue;
       }
       // A row the principal may not write is the server's record, not this body's answer.
       if (policies.writableOnly && !isWritableValue(field, rowRef, policies)) continue;
+      const childRowContext: RowContext = {
+        rowKey: itemKey,
+        naturalKeyFieldId,
+        naturalKeyStateable: isNaturalKeyStateable(field, itemKey, policies),
+      };
       items.push(
-        projectMembers(field, item, itemKey, `${path}[${String(index)}]`, policies, state),
+        projectMembers(field, item, childRowContext, `${path}[${String(index)}]`, policies, state),
       );
+      if (exportedIds !== undefined) {
+        const id = reconciled?.[index];
+        if (id !== undefined) exportedIds.push(id);
+      }
     }
+    if (exportedIds !== undefined) state.rowManifest[field.fieldId] = exportedIds;
     return items;
   }
   const value = toWireValue(source, path, field);
@@ -455,7 +628,7 @@ function projectValue(
 function projectMembers(
   field: CompiledField,
   record: Record<string, unknown>,
-  rowKey: string | number | undefined,
+  rowContext: RowContext,
   path: string,
   policies: Policies,
   state: ProjectionState,
@@ -480,7 +653,14 @@ function projectMembers(
       continue;
     }
     const child = present ? record[member.fieldId] : ABSENT_INPUT;
-    const next = projectValue(member, child, rowKey, `${path}.${member.fieldId}`, policies, state);
+    const next = projectValue(
+      member,
+      child,
+      rowContext,
+      `${path}.${member.fieldId}`,
+      policies,
+      state,
+    );
     if (next !== OMITTED) projected[member.fieldId] = next;
   }
   return projected;
@@ -679,17 +859,20 @@ function assertSignaturesCarried(compiled: CompiledSchema, state: ProjectionStat
 }
 
 /**
- * The submission projection of one evaluated snapshot: a pure function of
- * the artifact, the caller's values and the report that evaluation produced. It never mutates
- * `input` and never reads a clock; the only port it can reach is the caller's `lookup`, through
- * the evaluation it derives its snapshot from.
+ * Internal single-walk projection shared by `projectSubmission`, `tryProjectSubmission`, and
+ * `Engine.rowManifest({ writableOnly: true })`.
  */
-export function projectSubmission(
+export function projectSubmissionWalk(
   compiled: CompiledSchema,
   input: EvaluationInput,
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
-): Readonly<Record<string, unknown>> {
+): {
+  readonly values: WireRecord;
+  readonly rowManifest: Readonly<Record<string, readonly string[]>>;
+  readonly withheld: readonly string[];
+  readonly state: ProjectionState;
+} {
   assertProjectionOptions(options);
   // An item-scoped writer that names no row member has nothing the projection can address;
   // refusing keeps a submission from silently dropping the write. A writer that declares
@@ -732,8 +915,13 @@ export function projectSubmission(
     writableOnly: options.writableOnly === true,
     identityFields: identityFieldsOf(compiled.fields, new Set()),
   };
-  const state: ProjectionState = { withheld: new Map(), signatures: [] };
-  const values: Record<string, unknown> = {};
+  const state: ProjectionState = {
+    withheld: new Map(),
+    publicWithheld: new Set(),
+    rowManifest: {},
+    signatures: [],
+  };
+  const values: Record<string, WireValue> = {};
   for (const field of compiled.fields) {
     const raw = Object.hasOwn(input.values, field.fieldId)
       ? input.values[field.fieldId]
@@ -746,17 +934,67 @@ export function projectSubmission(
     const projected = projectValue(
       field,
       supplied ? raw : ABSENT_INPUT,
-      undefined,
+      TOP_LEVEL_ROW,
       `$.values.${field.fieldId}`,
       policies,
       state,
     );
     if (projected !== OMITTED) values[field.fieldId] = projected;
   }
+  return {
+    values,
+    rowManifest: state.rowManifest,
+    withheld: [...state.publicWithheld].sort(compareCodePoints),
+    state,
+  };
+}
+
+/**
+ * The submission projection of one evaluated snapshot: a pure function of
+ * the artifact, the caller's values and the report that evaluation produced. It never mutates
+ * `input` and never reads a clock; the only port it can reach is the caller's `lookup`, through
+ * the evaluation it derives its snapshot from.
+ */
+export function projectSubmission(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  snapshot: SubmissionSnapshot,
+  options: SubmissionProjectionOptions = {},
+): WireRecord {
+  const walked = projectSubmissionWalk(compiled, input, snapshot, options);
   // A value the projection withholds — hidden, masked, redacted, or a `write_only` this session
   // did not write — must not be bound by a signature that travels. A value omitted only because
   // the principal may not write it is not withheld: the server holds it, so the server can verify
   // the signature against its own record.
-  assertSignaturesCarried(compiled, state);
-  return values;
+  assertSignaturesCarried(compiled, walked.state);
+  return walked.values;
+}
+
+/**
+ * Non-throwing submission projection of one evaluated snapshot.
+ *
+ * Computes the projected `WireRecord`, aligned assigned-row `rowManifest`, and deduplicated
+ * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a single
+ * walk over the record and access projection, returning `{ ok: false, refusal }` instead of
+ * throwing `AxiomError`.
+ */
+export function tryProjectSubmission(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  snapshot: SubmissionSnapshot,
+  options: SubmissionProjectionOptions = {},
+): SubmissionExportResult {
+  try {
+    const walked = projectSubmissionWalk(compiled, input, snapshot, options);
+    assertSignaturesCarried(compiled, walked.state);
+    return {
+      ok: true,
+      values: walked.values,
+      rowManifest: walked.rowManifest,
+      withheld: walked.withheld,
+    };
+  } catch (error) {
+    if (error instanceof AxiomError) return { ok: false, refusal: refusalOf(error) };
+    throw error;
+  }
 }

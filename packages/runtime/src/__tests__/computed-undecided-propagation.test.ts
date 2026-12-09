@@ -473,6 +473,7 @@ describe('a gate item over an undecided comparison', () => {
       gateId: 'r_gate',
       itemId: 'g_total',
       messageKey: 'm.gate_total',
+      fields: [{ fieldId: 'f_qty' }, { fieldId: 'f_rows' }, { fieldId: 'f_total' }],
     });
     expect(form.undeterminedChecks).not.toContainEqual({
       kind: 'gate',

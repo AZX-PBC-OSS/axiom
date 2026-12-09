@@ -1,4 +1,9 @@
-import { readDocument, serializeDocument } from '@azx-pbc/axiom-builder';
+import {
+  isTranslationGapDiagnostic,
+  partitionDiagnostics,
+  readDocument,
+  serializeDocument,
+} from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, AuthoringRefusal } from '@azx-pbc/axiom-builder';
 import {
   inspectSchemaDocument,
@@ -9,7 +14,6 @@ import {
 import type { SchemaDiagnostic, SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
 import { stringify as stringifyYaml } from 'yaml';
 import type { DraftSession } from './session.js';
-import { classifyBuildDiagnostics } from './translation-work.js';
 
 /**
  * The source door: a document written as JSON or as YAML, read through the compiler's front door
@@ -123,9 +127,9 @@ export function readSource(text: string, format: SourceFormat): SourceRead {
   // document says; everything else the walk reports is sorted by what an author can do about it.
   const findings = diagnostics.filter((entry) => !isEmptyDraftFields(entry));
   // Only findings that can leave a draft admissible reach the tree the walk read: the empty list
-  // above, and a completeness finding the classifier may call translator work. Anything else is
+  // above, and missing-translation findings (`isTranslationGapDiagnostic`). Anything else is
   // refused as the walk stated it, and text that may not even be a document is never narrowed.
-  if (findings.length > 0 && !findings.some((entry) => entry.code === 'MESSAGE_LOCALE')) {
+  if (findings.length > 0 && !findings.some(isTranslationGapDiagnostic)) {
     return refusal(diagnostics);
   }
   // Ingestion refused the text, so there is no tree to narrow: its own findings are the statement.
@@ -134,8 +138,8 @@ export function readSource(text: string, format: SourceFormat): SourceRead {
   // The reader's refusal is the statement when it refuses: the walk's own findings were authoring
   // work, and a translator gap painted as the reason a paste failed would name the wrong thing.
   if (!read.ok) return read;
-  const split = classifyBuildDiagnostics(read.document, findings);
-  return split.errors.length === 0 ? read : refusal(split.errors);
+  const split = partitionDiagnostics(findings);
+  return split.structural.length === 0 ? read : refusal(split.structural);
 }
 
 /** The draft a tree states, or the refusal its one authored slot earns. */

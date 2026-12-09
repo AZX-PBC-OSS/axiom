@@ -13,7 +13,7 @@ import type { TypedFormHandle } from './typed.js';
  * older render still acts on the session as it stands.
  *
  * The typed door takes the `defineDocument` artifact, so `handleSubmit`'s `onValid` receives the
- * definition's record type instead of `Record<string, unknown>`, and `exportSubmission` and
+ * definition's record type instead of `WireRecord`, and `exportSubmission` and
  * `getState` carry the same shape. The untyped door takes no argument, as before.
  */
 export function useFormHandle<Shape extends ArtifactShape>(

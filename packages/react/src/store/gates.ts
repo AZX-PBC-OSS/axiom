@@ -1,7 +1,7 @@
 import type { GateItemResult, GateOutcome, Outcome } from '@azx-pbc/axiom-runtime';
 import type { SessionFormState } from '../session-engine.js';
 import type { SessionSource } from '../session-source.js';
-import { sameWireParams } from './derive.js';
+import { sameFieldRefs, sameWireParams } from './derive.js';
 
 /**
  * One gate a control presents, exactly as the derived state folded it.
@@ -69,7 +69,9 @@ function sameItems(left: readonly GateItemResult[], right: readonly GateItemResu
         item.status === other.status &&
         item.messageKey === other.messageKey &&
         item.ruleId === other.ruleId &&
-        sameWireParams(item.params, other.params)
+        item.paramsWithheld === other.paramsWithheld &&
+        sameWireParams(item.params, other.params) &&
+        sameFieldRefs(item.fields, other.fields)
       );
     })
   );

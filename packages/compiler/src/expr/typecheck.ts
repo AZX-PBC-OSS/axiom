@@ -1,4 +1,4 @@
-import { RESERVED_CONTEXT_ROOTS, memberOf } from '@azx-pbc/axiom-runtime';
+import { RESERVED_CONTEXT_ROOTS, memberOf, toContextRootKey } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
   ContextRoot,
@@ -79,7 +79,7 @@ function checkerIndex(declarations: ExpressionDeclarations): CheckerIndex {
   };
   indexArrays(declarations.fields ?? []);
   const contextRoots = new Map(
-    (declarations.context?.roots ?? []).map((root) => [root.path.replace(/^context\./, ''), root]),
+    (declarations.context?.roots ?? []).map((root) => [toContextRootKey(root.path), root]),
   );
   // The reserved roots are in scope for every schema, declared or not. A declaration of one is
   // refused at the document boundary, so no declared root can shadow the environment's value.

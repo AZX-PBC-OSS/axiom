@@ -54,6 +54,7 @@ import {
   MIME_TYPE_PATTERN,
   SHA256_HEX_PATTERN,
   TIERS,
+  toContextRootKey,
 } from './types.js';
 
 /** The tier names as one refusal states them, derived from the vocabulary tuple. */
@@ -77,44 +78,46 @@ export interface WireDeclaration {
    * absent otherwise; a value that disagrees with it is refused at the value's own path rather
    * than coerced to either side.
    */
-  readonly currency?: string;
-  readonly scale?: number;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
   /**
    * The declared unit domain of a `quantity` field or item, `MODEL-2.1.21`. Present on a
    * quantity declaration and absent otherwise; a value whose `unit` is not a member is
    * refused at the value's path rather than converted to one.
    */
-  readonly units?: readonly string[];
+  readonly units?: readonly string[] | undefined;
   /**
    * The declared unit of a `duration` declaration, `MODEL-2.1.24`. Present on a duration field
    * or item and absent otherwise; a value whose `unit` disagrees is refused rather than
    * converted.
    */
-  readonly unit?: string;
+  readonly unit?: string | undefined;
   /**
    * Declared members of a `record`, or of an `array`'s record items. Absent means the
    * container is not closed by the artifact — a record-typed context root, for example — so the
    * host supplies a whole object whose members `checkOpenRecordMembers` holds to the published
    * wire contract's member-name grammar.
    */
-  readonly fields?: readonly CompiledField[];
+  readonly fields?: readonly CompiledField[] | undefined;
   /**
    * The item domain of a scalar or attachment array. Absent on a record array, whose items
    * are read through `fields`, so one container never states two item shapes.
    */
-  readonly items?: {
-    readonly primitive: ItemPrimitive;
-    readonly currency?: string;
-    readonly scale?: number;
-    readonly units?: readonly string[];
-    readonly unit?: string;
-  };
+  readonly items?:
+    | {
+        readonly primitive: ItemPrimitive;
+        readonly currency?: string | undefined;
+        readonly scale?: number | undefined;
+        readonly units?: readonly string[] | undefined;
+        readonly unit?: string | undefined;
+      }
+    | undefined;
   /**
    * Whether the array's identity is its canonical item value rather than a declared or
    * host-assigned key. Such an array holds each value at most once, because
    * two equal items would be one identity.
    */
-  readonly valueIdentity?: true;
+  readonly valueIdentity?: true | undefined;
 }
 
 function refuse(path: string, message: string): never {
@@ -1006,7 +1009,11 @@ export function toWireValue(raw: unknown, path: string, declaration: WireDeclara
  * `AxiomError` rather than being clamped.
  */
 export function toCoordinateValue(
-  input: { readonly latitude: string; readonly longitude: string; readonly accuracy?: string },
+  input: {
+    readonly latitude: string;
+    readonly longitude: string;
+    readonly accuracy?: string | undefined;
+  },
   path = '',
 ): CoordinateValue {
   const source = expectRecord(input, path, 'coordinate');
@@ -1103,6 +1110,26 @@ export function toFieldRef(raw: unknown, path: string): FieldRef {
   const fieldId = checkIdentifier(ref['fieldId'], `${path}.fieldId`, 'fieldId');
   const rowKey = checkRowKey(ref['rowKey'], `${path}.rowKey`);
   return rowKey === undefined ? { fieldId } : { fieldId, rowKey };
+}
+
+/** Result of reading a `FieldRef` without throwing. */
+export type FieldRefResult =
+  | { readonly ok: true; readonly ref: FieldRef }
+  | { readonly ok: false; readonly refusal: BoundaryRefusal };
+
+/**
+ * Non-throwing counterpart to {@link toFieldRef}. Returns `{ ok: true, ref }` when `raw` is a
+ * valid field reference, or `{ ok: false, refusal }` for any boundary refusal.
+ */
+export function tryFieldRef(raw: unknown, path = '$'): FieldRefResult {
+  try {
+    return { ok: true, ref: toFieldRef(raw, path) };
+  } catch (error) {
+    if (error instanceof AxiomError) {
+      return { ok: false, refusal: refusalOf(error) };
+    }
+    throw error;
+  }
 }
 
 /** A host-supplied access entry. */
@@ -1564,22 +1591,11 @@ export function toEvaluationRecord(
   return checked;
 }
 
-/**
- * The key a context record supplies a declared root by: its path without the `context.` prefix.
- *
- * The reader indexes a declared root by that stripped path (`eval/reader/declarations.ts`), and a
- * record supplies it under exactly that key; the two must agree or a correct document reads as
- * absent. The engine's own context reader strips the same prefix, so this is the same rule.
- */
-function contextRootKey(path: string): string {
-  return path.replace(/^context\./, '');
-}
-
 /** The declared root keys a context record may carry, in code-point order. */
 function declaredContextKeys(compiled: Pick<CompiledSchema, 'context'>): readonly string[] {
   const keys = new Set<string>();
   for (const root of compiled.context?.roots ?? []) {
-    const key = contextRootKey(root.path);
+    const key = toContextRootKey(root.path);
     // A reserved root is supplied by the environment, and the reader's index lets the reserved
     // entry win over a declaration the compiler would never have emitted. A record carrying one
     // is refused by name below rather than silently ignored.

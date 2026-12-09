@@ -7,7 +7,11 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import { AxiomError } from '@azx-pbc/axiom-runtime';
 import type { Tier } from '@azx-pbc/axiom-runtime';
+import type { AllowUndefinedOptionals } from '../input-types.js';
 import type { DeclaredEnvironment } from './document.js';
+
+/** Caller-supplied run environment baseline under `exactOptionalPropertyTypes: true`. */
+export type DeclaredEnvironmentInput = AllowUndefinedOptionals<DeclaredEnvironment>;
 
 /**
  * The environment a scenario, a vector or a run actually judged under.
@@ -40,7 +44,7 @@ function canonicalCapabilities(values: readonly string[]): readonly string[] {
 }
 
 /** The normalized environment one declaration states, with absent members omitted. */
-export function normalizeEnvironment(declared: DeclaredEnvironment): CommittedEnvironment {
+export function normalizeEnvironment(declared: DeclaredEnvironmentInput): CommittedEnvironment {
   const { capabilities } = declared;
   // Every door that accepts a declaration resolves it first, so a value outside the pair here is
   // a violated invariant rather than something to rewrite: a report that quietly answered a tier
@@ -96,11 +100,11 @@ export type RunEnvironment =
  * suite report commits that per-scenario environment rather than letting the run claim it.
  */
 export function resolveRunEnvironment(
-  declared: DeclaredEnvironment | undefined,
+  declared: DeclaredEnvironmentInput | undefined,
   suites: readonly { readonly defaults: DeclaredEnvironment }[],
 ): RunEnvironment {
   const declarations: readonly {
-    readonly entry: DeclaredEnvironment;
+    readonly entry: DeclaredEnvironmentInput;
     readonly path: string;
   }[] = [
     ...(declared === undefined ? [] : [{ entry: declared, path: '$.environment' }]),

@@ -1,4 +1,5 @@
 import type {
+  AuthoringCommand,
   AuthoringDocument,
   AuthoringRefusal,
   AuthoringRule,
@@ -487,31 +488,19 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
   };
 
   const commitRule = (rule: EmittedRule): void => {
-    // An unnamed check still needs its own identity: two required questions must not compete for
-    // the builder's fallback id. A name the author typed stays exact, including a duplicate the
-    // store must refuse rather than silently rename.
-    const identified = {
-      ...rule,
-      ruleId:
-        rule.ruleId ??
-        freshRuleId(
-          document,
-          rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`,
-        ),
-    };
     // Optional messages are genuinely optional, and a required one is never defaulted here: the
     // builder allows no commit without the text it needs, so a fallback sentence would be content
     // the author never wrote, in a language chosen by the page rather than by the document.
     const message = ruleMessage.trim();
-    const outcome = props.onApplyOutcome(
-      session.dispatch(commandForEmittedRule(identified, message)),
-    );
+    const command = commandForEmittedRule(rule, message, { document });
+    const outcome = props.onApplyOutcome(session.dispatch(command));
     // A refusal leaves the author's draft in place so its duplicate name or stale reference can
     // be repaired without retyping the rest of the check.
     if (!outcome.accepted) return;
     // Each discrete commit is a new event, even when it repeats the previous sentence. The
     // action-specific result replaces apply's generic verdict in the same React batch.
-    props.onAnnounceAction(copy.changes.ruleAdded(identified.ruleId));
+    const committedRuleId = command.kind === 'addRule' ? command.rule.ruleId : (rule.ruleId ?? '');
+    props.onAnnounceAction(copy.changes.ruleAdded(committedRuleId));
     setRuleDraft(defaultRuleTemplateDraft(ruleDraft.template, ruleContext));
     setRuleMessage('');
     globalThis.document.getElementById('new-rule-template')?.focus();
@@ -546,7 +535,7 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
    * own is, and only after the item that names that slot exists.
    */
   const saveRuleEdit = (rule: AuthoringRule, edit: CheckEditorEdit): void => {
-    let changed = false;
+    const commands: AuthoringCommand[] = [];
     const declaredItems = rule.gate?.items ?? [];
     const declaredById = new Map(declaredItems.map((item) => [item.itemId, item]));
     const editedItems = edit.items;
@@ -567,27 +556,23 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
         });
         const [firstItem, ...restItems] = stated;
         if (firstItem === undefined) return;
-        const outcome = props.onApplyOutcome(
-          session.dispatch({
-            kind: 'editRule',
-            ruleId: rule.ruleId,
-            rule: {
-              expression: { mode: 'advanced', source: edit.source },
-              gate: {
-                items: [firstItem, ...restItems],
-                hard: gate.hard,
-                ...(gate.activeWhen === undefined
-                  ? {}
-                  : { activeWhen: { mode: 'advanced', source: gate.activeWhen } }),
-                ...(gate.onReadOnlyError === undefined
-                  ? {}
-                  : { onReadOnlyError: gate.onReadOnlyError }),
-              },
+        commands.push({
+          kind: 'editRule',
+          ruleId: rule.ruleId,
+          rule: {
+            expression: { mode: 'advanced', source: edit.source },
+            gate: {
+              items: [firstItem, ...restItems],
+              hard: gate.hard,
+              ...(gate.activeWhen === undefined
+                ? {}
+                : { activeWhen: { mode: 'advanced', source: gate.activeWhen } }),
+              ...(gate.onReadOnlyError === undefined
+                ? {}
+                : { onReadOnlyError: gate.onReadOnlyError }),
             },
-          }),
-        );
-        if (!outcome.accepted) return;
-        changed = true;
+          },
+        });
       }
     } else if (
       edit.source !== rule.expr ||
@@ -595,51 +580,41 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
         edit.severity !== undefined &&
         edit.severity !== (rule.severity ?? 'block'))
     ) {
-      const outcome = props.onApplyOutcome(
-        session.dispatch({
-          kind: 'editRule',
-          ruleId: rule.ruleId,
-          rule: {
-            ...(edit.source === rule.expr
-              ? {}
-              : { expression: { mode: 'advanced', source: edit.source } }),
-            ...(rule.kind === 'validate' &&
-            edit.severity !== undefined &&
-            edit.severity !== (rule.severity ?? 'block')
-              ? { severity: edit.severity }
-              : {}),
-          },
-        }),
-      );
-      if (!outcome.accepted) return;
-      changed = true;
+      commands.push({
+        kind: 'editRule',
+        ruleId: rule.ruleId,
+        rule: {
+          ...(edit.source === rule.expr
+            ? {}
+            : { expression: { mode: 'advanced', source: edit.source } }),
+          ...(rule.kind === 'validate' &&
+          edit.severity !== undefined &&
+          edit.severity !== (rule.severity ?? 'block')
+            ? { severity: edit.severity }
+            : {}),
+        },
+      });
     }
     for (const item of editedItems ?? []) {
       const messageKey = declaredById.get(item.itemId)?.messageKey;
       if (messageKey === undefined || item.message === (ruleCopy[messageKey] ?? '')) continue;
-      const outcome = props.onApplyOutcome(
-        session.dispatch({ kind: 'setMessageText', messageKey, locale, text: item.message }),
-      );
-      if (!outcome.accepted) return;
-      changed = true;
+      commands.push({ kind: 'setMessageText', messageKey, locale, text: item.message });
     }
     if (rule.messageKey !== undefined && edit.message !== (ruleCopy[rule.messageKey] ?? '')) {
-      const outcome = props.onApplyOutcome(
-        session.dispatch({
-          kind: 'setMessageText',
-          messageKey: rule.messageKey,
-          locale,
-          text: edit.message,
-        }),
-      );
-      if (!outcome.accepted) return;
-      changed = true;
+      commands.push({
+        kind: 'setMessageText',
+        messageKey: rule.messageKey,
+        locale,
+        text: edit.message,
+      });
     }
     // A save that moved nothing closes the panel without claiming an edit the store never made.
-    if (!changed) {
+    if (commands.length === 0) {
       endRuleEdit();
       return;
     }
+    const outcome = props.onApplyOutcome(session.dispatchAll(commands));
+    if (!outcome.accepted) return;
     session.seal();
     props.onAnnounceAction(copy.changes.ruleChanged(rule.ruleId));
     endRuleEdit();

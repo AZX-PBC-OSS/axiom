@@ -25,6 +25,7 @@ import type { ParseDraft } from './readers.js';
 import {
   draft,
   fail,
+  hasDefinedOwn,
   onlyMembers,
   readBoolean,
   readChoice,
@@ -246,15 +247,15 @@ function readRowSpec(
   onlyMembers(draftIn, row, ['rowId', 'key', 'outcome', 'output'], path);
   const rowId = readIdentifier(draftIn, row, 'rowId', path);
   const key = readKeyCells(draftIn, row['key'], `${path}.key`);
-  const outcome = Object.hasOwn(row, 'outcome')
+  const outcome = hasDefinedOwn(row, 'outcome')
     ? readChoice(draftIn, row, 'outcome', path, DATASET_OUTCOMES)
     : undefined;
-  const output = Object.hasOwn(row, 'output')
+  const output = hasDefinedOwn(row, 'output')
     ? readOutputCells(draftIn, row['output'], `${path}.output`)
     : undefined;
   if (rowId === undefined || key === undefined) return undefined;
-  if (outcome === undefined && Object.hasOwn(row, 'outcome')) return undefined;
-  if (output === undefined && Object.hasOwn(row, 'output')) return undefined;
+  if (outcome === undefined && hasDefinedOwn(row, 'outcome')) return undefined;
+  if (output === undefined && hasDefinedOwn(row, 'output')) return undefined;
   return {
     rowId,
     key,
@@ -274,7 +275,7 @@ function readColumn(draftIn: ParseDraft, value: unknown, path: string): DatasetC
   // A quantity column declares the unit domain and fractional scale its cells must satisfy
   // (`MODEL-2.1.21`, `DATA-1.2.2`). Both are members of that declaration only: a column of any
   // other primitive has no unit domain to state and no digits whose scale it could name.
-  const units = Object.hasOwn(column, 'units')
+  const units = hasDefinedOwn(column, 'units')
     ? readUnitList(draftIn, column['units'], `${path}.units`, '`units`')
     : undefined;
   const scale = readOptionalInteger(draftIn, column, 'scale', path);
@@ -359,7 +360,7 @@ function readPolicy(
   const hitPolicy = readChoice(draftIn, policy, 'hitPolicy', path, DATASET_HIT_POLICIES);
   if (hitPolicy === undefined) return undefined;
   if (hitPolicy !== 'COLLECT') {
-    if (Object.hasOwn(policy, 'collectLimit')) {
+    if (hasDefinedOwn(policy, 'collectLimit')) {
       return fail(
         draftIn,
         `${path}.collectLimit`,

@@ -68,7 +68,7 @@ export interface NumericSeparators {
    * is printed (`1` groups from four digits; `2` leaves four-digit integers ungrouped and starts
    * at five, matching Spanish and Italian). Defaults to `1`.
    */
-  readonly minimumGroupingDigits?: 1 | 2;
+  readonly minimumGroupingDigits?: 1 | 2 | undefined;
 }
 
 /** The separators a contract without a locale reads: the canonical `125.50` and `1,234`. */
@@ -553,7 +553,8 @@ function parseDateText(text: string): ParseOutcome {
 }
 
 function isMoney(value: WireValue): value is MoneyValue {
-  return isRecord(value) && typeof value['minor'] === 'string';
+  const raw: unknown = value;
+  return isRecord(raw) && typeof raw['minor'] === 'string';
 }
 
 /** Canonical decimal text in the contract's grouping and decimal marks. */
@@ -570,8 +571,9 @@ function printDecimalText(raw: string, contract: FormatContract): string {
 
 /** The amount member of a committed quantity, in the locale's grouping and decimal punctuation. */
 function printQuantity(value: WireValue, contract: FormatContract): string {
-  if (!isRecord(value)) return '';
-  const amount = value['value'];
+  const raw: unknown = value;
+  if (!isRecord(raw)) return '';
+  const amount = raw['value'];
   if (typeof amount !== 'string') return '';
   return printDecimalText(amount, contract);
 }

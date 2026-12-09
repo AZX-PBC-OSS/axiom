@@ -657,6 +657,41 @@ describe('CSV dataset compilation', () => {
     ]);
   });
 
+  it('compiles a CSV declaration whose optional declaration and column members are explicitly undefined', () => {
+    const declaration: CsvDatasetDeclaration = {
+      tableId: 't_optional_undefined',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      collectLimit: undefined,
+      effectiveFrom: undefined,
+      effectiveTo: undefined,
+      columns: [
+        {
+          columnId: 'region',
+          primitive: 'string',
+          role: 'key',
+          units: undefined,
+          scale: undefined,
+        },
+        {
+          columnId: 'rate',
+          primitive: 'integer',
+          role: 'output',
+          units: undefined,
+          scale: undefined,
+        },
+      ],
+    };
+    const text = ['rowId,region,rate', 'row_a,north,42'].join('\n');
+    const doc = compiled(csv(text, declaration));
+    expect(doc.rows).toEqual([{ rowId: 'row_a', key: ['north'], output: { rate: 42 } }]);
+    expect(Object.hasOwn(doc, 'collectLimit')).toBe(false);
+    expect(Object.hasOwn(doc, 'effectiveFrom')).toBe(false);
+    expect(Object.hasOwn(doc, 'effectiveTo')).toBe(false);
+  });
+
   it('refuses a declaration that is not a valid table before reading any row', () => {
     const diagnostics = refusal(csv(priceCsv, { ...csvDeclaration, collectLimit: 2 }));
     expect(diagnostics[0]).toMatchObject({ code: 'DATASET_INVALID' });

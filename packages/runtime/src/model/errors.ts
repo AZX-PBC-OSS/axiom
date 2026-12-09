@@ -77,6 +77,8 @@ export class JsonIngestError extends Error {
   readonly offset: number;
   readonly path: string;
   readonly reason: JsonIngestReason;
+  /** The cause of the ingestion refusal without the ` at <path>` or ` at offset <n>` suffix. */
+  readonly detail: string;
 
   constructor(message: string, offset: number, path = '', reason: JsonIngestReason = 'syntax') {
     super(path === '' ? `${message} at offset ${offset}` : `${message} at ${path}`);
@@ -84,6 +86,7 @@ export class JsonIngestError extends Error {
     this.offset = offset;
     this.path = path;
     this.reason = reason;
+    this.detail = message;
   }
 }
 

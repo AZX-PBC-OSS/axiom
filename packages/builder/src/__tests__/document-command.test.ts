@@ -435,4 +435,49 @@ describe('a form authored entirely by commands', () => {
     while (store.canRedo()) expect(store.redo()).toMatchObject({ ok: true });
     expect(serializeDocument(store.getState().document)).toBe(authored);
   });
+
+  it('matches setContextRoot and removeContextRoot across bare and context.-prefixed paths while preserving authored path verbatim', () => {
+    const store = emptyStore();
+    dispatchOk(store, UNPLACED_NOTE);
+
+    // Add bare `tenant` -> preserved verbatim.
+    dispatchOk(store, {
+      kind: 'setContextRoot',
+      root: { path: 'tenant', primitive: 'string' },
+    });
+    expect(store.getState().document.context?.roots).toEqual([
+      { path: 'tenant', primitive: 'string' },
+    ]);
+
+    // Update via `context.tenant` -> replaces in place (no duplicate) and preserves new authored path.
+    dispatchOk(store, {
+      kind: 'setContextRoot',
+      root: { path: 'context.tenant', primitive: 'integer' },
+    });
+    expect(store.getState().document.context?.roots).toEqual([
+      { path: 'context.tenant', primitive: 'integer' },
+    ]);
+
+    // Remove via bare `tenant` -> removes the `context.tenant` entry.
+    dispatchOk(store, { kind: 'removeContextRoot', path: 'tenant' });
+    expect(store.getState().document.context).toBeUndefined();
+
+    // Reverse direction: add `context.tenant`, replace via `tenant`, remove via `context.tenant`.
+    dispatchOk(store, {
+      kind: 'setContextRoot',
+      root: { path: 'context.tenant', primitive: 'string' },
+    });
+    expect(store.getState().document.context?.roots).toEqual([
+      { path: 'context.tenant', primitive: 'string' },
+    ]);
+    dispatchOk(store, {
+      kind: 'setContextRoot',
+      root: { path: 'tenant', primitive: 'boolean' },
+    });
+    expect(store.getState().document.context?.roots).toEqual([
+      { path: 'tenant', primitive: 'boolean' },
+    ]);
+    dispatchOk(store, { kind: 'removeContextRoot', path: 'context.tenant' });
+    expect(store.getState().document.context).toBeUndefined();
+  });
 });

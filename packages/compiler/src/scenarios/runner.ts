@@ -24,7 +24,7 @@ import { classifyScenario } from './classifier.js';
 import { readDataIdentity } from './data-identity.js';
 import type { DeclaredEnvironment, Scenario, ScenarioSuiteDocument } from './document.js';
 import { normalizeEnvironment, resolveRunEnvironment } from './environment.js';
-import type { CommittedEnvironment } from './environment.js';
+import type { CommittedEnvironment, DeclaredEnvironmentInput } from './environment.js';
 import { projectScenarioSubmission } from './evidence.js';
 import { validateReferences } from './references.js';
 import type { ScenarioDiagnostic, ScenarioResult, ScenarioSuiteReport } from './report.js';
@@ -50,7 +50,7 @@ export interface ScenarioSuiteOptions {
    * identity, so it is not installed; a catalogue for a pinned table that no installation can
    * represent refuses the run rather than throwing.
    */
-  readonly datasets?: readonly LookupTableDocument[];
+  readonly datasets?: readonly LookupTableDocument[] | undefined;
   /**
    * The environment a scenario starts from where its own document states nothing.
    *
@@ -58,7 +58,7 @@ export interface ScenarioSuiteOptions {
    * judges under that date. The baseline exists so a publisher that declares the environment it
    * is publishing against executes the suite under it rather than under an accidental absence.
    */
-  readonly environment?: DeclaredEnvironment;
+  readonly environment?: DeclaredEnvironmentInput | undefined;
   /**
    * The artifact's behaviour identity, when the caller already derived it.
    *
@@ -67,7 +67,7 @@ export interface ScenarioSuiteOptions {
    * rule and the artifact around them. It must be the exact immutable value derived for `compiled`;
    * an identity from another artifact, or an edited copy, throws before anything runs.
    */
-  readonly behaviour?: ArtifactBehaviour;
+  readonly behaviour?: ArtifactBehaviour | undefined;
 }
 
 /** The artifact's data identity for one run, or the reason it cannot be stated. */

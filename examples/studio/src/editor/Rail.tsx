@@ -1,5 +1,4 @@
 import type {
-  AuthoringCommand,
   AuthoringDocument,
   AuthoringField,
   AuthoringOption,
@@ -14,11 +13,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
 import { documentNames, useStudioCopy } from '../copy.js';
-import {
-  decimalBoundCommands,
-  optionAvailabilityCommands,
-  ruleSuggestsCommands,
-} from '../studio/inspector-commands.js';
+import { optionAvailabilityCommands, ruleSuggestsCommands } from '../studio/inspector-commands.js';
 import type { OptionAvailabilityDraft } from '../studio/inspector-commands.js';
 import type { CommandHandler } from '../studio/authoring.js';
 import { authoredMessageOf, suggestionSpecsOf } from '../studio/rule-context.js';
@@ -74,20 +69,6 @@ function exactText(document: AuthoringDocument, key: string, locale: string): st
   return document.messages[key]?.[locale] ?? '';
 }
 
-/**
- * Every command in one edit, all accepted, with the edit's sentence carried to each.
- *
- * The handler announces the sentence only when its own command was accepted, and repeats are
- * deduplicated by the one live region, so a two-command declaration is heard once.
- */
-function dispatchAll(
-  commands: readonly AuthoringCommand[],
-  onCommand: CommandHandler,
-  announcement?: string,
-): boolean {
-  return commands.every((command) => onCommand(command, announcement).accepted);
-}
-
 /** A required switch. The kit publishes no checkbox, so the studio's existing switch is used. */
 function RequiredRow(props: {
   readonly field: AuthoringField;
@@ -116,29 +97,37 @@ function RequiredRow(props: {
 
 /** The bounds a field can carry, by the shape its values take. */
 function BoundsRows(props: {
-  readonly document: AuthoringDocument;
   readonly field: AuthoringField;
-  readonly locale: string;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
 }): ReactElement {
   const copy = useStudioCopy();
-  const { document, field, locale, onCommand } = props;
+  const { field, onCommand } = props;
   const bounds = (values: {
     readonly minLength?: number | null;
     readonly maxLength?: number | null;
     readonly minItems?: number | null;
     readonly maxItems?: number | null;
-    readonly minimum?: number | null;
-    readonly maximum?: number | null;
+    readonly minimum?: number | string | null;
+    readonly maximum?: number | string | null;
   }): void => {
     props.onChange({ kind: 'bounds', fieldId: field.fieldId, bounds: values });
   };
-  const commitDecimalBound = (
-    member: 'minimum' | 'maximum' | 'step',
-    value: DecimalString | null,
-  ): void => {
-    dispatchAll(decimalBoundCommands(document, field, member, value, locale).commands, onCommand);
+  const commitDecimalStep = (value: DecimalString | null): void => {
+    if (value === null) {
+      onCommand({
+        kind: 'setFieldDeclaration',
+        fieldId: field.fieldId,
+        declaration: { step: null },
+      });
+      return;
+    }
+    if (value.startsWith('-') || value === '0') return;
+    onCommand({
+      kind: 'setFieldDeclaration',
+      fieldId: field.fieldId,
+      declaration: { step: value },
+    });
   };
   if (field.primitive === 'array') {
     return (
@@ -218,16 +207,16 @@ function BoundsRows(props: {
           help={copy.rail.minValueHelp}
           placeholder={copy.rail.noMinimum}
           value={field.minimum}
-          onCommit={(value) => commitDecimalBound('minimum', value)}
-          onClear={() => commitDecimalBound('minimum', null)}
+          onCommit={(value) => bounds({ minimum: value })}
+          onClear={() => bounds({ minimum: null })}
         />
         <DecimalRow
           label={copy.rail.maxValue}
           help={copy.rail.maxValueHelp}
           placeholder={copy.rail.noMaximum}
           value={field.maximum}
-          onCommit={(value) => commitDecimalBound('maximum', value)}
-          onClear={() => commitDecimalBound('maximum', null)}
+          onCommit={(value) => bounds({ maximum: value })}
+          onClear={() => bounds({ maximum: null })}
         />
         <DecimalRow
           label={copy.rail.step}
@@ -235,8 +224,8 @@ function BoundsRows(props: {
           placeholder={copy.rail.anyAmount}
           positiveOnly
           value={field.step}
-          onCommit={(value) => commitDecimalBound('step', value)}
-          onClear={() => commitDecimalBound('step', null)}
+          onCommit={(value) => commitDecimalStep(value)}
+          onClear={() => commitDecimalStep(null)}
         />
       </>
     );
@@ -368,14 +357,13 @@ function OptionAvailabilityPanel(props: {
                 value={option.availableWhen ?? ''}
                 help={copy.rail.pickedOnlyWhenHelp}
                 onCommit={(availableWhen) =>
-                  dispatchAll(
+                  props.onCommand(
                     optionAvailabilityCommands(
                       props.field.fieldId,
                       option.code,
                       availabilityDraftOf(props.document, locale, option, { availableWhen }),
                     ).commands,
-                    props.onCommand,
-                  )
+                  ).accepted
                 }
               />
             </details>
@@ -389,7 +377,7 @@ function OptionAvailabilityPanel(props: {
                   : copy.rail.whyUnavailableHelp
               }
               onCommit={(reason) =>
-                dispatchAll(
+                props.onCommand(
                   optionAvailabilityCommands(
                     props.field.fieldId,
                     option.code,
@@ -397,8 +385,7 @@ function OptionAvailabilityPanel(props: {
                       reason: { text: reason },
                     }),
                   ).commands,
-                  props.onCommand,
-                )
+                ).accepted
               }
             />
             {/* An alternative answers a condition: the store refuses one without it, because an
@@ -413,15 +400,14 @@ function OptionAvailabilityPanel(props: {
                 itemFieldId={itemFieldId}
                 suggestions={suggestionSpecsOf(props.document, option.suggests ?? [], locale)}
                 onCommit={(suggests, announcement) =>
-                  dispatchAll(
+                  props.onCommand(
                     optionAvailabilityCommands(
                       props.field.fieldId,
                       option.code,
                       availabilityDraftOf(props.document, locale, option, { suggests }),
                     ).commands,
-                    props.onCommand,
                     announcement,
-                  )
+                  ).accepted
                 }
               />
             )}
@@ -819,13 +805,7 @@ function FieldPane(props: {
         field={field}
         onCommand={props.onCommand}
       />
-      <BoundsRows
-        document={document}
-        field={field}
-        locale={props.locale}
-        onChange={props.onChange}
-        onCommand={props.onCommand}
-      />
+      <BoundsRows field={field} onChange={props.onChange} onCommand={props.onCommand} />
       {field.primitive === 'money' ? (
         <>
           <TextRow
@@ -980,11 +960,10 @@ function ChecksPane(props: {
                         defaultLocale,
                       )}
                       onCommit={(suggests, announcement) =>
-                        dispatchAll(
+                        props.onCommand(
                           ruleSuggestsCommands(rule.ruleId, suggests).commands,
-                          props.onCommand,
                           announcement,
-                        )
+                        ).accepted
                       }
                     />
                   </details>

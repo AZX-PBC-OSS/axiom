@@ -13,6 +13,8 @@ import { parseCanonicalScalarCell } from '../csv/scalar.js';
 import type { CellResult } from '../csv/scalar.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
 import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';
+import { stripUndefinedMembers } from '../input-types.js';
+import type { AllowUndefinedOptionals } from '../input-types.js';
 import { OUTCOME_NAMES, isOutcome } from '../vocabulary.js';
 import { validateDatasetDocument } from './document.js';
 import type { DatasetCompileResult, DatasetDiagnostic } from './diagnostics.js';
@@ -42,6 +44,9 @@ import {
  * row and column an author must open.
  */
 
+/** One caller-supplied column declaration in a CSV dataset, admitting explicit `undefined` optionals. */
+export type DatasetColumnInput = AllowUndefinedOptionals<DatasetColumn>;
+
 /** What a CSV file cannot state about itself. */
 export interface CsvDatasetDeclaration {
   readonly tableId: string;
@@ -50,11 +55,11 @@ export interface CsvDatasetDeclaration {
   /** A CSV holds rows, so it can compile a keyed table and never a set. */
   readonly kind: 'lookup' | 'decision_table';
   readonly hitPolicy: HitPolicy;
-  readonly collectLimit?: number;
-  readonly effectiveFrom?: string;
-  readonly effectiveTo?: string;
+  readonly collectLimit?: number | undefined;
+  readonly effectiveFrom?: string | undefined;
+  readonly effectiveTo?: string | undefined;
   /** The declared columns, in the order the CSV columns appear after `rowId`. */
-  readonly columns: readonly DatasetColumn[];
+  readonly columns: readonly DatasetColumnInput[];
 }
 
 /** The reserved header cells a row's identity and outcome occupy. */
@@ -198,7 +203,10 @@ export function compileCsvDataset(
   // above measured the bytes the file actually carries, mark included.
   const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
 
-  const template = validateDatasetDocument({ ...declaration, rows: [] });
+  // Strip explicit `undefined` optional members before invoking the JSON Schema validator:
+  // `@cfworker/json-schema` throws on own properties whose value is `undefined`, while unknown or
+  // non-undefined invalid members stay intact so the closed metaschema still refuses them.
+  const template = validateDatasetDocument(stripUndefinedMembers({ ...declaration, rows: [] }));
   if (!template.ok) return template;
   const expected = expectedHeader(template.dataset.document);
   if (expected.length > MAX_DATASET_COLUMNS) {

@@ -25,6 +25,7 @@ interface RuleSpec {
   messageKey?: string;
   evaluateOn: string;
   expr: unknown;
+  testCases?: readonly unknown[];
 }
 
 interface DeclarationDocument {
@@ -158,6 +159,63 @@ describe('declaration checks', () => {
     expect(diagnosticKeys(source(document))).toContain(
       'DUPLICATE_IDENTIFIER $.context.roots[1].path',
     );
+  });
+
+  it('refuses duplicate context roots across bare and context.-prefixed spellings while preserving authored path verbatim', () => {
+    const bareThenPrefixed = baseDeclarationDocument();
+    bareThenPrefixed.context.roots = [
+      { path: 'tenant', primitive: 'string' },
+      { path: 'context.tenant', primitive: 'string' },
+    ];
+    expect(diagnosticKeys(source(bareThenPrefixed))).toContain(
+      'DUPLICATE_IDENTIFIER $.context.roots[1].path',
+    );
+
+    const prefixedThenBare = baseDeclarationDocument();
+    prefixedThenBare.context.roots = [
+      { path: 'context.tenant', primitive: 'string' },
+      { path: 'tenant', primitive: 'string' },
+    ];
+    expect(diagnosticKeys(source(prefixedThenBare))).toContain(
+      'DUPLICATE_IDENTIFIER $.context.roots[1].path',
+    );
+
+    // Single prefixed or bare root compiles and preserves its authored `path` verbatim.
+    for (const authoredPath of ['tenant', 'context.tenant'] as const) {
+      const valid = baseDeclarationDocument();
+      valid.context.roots = [{ path: authoredPath, primitive: 'string' }];
+      const compiled = compile(source(valid));
+      expect(compiled.ok, authoredPath).toBe(true);
+      if (!compiled.ok) continue;
+      expect(compiled.schema.context?.roots).toEqual([{ path: authoredPath, primitive: 'string' }]);
+    }
+  });
+
+  it('hints to omit the leading context. prefix when a test vector keys context with one', () => {
+    const document = baseDeclarationDocument();
+    document.context.roots = [{ path: 'context.tenant', primitive: 'string' }];
+    document.rules.push({
+      ruleId: 'r_tenant_check',
+      kind: 'validate',
+      scope: 'record',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'msg.label',
+      expr: 'context.tenant == "acme"',
+      testCases: [
+        {
+          caseId: 'c_prefixed',
+          values: {},
+          context: { 'context.tenant': 'acme' },
+          expected: 'PASS',
+        },
+      ],
+    });
+    const result = compile(source(document));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'INVALID_TEST_VALUE');
+    expect(diagnostic?.detail).toContain('without the leading `context.` prefix as `tenant`');
   });
 
   it('refuses two rules writing one field', () => {

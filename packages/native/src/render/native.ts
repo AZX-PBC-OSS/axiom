@@ -256,9 +256,9 @@ export interface ControlA11yProps {
 export function controlA11yProps(
   props: NativeNodeProps,
   options: {
-    readonly errorHint?: string;
-    readonly describedBy?: string;
-    readonly invalid?: boolean;
+    readonly errorHint?: string | undefined;
+    readonly describedBy?: string | undefined;
+    readonly invalid?: boolean | undefined;
   } = {},
 ): ControlA11yProps {
   const invalid = props.invalid || options.invalid === true;

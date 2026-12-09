@@ -1,6 +1,7 @@
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
-import { AxiomError, isRecord } from '@azx-pbc/axiom-runtime';
+import { assertNever, AxiomError, isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
+import type { ValueDisplay } from '../render/value-text.js';
 import type { SessionPresentation } from '../session-source.js';
 
 /**
@@ -55,11 +56,91 @@ export type FormatValue = (
   descriptor: MessageValueKind,
 ) => MessageParam | undefined;
 
+/** Options one message formatting call may carry beside its parameters. */
+export interface MessageFormatOptions {
+  /**
+   * Present as `true` when at least one declared parameter was omitted because its expression read
+   * a `write_only` or otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+   */
+  readonly paramsWithheld?: true | undefined;
+}
+
+/** Facts handed to a missing-argument fallback handler when a placeholder has no value. */
+export interface MissingMessageArgumentDetails {
+  readonly key: string;
+  readonly argumentName: string;
+  readonly locale: string;
+  readonly paramsWithheld: boolean;
+}
+
+/**
+ * Host fallback for a declared message whose placeholder had no argument supplied.
+ *
+ * Returning a `string` renders that text; returning `undefined` declines to the next handler
+ * (provider handler, then the raw message `key`).
+ */
+export type MissingMessageArgumentHandler = (
+  details: MissingMessageArgumentDetails,
+) => string | undefined;
+
+/**
+ * Alias of `FormatValue` for hosts composing message value formatting with `formatValueFromDisplay`.
+ */
+export type FormatMessageValue = FormatValue;
+
 /** A formatter bound to one artifact and one requested locale. */
 export type MessageFormatter = (
   key: string,
   params?: Readonly<Record<string, MessageArgument>>,
+  options?: MessageFormatOptions,
 ) => string;
+
+/**
+ * Adapts a host `ValueDisplay` port into a message `FormatMessageValue` formatter.
+ *
+ * Only structured value kinds (`money`, `date`, `instant`, `timeslot`, `array`) and generic
+ * `record` values (`primitive: undefined`) are delegated to `display`. Plain scalars (`text`,
+ * `integer`, `decimal`, `boolean`, `null`) and `percentage` return `undefined` so canonical scalar
+ * values continue to feed ICU `plural` and `select` selectors unchanged.
+ */
+export function formatValueFromDisplay(display: ValueDisplay): FormatMessageValue {
+  return (_name, value, descriptor) => {
+    if (value === null) return undefined;
+    switch (descriptor) {
+      case 'money':
+        return display(value, 'money');
+      case 'date':
+        return display(value, 'date');
+      case 'instant':
+        return display(value, 'instant');
+      case 'timeslot':
+        return display(value, 'timeslot');
+      case 'array':
+        return display(value, 'array');
+      case 'record':
+        return display(value, undefined);
+      case 'text':
+      case 'integer':
+      case 'decimal':
+      case 'boolean':
+      case 'null':
+      case 'percentage':
+        return undefined;
+      default:
+        return assertNever(descriptor);
+    }
+  };
+}
+
+/** Composes two missing-argument handlers with `primary` taking precedence over `fallback`. */
+export function composeMissingArgumentHandlers(
+  primary: MissingMessageArgumentHandler | undefined,
+  fallback: MissingMessageArgumentHandler | undefined,
+): MissingMessageArgumentHandler | undefined {
+  if (primary === undefined) return fallback;
+  if (fallback === undefined) return primary;
+  return (details) => primary(details) ?? fallback(details);
+}
 
 /** The kinds the host must format: their wire spelling is not display text. */
 const STRUCTURED: ReadonlySet<MessageValueKind> = new Set([
@@ -97,8 +178,9 @@ export function messageFormatter(
   presentation: SessionPresentation,
   locale: string | undefined,
   formatValue?: FormatValue,
+  onMissingArgument?: MissingMessageArgumentHandler,
 ): MessageFormatter {
-  return (key, params = {}) => {
+  return (key, params = {}, options) => {
     const formatted: Record<string, MessageParam> = {};
     let fallback = false;
     for (const [name, argument] of Object.entries(params)) {
@@ -135,13 +217,21 @@ export function messageFormatter(
     try {
       text = presentation.formatMessage(key, locale, formatted);
     } catch (error) {
-      // Only a declared message missing an argument falls back to the key: a rule's params name
-      // record fields, and an undecided computed value is absent from them. Every other failure
-      // (undeclared key, invalid locale tag, missing locale entry, malformed plural or select
-      // AST, missing `other` branch, malformed count, or runtime argument failure) is a caller or
-      // artifact defect and must surface rather than degrade silently into raw message keys.
-      if (presentation.declaresMessage(key) && isMissingArgumentError(error)) {
-        return key;
+      // Only a declared message missing an argument falls back: a rule's params name record fields,
+      // and an undecided computed value or withheld binding is absent from them. Every other
+      // failure (undeclared key, invalid locale tag, missing locale entry, malformed plural or
+      // select AST, missing `other` branch, malformed count, or runtime argument failure) is a
+      // caller or artifact defect and must surface rather than degrade silently into raw message
+      // keys.
+      const argumentName = missingArgumentName(error);
+      if (presentation.declaresMessage(key) && argumentName !== undefined) {
+        const handled = onMissingArgument?.({
+          key,
+          argumentName,
+          locale: resolvedLocaleOf(presentation, locale),
+          paramsWithheld: options?.paramsWithheld === true,
+        });
+        return handled ?? key;
       }
       throw error;
     }
@@ -149,11 +239,20 @@ export function messageFormatter(
   };
 }
 
-/** Whether `error` is the runtime's structured refusal for an absent message argument. */
-function isMissingArgumentError(error: unknown): boolean {
-  if (!(error instanceof AxiomError) || error.code !== 'ENGINE_ERROR') return false;
+/** The resolved catalogue locale for `locale`, matching `useDirection`'s resolution order. */
+function resolvedLocaleOf(presentation: SessionPresentation, locale: string | undefined): string {
+  const requested = locale ?? presentation.defaultLocale ?? presentation.locales?.[0];
+  const resolution = presentation.resolveLocale(requested);
+  return resolution.ok ? resolution.locale : (requested ?? '');
+}
+
+/** The missing placeholder name when `error` is the runtime's structured missing-argument refusal. */
+function missingArgumentName(error: unknown): string | undefined {
+  if (!(error instanceof AxiomError) || error.code !== 'ENGINE_ERROR') return undefined;
   const reason: unknown = Object.getOwnPropertyDescriptor(error, 'reason')?.value;
-  return reason === 'missing_message_argument';
+  if (reason !== 'missing_message_argument') return undefined;
+  const argumentName: unknown = Object.getOwnPropertyDescriptor(error, 'argumentName')?.value;
+  return typeof argumentName === 'string' ? argumentName : '';
 }
 
 /**
@@ -169,18 +268,19 @@ export function hostMessageFormatter(
   presentation: SessionPresentation,
   locale: string | undefined,
   formatValue?: FormatValue,
+  onMissingArgument?: MissingMessageArgumentHandler,
 ): MessageFormatter {
-  const format = messageFormatter(presentation, locale, formatValue);
-  return (key, params) => (presentation.declaresMessage(key) ? format(key, params) : key);
+  const format = messageFormatter(presentation, locale, formatValue, onMissingArgument);
+  return (key, params, options) =>
+    presentation.declaresMessage(key) ? format(key, params, options) : key;
 }
 
 /** Whether the host wrapped an argument with the meaning its wire shape cannot state. */
 function isDeclaredArgument(argument: MessageArgument): argument is DeclaredMessageValue {
-  if (!isRecord(argument)) return false;
-  const descriptor = argument['descriptor'];
-  return (
-    typeof descriptor === 'string' && KINDS.has(descriptor) && Object.hasOwn(argument, 'value')
-  );
+  const raw: unknown = argument;
+  if (!isRecord(raw)) return false;
+  const descriptor = raw['descriptor'];
+  return typeof descriptor === 'string' && KINDS.has(descriptor) && Object.hasOwn(raw, 'value');
 }
 
 /** The meaning a bare wire value carries by its shape. */
@@ -196,20 +296,22 @@ function shapeKind(value: WireValue): MessageValueKind {
 }
 
 function isMoney(value: WireValue): boolean {
+  const raw: unknown = value;
   return (
-    isRecord(value) &&
-    typeof value['minor'] === 'string' &&
-    typeof value['currency'] === 'string' &&
-    typeof value['scale'] === 'number'
+    isRecord(raw) &&
+    typeof raw['minor'] === 'string' &&
+    typeof raw['currency'] === 'string' &&
+    typeof raw['scale'] === 'number'
   );
 }
 
 function isTimeslot(value: WireValue): boolean {
+  const raw: unknown = value;
   return (
-    isRecord(value) &&
-    typeof value['slotId'] === 'string' &&
-    typeof value['start'] === 'string' &&
-    typeof value['end'] === 'string'
+    isRecord(raw) &&
+    typeof raw['slotId'] === 'string' &&
+    typeof raw['start'] === 'string' &&
+    typeof raw['end'] === 'string'
   );
 }
 

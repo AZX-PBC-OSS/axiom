@@ -1,6 +1,7 @@
 import type { OPTION_NO_LONGER_ELIGIBLE } from '@azx-pbc/axiom-runtime';
 import type {
   FieldAccess,
+  FieldRef,
   ScreenOutcome,
   ScreenReason,
   Severity,
@@ -17,6 +18,7 @@ export interface RuleFieldError {
   readonly messageKey: string;
   readonly ruleId: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
 }
 
 /**
@@ -50,6 +52,7 @@ export interface RequiredFieldError {
    */
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
 }
 
 /**
@@ -113,6 +116,9 @@ export interface GateFieldError {
   readonly gateId: string;
   readonly itemId: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
+  /** The fields the failed gate item read (or that its folded `rule_ok` rule read), when any. */
+  readonly fields?: readonly FieldRef[];
 }
 
 /**

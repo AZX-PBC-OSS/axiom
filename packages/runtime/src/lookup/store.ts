@@ -1,3 +1,4 @@
+import { AxiomError } from '../model/errors.js';
 import type {
   DatasetColumn,
   LookupPort,
@@ -8,9 +9,34 @@ import type {
   WireRecord,
 } from '../model/types.js';
 import type { DigestBearingPort } from './digest.js';
-import type { PreparedTable } from './install.js';
-import { prepareInstallation } from './install.js';
+import type { MemoryLookupStoreRefusal, PreparedTable } from './install.js';
+import { prepareInstallation, tableRefusalOf } from './install.js';
 import { containsMember, decideInputs, decideKeyVector, resolveKeyed } from './resolve.js';
+
+/** Result of constructing an in-memory lookup store through `createMemoryLookupStore`. */
+export type MemoryLookupStoreResult =
+  | { readonly ok: true; readonly store: MemoryLookupStore }
+  | { readonly ok: false; readonly refusal: MemoryLookupStoreRefusal };
+
+/**
+ * Non-throwing factory for {@link MemoryLookupStore}.
+ *
+ * Returns `{ ok: true, store }` when every supplied table document satisfies the closed dataset
+ * contract and installation invariants, or `{ ok: false, refusal }` carrying the offending
+ * `tableIndex` and `tableId` (when known) instead of throwing `AxiomError`.
+ */
+export function createMemoryLookupStore(
+  tables: readonly LookupTableDocument[],
+): MemoryLookupStoreResult {
+  try {
+    return { ok: true, store: new MemoryLookupStore(tables) };
+  } catch (error) {
+    if (error instanceof AxiomError) {
+      return { ok: false, refusal: tableRefusalOf(error) };
+    }
+    throw error;
+  }
+}
 
 /**
  * A columnar in-memory store. It owns set membership, composite-key

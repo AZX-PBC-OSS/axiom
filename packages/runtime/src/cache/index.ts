@@ -66,9 +66,9 @@ export interface AvailableArtifact {
    * The table's clock binding, when the caller knows it. A `data` artifact must carry a
    * window to be verifiable; a `behavior` artifact pins to the case and carries none.
    */
-  readonly binding?: 'behavior' | 'data';
-  readonly effectiveFrom?: string;
-  readonly effectiveTo?: string;
+  readonly binding?: 'behavior' | 'data' | undefined;
+  readonly effectiveFrom?: string | undefined;
+  readonly effectiveTo?: string | undefined;
 }
 
 /** The inclusive date range an evaluation is being prepared for. */

@@ -1,4 +1,9 @@
-import { compareCodePoints, sameValueDomain, unpairableRows } from '@azx-pbc/axiom-runtime';
+import {
+  compareCodePoints,
+  sameValueDomain,
+  toContextRootKey,
+  unpairableRows,
+} from '@azx-pbc/axiom-runtime';
 import type { CompiledField, CompiledSchema, ContextRoot, Upcaster } from '@azx-pbc/axiom-runtime';
 import { fieldsById } from '../compile/declarations.js';
 
@@ -130,9 +135,9 @@ function optionDomainNeedsMapping(before: CompiledField, after: CompiledField): 
   return false;
 }
 
-/** The context roots one artifact declares, keyed by the path that addresses them. */
+/** The context roots one artifact declares, keyed by the canonical host-context root key. */
 function contextRoots(schema: CompiledSchema): ReadonlyMap<string, ContextRoot> {
-  return new Map((schema.context?.roots ?? []).map((root) => [root.path, root]));
+  return new Map((schema.context?.roots ?? []).map((root) => [toContextRootKey(root.path), root]));
 }
 
 /** The table versions one artifact pins, keyed by table id. */

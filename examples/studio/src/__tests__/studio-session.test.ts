@@ -235,4 +235,99 @@ describe('the session refusal', () => {
     expect(session.getState().document.schemaVersion).toBe(3);
     expect(session.canRedo()).toBe(false);
   });
+
+  it('dispatches multi-command batches atomically as one undo step and rolls back mid-batch refusals', () => {
+    const session = openDraft(editionTwo());
+    expect(session.dispatch(REFUSED_EDIT).ok).toBe(false);
+    expect(session.refusal()).toMatchObject({ code: 'UNKNOWN_FIELD' });
+
+    // Empty batch is a no-op and preserves standing refusal and listener count.
+    let notices = 0;
+    session.subscribe(() => {
+      notices += 1;
+    });
+    const beforeState = session.getState();
+    const empty = session.dispatchAll([]);
+    expect(empty.ok).toBe(true);
+    expect(session.getState()).toBe(beforeState);
+    expect(session.refusal()).toMatchObject({ code: 'UNKNOWN_FIELD' });
+    expect(notices).toBe(0);
+
+    // Multi-command success clears the refusal, commits one history entry, and reverts in one undo.
+    const committed = session.dispatchAll([
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_extra', label: 'Extra', primitive: 'string', control: 'text' },
+      },
+      { kind: 'setSchemaVersion', schemaVersion: 3 },
+    ]);
+    expect(committed.ok).toBe(true);
+    expect(session.refusal()).toBeUndefined();
+    expect(session.history()).toHaveLength(1);
+    expect(session.getState().document.schemaVersion).toBe(3);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_extra')).toBe(true);
+
+    // Mid-batch refusal leaves the document untouched and records the refusal for the banner.
+    const snapshotAfterCommit = session.getState();
+    const refused = session.dispatchAll([
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_rolled_back', label: 'Rolled', primitive: 'string', control: 'text' },
+      },
+      REFUSED_EDIT,
+    ]);
+    expect(refused.ok).toBe(false);
+    expect(session.refusal()).toMatchObject({ code: 'UNKNOWN_FIELD' });
+    expect(session.getState()).toBe(snapshotAfterCommit);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_rolled_back')).toBe(
+      false,
+    );
+
+    // One undo reverts the whole committed batch and clears the refusal.
+    expect(session.undo()).toMatchObject({ ok: true });
+    expect(session.refusal()).toBeUndefined();
+    expect(session.getState().document.schemaVersion).toBe(2);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_extra')).toBe(false);
+    expect(session.canUndo()).toBe(false);
+
+    // One redo reapplies the whole batch.
+    expect(session.redo()).toMatchObject({ ok: true });
+    expect(session.getState().document.schemaVersion).toBe(3);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_extra')).toBe(true);
+  });
+
+  it('commits a batch atomically across a published baseline switch seam', () => {
+    const session = openDraft(editionTwo());
+    expect(session.dispatch({ kind: 'setSchemaVersion', schemaVersion: 3 }).ok).toBe(true);
+    session.setPublished({ schemaVersion: 3, fields: ['f_note'] });
+
+    const refused = session.dispatchAll([
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_temp', label: 'Temp', primitive: 'string', control: 'text' },
+      },
+      { kind: 'removeField', fieldId: 'f_note' },
+    ]);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.refusal.code).toBe('PUBLISHED_FIELD');
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_temp')).toBe(false);
+
+    const committed = session.dispatchAll([
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_added', label: 'Added', primitive: 'string', control: 'text' },
+      },
+      { kind: 'setSchemaVersion', schemaVersion: 4 },
+    ]);
+    expect(committed.ok).toBe(true);
+    expect(session.history()).toHaveLength(2);
+    expect(session.getState().document.schemaVersion).toBe(4);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_added')).toBe(true);
+
+    expect(session.undo()).toMatchObject({ ok: true });
+    expect(session.getState().document.schemaVersion).toBe(3);
+    expect(session.getState().document.fields.some((f) => f.fieldId === 'f_added')).toBe(false);
+    expect(session.undo()).toMatchObject({ ok: true });
+    expect(session.getState().document.schemaVersion).toBe(2);
+  });
 });

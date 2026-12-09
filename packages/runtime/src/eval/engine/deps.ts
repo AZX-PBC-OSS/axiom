@@ -2,6 +2,7 @@ import { compareCodePoints } from '../../expr/strings.js';
 import { inspectDeps, ruleExpressions, declaredFieldReads } from '../../graph/index.js';
 import type { RuleDependency } from '../../graph/index.js';
 import { AxiomError } from '../../model/errors.js';
+import { toContextRootKey } from '../../model/types.js';
 import type { CompiledField, CompiledRule, ExprNode } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import { noteClosureRuleScan } from '../state/measurement.js';
@@ -127,7 +128,7 @@ function add<T>(index: Map<string, T[]>, key: string, value: T): void {
 
 /** The context-root path without its optional `context.` prefix, so a root has one spelling. */
 function rootPath(path: string): string {
-  return path.replace(/^context\./, '');
+  return toContextRootKey(path);
 }
 
 /** Reverses a rule-id list index, so a changed rule finds the rules that fold it. */

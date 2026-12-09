@@ -841,6 +841,24 @@ describe('the tables a run resolves', () => {
       expect.objectContaining({ path: '$.scenarios[0].given.datasets' }),
     ]);
   });
+
+  it('hints to omit the leading context. prefix when given.context keys a declared root with one', () => {
+    const report = runSuite(
+      scenarioSuite([
+        {
+          scenarioId: 's_prefixed_context',
+          given: { values: {}, context: { 'context.region': 'AU' } },
+          expect: { ready: false },
+        },
+      ]),
+      TABLES,
+    );
+    expect(report.status).toBe('invalid');
+    if (report.status !== 'invalid') return;
+    expect(report.diagnostics[0]?.detail).toContain(
+      'without the leading `context.` prefix as `region`',
+    );
+  });
 });
 
 describe('the tier a scenario runs on', () => {

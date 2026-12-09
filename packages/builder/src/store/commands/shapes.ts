@@ -1,23 +1,21 @@
 import type {
+  AccessOverlay,
   Control,
   DatasetColumn,
   DurationUnit,
   ItemPrimitive,
   MoneyValue,
   OnHidePolicy,
-  QuantityValue,
-  OptionSource,
   Outcome,
   Primitive,
+  QuantityValue,
   ScalarWireValue,
+  SuggestedRowKey,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
   AuthoringAnnotations,
-  AuthoringItem,
   AuthoringLayoutNode,
-  AuthoringRowKey,
-  AuthoringSuggestionOperation,
-  AuthoringTestCase,
   ScalarPrimitive,
 } from '../../schema/document.js';
 import type { AuthoredHitPolicy } from '../../schema/dataset.js';
@@ -59,14 +57,80 @@ export interface AddOptionSpec {
   readonly label: string;
 }
 
+/** One binding a command suggestion operation writes, with explicit `undefined` permitted on `rowKey`. */
+export interface SuggestedRefSpec {
+  readonly fieldId: string;
+  readonly rowKey?: SuggestedRowKey | undefined;
+}
+
 /**
- * One write an alternative performs, as the author states it.
+ * One write an alternative performs, as a command states it.
  *
- * The authored document and the command state one shape, so this names it rather than restating the
- * members: an operation names a binding (`ref`), a row template or a row key, and every expression
- * is the Expr v1 source an author writes. The compiler's parser is the one authority on meaning.
+ * Derived from `AuthoringSuggestionOperation` with explicit `undefined` admitted on optional
+ * members so callers under `exactOptionalPropertyTypes` can pass normalized or un-stripped input;
+ * the command reader and apply layer strip `undefined` before mutating the canonical document.
  */
-export type SuggestionOperationSpec = AuthoringSuggestionOperation;
+export type SuggestionOperationSpec =
+  | { readonly kind: 'value'; readonly ref: SuggestedRefSpec; readonly value: string }
+  | { readonly kind: 'null'; readonly ref: SuggestedRefSpec }
+  | { readonly kind: 'remove'; readonly ref: SuggestedRefSpec }
+  | {
+      readonly kind: 'append';
+      readonly fieldId: string;
+      readonly row: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly kind: 'removeRow';
+      readonly fieldId: string;
+      readonly rowKey: SuggestedRowKey;
+    };
+
+/**
+ * Where an option domain comes from when a field declares no `options`, as a command states it.
+ *
+ * Derived from `OptionSource` so command inputs admit explicit `undefined` on `dependsOn` without
+ * weakening the canonical `OptionSource` shape carried by `AuthoringDocument` and `CompiledSchema`.
+ */
+export type OptionSourceSpec =
+  | {
+      readonly kind: 'host';
+      readonly sourceId: string;
+      readonly dependsOn?: readonly string[] | undefined;
+    }
+  | { readonly kind: 'field'; readonly fieldId: string };
+
+/** How an array's rows are identified, as a command states it. */
+export interface RowKeySpec {
+  readonly mode: 'natural' | 'assigned';
+  readonly fieldId?: string | undefined;
+}
+
+/** The item domain of a scalar or attachment array, as a command states it. */
+export interface ItemDeclarationSpec {
+  readonly primitive: ItemPrimitive;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
+  readonly units?: readonly string[] | undefined;
+  readonly unit?: DurationUnit | undefined;
+}
+
+/** One field reference, as a command test case states it. */
+export interface FieldRefSpec {
+  readonly fieldId: string;
+  readonly rowKey?: string | number | undefined;
+}
+
+/** The access overlay a command test case evaluates under. */
+export type AccessOverlaySpec = Omit<AccessOverlay, 'defaultAccess' | 'allowMaskedRead'> & {
+  readonly defaultAccess?: AccessOverlay['defaultAccess'] | undefined;
+  readonly allowMaskedRead?: AccessOverlay['allowMaskedRead'] | undefined;
+};
+
+/** One declared dataset column, as `setDatasetColumns` states it. */
+export type DatasetColumnSpec = Omit<DatasetColumn, 'units' | 'scale'> & {
+  readonly units?: readonly string[] | undefined;
+  readonly scale?: number | undefined;
+};
 
 /**
  * One sentence a command states: the text to write, or the key it is already filed under.
@@ -105,11 +169,11 @@ export interface OptionAvailabilitySpec {
   /** The condition under which the option may be chosen, as Expr v1 source. */
   readonly availableWhen: string;
   /** The sentence a reader sees when the option is unavailable, as text or as its existing key. */
-  readonly reason?: AuthoredMessage;
+  readonly reason?: AuthoredMessage | undefined;
   /** The reason's message arguments, each an expression. */
-  readonly params?: Readonly<Record<string, string>>;
+  readonly params?: Readonly<Record<string, string>> | undefined;
   /** The alternatives the option offers while its held code is unavailable. */
-  readonly suggests?: readonly SuggestionSpec[];
+  readonly suggests?: readonly SuggestionSpec[] | undefined;
 }
 
 /**
@@ -146,11 +210,11 @@ export interface AddFieldSpec {
   /** The literal label, written into `defaultLocale` under the minted `labelKey`. */
   readonly label: string;
   readonly primitive: ScalarPrimitive | 'array' | 'record';
-  readonly control?: Control;
+  readonly control?: Control | undefined;
   /** Required on a scalar or attachment array; refused on a scalar field. */
-  readonly items?: ItemPrimitive;
-  readonly currency?: string;
-  readonly scale?: number;
+  readonly items?: ItemPrimitive | undefined;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
   /**
    * A `quantity` field's unit domain, `MODEL-2.1.21`, or a `quantity` item's.
    *
@@ -158,14 +222,14 @@ export interface AddFieldSpec {
    * `currency` and `scale` travel to a money item: the domain belongs to the declaration that
    * holds the measured value.
    */
-  readonly units?: readonly string[];
+  readonly units?: readonly string[] | undefined;
   /** A `duration` field's unit, `MODEL-2.1.24`, or a `duration` item's. Defaults to `minutes`. */
-  readonly unit?: DurationUnit;
+  readonly unit?: DurationUnit | undefined;
   /**
    * A number control's increment, `MODEL-2.1.16`: a positive safe integer on an `integer` field
    * and positive canonical decimal text on a `decimal` one. Presentation only.
    */
-  readonly step?: number | string;
+  readonly step?: number | string | undefined;
   /**
    * A value bound and the literal sentence it raises, `MODEL-2.1.16`.
    *
@@ -174,10 +238,10 @@ export interface AddFieldSpec {
    * The two members are a pair: a bound without its sentence is a declaration the compiler
    * refuses, and `readFieldSpec` refuses it here with the repair.
    */
-  readonly minimum?: number | string;
-  readonly maximum?: number | string;
-  readonly minimumMessage?: string;
-  readonly maximumMessage?: string;
+  readonly minimum?: number | string | undefined;
+  readonly maximum?: number | string | undefined;
+  readonly minimumMessage?: string | undefined;
+  readonly maximumMessage?: string | undefined;
   /**
    * A record's members: at least one, `minItems: 1`.
    *
@@ -186,7 +250,7 @@ export interface AddFieldSpec {
    * and a member's own placement is its container's, so a member spec states neither `parent`
    * nor `colSpan`.
    */
-  readonly members?: readonly MemberSpec[];
+  readonly members?: readonly MemberSpec[] | undefined;
   /**
    * A scalar array's closed option domain, with a literal label per option.
    *
@@ -194,12 +258,12 @@ export interface AddFieldSpec {
    * an option-bearing array identified by its values and a freeform one identified by a row key.
    * Options written here are minted exactly as `addOption` mints them.
    */
-  readonly options?: readonly AddOptionSpec[];
+  readonly options?: readonly AddOptionSpec[] | undefined;
   /**
    * Where the option domain comes from when the field declares no `options`, `schema.v1.json`
    * `optionSource`. The two are two authorities for one domain, so a field states at most one.
    */
-  readonly optionSource?: OptionSource;
+  readonly optionSource?: OptionSourceSpec | undefined;
   /**
    * A `signature_ref`'s bound targets: the `fieldId` of every value its signature signs, in
    * binding order (`field.covers`, `CANON-4.1.1`).
@@ -208,9 +272,9 @@ export interface AddFieldSpec {
    * coverage declares. Every target has to be declared before it is named, so a host adds the
    * signed fields first; `setSignatureCovers` edits the list until the field is published.
    */
-  readonly covers?: readonly string[];
+  readonly covers?: readonly string[] | undefined;
   /** How an array's rows are identified; required on a freeform array, refused elsewhere. */
-  readonly rowKey?: AuthoringRowKey;
+  readonly rowKey?: RowKeySpec | undefined;
   /**
    * Whether the declaration gets a layout leaf now.
    *
@@ -219,17 +283,17 @@ export interface AddFieldSpec {
    * declared field is not yet a presented one, and forcing a placement on every add would make
    * the store invent a layout the author had not designed.
    */
-  readonly placement?: 'append' | 'none';
-  readonly colSpan?: number;
-  readonly parent?: LayoutPath;
+  readonly placement?: 'append' | 'none' | undefined;
+  readonly colSpan?: number | undefined;
+  readonly parent?: LayoutPath | undefined;
   /**
    * The position among `parent`'s children, with append when absent.
    *
    * A duplicate is placed immediately after its source and an "insert after this row" is the
    * same fact; appending would make the author move the thing they just asked to place.
    */
-  readonly index?: number;
-  readonly annotations?: AuthoringAnnotations;
+  readonly index?: number | undefined;
+  readonly annotations?: AuthoringAnnotations | undefined;
 }
 
 /** A member field has no top-level placement; its container owns the layout leaf. */
@@ -256,14 +320,15 @@ export interface AddRecordArraySpec {
    * builder palette always does. Omitted, the declaration states no label key and a renderer has
    * no text but the field id.
    */
-  readonly label?: string;
-  readonly rowKey: AuthoringRowKey;
+  readonly label?: string | undefined;
+  readonly rowKey: RowKeySpec;
   /** At least one row member: the metaschema's `fields` states `minItems: 1`. */
   readonly members: readonly [MemberSpec, ...MemberSpec[]];
   /** `append` (the default) places the array now; `none` leaves it for `placeField`. */
-  readonly placement?: 'append' | 'none';
-  readonly colSpan?: number;
-  readonly parent?: LayoutPath;
+  readonly placement?: 'append' | 'none' | undefined;
+  readonly colSpan?: number | undefined;
+  readonly parent?: LayoutPath | undefined;
+  readonly annotations?: AuthoringAnnotations | undefined;
 }
 
 /**
@@ -278,17 +343,17 @@ export interface AddRecordArraySpec {
  */
 export interface EditFieldSpec {
   /** The semantic hint the field offers; the control matrix is the authority on the pairing. */
-  readonly control?: Control | null;
+  readonly control?: Control | null | undefined;
   /** The message key a renderer shows as the field's help text. */
-  readonly descriptionKey?: string | null;
+  readonly descriptionKey?: string | null | undefined;
   /** The message key a renderer shows as the field's empty-input placeholder. */
-  readonly placeholderKey?: string | null;
+  readonly placeholderKey?: string | null | undefined;
   /** This declaration's own hiding policy, overriding the document's. */
-  readonly onHide?: OnHidePolicy | null;
+  readonly onHide?: OnHidePolicy | null | undefined;
   /** The governed per-field annotations, replaced as one value. */
-  readonly annotations?: AuthoringAnnotations | null;
+  readonly annotations?: AuthoringAnnotations | null | undefined;
   /** Where the option domain comes from when the field declares no `options`; `null` removes it. */
-  readonly optionSource?: OptionSource | null;
+  readonly optionSource?: OptionSourceSpec | null | undefined;
 }
 
 /**
@@ -303,52 +368,52 @@ export interface EditFieldSpec {
  */
 export interface FieldDeclarationSpec {
   /** Whether the field must hold a value; compiles to a `required` rule. */
-  readonly required?: boolean | null;
+  readonly required?: boolean | null | undefined;
   /** The message key the required rule raises. */
-  readonly requiredMessageKey?: string | null;
+  readonly requiredMessageKey?: string | null | undefined;
   /** The condition that requires the field; compiles to a `required` rule with that condition. */
-  readonly requiredWhen?: string | null;
+  readonly requiredWhen?: string | null | undefined;
   /** The condition that reveals the field; compiles to a `visible` rule. */
-  readonly visibleWhen?: string | null;
+  readonly visibleWhen?: string | null | undefined;
   /** The smallest and largest number of code points a string may hold. */
-  readonly minLength?: number | null;
-  readonly maxLength?: number | null;
-  readonly minLengthMessageKey?: string | null;
-  readonly maxLengthMessageKey?: string | null;
+  readonly minLength?: number | null | undefined;
+  readonly maxLength?: number | null | undefined;
+  readonly minLengthMessageKey?: string | null | undefined;
+  readonly maxLengthMessageKey?: string | null | undefined;
   /** The smallest and largest number of entries an array may hold. */
-  readonly minItems?: number | null;
-  readonly maxItems?: number | null;
+  readonly minItems?: number | null | undefined;
+  readonly maxItems?: number | null | undefined;
   /**
    * The largest number of fractional digits a `decimal` value may carry, `MODEL-2.1.27`, with
    * the sentence an over-scale value states. A declared fact, not a rule, so it carries no
    * evidence member.
    */
-  readonly maxScale?: number | null;
-  readonly maxScaleMessageKey?: string | null;
+  readonly maxScale?: number | null | undefined;
+  readonly maxScaleMessageKey?: string | null | undefined;
   /** An inclusive value bound: a number, or a `date`/`instant` written as canonical text. */
-  readonly minimum?: number | string | null;
-  readonly maximum?: number | string | null;
-  readonly minimumMessageKey?: string | null;
-  readonly maximumMessageKey?: string | null;
+  readonly minimum?: number | string | null | undefined;
+  readonly maximum?: number | string | null | undefined;
+  readonly minimumMessageKey?: string | null | undefined;
+  readonly maximumMessageKey?: string | null | undefined;
   /**
    * The increment a number control steps by, `MODEL-2.1.16`: a positive safe integer on an
    * `integer` field, positive canonical decimal text on a `decimal` one.
    */
-  readonly step?: number | string | null;
+  readonly step?: number | string | null | undefined;
   /**
    * The media types a capture declaration admits, `MODEL-2.1.20`. The compiler canonicalises
    * the lower-case spelling on the artifact and refuses an empty, malformed or duplicate entry.
    */
-  readonly accept?: readonly string[] | null;
+  readonly accept?: readonly string[] | null | undefined;
   /** The smallest and largest `byteSize` a captured `media_ref` may carry, `MODEL-2.1.20`. */
-  readonly minBytes?: number | null;
-  readonly maxBytes?: number | null;
+  readonly minBytes?: number | null | undefined;
+  readonly maxBytes?: number | null | undefined;
   /**
    * The Expr v1 integer source whose value is an array's expected row count, `MODEL-2.1.22`.
    * The compiler compiles it and carries the text beside the AST; a non-integer, a negative
    * literal and a count derived from the rows it sizes are refused by that pass.
    */
-  readonly rowsFrom?: string | null;
+  readonly rowsFrom?: string | null | undefined;
   /**
    * The evidence for the rule each declaration compiles to, `RULES-3.1.1`.
    *
@@ -356,12 +421,12 @@ export interface FieldDeclarationSpec {
    * keeps it, and a stated list replaces it. The compiler copies the cases onto the synthesized
    * rule, so the author never addresses `r_<fieldId>_…`.
    */
-  readonly requiredTestCases?: readonly TestCaseSpec[] | null;
-  readonly visibleWhenTestCases?: readonly TestCaseSpec[] | null;
-  readonly minimumTestCases?: readonly TestCaseSpec[] | null;
-  readonly maximumTestCases?: readonly TestCaseSpec[] | null;
-  readonly minLengthTestCases?: readonly TestCaseSpec[] | null;
-  readonly maxLengthTestCases?: readonly TestCaseSpec[] | null;
+  readonly requiredTestCases?: readonly TestCaseSpec[] | null | undefined;
+  readonly visibleWhenTestCases?: readonly TestCaseSpec[] | null | undefined;
+  readonly minimumTestCases?: readonly TestCaseSpec[] | null | undefined;
+  readonly maximumTestCases?: readonly TestCaseSpec[] | null | undefined;
+  readonly minLengthTestCases?: readonly TestCaseSpec[] | null | undefined;
+  readonly maxLengthTestCases?: readonly TestCaseSpec[] | null | undefined;
 }
 
 /** Edits one declared field's members that compile into a rule. */
@@ -383,7 +448,7 @@ export interface GateItemSpec {
    * stating the text here is how the store mints one. A host that files the text itself states
    * `messageKey` instead and writes the text through `setMessageText`.
    */
-  readonly message?: string;
+  readonly message?: string | undefined;
   /**
    * The message key the item's text is filed under, for a host that supplies the text separately.
    *
@@ -392,9 +457,9 @@ export interface GateItemSpec {
    * Omitted, the store mints `gateItemMessageKey(ruleId, itemId)` from the item's own id, exactly
    * as it always has.
    */
-  readonly messageKey?: string;
+  readonly messageKey?: string | undefined;
   /** The item's own message arguments, each an expression source. */
-  readonly params?: Readonly<Record<string, string>>;
+  readonly params?: Readonly<Record<string, string>> | undefined;
 }
 
 /** A gate rule's own payload, `schema.v1.json` `rule.gate`. */
@@ -403,9 +468,9 @@ export interface GateSpec {
   readonly items: readonly [GateItemSpec, ...GateItemSpec[]];
   readonly hard: boolean;
   /** The condition that takes the gate out of force (`RULES-2.1.14`). */
-  readonly activeWhen?: RuleExpression;
+  readonly activeWhen?: RuleExpression | undefined;
   /** A non-hard gate's policy for a read-only diagnostic; absent means `block`. */
-  readonly onReadOnlyError?: 'defer' | 'warn' | 'block';
+  readonly onReadOnlyError?: 'defer' | 'warn' | 'block' | undefined;
 }
 
 /** One reason a screen states, `schema.v1.json` `screenReasonDeclaration`. */
@@ -416,17 +481,28 @@ export interface ScreenReasonSpec {
   /** The literal message text, written into `defaultLocale` under the minted `messageKey`. */
   readonly message: string;
   /** The reason's own message arguments, each an expression source. */
-  readonly params?: Readonly<Record<string, string>>;
+  readonly params?: Readonly<Record<string, string>> | undefined;
 }
 
 /**
- * One embedded vector, as the metaschema's `testCase` states it.
+ * One embedded vector, as a command states it.
  *
- * The authored shape is exactly `AuthoringTestCase`: a draft stores the case, and the compiler
- * reads the same members. Reusing it rather than restating it is what keeps a command's evidence
- * and the artifact's evidence one shape.
+ * Derived from `AuthoringTestCase` with explicit `undefined` permitted on optional members so
+ * command callers under `exactOptionalPropertyTypes` can pass un-stripped objects; the command
+ * reader and apply layer normalize them into canonical `AuthoringTestCase` records.
  */
-export type TestCaseSpec = AuthoringTestCase;
+export interface TestCaseSpec {
+  readonly caseId: string;
+  readonly expected: WireValue;
+  readonly values: Readonly<Record<string, WireValue>>;
+  readonly context?: Readonly<Record<string, WireValue>> | undefined;
+  readonly redacted?: readonly FieldRefSpec[] | undefined;
+  readonly sessionWrites?: readonly FieldRefSpec[] | undefined;
+  readonly accessOverlay?: AccessOverlaySpec | undefined;
+  readonly recordDate?: string | undefined;
+  readonly capabilities?: readonly string[] | undefined;
+  readonly tier?: 'client' | 'server' | undefined;
+}
 
 /** One rule a command adds. */
 export interface AddRuleSpec {
@@ -448,8 +524,8 @@ export interface AddRuleSpec {
    * It is never rendered and never translated, so it has no message key and no locale; it
    * travels into the compiled artifact and is excluded from `behaviorHash`.
    */
-  readonly note?: string;
-  readonly evaluateOn?: 'client' | 'server';
+  readonly note?: string | undefined;
+  readonly evaluateOn?: 'client' | 'server' | undefined;
   /**
    * The verdict a failing `validate` rule states.
    *
@@ -457,14 +533,14 @@ export interface AddRuleSpec {
    * and the one a validation is for; every other kind states the severity it means, because a
    * `visible` or `compute` rule has no verdict of its own.
    */
-  readonly severity?: 'block' | 'warn' | 'info';
-  readonly fieldId?: string;
+  readonly severity?: 'block' | 'warn' | 'info' | undefined;
+  readonly fieldId?: string | undefined;
   /**
    * The fields a `visible` or `enabled` rule decides, for a rule that names more than one.
    * `schema.v1.json` admits it only there, only at `record` scope, and never with `fieldId`.
    */
-  readonly fieldIds?: readonly string[];
-  readonly targetFieldId?: string;
+  readonly fieldIds?: readonly string[] | undefined;
+  readonly targetFieldId?: string | undefined;
   /**
    * The literal message text, written into `defaultLocale` under `messageKey` or `rule.<ruleId>`.
    *
@@ -473,7 +549,7 @@ export interface AddRuleSpec {
    * needs a message and states neither member is refused at the boundary rather than by a compile
    * that cannot name the repair.
    */
-  readonly message?: string;
+  readonly message?: string | undefined;
   /**
    * The message key the rule's text is filed under, for a host that supplies the text separately.
    *
@@ -484,16 +560,16 @@ export interface AddRuleSpec {
    * exactly as it always has, and a rule that states neither member stays keyless unless its kind
    * requires a message.
    */
-  readonly messageKey?: string;
-  readonly params?: Readonly<Record<string, string>>;
+  readonly messageKey?: string | undefined;
+  readonly params?: Readonly<Record<string, string>> | undefined;
   /** A screen rule's referral condition, `schema.v1.json` `rule.referWhen`. */
-  readonly referWhen?: RuleExpression;
+  readonly referWhen?: RuleExpression | undefined;
   /** A screen's declared reasons, in the order the report lists them. */
-  readonly reasons?: readonly ScreenReasonSpec[];
+  readonly reasons?: readonly ScreenReasonSpec[] | undefined;
   /** A `defaultCompute` rule's companion override field, `schema.v1.json` `overrideFieldId`. */
-  readonly overrideFieldId?: string;
+  readonly overrideFieldId?: string | undefined;
   /** A gate rule's own items and policy. */
-  readonly gate?: GateSpec;
+  readonly gate?: GateSpec | undefined;
   /**
    * The alternatives this rule offers when it decides `FAIL`, `RULES-6.1.1`.
    *
@@ -501,9 +577,9 @@ export interface AddRuleSpec {
    * verdict and an alternative to one names nothing. The store refuses the pair at the member, so
    * an author reads the repair rather than a compile that has to name the same fact.
    */
-  readonly suggests?: readonly SuggestionSpec[];
+  readonly suggests?: readonly SuggestionSpec[] | undefined;
   /** The vectors embedded on the rule, executed by `verifyPublishReadiness`. */
-  readonly testCases?: readonly TestCaseSpec[];
+  readonly testCases?: readonly TestCaseSpec[] | undefined;
 }
 
 /**
@@ -521,20 +597,20 @@ export interface AddRuleSpec {
  */
 export interface FieldPrimitiveSpec {
   readonly primitive: ScalarPrimitive | 'array';
-  readonly control?: Control;
-  readonly items?: ItemPrimitive;
-  readonly currency?: string;
-  readonly scale?: number;
+  readonly control?: Control | undefined;
+  readonly items?: ItemPrimitive | undefined;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
   /** A `quantity` declaration's unit domain, as `addField` states it. */
-  readonly units?: readonly string[];
+  readonly units?: readonly string[] | undefined;
   /** A `duration` declaration's unit, as `addField` states it. */
-  readonly unit?: DurationUnit;
+  readonly unit?: DurationUnit | undefined;
   /** An option-bearing array's closed domain; a scalar field's options are stated here too. */
-  readonly options?: readonly AddOptionSpec[];
+  readonly options?: readonly AddOptionSpec[] | undefined;
   /** How an array's rows are identified; required on a freeform array. */
-  readonly rowKey?: AuthoringRowKey;
+  readonly rowKey?: RowKeySpec | undefined;
   /** A `signature_ref`'s bound targets, as `addField` states them. */
-  readonly covers?: readonly string[];
+  readonly covers?: readonly string[] | undefined;
 }
 
 /**
@@ -551,52 +627,52 @@ export interface FieldPrimitiveSpec {
  */
 export interface EditRuleSpec {
   /** The expression the editor now holds; the printer stores a visual form as canonical source. */
-  readonly expression?: RuleExpression;
-  readonly evaluateOn?: 'client' | 'server';
-  readonly severity?: 'block' | 'warn' | 'info' | null;
-  readonly fieldId?: string | null;
-  readonly fieldIds?: readonly string[] | null;
-  readonly targetFieldId?: string | null;
+  readonly expression?: RuleExpression | undefined;
+  readonly evaluateOn?: 'client' | 'server' | undefined;
+  readonly severity?: 'block' | 'warn' | 'info' | null | undefined;
+  readonly fieldId?: string | null | undefined;
+  readonly fieldIds?: readonly string[] | null | undefined;
+  readonly targetFieldId?: string | null | undefined;
   /** The literal text under `rule.<ruleId>`; `null` removes the key. */
-  readonly message?: string | null;
-  readonly params?: Readonly<Record<string, string>> | null;
-  readonly referWhen?: RuleExpression | null;
+  readonly message?: string | null | undefined;
+  readonly params?: Readonly<Record<string, string>> | null | undefined;
+  readonly referWhen?: RuleExpression | null | undefined;
   /** A screen's reasons, replacing the list; a reason whose code it already stated keeps its text. */
-  readonly reasons?: readonly ScreenReasonSpec[] | null;
-  readonly overrideFieldId?: string | null;
+  readonly reasons?: readonly ScreenReasonSpec[] | null | undefined;
+  readonly overrideFieldId?: string | null | undefined;
   /** A gate's items and policy, replacing the payload; a gate keeps its own message key. */
-  readonly gate?: GateEditSpec | null;
+  readonly gate?: GateEditSpec | null | undefined;
   /** The alternatives the rule offers on `FAIL`, replacing the list; `null` removes it. */
-  readonly suggests?: readonly SuggestionSpec[] | null;
+  readonly suggests?: readonly SuggestionSpec[] | null | undefined;
   /** The vectors embedded on the rule, replacing the list; `null` removes it. */
-  readonly testCases?: readonly TestCaseSpec[] | null;
+  readonly testCases?: readonly TestCaseSpec[] | null | undefined;
 }
 
 /** A gate payload as an edit states it. */
 export interface GateEditSpec {
   readonly items: readonly [GateItemSpec, ...GateItemSpec[]];
   readonly hard: boolean;
-  readonly activeWhen?: RuleExpression | null;
-  readonly onReadOnlyError?: 'defer' | 'warn' | 'block' | null;
+  readonly activeWhen?: RuleExpression | null | undefined;
+  readonly onReadOnlyError?: 'defer' | 'warn' | 'block' | null | undefined;
 }
 
 /** One read-only evaluation root, `schema.v1.json` `contextRoot`. */
 export interface ContextRootSpec {
   readonly path: string;
   readonly primitive: Primitive;
-  readonly nullability?: 'required' | 'optional';
+  readonly nullability?: 'required' | 'optional' | undefined;
   /** A scalar or attachment array root's item domain, as a field declares one. */
-  readonly items?: AuthoringItem;
+  readonly items?: ItemDeclarationSpec | undefined;
   /**
    * The value domain a `money`, `quantity` or `duration` root declares, spelled as a field spells
    * it: a currency and scale, a unit domain and scale, or a duration unit. A host fact is read
    * against this domain, so a number where the root declares `money<AUD, 2>` is a host bug the
    * engine names rather than a value it coerces.
    */
-  readonly currency?: string;
-  readonly scale?: number;
-  readonly units?: readonly string[];
-  readonly unit?: 'minutes' | 'hours' | 'seconds';
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
+  readonly units?: readonly string[] | undefined;
+  readonly unit?: 'minutes' | 'hours' | 'seconds' | undefined;
 }
 
 /** One table a document names, with the version it was compiled against. */
@@ -741,7 +817,7 @@ interface AddLayoutNodeCommand {
   readonly kind: 'addLayoutNode';
   /** The node as the layout grammar spells it; the compiler's walk is the authority on it. */
   readonly node: AuthoringLayoutNode;
-  readonly parent?: LayoutPath;
+  readonly parent?: LayoutPath | undefined;
 }
 
 interface SetGroupColumnsCommand {
@@ -776,17 +852,17 @@ export interface RemoveLayoutNodeCommand {
 export interface PlaceFieldCommand {
   readonly kind: 'placeField';
   readonly fieldId: string;
-  readonly parent?: LayoutPath;
-  readonly colSpan?: number;
+  readonly parent?: LayoutPath | undefined;
+  readonly colSpan?: number | undefined;
 }
 
 /** Removes the node at `target` and places it under `parent` at `index` (append when absent). */
 export interface MoveLayoutNodeCommand {
   readonly kind: 'moveLayoutNode';
   readonly target: LayoutPath;
-  readonly parent?: LayoutPath;
+  readonly parent?: LayoutPath | undefined;
   /** The position among the destination's children after the node has been removed. */
-  readonly index?: number;
+  readonly index?: number | undefined;
 }
 
 /**
@@ -823,7 +899,7 @@ interface AddRecordMemberCommand {
 interface SetRowKeyCommand {
   readonly kind: 'setRowKey';
   readonly fieldId: string;
-  readonly rowKey: AuthoringRowKey;
+  readonly rowKey: RowKeySpec;
 }
 
 interface SetSchemaVersionCommand {
@@ -979,9 +1055,9 @@ export interface DatasetRowSpec {
   /** One cell per key column, in declaration order (`DATA-1.2.3`). */
   readonly key: readonly DatasetCellInput[];
   /** A decision row's verdict; absent on a lookup row. */
-  readonly outcome?: Outcome;
+  readonly outcome?: Outcome | undefined;
   /** The output record's cells, keyed by each output column's `columnId`. */
-  readonly output?: Readonly<Record<string, DatasetCellInput>>;
+  readonly output?: Readonly<Record<string, DatasetCellInput>> | undefined;
 }
 
 /** Appends one row to a keyed table. */
@@ -1019,7 +1095,7 @@ export interface SetDatasetCellCommand {
 export interface SetDatasetColumnsCommand {
   readonly kind: 'setDatasetColumns';
   readonly tableId: string;
-  readonly columns: readonly DatasetColumn[];
+  readonly columns: readonly DatasetColumnSpec[];
 }
 
 /** Replaces a set table's closed membership domain. */

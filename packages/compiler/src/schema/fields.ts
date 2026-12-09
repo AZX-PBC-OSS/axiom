@@ -1,4 +1,4 @@
-import { isRecord, tryDecimalString } from '@azx-pbc/axiom-runtime';
+import { assertNever, isRecord, tryDecimalString } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle, withArticle } from '../article.js';
 import { closestNames } from '../expr/suggest.js';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
@@ -18,6 +18,7 @@ import {
   listAt,
   textAt,
 } from './document.js';
+import { optionCodeKindFor } from './domains.js';
 
 /** Whether a declaration is a scalar or attachment array: `items`, never `fields`. */
 function isScalarArray(field: Record<string, unknown>): boolean {
@@ -163,13 +164,9 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
     }
 
     const source = field['optionSource'];
-    const optionPrimitive = primitive === 'array' ? items?.primitive : primitive;
-    if (
-      optionPrimitive === 'string' ||
-      optionPrimitive === 'integer' ||
-      optionPrimitive === 'boolean' ||
-      optionPrimitive === 'duration'
-    ) {
+    const optionCodeKind = optionCodeKindFor(primitive, items?.primitive);
+    if (optionCodeKind !== undefined) {
+      const optionPrimitive = primitive === 'array' ? (items?.primitive ?? primitive) : primitive;
       // A code is a value the control can write, not merely a label identifier. Its wire type
       // therefore matches the field (or array item) domain; a boolean's two codes are the
       // strings `true` and `false` by contract, and a duration's are the positive amounts it
@@ -177,23 +174,29 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
       listAt(field, 'options').forEach((option, index) => {
         if (!isRecord(option)) return;
         const code = option['code'];
-        const admitted =
-          optionPrimitive === 'boolean'
-            ? code === 'true' || code === 'false'
-            : optionPrimitive === 'string'
-              ? typeof code === 'string'
-              : optionPrimitive === 'duration'
-                ? typeof code === 'number' && Number.isSafeInteger(code) && code > 0
-                : typeof code === 'number';
+        let admitted: boolean;
+        let expectation: string;
+        switch (optionCodeKind) {
+          case 'boolean':
+            admitted = code === 'true' || code === 'false';
+            expectation = 'the strings `true` and `false`';
+            break;
+          case 'text':
+            admitted = typeof code === 'string';
+            expectation = 'strings';
+            break;
+          case 'amount':
+            admitted = typeof code === 'number' && Number.isSafeInteger(code) && code > 0;
+            expectation = 'positive whole amounts';
+            break;
+          case 'ordinal':
+            admitted = typeof code === 'number';
+            expectation = 'safe integers';
+            break;
+          default:
+            return assertNever(optionCodeKind);
+        }
         if (admitted) return;
-        const expectation =
-          optionPrimitive === 'boolean'
-            ? 'the strings `true` and `false`'
-            : optionPrimitive === 'string'
-              ? 'strings'
-              : optionPrimitive === 'duration'
-                ? 'positive whole amounts'
-                : 'safe integers';
         diagnostics.push({
           code: 'INVALID_CONTROL',
           path: `${at}.options[${String(index)}].code`,

@@ -11,6 +11,7 @@ import {
   isWireValue,
   subtractDecimalTexts,
   sumDecimalTexts,
+  toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -320,7 +321,9 @@ function contextPathsOf(
   schema: CompiledSchema,
   expressions: readonly ExprNode[],
 ): readonly string[] {
-  const declared = new Set((schema.context?.roots ?? []).map((root) => `context.${root.path}`));
+  const declared = new Set(
+    (schema.context?.roots ?? []).map((root) => `context.${toContextRootKey(root.path)}`),
+  );
   return expressionFacts(expressions).paths.filter(
     (path) => path.startsWith('context.') || declared.has(path),
   );

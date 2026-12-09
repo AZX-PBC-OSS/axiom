@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { createAuthoringStore, exportMissingTranslations } from '@azx-pbc/axiom-builder';
+import {
+  FIELD_PALETTE,
+  createAuthoringStore,
+  exportMissingTranslations,
+} from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import { optionCodeKindFor } from '@azx-pbc/axiom-compiler';
 import {
   RuleBuilder,
   capabilityRuleId,
@@ -25,7 +30,7 @@ import type {
 } from '@azx-pbc/axiom-form-builder';
 import { createElement } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 
 afterEach(cleanup);
 
@@ -1875,5 +1880,264 @@ describe('class-level contract matrix: EmittedRule, InspectorChange, freshRuleId
     const outputSelect = screen.getByLabelText('Output column (optional)') as HTMLSelectElement;
     expect(outputSelect.value).toBe('c_deleted');
     expect(outputSelect.selectedOptions[0]?.disabled).toBe(true);
+  });
+
+  it('handles integer, decimal, money, quantity, and temporal bounds via VALUE_BOUND_KIND_BY_PRIMITIVE and refuses unsupported ones', () => {
+    const base = baseDocument();
+    const docWithTypedFields: AuthoringDocument = {
+      ...base,
+      fields: [
+        ...base.fields,
+        {
+          fieldId: 'f_reading',
+          primitive: 'decimal',
+          control: 'decimal',
+          labelKey: 'field.f_reading',
+        },
+        {
+          fieldId: 'f_weight',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['kg'],
+          labelKey: 'field.f_weight',
+        },
+        {
+          fieldId: 'f_start_date',
+          primitive: 'date',
+          control: 'date',
+          labelKey: 'field.f_start_date',
+        },
+        {
+          fieldId: 'f_recorded_at',
+          primitive: 'instant',
+          control: 'datetime',
+          labelKey: 'field.f_recorded_at',
+        },
+        {
+          fieldId: 'f_open_time',
+          primitive: 'time',
+          control: 'time',
+          labelKey: 'field.f_open_time',
+        },
+      ],
+      messages: {
+        ...base.messages,
+        'field.f_reading': { en: 'Reading', fr: 'Mesure' },
+        'field.f_weight': { en: 'Weight', fr: 'Poids' },
+        'field.f_start_date': { en: 'Start date', fr: 'Date de debut' },
+        'field.f_recorded_at': { en: 'Recorded at', fr: 'Enregistre le' },
+        'field.f_open_time': { en: 'Open time', fr: 'Heure' },
+      },
+    };
+    const store = createAuthoringStore(docWithTypedFields);
+
+    // Decimal string bounds on decimal and quantity fields dispatch cleanly.
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_reading', bounds: { minimum: '2.5', maximum: '99.75' } },
+        'en',
+      ).commands,
+    );
+    const reading = store.getState().document.fields.find((f) => f.fieldId === 'f_reading');
+    expect(reading?.minimum).toBe('2.5');
+    expect(reading?.maximum).toBe('99.75');
+    expect(store.getState().document.messages['f_reading.minimum']).toEqual({
+      en: 'This value is too small.',
+    });
+
+    // Clearing a decimal bound removes both value and generated message key.
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_reading', bounds: { minimum: null } },
+        'en',
+      ).commands,
+    );
+    const readingCleared = store.getState().document.fields.find((f) => f.fieldId === 'f_reading');
+    expect(readingCleared?.minimum).toBeUndefined();
+    expect(readingCleared?.minimumMessageKey).toBeUndefined();
+    expect(readingCleared?.maximum).toBe('99.75');
+
+    // Finite fractional JS number on decimal converts to canonical decimal text; whole number stays integer.
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_weight', bounds: { minimum: 0, maximum: 12.5 } },
+        'en',
+      ).commands,
+    );
+    const weight = store.getState().document.fields.find((f) => f.fieldId === 'f_weight');
+    expect(weight?.minimum).toBe(0);
+    expect(weight?.maximum).toBe('12.5');
+
+    // Integer string bound on integer and money fields normalises to safe integer number.
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: '10', maximum: 500 } },
+        'en',
+      ).commands,
+    );
+    const amount = store.getState().document.fields.find((f) => f.fieldId === 'f_amount');
+    expect(amount?.minimum).toBe(10);
+    expect(amount?.maximum).toBe(500);
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_total', bounds: { minimum: 100, maximum: '25000' } },
+        'en',
+      ).commands,
+    );
+    const total = store.getState().document.fields.find((f) => f.fieldId === 'f_total');
+    expect(total?.minimum).toBe(100);
+    expect(total?.maximum).toBe(25000);
+
+    // Date, instant, and time bounds accept canonical strings.
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        {
+          kind: 'bounds',
+          fieldId: 'f_start_date',
+          bounds: { minimum: '2026-01-01', maximum: '2026-12-31' },
+        },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        {
+          kind: 'bounds',
+          fieldId: 'f_recorded_at',
+          bounds: { minimum: '2026-01-01T00:00:00.000Z' },
+        },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        {
+          kind: 'bounds',
+          fieldId: 'f_open_time',
+          bounds: { minimum: '08:00', maximum: '17:30:15' },
+        },
+        'en',
+      ).commands,
+    );
+
+    // Unsupported primitives and malformed bound spellings return notes.unsupportedBound.
+    const invalidCases: readonly InspectorChange[] = [
+      { kind: 'bounds', fieldId: 'f_name', bounds: { minimum: 1 } },
+      { kind: 'bounds', fieldId: 'f_tags', bounds: { maximum: '5' } },
+      { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: 2.5 } },
+      { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: '2.5' } },
+      { kind: 'bounds', fieldId: 'f_reading', bounds: { minimum: '2.50' } },
+      { kind: 'bounds', fieldId: 'f_reading', bounds: { maximum: 'not-a-number' } },
+      { kind: 'bounds', fieldId: 'f_start_date', bounds: { minimum: 20260101 } },
+      { kind: 'bounds', fieldId: 'f_start_date', bounds: { minimum: '01/01/2026' } },
+      { kind: 'bounds', fieldId: 'f_recorded_at', bounds: { minimum: '2026-01-01' } },
+      { kind: 'bounds', fieldId: 'f_open_time', bounds: { minimum: '08:00:00' } },
+      { kind: 'bounds', fieldId: 'f_open_time', bounds: { maximum: '25:99:00' } },
+    ];
+    for (const invalid of invalidCases) {
+      const outcome = commandsForInspectorChange(store.getState().document, invalid, 'en', {
+        notes: { unsupportedBound: 'Cannot use that bound.' },
+      });
+      expect(outcome.commands).toEqual([]);
+      expect(outcome.note).toBe('Cannot use that bound.');
+    }
+  });
+
+  it('allocates non-colliding rule ids in commandsForRule from document or existingRuleIds only when ruleId is omitted', () => {
+    const store = createAuthoringStore(baseDocument());
+    const unnamed: EmittedRule = {
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_amount',
+      severity: 'block',
+      expr: 'f_amount > 0',
+      evaluateOn: 'client',
+    };
+
+    // First unnamed rule gets base id via options.document.
+    const firstCmds = commandsForRule(unnamed, 'First check.', {
+      document: store.getState().document,
+      defaultLocale: 'en',
+      translations: { fr: 'Premier controle.' },
+    });
+    expect(firstCmds[0]).toMatchObject({ kind: 'addRule', rule: { ruleId: 'r_validate' } });
+    dispatchCommands(store, firstCmds);
+
+    // Second unnamed rule avoids collision using options.document and translates under the allocated id.
+    const secondCmds = commandsForRule(unnamed, 'Second check.', {
+      document: store.getState().document,
+      defaultLocale: 'en',
+      translations: { fr: 'Deuxieme controle.' },
+    });
+    expect(secondCmds[0]).toMatchObject({ kind: 'addRule', rule: { ruleId: 'r_validate_2' } });
+    dispatchCommands(store, secondCmds);
+    expect(store.getState().document.messages['rule.r_validate_2']).toEqual({
+      en: 'Second check.',
+      fr: 'Deuxieme controle.',
+    });
+
+    // existingRuleIds avoids every supplied id without requiring a full document.
+    const thirdCmds = commandsForRule(unnamed, 'Third check.', {
+      existingRuleIds: ['r_validate', 'r_validate_2'],
+    });
+    expect(thirdCmds[0]).toMatchObject({ kind: 'addRule', rule: { ruleId: 'r_validate_3' } });
+
+    // An explicit rule.ruleId stays untouched even when it collides with document or existingRuleIds.
+    const explicit: EmittedRule = { ...unnamed, ruleId: 'r_validate' };
+    const explicitDoc = commandsForRule(explicit, 'Explicit.', {
+      document: store.getState().document,
+    });
+    expect(explicitDoc[0]).toMatchObject({ kind: 'addRule', rule: { ruleId: 'r_validate' } });
+    const explicitIds = commandsForRule(explicit, 'Explicit.', {
+      existingRuleIds: ['r_validate', 'r_validate_2'],
+    });
+    expect(explicitIds[0]).toMatchObject({ kind: 'addRule', rule: { ruleId: 'r_validate' } });
+
+    // Compile-time mutual exclusion: RuleCommandOptions forbids passing both document and existingRuleIds.
+    expectTypeOf<{
+      document: Pick<AuthoringDocument, 'rules'>;
+      existingRuleIds: readonly string[];
+    }>().not.toExtend<RuleCommandOptions>();
+
+    // Runtime mutual exclusion guard for untyped callers.
+    const both = {
+      document: store.getState().document,
+      existingRuleIds: ['r_validate'],
+    } as unknown as RuleCommandOptions;
+    expect(() => commandsForRule(unnamed, 'Both.', both)).toThrow(TypeError);
+  });
+
+  it('exposes FieldPaletteEntry.optionCodeKind iff needs.options is true matching optionCodeKindFor', () => {
+    for (const entry of FIELD_PALETTE) {
+      if (entry.needs.options) {
+        const expected =
+          entry.kind === 'control'
+            ? optionCodeKindFor(entry.primitive)
+            : entry.kind === 'scalar_array'
+              ? optionCodeKindFor('array', entry.item)
+              : undefined;
+        expect(entry.optionCodeKind).toBe(expected);
+        expect(entry.optionCodeKind).toBeDefined();
+      } else {
+        expect(entry.optionCodeKind).toBeUndefined();
+      }
+    }
   });
 });

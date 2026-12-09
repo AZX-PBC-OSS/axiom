@@ -4,7 +4,12 @@ import type {
   AuthoringField,
   GateItemSpec,
 } from '@azx-pbc/axiom-builder';
-import { documentTextLocale, gateItemMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
+import {
+  authoredFields,
+  documentTextLocale,
+  gateItemMessageKey,
+  ruleMessageKey,
+} from '@azx-pbc/axiom-builder';
 import type { EmittedRule } from '../rules/templates.js';
 import { HOST_MESSAGE_KEY } from '../rules/host-message.js';
 import type {
@@ -38,8 +43,24 @@ export interface RuleContextOptions {
   readonly tables?: readonly RuleTable[] | undefined;
 }
 
-/** Optional multi-locale translation settings for `commandsForRule`. */
-export interface RuleCommandOptions {
+/**
+ * Optional occupied-id source for `commandsForRule` when an emitted rule omits `ruleId`.
+ *
+ * Pass either the authoring document (whose `rules` supply occupied ids) or an explicit list of
+ * occupied ids, never both.
+ */
+type RuleIdAvoidance =
+  | {
+      readonly document?: Pick<AuthoringDocument, 'rules'> | undefined;
+      readonly existingRuleIds?: never;
+    }
+  | {
+      readonly document?: never;
+      readonly existingRuleIds?: readonly string[] | undefined;
+    };
+
+/** Optional multi-locale translation and rule-id avoidance settings for `commandsForRule`. */
+export type RuleCommandOptions = {
   /**
    * Additional locale texts to write after the rule is added, keyed by canonical locale tag.
    *
@@ -54,7 +75,7 @@ export interface RuleCommandOptions {
    * written twice when the caller passes a full locale map.
    */
   readonly defaultLocale?: string | undefined;
-}
+} & RuleIdAvoidance;
 
 /** Narrows an unknown layout node to a plain object record without casting. */
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -101,17 +122,11 @@ function ruleFieldOf(
 
 /** Every declared non-retired field id, including the members nested inside a table's rows. */
 function targetableIds(document: AuthoringDocument): ReadonlySet<string> {
-  const ids = new Set<string>();
-  const visit = (fields: readonly AuthoringField[]): void => {
-    for (const field of fields) {
-      if (field.annotations?.['deprecated'] !== true) {
-        ids.add(field.fieldId);
-      }
-      if (field.fields !== undefined) visit(field.fields);
-    }
-  };
-  visit(document.fields);
-  return ids;
+  return new Set(
+    authoredFields(document)
+      .filter(({ field }) => field.annotations?.['deprecated'] !== true)
+      .map(({ field }) => field.fieldId),
+  );
 }
 
 /** Every declared non-retired field id inside one section's subtree, in document order. */
@@ -248,14 +263,8 @@ export function capabilityRuleId(sectionId: string): string {
   return `${CAPABILITY_RULE_PREFIX}${truncated}_${digest}`;
 }
 
-/**
- * A rule id no declared rule holds, from the base the caller names.
- *
- * `addRule` refuses a duplicate id rather than renumbering it, and the message key is minted from
- * the id, so two checks added after one has been removed must still get two distinct ids.
- */
-export function freshRuleId(document: AuthoringDocument, base: string): string {
-  const declared = new Set((document.rules ?? []).map((rule) => rule.ruleId));
+/** Allocates a rule id absent from `declared`, starting from `base` inside the 64-char ceiling. */
+function allocateFreshRuleId(declared: ReadonlySet<string>, base: string): string {
   const stem = base.slice(0, IDENTIFIER_MAX_LENGTH);
   if (!declared.has(stem)) return stem;
   for (let suffix = 2; ; suffix += 1) {
@@ -264,6 +273,17 @@ export function freshRuleId(document: AuthoringDocument, base: string): string {
     const candidate = `${prefix}${tail}`;
     if (!declared.has(candidate)) return candidate;
   }
+}
+
+/**
+ * A rule id no declared rule holds, from the base the caller names.
+ *
+ * `addRule` refuses a duplicate id rather than renumbering it, and the message key is minted from
+ * the id, so two checks added after one has been removed must still get two distinct ids.
+ */
+export function freshRuleId(document: AuthoringDocument, base: string): string {
+  const declared = new Set((document.rules ?? []).map((rule) => rule.ruleId));
+  return allocateFreshRuleId(declared, base);
 }
 
 /** Maps all emitted gate items into the non-empty tuple `addRule` requires. */
@@ -315,8 +335,27 @@ export function commandsForRule(
   message: string,
   options?: RuleCommandOptions,
 ): readonly [AuthoringCommand, ...AuthoringCommand[]] {
-  const ruleId =
-    rule.ruleId ?? (rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`);
+  if (options?.document !== undefined && options.existingRuleIds !== undefined) {
+    throw new TypeError(
+      'commandsForRule: pass either `options.document` or `options.existingRuleIds`, not both',
+    );
+  }
+  const defaultBase = rule.kind === 'defaultCompute' ? 'r_default_compute' : `r_${rule.kind}`;
+  let ruleId: string;
+  if (rule.ruleId !== undefined) {
+    // An author-supplied id stays exact, including a duplicate the store must refuse rather than
+    // silently rename.
+    ruleId = rule.ruleId;
+  } else if (options?.document !== undefined) {
+    ruleId = allocateFreshRuleId(
+      new Set((options.document.rules ?? []).map((entry) => entry.ruleId)),
+      defaultBase,
+    );
+  } else if (options?.existingRuleIds !== undefined) {
+    ruleId = allocateFreshRuleId(new Set(options.existingRuleIds), defaultBase);
+  } else {
+    ruleId = defaultBase;
+  }
   // The key the author named, unless it is the placeholder the host-driven builder emits.
   const authorKey =
     rule.messageKey === undefined || rule.messageKey === HOST_MESSAGE_KEY

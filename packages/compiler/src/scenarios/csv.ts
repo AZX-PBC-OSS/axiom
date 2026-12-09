@@ -11,6 +11,7 @@ import {
   parsePlainDate,
   parseRestrictedJson,
   sameWireValue,
+  toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -114,9 +115,7 @@ function indexOf(schema: CompiledSchema): ScenarioIndex {
   return {
     fields: new Map(schema.fields.map((field) => [field.fieldId, field] as const)),
     roots: new Map(
-      (schema.context?.roots ?? []).map(
-        (root) => [root.path.replace(/^context\./, ''), root] as const,
-      ),
+      (schema.context?.roots ?? []).map((root) => [toContextRootKey(root.path), root] as const),
     ),
     rules: new Map((schema.rules ?? []).map((rule) => [rule.ruleId, rule] as const)),
   };
@@ -311,13 +310,18 @@ function resolveColumn(
     const rootPath = header.slice('context.'.length);
     const root = index.roots.get(rootPath);
     if (root === undefined) {
+      const stripped = toContextRootKey(rootPath);
+      const prefixHint =
+        stripped !== rootPath && index.roots.has(stripped)
+          ? `; write the column as \`context.${stripped}\` without repeating \`context.\``
+          : '';
       return diagnostic(
         `$.header[${String(cell)}]`,
         rootPath === 'record_date'
           ? '`context.record_date` is the `recordDate` column of the environment, not a record context root'
           : rootPath === 'schema_version'
             ? '`context.schema_version` is the artifact’s own version and cannot be stated per scenario'
-            : `the artifact declares no context root \`${rootPath}\``,
+            : `the artifact declares no context root \`${rootPath}\`${prefixHint}`,
       );
     }
     const admission = admitPrimitive(root.primitive);

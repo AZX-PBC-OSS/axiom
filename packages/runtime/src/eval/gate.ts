@@ -232,6 +232,8 @@ export function gateInputHashOrNone(
 export interface GateDecision {
   /** The verdict of the gate this call decides — the artifact's primary gate. */
   readonly outcome: GateVerdict;
+  /** The canonical rule hash of the primary gate rule, matching `report.rules[].ruleHash`. */
+  readonly ruleHash: string;
   readonly report: EvaluationReport;
   readonly gate: GateReport;
   readonly overrides: GateOverrideOutcome;
@@ -366,6 +368,7 @@ export function decideGate(request: {
     outcome: acceptedByGate.has(request.primaryGateId)
       ? 'OVERRIDDEN'
       : gateOutcome(primaryResult.status),
+    ruleHash: primaryResult.ruleHash,
     report: satisfied,
     gate: primary,
     overrides,

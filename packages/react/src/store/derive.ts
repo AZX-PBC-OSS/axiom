@@ -19,14 +19,27 @@ import { renderFieldText } from '../render/value-text.js';
 import type { ValueDisplay } from '../render/value-text.js';
 import { bindingErrors } from './errors.js';
 import type { RowKeyFieldError } from '../field-error.js';
+import type { MissingMessageArgumentHandler } from './messages.js';
 import type { BindingVisibility, ShowErrorsPolicy } from './visibility.js';
 import { showsErrorOf, visibleErrorsOf } from './visibility.js';
+
+/**
+ * The static placeholder text a host shows in place of a `masked` value.
+ *
+ * A string applies one placeholder to every masked field; a record keys per `fieldId` using own
+ * properties only; a callback resolves per `fieldId` and returns `undefined` for `''`. Never
+ * derived from the stored value or its length.
+ */
+export type MaskedDisplay =
+  | string
+  | Readonly<Record<string, string>>
+  | ((fieldId: string) => string | undefined);
 
 /** The display-only inputs a provider supplies; none of them reaches an evaluation. */
 export interface DisplayOptions {
   /** When a decided failure is painted; the one policy that governs every binding. */
   readonly reveal: ShowErrorsPolicy;
-  readonly maskedDisplay: Readonly<Record<string, string>> | undefined;
+  readonly maskedDisplay: MaskedDisplay | undefined;
   /**
    * The host's display formatter for a value a control shows but does not edit.
    *
@@ -35,6 +48,11 @@ export interface DisplayOptions {
    * render as empty text rather than as the English `true`/`false` or a comma-joined list.
    */
   readonly valueDisplay: ValueDisplay | undefined;
+  /**
+   * The host's fallback for a declared message whose placeholder had no argument supplied, shared
+   * across `useFormatMessage`, `useMessage`, `hostMessageFormatter`, and layout slice text.
+   */
+  readonly onMissingArgument: MissingMessageArgumentHandler | undefined;
   /**
    * The prefix every element id this session emits begins with.
    *
@@ -45,6 +63,14 @@ export interface DisplayOptions {
    * the id of a binding never depends on which pass or which hook read it.
    */
   readonly idPrefix: string;
+}
+
+/** Resolves the host's masked display text for one field without consulting the prototype chain. */
+function resolveMaskedText(maskedDisplay: MaskedDisplay | undefined, fieldId: string): string {
+  if (maskedDisplay === undefined) return '';
+  if (typeof maskedDisplay === 'string') return maskedDisplay;
+  if (typeof maskedDisplay === 'function') return maskedDisplay(fieldId) ?? '';
+  return Object.hasOwn(maskedDisplay, fieldId) ? (maskedDisplay[fieldId] ?? '') : '';
 }
 
 /** The session facts the engine does not own, per binding. */
@@ -123,7 +149,7 @@ export function deriveFieldProps(context: DeriveContext): FieldProps {
   // to render in its place: an input (or a buffer) would show an empty control, and every
   // keystroke would be refused.
   const maskedText =
-    state.access === 'masked' ? (display.maskedDisplay?.[state.fieldId] ?? '') : undefined;
+    state.access === 'masked' ? resolveMaskedText(display.maskedDisplay, state.fieldId) : undefined;
   return {
     fieldId: state.fieldId,
     ...(state.rowKey === undefined ? {} : { rowKey: state.rowKey }),
@@ -142,6 +168,12 @@ export function deriveFieldProps(context: DeriveContext): FieldProps {
     // refuses before it and visibility. A control gating an affordance on this cannot offer a
     // write the session would refuse.
     mayWrite: state.fillable,
+    maySign:
+      context.descriptor.primitive === 'signature_ref' &&
+      state.visible &&
+      state.enabled &&
+      state.access === 'read_write' &&
+      !state.systemComputed,
     disabled,
     readOnly,
     required: state.required,
@@ -262,6 +294,7 @@ export function sameFieldProps(left: FieldProps, right: FieldProps): boolean {
     left.visible === right.visible &&
     left.enabled === right.enabled &&
     left.mayWrite === right.mayWrite &&
+    left.maySign === right.maySign &&
     left.disabled === right.disabled &&
     left.readOnly === right.readOnly &&
     left.required === right.required &&
@@ -310,6 +343,7 @@ function sameUnavailableOptions(
         option.state === other.state &&
         option.messageKey === other.messageKey &&
         option.cause === other.cause &&
+        option.paramsWithheld === other.paramsWithheld &&
         sameWireParams(option.params, other.params)
       );
     })
@@ -325,11 +359,21 @@ function sameComputation(
     case 'none':
       return right.kind === 'none';
     case 'withheld':
-      return right.kind === 'withheld';
+      return right.kind === 'withheld' && left.overridden === right.overridden;
     case 'value':
-      return right.kind === 'value' && sameWireValue(left.value, right.value);
+      return (
+        right.kind === 'value' &&
+        left.overridden === right.overridden &&
+        sameWireValue(left.value, right.value)
+      );
     case 'undetermined':
-      return right.kind === 'undetermined' && left.status === right.status;
+      return (
+        right.kind === 'undetermined' &&
+        left.status === right.status &&
+        left.overridden === right.overridden
+      );
+    default:
+      return assertNever(left);
   }
 }
 
@@ -426,6 +470,7 @@ function sameMessage(left: FieldMessage, right: FieldMessage): boolean {
     left.severity === right.severity &&
     left.status === right.status &&
     left.messageKey === right.messageKey &&
+    left.paramsWithheld === right.paramsWithheld &&
     sameWireParams(left.params, right.params)
   );
 }
@@ -507,6 +552,22 @@ function sameFieldRef(left: FieldRef, right: FieldRef): boolean {
   return left.fieldId === right.fieldId && left.rowKey === right.rowKey;
 }
 
+/** Whether two optional field-reference lists name the same bindings in the same order. */
+export function sameFieldRefs(
+  left: readonly FieldRef[] | undefined,
+  right: readonly FieldRef[] | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined) return false;
+  return (
+    left.length === right.length &&
+    left.every((ref, index) => {
+      const other = right[index];
+      return other !== undefined && sameFieldRef(ref, other);
+    })
+  );
+}
+
 /** Whether two media limits name the same admitted types or the same byte bound. */
 export function sameMediaLimit(
   left: readonly string[] | number,
@@ -541,6 +602,7 @@ function sameError(left: FieldError, right: FieldError): boolean {
         left.status === right.status &&
         left.messageKey === right.messageKey &&
         left.ruleId === right.ruleId &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
     case 'required':
@@ -550,6 +612,7 @@ function sameError(left: FieldError, right: FieldError): boolean {
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
     case 'invalid-value':
@@ -569,7 +632,9 @@ function sameError(left: FieldError, right: FieldError): boolean {
         left.gateId === right.gateId &&
         left.itemId === right.itemId &&
         left.messageKey === right.messageKey &&
-        sameWireParams(left.params, right.params)
+        left.paramsWithheld === right.paramsWithheld &&
+        sameWireParams(left.params, right.params) &&
+        sameFieldRefs(left.fields, right.fields)
       );
     case 'screen':
       return (
@@ -602,6 +667,7 @@ export function sameScreenReasons(
         other !== undefined &&
         reason.code === other.code &&
         reason.messageKey === other.messageKey &&
+        reason.paramsWithheld === other.paramsWithheld &&
         sameWireParams(reason.params, other.params)
       );
     })

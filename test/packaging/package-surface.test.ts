@@ -40,6 +40,7 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   runtime: [
     '.',
     './evaluate',
+    './describe',
     './lookup',
     './cache',
     './messages',

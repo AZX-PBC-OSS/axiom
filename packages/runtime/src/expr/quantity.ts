@@ -11,10 +11,10 @@ import {
 } from './decimal.js';
 
 /** A measured quantity: canonical decimal text and the unit it is measured in, `MODEL-2.1.21`. */
-export interface QuantityLike {
+export type QuantityLike = {
   readonly value: DecimalString;
   readonly unit: string;
-}
+};
 
 /** The one decimal reader a quantity shape uses, so the authoring and wire doors differ only there. */
 type DecimalReader = (text: string, path: string) => DecimalString;

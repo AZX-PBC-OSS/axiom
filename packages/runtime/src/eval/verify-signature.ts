@@ -10,6 +10,7 @@ import { isSafeInteger } from '../model/values.js';
 import { toFieldRef } from '../model/wire.js';
 import { fieldKey, stillRedacted } from './access/projection.js';
 import { createAccessWindow } from './access/window.js';
+import { diagnosticOfEngineError } from './error-diagnostic.js';
 import type { Evaluated } from './expression.js';
 import { indexContextRoots, indexFields, NO_VISIBLE_RULES, RecordReader } from './reader.js';
 import { matchesCoverage } from './signature-coverage.js';
@@ -49,7 +50,9 @@ import { matchesCoverage } from './signature-coverage.js';
 /** The row identity a verification payload cannot derive from assigned rows' values. */
 export interface SignatureVerificationOptions {
   /** The session's committed manifest for one assigned array, in array order. */
-  readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
+  readonly assignedRowKeys?:
+    | ((fieldId: string) => readonly (string | number)[] | undefined)
+    | undefined;
 }
 
 export type SignatureVerification =
@@ -217,29 +220,39 @@ export function verifySignature(
   const denied: Diagnostic[] = [];
   // Verification reads the same session value evaluation and projection do: a covered reference
   // this session wrote is no longer redacted, while every sibling and container stays withheld.
-  const resolvedInput: EvaluationInput = {
-    ...input,
-    ...(input.redacted === undefined
-      ? {}
-      : { redacted: stillRedacted(compiled.fields, input.redacted, input.sessionWrites) }),
-  };
-  const reader = new RecordReader(
-    {
-      fieldsByPath,
-      contextRoots: indexContextRoots(compiled.context?.roots),
-      ...(options.assignedRowKeys === undefined
+  // Any boundary refusal from malformed input, overlay, access entries or session writes folds
+  // into `unverifiable` so callers handle one tagged union rather than catching beside it.
+  let reader: RecordReader;
+  try {
+    const resolvedInput: EvaluationInput = {
+      ...input,
+      ...(input.redacted === undefined
         ? {}
-        : { assignedRowKeys: options.assignedRowKeys }),
-    },
-    resolvedInput,
-    createAccessWindow(compiled.fields, resolvedInput, {}),
-    new Set(),
-    (code, fieldId) => {
-      denied.push(diagnostic(code, { fieldId }));
-    },
-    // Verification answers what the covered targets hold, never whether a rule hides them.
-    NO_VISIBLE_RULES,
-  );
+        : {
+            redacted: stillRedacted(compiled.fields, input.redacted, input.sessionWrites),
+          }),
+    };
+    reader = new RecordReader(
+      {
+        fieldsByPath,
+        contextRoots: indexContextRoots(compiled.context?.roots),
+        ...(options.assignedRowKeys === undefined
+          ? {}
+          : { assignedRowKeys: options.assignedRowKeys }),
+      },
+      resolvedInput,
+      createAccessWindow(compiled.fields, resolvedInput, {}),
+      new Set(),
+      (code, fieldId) => {
+        denied.push(diagnostic(code, { fieldId }));
+      },
+      // Verification answers what the covered targets hold, never whether a rule hides them.
+      NO_VISIBLE_RULES,
+    );
+  } catch (error) {
+    if (!(error instanceof AxiomError)) throw error;
+    return { kind: 'unverifiable', diagnostic: diagnosticOfEngineError(error) };
+  }
   const covered: { readonly target: FieldRef; readonly value: WireValue }[] = [];
   for (const target of read.coveredTargets) {
     let value: Evaluated;
@@ -258,7 +271,13 @@ export function verifySignature(
     covered.push({ target, value: value.value });
   }
 
-  const digest = signatureBinding(covered, read.schemaVersion);
+  let digest: string;
+  try {
+    digest = signatureBinding(covered, read.schemaVersion);
+  } catch (error) {
+    if (!(error instanceof AxiomError)) throw error;
+    return { kind: 'unverifiable', diagnostic: diagnosticOfEngineError(error) };
+  }
   return digestsMatch(read.dataHash, digest)
     ? { kind: 'verified', dataHash: digest }
     : {

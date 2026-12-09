@@ -1,4 +1,5 @@
 import {
+  deriveIssueItems,
   fieldDomId,
   FormErrorBoundary,
   freeNaturalKey,
@@ -9,7 +10,9 @@ import {
   renderLayout,
   renderRowName,
   renderValueText,
+  useClaimVerdictAnnouncement,
   useField,
+  useFieldStepMap,
   useFieldVisible,
   useFormFields,
   useHasHostRenderError,
@@ -18,10 +21,10 @@ import {
   useFormState,
   useLayout,
   useLayoutNode,
+  useRevealCoordinator,
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
-  FieldError,
   RenderErrorInput,
   RenderErrorItem,
   RenderHeadingLevel,
@@ -33,12 +36,20 @@ import type {
   WizardStep,
 } from '@azx-pbc/axiom-react';
 import { directionOf, fieldKey } from '@azx-pbc/axiom-runtime';
-import type { CompiledField, FormBlocker, LayoutNodeView, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
 import type { FocusEvent, ReactElement, ReactNode, Ref } from 'react';
-import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Control, ControlComponentsContext } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
-import { useHostCopy } from '../copy.js';
+import { translateMessage, useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { valueDirection } from '../direction.js';
 import { isTimeslotListValue, useValueDisplay } from '../display.js';
@@ -84,15 +95,6 @@ function isRevealTargetDetail(value: unknown): value is RevealTargetDetail {
   );
 }
 
-/** Pending cross-step focus destination per session `idPrefix`, cleared on consumption or unmount. */
-const pendingStepTargets = new Map<string, string>();
-
-function takePendingStepTarget(idPrefix: string): string | undefined {
-  const target = pendingStepTargets.get(idPrefix);
-  if (target !== undefined) pendingStepTargets.delete(idPrefix);
-  return target;
-}
-
 /**
  * Expands any collapsed ancestor sections around `targetId` and focuses it once visible.
  * Returns `true` when `targetId` exists in the document.
@@ -108,111 +110,83 @@ function revealAndFocusTarget(targetId: string): boolean {
   return true;
 }
 
-function expandFieldIds(
-  declarations: readonly CompiledField[],
-  fieldId: string,
-  into: Set<string>,
-): void {
-  if (into.has(fieldId)) return;
-  into.add(fieldId);
-  const find = (list: readonly CompiledField[]): CompiledField | undefined => {
-    for (const item of list) {
-      if (item.fieldId === fieldId) return item;
-      if (item.fields !== undefined) {
-        const nested = find(item.fields);
-        if (nested !== undefined) return nested;
-      }
-    }
-    return undefined;
-  };
-  const found = find(declarations);
-  if (found?.fields !== undefined) {
-    for (const member of found.fields) expandFieldIds(declarations, member.fieldId, into);
-  }
-}
-
-/** A layout-view union arm the compiler proves unreachable. */
-function assertNeverLayoutNode(value: never): never {
-  throw new Error(`unreachable layout node: ${JSON.stringify(value)}`);
-}
-
-function collectStepFieldIds(
-  nodes: readonly LayoutNodeView[],
-  declarations: readonly CompiledField[],
-  into: Set<string>,
-): void {
-  for (const node of nodes) {
-    switch (node.kind) {
-      case 'field':
-        expandFieldIds(declarations, node.fieldId, into);
-        break;
-      case 'section':
-      case 'group':
-      case 'step':
-      case 'wizard':
-        collectStepFieldIds(node.children, declarations, into);
-        break;
-      case 'heading':
-      case 'callout':
-      case 'divider':
-      case 'sop_block':
-      case 'summary_card':
-        break;
-      default:
-        assertNeverLayoutNode(node);
-    }
-  }
-}
-
-/** Resolves the visible wizard step owning `targetId`, or `undefined` when none matches. */
-function stepIdForTarget(
-  layout: readonly LayoutNodeView[],
-  declarations: readonly CompiledField[],
-  idPrefix: string,
-  targetId: string,
-): string | undefined {
-  const visit = (nodes: readonly LayoutNodeView[]): string | undefined => {
-    for (const node of nodes) {
-      switch (node.kind) {
-        case 'step': {
-          if (!node.visible) break;
-          const placed = new Set<string>();
-          collectStepFieldIds(node.children, declarations, placed);
-          for (const fieldId of placed) {
-            const base = fieldDomId(idPrefix, fieldId);
-            if (targetId === base || targetId.startsWith(`${base}%40`)) return node.stepId;
-          }
-          break;
-        }
-        case 'wizard':
-        case 'section':
-        case 'group': {
-          const found = visit(node.children);
-          if (found !== undefined) return found;
-          break;
-        }
-        case 'field':
-        case 'heading':
-        case 'callout':
-        case 'divider':
-        case 'sop_block':
-        case 'summary_card':
-          break;
-        default:
-          return assertNeverLayoutNode(node);
-      }
-    }
-    return undefined;
-  };
-  return visit(layout);
-}
-
-/** Whether a wizard step may be navigated to directly from the error summary. */
+/** Whether a wizard step may be navigated to directly from an error summary or reveal helper. */
 function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: string): boolean {
   const target = steps.find((step) => step.stepId === targetStepId);
   if (target === undefined) return false;
   if (target.status !== 'unvisited') return true;
   return steps.slice(0, target.index).every((step) => step.problemCount === 0);
+}
+
+/**
+ * Reveals and focuses one form control by issue item or DOM element id, expanding collapsed
+ * ancestor sections and navigating to reachable wizard steps when needed. Returns `true` when the
+ * target was focused or a cross-step reveal was scheduled, and `false` otherwise.
+ */
+export type RevealTarget = (target: RenderErrorInput | string, stepId?: string) => boolean;
+
+/**
+ * Returns a session-scoped `RevealTarget` callback coordinated through `useRevealCoordinator()`.
+ *
+ * Handles same-step focus, collapsed section expansion, and cross-step wizard navigation across
+ * both sibling mount orders (`<ErrorSummary /><RenderedForm />` and `<RenderedForm /><ErrorSummary />`)
+ * as well as custom `LayoutComponents.step` implementations that do not mount the default
+ * `StepView`. Clears its own pending request on unmount so teardown never leaves stale state.
+ */
+export function useRevealTarget(fields?: readonly CompiledField[]): RevealTarget {
+  const idPrefix = useIdPrefix();
+  const wizard = useWizard();
+  const reveal = useRevealCoordinator();
+  const stepByField = useFieldStepMap(fields);
+  const requestedSequence = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (requestedSequence.current !== undefined) {
+        reveal.clear(requestedSequence.current);
+      }
+    };
+  }, [reveal]);
+
+  useEffect(() => {
+    if (wizard.stepId === undefined) return;
+    const pending = reveal.peek(wizard.stepId);
+    if (pending === undefined || pending.phase !== 'pending') return;
+    if (revealAndFocusTarget(pending.targetId)) {
+      // Mark handled rather than claiming so a sibling `StepView` whose effect runs later in the
+      // same commit still sees the entry and suppresses its default step-heading focus.
+      reveal.markHandled(wizard.stepId);
+    }
+  }, [wizard.stepId, reveal]);
+
+  return useCallback(
+    (target: RenderErrorInput | string, explicitStepId?: string): boolean => {
+      const targetId =
+        typeof target === 'string'
+          ? target
+          : (target.targetId ??
+            (target.fieldId === undefined ? undefined : fieldDomId(idPrefix, target.fieldId)));
+      if (targetId === undefined) return false;
+      if (revealAndFocusTarget(targetId)) return true;
+      const targetStepId =
+        explicitStepId ??
+        (typeof target === 'string'
+          ? undefined
+          : (target.stepId ??
+            (target.fieldId === undefined ? undefined : stepByField.get(target.fieldId))));
+      if (
+        targetStepId !== undefined &&
+        targetStepId !== wizard.stepId &&
+        isReachableWizardStep(wizard.steps, targetStepId)
+      ) {
+        requestedSequence.current = reveal.request(targetStepId, targetId);
+        wizard.setStepId(targetStepId);
+        return true;
+      }
+      return false;
+    },
+    [idPrefix, stepByField, wizard, reveal],
+  );
 }
 
 /** The heading level a container slot receives: the node's own when stated, else the enclosing level. */
@@ -481,7 +455,9 @@ function SectionView({
   const titleId = structuralId(idPrefix, node.nodeId, '.title');
   const title = titledOf(node.title);
   const className = node.kind === 'section' ? 'ax-section' : 'ax-group';
-  useEffect(() => {
+  // Attach in layout phase so a collapsed section on a newly entered wizard step receives
+  // `REVEAL_TARGET_EVENT` even when an earlier sibling's `useRevealTarget` effect runs first.
+  useLayoutEffect(() => {
     if (!node.collapsible) return;
     const body = bodyRef.current;
     if (body === null) return;
@@ -613,7 +589,9 @@ function WizardView({
       <p role="status" data-step-status="">
         {announcement}
       </p>
-      {current === undefined ? null : <StepView node={current} translate={translate} />}
+      {current === undefined ? null : (
+        <NodeView node={current} translate={translate} enclosingLevel={current.level} />
+      )}
     </div>
   );
 }
@@ -626,6 +604,7 @@ function StepView({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const idPrefix = useIdPrefix();
+  const reveal = useRevealCoordinator();
   const titleId = structuralId(idPrefix, node.nodeId, '.title');
   const title = useRef<HTMLHeadingElement | null>(null);
   // The step this instance last showed. Arriving at another step moves focus to its heading, so
@@ -633,12 +612,17 @@ function StepView({
   // focus the host (or the fixture button) already set.
   const shown = useRef(node.stepId);
   useEffect(() => {
-    if (shown.current === node.stepId) return;
+    const moved = shown.current !== node.stepId;
     shown.current = node.stepId;
-    const pending = takePendingStepTarget(idPrefix);
-    if (pending !== undefined && revealAndFocusTarget(pending)) return;
-    title.current?.focus();
-  }, [node.stepId, idPrefix]);
+    const pending = reveal.claim(node.stepId);
+    if (pending !== undefined) {
+      if (pending.phase === 'handled') return;
+      if (revealAndFocusTarget(pending.targetId)) return;
+    }
+    if (moved) {
+      title.current?.focus();
+    }
+  }, [node.stepId, reveal]);
   return (
     <section className="ax-step" aria-labelledby={titleId} data-step={node.stepId}>
       {heading(node.level, titleId, node.title, title)}
@@ -1212,7 +1196,7 @@ function ErrorSummaryView({
    */
   readonly announcementSequence?: number;
   /** Reveals and focuses a target control across collapsed sections or reachable wizard steps. */
-  readonly onTargetActivate?: (targetId: string) => boolean;
+  readonly onTargetActivate?: (item: RenderErrorItem) => boolean;
 }): ReactElement {
   const copy = useHostCopy();
   return (
@@ -1252,7 +1236,7 @@ function ErrorSummaryView({
                       if (item.targetId === undefined) return;
                       const handled =
                         onTargetActivate !== undefined
-                          ? onTargetActivate(item.targetId)
+                          ? onTargetActivate(item)
                           : revealAndFocusTarget(item.targetId);
                       if (handled) event.preventDefault();
                     }}
@@ -1308,45 +1292,28 @@ export function useIssueList(
   const summary = useFormState();
   const copy = useHostCopy();
   const idPrefix = useIdPrefix();
+  const stepByField = useFieldStepMap(fields);
   const summaryId = structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, '');
-  const stated = useMemo(() => {
-    const waiting = splitWaiting(summary.unansweredBlockers);
-    // A decided failure the reveal policy is holding off its control is still a failure: the
-    // policy decides what a control paints, never whether a decided fact is one. Only a missing
-    // requirement joins the questions below.
-    const failures = blockingOf(
-      waiting.decided.length === 0
-        ? summary.visibleBlockers
-        : [...summary.visibleBlockers, ...waiting.decided],
-      summary.visibleBlockingErrors,
+  const host = extraItems === undefined || extraItems.length === 0 ? NO_EXTRA_ITEMS : extraItems;
+  const derived = useMemo(() => {
+    const safeTranslate: RenderTranslate = (key, params, options) =>
+      translateMessage(translate, key, params, options?.paramsWithheld, copy.withheldMessage);
+    return deriveIssueItems({
+      summary,
       fields,
-      translate,
+      translate: safeTranslate,
       copy,
       idPrefix,
-    );
-    const questions =
-      waiting.questions.length === 0
-        ? []
-        : unansweredOf(waiting.questions, fields, translate, copy, idPrefix);
-    // One list, built once: the failures first, then the questions still waiting.
-    return {
-      failureCount: failures.length,
-      items: [...failures, ...questions],
-    };
-  }, [summary, fields, translate, copy, idPrefix]);
-  const host = extraItems ?? NO_EXTRA_ITEMS;
-  // A host states its own list from its own state and may hand a fresh array on every paint, so
-  // the join is not memoised on that identity; the session's half keeps the one array it had.
-  const items: readonly RenderErrorInput[] =
-    host.length === 0 ? stated.items : [...stated.items, ...host];
-  useInvalidMarking(items);
+      stepByField,
+      extraItems: host,
+    });
+  }, [summary, fields, translate, copy, idPrefix, stepByField, host]);
+  useInvalidMarking(derived.items);
   return {
     summaryId,
-    items,
-    // A host states an issue because the record stands blocked by something the session cannot
-    // see, so its own entry is a decided failure rather than a question.
-    failed: stated.failureCount > 0 || host.length > 0,
-    count: items.length,
+    items: derived.items,
+    failed: derived.failed,
+    count: derived.count,
   };
 }
 
@@ -1586,16 +1553,12 @@ export function ErrorSummary({
 }): ReactElement | null {
   const summary = useFormState();
   const sessionFields = useFormFields();
-  const layout = useLayout();
-  const wizard = useWizard();
+  const claimVerdictAnnouncement = useClaimVerdictAnnouncement();
   const declarations = fields ?? sessionFields;
   // The extras are part of the one list, not a second list beside it: the summary paints, counts
   // and marks the items the host states exactly as it does the session's own.
   const issues = useIssueList(declarations, translate, extraItems);
-  // The refusal sequence this effect has already answered. `verdictSequence` is monotonic across
-  // repeated refusals and `reset()` boundaries while `verdictStated` clears on edits and passing
-  // submits, so every fresh refusal moves focus once and a keystroke never steals focus back.
-  const handledSequence = useRef(0);
+  const revealTarget = useRevealTarget(declarations);
   const idPrefix = useIdPrefix();
   const rendered = renderErrorSummary({
     errors: issues.items,
@@ -1605,30 +1568,12 @@ export function ErrorSummary({
     summaryId: issues.summaryId,
   });
   useEffect(() => {
-    return () => {
-      pendingStepTargets.delete(idPrefix);
-    };
-  }, [idPrefix]);
-  const activateTarget = (targetId: string): boolean => {
-    if (revealAndFocusTarget(targetId)) return true;
-    const targetStepId = stepIdForTarget(layout, declarations, idPrefix, targetId);
-    if (
-      targetStepId !== undefined &&
-      targetStepId !== wizard.stepId &&
-      isReachableWizardStep(wizard.steps, targetStepId)
-    ) {
-      pendingStepTargets.set(idPrefix, targetId);
-      wizard.setStepId(targetStepId);
-      return true;
-    }
-    return false;
-  };
-  useEffect(() => {
-    if (!summary.verdictStated || summary.verdictSequence === handledSequence.current) return;
-    handledSequence.current = summary.verdictSequence;
     // A submit that succeeded is not a refusal, even if a non-blocking failure remains. The
     // verdict is the summary's one answer to "may this be sent"; there is no second boolean.
-    if (summary.verdict === 'SUBMIT') return;
+    if (!summary.verdictStated || summary.verdict === 'SUBMIT') return;
+    // Session-scoped claim ensures one refused verdict is announced and focused once even when
+    // summaries remount or multiple summaries share the session.
+    if (!claimVerdictAnnouncement(summary.verdictSequence)) return;
     // A refused submit moves the reader to the first control that needs them once that pass has
     // committed, and the summary states the rest through its live region. A refusal with no
     // control to move to (a record blocker, a gate) still lands on the announcement rather than
@@ -1639,14 +1584,21 @@ export function ErrorSummary({
       return;
     }
     document.getElementById(issues.summaryId)?.focus();
-  }, [summary.verdictStated, summary.verdictSequence, summary.verdict, issues.summaryId, idPrefix]);
+  }, [
+    summary.verdictStated,
+    summary.verdictSequence,
+    summary.verdict,
+    issues.summaryId,
+    idPrefix,
+    claimVerdictAnnouncement,
+  ]);
   return rendered === undefined ? null : (
     <ErrorSummaryView
       items={rendered.items}
       failed={issues.failed}
       summaryId={issues.summaryId}
       announcementSequence={summary.verdictSequence}
-      onTargetActivate={activateTarget}
+      onTargetActivate={revealTarget}
     />
   );
 }
@@ -1657,295 +1609,4 @@ function firstInvalidControl(idPrefix: string): HTMLElement | undefined {
     if (element.id.startsWith(`${idPrefix}-`)) return element;
   }
   return undefined;
-}
-
-/**
- * Every decided failure as the summary states it, resolved to text.
- *
- * Blockers and visible binding errors make one list, because readiness is the union of them. A
- * field-named rule carries that name so the summary projection can prepend the field's label; a
- * missing required value is a `required` blocker whose declared
- * sentence is stated when it has one, and whose field and resolved row name are named in the
- * host's own sentence when it does not (naming the field again in the tree would announce
- * "Full name: Full name is required"). Binding errors supply any validation reason the blocker
- * list did not already state.
- *
- * A reason that appears in more than one list is stated once. A `required` blocker is collected
- * after the rule and gate reasons so the announcement keeps its order; a `validate` error is the
- * same failure a `rule` blocker already carries under its `(ruleId, messageKey)`; invalid values
- * and screens are stated from their blockers; and `access`/`row-key` never block.
- */
-function blockingOf(
-  blockers: readonly FormBlocker[],
-  errors: readonly FieldError[],
-  fields: readonly CompiledField[],
-  translate: RenderTranslate,
-  copy: HostCopy,
-  idPrefix: string,
-): readonly RenderErrorInput[] {
-  const labelOf = labelReaderOf(fields, translate);
-  const items: RenderErrorInput[] = [];
-  const required: RenderErrorInput[] = [];
-  const ruleKeys = new Set<string>();
-  const gateKeys = new Set<string>();
-  for (const blocker of blockers) {
-    // A required blocker states the host's own sentence, and its row name was resolved where the
-    // declaration's addressing is known. It is collected here and appended after the rule and
-    // gate reasons so the announcement keeps the order it had before the two lists were merged.
-    if (blocker.kind === 'required') {
-      required.push({
-        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-        // The artifact's own sentence wins when its requirement declared one: a control and the
-        // summary naming the same requirement must not state two different sentences for it.
-        message: declaredText(translate, blocker.messageKey, blocker.params, () =>
-          copy.required(labelOf(blocker.fieldId), blocker.rowName),
-        ),
-      });
-      continue;
-    }
-    // A cardinality failure carries no artifact message either, so the host states the count and
-    // the limit in its own words, naming the record they belong to.
-    if (blocker.kind === 'cardinality') {
-      const message = copy.cardinality(
-        labelOf(blocker.fieldId),
-        blocker.bound,
-        blocker.count,
-        blocker.limit,
-      );
-      if (message === undefined) continue;
-      // The sentence already names the field (the host's copy takes the label), so the item does
-      // not state `fieldId`: a `renderErrorSummary` given both would prepend the label a second
-      // time. The target is the records container, whose `fieldset` carries this same id.
-      items.push({ targetId: fieldDomId(idPrefix, blocker.fieldId), message });
-      continue;
-    }
-    if (blocker.kind === 'scale') {
-      // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
-      // hand-built artifact that omitted it names the field rather than inventing host copy.
-      items.push({
-        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-        message: declaredText(translate, blocker.messageKey, undefined, () => blocker.fieldId),
-      });
-      continue;
-    }
-    if (blocker.kind === 'media') {
-      items.push({
-        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-        message: copy.mediaConstraint(
-          labelOf(blocker.fieldId),
-          blocker.member,
-          blocker.limit,
-          blocker.value,
-        ),
-      });
-      continue;
-    }
-    if (blocker.kind === 'rowCount') {
-      items.push({
-        targetId: fieldDomId(idPrefix, blocker.fieldId),
-        message: copy.rowCount(
-          labelOf(blocker.fieldId),
-          blocker.expected,
-          blocker.actual,
-          blocker.source,
-          blocker.reason,
-          blocker.ceiling,
-        ),
-      });
-      continue;
-    }
-    if (blocker.kind === 'invalidOption') {
-      items.push({
-        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-        message: copy.invalidValue(labelOf(blocker.fieldId)),
-      });
-      continue;
-    }
-    if (blocker.kind === 'unavailableOption') {
-      items.push({
-        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-        message: declaredText(translate, blocker.messageKey, blocker.params, () =>
-          copy.unavailableOption(labelOf(blocker.fieldId)),
-        ),
-      });
-      continue;
-    }
-    if (blocker.kind === 'screen') {
-      items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
-      for (const reason of blocker.reasons) {
-        items.push({ message: translate(reason.messageKey, reason.params) });
-      }
-      continue;
-    }
-    if (blocker.kind === 'gate') {
-      gateKeys.add(gateKeyOf(blocker.gateId, blocker.itemId));
-      // A gate item names the record, not a control: the sentence is the item's whole answer.
-      items.push({ message: translate(blocker.messageKey, blocker.params) });
-      continue;
-    }
-    ruleKeys.add(ruleKeyOf(blocker.ruleId, blocker.messageKey));
-    items.push({
-      ...(blocker.fieldId === undefined
-        ? {}
-        : {
-            fieldId: blocker.fieldId,
-            // A field-named check links at the control it is about, at this field's own row when
-            // the rule is one row's: the element id, not the binding key, because a natural row
-            // key is user text and an IDREF is not.
-            targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          }),
-      message: translate(blocker.messageKey, blocker.params),
-    });
-  }
-  for (const error of errors) {
-    switch (error.kind) {
-      case 'required':
-        // Already stated by the host's own sentence in `missingRequired`.
-        break;
-      case 'cardinality':
-        // Already stated from the blocker list, where the field it belongs to is named.
-        break;
-      case 'validate':
-      case 'deferred':
-        if (ruleKeys.has(ruleKeyOf(error.ruleId, error.messageKey))) break;
-        items.push({ message: translate(error.messageKey, error.params) });
-        break;
-      case 'invalid-value':
-        // Already stated from the invalidOption blocker, which names the field and its row.
-        break;
-      case 'screen':
-        // Already stated from the screen blocker, including each declared reason.
-        break;
-      case 'gate':
-        if (gateKeys.has(gateKeyOf(error.gateId, error.itemId))) break;
-        items.push({ message: translate(error.messageKey, error.params) });
-        break;
-      case 'access':
-      case 'row-key':
-        // UI consistency, never a refusal: neither stops a submission.
-        break;
-      default:
-        assertNeverErrorKind(error);
-    }
-  }
-  items.push(...required);
-  return items;
-}
-
-/** One requirement nobody has answered yet, as the runtime states it. */
-type RequiredBlocker = Extract<FormBlocker, { readonly kind: 'required' }>;
-
-/**
- * The two halves of one blocker list, by what the summary can honestly call them.
- *
- * The reveal policy decides what a *control* paints; it does not decide what a fact is. A missing
- * required value is the one blocker the reader has not been asked for yet, so it is stated in the
- * host's "not answered" words. Every other kind is a decided failure about a value the record
- * already holds, so the summary states it as the failure it is even while its control is quiet.
- */
-function splitWaiting(waiting: readonly FormBlocker[]): {
-  readonly decided: readonly FormBlocker[];
-  readonly questions: readonly RequiredBlocker[];
-} {
-  const decided: FormBlocker[] = [];
-  const questions: RequiredBlocker[] = [];
-  for (const blocker of waiting) {
-    if (blocker.kind === 'required') questions.push(blocker);
-    else decided.push(blocker);
-  }
-  return { decided, questions };
-}
-
-/**
- * The requirements still waiting for an answer, one line each.
- *
- * A requirement nobody has answered is a question, not a failure, so each line states that in
- * the host's own words and links to the control that would answer it.
- */
-function unansweredOf(
-  blockers: readonly RequiredBlocker[],
-  fields: readonly CompiledField[],
-  translate: RenderTranslate,
-  copy: HostCopy,
-  idPrefix: string,
-): readonly RenderErrorInput[] {
-  const labelOf = labelReaderOf(fields, translate);
-  return blockers.map((blocker) => ({
-    targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-    // The artifact's own sentence wins when the requirement declared one; the host's generic
-    // sentence exists for a requirement the artifact states no message for.
-    message: declaredText(translate, blocker.messageKey, blocker.params, () =>
-      copy.notAnswered(labelOf(blocker.fieldId), blocker.rowName),
-    ),
-  }));
-}
-
-/** The element id of one field's control, or of one row's, under this session's prefix. */
-function targetOf(idPrefix: string, fieldId: string, rowKey: string | number | undefined): string {
-  return fieldDomId(
-    idPrefix,
-    rowKey === undefined ? fieldKey({ fieldId }) : fieldKey({ fieldId, rowKey }),
-  );
-}
-
-/**
- * The sentence an artifact declared for a fact, or the host's own words when it declared none.
- *
- * A requirement, an unavailable option and a scale bound each let the artifact state the words;
- * the host's copy is the fallback for the facts that carry no message by design. One path means a
- * control and the summary that names it cannot state two different sentences for one reason.
- */
-function declaredText(
-  translate: RenderTranslate,
-  messageKey: string | undefined,
-  params: Readonly<Record<string, WireValue>> | undefined,
-  fallback: () => string,
-): string {
-  return messageKey === undefined ? fallback() : translate(messageKey, params);
-}
-
-/**
- * One reader of declared labels for this artifact, resolved through the host's translate.
- *
- * A field the artifact declared no label for is named by its identifier, which is the only name
- * left. Nested declarations are indexed once and read many times, because every blocked row and
- * member asks for the same label.
- */
-function labelReaderOf(
-  fields: readonly CompiledField[],
-  translate: RenderTranslate,
-): (fieldId: string) => string {
-  const labels = labelKeysOf(fields);
-  return (fieldId) => {
-    const key = labels.get(fieldId);
-    return key === undefined ? fieldId : translate(key);
-  };
-}
-
-/** Every declared field's label key, a repeating record's members included. */
-function labelKeysOf(fields: readonly CompiledField[]): ReadonlyMap<string, string> {
-  const labels = new Map<string, string>();
-  const visit = (declarations: readonly CompiledField[]): void => {
-    for (const field of declarations) {
-      if (field.labelKey !== undefined) labels.set(field.fieldId, field.labelKey);
-      if (field.fields !== undefined) visit(field.fields);
-    }
-  };
-  visit(fields);
-  return labels;
-}
-
-/** The identity a rule failure shares between the blocker list and the binding errors. */
-function ruleKeyOf(ruleId: string, messageKey: string): string {
-  return `${ruleId}\u0000${messageKey}`;
-}
-
-/** The identity a gate item shares between the blocker list and the binding errors. */
-function gateKeyOf(gateId: string, itemId: string): string {
-  return `${gateId}\u0000${itemId}`;
-}
-
-/** A union arm the compiler proves unreachable. */
-function assertNeverErrorKind(value: never): never {
-  throw new Error(`unreachable field error: ${JSON.stringify(value)}`);
 }

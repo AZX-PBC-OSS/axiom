@@ -20,4 +20,5 @@ export type {
 } from './refusals.js';
 export { datasetRefusal, undeclaredDataset } from './datasets.js';
 export { auditSignatures } from './signatures.js';
-export { auditWrites } from './writes.js';
+export { auditWrites, collectUnattestedWriteOnly } from './writes.js';
+export type { UnattestedWriteOnlyRefusal } from './writes.js';

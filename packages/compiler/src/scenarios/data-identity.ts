@@ -1,6 +1,10 @@
 import { AxiomError } from '@azx-pbc/axiom-runtime';
 import { resolveDatasetPins } from '@azx-pbc/axiom-runtime/lookup';
-import type { ResolvedDatasetPin } from '@azx-pbc/axiom-runtime/lookup';
+import type {
+  BoundDatasetPin,
+  MissedDatasetPin,
+  ResolvedDatasetPin,
+} from '@azx-pbc/axiom-runtime/lookup';
 import type { CompiledSchema, LookupTableDocument } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -13,17 +17,16 @@ import type { CompiledSchema, LookupTableDocument } from '@azx-pbc/axiom-runtime
  * data its record was judged under, so the miss is returned rather than refused.
  */
 
-/** A pin the supplied documents do not answer, with the reason they do not. */
-export type MissedDatasetPin = Extract<ResolvedDatasetPin, { readonly reason: unknown }>;
-
 /**
- * The pins the artifact states, misses included, and the subset nothing answers.
+ * The pins the artifact states, misses included, and the single-pass partition into bound pins
+ * and misses.
  *
  * Module-local: a caller reads the pins through `DataIdentityRead`, and no consumer outside this
  * module names the shape, so exporting it would be surface nobody can use.
  */
 interface DataIdentity {
   readonly pins: readonly ResolvedDatasetPin[];
+  readonly bound: readonly BoundDatasetPin[];
   readonly misses: readonly MissedDatasetPin[];
 }
 
@@ -39,7 +42,15 @@ export function readDataIdentity(
 ): DataIdentityRead {
   try {
     const pins = resolveDatasetPins(compiled, documents);
-    return { ok: true, identity: { pins, misses: pins.filter(isMissedPin) } };
+    // Partition once without casts so callers that require all pins bound receive `BoundDatasetPin[]`
+    // directly while suite runs keep the full `ResolvedDatasetPin[]` list including misses.
+    const bound: BoundDatasetPin[] = [];
+    const misses: MissedDatasetPin[] = [];
+    for (const pin of pins) {
+      if ('reason' in pin) misses.push(pin);
+      else bound.push(pin);
+    }
+    return { ok: true, identity: { pins, bound, misses } };
   } catch (cause) {
     if (!(cause instanceof AxiomError)) throw cause;
     return {
@@ -47,11 +58,6 @@ export function readDataIdentity(
       detail: `the tables this artifact pins cannot be installed: ${cause.message}`,
     };
   }
-}
-
-/** Whether a pin states the reason its pinned version could not be answered. */
-function isMissedPin(pin: ResolvedDatasetPin): pin is MissedDatasetPin {
-  return 'reason' in pin;
 }
 
 /** The one sentence naming every pinned version no supplied document answers. */

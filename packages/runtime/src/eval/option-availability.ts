@@ -21,6 +21,7 @@ import { optionCodeValue } from './options.js';
 import { withoutUnreadableMembers } from './reader/member-access.js';
 import { bindRow, restoreRow, saveRow, statedRowKey } from './rule/current-row.js';
 import {
+  paramsMembers,
   paramsOf,
   rowIdentityStateable,
   withScopedDelivery,
@@ -618,7 +619,7 @@ function availabilityOf(
     ...(option.unavailableMessageKey === undefined
       ? {}
       : { messageKey: option.unavailableMessageKey }),
-    ...(params === undefined ? {} : { params }),
+    ...paramsMembers(params),
     ...(alternatives.suggestions.length === 0 ? {} : { suggestions: alternatives.suggestions }),
   };
 }

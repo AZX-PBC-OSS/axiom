@@ -302,6 +302,17 @@ export interface RuleExplanation {
   readonly kind: RuleKind;
   readonly scope: RuleResult['scope'];
   readonly status: RuleResult['status'];
+  /** The declared target or array field of the rule, when declared (`RULES-1.1.10`). */
+  readonly fieldId?: string;
+  /** The row member an item-scoped rule writes or constrains, when declared (`RULES-1.1.11`). */
+  readonly targetFieldId?: string;
+  /** The companion override field of a `defaultCompute` rule, when declared (`RULES-2.1.8`). */
+  readonly overrideFieldId?: string;
+  /**
+   * Present as `true` when this result came from a `defaultCompute` rule whose companion override
+   * was active (`RULES-2.1.8`). Absent on sealed `RuleResult` to preserve `reportHash` stability.
+   */
+  readonly overridden?: true;
   readonly rowKey?: string | number;
   readonly reads: readonly FieldRef[];
   readonly dependsOnRules: readonly string[];
@@ -330,14 +341,24 @@ export function explanationOf(state: EvaluationState): EvaluationExplanation {
   const dependencyById = dependencies.ok
     ? new Map(dependencies.report.rules.map((entry) => [entry.ruleId, entry]))
     : undefined;
+  const overridden = new Set<RuleResult>();
+  for (const outcome of state.ruleOutcomes.values()) {
+    if (outcome.overridden === undefined) continue;
+    for (const result of outcome.overridden) overridden.add(result);
+  }
   const rules: RuleExplanation[] = report.rules.map((result) => {
     const dependency = dependencyById?.get(result.ruleId);
+    const rule = state.prepared.ruleById.get(result.ruleId);
     return {
       ruleId: result.ruleId,
       ruleHash: result.ruleHash,
       kind: result.kind,
       scope: result.scope,
       status: result.status,
+      ...(rule?.fieldId === undefined ? {} : { fieldId: rule.fieldId }),
+      ...(rule?.targetFieldId === undefined ? {} : { targetFieldId: rule.targetFieldId }),
+      ...(rule?.overrideFieldId === undefined ? {} : { overrideFieldId: rule.overrideFieldId }),
+      ...(overridden.has(result) ? { overridden: true as const } : {}),
       ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
       reads: result.fields ?? [],
       dependsOnRules: dependency?.dependsOnRules ?? [],

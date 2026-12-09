@@ -480,6 +480,10 @@
         "params": {
           "$ref": "#/$defs/params"
         },
+        "paramsWithheld": {
+          "description": "RULES-1.1.8 Present as `true` when at least one declared message parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
+        },
         "fields": {
           "type": "array",
           "items": {
@@ -538,6 +542,20 @@
               "status": {
                 "const": "FAIL"
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
             }
           }
         }
@@ -734,6 +752,10 @@
         "params": {
           "$ref": "#/$defs/params"
         },
+        "paramsWithheld": {
+          "description": "RULES-1.1.8 Present as `true` when at least one declared item parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
+        },
         "fields": {
           "type": "array",
           "items": {
@@ -741,6 +763,22 @@
           }
         }
       },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "gateOverride": {
@@ -792,8 +830,28 @@
         },
         "params": {
           "$ref": "#/$defs/params"
+        },
+        "paramsWithheld": {
+          "description": "RULES-1.1.8 Present as `true` when at least one declared reason parameter was omitted because its expression read a `write_only` or otherwise withheld binding; absent when all parameters resolved or omission was not caused by withholding.",
+          "const": true
         }
       },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "paramsWithheld"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "diagnosticCode": {

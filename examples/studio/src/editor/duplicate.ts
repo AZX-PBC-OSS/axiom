@@ -4,7 +4,6 @@ import type {
   AuthoringDocument,
   AuthoringField,
   AuthoringSuggestionOperation,
-  AuthoringSuggestedRef,
   AuthoringTestCase,
   EditFieldSpec,
   FieldDeclarationSpec,
@@ -696,7 +695,7 @@ function copyOperation(
 }
 
 /** One binding, addressed to the copy when it named the source. */
-function rebind<Binding extends AuthoringSuggestedRef>(
+function rebind<Binding extends { readonly fieldId: string }>(
   binding: Binding,
   from: string,
   to: string,

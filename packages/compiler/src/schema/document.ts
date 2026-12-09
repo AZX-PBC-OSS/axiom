@@ -4,6 +4,7 @@ import {
   isDurationUnit,
   isItemPrimitive,
   isRecord,
+  toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -527,8 +528,7 @@ export function declaredContextRoots(
   for (const root of listAt(context, 'roots')) {
     if (!isRecord(root)) continue;
     const declaration = documentContextRoot(root);
-    if (declaration !== undefined)
-      declared.set(declaration.path.replace(/^context\./, ''), declaration);
+    if (declaration !== undefined) declared.set(toContextRootKey(declaration.path), declaration);
   }
   return declared;
 }

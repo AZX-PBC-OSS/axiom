@@ -85,7 +85,7 @@ export interface SchemaLocaleOptions {
    * theirs rather than show them a language they cannot read: the refusal is
    * `unsupported_tag`, which the caller reports.
    */
-  readonly strict?: boolean;
+  readonly strict?: boolean | undefined;
 }
 
 /** The part of a compiled document locale selection reads. */

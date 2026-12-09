@@ -434,7 +434,7 @@ function SignaturePreviewInput(props: {
       .filter((id): id is string => id !== undefined)
       .join(' ') || undefined;
   const signature = signatureOf(props.field.value);
-  const maySign = props.field.enabled && props.field.access === 'read_write';
+  const maySign = props.field.maySign;
   const ref = {
     fieldId: props.field.fieldId,
     ...(props.rowKey === undefined ? {} : { rowKey: props.rowKey }),

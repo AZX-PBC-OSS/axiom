@@ -157,7 +157,11 @@ describe('a per-row writer owns its cell', () => {
       {},
     );
     expect(memberRow(kept).value).toEqual({ kind: 'value', value: 999 });
-    // The report records the stored value the override keeps, so the entry states it too.
-    expect(memberRow(kept).computation).toEqual({ kind: 'value', value: 999 });
+    // The report records the stored value the override keeps, and the sideband marks it overridden.
+    expect(memberRow(kept).computation).toEqual({
+      kind: 'value',
+      value: 999,
+      overridden: true,
+    });
   });
 });

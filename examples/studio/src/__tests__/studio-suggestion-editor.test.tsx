@@ -2,7 +2,12 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildDocument } from '@azx-pbc/axiom-builder';
-import type { AuthoringDocument, AuthoringRule, SuggestionSpec } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoringDocument,
+  AuthoringRule,
+  AuthoringSuggestionOperation,
+  SuggestionSpec,
+} from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
 import { StudioCopyContext, studioCopy } from '../copy.js';
 import { SuggestionEditor } from '../editor/SuggestionEditor.js';
@@ -202,13 +207,35 @@ const WRITE: SuggestionSpec = {
 function expectCompiles(alternative: SuggestionSpec, rule: AuthoringRule): void {
   const labelKey = `test.${rule.ruleId}.suggestion`;
   const label = alternative.label;
+  const operations: readonly AuthoringSuggestionOperation[] = alternative.operations.map((op) => {
+    switch (op.kind) {
+      case 'append':
+      case 'removeRow':
+        return op;
+      case 'value': {
+        const ref =
+          op.ref.rowKey === undefined
+            ? { fieldId: op.ref.fieldId }
+            : { fieldId: op.ref.fieldId, rowKey: op.ref.rowKey };
+        return { kind: 'value', ref, value: op.value };
+      }
+      case 'null':
+      case 'remove': {
+        const ref =
+          op.ref.rowKey === undefined
+            ? { fieldId: op.ref.fieldId }
+            : { fieldId: op.ref.fieldId, rowKey: op.ref.rowKey };
+        return { kind: op.kind, ref };
+      }
+    }
+  });
   const candidate: AuthoringDocument = {
     ...document,
     rules: [
       ...(document.rules ?? []),
       {
         ...rule,
-        suggests: [{ labelKey, operations: alternative.operations }],
+        suggests: [{ labelKey, operations }],
       },
     ],
     messages: {

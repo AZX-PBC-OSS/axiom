@@ -68,10 +68,18 @@ binder.
 [RULES-1.1.8] `messageKey` and each `params` entry resolve to declared messages and expressions. An
 unresolved key or a `params` value of the wrong type is a compile error. A `params` value in a report
 is a wire value: the evaluator re-reads every parameter through the wire reader before sealing, and a
-parameter it cannot state — an undecided operand, a value outside `WireValue`, or a value access
-withholds — makes the whole payload absent and is reported as an `ENGINE_ERROR` diagnostic. A message
+parameter it cannot state — an expression error or a value outside `WireValue` — makes the whole
+payload absent and is reported as an `ENGINE_ERROR` diagnostic. An absent or undetermined operand
+likewise makes the whole payload absent without replacing the rule's verdict. When any parameter is
+omitted because its expression read a `write_only` or otherwise withheld binding (including a
+hidden-and-excluded field, an access-withheld field, a server-redacted field, or a session-written
+`write_only` value, directly or through a binder), the whole `params` payload is omitted and the
+result (`RuleResult`, `GateItemResult`, `ScreenReason`, and derived message, blocker, undetermined
+check, and unavailable-option surfaces) MUST state `paramsWithheld: true`. When all parameters
+resolve or the omission was not caused by withholding, `paramsWithheld` MUST be omitted so sealed
+reports without withheld arguments keep identical canonical bytes and `reportHash`. A message
 argument is therefore never a value the report's own restricted reader would refuse
-(`CANON-3.1.5`).
+(`CANON-3.1.5`, `ACCESS-1.3.4`).
 
 [RULES-1.1.9] `no_blocking(kind)` reads every block rule of that kind other than the rule asking the
 question, so a `warn` or `info` rule of the same kind may `FAIL` without making it `false`. It is a

@@ -42,7 +42,7 @@ import { describeDatasetCommand } from './steps.js';
  */
 export interface DatasetStoreOptions {
   /** The pin the schema states, so the state reports whether its bytes still answer it. */
-  readonly pin?: DatasetPin;
+  readonly pin?: DatasetPin | undefined;
 }
 
 /** What the dataset store's state adds to the shared authoring state. */

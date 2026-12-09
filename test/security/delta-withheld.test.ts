@@ -94,7 +94,7 @@ describe('a delta never spells a value the access answer withheld', () => {
     // The positive control: the blocker this case is about really is in the delta, so "no
     // canary" is an answer about the payload and not about an empty list.
     expect(delta.addedBlockers).toEqual([
-      { kind: 'rule', ruleId: 'r_contract', messageKey: 'm.contract' },
+      { kind: 'rule', ruleId: 'r_contract', messageKey: 'm.contract', paramsWithheld: true },
     ]);
     expect(canonicalizeRestricted(delta)).not.toContain(CANARY);
   });

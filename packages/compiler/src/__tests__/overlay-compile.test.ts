@@ -525,3 +525,38 @@ describe('both tiers compose offline', () => {
     expect(report.composition).toEqual(result.composition);
   });
 });
+
+describe('context root prefix normalization across overlays', () => {
+  it('composes identical bare and context.-prefixed roots while preserving the earlier authored path verbatim', () => {
+    const baseWithPrefixed = {
+      ...BASE,
+      context: { roots: [{ path: 'context.tenant', primitive: 'string' }] },
+    };
+    const result = compileOverlay(JSON.stringify(baseWithPrefixed), [
+      overlay('tenant', {
+        schemaVersion: 4,
+        context: { roots: [{ path: 'tenant', primitive: 'string' }] },
+      }),
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.schema.context?.roots).toEqual([{ path: 'context.tenant', primitive: 'string' }]);
+  });
+
+  it('refuses conflicting context root declarations across bare and context.-prefixed spellings', () => {
+    const baseWithBare = {
+      ...BASE,
+      context: { roots: [{ path: 'tenant', primitive: 'string' }] },
+    };
+    const result = compileOverlay(JSON.stringify(baseWithBare), [
+      overlay('tenant', {
+        schemaVersion: 4,
+        context: { roots: [{ path: 'context.tenant', primitive: 'integer' }] },
+      }),
+    ]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics[0]?.code).toBe('OVERLAY_REFUSED');
+    expect(detailOf(result.diagnostics)).toContain('redeclares context root `context.tenant`');
+  });
+});

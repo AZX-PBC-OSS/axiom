@@ -10,7 +10,6 @@ import type {
   RuleResult,
   ScreenReason,
   Severity,
-  WireValue,
 } from '../../model/types.js';
 import { DEFERRED, UNKNOWN } from '../../model/types.js';
 import type { BudgetExceededError } from '../budget.js';
@@ -30,12 +29,14 @@ import {
   computedUndetermined,
   failedResult,
   fieldRefsOf,
+  NO_PARAMS,
   outcomeResult,
+  paramsMembers,
   paramsOf,
   recordAlternativeBudget,
   withScopedQuote,
 } from './result.js';
-import type { PayloadOwner, RuleBody } from './result.js';
+import type { ParamsEvaluation, PayloadOwner, RuleBody } from './result.js';
 import { deferredScreen, derivedScreenReasons, screenReasons } from './screen.js';
 import type { EvaluationState, RuleEvaluation } from './state.js';
 import type { EvaluatedAlternatives } from '../suggestions.js';
@@ -172,11 +173,9 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
     // Install the quoting answer once for the whole item rule rather than once per row so
     // `keysByOrigin` and the scope resolver are shared across every row and any comprehension
     // opened inside a row inherits it through `enterBinderScope`.
-    return {
-      results: withScopedQuote(state, () =>
-        evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
-      ),
-    };
+    return withScopedQuote(state, () =>
+      evaluateItemRule(state, rule, (itemRule) => evaluateBody(state, itemRule)),
+    );
   }
 
   const body = withScopedQuote(state, () => evaluateBody(state, rule));
@@ -184,6 +183,7 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
     results: [body.result],
     ...(body.gate === undefined ? {} : { gate: body.gate }),
     ...(body.screen === undefined ? {} : { screen: body.screen }),
+    ...(body.overridden === true ? { overridden: new Set([body.result]) } : {}),
   };
 }
 
@@ -217,7 +217,7 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
   const severity: Severity = rule.severity ?? 'block';
   const fields = fieldRefsOf(state, state.prepared.ruleFields.get(rule) ?? []);
   const withFields = fields.length === 0 ? {} : { fields };
-  let params: Readonly<Record<string, WireValue>> | undefined;
+  let params: ParamsEvaluation = NO_PARAMS;
   const result = (
     status: Outcome,
     extra: Partial<RuleResult> = {},
@@ -296,7 +296,10 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
       }
       if (resolved.value.kind === 'undetermined') {
         const { status, extra } = computedUndetermined(resolved.value.sentinel);
-        return { result: result(status, extra) };
+        return {
+          result: result(status, extra),
+          ...(resolved.overridden === true ? { overridden: true as const } : {}),
+        };
       }
       // A written value is still a value this device was given: the report may state it only
       // where delivery would state the field, `[ACCESS-7.1.6]`. `allowMaskedRead` widens
@@ -304,7 +307,10 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
       // `mayRead`; a container the target sits under, and a host redaction, withhold it too.
       const rowKey = rule.scope === 'item' ? state.currentRowKey : undefined;
       const deliverable = written === undefined || writtenDeliverable(state, written, rowKey);
-      return { result: result('PASS', deliverable ? { value: resolved.value.value } : {}) };
+      return {
+        result: result('PASS', deliverable ? { value: resolved.value.value } : {}),
+        ...(resolved.overridden === true ? { overridden: true as const } : {}),
+      };
     }
     case 'gate': {
       if (rule.gate === undefined) {
@@ -321,7 +327,7 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
         return gateItem(
           item,
           outcomeOf(state, rule, item.expr, item.itemId),
-          itemParams[itemIndex],
+          itemParams[itemIndex] ?? NO_PARAMS,
           itemFields,
         );
       });
@@ -385,7 +391,7 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
         declared.push({
           code: reason.code,
           messageKey: reason.messageKey,
-          ...(reasonParams === undefined ? {} : { params: reasonParams }),
+          ...paramsMembers(reasonParams),
         });
       }
       const reasons = screenReasons(

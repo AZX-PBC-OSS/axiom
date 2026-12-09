@@ -24,6 +24,7 @@ In executable documentation examples, assert an expected error with `error(CODE)
 | [`SIGNATURE_COVER_EXCLUDED`](#signature_cover_excluded) | runtime | block |
 | [`LATE_BOUND_TYPE_MISMATCH`](#late_bound_type_mismatch) | runtime | block |
 | [`UNKNOWN_SCHEMA_VERSION`](#unknown_schema_version) | runtime | block |
+| [`CLIENT_ARTIFACT_AT_SERVER_TIER`](#client_artifact_at_server_tier) | runtime | block |
 | [`EXPR_PARSE_ERROR`](#expr_parse_error) | compile | block |
 | [`TYPE_MISMATCH`](#type_mismatch) | compile | block |
 | [`UNKNOWN_IDENTIFIER`](#unknown_identifier) | compile | block |
@@ -144,6 +145,16 @@ In executable documentation examples, assert an expected error with `error(CODE)
 - **Cause:** A stored signature records a schema version the host catalogue does not retain, so the declarations that locate its covered values cannot be resolved.
 - **Minimal example:** Verifying a signature recorded at schema version 2 with a catalogue that retains only version 1.
 - **Fix:** Install the published artifact for the recorded schema version in the host catalogue, or retain that version for as long as its signatures must verify.
+
+### `CLIENT_ARTIFACT_AT_SERVER_TIER`
+
+- **Stage:** runtime
+- **Default severity:** block
+- **Message key:** `runtime.client_artifact_at_server_tier`
+- **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
+- **Cause:** A compiled client artifact was passed to a server-tier evaluation. A client artifact carries deferred stubs for server-tier rules, so evaluating it at the server tier would credit stubs as checks that ran.
+- **Minimal example:** Calling `evaluate(clientArtifact, input, { tier: "server" })` with an artifact whose `target` is `"client"`.
+- **Fix:** Pass the server-tier artifact when evaluating at the server tier, or pass `tier: "client"` when evaluating a client artifact.
 
 ## Compile problem codes
 

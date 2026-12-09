@@ -18,6 +18,7 @@ import {
   admitsOptions,
   describe,
   fail,
+  hasDefinedOwn,
   onlyMembers,
   readAnnotations,
   readBoolean,
@@ -76,7 +77,7 @@ function readOptionSource(
   record: Readonly<Record<string, unknown>>,
   path: string,
 ): OptionSource | undefined {
-  if (!Object.hasOwn(record, 'optionSource')) return undefined;
+  if (!hasDefinedOwn(record, 'optionSource')) return undefined;
   const source = readRecord(
     draftIn,
     record['optionSource'],
@@ -88,7 +89,7 @@ function readOptionSource(
   if (kind === 'host') {
     onlyMembers(draftIn, source, ['kind', 'sourceId', 'dependsOn'], `${path}.optionSource`);
     const sourceId = readIdentifier(draftIn, source, 'sourceId', `${path}.optionSource`);
-    const dependsOn = Object.hasOwn(source, 'dependsOn')
+    const dependsOn = hasDefinedOwn(source, 'dependsOn')
       ? readIdentifierList(
           draftIn,
           source['dependsOn'],
@@ -157,15 +158,15 @@ export function readFieldSpec(
   const itemPrimitive = readOptionalChoice(draftIn, spec, 'items', path, ITEM_PRIMITIVES);
   const currency = readOptionalText(draftIn, spec, 'currency', path);
   const scale = readOptionalInteger(draftIn, spec, 'scale', path);
-  const units = Object.hasOwn(spec, 'units')
+  const units = hasDefinedOwn(spec, 'units')
     ? readUnitList(draftIn, spec['units'], `${path}.units`, '`units`')
     : undefined;
   const unit = readOptionalDurationUnit(draftIn, spec, 'unit', path);
-  const step = Object.hasOwn(spec, 'step') ? readBound(draftIn, spec, 'step', path) : undefined;
-  const minimum = Object.hasOwn(spec, 'minimum')
+  const step = hasDefinedOwn(spec, 'step') ? readBound(draftIn, spec, 'step', path) : undefined;
+  const minimum = hasDefinedOwn(spec, 'minimum')
     ? readBound(draftIn, spec, 'minimum', path)
     : undefined;
-  const maximum = Object.hasOwn(spec, 'maximum')
+  const maximum = hasDefinedOwn(spec, 'maximum')
     ? readBound(draftIn, spec, 'maximum', path)
     : undefined;
   const minimumMessage = readOptionalLiteral(draftIn, spec, 'minimumMessage', path);
@@ -187,7 +188,7 @@ export function readFieldSpec(
   // A coverage list is read as the metaschema states it — identifiers, no duplicates, never
   // empty — and passed through whatever the primitive: the compiler refuses it on a field that
   // is not a `signature_capture`, at the document path, rather than the store dropping it.
-  const covers = Object.hasOwn(spec, 'covers')
+  const covers = hasDefinedOwn(spec, 'covers')
     ? readIdentifierList(draftIn, spec['covers'], `${path}.covers`, '`covers`')
     : undefined;
   // A member tree is read only where the primitive admits one, so a scalar that states extra
@@ -213,7 +214,7 @@ export function readFieldSpec(
         'a record declares at least one member in `members`; the metaschema states `minItems: 1`',
       );
     }
-  } else if (Object.hasOwn(spec, 'members')) {
+  } else if (hasDefinedOwn(spec, 'members')) {
     fail(
       draftIn,
       `${path}.members`,
@@ -416,7 +417,7 @@ function readOptionSpecs(
   record: Readonly<Record<string, unknown>>,
   path: string,
 ): readonly AddOptionSpec[] | undefined {
-  if (!Object.hasOwn(record, 'options')) return undefined;
+  if (!hasDefinedOwn(record, 'options')) return undefined;
   const value = record['options'];
   if (!Array.isArray(value) || value.length === 0) {
     return fail(draftIn, `${path}.options`, 'an option domain states at least one option');
@@ -446,7 +447,7 @@ function readMembers(
   what: string,
   depth: number,
 ): readonly [MemberSpec, ...MemberSpec[]] | undefined {
-  if (!Object.hasOwn(record, 'members')) return undefined;
+  if (!hasDefinedOwn(record, 'members')) return undefined;
   const value = record['members'];
   if (!Array.isArray(value) || value.length === 0) {
     return fail(
@@ -535,7 +536,7 @@ export function readRecordArray(
   onlyMembers(
     draftIn,
     spec,
-    ['fieldId', 'label', 'rowKey', 'members', 'placement', 'colSpan', 'parent'],
+    ['fieldId', 'label', 'rowKey', 'members', 'placement', 'colSpan', 'parent', 'annotations'],
     path,
   );
   const fieldId = readIdentifier(draftIn, spec, 'fieldId', path);
@@ -550,6 +551,7 @@ export function readRecordArray(
   ] as const);
   const colSpan = readOptionalInteger(draftIn, spec, 'colSpan', path);
   const parent = readPath(draftIn, spec, 'parent', path);
+  const annotations = readAnnotations(draftIn, spec, path);
   if (colSpan !== undefined && (colSpan < 1 || colSpan > 4)) {
     fail(draftIn, `${path}.colSpan`, `\`colSpan\` is 1 to 4 columns; received ${String(colSpan)}`);
   }
@@ -577,6 +579,7 @@ export function readRecordArray(
     ...(placement === undefined ? {} : { placement }),
     ...(colSpan === undefined ? {} : { colSpan }),
     ...(parent === undefined ? {} : { parent }),
+    ...(annotations === undefined ? {} : { annotations }),
   };
 }
 

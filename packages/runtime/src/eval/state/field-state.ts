@@ -16,7 +16,7 @@ import type {
 import { ruleTargets } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import type { Presence } from '../expr/value.js';
-import { isRecord, isWireArray } from '../../model/values.js';
+import { isRecord, isWireArray, wireMembers } from '../../model/values.js';
 import { fractionalDigitCount, tryDecimalString } from '../../expr/decimal.js';
 import { ROW_COUNT_CEILING } from '../../model/types.js';
 import { mediaAcceptMatches } from '../../model/media.js';
@@ -182,14 +182,19 @@ export interface FieldMessage {
   readonly status: Exclude<Outcome, 'PASS'>;
   readonly messageKey: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
 }
 
 /** The value a writer produced for a field, or why a control has none. */
 export type FieldComputation =
   | { readonly kind: 'none' }
-  | { readonly kind: 'value'; readonly value: WireValue }
-  | { readonly kind: 'undetermined'; readonly status: Exclude<Outcome, 'PASS'> }
-  | { readonly kind: 'withheld' };
+  | { readonly kind: 'value'; readonly value: WireValue; readonly overridden?: true }
+  | {
+      readonly kind: 'undetermined';
+      readonly status: Exclude<Outcome, 'PASS'>;
+      readonly overridden?: true;
+    }
+  | { readonly kind: 'withheld'; readonly overridden?: true };
 
 /**
  * A value the record holds and its declaration refuses, `[ENGINE-7.1.5]`.
@@ -272,6 +277,7 @@ export interface FormRowState {
    */
   readonly requiredMessageKey?: string;
   readonly requiredParams?: Readonly<Record<string, WireValue>>;
+  readonly requiredParamsWithheld?: true;
   readonly messages: readonly FieldMessage[];
 }
 
@@ -339,6 +345,7 @@ export interface FormFieldState {
    */
   readonly requiredMessageKey?: string;
   readonly requiredParams?: Readonly<Record<string, WireValue>>;
+  readonly requiredParamsWithheld?: true;
   readonly options?: readonly FieldOption[];
   readonly optionSource?: OptionSource;
   /**
@@ -641,6 +648,7 @@ interface Requirement {
   /** The sentence the deciding `required` rule declared, when it declared one. */
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
 }
 
 /** The severity order readiness folds: a stricter rule outranks a looser one. */
@@ -1296,6 +1304,9 @@ function deriveField(
     ...(declared.requirement.params === undefined
       ? {}
       : { requiredParams: declared.requirement.params }),
+    ...(declared.requirement.paramsWithheld === true
+      ? { requiredParamsWithheld: declared.requirement.paramsWithheld }
+      : {}),
     ...(field.options === undefined ? {} : { options: field.options }),
     ...(field.optionSource === undefined ? {} : { optionSource: field.optionSource }),
     ...(unavailableOptions === undefined ? {} : { unavailableOptions }),
@@ -1570,6 +1581,7 @@ function requirementByRules(context: FieldContext, fieldId: string): Requirement
   let severity: Severity | undefined;
   let messageKey: string | undefined;
   let params: Readonly<Record<string, WireValue>> | undefined;
+  let paramsWithheld: true | undefined;
   for (const rule of context.rules.byField.get(fieldId) ?? []) {
     if (rule.kind !== 'required') continue;
     const result = resultOf(context, rule);
@@ -1581,6 +1593,7 @@ function requirementByRules(context: FieldContext, fieldId: string): Requirement
       if (messageKey === undefined && result.messageKey !== undefined) {
         messageKey = result.messageKey;
         params = result.params;
+        paramsWithheld = result.paramsWithheld;
       }
       continue;
     }
@@ -1598,6 +1611,7 @@ function requirementByRules(context: FieldContext, fieldId: string): Requirement
     ...(severity === undefined ? {} : { severity }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
+    ...(paramsWithheld === true ? { paramsWithheld } : {}),
   };
 }
 
@@ -1691,9 +1705,10 @@ function mediaConstraintsOf(
   const violations: MediaConstraintViolation[] = [];
   elements.forEach((element, index) => {
     if (element === null) return;
-    if (!isRecord(element)) return;
-    const mime = element['mime'];
-    const byteSize = element['byteSize'];
+    const members = wireMembers(element);
+    if (members === undefined) return;
+    const mime = members['mime'];
+    const byteSize = members['byteSize'];
     if (
       typeof mime !== 'string' ||
       typeof byteSize !== 'number' ||
@@ -1884,13 +1899,20 @@ function computationOf(
 ): FieldComputation {
   const result = writerResultOf(context, field);
   if (result === undefined) return { kind: 'none' };
-  if (result.status !== 'PASS') return { kind: 'undetermined', status: result.status };
+  const overridden = context.snapshot.overridden?.has(result) === true;
+  if (result.status !== 'PASS') {
+    return {
+      kind: 'undetermined',
+      status: result.status,
+      ...(overridden ? { overridden: true as const } : {}),
+    };
+  }
   // A PASS writer owns the field whether or not the report states its value. The report omits
   // the value of a target delivery withholds (`[ACCESS-7.1.6]`), and the entry must say the
   // value is withheld rather than that no rule produced one.
   return deliverable && result.value !== undefined
-    ? { kind: 'value', value: result.value }
-    : { kind: 'withheld' };
+    ? { kind: 'value', value: result.value, ...(overridden ? { overridden: true as const } : {}) }
+    : { kind: 'withheld', ...(overridden ? { overridden: true as const } : {}) };
 }
 
 /** The validate messages a field-scope rule raised for one field. */
@@ -1913,6 +1935,7 @@ function pushMessage(messages: FieldMessage[], result: RuleResult): void {
     status: result.status,
     messageKey: result.messageKey,
     ...(result.params === undefined ? {} : { params: result.params }),
+    ...(result.paramsWithheld === true ? { paramsWithheld: result.paramsWithheld } : {}),
   });
 }
 
@@ -2315,6 +2338,9 @@ function memberRowStates(
       ...(requirementMessage?.params === undefined
         ? {}
         : { requiredParams: requirementMessage.params }),
+      ...(requirementMessage?.paramsWithheld === true
+        ? { requiredParamsWithheld: requirementMessage.paramsWithheld }
+        : {}),
       messages: facts.messages,
     };
   });
@@ -2355,6 +2381,7 @@ function rowRuleFacts(
   let severity: Severity | undefined;
   let requiredMessageKey: string | undefined;
   let requiredParams: Readonly<Record<string, WireValue>> | undefined;
+  let requiredParamsWithheld: true | undefined;
   let enabled = true;
   const messages: FieldMessage[] = [];
   let computation: FieldComputation | undefined;
@@ -2385,6 +2412,7 @@ function rowRuleFacts(
           if (requiredMessageKey === undefined && result.messageKey !== undefined) {
             requiredMessageKey = result.messageKey;
             requiredParams = result.params;
+            requiredParamsWithheld = result.paramsWithheld;
           }
           break;
         }
@@ -2416,16 +2444,25 @@ function rowRuleFacts(
         if (computation !== undefined) break;
         const result = resultForRowOrRule(context, rule.ruleId, token);
         if (result === undefined) break;
+        const overridden = context.snapshot.overridden?.has(result) === true;
         if (result.status !== 'PASS') {
-          computation = { kind: 'undetermined', status: result.status };
+          computation = {
+            kind: 'undetermined',
+            status: result.status,
+            ...(overridden ? { overridden: true as const } : {}),
+          };
           break;
         }
         // As at field scope: a PASS writer owns the row whether or not the report states the
         // value, so a value delivery withholds is `withheld`, not `none`.
         computation =
           deliverable && result.value !== undefined
-            ? { kind: 'value', value: result.value }
-            : { kind: 'withheld' };
+            ? {
+                kind: 'value',
+                value: result.value,
+                ...(overridden ? { overridden: true as const } : {}),
+              }
+            : { kind: 'withheld', ...(overridden ? { overridden: true as const } : {}) };
         break;
       }
       case 'visible':
@@ -2446,6 +2483,7 @@ function rowRuleFacts(
       ...(severity === undefined ? {} : { severity }),
       ...(requiredMessageKey === undefined ? {} : { messageKey: requiredMessageKey }),
       ...(requiredParams === undefined ? {} : { params: requiredParams }),
+      ...(requiredParamsWithheld === true ? { paramsWithheld: requiredParamsWithheld } : {}),
     },
     enabled,
     computation: computation ?? { kind: 'none' },

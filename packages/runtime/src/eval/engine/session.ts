@@ -4,8 +4,8 @@ import { toAccessOverlay } from '../../model/access.js';
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
 import { evaluationInputOf, parsedAccessOf } from '../../model/input.js';
 import type { CompiledSchema } from '../../model/schema.js';
-import type { FieldRef, ReportFacts, WireValue } from '../../model/types.js';
-import { ruleTargets } from '../../model/types.js';
+import type { FieldRef, ReportFacts, RuleResult, WireValue } from '../../model/types.js';
+import { ruleTargets, toContextRootKey } from '../../model/types.js';
 import { compareCodePoints } from '../../expr/strings.js';
 import {
   toAccessEntry,
@@ -189,9 +189,7 @@ function validateContext(
 ): Readonly<Record<string, WireValue>> {
   if (context === undefined) return {};
   const roots = new Map(
-    (compiled.context?.roots ?? []).map(
-      (root) => [root.path.replace(/^context\./, ''), root] as const,
-    ),
+    (compiled.context?.roots ?? []).map((root) => [toContextRootKey(root.path), root] as const),
   );
   const validated: Record<string, WireValue> = {};
   for (const [key, raw] of Object.entries(context)) {
@@ -447,6 +445,12 @@ function runPass(
           availabilityScope,
           conditionedAvailabilityFields(compiled),
         );
+  const overridden = new Set<RuleResult>();
+  for (const contribution of contributions.values()) {
+    const ruleOverridden = contribution.evaluation.overridden;
+    if (ruleOverridden === undefined) continue;
+    for (const result of ruleOverridden) overridden.add(result);
+  }
   const derived = deriveFormState(
     compiled,
     {
@@ -458,6 +462,7 @@ function runPass(
       optionAvailability,
       undecided,
       layoutHidden: evaluation.layoutHidden(),
+      overridden,
     },
     {
       ...identityOptions(working.identity),

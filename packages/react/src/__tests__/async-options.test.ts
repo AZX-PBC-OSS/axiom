@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createCancellationPort } from '@azx-pbc/axiom-runtime';
-import type { OptionItem, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  CancellationPort,
+  CancellationSignal,
+  OptionItem,
+  OptionPage,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
 import { asyncOptionListOf, OptionPages } from '../store/option-pages.js';
 import type { OptionRequest } from '../store/option-pages.js';
@@ -179,6 +185,29 @@ describe('option list snapshots', () => {
     expect(unreadable).not.toBe(leftList);
     expect(unreadable.readable).toBe(false);
     expect(leftList.readable).toBe(true);
+    expect(Object.isFrozen(leftList.dependsOn)).toBe(true);
+    expect(unreadable.dependsOn).toBe(leftList.dependsOn);
+  });
+
+  it('rejects non-positive or non-safe-integer page sizes in OptionPages.ensure', () => {
+    const pages = new OptionPages({}, createCancellationPort);
+    const basis = {
+      fieldId: 'f_choice',
+      sourceId: 's_choice',
+      dependsOn: {},
+      readable: true,
+      signature: 'sig',
+    };
+    for (const invalid of [
+      0,
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      expect(() => pages.ensure('f_choice', basis, invalid)).toThrow(RangeError);
+    }
   });
 });
 
@@ -416,16 +445,39 @@ describe('page metadata', () => {
     expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
   });
 
-  it('replaces the metadata with none when an appended page omits it', async () => {
+  it('keeps prior metadata when an appended page omits it, replaces on non-empty, and clears on empty object', async () => {
     let calls = 0;
     const pages = new OptionPages(
       {
         s_choice: () => {
           calls += 1;
+          if (calls === 1) {
+            return Promise.resolve({
+              items: [{ value: 'option-1', labelKey: 'option.a' }],
+              nextCursor: 'p2',
+              meta: { eventZone: 'America/New_York' },
+            });
+          }
+          if (calls === 2) {
+            // Omitted `meta` keeps the prior page's metadata and its identity.
+            return Promise.resolve({
+              items: [{ value: 'option-2', labelKey: 'option.a' }],
+              nextCursor: 'p3',
+            });
+          }
+          if (calls === 3) {
+            // Non-empty `meta` replaces the prior metadata.
+            return Promise.resolve({
+              items: [{ value: 'option-3', labelKey: 'option.a' }],
+              nextCursor: 'p4',
+              meta: { eventZone: 'Europe/Paris' },
+            });
+          }
+          // Empty `{}` explicitly clears metadata back to undefined.
           return Promise.resolve({
-            items: [{ value: `option-${String(calls)}`, labelKey: 'option.a' }],
-            nextCursor: calls === 1 ? 'next' : null,
-            ...(calls === 1 ? { meta: { eventZone: 'America/New_York' } } : {}),
+            items: [{ value: 'option-4', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: {},
           });
         },
       },
@@ -433,7 +485,20 @@ describe('page metadata', () => {
     );
     pages.ensure('f_choice', basis, 50);
     await settle();
-    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+    const initialMeta = pages.stateOf('f_choice').meta;
+    expect(initialMeta).toEqual({ eventZone: 'America/New_York' });
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toBe(initialMeta);
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual([
+      'option-1',
+      'option-2',
+    ]);
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
 
     pages.controls('f_choice').loadMore();
     await settle();
@@ -441,6 +506,8 @@ describe('page metadata', () => {
     expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual([
       'option-1',
       'option-2',
+      'option-3',
+      'option-4',
     ]);
   });
 
@@ -946,5 +1013,118 @@ describe('the reload basis', () => {
     expect(source.requests[0]?.rowKey).toBe('r2');
     expect(source.requests[0]?.dependsOn).toEqual({ f_row_kind: 'a' });
     expect(store.optionState('f_row_choice', 'r1').items).toEqual([]);
+  });
+});
+
+describe('OptionRequest.abortSignal', () => {
+  const basis: Parameters<OptionPages['ensure']>[1] = {
+    fieldId: 'f_choice',
+    sourceId: 's_choice',
+    dependsOn: {},
+    readable: true,
+    signature: 'abort-basis',
+  };
+
+  it('forwards the platform AbortSignal from the cancellation signal and aborts it on superseding reload', async () => {
+    const requests: OptionRequest[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: (request) => {
+          requests.push(request);
+          return new Promise<OptionPage>(() => {});
+        },
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(requests).toHaveLength(1);
+    const first = requests[0];
+    expect(first?.abortSignal).toBeDefined();
+    expect(first?.abortSignal).toBe(first?.signal.abortSignal);
+    expect(first?.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(first?.abortSignal?.aborted).toBe(false);
+    expect(first?.signal.aborted).toBe(false);
+
+    let abortEvents = 0;
+    first?.abortSignal?.addEventListener('abort', () => {
+      abortEvents += 1;
+    });
+
+    pages.controls('f_choice').reload();
+    await settle();
+
+    expect(first?.signal.aborted).toBe(true);
+    expect(first?.abortSignal?.aborted).toBe(true);
+    expect(abortEvents).toBe(1);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(requests[1]?.abortSignal?.aborted).toBe(false);
+
+    pages.unmount();
+    expect(requests[1]?.signal.aborted).toBe(true);
+    expect(requests[1]?.abortSignal?.aborted).toBe(true);
+  });
+
+  it('omits abortSignal from OptionRequest when the cancellation port provides none', async () => {
+    const barePort = (): CancellationPort => {
+      let current: { aborted: boolean; readonly listeners: Set<() => void> } | undefined;
+      return {
+        begin(): CancellationSignal {
+          if (current !== undefined && !current.aborted) {
+            current.aborted = true;
+            for (const listener of [...current.listeners]) listener();
+            current.listeners.clear();
+          }
+          const state = { aborted: false, listeners: new Set<() => void>() };
+          current = state;
+          return {
+            get aborted(): boolean {
+              return state.aborted;
+            },
+            onAbort(listener: () => void): () => void {
+              if (state.aborted) {
+                listener();
+                return () => {};
+              }
+              state.listeners.add(listener);
+              return () => {
+                state.listeners.delete(listener);
+              };
+            },
+            abort(): void {
+              if (state.aborted) return;
+              state.aborted = true;
+              for (const listener of [...state.listeners]) listener();
+              state.listeners.clear();
+            },
+          };
+        },
+      };
+    };
+
+    const requests: OptionRequest[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: (request) => {
+          requests.push(request);
+          return new Promise<OptionPage>(() => {});
+        },
+      },
+      barePort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(requests).toHaveLength(1);
+    const first = requests[0];
+    expect(first).toBeDefined();
+    expect(first?.abortSignal).toBeUndefined();
+    expect(first !== undefined && 'abortSignal' in first).toBe(false);
+    expect(first?.signal.aborted).toBe(false);
+
+    pages.unmount();
+    expect(first?.signal.aborted).toBe(true);
   });
 });

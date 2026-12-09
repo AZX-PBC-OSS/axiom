@@ -214,16 +214,22 @@ describe('a standalone guard reads its context through the same door', () => {
     expect(evaluation.outcome).toBe('PASS');
   });
 
-  it('refuses a nested context with the path and detail the schema door states', () => {
+  it('folds a nested context refusal into failed with the path and detail the schema door states', () => {
     const nestedContext = { policy: { exposure_cap: 5_000_000 } };
     const fromSchema = thrown(() =>
       evaluate(SCHEMA, { values: { f_flag: true }, context: nestedContext }, {}),
     );
-    const fromGuard = thrown(() => evaluateExpr(GUARD, { values: {}, context: nestedContext }));
-    expect(fromGuard.code).toBe('ENGINE_ERROR');
-    expect(fromGuard.path).toBe('$.context.policy');
-    // One reader: the guard and `evaluate` state the same refusal, suggestion and all.
-    expect([fromGuard.path, fromGuard.message]).toEqual([fromSchema.path, fromSchema.message]);
+    const fromGuard = evaluateExpr(GUARD, { values: {}, context: nestedContext });
+    expect(fromGuard.kind).toBe('failed');
+    if (fromGuard.kind !== 'failed') return;
+    expect(fromGuard.outcome).toBe('UNKNOWN');
+    expect(fromGuard.diagnostic.code).toBe('ENGINE_ERROR');
+    expect(fromGuard.diagnostic.params?.['path']).toBe('$.context.policy');
+    // One reader: the guard and `evaluate` state the same path and cause, suggestion and all.
+    expect([
+      fromGuard.diagnostic.params?.['path'],
+      fromGuard.diagnostic.params?.['detail'],
+    ]).toEqual([fromSchema.path, fromSchema.detail]);
   });
 
   it('keeps an absent declared root UNKNOWN, not a refusal', () => {

@@ -12,13 +12,13 @@ export interface ReferableField {
   /** The translated label the author recognises. */
   readonly label: string;
   /** A stable page identity; fields sharing it are grouped together. */
-  readonly pageId?: string;
+  readonly pageId?: string | undefined;
   /** The translated page name shown as the group heading. */
-  readonly pageLabel?: string;
+  readonly pageLabel?: string | undefined;
   /** A stable section identity within the page. */
-  readonly sectionId?: string;
+  readonly sectionId?: string | undefined;
   /** The translated section name shown as the subgroup heading. */
-  readonly sectionLabel?: string;
+  readonly sectionLabel?: string | undefined;
 }
 
 /** One field as an expression reference: the token, the id, and the label both stand for. */
@@ -26,8 +26,8 @@ export interface FieldReference {
   readonly fieldId: string;
   readonly label: string;
   readonly token: string;
-  readonly pageLabel?: string;
-  readonly sectionLabel?: string;
+  readonly pageLabel?: string | undefined;
+  readonly sectionLabel?: string | undefined;
 }
 
 /**

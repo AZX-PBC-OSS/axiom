@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { asyncOptionListOf } from './store/option-pages.js';
+import { useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { OptionPageSizeContext } from './option-page-size-context.js';
+import { asyncOptionListOf, resolveOptionPageSize } from './store/option-pages.js';
 import type { AsyncOptionList, OptionControls } from './store/option-pages.js';
 import { useFormSession } from './useField.js';
 
@@ -24,9 +25,17 @@ export const DEFAULT_OPTION_PAGE_SIZE = 50;
 export function useAsyncOptions(
   fieldId: string,
   rowKey?: string | number,
-  pageSize: number = DEFAULT_OPTION_PAGE_SIZE,
+  pageSize?: number,
 ): AsyncOptionList {
   const { store } = useFormSession('useAsyncOptions');
+  const providerPageSize = useContext(OptionPageSizeContext);
+  const sourceId = store.optionSourceId(fieldId, rowKey);
+  const effectivePageSize = resolveOptionPageSize(
+    pageSize,
+    providerPageSize,
+    sourceId,
+    DEFAULT_OPTION_PAGE_SIZE,
+  );
   // The controls one list is handed, created once per binding without touching the store:
   // the memo only closes over the binding, so no render assigns into the store and every
   // render reads one identity. The live entry controls resolve when the host calls
@@ -73,6 +82,7 @@ export function useAsyncOptions(
       controls,
       basis.signature,
       basis.readable,
+      basis.dependsOn,
     );
   }, [store, fieldId, rowKey, controls]);
   const list = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -80,7 +90,7 @@ export function useAsyncOptions(
   useEffect(() => {
     // Every committed picker render ensures the current basis. The page machine no-ops while it
     // holds, so page/loading renders do not start another request.
-    store.ensureOptions(fieldId, rowKey, pageSize);
+    store.ensureOptions(fieldId, rowKey, effectivePageSize);
   });
   return list;
 }

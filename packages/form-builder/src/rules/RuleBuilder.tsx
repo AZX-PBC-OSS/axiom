@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import { ReferencePicker } from '../reference/ReferencePicker.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
 import { insertReferenceAtCaret } from '../reference/token.js';
@@ -217,11 +219,11 @@ interface RuleBuilderBaseProps {
   readonly context: RuleContext;
   readonly onChange: (draft: RuleTemplateDraft) => void;
   readonly onCommit?: ((rule: EmittedRule) => void) | undefined;
-  readonly labels?: Partial<RuleBuilderLabels> | undefined;
-  readonly validationLabels?: Partial<ValidationEditorLabels> | undefined;
-  readonly conditionLabels?: Partial<ConditionEditorLabels> | undefined;
-  readonly sentenceLabels?: Partial<RuleSentenceLabels> | undefined;
-  readonly referencePickerLabels?: Partial<ReferencePickerLabels> | undefined;
+  readonly labels?: DefinedPartial<RuleBuilderLabels> | undefined;
+  readonly validationLabels?: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly conditionLabels?: DefinedPartial<ConditionEditorLabels> | undefined;
+  readonly sentenceLabels?: DefinedPartial<RuleSentenceLabels> | undefined;
+  readonly referencePickerLabels?: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
@@ -247,7 +249,7 @@ export type RuleBuilderProps = RuleBuilderBaseProps & HostMessageProps;
  * that is not ready still renders its sentence and the reason it is not ready.
  */
 export function RuleBuilder(props: RuleBuilderProps): ReactElement {
-  const labels: RuleBuilderLabels = { ...DEFAULT_RULE_BUILDER_LABELS, ...props.labels };
+  const labels: RuleBuilderLabels = mergeDefined(DEFAULT_RULE_BUILDER_LABELS, props.labels);
   const reactId = useId();
   const baseId = props.id ?? `axb-rule-builder-${reactId}`;
   const requirement = ruleTemplateMessageRequirement(props.value.template);
@@ -261,10 +263,10 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
   const sentence =
     sentenceRule === undefined
       ? labels.notReady
-      : renderRuleSentence(deriveRuleSentence(sentenceRule, props.context), {
-          ...DEFAULT_RULE_SENTENCE_LABELS,
-          ...props.sentenceLabels,
-        });
+      : renderRuleSentence(
+          deriveRuleSentence(sentenceRule, props.context),
+          mergeDefined(DEFAULT_RULE_SENTENCE_LABELS, props.sentenceLabels),
+        );
   const expression = displayExpression(build);
   const templates = templatesForContext(props.context);
   const activeTemplate = RULE_TEMPLATES.find(
@@ -563,9 +565,9 @@ interface TemplateFieldsProps {
   readonly context: RuleContext;
   readonly labels: RuleBuilderLabels;
   readonly explicitAddReferenceLabel: string | undefined;
-  readonly validationLabels: Partial<ValidationEditorLabels> | undefined;
-  readonly conditionLabels: Partial<ConditionEditorLabels> | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly validationLabels: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly conditionLabels: DefinedPartial<ConditionEditorLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly baseId: string;
   readonly onChange: (draft: RuleTemplateDraft) => void;
@@ -1111,12 +1113,12 @@ function FormulaField(props: {
   readonly context: RuleContext;
   readonly labels: RuleBuilderLabels;
   readonly explicitAddReferenceLabel: string | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly onChange: (draft: RuleTemplateDraft) => void;
 }): ReactElement {
   const textarea = useRef<HTMLTextAreaElement | null>(null);
-  const pickerLabels: Partial<ReferencePickerLabels> = {
+  const pickerLabels: DefinedPartial<ReferencePickerLabels> = {
     ...props.referencePickerLabels,
     label:
       props.explicitAddReferenceLabel ??

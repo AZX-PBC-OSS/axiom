@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import type { ReactElement } from 'react';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import {
   copyMessageFromDefault,
   messageRows,
@@ -48,7 +50,7 @@ export interface RuleMessageEditorProps {
   readonly catalogue: MessageCatalogue;
   readonly onChange: (catalogue: MessageCatalogue) => void;
   readonly onMessageKeyChange?: ((messageKey: string) => void) | undefined;
-  readonly labels?: Partial<RuleMessageLabels> | undefined;
+  readonly labels?: DefinedPartial<RuleMessageLabels> | undefined;
   readonly disabled?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
@@ -63,7 +65,7 @@ export interface RuleMessageEditorProps {
  * translation is never overwritten.
  */
 export function RuleMessageEditor(props: RuleMessageEditorProps): ReactElement {
-  const labels: RuleMessageLabels = { ...DEFAULT_RULE_MESSAGE_LABELS, ...props.labels };
+  const labels: RuleMessageLabels = mergeDefined(DEFAULT_RULE_MESSAGE_LABELS, props.labels);
   const reactId = useId();
   const baseId = props.id ?? `axb-message-${reactId}`;
   const rows = messageRows(props.catalogue, props.messageKey);

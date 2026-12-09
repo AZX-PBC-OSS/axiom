@@ -100,7 +100,15 @@ export {
   parseRestrictedJson,
   sha256Hex,
   sha256HexOfBytes,
+  tryCanonicalizeRestricted,
+  tryParseRestrictedJson,
   utf8BytesOf,
+} from './canonical/jcs.js';
+export type {
+  CanonicalizeRestrictedRefusal,
+  CanonicalizeRestrictedResult,
+  ParseRestrictedJsonResult,
+  RestrictedJsonRefusal,
 } from './canonical/jcs.js';
 export * from './canonical/restricted-value.js';
 export * from './canonical/signature.js';
@@ -126,6 +134,7 @@ export {
   toSessionWireValue,
   toSubmissionInput,
   toWireValue,
+  tryFieldRef,
   wireDeclarationOf,
   wireDeclarationOfColumn,
   wireDeclarationOfDomain,
@@ -133,6 +142,7 @@ export {
 export type {
   ArtifactAdmission,
   BoundaryRefusal,
+  FieldRefResult,
   HostOnlySubmissionMember,
   WireDeclaration,
 } from './model/wire.js';
@@ -241,7 +251,8 @@ export type {
 } from './eval/access/write.js';
 // The form-state surface: one evaluation, one derived description, and the snapshot a caller
 // that already evaluated can derive from without a second pass.
-export { describeFormState } from './eval/state/describe.js';
+export { describeFormState, tryDescribeFormState } from './eval/state/describe.js';
+export type { DescribeFormStateResult } from './eval/state/describe.js';
 export { deriveFormState } from './eval/state/derive.js';
 export type { FormState } from './eval/state/derive.js';
 export { evaluateForm } from './eval/state/snapshot.js';
@@ -252,9 +263,10 @@ export { sealReport } from './eval/seal.js';
 export type { FormSnapshot } from './eval/state/snapshot.js';
 // A projection reads one evaluated snapshot, so a caller that already holds one exports its
 // submission from that answer instead of paying for a second evaluation.
-export { projectSubmission } from './eval/submission.js';
+export { projectSubmission, tryProjectSubmission } from './eval/submission.js';
 export type {
   SubmissionExportOptions,
+  SubmissionExportResult,
   SubmissionProjectionOptions,
   SubmissionSnapshot,
 } from './eval/submission.js';
@@ -271,7 +283,11 @@ export {
   sessionRefusalRepair,
 } from './eval/engine/index.js';
 export { createCancellationPort } from './eval/engine/cancellation.js';
-export type { CancellationPort, CancellationSignal } from './eval/engine/ports.js';
+export type {
+  CancellationPort,
+  CancellationSignal,
+  HostAbortSignal,
+} from './eval/engine/ports.js';
 export type {
   CandidateDelta,
   CandidateOutcome,

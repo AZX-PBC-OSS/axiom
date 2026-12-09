@@ -53,7 +53,7 @@ export type SubmissionTrust =
       /** The host's resolved per-reference access. Every body value is write-checked. */
       readonly entries: readonly AccessEntry[];
       /** Signatures this process captured; a body signature must be one of them. */
-      readonly signatures?: readonly CapturedSignature[];
+      readonly signatures?: readonly CapturedSignature[] | undefined;
     }
   | {
       readonly kind: 'verified';

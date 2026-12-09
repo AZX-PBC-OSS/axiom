@@ -187,9 +187,9 @@ function createIntakeHost(mediaQueue: readonly WireRecord[] = []): {
   readonly nextMedia: (
     fieldId: string,
     request?: {
-      readonly accept?: readonly string[];
-      readonly minBytes?: number;
-      readonly maxBytes?: number;
+      readonly accept?: readonly string[] | undefined;
+      readonly minBytes?: number | undefined;
+      readonly maxBytes?: number | undefined;
     },
   ) => Promise<WireRecord | undefined>;
   readonly captureConsent: (
@@ -272,9 +272,9 @@ function createIntakeHost(mediaQueue: readonly WireRecord[] = []): {
   const nextMedia = async (
     fieldId: string,
     request?: {
-      readonly accept?: readonly string[];
-      readonly minBytes?: number;
-      readonly maxBytes?: number;
+      readonly accept?: readonly string[] | undefined;
+      readonly minBytes?: number | undefined;
+      readonly maxBytes?: number | undefined;
     },
   ): Promise<WireRecord | undefined> => {
     mediaRequests.push({

@@ -1,6 +1,7 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle } from '../article.js';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { VALUE_BOUND_KIND_BY_PRIMITIVE, valueBoundKindOf } from './domains.js';
 
 /**
  * The wording a refused field member earns, in the terms an author acts on.
@@ -19,14 +20,14 @@ import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
  * refuses by `false` has no row here, so this table cannot fall behind the contract.
  */
 
-/** The primitives that admit a `minimum`/`maximum`, `MODEL-2.1.16`. */
-const BOUNDED_PRIMITIVES: ReadonlySet<string> = new Set([
-  'integer',
-  'decimal',
-  'money',
-  'date',
-  'instant',
-]);
+/** The bounded primitives phrased as a backticked list, derived from `VALUE_BOUND_KIND_BY_PRIMITIVE`. */
+const BOUNDED_PRIMITIVE_LIST: string = (() => {
+  const names = Object.entries(VALUE_BOUND_KIND_BY_PRIMITIVE)
+    .filter(([, kind]) => kind !== 'none')
+    .map(([primitive]) => `\`${primitive}\``);
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1] ?? ''}`;
+})();
 
 /** The object a refused member was written on, as the sentence about it needs it. */
 export interface RefusalOwner {
@@ -87,7 +88,7 @@ const FIELD_MEMBER_WORDING: Readonly<Record<string, FieldMemberWording>> = {
   minItems: {
     purpose: 'it counts entries, and this field holds one value',
     instead: (owner) =>
-      BOUNDED_PRIMITIVES.has(owner.primitive)
+      valueBoundKindOf(owner.primitive) !== 'none'
         ? 'did you mean `minimum`?'
         : owner.primitive === 'string'
           ? 'did you mean `minLength`?'
@@ -96,29 +97,29 @@ const FIELD_MEMBER_WORDING: Readonly<Record<string, FieldMemberWording>> = {
   maxItems: {
     purpose: 'it counts entries, and this field holds one value',
     instead: (owner) =>
-      BOUNDED_PRIMITIVES.has(owner.primitive)
+      valueBoundKindOf(owner.primitive) !== 'none'
         ? 'did you mean `maximum`?'
         : owner.primitive === 'string'
           ? 'did you mean `maxLength`?'
           : 'declare the count on an `array` field',
   },
   minimum: {
-    purpose: 'it bounds one numeric or date value',
+    purpose: 'it bounds one numeric, quantity or temporal value',
     instead: (owner) =>
       owner.primitive === 'array'
         ? 'did you mean `minItems`?'
         : owner.primitive === 'string'
           ? 'did you mean `minLength`?'
-          : 'declare `minimum` on an `integer`, `decimal`, `money`, `date` or `instant` field',
+          : `declare \`minimum\` on an ${BOUNDED_PRIMITIVE_LIST} field`,
   },
   maximum: {
-    purpose: 'it bounds one numeric or date value',
+    purpose: 'it bounds one numeric, quantity or temporal value',
     instead: (owner) =>
       owner.primitive === 'array'
         ? 'did you mean `maxItems`?'
         : owner.primitive === 'string'
           ? 'did you mean `maxLength`?'
-          : 'declare `maximum` on an `integer`, `decimal`, `money`, `date` or `instant` field',
+          : `declare \`maximum\` on an ${BOUNDED_PRIMITIVE_LIST} field`,
   },
   minimumMessageKey: {
     purpose: 'it names the sentence a `minimum` bound states',
@@ -233,7 +234,7 @@ const FIELD_MEMBER_WORDING: Readonly<Record<string, FieldMemberWording>> = {
   },
   options: {
     purpose:
-      'it declares a closed code domain for a `string`, `integer`, `boolean` or scalar `array` field',
+      'it declares a closed code domain for a `string`, `integer`, `boolean`, `duration` or scalar `array` field',
     instead: () => 'declare `options` on one of those fields',
   },
   optionSource: {

@@ -2425,12 +2425,13 @@ describe('a lifted row member a payload would quote', () => {
     const state = describeFormState(COMPILED, input('gold'));
     const pick = state.fields.find((field) => field.fieldId === 'f_pick');
     expect(pick?.rows?.[0]?.unavailableOptions).toEqual([
-      { code: 'gold', state: 'unavailable', messageKey: 'msg.pick.reason' },
+      { code: 'gold', state: 'unavailable', messageKey: 'msg.pick.reason', paramsWithheld: true },
       { code: 'silver', state: 'undetermined', cause: 'unknown' },
     ]);
     const blocker = state.blockers.find((entry) => entry.kind === 'unavailableOption');
     if (blocker?.kind !== 'unavailableOption') throw new Error('no unavailable blocker');
     expect(blocker.params).toBeUndefined();
+    expect(blocker.paramsWithheld).toBe(true);
     expect(blocker.suggestions).toBeUndefined();
     expect(JSON.stringify(state.blockers)).not.toContain('classified');
     // The read lift is still a read: an expression that computes with the value decides.

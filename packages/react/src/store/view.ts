@@ -1,4 +1,4 @@
-import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
+import { isRecord, isWireValue, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { FieldRef, ValueState, WireValue } from '@azx-pbc/axiom-runtime';
 import type { SessionFormState } from '../session-engine.js';
 import type { RowKeyFieldError } from '../field-error.js';
@@ -337,10 +337,13 @@ export function heldValuesOf(
 
 /** The value at one record path, or `undefined` where the record holds none. */
 function valueAt(value: WireValue | undefined, path: readonly string[]): WireValue | undefined {
-  let current = value;
+  let current: WireValue | undefined = value;
   for (const segment of path) {
-    if (!isRecord(current) || !Object.hasOwn(current, segment)) return undefined;
-    current = current[segment];
+    const raw: unknown = current;
+    if (!isRecord(raw) || !Object.hasOwn(raw, segment)) return undefined;
+    const next = raw[segment];
+    if (!isWireValue(next)) return undefined;
+    current = next;
   }
   return current;
 }

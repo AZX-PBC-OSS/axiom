@@ -58,7 +58,11 @@ import type { AssertionTarget, CreditRefusal, ScenarioDiagnostic } from './repor
 
 /** One thing to assert about the captured record. */
 export type CaptureTarget =
-  | { readonly kind: 'rule'; readonly ruleId: string; readonly rowKey?: string | number }
+  | {
+      readonly kind: 'rule';
+      readonly ruleId: string;
+      readonly rowKey?: string | number | undefined;
+    }
   | { readonly kind: 'gateItem'; readonly ruleId: string; readonly itemId: string }
   | { readonly kind: 'computed'; readonly fieldId: string }
   | { readonly kind: 'hiddenField'; readonly fieldId: string };
@@ -78,7 +82,7 @@ export interface CapturedObservation {
 /** What to capture: the scenario's identity and the assertions it must make. */
 export interface CaptureOptions {
   readonly scenarioId: string;
-  readonly description?: string;
+  readonly description?: string | undefined;
   readonly targets: readonly CaptureTarget[];
 }
 

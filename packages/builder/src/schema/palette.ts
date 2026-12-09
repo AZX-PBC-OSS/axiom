@@ -3,8 +3,10 @@ import {
   CONTROLS_BY_PRIMITIVE,
   OPTION_BOUND_CONTROLS,
   controlsFor,
+  optionCodeKindFor,
   requiresControl,
 } from '@azx-pbc/axiom-compiler';
+import type { OptionCodeKind } from '@azx-pbc/axiom-compiler';
 import { ITEM_PRIMITIVES } from '@azx-pbc/axiom-runtime';
 import type { Control, DurationUnit, ItemPrimitive, Primitive } from '@azx-pbc/axiom-runtime';
 import type { ScalarPrimitive } from './document.js';
@@ -63,11 +65,9 @@ const SCALAR_PRIMITIVES = [
 ] as const satisfies readonly ScalarPrimitive[];
 
 /** The item primitives whose rows a declared option domain identifies. */
-export const OPTION_ARRAY_ITEMS: ReadonlySet<ItemPrimitive> = new Set([
-  'string',
-  'integer',
-  'duration',
-]);
+export const OPTION_ARRAY_ITEMS: ReadonlySet<ItemPrimitive> = new Set(
+  ITEM_PRIMITIVES.filter((item) => optionCodeKindFor('array', item) !== undefined),
+);
 
 /**
  * What a palette row cannot state on its own.
@@ -158,6 +158,11 @@ export type FieldPaletteEntry =
       readonly primitive: ScalarPrimitive;
       readonly control: Control;
       readonly needs: PaletteNeeds;
+      /**
+       * The `options[].code` kind this declaration admits (`MODEL-3.1.5`), present if and only if
+       * `needs.options` is `true`.
+       */
+      readonly optionCodeKind?: OptionCodeKind;
       readonly declaration?: PaletteDeclaration;
     }
   | {
@@ -165,27 +170,37 @@ export type FieldPaletteEntry =
       readonly item: ItemPrimitive;
       readonly control: Control;
       readonly needs: PaletteNeeds;
+      /**
+       * The `options[].code` kind this array's item domain admits (`MODEL-3.1.5`), present if and
+       * only if `needs.options` is `true`.
+       */
+      readonly optionCodeKind?: OptionCodeKind;
       readonly declaration?: PaletteDeclaration;
     }
   | {
       readonly kind: 'container';
       readonly container: 'record' | 'record_array';
       readonly needs: PaletteNeeds;
+      /** Containers declare no option domain; always absent. */
+      readonly optionCodeKind?: never;
     };
 
 const CONTROL_ENTRIES: readonly FieldPaletteEntry[] = SCALAR_PRIMITIVES.flatMap((primitive) =>
   CONTROLS_BY_PRIMITIVE[primitive].map((control): FieldPaletteEntry => {
     const declaration = controlDeclaration(primitive, control);
+    const needsOptions = OPTION_DOMAIN_CONTROLS.has(control);
+    const optionCodeKind = needsOptions ? optionCodeKindFor(primitive) : undefined;
     return {
       kind: 'control',
       primitive,
       control,
       needs: {
         ...NO_NEEDS,
-        options: OPTION_DOMAIN_CONTROLS.has(control),
+        options: needsOptions,
         moneyDomain: primitive === 'money',
         covers: control === 'signature_capture',
       },
+      ...(optionCodeKind === undefined ? {} : { optionCodeKind }),
       ...(declaration === undefined ? {} : { declaration }),
     };
   }),
@@ -194,6 +209,8 @@ const CONTROL_ENTRIES: readonly FieldPaletteEntry[] = SCALAR_PRIMITIVES.flatMap(
 const SCALAR_ARRAY_ENTRIES: readonly FieldPaletteEntry[] = ITEM_PRIMITIVES.flatMap((item) =>
   CONTROLS_BY_PRIMITIVE.array.map((control): FieldPaletteEntry => {
     const declaration = itemDeclaration(item);
+    const optionCodeKind = optionCodeKindFor('array', item);
+    const needsOptions = optionCodeKind !== undefined;
     return {
       kind: 'scalar_array',
       item,
@@ -203,10 +220,11 @@ const SCALAR_ARRAY_ENTRIES: readonly FieldPaletteEntry[] = ITEM_PRIMITIVES.flatM
         // A string, integer or duration domain identifies its rows by their values; every
         // other item primitive has no option domain the metaschema admits, so the array states
         // a row key.
-        options: OPTION_ARRAY_ITEMS.has(item),
+        options: needsOptions,
         moneyDomain: item === 'money',
-        rowKey: !OPTION_ARRAY_ITEMS.has(item),
+        rowKey: !needsOptions,
       },
+      ...(optionCodeKind === undefined ? {} : { optionCodeKind }),
       ...(declaration === undefined ? {} : { declaration }),
     };
   }),

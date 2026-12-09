@@ -36,7 +36,7 @@ export { diffDatasets } from './diff.js';
 export type { DatasetDiff, DatasetDiffResult } from './diff.js';
 export { narrowCsvDatasetDeclaration } from './declaration.js';
 export type { DeclarationNarrowing } from './declaration.js';
-export type { CsvDatasetDeclaration } from './csv.js';
+export type { CsvDatasetDeclaration, DatasetColumnInput } from './csv.js';
 
 /** Where one dataset document comes from. */
 export type DatasetSource =

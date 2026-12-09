@@ -1,6 +1,7 @@
 import { canonicalHashOwned } from '../canonical/jcs.js';
 import { andAll } from '../expr/logic.js';
 import { assertNever } from '../model/errors.js';
+import { normalizeReportFieldRefs } from '../model/normalize-report.js';
 import type {
   Diagnostic,
   EvaluationReport,
@@ -77,7 +78,8 @@ export function sealsPerformed(): number {
  */
 export function sealReport(body: Omit<EvaluationReport, 'reportHash'>): EvaluationReport {
   sealCount += 1;
-  return freezeTree({ ...body, reportHash: canonicalHashOwned(body) });
+  const normalized = normalizeReportFieldRefs(body);
+  return freezeTree({ ...normalized, reportHash: canonicalHashOwned(normalized) });
 }
 
 /**

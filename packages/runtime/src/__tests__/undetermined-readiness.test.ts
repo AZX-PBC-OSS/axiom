@@ -569,6 +569,7 @@ describe('a hidden field is not an admission condition', () => {
       gateId: 'r_gate',
       itemId: 'i_vin',
       messageKey: 'gate.vin',
+      fields: [{ fieldId: 'f_vin' }],
     });
     expect(state.verdict).toBe('BLOCKED');
     const evaluated = evaluateGate(compiled, { values: { f_flag: true, f_vin: 'SHORT' } });

@@ -61,6 +61,7 @@ import { useHostCopy } from './copy.js';
 import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
 import { createHostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
+import { translateMessage } from './translate-message.js';
 import { useHostActions } from './host.js';
 import type {
   BarcodeScanRequest,
@@ -216,7 +217,13 @@ function hostItemUnavailableReason(
 ): string | undefined {
   if (item.available !== false) return undefined;
   return item.unavailableMessageKey !== undefined
-    ? translate(item.unavailableMessageKey, item.unavailableParams)
+    ? translateMessage(
+        translate,
+        item.unavailableMessageKey,
+        item.unavailableParams,
+        undefined,
+        copy.withheldMessage,
+      )
     : copy.unavailableOption(label);
 }
 
@@ -1035,7 +1042,15 @@ function availabilityOf(
     ),
   );
   if (answer === undefined) return undefined;
-  if (answer.messageKey !== undefined) return translate(answer.messageKey, answer.params);
+  if (answer.messageKey !== undefined) {
+    return translateMessage(
+      translate,
+      answer.messageKey,
+      answer.params,
+      answer.paramsWithheld,
+      copy.withheldMessage,
+    );
+  }
   return answer.state === 'unavailable'
     ? copy.unavailableOption(label)
     : copy.undeterminedOption(fieldLabel, label, answer.cause ?? 'unknown');
@@ -1450,9 +1465,9 @@ function SignatureEntry({
     setPending(false);
     setFailure(undefined);
   });
-  // A read-only or disabled viewer must not be offered the signer, matching the Web adapter.
-  if (!field.enabled || field.access !== 'read_write')
-    return <ReadOnlyValue field={field} styles={styles} />;
+  // `maySign` is the runtime's single gate for signature capture: visible, enabled, `read_write`,
+  // `signature_ref`, and not writer-owned.
+  if (!field.maySign) return <ReadOnlyValue field={field} styles={styles} />;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   if (captureSignature === undefined) {
     return (
@@ -4440,13 +4455,25 @@ function errorTextOf(
     case 'validate':
     case 'deferred':
     case 'gate':
-      return translate(error.messageKey, error.params);
+      return translateMessage(
+        translate,
+        error.messageKey,
+        error.params,
+        error.paramsWithheld,
+        copy.withheldMessage,
+      );
     case 'required':
       // The artifact's own sentence wins when the requirement declared one; the host's generic
       // sentence exists for a requirement the artifact states no message for.
       return error.messageKey === undefined
         ? copy.required(label, error.rowName ?? rowName)
-        : translate(error.messageKey, error.params);
+        : translateMessage(
+            translate,
+            error.messageKey,
+            error.params,
+            error.paramsWithheld,
+            copy.withheldMessage,
+          );
     case 'cardinality':
       return copy.cardinality(label, error.bound, error.count, error.limit);
     case 'invalid-value':

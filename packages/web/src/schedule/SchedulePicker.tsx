@@ -5,9 +5,23 @@ import { DayPicker } from 'react-day-picker';
 import type { DayPickerLocale } from 'react-day-picker/locale';
 import { canonicalizeRestricted, compareCodePoints, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { OptionItem, WireValue } from '@azx-pbc/axiom-runtime';
-import { useAsyncOptions, useFormValueDisplay } from '@azx-pbc/axiom-react';
-import type { AsyncOptionList, RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
-import { useFormCopy } from '../copy.js';
+import {
+  useAsyncOptions,
+  useFormValueDisplay,
+  useTimeslotClockProjector,
+} from '@azx-pbc/axiom-react';
+import type {
+  AsyncOptionList,
+  RenderTranslate,
+  TimeslotClockProjector,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
+import {
+  isShippedFormDisplay,
+  projectorOfFormCopy,
+  projectorOfFormDisplay,
+  useFormCopy,
+} from '../copy.js';
 import type { FormCopy } from '../copy.js';
 import { unavailableOptionReason } from '../display.js';
 import { resolveLocale } from '../format/locale.js';
@@ -18,6 +32,8 @@ import {
   civilDate,
   civilKey,
   durationLabel,
+  projectTimeslotSlot,
+  projectedRangeLabel,
   scheduleText,
   slotOf,
   utcRangeLabel,
@@ -42,12 +58,19 @@ export interface SchedulePickerProps {
    * this picker directly and states none keeps the record's own display label and the shipped UTC
    * window; the key itself is never painted.
    */
-  readonly translate?: RenderTranslate;
-  readonly rowKey?: string | number;
+  readonly translate?: RenderTranslate | undefined;
+  readonly rowKey?: string | number | undefined;
+  /** Per-control page size forwarded to `useAsyncOptions`, overriding the provider default. */
+  readonly pageSize?: number | undefined;
+  /**
+   * Per-control display-clock projector, overriding `FormProvider`'s `projectTimeslot` when
+   * supplied. Returning `undefined` for a slot falls back to the explicit `UTC` label.
+   */
+  readonly projectTimeslot?: TimeslotClockProjector | undefined;
   readonly onBlur: () => void;
   readonly onChange: (value: WireValue) => void;
   /** The binding's writer, retired by reset even when the restored value is unchanged. */
-  readonly sessionWriter?: (value: WireValue) => void;
+  readonly sessionWriter?: ((value: WireValue) => void) | undefined;
 }
 
 /**
@@ -59,66 +82,95 @@ export function schedulePickerLocale(locale: string | undefined): DayPickerLocal
   return pickerLocale(resolveLocale(locale).language);
 }
 
+/** One slot after applying the active clock projector (or keeping its canonical UTC clock). */
+interface ResolvedSlot {
+  readonly slot: TimeslotSlot;
+  readonly projected: boolean;
+  readonly zoneLabel: string | undefined;
+}
+
+function resolveSlot(
+  slot: TimeslotSlot,
+  projector: TimeslotClockProjector | undefined,
+): ResolvedSlot {
+  const projected = projectTimeslotSlot(slot, projector);
+  if (projected === undefined) {
+    return { slot, projected: false, zoneLabel: undefined };
+  }
+  return { slot: projected.slot, projected: true, zoneLabel: projected.zoneLabel };
+}
+
 /** One offered window, already worded, with the host's answer when it may not be booked. */
 interface SlotChoice {
   readonly slot: TimeslotSlot;
-  /** The card's own visible line: the artifact's label, the host's, or the UTC window. */
+  /** The card's own visible line: the artifact's label, the host's, projected clock, or UTC window. */
   readonly label: string;
   /** The host's translated sentence for a window its page marks unavailable. */
   readonly reason?: string;
 }
 
-/** The label sources a window's words are drawn from; `locale` words the UTC fallback. */
+/** The label sources a window's words are drawn from; `locale` words the clock fallback. */
 interface SlotLabels {
   readonly translate: RenderTranslate | undefined;
   readonly formDisplay: ValueDisplay | undefined;
   readonly copy: FormCopy;
   readonly locale: string | undefined;
+  readonly projector: TimeslotClockProjector | undefined;
 }
 
 /**
- * The host's own label for a window, or the shipped UTC window when the host supplies none.
+ * The host's own label for a window, the projected clock range, or the shipped UTC window.
  *
- * The provider's `valueDisplay` is the host's formatter and wins; `FormCopy.display` is the same
- * host's catalogue and answers next, then the UTC window the instants decide. A committed window
- * the page no longer offers is worded here too, so a host formatter cannot stop applying to the
- * booking the record still holds.
+ * A custom provider `valueDisplay` or custom `FormCopy.display` wins first; shipped catalogues
+ * defer to the picker's day-scoped range label so each card under a day heading paints the clock
+ * range (with optional `zoneLabel` when projected, or `UTC` when unprojected) instead of repeating
+ * the full date. A committed window the page no longer offers is worded here too, so a host
+ * formatter or projector cannot stop applying to the booking the record still holds.
  */
-function fallbackLabel(slot: TimeslotSlot, labels: SlotLabels): string {
-  return (
-    labels.formDisplay?.(slot.value, 'timeslot') ??
-    labels.copy.display(slot.value, 'timeslot') ??
-    utcRangeLabel(slot, labels.locale)
-  );
+function fallbackLabel(resolved: ResolvedSlot, labels: SlotLabels): string {
+  const customFormDisplay =
+    labels.formDisplay !== undefined && !isShippedFormDisplay(labels.formDisplay)
+      ? labels.formDisplay(resolved.slot.value, 'timeslot')
+      : undefined;
+  if (customFormDisplay !== undefined) return customFormDisplay;
+  const customCopyDisplay = !isShippedFormDisplay(labels.copy.display)
+    ? labels.copy.display(resolved.slot.value, 'timeslot')
+    : undefined;
+  if (customCopyDisplay !== undefined) return customCopyDisplay;
+  return resolved.projected
+    ? projectedRangeLabel(resolved.slot, resolved.zoneLabel, labels.locale)
+    : utcRangeLabel(resolved.slot, labels.locale);
 }
 
 /**
- * A window's words, in the settled four-level order.
+ * A window's words, in the settled order.
  *
- * The artifact's translated `labelKey` wins when the source states one; otherwise the provider's
- * `valueDisplay`; otherwise the host's own catalogue answer for the record; otherwise the UTC
- * window the instants decide, marked `UTC` rather than presented as service time. A record the
- * host neither keyed nor formatted is never painted as its two wire instants.
+ * The artifact's translated `labelKey` wins when the source states one; otherwise a custom host
+ * `valueDisplay` or `FormCopy.display`; otherwise the projected clock range when a projector
+ * answered; otherwise the UTC window the instants decide, marked `UTC` rather than presented as
+ * service time. A record the host neither keyed nor formatted is never painted as its two wire
+ * instants.
  */
-function slotLabel(item: OptionItem, slot: TimeslotSlot, labels: SlotLabels): string {
+function slotLabel(item: OptionItem, resolved: ResolvedSlot, labels: SlotLabels): string {
   const { translate } = labels;
   if (item.labelKey !== '' && translate !== undefined) return translate(item.labelKey);
-  return fallbackLabel(slot, labels);
+  return fallbackLabel(resolved, labels);
 }
 
 /** The domain's offered items and, when it may still hold it, the committed window. */
 function choicesOf(
   items: readonly OptionItem[],
-  held: TimeslotSlot | undefined,
+  held: ResolvedSlot | undefined,
   keepHeld: boolean,
   labels: SlotLabels,
 ): readonly SlotChoice[] {
   const painted = items.flatMap((item): readonly SlotChoice[] => {
-    const slot = slotOf(item.value);
-    if (slot === undefined) return [];
-    const label = slotLabel(item, slot, labels);
+    const raw = slotOf(item.value);
+    if (raw === undefined) return [];
+    const resolved = resolveSlot(raw, labels.projector);
+    const label = slotLabel(item, resolved, labels);
     const reason = unavailableOptionReason(item, label, labels.translate, labels.copy);
-    return [{ slot, label, ...(reason === undefined ? {} : { reason }) }];
+    return [{ slot: resolved.slot, label, ...(reason === undefined ? {} : { reason }) }];
   });
   // A page is a window on the host's domain, not the whole of it. The committed window stays on
   // offer while the domain may still hold it on a page it has not painted, so the picker never
@@ -127,11 +179,12 @@ function choicesOf(
   // rather than painted as a bookable answer the host just took away.
   const keepHeldWindow = held !== undefined && keepHeld;
   const heldIsPainted =
-    held === undefined || painted.some((choice) => sameWireValue(choice.slot.value, held.value));
+    held === undefined ||
+    painted.some((choice) => sameWireValue(choice.slot.value, held.slot.value));
   const choices =
     held === undefined || heldIsPainted || !keepHeldWindow
       ? painted
-      : [...painted, { slot: held, label: fallbackLabel(held, labels) }];
+      : [...painted, { slot: held.slot, label: fallbackLabel(held, labels) }];
   return [...choices].sort(
     (left, right) =>
       left.slot.startEpochMs - right.slot.startEpochMs ||
@@ -180,6 +233,7 @@ function ScheduleView({
   chosenDate,
   onChooseDate,
   translate,
+  projectTimeslot,
   onFocusWithinChange,
 }: {
   readonly pages: AsyncOptionList;
@@ -198,15 +252,31 @@ function ScheduleView({
   readonly chosenDate: string | undefined;
   readonly onChooseDate: (date: string) => void;
   readonly translate: RenderTranslate | undefined;
+  readonly projectTimeslot: TimeslotClockProjector | undefined;
   readonly onFocusWithinChange?: (focused: boolean) => void;
 }): ReactElement {
   const locale = useLocale();
   const language = resolveLocale(locale).language;
   const copy = useFormCopy();
   const formDisplay = useFormValueDisplay();
-  const labels: SlotLabels = { translate, formDisplay, copy, locale };
+  const providerProjector = useTimeslotClockProjector();
+  const effectiveProjector =
+    projectTimeslot ??
+    providerProjector ??
+    projectorOfFormDisplay(formDisplay) ??
+    projectorOfFormCopy(copy);
+  const labels: SlotLabels = {
+    translate,
+    formDisplay,
+    copy,
+    locale,
+    projector: effectiveProjector,
+  };
   const text = scheduleText(locale);
-  const selected = slotOf(value ?? null);
+  const rawSelected = slotOf(value ?? null);
+  const selectedResolved =
+    rawSelected === undefined ? undefined : resolveSlot(rawSelected, effectiveProjector);
+  const selected = selectedResolved?.slot;
   // The committed window is on offer while the domain may still hold it: an unanswered or failed
   // page, a page that states another page, or evidence this basis already offered. Only a domain
   // that answered whole without it has withdrawn the window.
@@ -219,7 +289,7 @@ function ScheduleView({
   // The page machine keeps one answer per value, with a repeated value's newest page winning.
   // Painting the concatenated pages instead could leave an older available card selectable next
   // to the card that now refuses the same booking.
-  const choices = choicesOf(pages.offered, selected, keepHeld, labels);
+  const choices = choicesOf(pages.offered, selectedResolved, keepHeld, labels);
   const offeredDates = new Set(choices.map((choice) => choice.slot.localDate));
   const firstDate = choices[0]?.slot.localDate;
   const chosenIsOffered = chosenDate !== undefined && offeredDates.has(chosenDate);
@@ -487,7 +557,7 @@ type ScheduleNavigationProps =
 
 /** The host-loaded schedule: pages, loading, error and retry around the same view. */
 function HostSchedule(props: SchedulePickerControlProps & ScheduleNavigationProps): ReactElement {
-  const pages = useAsyncOptions(props.fieldId, props.rowKey);
+  const pages = useAsyncOptions(props.fieldId, props.rowKey, props.pageSize);
   const focusWithinRef = useRef(false);
   // A changed controlled value starts a new navigation session below the page owner, so an A → B
   // → A update cannot revive navigation from the first A and a selection does not reload options.
@@ -557,6 +627,7 @@ function ScheduleSession(
         setChoice({ date, writer });
       }}
       translate={props.translate}
+      projectTimeslot={props.projectTimeslot}
       onFocusWithinChange={(focused) => {
         focusWithinRef.current = focused;
       }}

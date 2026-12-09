@@ -40,18 +40,24 @@ export type GateOverrideRefusal =
  * the least an operator repairing the record that a credit decision was recorded against needs,
  * so the malformed arm carries the same `path` and `detail` the wire door states for a bad value.
  */
-export interface GateRefusal {
-  readonly override: unknown;
-  readonly reason: GateOverrideRefusal;
-  /**
-   * The member a malformed record broke, in the request's own path spelling: a lower-case
-   * `reasonCode` is refused at `$.overrides[i].reasonCode`, a missing one at `$.overrides[i]`.
-   * Absent when the refusal is about the gate rather than a record's shape.
-   */
-  readonly path?: string;
-  /** Why a malformed record was refused, without the path; absent for a well-formed record. */
-  readonly detail?: string;
-}
+export type GateRefusal =
+  | {
+      readonly override: unknown;
+      readonly reason: 'malformed';
+      /**
+       * The member a malformed record broke, in the request's own path spelling: a lower-case
+       * `reasonCode` is refused at `$.overrides[i].reasonCode`, a missing one at `$.overrides[i]`.
+       */
+      readonly path: string;
+      /** Why a malformed record was refused, without the path. */
+      readonly detail: string;
+    }
+  | {
+      readonly override: GateOverride;
+      readonly reason: Exclude<GateOverrideRefusal, 'malformed'>;
+      readonly path?: never;
+      readonly detail?: never;
+    };
 
 /** What a gate call accepted and refused. */
 export interface GateOverrideOutcome {

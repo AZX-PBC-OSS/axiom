@@ -11,7 +11,11 @@ import type {
   UndeterminedRows,
   WireValue,
 } from '../../model/types.js';
-import { isReservedContextRoot, RESERVED_CONTEXT_ROOTS } from '../../model/types.js';
+import {
+  isReservedContextRoot,
+  RESERVED_CONTEXT_ROOTS,
+  toContextRootKey,
+} from '../../model/types.js';
 
 /** A declared context root with its nullability resolved. */
 export interface ContextRootDeclaration {
@@ -168,7 +172,7 @@ export function indexContextRoots(
     declarations.set(root.path, { primitive: root.primitive, nullability: 'required' });
   }
   for (const root of roots ?? []) {
-    const path = root.path.replace(/^context\./, '');
+    const path = toContextRootKey(root.path);
     if (isReservedContextRoot(path)) continue;
     declarations.set(path, {
       primitive: root.primitive,

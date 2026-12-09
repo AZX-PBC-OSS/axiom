@@ -115,9 +115,9 @@ export interface BufferedInputOptions {
    * vendored table, not the host's locale database. Omit it for the canonical `.` decimal and
    * `,` group.
    */
-  readonly locale?: string;
+  readonly locale?: string | undefined;
   /** The marks to use when the host has a convention the vendored table does not carry. */
-  readonly separators?: NumericSeparators;
+  readonly separators?: NumericSeparators | undefined;
 }
 
 /**

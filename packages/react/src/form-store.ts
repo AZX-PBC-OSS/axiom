@@ -27,20 +27,25 @@ import type {
   OptionDomains,
   OptionSource,
   SessionRefusal,
+  SubmissionExportResult,
   SubmissionProjectionOptions,
   ValueState,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { FieldError } from './field-error.js';
 import type { FieldProps, PublishedFieldProps } from './field-props.js';
 import { bindingKey, bindingRef } from './store/bindings.js';
-import type { BindingWriters, DisplayOptions } from './store/derive.js';
+import type { BindingWriters, DisplayOptions, MaskedDisplay } from './store/derive.js';
 import { sameFieldErrors } from './store/derive.js';
 import { fieldFacts, fieldFactsOf, validateInitialValues } from './store/fields.js';
 import type { FieldFacts } from './store/fields.js';
 import { bindingErrors } from './store/errors.js';
 import { buildFormSummary, sameFormSummary } from './store/form-channel.js';
 import type { FormSummary } from './store/form-channel.js';
+import type { MissingMessageArgumentHandler } from './store/messages.js';
+import { deriveFormWarnings, sameFormWarnings } from './store/warnings.js';
+import type { FormWarning } from './store/warnings.js';
 import { DEFAULT_POLICY, errorKey, incompleteRulesOf, sameIdSet } from './store/visibility.js';
 import type { BindingVisibility } from './store/visibility.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionInputs } from './store/inputs.js';
@@ -163,7 +168,7 @@ export interface FormHandle {
    * reaches `onValid` retires that statement, whichever refusal came before it.
    */
   handleSubmit(
-    onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
+    onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
@@ -177,7 +182,7 @@ export interface FormHandle {
    * previous thunk shape working for existing consumers.
    */
   submitHandler(
-    onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
+    onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
@@ -198,7 +203,14 @@ export interface FormHandle {
    * A bad wire value still reaches the runtime as a throw because the session validated it at
    * open, so there is no second failure surface here for a value the caller never supplied.
    */
-  exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>>;
+  exportSubmission(options?: SubmissionProjectionOptions): WireRecord;
+  /**
+   * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
+   * the aligned assigned-row `rowManifest`, and the deduplicated code-point-sorted `withheld`
+   * references (with `[ACCESS-1.3.4]` natural-key collapse) in a single walk, or `{ ok: false,
+   * refusal }` for any `AxiomError` refusal.
+   */
+  tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult;
   /**
    * The committed record as this session holds it — React Hook Form's `getValues`.
    *
@@ -216,16 +228,21 @@ export interface FormHandle {
    * identity is unreconciled (for example, populated rows whose entry was omitted from a supplied
    * `rowManifest`) is absent from the returned record.
    *
-   * This is session persistence bookkeeping for the host, like `getValues()`, not an
-   * access-filtered or disclosure-filtered control view: a `hidden` or `masked` assigned array, or
-   * a `write_only` value the session wrote, retains its ids so a full draft saved from
-   * `getValues()` and `getRowManifest()` resumes cleanly through `rowManifest`.
+   * Without `{ writableOnly: true }`, this is session persistence bookkeeping for the host, like
+   * `getValues()`, not an access-filtered or disclosure-filtered control view: a `hidden` or
+   * `masked` assigned array, or a `write_only` value the session wrote, retains its ids so a full
+   * draft saved from `getValues()` and `getRowManifest()` resumes cleanly through `rowManifest`.
    *
-   * Do not use this manifest to render row counts or diagnostics for withheld containers. A host
-   * saving a projected subset via `exportSubmission()` must align manifest entries with the rows
-   * present in that projection before replaying via `rowManifest`.
+   * With `{ writableOnly: true }`, the manifest is projected by the same single walk as
+   * `exportSubmission({ writableOnly: true })` so every entry aligns 1:1 with the exported
+   * writable rows.
+   *
+   * Do not use the unfiltered manifest to render row counts or diagnostics for withheld
+   * containers.
    */
-  getRowManifest(): Readonly<Record<string, readonly string[]>>;
+  getRowManifest(options?: {
+    readonly writableOnly?: boolean | undefined;
+  }): Readonly<Record<string, readonly string[]>>;
   /** The engine's identity-stable per-binding snapshot, selected rather than rebuilt. */
   getField(fieldId: string, rowKey?: string | number): EngineFieldState;
   /** The form-level summary committed state currently states. */
@@ -379,6 +396,7 @@ export class FormStore {
   /** Last published effective visibility per subscribed binding key, so only flips notify. */
   private readonly publishedVisible = new Map<string, boolean>();
   private readonly formSubscriptions = new Set<() => void>();
+  private readonly warningSubscriptions = new Set<() => void>();
   private readonly snapshots = new FieldSnapshots();
   private readonly watched = new ValueSnapshots();
   private readonly writers = new FieldWriters();
@@ -387,6 +405,13 @@ export class FormStore {
   private readonly arrayWriters = new ArrayWriters();
   private readonly optionPages: OptionPages;
   private optionDomains: OptionDomains | undefined;
+  private readonly optionDependsOnCache = new Map<
+    string,
+    {
+      readonly signature: string;
+      readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
+    }
+  >();
   /**
    * The last chrome pass one committed state and one presentation evaluated.
    *
@@ -472,16 +497,41 @@ export class FormStore {
   /** Whether a refused submit is still being announced, and the monotonic count behind it. */
   private verdictStated = false;
   private verdictSequence = 0;
+  /** High-water mark of refused-verdict sequences already claimed by a live region; survives reset. */
+  private claimedVerdictSequence = 0;
   private inFlight: Promise<void> | null = null;
   private mounted = true;
   private published: FormSummary | undefined;
+  private publishedWarnings: readonly FormWarning[] | undefined;
+  private warningsCache:
+    | {
+        readonly form: SessionFormState;
+        readonly presentation: SessionPresentation;
+        readonly warnings: readonly FormWarning[];
+      }
+    | undefined;
+  private candidateWarningsCache:
+    | {
+        readonly owner: FormCandidate;
+        readonly form: SessionFormState;
+        readonly presentation: SessionPresentation;
+        readonly warnings: readonly FormWarning[];
+      }
+    | undefined;
   private summary: SummaryCache | undefined;
   private candidateSummary:
     | { readonly owner: FormCandidate; readonly cache: SummaryCache }
     | undefined;
-  private trace: PublishTrace = { bindings: [], arrays: [], ruleEvaluations: {} };
+  private trace: PublishTrace = {
+    bindings: [],
+    arrays: [],
+    ruleEvaluations: {},
+    recordChanged: false,
+  };
+  /** Sticky O(1) dirty flag set when committed record values, rows, or a session reset change. */
+  private recordDirty = false;
   private reportedPass: LastPass | undefined;
-  private publishListener: ((trace: PublishTrace) => void) | undefined;
+  private publishListener: ((trace: PublishTrace, handle: FormHandle) => void) | undefined;
   /**
    * The host's staged-write interceptor, when it installed one.
    *
@@ -671,6 +721,46 @@ export class FormStore {
     return this.sessionOf(candidate).display.valueDisplay;
   }
 
+  /** The missing-argument fallback handler the session a render derived was opened with. */
+  getCandidateMissingArgumentHandler(
+    candidate: FormCandidate,
+  ): MissingMessageArgumentHandler | undefined {
+    return this.sessionOf(candidate).display.onMissingArgument;
+  }
+
+  /** The visible non-blocking warnings of committed state, read without sealing the report. */
+  getWarnings(): readonly FormWarning[] {
+    return this.warningsOf(this.session);
+  }
+
+  /** The visible non-blocking warnings as one candidate derived them, without sealing. */
+  getCandidateWarnings(candidate: FormCandidate): readonly FormWarning[] {
+    return this.warningsOf(this.sessionOf(candidate));
+  }
+
+  /** Registers `listener` on the change-only warnings channel; the returned release is idempotent. */
+  subscribeWarnings(listener: () => void): () => void {
+    if (this.warningSubscriptions.size === 0 && this.publishedWarnings === undefined) {
+      this.publishedWarnings = this.warningsOf(this.session);
+    }
+    this.warningSubscriptions.add(listener);
+    return (): void => {
+      this.warningSubscriptions.delete(listener);
+    };
+  }
+
+  /**
+   * Claims one refused-verdict announcement sequence for a live region.
+   *
+   * Returns `true` exactly once per monotonic sequence higher than every sequence claimed so far,
+   * advancing the high-water mark without publishing. Survives `reset()`, matching `verdictSequence`.
+   */
+  claimVerdictAnnouncement(sequence: number): boolean {
+    if (!Number.isSafeInteger(sequence) || sequence <= this.claimedVerdictSequence) return false;
+    this.claimedVerdictSequence = sequence;
+    return true;
+  }
+
   /** The form-level summary as one candidate derived it. */
   getCandidateFormSummary(candidate: FormCandidate): FormSummary {
     return this.summaryOf(this.sessionOf(candidate));
@@ -829,6 +919,14 @@ export class FormStore {
       this.summary = cache.pendingProposal === this.pendingProposal ? cache : undefined;
       this.candidateSummary = undefined;
     }
+    if (this.candidateWarningsCache?.owner === candidate) {
+      this.warningsCache = {
+        form: this.candidateWarningsCache.form,
+        presentation: this.candidateWarningsCache.presentation,
+        warnings: this.candidateWarningsCache.warnings,
+      };
+      this.candidateWarningsCache = undefined;
+    }
     const changed =
       !sameInputs(candidate.inputs, this.session.inputs) ||
       !sameDisplay(candidate.display, this.session.display) ||
@@ -866,6 +964,8 @@ export class FormStore {
     // Cleared before any listener runs, so a commit a listener raises re-entrantly is still
     // pending when this publish returns rather than being swallowed by it.
     this.pendingPublish = false;
+    const recordChanged = this.recordDirty;
+    this.recordDirty = false;
     // Sticky reveals are session history, so they are reconciled at the first moment committed
     // state is read as a whole: before any subscriber derives. A binding whose failure is still
     // true keeps its painted key; a binding whose failure was corrected drops it here, which is
@@ -918,6 +1018,7 @@ export class FormStore {
       );
     });
     this.publishForm();
+    this.publishWarnings();
     for (const listener of [...this.layoutSubscriptions]) listener();
     this.publishOptionBasis();
     // The counts belong to the pass this publish delivered. A publish that ran no pass — a
@@ -926,8 +1027,13 @@ export class FormStore {
     const pass = this.session.engine.lastPass();
     const fresh = pass !== this.reportedPass;
     this.reportedPass = pass;
-    this.trace = { bindings, arrays, ruleEvaluations: fresh ? pass.ruleEvaluations : {} };
-    this.publishListener?.(this.trace);
+    this.trace = {
+      bindings,
+      arrays,
+      ruleEvaluations: fresh ? pass.ruleEvaluations : {},
+      recordChanged,
+    };
+    this.publishListener?.(this.trace, this.handle());
   }
 
   /**
@@ -936,7 +1042,9 @@ export class FormStore {
    * A summary-only notification is not a publish: `publishForm` states the changed summary on
    * the form channel alone, so a staged-write confirmation is announced there rather than here.
    */
-  observePublishes(listener: ((trace: PublishTrace) => void) | undefined): void {
+  observePublishes(
+    listener: ((trace: PublishTrace, handle: FormHandle) => void) | undefined,
+  ): void {
     this.publishListener = listener;
   }
 
@@ -980,8 +1088,24 @@ export class FormStore {
    * caller-supplied report, and refuses a signature that would travel without its coverage.
    * `writableOnly` is the body a client sends; the default is the record this process stores.
    */
-  exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>> {
+  exportSubmission(options?: SubmissionProjectionOptions): WireRecord {
     return this.session.engine.exportSubmission(options);
+  }
+
+  /**
+   * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
+   * aligned assigned-row `rowManifest`, and deduplicated `withheld` references, or `{ ok: false,
+   * refusal }` for any `AxiomError` refusal.
+   */
+  tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult {
+    return this.session.engine.tryExportSubmission(options);
+  }
+
+  /** The committed session's assigned-row manifest, optionally filtered to writable rows. */
+  getRowManifest(options?: {
+    readonly writableOnly?: boolean | undefined;
+  }): Readonly<Record<string, readonly string[]>> {
+    return this.session.engine.rowManifest(options);
   }
 
   /**
@@ -1015,6 +1139,7 @@ export class FormStore {
     this.verdictStated = false;
     this.retirePending();
     this.previewed = undefined;
+    this.recordDirty = true;
     this.snapshotChanged();
   }
 
@@ -1040,6 +1165,9 @@ export class FormStore {
     this.gateMemo.clear();
     this.layoutCache = undefined;
     this.fieldIndex = undefined;
+    this.warningsCache = undefined;
+    this.candidateWarningsCache = undefined;
+    this.optionDependsOnCache.clear();
   }
 
   /** The stable write callback for one binding; the same function on every call. */
@@ -1120,23 +1248,38 @@ export class FormStore {
     const dependencies = Object.keys(dependsOn)
       .map((depId) => `${depId}=${valueSignature(dependsOn[depId])}`)
       .join('\u0001');
+    const pageKey = optionPageKey(fieldId, rowKey);
     const signature = [
       this.source.schemaId,
-      optionPageKey(fieldId, rowKey),
+      pageKey,
       source.sourceId,
       recordDate ?? '',
       String(accessVersion),
       readable ? '1' : '0',
       dependencies,
     ].join('\u0000');
+    const cached = this.optionDependsOnCache.get(pageKey);
+    const frozenDependsOn =
+      cached !== undefined && cached.signature === signature
+        ? cached.dependsOn
+        : Object.freeze(dependsOn);
+    if (cached?.signature !== signature) {
+      this.optionDependsOnCache.set(pageKey, { signature, dependsOn: frozenDependsOn });
+    }
     return {
       fieldId,
       ...(rowKey === undefined ? {} : { rowKey }),
       sourceId: source.sourceId,
-      dependsOn,
+      dependsOn: frozenDependsOn,
       readable,
       signature,
     };
+  }
+
+  /** The declared host option `sourceId` for one field, refusing fields with no host source. */
+  optionSourceId(fieldId: string, rowKey?: string | number): string {
+    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
+    return hostOptionSource(facts.field.optionSource, fieldId).sourceId;
   }
 
   /**
@@ -1337,6 +1480,7 @@ export class FormStore {
     // so is the verdict a refused submit stated: the shape the sentence described has changed.
     this.view.clearRefusals();
     this.clearStatedVerdict();
+    this.recordDirty = true;
     this.snapshotChanged();
   }
 
@@ -1399,6 +1543,7 @@ export class FormStore {
       form,
       this.facts,
       this.fieldsById(form),
+      session.display.onMissingArgument,
     );
     const slices = this.slicesFor(session.presentation);
     const previous = slices.get(key);
@@ -1446,6 +1591,10 @@ export class FormStore {
     // domain the user can see. One pass per user-driven page is the price of that; skipping it
     // left a value from a freshly loaded page reported `invalid-value`.
     this.configure(this.hostOverrides);
+    // An option-page load re-opens the engine over unchanged record values; rebase `reportedPass`
+    // cleanly so the freshly opened engine's baseline pass is not mistaken for a write pass, and
+    // keep `recordDirty` untouched so this non-record publish reports `recordChanged: false`.
+    this.reportedPass = this.session.engine.lastPass();
     this.publish();
   }
 
@@ -1487,8 +1636,9 @@ export class FormStore {
         this.submit(onValid, onInvalid, options),
       reset: (values) => this.reset(values),
       exportSubmission: (options) => this.exportSubmission(options),
+      tryExportSubmission: (options) => this.tryExportSubmission(options),
       getValues: () => this.session.engine.values(),
-      getRowManifest: () => this.session.engine.rowManifest(),
+      getRowManifest: (options) => this.getRowManifest(options),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
       getReport: () => this.session.engine.report(),
@@ -1633,6 +1783,7 @@ export class FormStore {
     this.syncCommittedInputs(operations);
     this.recordUserWrites(userWrote, before);
     if (operations.some(isUserEdit)) this.clearStatedVerdict();
+    if (operations.some(isRecordOperation)) this.recordDirty = true;
     this.snapshotChanged();
     return written.outcome;
   }
@@ -1707,6 +1858,7 @@ export class FormStore {
     ) {
       this.view.clearRefusals();
     }
+    if (operations.some(isRecordOperation)) this.recordDirty = true;
     this.markChanged();
     if (this.mounted) this.publish();
     return outcome;
@@ -2015,7 +2167,7 @@ export class FormStore {
   }
 
   private submit(
-    onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
+    onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
@@ -2032,7 +2184,7 @@ export class FormStore {
   }
 
   private async runSubmit(
-    onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
+    onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
@@ -2065,7 +2217,7 @@ export class FormStore {
       this.publish();
       // The body is the principal's answers only: a non-writable binding is the server's record,
       // so the accept door refuses it rather than treating the device's echo as a user write.
-      let values: Readonly<Record<string, unknown>>;
+      let values: WireRecord;
       try {
         values = this.exportSubmission({ writableOnly: true });
       } catch (error) {
@@ -2173,6 +2325,7 @@ export class FormStore {
     this.view.retire(key);
     this.visibilityMemo.delete(key);
     this.arrays.retireRow(ref.fieldId, ref.rowKey);
+    this.optionDependsOnCache.delete(key);
     this.userWrites.delete(key);
   }
 
@@ -2535,6 +2688,7 @@ export class FormStore {
     if (written.staged) return { outcome, staged: true };
     this.clearStatedVerdict();
     this.recordUserWrites([ref], [state.value]);
+    this.recordDirty = true;
     this.snapshotChanged();
     return { outcome };
   }
@@ -2594,6 +2748,7 @@ export class FormStore {
     this.clearStatedVerdict();
     this.recordUserWrites([ref], [state.value]);
     this.view.clearRefusals();
+    this.recordDirty = true;
     this.snapshotChanged();
     return { outcome: written.outcome };
   }
@@ -2787,6 +2942,46 @@ export class FormStore {
     for (const listener of [...this.formSubscriptions]) listener();
   }
 
+  private warningsOf(session: Session): readonly FormWarning[] {
+    const form = session.engine.getFormState();
+    const committed = session === this.session;
+    const cached = committed
+      ? this.warningsCache
+      : this.candidateWarningsCache?.owner === session.candidate
+        ? this.candidateWarningsCache
+        : undefined;
+    if (
+      cached !== undefined &&
+      cached.form === form &&
+      cached.presentation === session.presentation
+    ) {
+      return cached.warnings;
+    }
+    const built = deriveFormWarnings(form, session.presentation, this.fieldsById(form));
+    const previous =
+      cached?.warnings ?? (committed ? this.publishedWarnings : this.warningsCache?.warnings);
+    const warnings = previous !== undefined && sameFormWarnings(previous, built) ? previous : built;
+    if (committed) {
+      this.warningsCache = { form, presentation: session.presentation, warnings };
+    } else {
+      this.candidateWarningsCache = {
+        owner: session.candidate,
+        form,
+        presentation: session.presentation,
+        warnings,
+      };
+    }
+    return warnings;
+  }
+
+  private publishWarnings(): void {
+    if (this.warningSubscriptions.size === 0) return;
+    const warnings = this.warningsOf(this.session);
+    if (this.publishedWarnings !== undefined && warnings === this.publishedWarnings) return;
+    this.publishedWarnings = warnings;
+    for (const listener of [...this.warningSubscriptions]) listener();
+  }
+
   /**
    * Records that committed state moved on: nothing previewed survives it, the next read
    * re-derives, and the change is owed to subscribers until a publish delivers it. A caller that
@@ -2905,6 +3100,7 @@ export class FormStore {
       reveal: DEFAULT_POLICY,
       maskedDisplay: undefined,
       valueDisplay: undefined,
+      onMissingArgument: undefined,
       idPrefix: this.idPrefix,
     };
   }
@@ -3042,6 +3238,26 @@ const STAGED: UserWriteOutcome = Object.freeze({
   staged: true,
 });
 
+/** Whether an engine operation mutates record values or array rows (as opposed to session inputs). */
+function isRecordOperation(operation: EngineOperation): boolean {
+  switch (operation.kind) {
+    case 'value':
+    case 'null':
+    case 'remove':
+    case 'append':
+    case 'insert':
+    case 'removeRow':
+    case 'move':
+      return true;
+    case 'context':
+    case 'env':
+    case 'access':
+      return false;
+    default:
+      return assertNever(operation);
+  }
+}
+
 /**
  * The bindings one operation writes as the user, which the session owns from then on.
  *
@@ -3086,15 +3302,21 @@ function sameDisplay(left: DisplayOptions, right: DisplayOptions): boolean {
   if (left.idPrefix !== right.idPrefix) return false;
   if (left.reveal !== right.reveal) return false;
   if (left.valueDisplay !== right.valueDisplay) return false;
+  if (left.onMissingArgument !== right.onMissingArgument) return false;
   return sameMaskedDisplay(left.maskedDisplay, right.maskedDisplay);
 }
 
 function sameMaskedDisplay(
-  left: Readonly<Record<string, string>> | undefined,
-  right: Readonly<Record<string, string>> | undefined,
+  left: MaskedDisplay | undefined,
+  right: MaskedDisplay | undefined,
 ): boolean {
   if (left === right) return true;
   if (left === undefined || right === undefined) return false;
+  if (typeof left === 'string' || typeof right === 'string') return false;
+  if (typeof left === 'function' || typeof right === 'function') return false;
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
+  );
 }

@@ -1,7 +1,13 @@
 import { declaredRuleOrigins } from '@azx-pbc/axiom-compiler';
 import type { DeclaredRuleOrigin } from '@azx-pbc/axiom-compiler';
-import { assertNever, isRecord } from '@azx-pbc/axiom-runtime';
-import type { Control, RuleKind } from '@azx-pbc/axiom-runtime';
+import { assertNever, isRecord, toContextRootKey } from '@azx-pbc/axiom-runtime';
+import type {
+  ContextRoot,
+  Control,
+  FieldRef,
+  OptionSource,
+  RuleKind,
+} from '@azx-pbc/axiom-runtime';
 import type {
   AuthoringCatalogue,
   AuthoringField,
@@ -9,12 +15,16 @@ import type {
   AuthoringDocument,
   AuthoringGate,
   AuthoringGateItem,
+  AuthoringItem,
   AuthoringLayoutNode,
   AuthoringOption,
   AuthoringRowKey,
   AuthoringRule,
   AuthoringScreenReason,
+  AuthoringSuggestedRef,
   AuthoringSuggestion,
+  AuthoringSuggestionOperation,
+  AuthoringTestCase,
   AuthoredField,
 } from '../schema/document.js';
 import {
@@ -45,16 +55,23 @@ import type {
   DatasetPinSpec,
   EditFieldSpec,
   FieldDeclarationSpec,
+  FieldRefSpec,
+  ItemDeclarationSpec,
   LayoutPath,
   MemberSpec,
   MoveLayoutNodeCommand,
+  OptionSourceSpec,
   PlaceFieldCommand,
+  RowKeySpec,
   SetOptionAvailabilityCommand,
   SetPrimaryCommand,
   SetRuleExprCommand,
   SetRuleNoteCommand,
   SetSignatureCoversCommand,
+  SuggestedRefSpec,
+  SuggestionOperationSpec,
   SuggestionSpec,
+  TestCaseSpec,
 } from './commands.js';
 import type { AuthoringRefusal } from './refusals.js';
 import { authoringRefusal, boundedOptionDomain, boundedRefusalLabel } from './refusals.js';
@@ -113,9 +130,118 @@ function applied(document: AuthoringDocument, clamped: readonly ClampedField[] =
 
 /** The members that make a control's domain explicit: `options`, or a host `optionSource`. */
 interface DomainBearing {
-  readonly control?: Control;
-  readonly options?: readonly unknown[];
+  readonly control?: Control | undefined;
+  readonly options?: readonly unknown[] | undefined;
   readonly optionSource?: unknown;
+}
+
+/** Strips explicit `undefined` from a command option source before it enters the document. */
+function toOptionSource(spec: OptionSourceSpec): OptionSource {
+  if (spec.kind === 'field') return { kind: 'field', fieldId: spec.fieldId };
+  return {
+    kind: 'host',
+    sourceId: spec.sourceId,
+    ...(spec.dependsOn === undefined ? {} : { dependsOn: spec.dependsOn }),
+  };
+}
+
+/** Strips explicit `undefined` from a command row key before it enters the document. */
+function toAuthoringRowKey(spec: RowKeySpec): AuthoringRowKey {
+  return spec.fieldId === undefined
+    ? { mode: spec.mode }
+    : { mode: spec.mode, fieldId: spec.fieldId };
+}
+
+/** Strips explicit `undefined` from a command item declaration before it enters the document. */
+function toAuthoringItem(spec: ItemDeclarationSpec): AuthoringItem {
+  return {
+    primitive: spec.primitive,
+    ...(spec.currency === undefined ? {} : { currency: spec.currency }),
+    ...(spec.scale === undefined ? {} : { scale: spec.scale }),
+    ...(spec.units === undefined ? {} : { units: spec.units }),
+    ...(spec.unit === undefined ? {} : { unit: spec.unit }),
+  };
+}
+
+/** Strips explicit `undefined` from a command context root before it enters the document. */
+function toContextRoot(spec: ContextRootSpec): ContextRoot {
+  return {
+    path: spec.path,
+    primitive: spec.primitive,
+    ...(spec.nullability === undefined ? {} : { nullability: spec.nullability }),
+    ...(spec.items === undefined ? {} : { items: toAuthoringItem(spec.items) }),
+    ...(spec.currency === undefined ? {} : { currency: spec.currency }),
+    ...(spec.scale === undefined ? {} : { scale: spec.scale }),
+    ...(spec.units === undefined ? {} : { units: spec.units }),
+    ...(spec.unit === undefined ? {} : { unit: spec.unit }),
+  };
+}
+
+function toAuthoringSuggestedRef(ref: SuggestedRefSpec): AuthoringSuggestedRef {
+  return ref.rowKey === undefined
+    ? { fieldId: ref.fieldId }
+    : { fieldId: ref.fieldId, rowKey: ref.rowKey };
+}
+
+/** Strips explicit `undefined` from a command suggestion operation before it enters the document. */
+function toAuthoringSuggestionOperation(
+  spec: SuggestionOperationSpec,
+): AuthoringSuggestionOperation {
+  switch (spec.kind) {
+    case 'value':
+      return { kind: 'value', ref: toAuthoringSuggestedRef(spec.ref), value: spec.value };
+    case 'null':
+      return { kind: 'null', ref: toAuthoringSuggestedRef(spec.ref) };
+    case 'remove':
+      return { kind: 'remove', ref: toAuthoringSuggestedRef(spec.ref) };
+    case 'append':
+      return { kind: 'append', fieldId: spec.fieldId, row: spec.row };
+    case 'removeRow':
+      return { kind: 'removeRow', fieldId: spec.fieldId, rowKey: spec.rowKey };
+    default:
+      return assertNever(spec);
+  }
+}
+
+function toFieldRef(ref: FieldRefSpec): FieldRef {
+  return ref.rowKey === undefined
+    ? { fieldId: ref.fieldId }
+    : { fieldId: ref.fieldId, rowKey: ref.rowKey };
+}
+
+/** Strips explicit `undefined` from a command test case before it enters the document. */
+function toAuthoringTestCase(spec: TestCaseSpec): AuthoringTestCase {
+  const accessOverlay =
+    spec.accessOverlay === undefined
+      ? undefined
+      : {
+          accessVersion: spec.accessOverlay.accessVersion,
+          ...(spec.accessOverlay.defaultAccess === undefined
+            ? {}
+            : { defaultAccess: spec.accessOverlay.defaultAccess }),
+          ...(spec.accessOverlay.allowMaskedRead === undefined
+            ? {}
+            : { allowMaskedRead: spec.accessOverlay.allowMaskedRead }),
+          rules: spec.accessOverlay.rules,
+        };
+  return {
+    caseId: spec.caseId,
+    expected: spec.expected,
+    values: spec.values,
+    ...(spec.context === undefined ? {} : { context: spec.context }),
+    ...(spec.redacted === undefined ? {} : { redacted: spec.redacted.map(toFieldRef) }),
+    ...(spec.sessionWrites === undefined
+      ? {}
+      : { sessionWrites: spec.sessionWrites.map(toFieldRef) }),
+    ...(accessOverlay === undefined ? {} : { accessOverlay }),
+    ...(spec.recordDate === undefined ? {} : { recordDate: spec.recordDate }),
+    ...(spec.capabilities === undefined ? {} : { capabilities: spec.capabilities }),
+    ...(spec.tier === undefined ? {} : { tier: spec.tier }),
+  };
+}
+
+function toAuthoringTestCases(specs: readonly TestCaseSpec[]): readonly AuthoringTestCase[] {
+  return specs.map(toAuthoringTestCase);
 }
 
 /**
@@ -291,9 +417,11 @@ function fieldFromSpec(spec: AddFieldSpec, trail: readonly string[]): BuiltMembe
       ...(spec.step === undefined ? {} : { step: spec.step }),
       ...bound,
       ...(item === undefined ? {} : { items: item }),
-      ...(spec.rowKey === undefined ? {} : { rowKey: spec.rowKey }),
+      ...(spec.rowKey === undefined ? {} : { rowKey: toAuthoringRowKey(spec.rowKey) }),
       ...(options === undefined ? {} : { options }),
-      ...(spec.optionSource === undefined ? {} : { optionSource: spec.optionSource }),
+      ...(spec.optionSource === undefined
+        ? {}
+        : { optionSource: toOptionSource(spec.optionSource) }),
       ...(spec.covers === undefined ? {} : { covers: spec.covers }),
       ...(spec.annotations === undefined ? {} : { annotations: spec.annotations }),
     },
@@ -702,7 +830,10 @@ function buildSuggestions(
       const restated = unmatched.findIndex((candidate) => candidate.labelKey === labelKey);
       if (restated !== -1) unmatched.splice(restated, 1);
       claimed.push(labelKey);
-      suggestions.push({ labelKey, operations: spec.operations });
+      suggestions.push({
+        labelKey,
+        operations: spec.operations.map(toAuthoringSuggestionOperation),
+      });
       continue;
     }
     const text = typeof spec.label === 'string' ? spec.label : spec.label.text;
@@ -719,7 +850,10 @@ function buildSuggestions(
     const match = matchAt === -1 ? undefined : unmatched.splice(matchAt, 1)[0];
     const labelKey = match?.labelKey ?? suggestionMessageKey(owner, text);
     written.push([labelKey, text]);
-    suggestions.push({ labelKey, operations: spec.operations });
+    suggestions.push({
+      labelKey,
+      operations: spec.operations.map(toAuthoringSuggestionOperation),
+    });
   }
   return { suggestions, written, claimed };
 }
@@ -907,6 +1041,7 @@ function addOptionToDocument(
     primitive === 'string' ||
     primitive === 'integer' ||
     primitive === 'boolean' ||
+    primitive === 'duration' ||
     primitive === 'array';
   if (!holdsOptions) {
     return refuse(
@@ -920,6 +1055,17 @@ function addOptionToDocument(
       'MALFORMED_COMMAND',
       '$.fields',
       `array \`${fieldId}\` is identified by its \`rowKey\`, so its rows are values rather than an option domain; declare the domain when the array is added`,
+    );
+  }
+  const optionHolder = primitive === 'array' ? declaration.field.items?.primitive : primitive;
+  if (
+    optionHolder === 'duration' &&
+    (typeof code !== 'number' || !Number.isSafeInteger(code) || code <= 0)
+  ) {
+    return refuse(
+      'MALFORMED_COMMAND',
+      '$.fields',
+      `a \`duration\` option code is a positive whole amount; received \`${boundedRefusalLabel(String(code))}\`, and the declaration states the unit, so the code states only the amount`,
     );
   }
   if (published.fields.has(fieldId)) {
@@ -1086,7 +1232,7 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
     ...(spec.overrideFieldId === undefined ? {} : { overrideFieldId: spec.overrideFieldId }),
     ...(gate === undefined ? {} : { gate }),
     ...(builtSuggestions === undefined ? {} : { suggests: builtSuggestions.suggestions }),
-    ...(spec.testCases === undefined ? {} : { testCases: spec.testCases }),
+    ...(spec.testCases === undefined ? {} : { testCases: toAuthoringTestCases(spec.testCases) }),
   };
   const messages = withMintedText(document, minted);
   if (!messages.ok) return messages;
@@ -1141,7 +1287,7 @@ function addRuleTestCaseIn(
   }
   const rules = withUpdatedRule(document, command.ruleId, (declared) => ({
     ...declared,
-    testCases: [...(declared.testCases ?? []), command.testCase],
+    testCases: [...(declared.testCases ?? []), toAuthoringTestCase(command.testCase)],
   }));
   if (rules === undefined) {
     return refuse('UNKNOWN_RULE', '$.rules', `rule \`${command.ruleId}\` is not declared`);
@@ -1176,7 +1322,7 @@ function addDeclarationTestCaseIn(
   }
   const fields = withUpdatedField(document, origin.fieldId, (field) => ({
     ...field,
-    [member]: [...(field[member] ?? []), command.testCase],
+    [member]: [...(field[member] ?? []), toAuthoringTestCase(command.testCase)],
   }));
   if (fields === undefined) {
     return refuse('UNKNOWN_FIELD', '$.fields', `field \`${origin.fieldId}\` is not declared`);
@@ -1678,7 +1824,12 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
   const targetFieldId = editedMember(rule.targetFieldId, spec.targetFieldId);
   const params = spec.params === undefined ? rule.params : (spec.params ?? undefined);
   const overrideFieldId = editedMember(rule.overrideFieldId, spec.overrideFieldId);
-  const testCases = spec.testCases === undefined ? rule.testCases : (spec.testCases ?? undefined);
+  const testCases =
+    spec.testCases === undefined
+      ? rule.testCases
+      : spec.testCases === null
+        ? undefined
+        : toAuthoringTestCases(spec.testCases);
   const edited: AuthoringRule = {
     ruleId: rule.ruleId,
     kind: rule.kind,
@@ -1941,7 +2092,12 @@ function editFieldIn(
   const placeholderKey = editedMember(priorPlaceholder, spec.placeholderKey);
   const onHide = editedMember(priorOnHide, spec.onHide);
   const annotations = editedMember(priorAnnotations, spec.annotations);
-  const optionSource = editedMember(priorOptionSource, spec.optionSource);
+  const optionSource = editedMember(
+    priorOptionSource,
+    spec.optionSource === undefined || spec.optionSource === null
+      ? spec.optionSource
+      : toOptionSource(spec.optionSource),
+  );
   const nextField: AuthoringField = {
     ...rest,
     ...(control === undefined ? {} : { control }),
@@ -2270,7 +2426,7 @@ function setFieldPrimitiveIn(
     ...(itemHoldsMoney || spec.scale === undefined ? {} : { scale: spec.scale }),
     ...(itemHoldsQuantity || spec.units === undefined ? {} : { units: spec.units }),
     ...(itemHoldsDuration || spec.unit === undefined ? {} : { unit: spec.unit }),
-    ...(spec.rowKey === undefined ? {} : { rowKey: spec.rowKey }),
+    ...(spec.rowKey === undefined ? {} : { rowKey: toAuthoringRowKey(spec.rowKey) }),
     ...(options === undefined ? {} : { options }),
     ...(covers === undefined ? {} : { covers }),
   }));
@@ -2372,6 +2528,11 @@ function setFieldDeclarationIn(
     const minBytes = editedMember(priorMinBytes, spec.minBytes);
     const maxBytes = editedMember(priorMaxBytes, spec.maxBytes);
     const rowsFrom = editedMember(priorRowsFrom, spec.rowsFrom);
+    const editedCases = (
+      prior: readonly AuthoringTestCase[] | undefined,
+      edit: readonly TestCaseSpec[] | null | undefined,
+    ): readonly AuthoringTestCase[] | undefined =>
+      editedMember(prior, edit === undefined || edit === null ? edit : toAuthoringTestCases(edit));
     // Clearing a declaration constraint also clears its sibling test evidence when the caller did
     // not supply replacement cases, because the closed metaschema admits evidence only while the
     // constraint it evidences exists.
@@ -2381,29 +2542,29 @@ function setFieldDeclarationIn(
       requiredWhen === undefined &&
       (spec.required === null || spec.requiredWhen === null)
         ? undefined
-        : editedMember(priorRequiredTestCases, spec.requiredTestCases);
+        : editedCases(priorRequiredTestCases, spec.requiredTestCases);
     const visibleWhenTestCases =
       spec.visibleWhenTestCases === undefined &&
       visibleWhen === undefined &&
       spec.visibleWhen === null
         ? undefined
-        : editedMember(priorVisibleWhenTestCases, spec.visibleWhenTestCases);
+        : editedCases(priorVisibleWhenTestCases, spec.visibleWhenTestCases);
     const minimumTestCases =
       spec.minimumTestCases === undefined && minimum === undefined && spec.minimum === null
         ? undefined
-        : editedMember(priorMinimumTestCases, spec.minimumTestCases);
+        : editedCases(priorMinimumTestCases, spec.minimumTestCases);
     const maximumTestCases =
       spec.maximumTestCases === undefined && maximum === undefined && spec.maximum === null
         ? undefined
-        : editedMember(priorMaximumTestCases, spec.maximumTestCases);
+        : editedCases(priorMaximumTestCases, spec.maximumTestCases);
     const minLengthTestCases =
       spec.minLengthTestCases === undefined && minLength === undefined && spec.minLength === null
         ? undefined
-        : editedMember(priorMinLengthTestCases, spec.minLengthTestCases);
+        : editedCases(priorMinLengthTestCases, spec.minLengthTestCases);
     const maxLengthTestCases =
       spec.maxLengthTestCases === undefined && maxLength === undefined && spec.maxLength === null
         ? undefined
-        : editedMember(priorMaxLengthTestCases, spec.maxLengthTestCases);
+        : editedCases(priorMaxLengthTestCases, spec.maxLengthTestCases);
     return {
       ...rest,
       ...(required === undefined ? {} : { required }),
@@ -2550,7 +2711,7 @@ function mergedLayoutNode(
     members.push([member, value]);
   }
   for (const [member, value] of Object.entries(edit)) {
-    if (value === null) continue;
+    if (value === null || value === undefined) continue;
     members.push([member, value]);
   }
   // Define own properties rather than assigning them, so a `__proto__` member reaches the closed
@@ -2745,8 +2906,9 @@ function addRecordArrayTo(
         fieldId: spec.fieldId,
         primitive: 'array',
         ...(labelKey === undefined ? {} : { labelKey }),
-        rowKey: spec.rowKey,
+        rowKey: toAuthoringRowKey(spec.rowKey),
         fields: built.map((entry) => entry.field),
+        ...(spec.annotations === undefined ? {} : { annotations: spec.annotations }),
       },
     ],
     layout,
@@ -2846,7 +3008,7 @@ function addMemberTo(
 function setRowKeyIn(
   document: AuthoringDocument,
   fieldId: string,
-  rowKey: AuthoringRowKey,
+  rowKey: RowKeySpec,
   published: PublishedDeclarations,
 ): ApplyResult {
   const declaration = authoredField(document, fieldId);
@@ -2874,7 +3036,8 @@ function setRowKeyIn(
       `array \`${fieldId}\` is published; its row identity is what existing records are keyed by, so it cannot move`,
     );
   }
-  const fields = withUpdatedField(document, fieldId, (field) => ({ ...field, rowKey }));
+  const normalized = toAuthoringRowKey(rowKey);
+  const fields = withUpdatedField(document, fieldId, (field) => ({ ...field, rowKey: normalized }));
   if (fields === undefined) {
     return refuse('UNKNOWN_FIELD', '$.fields', `field \`${fieldId}\` is not declared`);
   }
@@ -2929,18 +3092,23 @@ function unpinDatasetIn(document: AuthoringDocument, tableId: string): ApplyResu
   return applied(rest);
 }
 
-/** Declares or replaces one read-only evaluation root, keyed by its own path. */
+/** Declares or replaces one read-only evaluation root, matched by normalized root key while preserving authored `path`. */
 function setContextRootIn(document: AuthoringDocument, root: ContextRootSpec): ApplyResult {
+  const normalized = toContextRoot(root);
+  const targetKey = toContextRootKey(normalized.path);
   const roots = document.context?.roots ?? [];
-  const index = roots.findIndex((declared) => declared.path === root.path);
+  const index = roots.findIndex((declared) => toContextRootKey(declared.path) === targetKey);
   const next =
-    index < 0 ? [...roots, root] : roots.map((entry, at) => (at === index ? root : entry));
+    index < 0
+      ? [...roots, normalized]
+      : roots.map((entry, at) => (at === index ? normalized : entry));
   return applied({ ...document, context: { roots: next } });
 }
 
 function removeContextRootIn(document: AuthoringDocument, path: string): ApplyResult {
+  const targetKey = toContextRootKey(path);
   const roots = document.context?.roots ?? [];
-  const next = roots.filter((root) => root.path !== path);
+  const next = roots.filter((root) => toContextRootKey(root.path) !== targetKey);
   if (next.length === roots.length) {
     return refuse(
       'UNKNOWN_CONTEXT_ROOT',

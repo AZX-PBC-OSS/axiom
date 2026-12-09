@@ -57,6 +57,7 @@ export type WizardProblem =
       readonly itemId: string;
       readonly messageKey: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     };
 
 /** A branching flow's cursor, its checkpoints, and the pure moves a host may ask of it. */
@@ -384,6 +385,7 @@ function gateProblemsOf(gate: GateView | undefined): readonly WizardProblem[] {
         itemId: item.itemId,
         messageKey: item.messageKey,
         ...(item.params === undefined ? {} : { params: item.params }),
+        ...(item.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
     ),
   );
@@ -678,6 +680,7 @@ function sameStepBlocker(left: StepBlocker, right: StepBlocker): boolean {
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params) &&
         sameSuggestions(left.suggestions, right.suggestions)
       );
@@ -687,6 +690,7 @@ function sameStepBlocker(left: StepBlocker, right: StepBlocker): boolean {
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
     case 'cardinality':
@@ -731,6 +735,7 @@ function sameStepBlocker(left: StepBlocker, right: StepBlocker): boolean {
         left.rowKey === right.rowKey &&
         left.code === right.code &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params) &&
         sameSuggestions(left.suggestions, right.suggestions)
       );

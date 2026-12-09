@@ -11,6 +11,8 @@
 import { FORM_COPY_LOCALES, shippedLocale } from '../copy.js';
 import type { FormCopyLocale } from '../copy.js';
 import { mediaTypeNameIn, mediaTypePluralIn, mediaTypeSeparatorIn } from '../format/media-type.js';
+import { mergeDefined } from '../merge-defined.js';
+import type { PartialUndefined } from '../merge-defined.js';
 import type { CaptureDevice } from './permissions.js';
 import type { CaptureMediaKind } from './media-kind.js';
 
@@ -1616,10 +1618,10 @@ export const DEFAULT_CAPTURE_MESSAGES: CaptureMessages = CAPTURE_CATALOGUE.en;
 /** The capture catalogue for a locale, falling back to English for one it does not carry. */
 export function captureMessages(
   locale: string | undefined,
-  overrides?: Partial<CaptureMessages>,
+  overrides?: PartialUndefined<CaptureMessages>,
 ): CaptureMessages {
   const base = CAPTURE_CATALOGUE[shippedLocale(locale) ?? 'en'];
-  return overrides === undefined ? base : { ...base, ...overrides };
+  return mergeDefined(base, overrides);
 }
 
 /** The locale tags the capture catalogue carries, for the parity gate. */

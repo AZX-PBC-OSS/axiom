@@ -157,14 +157,14 @@ export interface DiffAgainstPublishedOptions {
    * table's id and version but does not carry its columns or kind, so strict compilation needs
    * the same declarations the host supplied when it compiled the published artifact.
    */
-  readonly datasets?: readonly CompiledDatasetDeclaration[];
+  readonly datasets?: readonly CompiledDatasetDeclaration[] | undefined;
   /**
    * The authored tables the host holds, or the dataset stores editing them. The job the `datasets`
    * option does for a caller that already compiled its tables; only the draft's pinned tables are
    * compiled. Either way an expression that reads an undeclared table is the compiler's refusal,
    * naming it.
    */
-  readonly tables?: readonly DatasetInput[];
+  readonly tables?: readonly DatasetInput[] | undefined;
   /**
    * The artifacts the host retains for the editions the draft skips.
    *
@@ -173,7 +173,7 @@ export interface DiffAgainstPublishedOptions {
    * and `EVOL-2.1.7` refuses a transition through a version nobody retains — which is why a
    * skipped edition the catalogue does not hold is refused rather than assumed to be an identity.
    */
-  readonly catalogue?: SchemaCatalogue;
+  readonly catalogue?: SchemaCatalogue | undefined;
   /**
    * The transforms the host publishes, keyed by the version each hop starts at and then by
    * `fieldId` (`EVOL-2.1.5`).
@@ -184,7 +184,7 @@ export interface DiffAgainstPublishedOptions {
    * is then outstanding. It discharges nothing else: row identity, archived context and the
    * measurement basis are not values an upcast sees.
    */
-  readonly upcasters?: Upcasters;
+  readonly upcasters?: Upcasters | undefined;
   /**
    * The artifact classifier, so a caller that already knows what moved can supply it and a test
    * can prove the invariant below. Defaults to `classifyArtifactDiff`. A supplied classifier is
@@ -192,11 +192,13 @@ export interface DiffAgainstPublishedOptions {
    * against `artifactBehaviour`, because that is the one fact with a second derivation. The
    * identities this call derived are handed to the classifier rather than derived again.
    */
-  readonly classify?: (
-    published: CompiledSchema,
-    draft: CompiledSchema,
-    behaviours: { readonly published: ArtifactBehaviour; readonly draft: ArtifactBehaviour },
-  ) => ArtifactDiff;
+  readonly classify?:
+    | ((
+        published: CompiledSchema,
+        draft: CompiledSchema,
+        behaviours: { readonly published: ArtifactBehaviour; readonly draft: ArtifactBehaviour },
+      ) => ArtifactDiff)
+    | undefined;
 }
 
 /** Every declaration marked deprecated, including members nested in records and arrays. */

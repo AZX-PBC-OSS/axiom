@@ -22,6 +22,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import { partitionDiagnostics } from '@azx-pbc/axiom-builder';
 import type {
   AuthoringDocument,
   PreviewCompileResult,
@@ -33,7 +34,7 @@ import { blockerErrorsOf } from './preview/blockers.js';
 import { LayoutTree } from './preview/layout-tree.js';
 import { withKeys } from './preview/keys.js';
 import { chromeLocaleAttributesOf } from './studio/locale-attributes.js';
-import { classifyBuildDiagnostics, translationWork } from './studio/translation-work.js';
+import { translationWork } from './studio/translation-work.js';
 
 /**
  * The preview pane: the draft's live form, and the reasons it has none when the draft does not
@@ -150,7 +151,7 @@ export function StudioPreview(props: {
     );
   }
   const translation = translationWork(props.document);
-  const split = classifyBuildDiagnostics(props.document, preview.diagnostics);
+  const split = partitionDiagnostics(preview.diagnostics);
   const chromeAttributes = chromeLocaleAttributesOf(copy.locale);
   if (props.fallback !== undefined) {
     return (
@@ -170,9 +171,9 @@ export function StudioPreview(props: {
           dir={chromeAttributes.dir}
         >
           <summary>
-            {copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}
+            {copy.preview.draftIncomplete(translation.missingCount, split.structural.length)}
           </summary>
-          <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
+          <DiagnosticList diagnostics={split.structural} label={copy.readiness.diagnostics} />
         </details>
       </PreviewSession>
     );
@@ -182,8 +183,8 @@ export function StudioPreview(props: {
   // diagnostics match the rendered chrome copy even when the preview locale differs.
   return (
     <div data-studio-preview="opaque" lang={chromeAttributes.lang} dir={chromeAttributes.dir}>
-      <p>{copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}</p>
-      <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
+      <p>{copy.preview.draftIncomplete(translation.missingCount, split.structural.length)}</p>
+      <DiagnosticList diagnostics={split.structural} label={copy.readiness.diagnostics} />
     </div>
   );
 }

@@ -13,26 +13,21 @@ import type {
   RuleKind,
 } from '@azx-pbc/axiom-runtime';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
-import type { ResolvedDatasetPin } from '@azx-pbc/axiom-runtime/lookup';
+import type { BoundDatasetPin, ResolvedDatasetPin } from '@azx-pbc/axiom-runtime/lookup';
 import { isDeferredStub } from '../compile/rules.js';
 import { missedPinDetail, readDataIdentity } from '../scenarios/data-identity.js';
 import { runScenarioSuite } from '../scenarios/runner.js';
-import type { DeclaredEnvironment, ScenarioSuiteDocument } from '../scenarios/document.js';
+import type { ScenarioSuiteDocument } from '../scenarios/document.js';
 import { describeTarget } from '../scenarios/report.js';
 import type { AssertionTarget, ScenarioSuiteReport } from '../scenarios/report.js';
 import type { BranchRefusal } from '../scenarios/branch.js';
 import { writerRulesOf } from '../scenarios/evidence.js';
 import { environmentHashOf, normalizeEnvironment } from '../scenarios/environment.js';
+import type { DeclaredEnvironmentInput } from '../scenarios/environment.js';
 import { resolveRunEnvironment } from './environment.js';
 import type { PublishEnvironment } from './environment.js';
 import { evidencePathOf, readinessGaps } from './readiness.js';
-import type {
-  DeclaredRuleOrigin,
-  PublishEvidence,
-  PublishGap,
-  PublishReadiness,
-  RuleCoverage,
-} from './readiness.js';
+import type { DeclaredRuleOrigin, PublishEvidence, PublishGap, RuleCoverage } from './readiness.js';
 import { runEmbeddedVectors } from './vectors.js';
 import type { EmbeddedVector } from './vectors.js';
 
@@ -53,13 +48,13 @@ import type { EmbeddedVector } from './vectors.js';
 /** What a verification needs that the artifact cannot carry: the suites to run and the tables they read. */
 export interface PublishVerificationOptions {
   /** Scenario suites to execute beside the artifact's own vectors, in the order given. */
-  readonly suites?: readonly ScenarioSuiteDocument[];
+  readonly suites?: readonly ScenarioSuiteDocument[] | undefined;
   /**
    * The table documents a run may install. A table this artifact pins and no document answers
    * with the pinned version is a miss, and a miss is a gap: a publisher cannot bind evidence to
    * data it does not hold.
    */
-  readonly datasets?: readonly LookupTableDocument[];
+  readonly datasets?: readonly LookupTableDocument[] | undefined;
   /**
    * The baseline environment the run judges under: the tier, record date and capability flags its
    * vectors start from and its suites inherit where their own defaults state nothing. A vector
@@ -71,7 +66,7 @@ export interface PublishVerificationOptions {
    * taken in two environments and say so. A suite may declare the same members; the run refuses
    * declarations that contradict each other rather than preferring one.
    */
-  readonly environment?: DeclaredEnvironment;
+  readonly environment?: DeclaredEnvironmentInput | undefined;
   /**
    * The declaration each compiler-synthesised rule came from, as `compile()` reports it.
    *
@@ -80,7 +75,7 @@ export interface PublishVerificationOptions {
    * instead of an id their document does not contain. Omitted — a replay over bare artifact
    * bytes — the gap names the rule id, which is all that artifact states.
    */
-  readonly declarations?: readonly DeclaredRuleOrigin[];
+  readonly declarations?: readonly DeclaredRuleOrigin[] | undefined;
 }
 
 /**
@@ -110,7 +105,7 @@ export interface ObservedOnly {
  * over the artifact it serves rather than trusting bytes beside it. Editing `ready` in the file
  * therefore changes nothing but the file.
  */
-export type PublishReport = PublishReadiness & {
+interface PublishReportEvidence {
   readonly behaviorHash: string;
   /**
    * The baseline environment the run and its vectors started from, normalized: the tier always,
@@ -150,10 +145,24 @@ export type PublishReport = PublishReadiness & {
    * digest a fresh verification derives, not the members alone.
    */
   readonly evidenceHash: string;
-  readonly datasetHashes: readonly ResolvedDatasetPin[];
   readonly coverage: readonly RuleCoverage[];
   readonly observedOnly: readonly ObservedOnly[];
-};
+}
+
+export type PublishReport = PublishReportEvidence &
+  (
+    | {
+        readonly ready: true;
+        /** Every pinned table resolved to its compiled version and SHA-256 digest. */
+        readonly datasetHashes: readonly BoundDatasetPin[];
+      }
+    | {
+        readonly ready: false;
+        readonly gaps: readonly PublishGap[];
+        /** Every pinned table stated by the artifact, including misses that blocked readiness. */
+        readonly datasetHashes: readonly ResolvedDatasetPin[];
+      }
+  );
 
 /**
  * The verdict, the executed evidence behind it, and the run detail an operator reads.
@@ -169,18 +178,22 @@ export type PublishVerification = PublishReport & {
 
 /** The stored form of a verification: the report, without the run detail a terminal reads. */
 export function publishReport(verification: PublishVerification): PublishReport {
-  const evidence = {
+  const evidence: PublishReportEvidence = {
     behaviorHash: verification.behaviorHash,
     environment: verification.environment,
     environmentHash: verification.environmentHash,
     evidenceHash: verification.evidenceHash,
-    datasetHashes: verification.datasetHashes,
     coverage: verification.coverage,
     observedOnly: verification.observedOnly,
   };
   return verification.ready
-    ? { ready: true, ...evidence }
-    : { ready: false, gaps: verification.gaps, ...evidence };
+    ? { ready: true, datasetHashes: verification.datasetHashes, ...evidence }
+    : {
+        ready: false,
+        gaps: verification.gaps,
+        datasetHashes: verification.datasetHashes,
+        ...evidence,
+      };
 }
 
 /** A coverage tally while the run is still accumulating it. */
@@ -193,7 +206,7 @@ interface CoverageTally {
 
 /** The artifact's pinned table digests, or the reason the supplied documents cannot state them. */
 type DatasetPins =
-  | { readonly ok: true; readonly pins: readonly ResolvedDatasetPin[] }
+  | { readonly ok: true; readonly pins: readonly BoundDatasetPin[] }
   | {
       readonly ok: false;
       /** Every pin the artifact states, misses included, so a report still names what it judged. */
@@ -221,8 +234,8 @@ function datasetPins(
       gap: { kind: 'stale_dataset', path: '$.datasets', detail: read.detail },
     };
   }
-  const { pins, misses } = read.identity;
-  if (misses.length === 0) return { ok: true, pins };
+  const { pins, bound, misses } = read.identity;
+  if (misses.length === 0) return { ok: true, pins: bound };
   return {
     ok: false,
     pins,
@@ -666,7 +679,7 @@ function coverageOf(tallies: ReadonlyMap<string, CoverageTally>): readonly RuleC
  * `PublishEnvironment` contract admits: an invalid tier is named by the gap instead, and the
  * report falls back to `DEFAULT_EVIDENCE_TIER` for the member no run could have used.
  */
-function refusalBaseline(declared: DeclaredEnvironment | undefined): PublishEnvironment {
+function refusalBaseline(declared: DeclaredEnvironmentInput | undefined): PublishEnvironment {
   if (declared === undefined) return normalizeEnvironment({});
   return normalizeEnvironment({
     ...(declared.tier === undefined || !isTier(declared.tier) ? {} : { tier: declared.tier }),
@@ -716,7 +729,7 @@ function finish(
   run: {
     readonly behaviour: ArtifactBehaviour;
     readonly environment: PublishEnvironment;
-    readonly datasetHashes: readonly ResolvedDatasetPin[];
+    readonly datasetHashes: readonly BoundDatasetPin[];
     readonly coverage: readonly RuleCoverage[];
     readonly observedOnly: readonly ObservedOnly[];
     readonly vectors: readonly EmbeddedVector[];

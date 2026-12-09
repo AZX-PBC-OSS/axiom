@@ -670,21 +670,25 @@ function literalInterval(node: Extract<ExprNode, { kind: 'literal' }>): Abstract
       return typeof node.value === 'string'
         ? constant('decimal', asDecimalString(node.value))
         : TOP;
-    case 'money':
-      if (!isRecord(node.value)) return TOP;
-      return typeof node.value['minor'] === 'string'
-        ? constant('money', BigInt(node.value['minor']))
+    case 'money': {
+      const raw: unknown = node.value;
+      if (!isRecord(raw)) return TOP;
+      return typeof raw['minor'] === 'string' ? constant('money', BigInt(raw['minor'])) : TOP;
+    }
+    case 'quantity': {
+      const raw: unknown = node.value;
+      if (!isRecord(raw)) return TOP;
+      return typeof raw['value'] === 'string'
+        ? constant('decimal', asDecimalString(raw['value']))
         : TOP;
-    case 'quantity':
-      if (!isRecord(node.value)) return TOP;
-      return typeof node.value['value'] === 'string'
-        ? constant('decimal', asDecimalString(node.value['value']))
+    }
+    case 'duration': {
+      const raw: unknown = node.value;
+      if (!isRecord(raw)) return TOP;
+      return typeof raw['amount'] === 'number' && Number.isSafeInteger(raw['amount'])
+        ? constant('duration', BigInt(raw['amount']))
         : TOP;
-    case 'duration':
-      if (!isRecord(node.value)) return TOP;
-      return typeof node.value['amount'] === 'number' && Number.isSafeInteger(node.value['amount'])
-        ? constant('duration', BigInt(node.value['amount']))
-        : TOP;
+    }
     case 'date':
       return typeof node.value === 'string'
         ? constant('date', daysFromCivilValue(node.value))

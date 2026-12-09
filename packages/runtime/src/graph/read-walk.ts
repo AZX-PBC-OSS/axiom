@@ -1,7 +1,7 @@
 import { compareCodePoints } from '../expr/strings.js';
 import { AxiomError, assertNever } from '../model/errors.js';
 import { childNodes } from '../model/expr-children.js';
-import { DATASET_BUILTINS } from '../model/types.js';
+import { DATASET_BUILTINS, toContextRootKey } from '../model/types.js';
 import type {
   CompiledField,
   CompiledRule,
@@ -377,7 +377,7 @@ export function declaredFieldReads(compiled: CompiledSchema): ReadonlyMap<
         };
         for (const ref of collected.reads) read.fields.add(ref.fieldId);
         for (const root of collected.contextReads) {
-          read.contextRoots.add(root.replace(/^context\./, ''));
+          read.contextRoots.add(toContextRootKey(root));
         }
         reads.set(field.fieldId, read);
       }

@@ -9,7 +9,7 @@ export type { CompileWarning } from './warning.js';
 /** What the caller knows that the document does not. */
 export interface CompileOptions {
   /** The tier the artifact is for; a server artifact is the default. */
-  readonly target?: Tier;
+  readonly target?: Tier | undefined;
   /**
    * The Axiom release to stamp on the artifact as `producerVersion`.
    *
@@ -25,7 +25,7 @@ export interface CompileOptions {
    *   release identity: the committed corpus fixtures and every byte gate over them, which stay
    *   comparable across the releases that regenerate nothing.
    */
-  readonly producerVersion?: string | null;
+  readonly producerVersion?: string | null | undefined;
   /**
    * The compiled declarations of the tables the document names, from `compileDataset`.
    * A `datasetRef` carries only a `tableId` and the version it pins, so the table's kind, columns
@@ -33,7 +33,7 @@ export interface CompileOptions {
    * does not describe — or describes only at another version — is refused rather than left
    * unchecked, because the artifact would pin the version the document states.
    */
-  readonly datasets?: readonly CompiledDatasetDeclaration[];
+  readonly datasets?: readonly CompiledDatasetDeclaration[] | undefined;
   /**
    * Whether the document may use `matches`, defaulting to true.
    *
@@ -43,7 +43,7 @@ export interface CompileOptions {
    * that does not use the operator is unaffected. It is a property of the build because the
    * language has no document-level capability gate to hang it on.
    */
-  readonly allowRegex?: boolean;
+  readonly allowRegex?: boolean | undefined;
 }
 
 /**

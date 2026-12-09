@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import type { ReactElement } from 'react';
 import { assertNever } from '@azx-pbc/axiom-runtime';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import { ReferencePicker } from '../reference/ReferencePicker.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
-import { compileSource, operandNode } from './expression.js';
+import { compileGuardSource, operandNode } from './expression.js';
 import {
   operandFieldCompatible,
   operatorsForField,
@@ -93,8 +95,8 @@ export interface ValidationEditorProps {
   readonly value: ValidationDraft;
   readonly context: RuleContext;
   readonly onChange: (draft: ValidationDraft) => void;
-  readonly labels?: Partial<ValidationEditorLabels> | undefined;
-  readonly referencePickerLabels?: Partial<ReferencePickerLabels> | undefined;
+  readonly labels?: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly referencePickerLabels?: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
@@ -135,12 +137,15 @@ function operatorLabel(labels: ValidationEditorLabels, operator: ValidationOpera
  * rather than typing `f_total_area_sqm`.
  */
 export function ValidationEditor(props: ValidationEditorProps): ReactElement {
-  const labels: ValidationEditorLabels = { ...DEFAULT_VALIDATION_EDITOR_LABELS, ...props.labels };
+  const labels: ValidationEditorLabels = mergeDefined(
+    DEFAULT_VALIDATION_EDITOR_LABELS,
+    props.labels,
+  );
   const reactId = useId();
   const baseId = props.id ?? `axb-validation-${reactId}`;
   const field = props.context.fields.find((candidate) => candidate.fieldId === props.value.fieldId);
   const build = validationExpression(props.value, props.context);
-  const check = build.ok ? compileSource(build.source, props.context) : undefined;
+  const check = build.ok ? compileGuardSource(build.source, props.context) : undefined;
   // A freshly mounted draft is not red. A control becomes invalid only after the author has
   // left it with the problem still present, so the summary below explains why commit is
   // unavailable before any control accuses the author of a mistake.
@@ -286,8 +291,8 @@ interface OperandEditorProps {
   readonly value: ValidationDraft;
   readonly context: RuleContext;
   readonly labels: ValidationEditorLabels;
-  readonly explicitLabels: Partial<ValidationEditorLabels> | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly explicitLabels: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly baseId: string;
   readonly touched: readonly string[];
@@ -503,7 +508,7 @@ function SingleOperand(props: {
   readonly context: RuleContext;
   readonly labels: ValidationEditorLabels;
   readonly explicitChooseFieldLabel: string | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly invalid: boolean;
   readonly onBlur: () => void;
@@ -512,7 +517,7 @@ function SingleOperand(props: {
   const operand = props.operand;
   if (operand.kind === 'field') {
     const chosen = props.context.fields.find((field) => field.fieldId === operand.fieldId);
-    const pickerLabels: Partial<ReferencePickerLabels> = {
+    const pickerLabels: DefinedPartial<ReferencePickerLabels> = {
       ...props.referencePickerLabels,
       label:
         props.explicitChooseFieldLabel ??
@@ -636,7 +641,7 @@ function ListOperandEditor(props: {
   readonly context: RuleContext;
   readonly labels: ValidationEditorLabels;
   readonly explicitChooseListFieldLabel: string | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly baseId: string;
   readonly touched: readonly string[];

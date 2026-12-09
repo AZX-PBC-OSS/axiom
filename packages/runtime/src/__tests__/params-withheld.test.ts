@@ -1,0 +1,841 @@
+import { readFileSync } from 'node:fs';
+import nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Validator } from '@cfworker/json-schema';
+import type { Schema } from '@cfworker/json-schema';
+import { describe, expect, it } from 'vitest';
+import { canonicalizeRestricted } from '../canonical/jcs.js';
+import { createEngine } from '../eval/engine/index.js';
+import { evaluate } from '../eval/evaluate.js';
+import { describeFormState } from '../eval/state/describe.js';
+import type { EvaluationInput } from '../model/access.js';
+import type { CompiledSchema } from '../model/schema.js';
+import type { ExprNode, FieldRef, WireValue } from '../model/types.js';
+
+const REPO_ROOT = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPORT_SCHEMA = JSON.parse(
+  readFileSync(nodePath.join(REPO_ROOT, 'spec/metaschema/report.v1.json'), 'utf8'),
+) as Schema;
+const REPORT_VALIDATOR = new Validator(REPORT_SCHEMA, '2020-12');
+
+const SESSION_PIN = 'PIN-9931';
+
+const path = (target: string): ExprNode => ({ kind: 'path', path: target });
+const str = (value: string): ExprNode => ({ kind: 'literal', domain: 'string', value });
+const int = (value: number): ExprNode => ({ kind: 'literal', domain: 'integer', value });
+const bool = (value: boolean): ExprNode => ({ kind: 'literal', domain: 'boolean', value });
+
+function pinLengthAtLeast(target: string, min: number): ExprNode {
+  return {
+    kind: 'compare',
+    op: '>=',
+    args: [{ kind: 'call', op: 'len', args: [path(target)] }, int(min)],
+  };
+}
+
+function writeOnlyInput(
+  values: Readonly<Record<string, WireValue>>,
+  sessionWrites: readonly FieldRef[] = [{ fieldId: 'f_pin' }],
+  writeOnlyFieldId = 'f_pin',
+): EvaluationInput {
+  return {
+    values: { ...values },
+    overlay: {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      rules: [{ kind: 'exact', match: writeOnlyFieldId, access: 'write_only' }],
+    },
+    sessionWrites,
+  };
+}
+
+describe('paramsWithheld on validate rules and derived field messages/blockers', () => {
+  const schema: CompiledSchema = {
+    schemaId: 'params_withheld_validate',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+      { fieldId: 'f_note', primitive: 'string', control: 'text' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_pin_len',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_pin',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.pin_short',
+        expr: pinLengthAtLeast('f_pin', 12),
+        params: { entered: path('f_pin'), note: path('f_note') },
+      },
+    ],
+  };
+
+  it('sets paramsWithheld: true on RuleResult, FieldMessage, FormBlocker, and EngineFieldState for session-written write_only params', () => {
+    const input = writeOnlyInput({ f_pin: SESSION_PIN, f_note: 'visible-note' });
+    const report = evaluate(schema, input, {});
+
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_pin_len');
+    expect(rule?.status).toBe('FAIL');
+    expect(rule?.params).toBeUndefined();
+    expect(rule?.paramsWithheld).toBe(true);
+
+    const state = describeFormState(schema, input, {});
+    const field = state.fields.find((entry) => entry.fieldId === 'f_pin');
+    expect(field?.messages).toEqual([
+      {
+        ruleId: 'r_pin_len',
+        severity: 'block',
+        status: 'FAIL',
+        messageKey: 'validate.pin_short',
+        paramsWithheld: true,
+      },
+    ]);
+
+    const blocker = state.blockers.find(
+      (entry) => entry.kind === 'rule' && entry.ruleId === 'r_pin_len',
+    );
+    expect(blocker).toEqual({
+      kind: 'rule',
+      ruleId: 'r_pin_len',
+      fieldId: 'f_pin',
+      messageKey: 'validate.pin_short',
+      paramsWithheld: true,
+    });
+
+    const engine = createEngine(schema, { input, ports: {} });
+    expect(engine.getField('f_pin').messages).toEqual([
+      {
+        ruleId: 'r_pin_len',
+        severity: 'block',
+        status: 'FAIL',
+        messageKey: 'validate.pin_short',
+        paramsWithheld: true,
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      label: 'stored write_only without sessionWrites',
+      input: {
+        values: { f_pin: SESSION_PIN, f_note: 'ok' },
+        access: [
+          { fieldId: 'f_pin', access: 'write_only' as const },
+          { fieldId: 'f_note', access: 'read_write' as const },
+        ],
+      },
+    },
+    {
+      label: 'masked field',
+      input: {
+        values: { f_pin: SESSION_PIN, f_note: 'ok' },
+        access: [
+          { fieldId: 'f_pin', access: 'masked' as const },
+          { fieldId: 'f_note', access: 'read_write' as const },
+        ],
+      },
+    },
+    {
+      label: 'hidden field',
+      input: {
+        values: { f_pin: SESSION_PIN, f_note: 'ok' },
+        access: [
+          { fieldId: 'f_pin', access: 'hidden' as const },
+          { fieldId: 'f_note', access: 'read_write' as const },
+        ],
+      },
+    },
+    {
+      label: 'server-redacted field',
+      input: {
+        values: { f_note: 'ok' },
+        access: [
+          { fieldId: 'f_pin', access: 'read_write' as const },
+          { fieldId: 'f_note', access: 'read_write' as const },
+        ],
+        redacted: [{ fieldId: 'f_pin' }],
+      },
+    },
+  ])('sets paramsWithheld: true when a parameter reads a $label', ({ input }) => {
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_pin_len');
+    expect(rule?.params).toBeUndefined();
+    expect(rule?.paramsWithheld).toBe(true);
+  });
+
+  it('sets paramsWithheld: true when a parameter reads a field excluded by a visible rule', () => {
+    const excludedSchema: CompiledSchema = {
+      schemaId: 'params_withheld_visible_exclude',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_secret', primitive: 'string', control: 'text', onHide: 'exclude' },
+        { fieldId: 'f_check', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_hide',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_secret',
+          evaluateOn: 'client',
+          expr: bool(false),
+        },
+        {
+          ruleId: 'r_check',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_check',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.check',
+          expr: bool(false),
+          params: { secret: path('f_secret') },
+        },
+      ],
+    };
+    const report = evaluate(excludedSchema, { values: { f_secret: SESSION_PIN, f_check: 'x' } });
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_check');
+    expect(rule?.params).toBeUndefined();
+    expect(rule?.paramsWithheld).toBe(true);
+  });
+});
+
+describe('paramsWithheld on gate items and gate verdict blockers', () => {
+  it('propagates paramsWithheld: true across GateItemResult and gate FormBlocker', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_gate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_pin', primitive: 'string', control: 'password' }],
+      rules: [
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'gate.blocked',
+          expr: bool(true),
+          params: { pin: path('f_pin') },
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'g_pin',
+                messageKey: 'gate.item.pin',
+                expr: pinLengthAtLeast('f_pin', 12),
+                params: { pin: path('f_pin') },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN });
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+    const gateRule = report.rules.find((entry) => entry.ruleId === 'r_gate');
+    expect(gateRule?.params).toBeUndefined();
+    expect(gateRule?.paramsWithheld).toBe(true);
+
+    const gateReport = report.gates?.['r_gate'];
+    if (gateReport === undefined || !('items' in gateReport)) {
+      throw new Error('expected active gate report');
+    }
+    expect(gateReport.items[0]?.params).toBeUndefined();
+    expect(gateReport.items[0]?.paramsWithheld).toBe(true);
+
+    const state = describeFormState(schema, input, {});
+    const blocker = state.blockers.find((entry) => entry.kind === 'gate');
+    expect(blocker).toEqual({
+      kind: 'gate',
+      gateId: 'r_gate',
+      itemId: 'g_pin',
+      messageKey: 'gate.item.pin',
+      paramsWithheld: true,
+      fields: [{ fieldId: 'f_pin' }],
+    });
+  });
+
+  it('propagates paramsWithheld: true to the gate verdict rule blocker when the gate expression fails', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_gate_verdict',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_pin', primitive: 'string', control: 'password' }],
+      rules: [
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'gate.blocked',
+          expr: pinLengthAtLeast('f_pin', 12),
+          params: { pin: path('f_pin') },
+          gate: {
+            hard: true,
+            items: [{ itemId: 'g_ok', messageKey: 'gate.item.ok', expr: bool(true) }],
+          },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN });
+    const state = describeFormState(schema, input, {});
+    const blocker = state.blockers.find(
+      (entry) => entry.kind === 'rule' && entry.ruleId === 'r_gate',
+    );
+    expect(blocker).toEqual({
+      kind: 'rule',
+      ruleId: 'r_gate',
+      messageKey: 'gate.blocked',
+      paramsWithheld: true,
+    });
+  });
+});
+
+describe('paramsWithheld on screen reasons', () => {
+  it('propagates paramsWithheld: true on ScreenReason in report, FormScreenState, and screen FormBlocker', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_screen',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_pin', primitive: 'string', control: 'password' }],
+      rules: [
+        {
+          ruleId: 'r_screen',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'screen.review',
+          expr: bool(true),
+          referWhen: bool(true),
+          reasons: [
+            {
+              code: 'PIN_REVIEW',
+              messageKey: 'screen.reason.pin',
+              when: bool(true),
+              params: { pin: path('f_pin') },
+            },
+          ],
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN });
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+    const screenReport = report.screens?.['r_screen'];
+    expect(screenReport?.reasons).toEqual([
+      {
+        code: 'PIN_REVIEW',
+        messageKey: 'screen.reason.pin',
+        paramsWithheld: true,
+      },
+    ]);
+
+    const state = describeFormState(schema, input, {});
+    const screen = state.screens.find((entry) => entry.screenId === 'r_screen');
+    expect(screen?.reasons).toEqual([
+      {
+        code: 'PIN_REVIEW',
+        messageKey: 'screen.reason.pin',
+        paramsWithheld: true,
+      },
+    ]);
+    const blocker = state.blockers.find((entry) => entry.kind === 'screen');
+    expect(blocker?.kind === 'screen' ? blocker.reasons : undefined).toEqual([
+      {
+        code: 'PIN_REVIEW',
+        messageKey: 'screen.reason.pin',
+        paramsWithheld: true,
+      },
+    ]);
+  });
+});
+
+describe('paramsWithheld on required messages and undetermined checks', () => {
+  it('propagates paramsWithheld: true across FormFieldState, EngineFieldState, required FormBlocker, and FormUndeterminedCheck', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_required',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        { fieldId: 'f_reason', primitive: 'string', control: 'text' },
+        { fieldId: 'f_gate_flag', primitive: 'boolean', control: 'switch' },
+        { fieldId: 'f_extra', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_reason_required',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_reason',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'required.reason',
+          expr: bool(true),
+          params: { pin: path('f_pin') },
+        },
+        {
+          ruleId: 'r_extra_required',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_extra',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'required.extra',
+          expr: { kind: 'compare', op: '==', args: [path('f_gate_flag'), bool(true)] },
+          params: { pin: path('f_pin') },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN });
+    const state = describeFormState(schema, input, {});
+    const reason = state.fields.find((entry) => entry.fieldId === 'f_reason');
+    expect(reason?.requiredMessageKey).toBe('required.reason');
+    expect(reason?.requiredParams).toBeUndefined();
+    expect(reason?.requiredParamsWithheld).toBe(true);
+
+    const requiredBlocker = state.blockers.find(
+      (entry) => entry.kind === 'required' && entry.fieldId === 'f_reason',
+    );
+    expect(requiredBlocker).toEqual({
+      kind: 'required',
+      fieldId: 'f_reason',
+      messageKey: 'required.reason',
+      paramsWithheld: true,
+    });
+
+    const undeterminedRequired = state.undeterminedChecks.find(
+      (entry) => entry.kind === 'required' && entry.fieldId === 'f_extra',
+    );
+    expect(undeterminedRequired).toEqual({
+      kind: 'required',
+      fieldId: 'f_extra',
+      messageKey: 'required.extra',
+      paramsWithheld: true,
+    });
+
+    const engine = createEngine(schema, { input, ports: {} });
+    const snapshot = engine.getField('f_reason');
+    expect(snapshot.requiredMessageKey).toBe('required.reason');
+    expect(snapshot.requiredParams).toBeUndefined();
+    expect(snapshot.requiredParamsWithheld).toBe(true);
+  });
+
+  it('propagates paramsWithheld: true on FormUndeterminedCheck when a validate rule is UNKNOWN on an unfilled readable field', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_undetermined_rule',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_qty_positive',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_qty',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.qty',
+          expr: { kind: 'compare', op: '>', args: [path('f_qty'), int(0)] },
+          params: { pin: path('f_pin') },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN });
+    const state = describeFormState(schema, input, {});
+    expect(state.verdict).toBe('UNDETERMINED');
+    expect(state.undeterminedChecks).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_qty_positive',
+        fieldId: 'f_qty',
+        messageKey: 'validate.qty',
+        paramsWithheld: true,
+      },
+    ]);
+  });
+
+  it('propagates paramsWithheld: true for item-scoped required rules on rows and row snapshots', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_item_required',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_row_note_req',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'required.row_note',
+          expr: bool(true),
+          params: { pin: path('$it.f_pin') },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_rows: [{ f_key: 'r1', f_pin: SESSION_PIN }] }, [
+      { fieldId: 'f_pin', rowKey: 'r1' },
+    ]);
+    const state = describeFormState(schema, input, {});
+    const note = state.fields.find((entry) => entry.fieldId === 'f_note');
+    expect(note?.rows?.[0]?.requiredMessageKey).toBe('required.row_note');
+    expect(note?.rows?.[0]?.requiredParams).toBeUndefined();
+    expect(note?.rows?.[0]?.requiredParamsWithheld).toBe(true);
+
+    const blocker = state.blockers.find((entry) => entry.kind === 'required');
+    expect(blocker).toEqual({
+      kind: 'required',
+      fieldId: 'f_note',
+      rowKey: 'r1',
+      rowName: 'r1',
+      messageKey: 'required.row_note',
+      paramsWithheld: true,
+    });
+
+    const engine = createEngine(schema, { input, ports: {} });
+    const rowSnapshot = engine.getField('f_note', 'r1');
+    expect(rowSnapshot.requiredMessageKey).toBe('required.row_note');
+    expect(rowSnapshot.requiredParams).toBeUndefined();
+    expect(rowSnapshot.requiredParamsWithheld).toBe(true);
+  });
+});
+
+describe('paramsWithheld on option availability', () => {
+  it('sets paramsWithheld: true on UnavailableOption and unavailableOption FormBlocker', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_option',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        {
+          fieldId: 'f_mode',
+          primitive: 'string',
+          control: 'select',
+          options: [
+            {
+              code: 'fast',
+              labelKey: 'opt.fast',
+              availableWhen: pinLengthAtLeast('f_pin', 12),
+              unavailableMessageKey: 'opt.fast.unavailable',
+              unavailableParams: { pin: path('f_pin') },
+            },
+          ],
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_pin: SESSION_PIN, f_mode: 'fast' });
+    const state = describeFormState(schema, input, {});
+    const mode = state.fields.find((entry) => entry.fieldId === 'f_mode');
+    expect(mode?.unavailableOptions).toEqual([
+      {
+        code: 'fast',
+        state: 'unavailable',
+        messageKey: 'opt.fast.unavailable',
+        paramsWithheld: true,
+      },
+    ]);
+    expect(state.blockers).toContainEqual({
+      kind: 'unavailableOption',
+      fieldId: 'f_mode',
+      code: 'fast',
+      messageKey: 'opt.fast.unavailable',
+      paramsWithheld: true,
+    });
+  });
+});
+
+describe('binder-quote taint propagation for paramsWithheld', () => {
+  const rowSchema: CompiledSchema = {
+    schemaId: 'params_withheld_binder_rows',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_key' },
+        fields: [
+          { fieldId: 'f_key', primitive: 'string', control: 'text' },
+          { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+          { fieldId: 'f_tag', primitive: 'string', control: 'text' },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_row_pin',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_pin',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.row_pin',
+        expr: pinLengthAtLeast('$it.f_pin', 12),
+        params: { pin: path('$it.f_pin') },
+      },
+      {
+        ruleId: 'r_row_tag',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_tag',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.row_tag',
+        expr: { kind: 'compare', op: '==', args: [path('$it.f_tag'), str('expected')] },
+        params: { tag: path('$it.f_tag') },
+      },
+    ],
+  };
+
+  it('sets paramsWithheld: true on the binder-quoted write_only rule while omitting it on a readable sibling rule', () => {
+    const input = writeOnlyInput(
+      { f_rows: [{ f_key: 'r1', f_pin: SESSION_PIN, f_tag: 'actual' }] },
+      [{ fieldId: 'f_pin', rowKey: 'r1' }],
+    );
+    const report = evaluate(rowSchema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+
+    const pinResult = report.rules.find((entry) => entry.ruleId === 'r_row_pin');
+    expect(pinResult?.status).toBe('FAIL');
+    expect(pinResult?.params).toBeUndefined();
+    expect(pinResult?.paramsWithheld).toBe(true);
+
+    const tagResult = report.rules.find((entry) => entry.ruleId === 'r_row_tag');
+    expect(tagResult?.status).toBe('FAIL');
+    expect(tagResult?.params).toEqual({ tag: 'actual' });
+    expect('paramsWithheld' in (tagResult ?? {})).toBe(false);
+
+    const state = describeFormState(rowSchema, input, {});
+    const pinBlocker = state.blockers.find(
+      (entry) => entry.kind === 'rule' && entry.ruleId === 'r_row_pin',
+    );
+    expect(pinBlocker).toEqual({
+      kind: 'rule',
+      ruleId: 'r_row_pin',
+      fieldId: 'f_pin',
+      rowKey: 'r1',
+      messageKey: 'validate.row_pin',
+      paramsWithheld: true,
+    });
+  });
+
+  it('propagates binder-quote taint through a comprehension over a declared array', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'params_withheld_comprehension',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: rowSchema.fields,
+      rules: [
+        {
+          ruleId: 'r_comp',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.comp',
+          expr: bool(false),
+          params: {
+            pins: {
+              kind: 'call',
+              op: 'map',
+              args: [
+                {
+                  kind: 'comprehension',
+                  binder: { name: 'r' },
+                  source: path('f_rows'),
+                  valueExpr: path('r.f_pin'),
+                },
+              ],
+            },
+          },
+        },
+      ],
+    };
+
+    const input = writeOnlyInput({ f_rows: [{ f_key: 'r1', f_pin: SESSION_PIN, f_tag: 'a' }] }, [
+      { fieldId: 'f_pin', rowKey: 'r1' },
+    ]);
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    expect(canonicalizeRestricted(report)).not.toContain(SESSION_PIN);
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_comp');
+    expect(rule?.params).toBeUndefined();
+    expect(rule?.paramsWithheld).toBe(true);
+  });
+
+  it('sets paramsWithheld: true when an item binder reads a server-redacted member', () => {
+    const input: EvaluationInput = {
+      values: { f_rows: [{ f_key: 'r1', f_pin: SESSION_PIN, f_tag: 'actual' }] },
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_key', access: 'read_write' },
+        { fieldId: 'f_pin', access: 'read_write' },
+        { fieldId: 'f_tag', access: 'read_write' },
+      ],
+      redacted: [{ fieldId: 'f_pin', rowKey: 'r1' }],
+    };
+
+    const report = evaluate(rowSchema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+    const pinResult = report.rules.find((entry) => entry.ruleId === 'r_row_pin');
+    expect(pinResult?.params).toBeUndefined();
+    expect(pinResult?.paramsWithheld).toBe(true);
+  });
+});
+
+describe('non-withheld rules omit paramsWithheld', () => {
+  const schema: CompiledSchema = {
+    schemaId: 'params_not_withheld',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_ok', primitive: 'string', control: 'text' },
+      { fieldId: 'f_missing', primitive: 'string', control: 'text' },
+      { fieldId: 'f_redacted_flag', primitive: 'boolean', control: 'switch' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_resolved',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_ok',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.resolved',
+        expr: bool(false),
+        params: { value: path('f_ok') },
+      },
+      {
+        ruleId: 'r_no_params',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_ok',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.no_params',
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_absent_param',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_ok',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.absent_param',
+        expr: bool(false),
+        params: { missing: path('f_missing') },
+      },
+      {
+        ruleId: 'r_error_param',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_ok',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.error_param',
+        expr: bool(false),
+        params: { bad: { kind: 'call', op: '/', args: [int(1), int(0)] } },
+      },
+      {
+        ruleId: 'r_kleene_absorbed',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_ok',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.kleene',
+        expr: bool(false),
+        params: { flag: { kind: 'or', args: [path('f_redacted_flag'), bool(true)] } },
+      },
+    ],
+  };
+
+  it('omits paramsWithheld when params resolve, are undeclared, are genuinely absent, raise an error, or absorb a deferred operand', () => {
+    const input: EvaluationInput = {
+      values: { f_ok: 'hello' },
+      redacted: [{ fieldId: 'f_redacted_flag' }],
+    };
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+
+    const byId = new Map(report.rules.map((entry) => [entry.ruleId, entry] as const));
+
+    expect(byId.get('r_resolved')?.params).toEqual({ value: 'hello' });
+    expect('paramsWithheld' in (byId.get('r_resolved') ?? {})).toBe(false);
+
+    expect(byId.get('r_no_params')?.params).toBeUndefined();
+    expect('paramsWithheld' in (byId.get('r_no_params') ?? {})).toBe(false);
+
+    expect(byId.get('r_absent_param')?.params).toBeUndefined();
+    expect('paramsWithheld' in (byId.get('r_absent_param') ?? {})).toBe(false);
+
+    expect(byId.get('r_error_param')?.params).toBeUndefined();
+    expect('paramsWithheld' in (byId.get('r_error_param') ?? {})).toBe(false);
+    expect(
+      report.diagnostics.some(
+        (entry) => entry.code === 'ENGINE_ERROR' && entry.ruleId === 'r_error_param',
+      ),
+    ).toBe(true);
+
+    expect(byId.get('r_kleene_absorbed')?.params).toEqual({ flag: true });
+    expect('paramsWithheld' in (byId.get('r_kleene_absorbed') ?? {})).toBe(false);
+  });
+
+  it('metaschema refuses a report entry carrying both params and paramsWithheld: true', () => {
+    const baseReport = evaluate(schema, { values: { f_ok: 'hello' } }, {});
+    const invalid = {
+      ...baseReport,
+      rules: baseReport.rules.map((rule) =>
+        rule.ruleId === 'r_resolved' ? { ...rule, paramsWithheld: true } : rule,
+      ),
+    };
+    expect(REPORT_VALIDATOR.validate(invalid).valid).toBe(false);
+  });
+});

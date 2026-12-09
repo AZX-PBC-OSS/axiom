@@ -1,5 +1,10 @@
 import { compileExpr, parseExpr, printExpr } from '@azx-pbc/axiom-compiler';
-import type { CompileExprResult, ParseExprResult, PrintResult } from '@azx-pbc/axiom-compiler';
+import type {
+  CompileExprResult,
+  ExpressionDeclarationsInput,
+  ParseExprResult,
+  PrintResult,
+} from '@azx-pbc/axiom-compiler';
 import {
   CURRENCY_CODE_PATTERN,
   DECIMAL_TEXT_PATTERN,
@@ -8,13 +13,12 @@ import {
   PLAIN_DATE_PATTERN,
 } from '@azx-pbc/axiom-runtime';
 import type {
-  CompiledField,
   DatasetColumn,
   DatasetDeclaration,
-  ExpressionDeclarations,
   ExprNode,
   FieldItem,
   LiteralNode,
+  Primitive,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CompileCheck,
@@ -241,15 +245,27 @@ export function printNode(node: ExprNode): ExpressionBuild {
   return { ok: true, node, source: printed.source };
 }
 
+interface ProjectedFieldLeaf {
+  readonly fieldId: string;
+  readonly primitive: Primitive;
+  readonly currency?: string;
+  readonly scale?: number;
+}
+
+interface ProjectedField extends ProjectedFieldLeaf {
+  readonly fields?: readonly ProjectedFieldLeaf[];
+  readonly items?: FieldItem;
+}
+
 /** The compiler's declarations for a context, so a draft is checked against its own fields. */
-function declarationsOf(context: RuleContext): ExpressionDeclarations {
+function declarationsOf(context: RuleContext): ExpressionDeclarationsInput {
   return {
     fields: context.fields.map(compiledField),
     ...(context.tables === undefined ? {} : { datasets: context.tables.map(datasetDeclaration) }),
   };
 }
 
-function compiledField(field: RuleField): CompiledField {
+function compiledField(field: RuleField): ProjectedField {
   const nested = nestedFields(field);
   const items = fieldItem(field);
   return {
@@ -262,7 +278,7 @@ function compiledField(field: RuleField): CompiledField {
   };
 }
 
-function nestedFields(field: RuleField): readonly CompiledField[] | undefined {
+function nestedFields(field: RuleField): readonly ProjectedFieldLeaf[] | undefined {
   if (field.columns === undefined) return undefined;
   return field.columns.map((column) => ({
     fieldId: column.fieldId,
@@ -334,6 +350,18 @@ export function sourceOf(node: ExprNode): string | undefined {
 /** Compiles one source against the context's declarations. */
 export function compileSource(source: string, context: RuleContext): CompileCheck {
   const result: CompileExprResult = compileExpr(source, declarationsOf(context));
+  return result.ok ? { ok: true } : { ok: false, diagnostics: result.diagnostics };
+}
+
+/**
+ * Compiles one guard expression against the context's declarations, enforcing a boolean outcome
+ * (`boolean` or `null`) just as schema condition slots (`visibleWhen`, `requiredWhen`, gate items,
+ * and validation rules) do.
+ */
+export function compileGuardSource(source: string, context: RuleContext): CompileCheck {
+  const result: CompileExprResult = compileExpr(source, declarationsOf(context), {
+    expectedType: 'boolean',
+  });
   return result.ok ? { ok: true } : { ok: false, diagnostics: result.diagnostics };
 }
 

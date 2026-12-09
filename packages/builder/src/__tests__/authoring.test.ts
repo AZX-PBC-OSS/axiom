@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTROLS_BY_PRIMITIVE, compile } from '@azx-pbc/axiom-compiler';
+import { CONTROLS_BY_PRIMITIVE, compile, optionCodeKindFor } from '@azx-pbc/axiom-compiler';
 import { ITEM_PRIMITIVES } from '@azx-pbc/axiom-runtime';
 import {
   FIELD_PALETTE,
@@ -313,6 +313,43 @@ describe('the field palette', () => {
         (entry) => entry.needs.members,
       ),
     ).toBe(true);
+  });
+
+  it('derives optionCodeKind from the compiler iff needs.options is true', () => {
+    for (const entry of FIELD_PALETTE) {
+      if (entry.needs.options) {
+        const expected =
+          entry.kind === 'control'
+            ? optionCodeKindFor(entry.primitive)
+            : entry.kind === 'scalar_array'
+              ? optionCodeKindFor('array', entry.item)
+              : undefined;
+        expect(expected).toBeDefined();
+        expect(entry.optionCodeKind).toBe(expected);
+        expect(Object.hasOwn(entry, 'optionCodeKind')).toBe(true);
+      } else {
+        expect(entry.optionCodeKind).toBeUndefined();
+        expect(Object.hasOwn(entry, 'optionCodeKind')).toBe(false);
+      }
+    }
+
+    const byKey = (key: string): FieldPaletteEntry | undefined =>
+      FIELD_PALETTE.find(
+        (entry) =>
+          entry.kind !== 'container' &&
+          `${entry.kind === 'control' ? entry.primitive : `array<${entry.item}>`}:${entry.control}` ===
+            key,
+      );
+
+    expect(byKey('string:select')?.optionCodeKind).toBe('text');
+    expect(byKey('integer:rating')?.optionCodeKind).toBe('ordinal');
+    expect(byKey('boolean:radio')?.optionCodeKind).toBe('boolean');
+    expect(byKey('duration:select')?.optionCodeKind).toBe('amount');
+    expect(byKey('array<string>:multiselect')?.optionCodeKind).toBe('text');
+    expect(byKey('array<integer>:rank')?.optionCodeKind).toBe('ordinal');
+    expect(byKey('array<duration>:tags')?.optionCodeKind).toBe('amount');
+    expect(byKey('string:text')?.optionCodeKind).toBeUndefined();
+    expect(byKey('array<decimal>:tags')?.optionCodeKind).toBeUndefined();
   });
 
   it.each(paletteRows())(

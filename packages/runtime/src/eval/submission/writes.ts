@@ -1,5 +1,6 @@
 import { fieldKey, projectAccess, resolveProjectedAccess } from '../access/projection.js';
 import type { AccessProjection } from '../access/projection.js';
+import type { AccessWindow } from '../access/window.js';
 import { checkWrite, permitsUserWrite, writeRefusalRepair } from '../access/write.js';
 import type { WriteRefusal } from '../access/write.js';
 import { isRecord } from '../../model/guards.js';
@@ -134,6 +135,47 @@ function refOf(claim: Claim): FieldRef {
     : { fieldId: claim.field.fieldId, rowKey: claim.rowKey };
 }
 
+/** One present `write_only` claim missing from `sessionWrites`, collected by `findUnattestedWriteOnly`. */
+export interface UnattestedWriteOnlyRefusal {
+  readonly code: 'WRITE_UNRECORDED';
+  readonly path: string;
+  readonly detail: string;
+  readonly ref: FieldRef;
+  readonly access: 'write_only';
+}
+
+function unattestedWriteOnlyDetail(ref: FieldRef, sessionWritesPath: string): string {
+  return `a user write to ${bindingOf(ref)} carries a \`write_only\` value the session did not record; list it in \`${sessionWritesPath}\` so the door can tell this session's write from a client's claim`;
+}
+
+/**
+ * Collects every present `write_only` claim in `values` that is not recorded in
+ * `accessWindow.sessionWriteKeys`, in a single declaration-order walk reusing `walkClaims`.
+ */
+export function collectUnattestedWriteOnly(
+  compiled: CompiledSchema,
+  values: Readonly<Record<string, unknown>>,
+  accessWindow: AccessWindow,
+  identity?: ReadonlyMap<string, readonly (string | number)[]>,
+): readonly UnattestedWriteOnlyRefusal[] {
+  const refusals: UnattestedWriteOnlyRefusal[] = [];
+  walkClaims(compiled, values, identity, (claim) => {
+    const ref = refOf(claim);
+    const access = accessWindow.accessFor(ref);
+    if (access === 'write_only' && !accessWindow.sessionWriteKeys.has(fieldKey(ref))) {
+      refusals.push({
+        code: 'WRITE_UNRECORDED',
+        path: claim.path,
+        detail: unattestedWriteOnlyDetail(ref, 'sessionWrites'),
+        ref,
+        access: 'write_only',
+      });
+    }
+    return undefined;
+  });
+  return refusals;
+}
+
 /**
  * Refuses the first body value the access answer does not permit the user to write.
  *
@@ -170,7 +212,7 @@ export function auditClaims(
       return {
         code: 'WRITE_UNRECORDED',
         path: claim.path,
-        detail: `a user write to ${bindingOf(ref)} carries a \`write_only\` value the session did not record; list it in \`authority.sessionWrites\` so the door can tell this session's write from a client's claim`,
+        detail: unattestedWriteOnlyDetail(ref, 'authority.sessionWrites'),
         cause: { kind: 'session-write', ref, access: 'write_only' },
       };
     }

@@ -1498,16 +1498,24 @@ describe('incremental scalar and async control journeys', () => {
     // ErrorSummary jumps focus to Switch, Media, Signature, and Position (Latitude) controls.
     // On untouched mount, unanswered required fields present as a polite status region.
     const summary = screen.getByRole('status');
-    fireEvent.click(within(summary).getByRole('button', { name: /Site photo is required/u }));
+    fireEvent.click(
+      within(summary).getByRole('button', { name: /Site photo still needs an answer/u }),
+    );
     expect(document.activeElement).toBe(attachButton);
 
-    fireEvent.click(within(summary).getByRole('button', { name: /Consent is required/u }));
+    fireEvent.click(
+      within(summary).getByRole('button', { name: /Consent still needs an answer/u }),
+    );
     expect(document.activeElement).toBe(signButton);
 
-    fireEvent.click(within(summary).getByRole('button', { name: /Location is required/u }));
+    fireEvent.click(
+      within(summary).getByRole('button', { name: /Location still needs an answer/u }),
+    );
     expect(document.activeElement).toBe(screen.getByTestId('coordinate:f_loc:latitude'));
 
-    fireEvent.click(within(summary).getByRole('button', { name: /Confirmed is required/u }));
+    fireEvent.click(
+      within(summary).getByRole('button', { name: /Confirmed still needs an answer/u }),
+    );
     expect(screen.getByTestId('control:f_ok:').contains(document.activeElement)).toBe(true);
     expect(document.activeElement?.getAttribute('role')).toBe('switch');
   });

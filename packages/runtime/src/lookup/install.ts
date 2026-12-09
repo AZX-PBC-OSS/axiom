@@ -2,6 +2,8 @@ import { canonicalizeRestricted, canonicalHash } from '../canonical/jcs.js';
 import { daysFromCivil, parsePlainDate } from '../expr/plain-date.js';
 import { AxiomError, LateBoundTypeMismatch } from '../model/errors.js';
 import type { DatasetColumn, HitPolicy, LookupRow, LookupTableDocument } from '../model/types.js';
+import { refusalOf } from '../model/wire.js';
+import type { BoundaryRefusal } from '../model/wire.js';
 import { readLookupTableDocument } from './document.js';
 import type { LookupTableRefusal, ReadLookupTableDocument } from './document.js';
 
@@ -109,6 +111,128 @@ function documentRefusalError(
     : new LateBoundTypeMismatch(path, domains.declared, domains.received, refusal.reason);
 }
 
+/** Refusal carried by `createMemoryLookupStore` when a table cannot be installed. */
+export interface MemoryLookupStoreRefusal extends BoundaryRefusal {
+  /** Zero-based index of the offending table document in the supplied array. */
+  readonly tableIndex: number;
+  /** The table identifier when the offending document or installation problem names one. */
+  readonly tableId?: string;
+}
+
+interface TableRefusalContext {
+  readonly tableIndex: number;
+  readonly tableId?: string;
+}
+
+/**
+ * Associates an installation `AxiomError` with the offending table index and optional table id so
+ * `createMemoryLookupStore` can report structured context without altering `new MemoryLookupStore`
+ * error classes (`AxiomError` / `LateBoundTypeMismatch`).
+ */
+const TABLE_REFUSAL_CONTEXT: WeakMap<AxiomError, TableRefusalContext> = new WeakMap();
+
+function tagTableRefusal(
+  error: AxiomError,
+  tableIndex: number,
+  tableId: string | undefined,
+): AxiomError {
+  TABLE_REFUSAL_CONTEXT.set(error, {
+    tableIndex,
+    ...(tableId === undefined ? {} : { tableId }),
+  });
+  return error;
+}
+
+/** Converts an installation `AxiomError` into a `MemoryLookupStoreRefusal`. */
+export function tableRefusalOf(error: AxiomError): MemoryLookupStoreRefusal {
+  const base = refusalOf(error);
+  const context = TABLE_REFUSAL_CONTEXT.get(error);
+  return {
+    ...base,
+    tableIndex: context?.tableIndex ?? 0,
+    ...(context?.tableId === undefined ? {} : { tableId: context.tableId }),
+  };
+}
+
+/** Locates the zero-based index in `documents` of the table that caused an installation problem. */
+function problemTableIndex(
+  documents: readonly LookupTableDocument[],
+  issue: DatasetInstallationProblem,
+): number {
+  const indices: number[] = [];
+  for (let index = 0; index < documents.length; index += 1) {
+    if (documents[index]?.tableId === issue.tableId) indices.push(index);
+  }
+  if (indices.length === 0) return 0;
+  switch (issue.kind) {
+    case 'duplicate_version': {
+      const seen = new Set<number>();
+      for (const index of indices) {
+        const version = documents[index]?.tableVersion;
+        if (version === undefined) continue;
+        if (seen.has(version)) return index;
+        seen.add(version);
+      }
+      return indices[0] ?? 0;
+    }
+    case 'multiple_behavior_versions':
+      return indices[1] ?? indices[0] ?? 0;
+    case 'inconsistent_table': {
+      const first = documents[indices[0] ?? 0];
+      if (first !== undefined) {
+        for (const index of indices) {
+          const doc = documents[index];
+          if (doc !== undefined && (doc.kind !== first.kind || doc.binding !== first.binding)) {
+            return index;
+          }
+        }
+      }
+      return indices[0] ?? 0;
+    }
+    case 'overlapping_window':
+    case 'version_order': {
+      const windowed: {
+        readonly index: number;
+        readonly version: number;
+        readonly from: number;
+        readonly to: number;
+      }[] = [];
+      const seenVersions = new Set<number>();
+      for (const index of indices) {
+        const doc = documents[index];
+        if (
+          doc === undefined ||
+          doc.effectiveFrom === undefined ||
+          doc.effectiveTo === undefined ||
+          seenVersions.has(doc.tableVersion)
+        ) {
+          continue;
+        }
+        seenVersions.add(doc.tableVersion);
+        windowed.push({
+          index,
+          version: doc.tableVersion,
+          from: dateToDay(doc.effectiveFrom, issue.tableId),
+          to: dateToDay(doc.effectiveTo, issue.tableId),
+        });
+      }
+      windowed.sort((a, b) => a.from - b.from);
+      for (let pos = 1; pos < windowed.length; pos += 1) {
+        const previous = windowed[pos - 1];
+        const current = windowed[pos];
+        if (previous === undefined || current === undefined) continue;
+        if (issue.kind === 'overlapping_window' && current.from < previous.to) {
+          return current.index;
+        }
+        if (issue.kind === 'version_order' && current.version <= previous.version) {
+          return current.index;
+        }
+      }
+      return indices[0] ?? 0;
+    }
+  }
+}
+
 /**
  * Reads every document against the closed dataset contract, refuses the first that cannot answer
  * a call, then refuses a set of versions that cannot be one installation. Both checks run before
@@ -117,17 +241,45 @@ function documentRefusalError(
 export function prepareInstallation(
   documents: readonly LookupTableDocument[],
 ): ReadonlyMap<string, PreparedTable> {
+  if (!Array.isArray(documents)) {
+    throw tagTableRefusal(
+      new AxiomError('ENGINE_ERROR', 'lookup tables must be an array', '$'),
+      0,
+      undefined,
+    );
+  }
   const read: ReadLookupTableDocument[] = [];
-  for (const document of documents) {
+  for (let tableIndex = 0; tableIndex < documents.length; tableIndex += 1) {
+    const document = documents[tableIndex];
     const reading = readLookupTableDocument(document);
-    if (!reading.ok) throw documentRefusalError(ownTableIdOf(document), reading);
+    if (!reading.ok) {
+      const tableId = ownTableIdOf(document);
+      throw tagTableRefusal(documentRefusalError(tableId, reading), tableIndex, tableId);
+    }
     read.push(reading.document);
   }
   const problems = datasetInstallationProblems(read);
   const first = problems[0];
-  if (first !== undefined) refuseTable(first.tableId, first.detail);
+  if (first !== undefined) {
+    throw tagTableRefusal(
+      new AxiomError('ENGINE_ERROR', first.detail, first.tableId),
+      problemTableIndex(read, first),
+      first.tableId,
+    );
+  }
   const tables = new Map<string, PreparedTable>();
-  for (const document of read) addDocument(tables, prepare(document));
+  for (let tableIndex = 0; tableIndex < read.length; tableIndex += 1) {
+    const document = read[tableIndex];
+    if (document === undefined) continue;
+    try {
+      addDocument(tables, prepare(document));
+    } catch (error) {
+      if (error instanceof AxiomError) {
+        throw tagTableRefusal(error, tableIndex, document.tableId);
+      }
+      throw error;
+    }
+  }
   return tables;
 }
 

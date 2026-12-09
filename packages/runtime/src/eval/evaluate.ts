@@ -14,25 +14,29 @@ import type { FormStateOptions } from './state/options.js';
 import type { FormBlocker, Readiness } from './state/readiness.js';
 import type { FormSnapshot } from './state/snapshot.js';
 import { sealReport } from './seal.js';
-import { projectSubmission } from './submission.js';
+import { projectSubmission, tryProjectSubmission } from './submission.js';
 import type {
   SubmissionExportOptions,
+  SubmissionExportResult,
   SubmissionProjectionOptions,
   SubmissionSnapshot,
 } from './submission.js';
 import { submissionVerdict } from './verdict.js';
 import type { EvaluationExplanation } from './report/assemble.js';
-import type { CompiledRule, EvaluationReport, GateReport } from '../model/types.js';
+import type { CompiledRule, EvaluationReport, GateReport, WireRecord } from '../model/types.js';
 import type { EvaluationEnv, EvaluationInput, SubmissionAuthority } from '../model/access.js';
 import type { CompiledSchema } from '../model/schema.js';
-import { toEvaluationInput } from '../model/wire.js';
-import type { HostOnlySubmissionMember } from '../model/wire.js';
+import { AxiomError } from '../model/errors.js';
+import { refusalOf, toEvaluationInput } from '../model/wire.js';
+import type { BoundaryRefusal, HostOnlySubmissionMember } from '../model/wire.js';
 import { isRecord } from '../model/values.js';
+import { createAccessWindow } from './access/window.js';
 import { artifactBehaviour, isArtifactBehaviourOf } from './rule/behaviour.js';
 import { admitSubmission } from './submission/admission.js';
 import {
   auditSignatures,
   auditWrites,
+  collectUnattestedWriteOnly,
   datasetRefusal,
   UNSTATED_TRUST,
   undeclaredDataset,
@@ -41,6 +45,7 @@ import type {
   SubmissionRefusal,
   SubmissionTrust,
   SubmissionTrustKind,
+  UnattestedWriteOnlyRefusal,
 } from './submission/index.js';
 
 export { artifactBehaviour, isArtifactBehaviourOf };
@@ -58,6 +63,7 @@ export type {
   SubmissionRefusalCode,
   SubmissionTrust,
   SubmissionTrustKind,
+  UnattestedWriteOnlyRefusal,
 } from './submission/index.js';
 
 /**
@@ -105,6 +111,7 @@ function formStateOf(
       optionAvailability: evaluation.optionAvailability(),
       undecided: evaluation.undecidedCauses(report),
       layoutHidden: evaluation.layoutHidden(),
+      overridden: evaluation.overriddenResults(),
     },
     options,
   );
@@ -225,6 +232,28 @@ type HostOnlyMemberOf<Body> = Body extends unknown
 type SubmissionBodyGuard<Body> = [HostOnlyMemberOf<Body>] extends [never]
   ? unknown
   : `\`${HostOnlyMemberOf<Body> & string}\` is the host's answer about this submission, never a member of its body: state it as \`authority\``;
+
+/**
+ * Whether a *typed* environment argument states `lookup`, which is a host port rather than JSON
+ * data and belongs on `authority.lookup`.
+ *
+ * Mirrors `HostOnlyMemberOf`: distributes over unions, ignores a `lookup?: never` member (such as
+ * `EvaluationEnvDocument`), and preserves untrusted `unknown` callers so the runtime boundary
+ * (`toEvaluationEnv`) remains the validator for parsed request JSON.
+ */
+type HostOnlyEnvMemberOf<Env> = Env extends unknown
+  ? {
+      [Member in Extract<keyof Env, 'lookup'>]: [Required<Pick<Env, Member>>[Member]] extends [
+        never,
+      ]
+        ? never
+        : Member;
+    }[Extract<keyof Env, 'lookup'>]
+  : never;
+
+type SubmissionEnvGuard<Env> = [HostOnlyEnvMemberOf<Env>] extends [never]
+  ? unknown
+  : '`lookup` is a host port, never a member of the submission environment: state it as `authority.lookup`';
 
 /**
  * The answer to one untrusted submission: a sealed report, or the reason the body was refused.
@@ -354,16 +383,24 @@ export type SubmissionEvaluation =
  * `JSON.parse` and every HTTP body reader answer) states no members and crosses this door as it
  * always has; the runtime refusal above is what judges it.
  */
-export function evaluateSubmission<Body>(
+export function evaluateSubmission<Body, Env = unknown>(
   compiled: CompiledSchema,
   body: Body & SubmissionBodyGuard<Body>,
-  env: unknown = {},
+  env?: Env & SubmissionEnvGuard<Env>,
   authority: SubmissionAuthority = {},
   trust: SubmissionTrust = UNSTATED_TRUST,
   options: FormStateOptions = NO_FORM_STATE_OPTIONS,
 ): SubmissionEvaluation {
   assertArtifactReceipt(compiled);
-  const admission = admitSubmission(compiled, body, env, authority, trust, options, false);
+  const admission = admitSubmission(
+    compiled,
+    body,
+    env === undefined ? {} : env,
+    authority,
+    trust,
+    options,
+    false,
+  );
   if (!admission.ok) return { outcome: 'refused', refusal: admission.refusal };
   const { input, env: parsedEnv, trust: stated, writeAuthority, accessWindow } = admission.value;
   // The artifact's own scope: a table it never declared cannot be read, whatever the caller
@@ -407,12 +444,19 @@ export type GateEvaluation =
       readonly hasGate: true;
       /** The gate this call decided: the report's primary gate. */
       readonly gateId: string;
+      /** The canonical rule hash of the primary gate rule, matching `report.rules[].ruleHash`. */
+      readonly ruleHash: string;
       /** `OPEN` passes, `BLOCKED` refuses, `DEFERRED` awaits the server, `OVERRIDDEN` was approved. */
       readonly outcome: GateVerdict;
       readonly report: EvaluationReport;
       readonly gate: GateReport;
       readonly overrides: GateOverrideOutcome;
     };
+
+/** Result of evaluating a gate without throwing on boundary or tier-pairing refusals. */
+export type GateEvaluationResult =
+  | { readonly ok: true; readonly evaluation: GateEvaluation }
+  | { readonly ok: false; readonly refusal: BoundaryRefusal };
 
 /**
  * Evaluates a record and decides its close-out gate in one stateless call, `evaluateGate()`.
@@ -498,6 +542,7 @@ export function evaluateGate(
     optionAvailability: evaluation.optionAvailability(),
     undecided: evaluation.undecidedCauses(report),
     layoutHidden: evaluation.layoutHidden(),
+    overridden: evaluation.overriddenResults(),
   };
   const factBlocked =
     (declaresFactBlocker(compiled) || holdsDeclaredValue(compiled, input.values)) &&
@@ -505,11 +550,59 @@ export function evaluateGate(
   return {
     hasGate: true,
     gateId,
+    ruleHash: decision.ruleHash,
     outcome: factBlocked ? 'BLOCKED' : decision.outcome,
     report: decision.report,
     gate: decision.gate,
     overrides: decision.overrides,
   };
+}
+
+/**
+ * Non-throwing counterpart to {@link evaluateGate}.
+ *
+ * Validates `input` through `toEvaluationInput` and folds boundary and tier-pairing `AxiomError`s
+ * (including `CLIENT_ARTIFACT_AT_SERVER_TIER`) into `{ ok: false, refusal }`. An invalid compiled
+ * artifact receipt still throws `TypeError`.
+ */
+export function tryEvaluateGate(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  env: EvaluationEnv = {},
+  overrides: readonly unknown[] = [],
+  options: FormStateOptions = NO_FORM_STATE_OPTIONS,
+): GateEvaluationResult {
+  assertArtifactReceipt(compiled);
+  try {
+    const parsed = toEvaluationInput(input);
+    return {
+      ok: true,
+      evaluation: evaluateGate(compiled, parsed, env, overrides, options),
+    };
+  } catch (error) {
+    if (error instanceof AxiomError) return { ok: false, refusal: refusalOf(error) };
+    throw error;
+  }
+}
+
+/**
+ * Returns every present `write_only` claim in `input.values` that is not recorded in
+ * `input.sessionWrites`, in declaration order.
+ *
+ * Unlike `evaluateSubmission` (which stops at the first unattested claim), this single walk
+ * collects all unattested `write_only` bindings so a host can attest or report every missing
+ * `sessionWrites` entry at once.
+ */
+export function findUnattestedWriteOnly(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  env: EvaluationEnv = {},
+  options: FormStateOptions = NO_FORM_STATE_OPTIONS,
+): readonly UnattestedWriteOnlyRefusal[] {
+  assertArtifactReceipt(compiled);
+  const parsed = toEvaluationInput(input);
+  const accessWindow = createAccessWindow(compiled.fields, parsed, env);
+  return collectUnattestedWriteOnly(compiled, parsed.values, accessWindow, options.identity);
 }
 
 /** The artifact's declared gate rules, keyed by the id their report entry is keyed by. */
@@ -595,7 +688,7 @@ export function exportSubmission(
   input: EvaluationInput,
   env: EvaluationEnv = {},
   options: SubmissionExportOptions = {},
-): Readonly<Record<string, unknown>> {
+): WireRecord {
   assertArtifactReceipt(compiled);
   // The manifest governs both halves of this call, and the projection reads it from the snapshot.
   // Read the projection option from the original structural options object: object rest copies
@@ -617,6 +710,43 @@ export function exportSubmission(
     ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
   };
   return projectSubmission(compiled, input, snapshot, projection);
+}
+
+/**
+ * Non-throwing stateless submission export: evaluates the record once and projects it in a single
+ * walk, returning `{ ok: true, values, rowManifest, withheld }` or `{ ok: false, refusal }` for
+ * any `AxiomError` boundary or projection refusal.
+ */
+export function tryExportSubmission(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  env: EvaluationEnv = {},
+  options: SubmissionExportOptions = {},
+): SubmissionExportResult {
+  assertArtifactReceipt(compiled);
+  try {
+    const parsed = toEvaluationInput(input);
+    const assignedRowKeys = options.assignedRowKeys;
+    const writableOnly = options.writableOnly;
+    const projection: SubmissionProjectionOptions =
+      writableOnly === undefined ? {} : { writableOnly };
+    const evaluation = new Evaluation(
+      compiled,
+      parsed,
+      env,
+      assignedRowKeys === undefined ? {} : { assignedRowKeys },
+    );
+    const report = evaluation.run();
+    const snapshot: SubmissionSnapshot = {
+      report,
+      access: evaluation.snapshotAccess(),
+      ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
+    };
+    return tryProjectSubmission(compiled, parsed, snapshot, projection);
+  } catch (error) {
+    if (error instanceof AxiomError) return { ok: false, refusal: refusalOf(error) };
+    throw error;
+  }
 }
 
 /**

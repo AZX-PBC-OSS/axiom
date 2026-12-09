@@ -1,4 +1,9 @@
-import { AxiomError, toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
+import {
+  AxiomError,
+  toContextRootKey,
+  toWireValue,
+  wireDeclarationOf,
+} from '@azx-pbc/axiom-runtime';
 import type { CompiledField, CompiledRule, CompiledSchema, RuleKind } from '@azx-pbc/axiom-runtime';
 import type { ScenarioAssertion, ScenarioSuiteDocument } from './document.js';
 import { projectionPathOf } from './evidence.js';
@@ -25,9 +30,7 @@ export function validateReferences(
   const rules = new Map((compiled.rules ?? []).map((rule) => [rule.ruleId, rule] as const));
   const declaredTables = new Set((compiled.datasets ?? []).map((ref) => ref.tableId));
   const contextRoots = new Map(
-    (compiled.context?.roots ?? []).map(
-      (root) => [root.path.replace(/^context\./, ''), root] as const,
-    ),
+    (compiled.context?.roots ?? []).map((root) => [toContextRootKey(root.path), root] as const),
   );
   for (const [index, scenario] of suite.scenarios.entries()) {
     const path = `$.scenarios[${String(index)}]`;
@@ -56,10 +59,15 @@ export function validateReferences(
       const root = contextRoots.get(rootPath);
       const valuePath = `${path}.given.context.${rootPath}`;
       if (root === undefined) {
+        const stripped = toContextRootKey(rootPath);
+        const prefixHint =
+          stripped !== rootPath && contextRoots.has(stripped)
+            ? `; key \`given.context\` entries without the leading \`context.\` prefix as \`${stripped}\``
+            : '';
         diagnostics.push({
           code: 'SCENARIOS_INVALID',
           path: valuePath,
-          detail: `the artifact declares no context root \`${rootPath}\``,
+          detail: `the artifact declares no context root \`${rootPath}\`${prefixHint}`,
         });
         continue;
       }

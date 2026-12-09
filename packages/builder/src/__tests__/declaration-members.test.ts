@@ -938,6 +938,96 @@ describe('a slider and a duration are authorable from one declaration', () => {
     });
   });
 
+  it('adds a positive whole option to a duration field and a duration array through addOption', () => {
+    const store = createAuthoringStore(
+      createEmptySchema({ schemaId: 'duration_add_option', defaultLocale: 'en', locales: ['en'] }),
+    );
+    for (const command of [
+      {
+        kind: 'addField',
+        field: {
+          fieldId: 'f_wait',
+          label: 'Wait',
+          primitive: 'duration',
+          control: 'select',
+          unit: 'minutes',
+          options: [{ code: 15, label: '15' }],
+        },
+      },
+      {
+        kind: 'addField',
+        field: {
+          fieldId: 'f_slots',
+          label: 'Slots',
+          primitive: 'array',
+          items: 'duration',
+          control: 'multiselect',
+          unit: 'hours',
+          options: [{ code: 1, label: '1' }],
+        },
+      },
+      { kind: 'addOption', fieldId: 'f_wait', code: 30, label: '30' },
+      { kind: 'addOption', fieldId: 'f_slots', code: 2, label: '2' },
+    ] satisfies readonly AuthoringCommand[]) {
+      const outcome = store.dispatch(command);
+      if (!outcome.ok) throw new Error(`${command.kind} refused: ${outcome.refusal.detail}`);
+    }
+
+    expect(fieldOf(store.getState().document, 'f_wait')).toMatchObject({
+      primitive: 'duration',
+      unit: 'minutes',
+      options: [
+        { code: 15, labelKey: 'option.f_wait.code_15' },
+        { code: 30, labelKey: 'option.f_wait.code_30' },
+      ],
+    });
+    expect(fieldOf(store.getState().document, 'f_slots')).toMatchObject({
+      primitive: 'array',
+      items: { primitive: 'duration', unit: 'hours' },
+      options: [
+        { code: 1, labelKey: 'option.f_slots.code_1' },
+        { code: 2, labelKey: 'option.f_slots.code_2' },
+      ],
+    });
+    expect(compile(serializeDocument(store.getState().document)).ok).toBe(true);
+  });
+
+  it.each([
+    ['zero', 0],
+    ['negative integer', -5],
+    ['text code', '30m'],
+  ] as const)('refuses addOption on a duration field when the code is a %s', (_label, badCode) => {
+    const store = createAuthoringStore(
+      createEmptySchema({ schemaId: 'duration_bad_opt', defaultLocale: 'en', locales: ['en'] }),
+    );
+    const added = store.dispatch({
+      kind: 'addField',
+      field: {
+        fieldId: 'f_wait',
+        label: 'Wait',
+        primitive: 'duration',
+        control: 'select',
+        unit: 'minutes',
+        options: [{ code: 15, label: '15' }],
+      },
+    });
+    if (!added.ok) throw new Error(added.refusal.detail);
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'addOption',
+      fieldId: 'f_wait',
+      code: badCode,
+      label: 'Invalid',
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      refusal: { code: 'MALFORMED_COMMAND', detail: expect.stringContaining('positive whole') },
+    });
+    expect(store.getState()).toBe(before);
+  });
+
   it('carries a quantity domain to the field and an array’s to its item', () => {
     const store = createAuthoringStore(
       createEmptySchema({ schemaId: 'quantity_form', defaultLocale: 'en', locales: ['en'] }),

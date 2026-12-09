@@ -1,7 +1,20 @@
-import { describe, expect, it } from 'vitest';
-import type { ExpressionDeclarations } from '@azx-pbc/axiom-runtime';
-import { checkSchema, compileExpr } from '@azx-pbc/axiom-compiler';
-import type { CompileExprResult, ExprDiagnosticCode } from '@azx-pbc/axiom-compiler';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
+import type { ExpressionDeclarations, WireValue } from '@azx-pbc/axiom-runtime';
+import { checkSchema, compile, compileExpr } from '@azx-pbc/axiom-compiler';
+import type {
+  CompileExprOptions,
+  CompileExprResult,
+  CompileOptions,
+  CompileOverlayOptions,
+  CaptureOptions,
+  CaptureTarget,
+  DeclaredEnvironmentInput,
+  ExprDiagnosticCode,
+  ExpressionDeclarationsInput,
+  PublishVerificationOptions,
+  ScenarioSuiteOptions,
+} from '@azx-pbc/axiom-compiler';
 
 const declarations: ExpressionDeclarations = {
   fields: [
@@ -481,4 +494,274 @@ describe('cost budgets', () => {
       'split it into named intermediate rules',
     );
   });
+});
+
+describe('expectedType: boolean', () => {
+  it('accepts boolean and null outcomes when expectedType is boolean', () => {
+    const options: CompileExprOptions = { allowRegex: undefined, expectedType: 'boolean' };
+    for (const source of [
+      'true',
+      'false',
+      'f_count > 0',
+      'null',
+      'if(f_flag, true, null)',
+      'present(f_name)',
+    ]) {
+      const result = compileExpr(source, declarations, options);
+      expect(result.ok, source).toBe(true);
+    }
+  });
+
+  it('refuses non-boolean outcomes with structured TYPE_MISMATCH matching schema condition slots', () => {
+    for (const [source, expectedTypeName] of [
+      ['42', 'integer'],
+      ['f_name', 'string'],
+      ['f_count + 1', 'integer'],
+      ['[true, false]', 'list'],
+    ] as const) {
+      const result = compileExpr(source, declarations, { expectedType: 'boolean' });
+      expect(result.ok, source).toBe(false);
+      if (result.ok) continue;
+      expect(result.diagnostics[0]).toMatchObject({
+        code: 'TYPE_MISMATCH',
+        expected: 'boolean',
+      });
+      expect(result.diagnostics[0]?.detail).toContain('must produce a boolean outcome');
+      expect(result.diagnostics[0]?.detail).toContain(expectedTypeName);
+    }
+  });
+
+  it('keeps non-boolean expressions accepted when expectedType is omitted or undefined', () => {
+    expect(compileExpr('f_count + 1', declarations).ok).toBe(true);
+    expect(compileExpr('f_count + 1', declarations, { expectedType: undefined }).ok).toBe(true);
+  });
+});
+
+describe('exactOptionalPropertyTypes input normalization', () => {
+  it('accepts explicit undefined optionals in ExpressionDeclarationsInput and emits canonical JSON-safe declarations', () => {
+    const input: ExpressionDeclarationsInput = {
+      schemaVersion: undefined,
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: undefined,
+          currency: undefined,
+          scale: undefined,
+          units: undefined,
+          unit: undefined,
+          labelKey: undefined,
+          descriptionKey: undefined,
+          placeholderKey: undefined,
+          options: undefined,
+          optionSource: undefined,
+          items: undefined,
+          fields: undefined,
+          rowKey: undefined,
+          minItems: undefined,
+          maxItems: undefined,
+          maxScale: undefined,
+          maxScaleMessageKey: undefined,
+          rowsFrom: undefined,
+          rowsFromSource: undefined,
+          accept: undefined,
+          minBytes: undefined,
+          maxBytes: undefined,
+          minimum: 0,
+          maximum: undefined,
+          step: undefined,
+          annotations: { group: 'core' },
+          onHide: undefined,
+          covers: undefined,
+        },
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          items: {
+            primitive: 'string',
+            currency: undefined,
+            scale: undefined,
+            units: undefined,
+            unit: undefined,
+          },
+          rowKey: { mode: 'assigned', fieldId: undefined },
+        },
+      ],
+      context: {
+        roots: [
+          {
+            path: 'region',
+            primitive: 'string',
+            nullability: undefined,
+            currency: undefined,
+            scale: undefined,
+            units: undefined,
+            unit: undefined,
+            items: undefined,
+          },
+        ],
+      },
+      datasets: [
+        {
+          tableId: 't_rates',
+          kind: 'lookup',
+          binding: 'behavior',
+          hitPolicy: 'UNIQUE',
+          columns: [
+            {
+              columnId: 'k',
+              primitive: 'string',
+              role: 'key',
+              units: undefined,
+              scale: undefined,
+            },
+            {
+              columnId: 'v',
+              primitive: 'integer',
+              role: 'output',
+              units: undefined,
+              scale: undefined,
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = compileExpr('f_count >= 0 and context.region == "AU"', input, {
+      expectedType: 'boolean',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    // Normalized declarations carry no explicit `undefined` keys, so canonicalization succeeds.
+    const canonical = canonicalizeRestricted(result.expression);
+    expect(canonical).toContain('"fieldId":"f_count"');
+    expect(Object.hasOwn(result.expression.declarations, 'schemaVersion')).toBe(false);
+    const firstField = result.expression.declarations.fields?.[0];
+    expect(firstField).toBeDefined();
+    if (firstField !== undefined) {
+      expect(Object.hasOwn(firstField, 'control')).toBe(false);
+      expect(Object.hasOwn(firstField, 'maximum')).toBe(false);
+      expect(firstField.annotations).toEqual({ group: 'core' });
+    }
+    const secondField = result.expression.declarations.fields?.[1];
+    expect(secondField?.items).toBeDefined();
+    if (secondField?.items !== undefined) {
+      expect(Object.hasOwn(secondField.items, 'currency')).toBe(false);
+    }
+    const firstColumn = result.expression.declarations.datasets?.[0]?.columns?.[0];
+    expect(firstColumn).toBeDefined();
+    if (firstColumn !== undefined) {
+      expect(Object.hasOwn(firstColumn, 'scale')).toBe(false);
+    }
+  });
+
+  it('preserves strict WireValue values on annotations index signatures without admitting undefined', () => {
+    type FieldInput = NonNullable<ExpressionDeclarationsInput['fields']>[number];
+    expectTypeOf<FieldInput['annotations']>().toEqualTypeOf<
+      Readonly<Record<string, WireValue>> | undefined
+    >();
+    const validField: FieldInput = {
+      fieldId: 'f_a',
+      primitive: 'string',
+      annotations: { tag: 'ok' },
+    };
+    expect(validField.annotations).toEqual({ tag: 'ok' });
+  });
+
+  it('admits explicit undefined optional members on pure compiler options interfaces', () => {
+    const compileOpts: CompileOptions = {
+      target: undefined,
+      producerVersion: undefined,
+      datasets: undefined,
+      allowRegex: undefined,
+    };
+    const overlayOpts: CompileOverlayOptions = compileOpts;
+    const envInput: DeclaredEnvironmentInput = {
+      tier: undefined,
+      recordDate: undefined,
+      capabilities: undefined,
+    };
+    const suiteOpts: ScenarioSuiteOptions = {
+      datasets: undefined,
+      environment: envInput,
+      behaviour: undefined,
+    };
+    const verifyOpts: PublishVerificationOptions = {
+      suites: undefined,
+      datasets: undefined,
+      environment: envInput,
+      declarations: undefined,
+    };
+    const target: CaptureTarget = { kind: 'rule', ruleId: 'r_one', rowKey: undefined };
+    const captureOpts: CaptureOptions = {
+      scenarioId: 'sc_one',
+      description: undefined,
+      targets: [target],
+    };
+
+    const compiled = compile(
+      JSON.stringify({
+        schemaId: 'opts_sweep',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [{ fieldId: 'f_a', primitive: 'string', control: 'text' }],
+        messages: {},
+        rules: [],
+      }),
+      overlayOpts,
+    );
+    expect(compiled.ok).toBe(true);
+    expect(suiteOpts.environment).toBe(envInput);
+    expect(verifyOpts.environment).toBe(envInput);
+    expect(captureOpts.targets).toHaveLength(1);
+  });
+});
+
+describe('context root prefix handling and undeclaredContextDetail hints', () => {
+  it.each(['tenant', 'context.tenant'] as const)(
+    'compiles context.tenant and hints on repeated or omitted context. prefix when root is authored as %j',
+    (authoredPath) => {
+      const decls: ExpressionDeclarations = {
+        fields: [{ fieldId: 'f_name', primitive: 'string' }],
+        context: {
+          roots: [
+            { path: authoredPath, primitive: 'string' },
+            { path: `${authoredPath}.region`, primitive: 'string' },
+          ],
+        },
+      };
+
+      expect(compileExpr('context.tenant == "acme"', decls).ok).toBe(true);
+      expect(compileExpr('context.tenant.region == "US"', decls).ok).toBe(true);
+
+      // Repeated `context.` prefix: `context.context.tenant`
+      const doubled = compileExpr('context.context.tenant == "acme"', decls);
+      expect(doubled.ok).toBe(false);
+      if (!doubled.ok) {
+        expect(doubled.diagnostics[0]?.code).toBe('UNKNOWN_IDENTIFIER');
+        expect(doubled.diagnostics[0]?.detail).toContain('`context.tenant`');
+        expect(doubled.diagnostics[0]?.detail).toContain('single `context.` prefix');
+        expect(doubled.diagnostics[0]?.suggestions).toEqual(['context.tenant']);
+      }
+
+      // Unprefixed declared context root: `tenant` and `tenant.region`
+      const unprefixed = compileExpr('tenant == "acme"', decls);
+      expect(unprefixed.ok).toBe(false);
+      if (!unprefixed.ok) {
+        expect(unprefixed.diagnostics[0]?.code).toBe('UNKNOWN_IDENTIFIER');
+        expect(unprefixed.diagnostics[0]?.detail).toContain('`context.tenant`');
+        expect(unprefixed.diagnostics[0]?.suggestions).toEqual(['context.tenant']);
+      }
+
+      const unprefixedNested = compileExpr('tenant.region == "US"', decls);
+      expect(unprefixedNested.ok).toBe(false);
+      if (!unprefixedNested.ok) {
+        expect(unprefixedNested.diagnostics[0]?.code).toBe('UNKNOWN_IDENTIFIER');
+        expect(unprefixedNested.diagnostics[0]?.detail).toContain('`context.tenant.region`');
+        expect(unprefixedNested.diagnostics[0]?.suggestions).toEqual(['context.tenant.region']);
+      }
+    },
+  );
 });

@@ -800,6 +800,15 @@ describe('refusing a scenario matrix', () => {
       path: '$.header[1]',
       detail: '`recordDate` column',
     },
+    {
+      name: 'a doubled context. prefix on a declared context root',
+      text: matrix(
+        ['caseId', 'context.context.root_count', 'expect.rule.r_count'],
+        [['s_1', '1', 'outcome:PASS']],
+      ),
+      path: '$.header[1]',
+      detail: 'write the column as `context.root_count` without repeating `context.`',
+    },
   ])('refuses $name with a row and column path', ({ text, path, detail }) => {
     expect(refusal(text)).toContainEqual(
       expect.objectContaining({

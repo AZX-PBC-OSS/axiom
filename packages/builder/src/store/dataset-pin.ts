@@ -28,7 +28,7 @@ export interface DatasetPin {
    * `datasetRef` states only the version, so a check against a draft's pin omits this and compares
    * versions alone.
    */
-  readonly sha256?: string;
+  readonly sha256?: string | undefined;
 }
 
 /** The ways the document a store holds answers, or fails to answer, a pin. */

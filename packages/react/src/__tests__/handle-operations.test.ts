@@ -1,14 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type {
   AccessEntry,
   AccessOverlay,
+  ArtifactShape,
   CompiledRule,
   CompiledSchema,
+  SubmissionExportResult,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
-import type { FormSummary, PublishTrace } from '../form-store.js';
-import { HOOKS_ACCESS, HOOKS_SCHEMA, HOOKS_VALUES } from './hooks-fixture.js';
+import type { FormHandle, FormSummary, PublishTrace } from '../form-store.js';
+import { seededIdFactory } from '../store/ids.js';
+import type { TypedFormHandle } from '../typed.js';
+import { HOOKS_ACCESS, HOOKS_SCHEMA, HOOKS_VALUES, WITHHELD_SIGNATURE } from './hooks-fixture.js';
 
 function open(): FormStore {
   return new FormStore(
@@ -491,5 +496,167 @@ describe('the committed report', () => {
     store.handle().setValue('f_amount', '2.5');
 
     expect(store.handle().getReport().reportHash).not.toBe(before.reportHash);
+  });
+});
+
+describe('submission export narrowing, tryExportSubmission, and writableOnly rowManifest', () => {
+  const ASSIGNED_SCHEMA: CompiledSchema = {
+    schemaId: 'react_assigned_export_fixture',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      { fieldId: 'f_readonly', primitive: 'string', control: 'text' },
+      { fieldId: 'f_masked', primitive: 'string', control: 'text' },
+      {
+        fieldId: 'f_writable_rows',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+      },
+      {
+        fieldId: 'f_readonly_rows',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [{ fieldId: 'f_ro_item', primitive: 'string', control: 'text' }],
+      },
+    ],
+  };
+
+  it('narrows FormHandle and TypedFormHandle submission values to WireRecord and exposes tryExportSubmission and getRowManifest options', () => {
+    expectTypeOf<ReturnType<FormHandle['exportSubmission']>>().toEqualTypeOf<WireRecord>();
+    expectTypeOf<
+      ReturnType<FormHandle['tryExportSubmission']>
+    >().toEqualTypeOf<SubmissionExportResult>();
+    expectTypeOf<Parameters<FormHandle['handleSubmit']>[0]>().toEqualTypeOf<
+      (values: WireRecord) => void | Promise<void>
+    >();
+    expectTypeOf<Parameters<FormHandle['submitHandler']>[0]>().toEqualTypeOf<
+      (values: WireRecord) => void | Promise<void>
+    >();
+    expectTypeOf<Parameters<TypedFormHandle<ArtifactShape>['submitHandler']>[0]>().toEqualTypeOf<
+      (values: WireRecord) => void | Promise<void>
+    >();
+    expectTypeOf<FormHandle['getRowManifest']>().toEqualTypeOf<
+      (options?: {
+        readonly writableOnly?: boolean | undefined;
+      }) => Readonly<Record<string, readonly string[]>>
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['tryExportSubmission']>().toEqualTypeOf<
+      FormHandle['tryExportSubmission']
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['getRowManifest']>().toEqualTypeOf<
+      FormHandle['getRowManifest']
+    >();
+  });
+
+  it('delegates tryExportSubmission and getRowManifest({ writableOnly }) cleanly to the engine', async () => {
+    const store = new FormStore(
+      {
+        compiled: ASSIGNED_SCHEMA,
+        initialValues: {
+          f_note: 'editable',
+          f_readonly: 'server-owned',
+          f_masked: 'secret',
+          f_writable_rows: [{ f_item: 'w1' }, { f_item: 'w2' }],
+          f_readonly_rows: [{ f_ro_item: 'r1' }],
+        },
+        idFactory: seededIdFactory('export-test'),
+        rowManifest: {
+          f_writable_rows: ['w-id-1', 'w-id-2'],
+          f_readonly_rows: ['r-id-1'],
+        },
+        access: [
+          { fieldId: 'f_note', access: 'read_write' },
+          { fieldId: 'f_readonly', access: 'read_only' },
+          { fieldId: 'f_masked', access: 'masked' },
+          { fieldId: 'f_writable_rows', access: 'read_write' },
+          { fieldId: 'f_item', access: 'read_write' },
+          { fieldId: 'f_readonly_rows', access: 'read_only' },
+          { fieldId: 'f_ro_item', access: 'read_only' },
+        ],
+      },
+      'test',
+    );
+    const handle = store.handle();
+
+    // Unfiltered manifest retains every reconciled assigned array for lossless draft persistence.
+    expect(handle.getRowManifest()).toEqual({
+      f_writable_rows: ['w-id-1', 'w-id-2'],
+      f_readonly_rows: ['r-id-1'],
+    });
+    expect(handle.getRowManifest({ writableOnly: undefined })).toEqual({
+      f_writable_rows: ['w-id-1', 'w-id-2'],
+      f_readonly_rows: ['r-id-1'],
+    });
+    expect(handle.getRowManifest({ writableOnly: false })).toEqual({
+      f_writable_rows: ['w-id-1', 'w-id-2'],
+      f_readonly_rows: ['r-id-1'],
+    });
+    // Writable projection aligns 1:1 with the exported writable rows.
+    expect(handle.getRowManifest({ writableOnly: true })).toEqual({
+      f_writable_rows: ['w-id-1', 'w-id-2'],
+    });
+
+    const full = handle.tryExportSubmission();
+    expect(full).toEqual({
+      ok: true,
+      values: {
+        f_note: 'editable',
+        f_readonly: 'server-owned',
+        f_writable_rows: [{ f_item: 'w1' }, { f_item: 'w2' }],
+        f_readonly_rows: [{ f_ro_item: 'r1' }],
+      },
+      rowManifest: {
+        f_writable_rows: ['w-id-1', 'w-id-2'],
+        f_readonly_rows: ['r-id-1'],
+      },
+      withheld: ['f_masked'],
+    });
+
+    const writable = handle.tryExportSubmission({ writableOnly: true });
+    expect(writable).toEqual({
+      ok: true,
+      values: {
+        f_note: 'editable',
+        f_writable_rows: [{ f_item: 'w1' }, { f_item: 'w2' }],
+      },
+      rowManifest: {
+        f_writable_rows: ['w-id-1', 'w-id-2'],
+      },
+      withheld: ['f_masked'],
+    });
+
+    // `handleSubmit` and `submitHandler` both deliver the narrowed `WireRecord`.
+    const submitted: WireRecord[] = [];
+    await handle.handleSubmit((values) => {
+      submitted.push(values);
+    });
+    await handle.submitHandler((values) => {
+      submitted.push(values);
+    })();
+    expect(submitted).toEqual([
+      { f_note: 'editable', f_writable_rows: [{ f_item: 'w1' }, { f_item: 'w2' }] },
+      { f_note: 'editable', f_writable_rows: [{ f_item: 'w1' }, { f_item: 'w2' }] },
+    ]);
+  });
+
+  it('returns { ok: false, refusal } from tryExportSubmission instead of throwing when signature coverage is withheld', () => {
+    const store = new FormStore(
+      {
+        compiled: HOOKS_SCHEMA,
+        initialValues: { ...HOOKS_VALUES, f_signature: WITHHELD_SIGNATURE },
+        access: HOOKS_ACCESS,
+      },
+      'test',
+    );
+
+    const outcome = store.handle().tryExportSubmission();
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+      expect(outcome.refusal.path).toBe('$.values.f_signature');
+    }
+    expect(() => store.handle().exportSubmission()).toThrow(/SIGNATURE_COVER_EXCLUDED|covers/u);
   });
 });

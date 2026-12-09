@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AxiomError,
   createEngine,
   describeFormState,
   evaluate,
@@ -80,6 +81,17 @@ describe('the artifact receipt', () => {
         }),
     ]) {
       expect(entry).toThrow(/client artifact cannot be evaluated at the server tier/);
+      let caught: unknown;
+      try {
+        entry();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AxiomError);
+      if (caught instanceof AxiomError) {
+        expect(caught.code).toBe('CLIENT_ARTIFACT_AT_SERVER_TIER');
+        expect(caught.path).toBe('$.target');
+      }
     }
     // The same artifact at the tier it was compiled for evaluates.
     const report = evaluate(asArtifact(device), { values: { f_amount: '1' } }, { tier: 'client' });
