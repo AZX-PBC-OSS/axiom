@@ -3,6 +3,18 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.15](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.14...v0.0.15) (2026-12-09)
+
+
+### Added
+
+* implement authoring atomicity, runtime contracts, renderer parity, and exactOptionalPropertyTypes inputs ([#71](https://github.com/AZX-PBC-OSS/axiom/issues/71)) ([606f679](https://github.com/AZX-PBC-OSS/axiom/commit/606f679e9ec566f4e7f162233b139a47443ed7ab))
+
+
+### Fixed
+
+* wire geolocation abort, fix item decision room, and unify dataset bounds ([#56](https://github.com/AZX-PBC-OSS/axiom/issues/56)) ([647e2cd](https://github.com/AZX-PBC-OSS/axiom/commit/647e2cd24ffd417f9f65bb9feeb9733185a36c49))
+
 ## [0.0.14](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.13...v0.0.14) (2026-12-08)
 
 
