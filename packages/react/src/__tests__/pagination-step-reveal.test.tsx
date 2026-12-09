@@ -27,6 +27,7 @@ import {
   useRevealCoordinator,
   useTimeslotClockProjector,
   useWizard,
+  usesTimeslotHour12,
   validateTimeslotClockProjection,
 } from '@azx-pbc/axiom-react';
 import type {
@@ -934,8 +935,12 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
     }
   });
 
-  it('formats timeslot clock minutes across all nine locales with zero Intl', () => {
+  it('formats timeslot clock minutes across all nine locales with zero Intl, including seconds and milliseconds', () => {
     // 12-hour locales: en (and default / unrecognized tags) + ar.
+    for (const tag of ['en', 'en-US', undefined, 'ja-JP', 'EN_GB', 'ar', 'ar-SA', 'AR_EG']) {
+      expect(usesTimeslotHour12(tag), String(tag)).toBe(true);
+    }
+
     expect(formatTimeslotClockMinutes(0, 'en')).toBe('12:00 AM');
     expect(formatTimeslotClockMinutes(540, 'en-US')).toBe('9:00 AM');
     expect(formatTimeslotClockMinutes(720, undefined)).toBe('12:00 PM');
@@ -947,12 +952,23 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
     expect(formatTimeslotClockMinutes(720, 'AR_EG')).toBe('12:00 م');
     expect(formatTimeslotClockMinutes(1439, 'ar')).toBe('11:59 م');
 
+    // Precision-aware seconds and milliseconds formatting on 12-hour locales.
+    expect(formatTimeslotClockMinutes(1260, 'en', 30)).toBe('9:00:30 PM');
+    expect(formatTimeslotClockMinutes(1380, 'en', 0, 0)).toBe('11:00:00 PM');
+    expect(formatTimeslotClockMinutes(1260, 'en', 30, 250)).toBe('9:00:30.250 PM');
+    expect(formatTimeslotClockMinutes(1260, 'en', 0, 5)).toBe('9:00:00.005 PM');
+    expect(formatTimeslotClockMinutes(1260, 'en', undefined, 500)).toBe('9:00:00.500 PM');
+    expect(formatTimeslotClockMinutes(1260, 'ar', 30, 250)).toBe('9:00:30.250 م');
+
     // 24-hour locales: es, pt, fr, de, it, ru, zh.
     for (const tag of ['es', 'es-MX', 'pt', 'pt_BR', 'fr', 'de', 'it', 'ru', 'zh', 'zh-Hant']) {
+      expect(usesTimeslotHour12(tag), tag).toBe(false);
       expect(formatTimeslotClockMinutes(0, tag)).toBe('00:00');
       expect(formatTimeslotClockMinutes(540, tag)).toBe('09:00');
       expect(formatTimeslotClockMinutes(720, tag)).toBe('12:00');
       expect(formatTimeslotClockMinutes(1439, tag)).toBe('23:59');
+      expect(formatTimeslotClockMinutes(1260, tag, 30)).toBe('21:00:30');
+      expect(formatTimeslotClockMinutes(1260, tag, 30, 250)).toBe('21:00:30.250');
     }
   });
 });

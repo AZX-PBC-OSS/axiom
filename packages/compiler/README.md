@@ -104,6 +104,15 @@ A `'draft'` refusal also carries the tree the walk read, as `tree`: present when
 
 `CompileOptions` accepts `target` (`'server'` by default, or `'client'`, which replaces every server-tier rule with a `DEFERRED` stub) and `datasets` (compiled declarations for tables referenced by the schema).
 
+## JSON Schema projection
+
+`projectJsonSchema(compiled)` emits a deterministic JSON Schema Draft 2020-12 document describing the structural wire shape **plus static authoring constraints** for a complete, non-withheld submission:
+
+- **Wire shapes and cleared values**: every field property and scalar/attachment array item admits `null` (the cleared wire value) via `anyOf: [schema, { type: 'null' }]`, while record-array rows remain non-null objects whose properties admit `null`. Value-identity scalar/attachment arrays omit `uniqueItems` because Axiom's wire contract admits repeated `null` cleared entries (`media_ref.tags` retains `uniqueItems: true` on its non-null string elements).
+- **Static authoring constraints**: includes unconditional `required` fields (excluding conditionally visible fields, plus natural row keys), closed-option `enum` lists, decimal `maxScale` patterns, and static scalar/array/media bounds (`minLength`/`maxLength`, `minimum`/`maximum`, `minItems`/`maxItems`, `minBytes`/`maxBytes`).
+- **Not a permissive export validator**: the runtime wire reader and `tryExportSubmission` admit partial/draft exports, unanswered fields, fields withheld or omitted by access controls, redaction, `writableOnly`, an undetermined sole `compute`, or visibility rules, and rule-violating drafts. Those runtime-valid exports can fail the projected static authoring constraints.
+- **Runtime evaluator concerns**: dynamic rules (`requiredWhen`, `visibleWhen`, cross-field validations, host/field `optionSource`), non-null value-identity duplicate checks, and intra-value invariants Draft 2020-12 does not express (such as timeslot endpoint ordering and coordinate range bounds) remain runtime checks.
+
 ## Schema overlays and revision diffs
 
 `compileOverlay(base, overlays, options?)` merges a base schema with an ordered array of `{ overlayId, source }` JSON overlays and compiles the result in one pass (`[EVOL-4.1.1]`). Overlays apply in order (`base`, `overlays[0]`, `overlays[1]`, and so on), so later layers can reference declarations added by earlier ones.

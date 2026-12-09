@@ -1,6 +1,7 @@
 import {
   InvalidTimeslotClockProjectionError,
   formatTimeslotClockMinutes,
+  usesTimeslotHour12,
   validateTimeslotClockProjection,
 } from '@azx-pbc/axiom-react';
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
@@ -101,18 +102,13 @@ function languageOf(locale: string | undefined): Locale {
 }
 
 /**
- * The languages that read a twelve-hour clock in this chrome.
+ * Whether a locale conventionally reads a 12-hour clock.
  *
- * The resolver keeps no region, so the clock is one convention per language rather than a
- * per-locale database answer: English and Arabic read a twelve-hour day, and the other seven read
- * a twenty-four hour day. A host that needs a regional convention asks for that locale through
- * its own control, because the shipped table holds the language and not the region.
+ * Delegates to `@azx-pbc/axiom-react`'s `usesTimeslotHour12` so Web pickers and readouts share
+ * one twelve-hour convention with Native without duplicating the language table.
  */
-const HOUR12_LANGUAGES: ReadonlySet<Locale> = new Set<Locale>(['en', 'ar']);
-
-/** Whether a locale conventionally reads a 12-hour clock. */
 export function usesHour12(locale: string | undefined): boolean {
-  return HOUR12_LANGUAGES.has(languageOf(locale));
+  return usesTimeslotHour12(locale);
 }
 
 /**
@@ -125,23 +121,20 @@ export function timeLabel(minutes: number, locale: string | undefined): string {
   return formatTimeslotClockMinutes(minutes, locale);
 }
 
-/** One canonical instant's clock, retaining seconds and milliseconds when it carries them. */
+/** One canonical instant's clock, retaining seconds and milliseconds when `showSeconds` holds. */
 function instantTimeLabel(
   iso: string,
   minutes: number,
   locale: string | undefined,
   showSeconds: boolean,
 ): string {
-  const seconds = iso.slice(17, 19);
-  const milliseconds = iso.slice(20, 23);
-  const clock = timeLabel(minutes, locale);
-  if (!showSeconds) return clock;
-  const preciseSeconds = `${seconds}${milliseconds === '000' ? '' : `.${milliseconds}`}`;
-  if (!usesHour12(locale)) return `${clock}:${preciseSeconds}`;
-  const period = clock.lastIndexOf(' ');
-  return period === -1
-    ? `${clock}:${preciseSeconds}`
-    : `${clock.slice(0, period)}:${preciseSeconds}${clock.slice(period)}`;
+  if (!showSeconds) return formatTimeslotClockMinutes(minutes, locale);
+  return formatTimeslotClockMinutes(
+    minutes,
+    locale,
+    Number(iso.slice(17, 19)),
+    Number(iso.slice(20, 23)),
+  );
 }
 
 /** A window as `9:00–11:00 AM` (or `09:00–11:00`), never the wire's ISO text. */

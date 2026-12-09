@@ -1281,18 +1281,20 @@ function mediaRefTextFor(
   return line === '' ? MEDIA_NOUNS[locale].file : line;
 }
 
-/** Formats one canonical UTC timeslot instant's clock using the shared locale clock convention. */
-function timeslotInstantClock(iso: string, locale: HostCopyLocale, showSeconds: boolean): string {
-  const minutes = Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
-  const clock = formatTimeslotClockMinutes(minutes, locale);
-  if (!showSeconds) return clock;
-  const seconds = iso.slice(17, 19);
-  const milliseconds = iso.slice(20, 23);
-  const preciseSeconds = `${seconds}${milliseconds === '000' ? '' : `.${milliseconds}`}`;
-  const period = clock.lastIndexOf(' ');
-  return period === -1
-    ? `${clock}:${preciseSeconds}`
-    : `${clock.slice(0, period)}:${preciseSeconds}${clock.slice(period)}`;
+/** Formats one canonical timeslot instant's clock using the shared locale clock convention. */
+function timeslotInstantClock(
+  iso: string,
+  minutes: number,
+  locale: HostCopyLocale,
+  showSeconds: boolean,
+): string {
+  if (!showSeconds) return formatTimeslotClockMinutes(minutes, locale);
+  return formatTimeslotClockMinutes(
+    minutes,
+    locale,
+    Number(iso.slice(17, 19)),
+    Number(iso.slice(20, 23)),
+  );
 }
 
 /**
@@ -1310,20 +1312,22 @@ function timeslotTextFor(
   projectTimeslot?: TimeslotClockProjector,
 ): string | undefined {
   if (!isValidTimeslotRecord(value)) return undefined;
+  const { start, end } = value;
+  const showSeconds = start.slice(17, 23) !== '00.000' || end.slice(17, 23) !== '00.000';
   if (projectTimeslot !== undefined) {
     const raw = projectTimeslot(value);
     if (raw !== undefined) {
       const projected = validateTimeslotClockProjection(raw);
       const dateText = formatCivilDate(projected.localDate, locale);
-      const startText = formatTimeslotClockMinutes(projected.startMinutes, locale);
-      const endText = formatTimeslotClockMinutes(projected.endMinutes, locale);
+      const startText = timeslotInstantClock(start, projected.startMinutes, locale, showSeconds);
+      const endText = timeslotInstantClock(end, projected.endMinutes, locale, showSeconds);
       const suffix = projected.zoneLabel === undefined ? '' : ` ${projected.zoneLabel}`;
       return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${startText}–${endText}${suffix}`;
     }
   }
-  const { start, end } = value;
-  const showSeconds = start.slice(17, 23) !== '00.000' || end.slice(17, 23) !== '00.000';
-  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${timeslotInstantClock(start, locale, showSeconds)}–${timeslotInstantClock(end, locale, showSeconds)} UTC`;
+  const startMinutes = Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16));
+  const endMinutes = Number(end.slice(11, 13)) * 60 + Number(end.slice(14, 16));
+  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${timeslotInstantClock(start, startMinutes, locale, showSeconds)}–${timeslotInstantClock(end, endMinutes, locale, showSeconds)} UTC`;
 }
 
 /** The order a locale writes the three date parts in a numeric signature line. */

@@ -66,6 +66,7 @@ export {
   InvalidTimeslotClockProjectionError,
   formatTimeslotClockMinutes,
   useTimeslotClockProjector,
+  usesTimeslotHour12,
   validateTimeslotClockProjection,
 } from './timeslot-clock.js';
 export type {

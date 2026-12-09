@@ -280,6 +280,69 @@ describe('verifySignature and evaluateExpr fold boundary AxiomErrors', () => {
       expect(badRowResult.diagnostic.params?.['path']).toBe('f_lines[0].f_qty');
       expect(badRowResult.diagnostic.params?.['detail']).toMatch(/integer/i);
     }
+
+    // Row-scoped write_only denial preserves ACCESS_DENIED with both fieldId and rowKey.
+    const deniedRowResult = verifySignature(
+      rowCatalogue,
+      {
+        values: { f_lines: [{ f_key: 'line-1', f_qty: 2 }] },
+        access: [
+          { fieldId: 'f_lines', access: 'read_write' },
+          { fieldId: 'f_key', access: 'read_write' },
+          { fieldId: 'f_qty', rowKey: 'line-1', access: 'write_only' },
+        ],
+      },
+      'f_sig',
+      rowStored,
+    );
+    expect(deniedRowResult.kind).toBe('unverifiable');
+    if (deniedRowResult.kind === 'unverifiable') {
+      expect(deniedRowResult.diagnostic.code).toBe('ACCESS_DENIED');
+      expect(deniedRowResult.diagnostic.fieldId).toBe('f_qty');
+      expect(deniedRowResult.diagnostic.rowKey).toBe('line-1');
+    }
+
+    // When an earlier covered row succeeds and a later covered row is write_only, the diagnostic
+    // attributes ACCESS_DENIED to the denied row rather than dropping or misattributing rowKey.
+    const multiRowStored: StoredSignature = {
+      coveredTargets: [
+        { fieldId: 'f_qty', rowKey: 'line-1' },
+        { fieldId: 'f_qty', rowKey: 'line-2' },
+      ],
+      schemaVersion: 1,
+      dataHash: signatureBinding(
+        [
+          { target: { fieldId: 'f_qty', rowKey: 'line-1' }, value: 2 },
+          { target: { fieldId: 'f_qty', rowKey: 'line-2' }, value: 5 },
+        ],
+        1,
+      ),
+    };
+    const deniedSecondRow = verifySignature(
+      rowCatalogue,
+      {
+        values: {
+          f_lines: [
+            { f_key: 'line-1', f_qty: 2 },
+            { f_key: 'line-2', f_qty: 5 },
+          ],
+        },
+        access: [
+          { fieldId: 'f_lines', access: 'read_write' },
+          { fieldId: 'f_key', access: 'read_write' },
+          { fieldId: 'f_qty', rowKey: 'line-1', access: 'read_write' },
+          { fieldId: 'f_qty', rowKey: 'line-2', access: 'write_only' },
+        ],
+      },
+      'f_sig',
+      multiRowStored,
+    );
+    expect(deniedSecondRow.kind).toBe('unverifiable');
+    if (deniedSecondRow.kind === 'unverifiable') {
+      expect(deniedSecondRow.diagnostic.code).toBe('ACCESS_DENIED');
+      expect(deniedSecondRow.diagnostic.fieldId).toBe('f_qty');
+      expect(deniedSecondRow.diagnostic.rowKey).toBe('line-2');
+    }
   });
 
   it('folds boundary AxiomErrors in evaluateExpr into failed while keeping assertExpressionReceipt throwing TypeError', () => {

@@ -1439,4 +1439,93 @@ describe('payload withholding (paramsWithheld) agreement between runtime and ora
     expect(canonicalizeRestricted(derived.oracle)).toContain('KEPT-WHEN-HIDDEN');
     expectOracleMatchesEngine(derived);
   });
+
+  it('withholds descendant parameters when a record container is hidden under onHide: exclude', () => {
+    const document = {
+      schemaId: 'oracle_params_withheld_container_visible_exclude',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' },
+        {
+          fieldId: 'f_section',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_nested',
+              primitive: 'record',
+              fields: [
+                {
+                  fieldId: 'f_descendant_secret',
+                  primitive: 'string',
+                  control: 'text',
+                  onHide: 'exclude',
+                },
+                {
+                  fieldId: 'f_descendant_kept',
+                  primitive: 'string',
+                  control: 'text',
+                  onHide: 'preserve',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        // Declare validate rules before the container-targeted visible rule so order-independence
+        // and nested descendant indexing (`add_descendants`) are exercised together.
+        {
+          ruleId: 'r_check_descendant_excluded',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_section.f_nested.f_descendant_secret' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_check_descendant_preserved',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_section.f_nested.f_descendant_kept' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_vis_section',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_section',
+          evaluateOn: 'client',
+          expr: 'f_show',
+        },
+      ],
+      messages: { 'm.check': { en: 'Value {secret}.' } },
+    };
+    const derived = engineAndOracle(
+      document,
+      {
+        f_show: false,
+        f_section: {
+          f_nested: {
+            f_descendant_secret: 'NESTED-SECRET-DO-NOT-LEAK',
+            f_descendant_kept: 'NESTED-KEPT-WHEN-HIDDEN',
+          },
+        },
+      },
+      'params-withheld-container-visible-exclude',
+    );
+    expect(canonicalizeRestricted(derived.engine)).not.toContain('NESTED-SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.oracle)).not.toContain('NESTED-SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.engine)).toContain('"paramsWithheld":true');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('"paramsWithheld":true');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('NESTED-KEPT-WHEN-HIDDEN');
+    expectOracleMatchesEngine(derived);
+  });
 });

@@ -19,7 +19,18 @@ import type {
  * strictly refuses `undefined`. Only the three `FieldRef` slots declared on `EvaluationReport`
  * (`rules[].fields`, `rules[].suggestions[].operations[].ref`, and `gates[id].items[].fields`)
  * are normalized; every other `undefined` property, extra member, accessor, symbol, sparse array,
- * or non-plain prototype is left untouched so downstream canonicalisation still refuses it.
+ * or non-plain prototype is left untouched by this module.
+ *
+ * The two doors have distinct downstream contracts and paired helper walks:
+ * - `normalizeSealedReportFieldRefs` (untyped `unknown` walk) runs ahead of `copyRestricted` in
+ *   `readSealedReport`, where untrusted offline input is re-checked and any extra member,
+ *   accessor, symbol, sparse array, non-plain prototype, or other `undefined` property is refused.
+ * - `normalizeReportBody` (typed `ReportFacts` walk) runs ahead of `canonicalHashOwned` in
+ *   `sealReport`, which trusts the producer contract and hashes own enumerable data without
+ *   re-running the restricted-profile shape checks (still refusing `undefined` values).
+ *
+ * Both walks cover the same three `FieldRef` slots; adding a new `FieldRef` slot to
+ * `EvaluationReport` requires updating both the typed and unknown helpers together.
  */
 
 function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {

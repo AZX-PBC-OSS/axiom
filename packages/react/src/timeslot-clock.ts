@@ -134,23 +134,44 @@ function clockLanguageOf(locale: string | undefined): 'en' | 'ar' | 'hour24' {
 }
 
 /**
- * Formats one minute-of-day clock reading (`0..1439`) in the host locale without calling `Intl`.
+ * Whether a locale conventionally formats timeslot clocks on a twelve-hour day.
  *
- * `en` and `ar` render a twelve-hour clock with localized AM/PM words (`9:00 AM`, `9:00 ص`), while
- * `es`, `pt`, `fr`, `de`, `it`, `ru`, and `zh` render a twenty-four-hour clock (`09:00`). Missing
- * or unrecognized locale tags default to `en`. Pure integer arithmetic ensures identical output on
- * Node, browsers, and Hermes.
+ * `en` (including omitted or unrecognized tags) and `ar` read a twelve-hour clock with localized
+ * period words; `es`, `pt`, `fr`, `de`, `it`, `ru`, and `zh` read a twenty-four-hour clock.
  */
-export function formatTimeslotClockMinutes(minutes: number, locale: string | undefined): string {
+export function usesTimeslotHour12(locale: string | undefined): boolean {
+  return clockLanguageOf(locale) !== 'hour24';
+}
+
+/**
+ * Formats one minute-of-day clock reading (`0..1439`) in the host locale without calling `Intl`,
+ * optionally retaining whole seconds (`0..59`) and non-zero milliseconds (`0..999`).
+ *
+ * `en` and `ar` render a twelve-hour clock with localized AM/PM words (`9:00 AM`, `9:00:30 PM`,
+ * `9:00 ص`), while `es`, `pt`, `fr`, `de`, `it`, `ru`, and `zh` render a twenty-four-hour clock
+ * (`09:00`, `21:00:30`). Missing or unrecognized locale tags default to `en`. Pure integer
+ * arithmetic ensures identical output on Node, browsers, and Hermes.
+ */
+export function formatTimeslotClockMinutes(
+  minutes: number,
+  locale: string | undefined,
+  seconds?: number,
+  milliseconds?: number,
+): string {
   const hour = Math.floor(minutes / 60);
   const minute = minutes % 60;
+  const hasMillis = milliseconds !== undefined && milliseconds !== 0;
+  const secondsSuffix =
+    seconds === undefined && !hasMillis
+      ? ''
+      : `:${String(seconds ?? 0).padStart(2, '0')}${hasMillis ? `.${String(milliseconds).padStart(3, '0')}` : ''}`;
   const language = clockLanguageOf(locale);
   if (language === 'hour24') {
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}${secondsSuffix}`;
   }
   const periods = HOUR12_PERIODS[language];
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${String(hour12)}:${String(minute).padStart(2, '0')} ${hour < 12 ? periods.am : periods.pm}`;
+  return `${String(hour12)}:${String(minute).padStart(2, '0')}${secondsSuffix} ${hour < 12 ? periods.am : periods.pm}`;
 }
 
 /**

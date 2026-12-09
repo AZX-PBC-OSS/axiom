@@ -28,6 +28,7 @@ const SEMANTIC_COLOR_KEYS = [
   'okSoft',
   'warn',
   'warnSoft',
+  'danger',
   'dangerSoft',
   'info',
   'infoSoft',
@@ -95,7 +96,7 @@ function contrastRatio(foreground: string, background: string): number {
 }
 
 describe('semantic color roles on shipped palettes', () => {
-  it('populates all seven semantic status roles on the frozen light theme', () => {
+  it('populates all eight semantic status roles on the frozen light theme', () => {
     expect(Object.isFrozen(theme)).toBe(true);
     expect(Object.isFrozen(theme.color)).toBe(true);
     expect(theme.color).toMatchObject({
@@ -103,13 +104,14 @@ describe('semantic color roles on shipped palettes', () => {
       okSoft: '#eaf7f0',
       warn: '#8a4b00',
       warnSoft: '#fff4e5',
+      danger: '#b3261e',
       dangerSoft: '#fdf1f0',
       info: '#2b5cff',
       infoSoft: '#eef2ff',
     });
   });
 
-  it('populates all seven semantic status roles on the frozen darkTheme', () => {
+  it('populates all eight semantic status roles on the frozen darkTheme', () => {
     expect(Object.isFrozen(darkTheme)).toBe(true);
     expect(Object.isFrozen(darkTheme.color)).toBe(true);
     expect(darkTheme.color).toMatchObject({
@@ -117,6 +119,7 @@ describe('semantic color roles on shipped palettes', () => {
       okSoft: '#12291c',
       warn: '#f5b841',
       warnSoft: '#2b2110',
+      danger: '#ff8a80',
       dangerSoft: '#2b1715',
       info: '#6d8bff',
       infoSoft: '#1a2240',
@@ -172,13 +175,14 @@ describe('semantic color roles on shipped palettes', () => {
 });
 
 describe('createNativeTheme', () => {
-  it('merges all seven semantic color overrides onto light and dark bases without mutating bases', () => {
+  it('merges all eight semantic color overrides onto light and dark bases without mutating bases', () => {
     const customLight = createNativeTheme({
       color: {
         ok: '#0a5c36',
         okSoft: '#d8f3e4',
         warn: '#7c4200',
         warnSoft: '#ffecd1',
+        danger: '#991b1b',
         dangerSoft: '#fbe2e0',
         info: '#1d4ed8',
         infoSoft: '#dbeafe',
@@ -189,6 +193,7 @@ describe('createNativeTheme', () => {
       okSoft: '#d8f3e4',
       warn: '#7c4200',
       warnSoft: '#ffecd1',
+      danger: '#991b1b',
       dangerSoft: '#fbe2e0',
       info: '#1d4ed8',
       infoSoft: '#dbeafe',
@@ -196,6 +201,7 @@ describe('createNativeTheme', () => {
       background: theme.color.background,
     });
     expect(theme.color.ok).toBe('#157347');
+    expect(theme.color.danger).toBe('#b3261e');
 
     const customDark = createNativeTheme(
       { color: { ok: '#22c55e', infoSoft: '#1e293b' } },

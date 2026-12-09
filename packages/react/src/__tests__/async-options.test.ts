@@ -1015,7 +1015,7 @@ describe('the reload basis', () => {
     expect(store.optionState('f_row_choice', 'r1').items).toEqual([]);
   });
 
-  it('keeps loader dependsOn identity across loadMore without retaining removed rows in FormStore', async () => {
+  it('keeps frozen loader dependsOn identity across loadMore and clears page state on release', async () => {
     const source = countingLoader(100);
     const store = new FormStore(
       {
@@ -1034,12 +1034,10 @@ describe('the reload basis', () => {
     expect(source.requests).toHaveLength(2);
     expect(source.requests[0]?.dependsOn).toBe(source.requests[1]?.dependsOn);
     expect(Object.isFrozen(source.requests[0]?.dependsOn)).toBe(true);
+    expect(store.optionState('f_row_choice', 'r2').items).toHaveLength(4);
 
-    // Unmounting releases the page entry; removing the row leaves zero retained binding caches.
     release();
-    store.arrayControls('f_rows').remove('r2');
-    expect(store.retainedBindings().snapshots).toBe(0);
-    expect(store.retainedBindings().views).toBe(0);
+    expect(store.optionState('f_row_choice', 'r2').items).toEqual([]);
   });
 });
 

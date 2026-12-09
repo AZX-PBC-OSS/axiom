@@ -397,6 +397,11 @@ describe('projectJsonSchema', () => {
       ['time invalid hour', { ...fullValidRecord, f_time: '24:00' }],
       ['instant missing milliseconds', { ...fullValidRecord, f_instant: '2026-06-15T10:30:00Z' }],
       ['date bad month', { ...fullValidRecord, f_date: '2026-13-01' }],
+      ['date calendar-invalid', { ...fullValidRecord, f_date: '2026-02-30' }],
+      [
+        'media_ref duplicate tags',
+        { ...fullValidRecord, f_media: { ...VALID_MEDIA_REF, tags: ['front', 'front'] } },
+      ],
       ['record missing required child', { ...fullValidRecord, f_rec: { f_rec_count: 1 } }],
       ['record extra property', { ...fullValidRecord, f_rec: { f_rec_code: 'A', f_extra: 1 } }],
       ['array item missing natural row key', { ...fullValidRecord, f_arr: [{ f_row_qty: 2 }] }],
@@ -509,14 +514,12 @@ describe('projectJsonSchema', () => {
       nullableOf({
         type: 'array',
         items: nullableOf({ type: 'string', enum: ['PASS', 'FAIL'] }),
-        uniqueItems: true,
       }),
     );
     expect(props['f_dynamic_tags']).toEqual(
       nullableOf({
         type: 'array',
         items: nullableOf({ type: 'string' }),
-        uniqueItems: true,
       }),
     );
 
@@ -537,7 +540,7 @@ describe('projectJsonSchema', () => {
         f_confirm: null,
         f_slot_dur: null,
         f_dynamic: null,
-        f_tags: ['PASS', null],
+        f_tags: ['PASS', null, null],
         f_dynamic_tags: null,
       }),
     ).toBe(true);
@@ -546,7 +549,6 @@ describe('projectJsonSchema', () => {
     expect(validateWithDraft2020(projected, { f_slot_dur: { amount: 45, unit: 'minutes' } })).toBe(
       false,
     );
-    expect(validateWithDraft2020(projected, { f_tags: ['PASS', 'PASS'] })).toBe(false);
     expect(validateWithDraft2020(projected, { f_tags: ['OTHER'] })).toBe(false);
   });
 
@@ -1009,6 +1011,10 @@ describe('projectJsonSchema', () => {
       ['decimal text', '1.25'],
       ['decimal scale overflow', '1.255'],
       ['integer text', '12'],
+      ['date valid', '2026-06-15'],
+      ['date calendar-invalid', '2026-02-30'],
+      ['time valid', '09:30'],
+      ['instant valid', '2026-06-15T10:30:00.000Z'],
       ['money canonical', { minor: '1250', currency: 'AUD', scale: 2 }],
       ['money scale 7', { minor: '1', currency: 'AUD', scale: 7 }],
       ['money scale 0', { minor: '1', currency: 'AUD', scale: 0 }],
@@ -1040,6 +1046,7 @@ describe('projectJsonSchema', () => {
       ['tags', ['a', 'b']],
       ['tags duplicate', ['a', 'a']],
       ['tags with null item', ['a', null]],
+      ['tags repeated nulls', ['a', null, null]],
     ];
 
     const projected = projectJsonSchema(compiled);
@@ -1125,5 +1132,49 @@ describe('projectJsonSchema', () => {
       f_tags: ['alpha', null],
     });
     expect(validateWithDraft2020(projected, clearedNested.values)).toBe(true);
+  });
+
+  it('accepts repeated null cleared entries in a value-identity array across runtime export and projection', () => {
+    const compiled = compileOrThrow({
+      schemaId: 'value_identity_repeated_nulls',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: {
+        'opt.pass': { en: 'Pass' },
+        'opt.fail': { en: 'Fail' },
+      },
+      fields: [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          options: [
+            { code: 'PASS', labelKey: 'opt.pass' },
+            { code: 'FAIL', labelKey: 'opt.fail' },
+          ],
+        },
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+        },
+      ],
+    });
+    const projected = projectJsonSchema(compiled);
+    const props = recordAt(projected, 'properties');
+
+    // Value-identity nullable arrays omit `uniqueItems`, whereas `media_ref.tags` keeps it.
+    expect(nonNullBranchOf(props, 'f_tags')['uniqueItems']).toBeUndefined();
+    const photoProps = recordAt(nonNullBranchOf(props, 'f_photo'), 'properties');
+    expect(recordAt(photoProps, 'tags')['uniqueItems']).toBe(true);
+
+    const exported = tryExportSubmission(compiled, {
+      values: { f_tags: ['PASS', null, null] },
+    });
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.values).toEqual({ f_tags: ['PASS', null, null] });
+    expect(validateWithDraft2020(projected, exported.values)).toBe(true);
   });
 });

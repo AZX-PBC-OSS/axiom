@@ -210,6 +210,7 @@ const REACT_ROOT_EXPORTS = [
   'useWarnings',
   'useWatch',
   'useWizard',
+  'usesTimeslotHour12',
   'validateTimeslotClockProjection',
 ] as const;
 

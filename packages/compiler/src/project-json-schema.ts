@@ -727,19 +727,18 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
       };
       // Scalar and attachment array items admit `null` through `checkDeclaration`, whereas
       // record-array rows are always objects (whose individual member properties admit `null`).
+      // Value-identity scalar/attachment arrays deliberately omit `uniqueItems` because the
+      // runtime wire reader (`refuseDuplicateItems`) admits repeated `null` cleared entries while
+      // JSON Schema `uniqueItems` would reject `[null, null]`.
       const itemsSchema: WireRecord =
         field.items !== undefined
           ? nullable(projectItem(field.items, field))
           : projectObjectFields(field.fields ?? [], rules, enclosingArray);
-      // Scalar and attachment arrays without an explicit rowKey use canonical value identity,
-      // which refuses duplicate entries at the wire boundary.
-      const uniqueItems = field.items !== undefined && field.rowKey === undefined;
       return {
         type: 'array',
         items: itemsSchema,
         ...(isSafeNonNegativeInteger(field.minItems) ? { minItems: field.minItems } : {}),
         ...(isSafeNonNegativeInteger(field.maxItems) ? { maxItems: field.maxItems } : {}),
-        ...(uniqueItems ? { uniqueItems: true } : {}),
       };
     }
     default:
@@ -749,21 +748,30 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
 
 /**
  * Projects a compiled Axiom schema into a deterministic JSON Schema Draft 2020-12 document
- * describing the structural shape of its submission wire value object.
+ * describing the structural wire shape plus static authoring constraints for a complete,
+ * non-withheld submission.
  *
  * Every field property and scalar/attachment array item admits `null` as its cleared wire value
  * via `anyOf: [schema, { type: 'null' }]`, matching the runtime wire contract (`toWireValue` and
  * submission export); record-array rows remain non-null objects whose member properties each admit
- * `null`.
+ * `null`. Value-identity scalar/attachment arrays omit `uniqueItems` because Axiom's wire reader
+ * permits repeated `null` cleared entries while JSON Schema `uniqueItems` rejects them
+ * (`media_ref.tags` keeps `uniqueItems: true` because its elements are non-null strings).
  *
- * The projection captures structural wire types, closed option domains, statically required
- * fields, and static scalar bounds (`minLength`/`maxLength`, `minimum`/`maximum`,
- * `minItems`/`maxItems`, `minBytes`/`maxBytes`). `required` reflects unconditional static
- * declarations (fields without conditional visibility and natural row keys); an exported
- * submission can still omit a statically required field when access controls, redaction,
- * `writableOnly`, an undetermined sole `compute`, or visibility withholding omits it at runtime.
+ * In addition to structural wire types, the projection includes static authoring constraints:
+ * statically required fields (unconditional `required` without conditional visibility, plus
+ * natural row keys), closed option domains (`enum`), decimal `maxScale` patterns, and static
+ * scalar/array/media bounds (`minLength`/`maxLength`, `minimum`/`maximum`, `minItems`/`maxItems`,
+ * `minBytes`/`maxBytes`). Because the runtime wire reader and `tryExportSubmission` admit drafts
+ * and rule-violating values, this projected document is not a permissive export validator:
+ * partial/draft exports, unanswered fields, fields withheld or omitted by access controls,
+ * redaction, `writableOnly`, an undetermined sole `compute`, or visibility rules, and
+ * rule-violating drafts remain valid runtime exports that can fail these static constraints.
+ *
  * Dynamic rules (`requiredWhen`, `visibleWhen`, cross-field validations, and host/field option
- * sources) remain runtime concerns and are not over-approximated here.
+ * sources), non-null duplicate detection on value-identity arrays, and intra-value checks that
+ * Draft 2020-12 does not express (such as timeslot endpoint ordering and coordinate range bounds)
+ * remain runtime evaluator concerns.
  */
 export function projectJsonSchema(compiled: CompiledSchema): WireRecord {
   const rules = indexRuleConstraints(compiled);

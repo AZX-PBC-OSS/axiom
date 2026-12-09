@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { formatTimeslotClockMinutes, renderValueText } from '@azx-pbc/axiom-react';
+import {
+  formatTimeslotClockMinutes,
+  renderValueText,
+  usesTimeslotHour12,
+} from '@azx-pbc/axiom-react';
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
-import { FORM_COPY_LOCALES, formCopy } from '@azx-pbc/axiom-web';
+import { FORM_COPY_LOCALES, formCopy, scheduleText } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import type { HostCopy } from '@azx-pbc/axiom-native/copy';
@@ -1619,6 +1623,80 @@ describe('display parity across all primitives and all nine locales', () => {
     );
     expect(hostCopy('en', projectedClock).display(slot, 'timeslot')).toBe(
       '1 September 2026, 9:00 PM–11:00 PM EDT',
+    );
+  });
+
+  it('paints identical projected and UTC-fallback sub-minute timeslots (seconds and milliseconds) across all nine locales', () => {
+    const slotWithSeconds: TimeslotValue = {
+      slotId: 'slot_seconds',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:30.000Z',
+      end: '2026-09-01T23:00:00.000Z',
+    };
+    const slotWithMillis: TimeslotValue = {
+      slotId: 'slot_millis',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:30.250Z',
+      end: '2026-09-01T23:00:00.005Z',
+    };
+    const slotWithMillisOnly: TimeslotValue = {
+      slotId: 'slot_millis_only',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:00.500Z',
+      end: '2026-09-01T23:00:00.000Z',
+    };
+    const projectedClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const utcFallback: TimeslotClockProjector = () => undefined;
+
+    for (const locale of FORM_COPY_LOCALES) {
+      for (const slot of [slotWithSeconds, slotWithMillis, slotWithMillisOnly]) {
+        expect(
+          hostCopy(locale, projectedClock).display(slot, 'timeslot'),
+          `${locale}:${slot.slotId}:projected`,
+        ).toBe(formCopy(locale, projectedClock).display(slot, 'timeslot'));
+
+        expect(
+          hostCopy(locale, utcFallback).display(slot, 'timeslot'),
+          `${locale}:${slot.slotId}:utcFallback`,
+        ).toBe(formCopy(locale, utcFallback).display(slot, 'timeslot'));
+      }
+
+      if (usesTimeslotHour12(locale)) {
+        const text = scheduleText(locale);
+        expect(formatTimeslotClockMinutes(0, locale), `${locale}:am period`).toBe(
+          `12:00 ${text.am}`,
+        );
+        expect(formatTimeslotClockMinutes(720, locale), `${locale}:pm period`).toBe(
+          `12:00 ${text.pm}`,
+        );
+      }
+    }
+
+    expect(hostCopy('en', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1 September 2026, 9:00:30 PM–11:00:00 PM EDT',
+    );
+    expect(hostCopy('ar', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00:30 م–11:00:00 م EDT',
+    );
+    expect(hostCopy('de', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1. September 2026, 21:00:30–23:00:00 EDT',
+    );
+    expect(hostCopy('en', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1 September 2026, 9:00:30.250 PM–11:00:00.005 PM EDT',
+    );
+    expect(hostCopy('ar', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00:30.250 م–11:00:00.005 م EDT',
+    );
+    expect(hostCopy('de', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1. September 2026, 21:00:30.250–23:00:00.005 EDT',
+    );
+    expect(hostCopy('en', projectedClock).display(slotWithMillisOnly, 'timeslot')).toBe(
+      '1 September 2026, 9:00:00.500 PM–11:00:00 PM EDT',
     );
   });
 });

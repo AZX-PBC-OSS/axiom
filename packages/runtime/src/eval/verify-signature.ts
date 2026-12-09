@@ -217,7 +217,6 @@ export function verifySignature(
     };
   }
 
-  const denied: Diagnostic[] = [];
   // Verification reads the same session value evaluation and projection do: a covered reference
   // this session wrote is no longer redacted, while every sibling and container stays withheld.
   // Any boundary refusal from malformed input, overlay, access entries or session writes folds
@@ -243,8 +242,9 @@ export function verifySignature(
       resolvedInput,
       createAccessWindow(compiled.fields, resolvedInput, {}),
       new Set(),
-      (code, fieldId) => {
-        denied.push(diagnostic(code, { fieldId }));
+      () => {
+        // Per-target denials are read through `reader.readMark()` / `deniedSince()` so each
+        // refusal carries the exact `target` (including `rowKey`) and never leaks across targets.
       },
       // Verification answers what the covered targets hold, never whether a rule hides them.
       NO_VISIBLE_RULES,
@@ -255,6 +255,7 @@ export function verifySignature(
   }
   const covered: { readonly target: FieldRef; readonly value: WireValue }[] = [];
   for (const target of read.coveredTargets) {
+    const readMark = reader.readMark();
     let value: Evaluated;
     try {
       value = reader.readCoveredTarget(target);
@@ -269,9 +270,14 @@ export function verifySignature(
       };
     }
     if (value.kind === 'absent' || isUndetermined(value.value)) {
+      const deniedFields = reader.deniedSince(readMark, undefined);
+      const accessDenied =
+        value.kind === 'absent' && target.rowKey !== undefined
+          ? deniedFields.includes(target.fieldId)
+          : deniedFields.length > 0;
       return {
         kind: 'unverifiable',
-        diagnostic: denied[0] ?? diagnostic('ENGINE_ERROR', target),
+        diagnostic: diagnostic(accessDenied ? 'ACCESS_DENIED' : 'ENGINE_ERROR', target),
       };
     }
     covered.push({ target, value: value.value });

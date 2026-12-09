@@ -3754,7 +3754,7 @@
     },
     {
       "item": "disclosure tainting of message payloads",
-      "reason": "`params_of` models payload withholding (`paramsWithheld: true`) for flat access (`write_only` including session-written values, `masked`, `hidden`), redacted reads, and fields hidden by a `visible` rule under `onHide: \"exclude\"`. The oracle still models no overlay `allowMaskedRead` lifts, row-scoped binder taint, suggestion values, presentation readouts, or dataset lookup keys; the runtime suite owns withholding across every quoting surface.",
+      "reason": "`params_of` models direct/scalar withheld bindings (`paramsWithheld: true`) for flat access (`write_only` including session-written values, `masked`, `hidden`), `redacted` reads, and fields hidden by a `visible` rule under `onHide: \"exclude\"`. Array-container reads with withheld row members remain runtime-only: the runtime strips withheld cells per `[EXPR-10.2.12]` while the oracle's simplified `read_path` refuses the whole array. The oracle also models no overlay `allowMaskedRead` lifts, row-scoped binder taint, suggestion values, presentation readouts, or dataset lookup keys; the runtime suite owns withholding across every quoting surface.",
       "test": "packages/runtime/src/__tests__/no-disclosure.test.ts",
       "clauses": [],
       "diagnostics": []
