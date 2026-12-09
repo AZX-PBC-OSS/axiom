@@ -63,10 +63,8 @@ function rows(count: number): readonly Record<string, unknown>[] {
   }));
 }
 
-describe('the decision ceiling', () => {
-  it('admits the measured 100,000-row, two-rule audit and reports its decision count', {
-    timeout: 60_000,
-  }, () => {
+describe('the decision ceiling', { timeout: 300_000 }, () => {
+  it('admits the measured 100,000-row, two-rule audit and reports its decision count', () => {
     const report = evaluate(itemArtifact(AUDIT_RULES), {
       values: { f_rows: rows(AUDIT_ROWS) },
     });
@@ -74,9 +72,7 @@ describe('the decision ceiling', () => {
     expect(report.rules).toHaveLength(AUDIT_ROWS * AUDIT_RULES);
   });
 
-  it('refuses a shape above the ceiling before allocating a result per row', {
-    timeout: 60_000,
-  }, () => {
+  it('refuses a shape above the ceiling before allocating a result per row', () => {
     const report = evaluate(itemArtifact(1), {
       values: { f_rows: rows(OVER_CEILING_ROWS) },
     });
@@ -94,7 +90,7 @@ describe('the decision ceiling', () => {
     });
   });
 
-  it('does not skip a gate whose post-body decision charge fails', { timeout: 60_000 }, () => {
+  it('does not skip a gate whose post-body decision charge fails', () => {
     const base = itemArtifact(5);
     const gate = {
       ruleId: 'r_gate',
@@ -146,7 +142,7 @@ describe('the decision ceiling', () => {
     expect(state.verdict).toBe('UNDETERMINED');
   });
 
-  it('checks the block before it commits the charge', () => {
+  it('checks the block before it commits the charge', { timeout: 5_000 }, () => {
     // The ledger's own contract: `ensureDecisionRoom` refuses without spending, and
     // `spendDecisions` records what a rule actually produced. Splitting them is what keeps a
     // hostile row count from allocating the block a report would have carried.
@@ -158,5 +154,164 @@ describe('the decision ceiling', () => {
     ledger.ensureDecisionRoom(budget.decisions, 'item rule');
     ledger.spendDecisions(budget.decisions, 'item rule');
     expect(() => ledger.spendDecisions(1, 'item rule')).toThrow(/report decisions/);
+  });
+
+  it('admits a duplicate-keyed array when offending rows fit within the decision ceiling', () => {
+    // 490,000 ordinary decisions (98,000 rows * 5 item rules) plus 2 duplicate rows inside a
+    // 20,000-row array produces 490,002 decisions, well within the 500,000 ceiling.
+    // The duplicate array must exceed 10,000 rows to stay discriminating: at 10,000 rows,
+    // whole-array charging hits exactly 500,000 and admits; 20,000 rows forces 510,000 > 500,000.
+    const twoArraySchema = compile(
+      JSON.stringify({
+        schemaId: 'decision_budget_duplicate_rows_legal',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_code' },
+            fields: [
+              { fieldId: 'f_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+          {
+            fieldId: 'f_dups',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_dup_code' },
+            fields: [
+              { fieldId: 'f_dup_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_dup_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+        ],
+        rules: [
+          ...Array.from({ length: 5 }, (_unused, index) => ({
+            ruleId: `r_row_${String(index)}`,
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_rows',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_amount >= 0',
+          })),
+          {
+            ruleId: 'r_dup',
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_dups',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_dup_amount >= 0',
+          },
+        ],
+        messages: { 'm.row': { en: 'row' } },
+      }),
+    );
+    if (!twoArraySchema.ok) throw new Error(JSON.stringify(twoArraySchema.diagnostics));
+
+    const legalDupRows = Array.from({ length: 20_000 }, (_unused, index) => ({
+      f_dup_code: index < 2 ? 'dup_pair' : `u${String(index)}`,
+      f_dup_amount: 1,
+    }));
+
+    const legalReport = evaluate(twoArraySchema.schema, {
+      values: { f_rows: rows(98_000), f_dups: legalDupRows },
+    });
+    expect(
+      legalReport.diagnostics.some((diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED'),
+    ).toBe(false);
+    const dupResults = legalReport.rules.filter((entry) => entry.ruleId === 'r_dup');
+    expect(dupResults).toHaveLength(2);
+    expect(
+      dupResults.every((entry) => entry.status === 'FAIL' && entry.rowKey === 'dup_pair'),
+    ).toBe(true);
+    expect(legalReport.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'ROW_IDENTITY',
+        ruleId: 'r_dup',
+        fieldId: 'f_dups',
+        rowKey: 'dup_pair',
+      }),
+    );
+  });
+
+  it('refuses an over-ceiling duplicate-keyed array before allocating per-row results or ROW_IDENTITY diagnostics', () => {
+    const duplicateSchema = compile(
+      JSON.stringify({
+        schemaId: 'decision_budget_duplicate_rows_refusal',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_dups',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_dup_code' },
+            fields: [
+              { fieldId: 'f_dup_code', primitive: 'string', control: 'text' },
+              { fieldId: 'f_dup_amount', primitive: 'integer', control: 'integer' },
+            ],
+          },
+        ],
+        rules: [
+          {
+            ruleId: 'r_dup',
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_dups',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm.row',
+            expr: '$it.f_dup_amount >= 0',
+          },
+        ],
+        messages: { 'm.row': { en: 'row' } },
+      }),
+    );
+    if (!duplicateSchema.ok) throw new Error(JSON.stringify(duplicateSchema.diagnostics));
+
+    // 500,012 rows with 500,002 offending rows across diverging duplicate groups:
+    //   - 1 group of 200,000 rows (`dup_large`)
+    //   - 1 group of 150,000 rows (`dup_medium`)
+    //   - 1 group of 100,000 rows (`dup_small`)
+    //   - 25,001 pairs of 2 rows (`dup_pair_0` .. `dup_pair_25000`, 50,002 rows)
+    //   - 10 unique rows
+    // Because the whole array is also above 500,000 rows, offending-row-sum versus whole-array
+    // discrimination is pinned by the legal near-ceiling case above; this case pins pre-allocation
+    // refusal (`would produce` detail and zero `ROW_IDENTITY` diagnostics) on the duplicate path.
+    const overCeilingDupRows = Array.from({ length: 500_012 }, (_unused, index) => {
+      let code: string;
+      if (index < 200_000) code = 'dup_large';
+      else if (index < 350_000) code = 'dup_medium';
+      else if (index < 450_000) code = 'dup_small';
+      else if (index < 500_002) code = `dup_pair_${String(Math.floor((index - 450_000) / 2))}`;
+      else code = `u${String(index)}`;
+      return { f_dup_code: code, f_dup_amount: 1 };
+    });
+
+    const refusedReport = evaluate(duplicateSchema.schema, {
+      values: { f_dups: overCeilingDupRows },
+    });
+    const refusal = refusedReport.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED' && diagnostic.ruleId === 'r_dup',
+    );
+    expect(refusal?.params).toEqual({
+      limit: 500_000,
+      dimension: 'decisions',
+      operation: 'item rule',
+      detail:
+        'the item rule would produce more report decisions than this evaluation allows (limit 500000)',
+    });
+    expect(
+      refusedReport.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'ROW_IDENTITY' && diagnostic.ruleId === 'r_dup',
+      ),
+    ).toBe(false);
+    const dupRuleResults = refusedReport.rules.filter((entry) => entry.ruleId === 'r_dup');
+    expect(dupRuleResults).toHaveLength(1);
+    expect(dupRuleResults[0]?.status).toBe('UNKNOWN');
   });
 });

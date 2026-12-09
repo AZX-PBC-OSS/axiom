@@ -1,5 +1,6 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle } from '../article.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 
 /**
  * The wording a refused field member earns, in the terms an author acts on.
@@ -283,13 +284,14 @@ const MEMBER_PAIRS: readonly MemberPairWording[] = [
 /** The declaration a member was written on, in the words the sentence needs. */
 function fieldPhrase(owner: RefusalOwner): string {
   const article = indefiniteArticle(owner.primitive);
+  const primitive = boundedDiagnosticLabel(owner.primitive);
   if (owner.fieldId !== undefined) {
-    return `${article} \`${owner.primitive}\` field \`${owner.fieldId}\``;
+    return `${article} \`${primitive}\` field \`${boundedDiagnosticLabel(owner.fieldId)}\``;
   }
   if (owner.contextPath !== undefined) {
-    return `${article} \`${owner.primitive}\` context root \`${owner.contextPath}\``;
+    return `${article} \`${primitive}\` context root \`${boundedDiagnosticLabel(owner.contextPath)}\``;
   }
-  return `${article} \`${owner.primitive}\` item declaration`;
+  return `${article} \`${primitive}\` item declaration`;
 }
 
 /**
@@ -300,7 +302,7 @@ function fieldPhrase(owner: RefusalOwner): string {
  */
 export function refusedMemberDetail(member: string, owner: RefusalOwner): string {
   const wording = FIELD_MEMBER_WORDING[member];
-  const where = `\`${member}\` is not admitted on ${fieldPhrase(owner)}`;
+  const where = `\`${boundedDiagnosticLabel(member)}\` is not admitted on ${fieldPhrase(owner)}`;
   if (wording === undefined)
     return `${where}; remove it, or state the member this declaration admits`;
   return `${where}: ${wording.purpose} — ${wording.instead(owner)}`;

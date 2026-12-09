@@ -1,5 +1,6 @@
 import process from 'node:process';
 import { startPreviewServer, PreviewCompileError } from './server';
+import { terminalText } from './terminal';
 
 /**
  * `pnpm preview <document.json|document.yaml>` — the command behind the shortest path from a draft
@@ -28,9 +29,8 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stderr.write(`preview: ${error.message}\n`);
       return 1;
     }
-    process.stderr.write(
-      `preview: ${error instanceof Error ? error.message : 'the preview could not start'}\n`,
-    );
+    const message = error instanceof Error ? error.message : 'the preview could not start';
+    process.stderr.write(`preview: ${terminalText(message)}\n`);
     return 1;
   }
 }

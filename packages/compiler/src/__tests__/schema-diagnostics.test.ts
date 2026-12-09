@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkSchema, parseDocumentPath } from '@azx-pbc/axiom-compiler';
+import { checkSchema, closedShapeErrors, parseDocumentPath } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { documentPath } from '../document-path.js';
+import { checkSchema as checkSchemaFromSource } from '../schema/check.js';
+import { propertyNameFoldVisits } from '../schema/measurement.js';
 
 /**
  * One document mistake produces one diagnostic. The closed metaschema is validated
@@ -225,6 +227,335 @@ describe('a single document mistake', () => {
     expect(diagnostic.suggestions).toEqual(['f_ok']);
     expect(diagnostic.detail).toContain('did you mean f_ok?');
   });
+
+  it('preserves raw path on structured SchemaDiagnostic while bounding echoed member labels', () => {
+    const longMember = `${'u'.repeat(300)}tail`;
+    const memberDiagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+        rules: [],
+        [longMember]: true,
+      }),
+    );
+    expect(memberDiagnostic.path).toBe(`$.${longMember}`);
+    expect(memberDiagnostic.instancePath).toEqual([longMember]);
+    expect(memberDiagnostic.detail).toContain(`\`${'u'.repeat(64)}...\``);
+    expect(memberDiagnostic.detail).not.toContain('tail');
+  });
+
+  it.each([
+    {
+      name: '63-code-point ASCII enum value',
+      value: 'v'.repeat(63),
+      expectedLabel: 'v'.repeat(63),
+    },
+    {
+      name: '64-code-point enum value ending in an astral scalar',
+      value: `${'v'.repeat(63)}\u{1F600}`,
+      expectedLabel: `${'v'.repeat(63)}\u{1F600}`,
+    },
+    {
+      name: '65-code-point enum value with an astral scalar at code point 64',
+      value: `${'v'.repeat(63)}\u{1F600}z`,
+      expectedLabel: `${'v'.repeat(63)}\u{1F600}...`,
+    },
+  ])(
+    'bounds rejected enum values at 64 code points while keeping admitted values for $name',
+    ({ value, expectedLabel }) => {
+      const enumDiagnostic = only(
+        diagnosticsOf({
+          ...BASE,
+          fields: [{ fieldId: 'f_ok', primitive: 'string', control: value }],
+          rules: [],
+        }),
+      );
+      expect(enumDiagnostic.path).toBe('$.fields[0].control');
+      expect(enumDiagnostic.keyword).toBe('enum');
+      expect(enumDiagnostic.detail).toContain(
+        `\`${expectedLabel}\` is not one of the values this member admits; it admits \`text\``,
+      );
+      expect(enumDiagnostic.detail).toContain('`timeslot`');
+    },
+  );
+
+  it('bounds an over-long message key in UNRESOLVED_MESSAGE_KEY while keeping raw path and repair prose', () => {
+    const longKey = `msg.${'a'.repeat(80)}.tail`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [
+          {
+            fieldId: 'f_ok',
+            primitive: 'string',
+            control: 'text',
+            required: true,
+            requiredMessageKey: longKey,
+          },
+        ],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.code).toBe('UNRESOLVED_MESSAGE_KEY');
+    expect(diagnostic.path).toBe('$.fields[0].requiredMessageKey');
+    expect(diagnostic.detail).toContain(`\`msg.${'a'.repeat(60)}...\``);
+    expect(diagnostic.detail).not.toContain('tail');
+    expect(diagnostic.detail).toContain(
+      'declare the key in `messages`, or point `messageKey` at a declared key',
+    );
+  });
+
+  it('bounds an over-long message key in MESSAGE_LOCALE while preserving raw path and locale lists', () => {
+    const longKey = `msg.${'a'.repeat(80)}.tail`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        locales: ['en', 'fr'],
+        defaultLocale: 'en',
+        messages: { [longKey]: { en: 'hello' } },
+        rules: [],
+      }),
+    );
+    expect(diagnostic.code).toBe('MESSAGE_LOCALE');
+    expect(diagnostic.path).toBe(`$.messages["${longKey}"]`);
+    expect(diagnostic.messageKey).toBe(longKey);
+    expect(diagnostic.detail).toContain(`\`msg.${'a'.repeat(60)}...\``);
+    expect(diagnostic.detail).not.toContain('tail');
+    expect(diagnostic.detail).toContain('`fr`');
+    expect(diagnostic.detail).toContain('[en, fr]');
+    expect(diagnostic.detail).toContain('write the missing entry under each declared locale');
+  });
+
+  it('bounds an over-long duplicate context root path in DUPLICATE_IDENTIFIER while keeping raw path', () => {
+    const longRoot = `ctx.${'r'.repeat(80)}.tail`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        context: {
+          roots: [
+            { path: longRoot, primitive: 'string' },
+            { path: longRoot, primitive: 'integer' },
+          ],
+        },
+        fields: [VALID_FIELD],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.code).toBe('DUPLICATE_IDENTIFIER');
+    expect(diagnostic.path).toBe('$.context.roots[1].path');
+    expect(diagnostic.detail).toContain(`\`ctx.${'r'.repeat(60)}...\``);
+    expect(diagnostic.detail).not.toContain('tail');
+    expect(diagnostic.detail).toContain('list each root `path` once');
+  });
+
+  it('bounds over-long option codes and test-vector context roots while keeping raw paths', () => {
+    const longCode = `${'c'.repeat(80)}tail`;
+    const duplicateOption = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [
+          {
+            fieldId: 'f_pick',
+            primitive: 'string',
+            control: 'select',
+            options: [
+              { code: longCode, labelKey: 'm_one' },
+              { code: longCode, labelKey: 'm_two' },
+            ],
+          },
+        ],
+        messages: { m_one: { en: 'one' }, m_two: { en: 'two' } },
+        rules: [],
+      }),
+    );
+    expect(duplicateOption.code).toBe('DUPLICATE_IDENTIFIER');
+    expect(duplicateOption.path).toBe('$.fields[0].options[1].code');
+    expect(duplicateOption.detail).toContain(`\`${'c'.repeat(64)}...\``);
+    expect(duplicateOption.detail).not.toContain('tail');
+
+    const badDomainOption = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [
+          {
+            fieldId: 'f_flag',
+            primitive: 'boolean',
+            control: 'radio',
+            options: [{ code: longCode, labelKey: 'm_one' }],
+          },
+        ],
+        messages: { m_one: { en: 'one' } },
+        rules: [],
+      }),
+    );
+    expect(badDomainOption.code).toBe('INVALID_CONTROL');
+    expect(badDomainOption.path).toBe('$.fields[0].options[0].code');
+    expect(badDomainOption.detail).toContain(`\`${'c'.repeat(64)}...\``);
+    expect(badDomainOption.detail).not.toContain('tail');
+
+    const longRoot = `ctx.${'r'.repeat(80)}.tail`;
+    const badVectorContext = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_one: { en: 'one' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_one',
+            expr: 'present(f_ok)',
+            testCases: [
+              {
+                caseId: 'c_one',
+                values: { f_ok: 'x' },
+                context: { [longRoot]: 'val' },
+                expected: 'PASS',
+              },
+              { caseId: 'c_two', values: {}, expected: 'FAIL' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(badVectorContext.code).toBe('INVALID_TEST_VALUE');
+    expect(badVectorContext.path).toBe(`$.rules[0].testCases[0].context.${longRoot}`);
+    expect(badVectorContext.detail).toContain(`\`ctx.${'r'.repeat(60)}...\``);
+    expect(badVectorContext.detail).not.toContain('tail');
+  });
+
+  it('bounds over-long fieldId and ruleId in curated pre-metaschema refusals while preserving raw paths', () => {
+    const longFieldId = `f_${'a'.repeat(80)}_tail`;
+    const longRuleId = `r_${'b'.repeat(80)}_tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [
+        {
+          fieldId: longFieldId,
+          primitive: 'string',
+          control: 'text',
+          minItems: 1,
+        },
+      ],
+      messages: { m_ok: { en: 'ok' } },
+      rules: [
+        {
+          ruleId: longRuleId,
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ok',
+          expr: 'true',
+          note: '   ',
+        },
+      ],
+    });
+
+    const minItemsDiagnostic = diagnostics.find((entry) => entry.path === '$.fields[0].minItems');
+    expect(minItemsDiagnostic).toBeDefined();
+    expect(minItemsDiagnostic?.instancePath).toEqual(['fields', 0, 'minItems']);
+    expect(minItemsDiagnostic?.detail).toContain(`\`f_${'a'.repeat(62)}...\``);
+    expect(minItemsDiagnostic?.detail).not.toContain('_tail');
+    expect(minItemsDiagnostic?.detail).toContain('did you mean `minLength`?');
+
+    const noteDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[0].note');
+    expect(noteDiagnostic).toBeDefined();
+    expect(noteDiagnostic?.instancePath).toEqual(['rules', 0, 'note']);
+    expect(noteDiagnostic?.detail).toContain(`\`r_${'b'.repeat(62)}...\``);
+    expect(noteDiagnostic?.detail).not.toContain('_tail');
+    expect(noteDiagnostic?.detail).toContain('remove `note`');
+  });
+
+  it('bounds over-long fieldId and contextPath in metaschema not-clause member wording', () => {
+    const longFieldId = `f_${'m'.repeat(80)}_tail`;
+    const longContextPath = `ctx.${'k'.repeat(80)}.tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      context: {
+        roots: [
+          {
+            path: longContextPath,
+            primitive: 'string',
+            items: { primitive: 'string' },
+          },
+        ],
+      },
+      fields: [
+        {
+          fieldId: longFieldId,
+          primitive: 'string',
+          control: 'text',
+          items: { primitive: 'string' },
+        },
+      ],
+      rules: [],
+    });
+
+    const fieldNotDiagnostic = diagnostics.find(
+      (entry) => entry.path === '$.fields[0]' && entry.keyword === 'not',
+    );
+    expect(fieldNotDiagnostic).toBeDefined();
+    expect(fieldNotDiagnostic?.detail).toContain(`\`f_${'m'.repeat(62)}...\``);
+    expect(fieldNotDiagnostic?.detail).not.toContain('_tail');
+    expect(fieldNotDiagnostic?.detail).toContain('declare `items` on an `array` field');
+
+    const rootNotDiagnostic = diagnostics.find(
+      (entry) => entry.path === '$.context.roots[0]' && entry.keyword === 'not',
+    );
+    expect(rootNotDiagnostic).toBeDefined();
+    expect(rootNotDiagnostic?.detail).toContain(`\`ctx.${'k'.repeat(60)}...\``);
+    expect(rootNotDiagnostic?.detail).not.toContain('.tail');
+    expect(rootNotDiagnostic?.detail).toContain('declare `items` on an `array` field');
+  });
+
+  it('bounds over-long unknown bare identifiers and context paths in expression diagnostics', () => {
+    const longBare = `${'x'.repeat(100)}tail`;
+    const longContext = `${'a.'.repeat(50)}tail`;
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [VALID_FIELD],
+      messages: { m_bare: { en: 'bare' }, m_ctx: { en: 'ctx' } },
+      rules: [
+        {
+          ruleId: 'r_bare',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_bare',
+          expr: `present(${longBare})`,
+        },
+        {
+          ruleId: 'r_ctx',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ctx',
+          expr: `present(context.${longContext})`,
+        },
+      ],
+    });
+
+    const bareDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[0].expr');
+    expect(bareDiagnostic?.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(bareDiagnostic?.detail).toContain(`\`${'x'.repeat(64)}...\``);
+    expect(bareDiagnostic?.detail).not.toContain('tail');
+
+    const contextDiagnostic = diagnostics.find((entry) => entry.path === '$.rules[1].expr');
+    expect(contextDiagnostic?.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(contextDiagnostic?.detail).toContain(`\`context.${'a.'.repeat(32)}...\``);
+    expect(contextDiagnostic?.detail).not.toContain('tail');
+  });
 });
 
 describe('actionable refusals', () => {
@@ -435,6 +766,79 @@ describe('cascade collapse', () => {
     expect(diagnostics.map((entry) => entry.path)).toEqual(['$.fields[0]', '$.fields[1].fieldId']);
     expect(diagnostics.map((entry) => entry.keyword)).toEqual(['oneOf', 'pattern']);
   });
+
+  it('suppresses spurious unevaluatedProperties refusal on valid siblings of a failing call operator', () => {
+    const withOperator = (op: string) => ({
+      ...BASE,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          visibleWhen: {
+            kind: 'call',
+            op,
+            args: [{ kind: 'path', path: 'f_ok' }],
+          },
+        },
+      ],
+      rules: [],
+    });
+
+    const diagnostic = only(diagnosticsOf(withOperator('zzz_not_an_op')));
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe('$.fields[0].visibleWhen.op');
+    expect(diagnostic.keyword).toBe('enum');
+
+    const control = checkSchema(JSON.stringify(withOperator('present')));
+    expect(control.ok).toBe(true);
+  });
+
+  it('still reports a genuinely undeclared member alongside a failing call operator', () => {
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          visibleWhen: {
+            kind: 'call',
+            op: 'zzz_not_an_op',
+            args: [{ kind: 'path', path: 'f_ok' }],
+            bogusExtra: true,
+          },
+        },
+      ],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => entry.path)).toEqual([
+      '$.fields[0].visibleWhen.op',
+      '$.fields[0].visibleWhen.bogusExtra',
+    ]);
+    expect(diagnostics.map((entry) => entry.keyword)).toEqual(['enum', 'unevaluatedProperties']);
+  });
+
+  it('retains a forbidden properties:false member refusal alongside an invalid sibling in closedShapeErrors', () => {
+    const diagnostics = closedShapeErrors({
+      ...BASE,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'bogus',
+          minItems: 1,
+        },
+      ],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => ({ path: entry.path, keyword: entry.keyword }))).toEqual(
+      expect.arrayContaining([
+        { path: '$.fields[0].minItems', keyword: 'properties' },
+        { path: '$.fields[0].control', keyword: 'enum' },
+      ]),
+    );
+  });
 });
 
 describe('propertyNames', () => {
@@ -471,6 +875,105 @@ describe('propertyNames', () => {
     expect(diagnostic.keyword).toBe('propertyNames');
     expect(diagnostic.detail).toContain('EN_us');
     expect(diagnostic.instancePath).toEqual(['messages', 'm_ok']);
+  });
+
+  it('bounds an over-long illegal locale key and prefers the concrete pattern cause over $ref', () => {
+    const prefix = `EN_${'a'.repeat(61)}`;
+    const longLocale = `${prefix}${'x'.repeat(20)}`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { [longLocale]: 'ok' } },
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.messages.m_ok');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain(`Property name "${prefix}..." does not match schema.`);
+    expect(diagnostic.detail).toContain('String does not match pattern.');
+    expect(diagnostic.detail).not.toContain('A subschema had errors.');
+    expect(diagnostic.detail).not.toContain('x'.repeat(20));
+  });
+
+  it('names the member name as the subject for an identifier-keyed propertyNames refusal', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_ok',
+            expr: 'present(f_ok)',
+            testCases: [
+              { caseId: 'c_bad', values: { BadField: 'x' }, expected: 'PASS' },
+              { caseId: 'c_ok', values: {}, expected: 'UNKNOWN' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.rules[0].testCases[0].values');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain('Property name "BadField" does not match schema.');
+    expect(diagnostic.detail).toContain('the member name must match');
+    expect(diagnostic.detail).not.toContain('the value must match');
+    expect(diagnostic.detail).not.toContain('A subschema had errors.');
+  });
+
+  it('folds many propertyNames failures in linear work', () => {
+    const documentWithIllegalKeys = (count: number): string => {
+      const messages: Record<string, { readonly en: string }> = {};
+      for (let index = 0; index < count; index += 1) {
+        messages[`M_${String(index).padStart(4, '0')}`] = { en: 'ok' };
+      }
+      return JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages,
+        rules: [],
+      });
+    };
+
+    const smallBefore = propertyNameFoldVisits();
+    const smallResult = checkSchemaFromSource(documentWithIllegalKeys(100));
+    const smallVisits = propertyNameFoldVisits() - smallBefore;
+
+    const largeBefore = propertyNameFoldVisits();
+    const largeResult = checkSchemaFromSource(documentWithIllegalKeys(400));
+    const largeVisits = propertyNameFoldVisits() - largeBefore;
+
+    expect(smallResult.ok).toBe(false);
+    expect(largeResult.ok).toBe(false);
+    if (smallResult.ok || largeResult.ok) return;
+    expect(smallResult.diagnostics).toHaveLength(100);
+    expect(largeResult.diagnostics).toHaveLength(400);
+    expect(smallVisits).toBeGreaterThan(0);
+    // Four times the illegal keys must stay linear (~4x visits), not quadratic (~16x).
+    expect(largeVisits).toBeLessThanOrEqual(smallVisits * 5);
+  });
+
+  it('bounds an over-long undeclared root member name in unevaluatedProperties detail', () => {
+    const prefix = `${'u'.repeat(63)}\u{1F600}`;
+    const longMember = `${prefix}${'z'.repeat(120)}`;
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        rules: [],
+        [longMember]: true,
+      }),
+    );
+    expect(diagnostic.keyword).toBe('unevaluatedProperties');
+    expect(diagnostic.detail).toContain(`\`${prefix}...\``);
+    expect(diagnostic.detail).not.toContain('z'.repeat(20));
   });
 });
 

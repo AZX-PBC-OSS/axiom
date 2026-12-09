@@ -61,7 +61,7 @@ pnpm exec axiom-cli diff published.json draft.json
 
 > **Note:** Always run `pnpm exec axiom-cli` (or `npx --no-install axiom-cli`) after installing `@azx-pbc/axiom-compiler`. Running bare `npx axiom-cli` without the package installed resolves an unrelated third-party `axiom-cli` package from npm.
 
-The CLI provides `check`, `compile`, `compile-dataset`, `test`, `diff`, and `explain-deps`. Every command that reports schema diagnostics (`check`, `compile`, `test`, `diff`, and `explain-deps`) accepts `--max-diagnostics=N|all` (default 200); `compile-dataset` does not. Exit codes are `0` on success, `1` on validation, compile, test, or publish-readiness failure, and `2` on a usage error, an unreadable file, bytes that are not valid UTF-8, or a file that cannot be written.
+The CLI provides `check`, `compile`, `compile-dataset`, `test`, `diff`, and `explain-deps`. Every command that reports schema diagnostics (`check`, `compile`, `test`, `diff`, and `explain-deps`) accepts `--max-diagnostics=N|all` (default 200); `compile-dataset` does not. Exit codes are `0` on success, `1` on validation, compile, test, or publish-readiness failure, and `2` on a usage error, an unreadable file, bytes that are not valid UTF-8, an input read over its declared byte limit (`CSV_BOUNDS`, `DATASET_BOUNDS`, or `INPUT_BOUNDS`), or a file that cannot be written.
 
 ## Public surface
 
@@ -145,7 +145,9 @@ CSV cells use strict typing without coercion:
 - Integers, decimals, dates, and instants use canonical syntax (`1.50`, `01`, `-0`, `1e3`, and `+1` are rejected).
 - Expectations use `outcome:PASS|FAIL|UNKNOWN|DEFERRED`, `screen:SCREEN_PASS|SCREEN_FAIL|SCREEN_REFER`, or `value:<typed cell>`. `expect.hidden.<fieldId>` takes `true` or `false`. Per-row item values require a JSON suite.
 
-Both scenario and dataset CSV readers enforce hard bounds (`CSV_BOUNDS`): 8 MiB UTF-8 input, 1,000 data rows, 256 columns, and 64 KiB per decoded cell. Complex types that do not fit a flat grid (nested records, arrays, `money`, `media_ref`, `signature_ref`, `timeslot`, redactions, capabilities, access overlays, and row-key assertions) fail with a diagnostic pointing you to JSON scenario suites.
+Scenario CSV matrices enforce hard bounds (`CSV_BOUNDS`): 8 MiB UTF-8 input, 1,000 data rows, 256 columns, and 64 KiB per decoded cell. Complex types that do not fit a flat grid (nested records, arrays, `money`, `media_ref`, `signature_ref`, `timeslot`, redactions, capabilities, access overlays, and row-key assertions) fail with a diagnostic pointing you to JSON scenario suites.
+
+Supporting dataset compilation (`compileDataset`, `compileDatasetInstallation`, and `axiom-cli`) enforces unified bounds across both CSV (`CSV_BOUNDS`) and JSON (`DATASET_BOUNDS`) documents: 16 MiB UTF-8 input, 50,000 data rows (or `set` `values` entries), 256 logical columns (including reserved `rowId` and `outcome` columns), and 64 KiB UTF-8 per scalar string cell. Runtime `parseLookupTableDocument` in `@azx-pbc/axiom-runtime` is a separate device ingestion boundary and does not enforce these compiler ceilings.
 
 `exportScenarioCsv(suite, compiled)` writes the deterministic inverse with CRLF line endings, fixed column order, and a leading `'` to neutralize spreadsheet formulas on raw cells. `parseScenarioCsv` strips that prefix on raw numeric cells so values like `-5` round-trip cleanly, while quoted JSON strings like `"=1+1"` stay intact. Suites containing features a CSV cannot represent fail with `{ ok: false, diagnostics }`.
 
@@ -182,7 +184,7 @@ Under `spec/semantics/rules-v1.md` (`RULES-3.1.2`), a schema is ready to publish
 
 `axiom-cli test <schema.json|schema.yaml>` compiles the schema for the server tier and runs its embedded test cases along with any repeatable `--suite <file>` (`.json` or `.csv`), `--dataset`, and `--declaration` arguments. By default (`--coverage=require`), any coverage gap exits `1`; pass `--coverage=report` to print gaps and exit `0` as long as all executed assertions and dataset bindings pass. Pass `--out <file>` to write the canonical JSON publish report, or `--out -` to write JSON to stdout and human output to stderr (with terminal control characters escaped for safety).
 
-`axiom-cli diff` compares two schemas statically without executing rules. It labels its summary as **declared evidence** and **declared vectors** and prints required data migrations (`requires-...` lines and `unpairable rows`) using `revisionRequirements`.
+`axiom-cli diff` compares two versions of a schema or a dataset table statically without executing rules, enforcing a uniform 16 MiB input ceiling (`INPUT_BOUNDS`, exit `2`) per document across files and standard input (`-`). For schemas, it labels its summary as **declared evidence** and **declared vectors** and prints required data migrations (`requires-...` lines and `unpairable rows`) using `revisionRequirements`.
 
 ## Environment
 

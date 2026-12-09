@@ -25,14 +25,20 @@ export function displayPath(target: string): string {
   return target === STDIO_PATH ? '<stdin>' : target;
 }
 
+/** The diagnostic code emitted when a bounded read exceeds its declared byte limit. */
+type BoundsDiagnosticCode = 'CSV_BOUNDS' | 'DATASET_BOUNDS' | 'INPUT_BOUNDS';
+
 /**
- * How one read is bounded, when its format declares a bound.
+ * How one read is bounded, when its format or command declares a bound.
  *
- * A CSV front-end states an input-byte limit; a JSON document does not, so a caller reading one
- * passes no options rather than inventing a number the document contract does not state.
+ * Scenario CSV matrices, dataset files (both CSV and JSON), and `diff` inputs declare input-byte
+ * limits; callers reading unbounded documents pass no options rather than inventing a number the
+ * contract does not state. Pairing `maxBytes` and `boundsCode` keeps a bounded caller from
+ * omitting its prefix.
  */
-export interface TextReadOptions {
-  readonly maxBytes?: number | undefined;
+export interface BoundedTextReadOptions {
+  readonly maxBytes: number;
+  readonly boundsCode: BoundsDiagnosticCode;
 }
 
 export type TextRead =
@@ -51,17 +57,21 @@ function byteLimit(limit: number): string {
 }
 
 /** The refusal for a file whose size the stat already proved over the declared bound. */
-function refuseFileTooLarge(target: string, size: number, limit: number): TextRead {
+function refuseFileTooLarge(
+  target: string,
+  size: number,
+  bounds: BoundedTextReadOptions,
+): TextRead {
   printErrorLine(
-    `${displayPath(target)}: the file is ${String(size)} bytes, over the ${byteLimit(limit)} input limit`,
+    `${displayPath(target)}: ${bounds.boundsCode}: the file is ${String(size)} bytes, over the ${byteLimit(bounds.maxBytes)} input limit`,
   );
   return { ok: false, exitCode: EXIT_USAGE };
 }
 
 /** The refusal for a stream that crossed the declared bound while it was being read. */
-function refuseStreamTooLarge(target: string, limit: number): TextRead {
+function refuseStreamTooLarge(target: string, bounds: BoundedTextReadOptions): TextRead {
   printErrorLine(
-    `${displayPath(target)}: the input exceeds the ${byteLimit(limit)} input limit at byte ${String(limit + 1)}`,
+    `${displayPath(target)}: ${bounds.boundsCode}: the input exceeds the ${byteLimit(bounds.maxBytes)} input limit at byte ${String(bounds.maxBytes + 1)}`,
   );
   return { ok: false, exitCode: EXIT_USAGE };
 }
@@ -70,13 +80,13 @@ function refuseStreamTooLarge(target: string, limit: number): TextRead {
  * Reads a stream as one UTF-8 document, with the declared byte bound enforced as it arrives.
  *
  * The bound is checked before a chunk is decoded, so an over-size source is refused without
- * materialising its text. A stream has no trustworthy size to stat — standard input and a
- * device both report zero — so the crossing is the only place its bound can be enforced.
+ * materialising its text. A stream has no trustworthy size to stat (standard input and a
+ * device both report zero), so the crossing is the only place its bound can be enforced.
  */
 async function readStream(
   stream: AsyncIterable<string | Uint8Array>,
   target: string,
-  maxBytes: number | undefined,
+  bounds?: BoundedTextReadOptions,
 ): Promise<TextRead> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   // The encoder only measures a string chunk; a byte chunk is consumed as it arrived. Both are
@@ -87,8 +97,8 @@ async function readStream(
   try {
     for await (const chunk of stream) {
       const size = typeof chunk === 'string' ? encoder.encode(chunk).byteLength : chunk.byteLength;
-      if (maxBytes !== undefined && bytes + size > maxBytes) {
-        return refuseStreamTooLarge(target, maxBytes);
+      if (bounds !== undefined && bytes + size > bounds.maxBytes) {
+        return refuseStreamTooLarge(target, bounds);
       }
       bytes += size;
       text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
@@ -115,7 +125,7 @@ async function readStream(
  * valid. A second `-` is a usage error rather than an empty read, because the first document
  * consumed the stream.
  */
-async function readStandardInput(maxBytes: number | undefined): Promise<TextRead> {
+async function readStandardInput(bounds?: BoundedTextReadOptions): Promise<TextRead> {
   if (standardInputRead) {
     printErrorLine(
       'axiom-cli: `-` is standard input, and this run already read it; name a file for the second document',
@@ -123,7 +133,7 @@ async function readStandardInput(maxBytes: number | undefined): Promise<TextRead
     return { ok: false, exitCode: EXIT_USAGE };
   }
   standardInputRead = true;
-  return readStream(process.stdin, STDIO_PATH, maxBytes);
+  return readStream(process.stdin, STDIO_PATH, bounds);
 }
 
 /**
@@ -135,26 +145,28 @@ async function readStandardInput(maxBytes: number | undefined): Promise<TextRead
  * actually there. RFC 8259 section 8.1 permits ignoring one leading byte-order mark, so exactly
  * one is stripped, and only at the start.
  *
- * A caller whose format declares a byte bound passes `maxBytes`. A regular file is stat'd first,
- * so one already over the bound is refused without opening it; the read is still streamed, so a
- * file that grows after the stat is refused at the crossing rather than decoded whole. A path
- * with no trustworthy size — a FIFO, a device, `/dev/stdin` under a directory name — is capped
- * as it is read. A JSON document declares no bound, so its callers pass no options.
+ * A caller whose format declares a byte bound passes `options` with both `maxBytes` and
+ * `boundsCode`. A regular file is stat'd first, so one already over the bound is refused without
+ * opening it; the read is still streamed, so a file that grows after the stat is refused at the
+ * crossing rather than decoded whole. A path with no trustworthy size (a FIFO, a device,
+ * `/dev/stdin` under a directory name) is capped as it is read. Unbounded formats pass no options.
  */
-export async function readText(target: string, options: TextReadOptions = {}): Promise<TextRead> {
-  const { maxBytes } = options;
-  if (target === STDIO_PATH) return readStandardInput(maxBytes);
-  if (maxBytes !== undefined) {
+export async function readText(
+  target: string,
+  options?: BoundedTextReadOptions,
+): Promise<TextRead> {
+  if (target === STDIO_PATH) return readStandardInput(options);
+  if (options !== undefined) {
     try {
       const info = await stat(target);
-      if (info.isFile() && info.size > maxBytes) {
-        return refuseFileTooLarge(target, info.size, maxBytes);
+      if (info.isFile() && info.size > options.maxBytes) {
+        return refuseFileTooLarge(target, info.size, options);
       }
     } catch (cause) {
       printErrorLine(`axiom-cli: cannot read ${target}: ${causeText(cause)}`);
       return { ok: false, exitCode: EXIT_USAGE };
     }
-    return readStream(createReadStream(target), target, maxBytes);
+    return readStream(createReadStream(target), target, options);
   }
   let bytes: Uint8Array;
   try {

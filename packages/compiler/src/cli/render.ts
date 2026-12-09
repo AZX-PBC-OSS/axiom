@@ -9,9 +9,16 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { assertNever, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from '../compile/warning.js';
+import { boundedDiagnosticPath } from '../datasets/diagnostics.js';
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
+import {
+  boundedDiagnosticLabel,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  printableSuggestions,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 import { documentFormatOf } from '../ingest/document.js';
 import type { DocumentFormat } from '../ingest/document.js';
 import { ingestDocument } from '../ingest/yaml-document.js';
@@ -185,11 +192,13 @@ export interface DiagnosticReportOptions {
  * list is the repair for a cause — a misspelt root member, a field source — that names none.
  */
 function suggestionText(diagnostic: SchemaDiagnostic): string {
-  const suggestions = diagnostic.suggestions;
-  if (suggestions === undefined || suggestions.length === 0) return '';
   if (diagnostic.expected !== undefined) return '';
   if (/\bdid you mean\b/iu.test(diagnostic.detail)) return '';
-  return `did you mean ${suggestions.map((name) => `\`${name}\``).join(' or ')}?`;
+  // Never truncate a suggestion into a fake spelling with `...`: omit any candidate that exceeds
+  // the path ceiling, while leaving the structured `diagnostic.suggestions` intact for editors.
+  const printable = printableSuggestions(diagnostic.suggestions);
+  if (printable.length === 0) return '';
+  return `did you mean ${printable.map((name) => `\`${name}\``).join(' or ')}?`;
 }
 
 /**
@@ -207,7 +216,10 @@ function withRepair(detail: string, clause: string): string {
 /** One diagnostic line, without the document prefix, with the repair the diagnostic carries. */
 function diagnosticText(diagnostic: SchemaDiagnostic): string {
   const expected = diagnostic.expected === undefined ? '' : `expected \`${diagnostic.expected}\``;
-  let text = `${diagnostic.path}: ${diagnostic.code}: ${diagnostic.detail}`;
+  // Schema paths use whole-string truncation rather than dataset dot-splitting (`boundedDiagnosticPath`),
+  // because a legal dotted `messageKey` can contain segments longer than 64 code points.
+  const boundedPath = truncateCodePoints(diagnostic.path, MAX_DIAGNOSTIC_PATH_CODE_POINTS);
+  let text = `${boundedPath}: ${diagnostic.code}: ${diagnostic.detail}`;
   text = withRepair(text, suggestionText(diagnostic));
   text = withRepair(text, expected);
   return withRepair(text, unstatedRepair(diagnostic));
@@ -223,9 +235,10 @@ function diagnosticText(diagnostic: SchemaDiagnostic): string {
  */
 function unstatedRepair(diagnostic: SchemaDiagnostic): string {
   if (diagnostic.repairStated === true) return '';
-  // A suggestion is already the repair for a misspelt name: printing the code's generic action
-  // beside `did you mean \`fields\`?` would state the same fix twice in different words.
-  if (diagnostic.suggestions !== undefined && diagnostic.suggestions.length > 0) return '';
+  // A printable suggestion is already the repair for a misspelt name: printing the code's generic
+  // action beside `did you mean \`fields\`?` would state the same fix twice in different words.
+  // When every candidate exceeds the printable ceiling, fall through so the author keeps an action.
+  if (printableSuggestions(diagnostic.suggestions).length > 0) return '';
   const { anchor, repair } = schemaDiagnosticRepair(diagnostic.code);
   return diagnostic.detail.toLowerCase().includes(anchor.toLowerCase()) ? '' : repair;
 }
@@ -306,7 +319,9 @@ export function reportSchemaDiagnostics(
 function datasetLocation(diagnostic: DatasetDiagnostic): string {
   const parts: string[] = [];
   if (diagnostic.row !== undefined) parts.push(`row ${String(diagnostic.row)}`);
-  if (diagnostic.column !== undefined) parts.push(`column ${diagnostic.column}`);
+  if (diagnostic.column !== undefined) {
+    parts.push(`column ${boundedDiagnosticLabel(diagnostic.column)}`);
+  }
   return parts.length === 0 ? 'table' : parts.join(', ');
 }
 
@@ -321,7 +336,7 @@ export function reportDatasetDiagnostics(
       ? ''
       : `; ${repair}`;
     printErrorLine(
-      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${diagnostic.detail}${action} [${diagnostic.path}]`,
+      `${target}: ${datasetLocation(diagnostic)}: ${diagnostic.code}: ${diagnostic.detail}${action} [${boundedDiagnosticPath(diagnostic.path)}]`,
     );
   }
 }

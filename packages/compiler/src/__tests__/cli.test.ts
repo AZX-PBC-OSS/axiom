@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
-import { MAX_CELL_BYTES, MAX_INPUT_BYTES } from '../csv/limits.js';
+import { compile, schemaDiagnosticRepair, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
+import { MAX_INPUT_BYTES } from '../csv/limits.js';
+import { MAX_DATASET_CELL_BYTES, MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import {
+  CHILD_TIMEOUT_MS,
   cliPath,
   removeScratchDirs,
   runAxiom,
@@ -19,14 +21,18 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const corpusSchema = path.join(repoRoot, 'spec/corpus/walking-skeleton/basic.schema.json');
 
 /**
- * A hang guard for the CLI child each case starts, never a latency budget.
+ * Per-case accumulated-overrun guard for CLI cases in this file, distinct from `runAxiom`'s
+ * per-child `CHILD_TIMEOUT_MS` ceiling in `cli-harness.ts`.
  *
  * Every case spawns `node dist/cli.js` over a real document: process start plus a compile is
- * O(compile) work per case, and under a fully loaded pool it crossed the 5 s default. A test
- * here asserts an exit code or printed bytes, never elapsed time, so the ceiling is stated once
- * for the file rather than copied onto every case.
+ * O(compile) work per spawn, and multi-spawn cases under a loaded pool crossed Vitest's default
+ * timeout. `spawnSync`'s `timeout` terminates a hung child and rethrowing `result.error` supplies
+ * `ETIMEDOUT`; keeping `CHILD_TIMEOUT_MS` below `HANG_GUARD_MS` lowers hang latency and improves
+ * multi-spawn attribution, while Vitest's `testTimeout` (`HANG_GUARD_MS`) is a post-hoc
+ * accumulated-overrun guard checked only after the synchronous body returns. Tests here assert
+ * exit codes and printed bytes, never elapsed time.
  */
-const HANG_GUARD_MS = 60_000;
+const HANG_GUARD_MS = CHILD_TIMEOUT_MS * 2;
 vi.setConfig({ testTimeout: HANG_GUARD_MS });
 
 afterEach(removeScratchDirs);
@@ -58,25 +64,25 @@ function fieldById(document: Record<string, unknown>, fieldId: string): Record<s
 }
 
 /**
- * A path whose stat already proves it over the CSV input bound, with no permission to read it.
+ * A path whose stat already proves it over `limit`, with no permission to read it.
  *
  * The file is sparse, so the test writes no megabytes, and unreadable, so a reader that opened it
  * before deciding would report EACCES instead of the bound. The size refusal is therefore the
  * only outcome the boundary can produce.
  */
-async function oversizedCsvPath(name: string): Promise<string> {
+async function oversizedPath(name: string, limit: number): Promise<string> {
   const file = path.join(await scratchDir(), name);
   await writeFile(file, '');
-  await truncate(file, MAX_INPUT_BYTES + 1);
+  await truncate(file, limit + 1);
   await chmod(file, 0o000);
   return file;
 }
 
 /**
- * A dataset CSV of exactly the declared input bound, with every other bound satisfied.
+ * A dataset CSV of exactly the 16 MiB dataset input bound, with every other bound satisfied.
  *
  * The padding sits in one declared output cell so the only boundary this fixture crosses is the
- * input size: 1000 data rows, four columns and a last cell well under 64 KiB. The text is ASCII,
+ * input size: 1,000 data rows, four columns and a last cell well under 64 KiB. The text is ASCII,
  * so a code-unit count is its UTF-8 byte count.
  */
 function exactLimitCsv(): string {
@@ -84,17 +90,17 @@ function exactLimitCsv(): string {
   const rows: string[] = [];
   for (let index = 0; index < 999; index += 1) {
     const label = String(index).padStart(4, '0');
-    rows.push(`row_${label},CODE_${String(index)},BAND,${'x'.repeat(8364)}\n`);
+    rows.push(`row_${label},CODE_${String(index)},BAND,${'x'.repeat(16_750)}\n`);
   }
   const prefix = 'row_0999,CODE_999,BAND,';
   const used = header.length + rows.reduce((total, row) => total + row.length, 0);
-  const lastPadding = MAX_INPUT_BYTES - used - prefix.length - 1;
-  if (lastPadding <= 0 || lastPadding > MAX_CELL_BYTES) {
+  const lastPadding = MAX_DATASET_INPUT_BYTES - used - prefix.length - 1;
+  if (lastPadding <= 0 || lastPadding > MAX_DATASET_CELL_BYTES) {
     throw new Error('the exact-limit fixture no longer fits the cell bound');
   }
   rows.push(`${prefix}${'x'.repeat(lastPadding)}\n`);
   const text = header + rows.join('');
-  if (text.length !== MAX_INPUT_BYTES) {
+  if (text.length !== MAX_DATASET_INPUT_BYTES) {
     throw new Error('the exact-limit fixture is not exactly at the bound');
   }
   return text;
@@ -554,6 +560,258 @@ describe('axiom-cli check', () => {
     expect(withTable.stderr).toBe('');
     expect(withTable.status).toBe(0);
   });
+
+  it('bounds an over-long astral root member path at 256 code points in SCHEMA_INVALID CLI output', async () => {
+    // Non-identifier root members render as `$["..."]` (3 leading code points before the name),
+    // so 252 ASCII chars place U+1F600 at code point 256 to pin surrogate-safe path truncation.
+    const pathPrefix = `${'u'.repeat(252)}\u{1F600}`;
+    const longMember = `${pathPrefix}${'z'.repeat(200)}`;
+    const schema = await scratchDocument('overlong-root-member.schema.json', {
+      schemaId: 'overlong_root',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      rules: [],
+      [longMember]: true,
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain(`$["${pathPrefix}...: SCHEMA_INVALID`);
+    expect(run.stderr).toContain(`\`${'u'.repeat(64)}...\``);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
+
+  it('preserves a legal long dotted messageKey path intact in SCHEMA_INVALID CLI output', async () => {
+    // A legal dotted `messageKey` with a segment longer than 64 chars stays under the 256-code-point
+    // schema display cap and must not be `.`-split or segment-truncated.
+    const dottedKey = `section_one.${'segment_'.repeat(10)}leaf`;
+    const schema = await scratchDocument('long-dotted-message-key.schema.json', {
+      schemaId: 'long_dotted_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { [dottedKey]: {} },
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('SCHEMA_INVALID');
+    expect(run.stderr).toContain(`$.messages["${dottedKey}"]: SCHEMA_INVALID`);
+  });
+
+  it('bounds an over-long astral enum value at 64 code points while preserving the admitted list in SCHEMA_INVALID CLI output', async () => {
+    const prefix = `${'v'.repeat(63)}\u{1F600}`;
+    const longControl = `${prefix}${'z'.repeat(2000)}`;
+    const schema = await scratchDocument('overlong-enum-control.schema.json', {
+      schemaId: 'overlong_enum_control',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: longControl }],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain(
+      `$.fields[0].control: SCHEMA_INVALID: \`${prefix}...\` is not one of the values this member admits; it admits \`text\``,
+    );
+    expect(line).toContain('`timeslot`');
+    expect(line).toContain('Change the member the detail names');
+    expect(line).not.toContain('z'.repeat(20));
+  });
+
+  it('preserves the complete admitted operator list for a mistyped structured callOperator in SCHEMA_INVALID CLI output', async () => {
+    const schema = await scratchDocument('mistyped-call-operator.schema.json', {
+      schemaId: 'mistyped_call_operator',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          visibleWhen: {
+            kind: 'call',
+            op: 'zzz_not_an_op',
+            args: [{ kind: 'path', path: 'f_ok' }],
+          },
+        },
+      ],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain('$.fields[0].visibleWhen.op: SCHEMA_INVALID:');
+    expect(line).not.toContain('visibleWhen.args');
+    expect(line).toContain('`+`');
+    expect(line).toContain('`filter`');
+    expect(line).toContain('`mode`');
+    expect(line).toContain('`concat`');
+    expect(line).toContain('`reverse`');
+    expect(line).toContain('Change the member the detail names');
+  });
+
+  it('bounds over-long message keys in UNRESOLVED_MESSAGE_KEY, MESSAGE_LOCALE, and MESSAGE_BINDING CLI output while preserving repair prose', async () => {
+    const longKey = `msg.${'a'.repeat(80)}.tail`;
+    const unresolvedSchema = await scratchDocument('overlong-unresolved-msg-key.schema.json', {
+      schemaId: 'overlong_unresolved_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          requiredMessageKey: longKey,
+        },
+      ],
+      rules: [],
+    });
+    const unresolvedRun = runAxiom(['check', unresolvedSchema]);
+    expect(unresolvedRun.status).toBe(1);
+    const unresolvedLines = unresolvedRun.stderr.trim().split('\n');
+    expect(unresolvedLines).toHaveLength(1);
+    const unresolvedLine = unresolvedLines[0] ?? '';
+    expect(unresolvedLine).toContain(
+      `$.fields[0].requiredMessageKey: UNRESOLVED_MESSAGE_KEY: message key \`msg.${'a'.repeat(60)}...\` is not declared in \`messages\`; declare the key in \`messages\`, or point \`messageKey\` at a declared key`,
+    );
+    expect(unresolvedLine).not.toContain('tail');
+
+    const localeSchema = await scratchDocument('overlong-locale-msg-key.schema.json', {
+      schemaId: 'overlong_locale_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      locales: ['en', 'fr'],
+      defaultLocale: 'en',
+      messages: { [longKey]: { en: 'hello' } },
+      rules: [],
+    });
+    const localeRun = runAxiom(['check', localeSchema]);
+    expect(localeRun.status).toBe(1);
+    const localeLines = localeRun.stderr.trim().split('\n');
+    expect(localeLines).toHaveLength(1);
+    const localeLine = localeLines[0] ?? '';
+    expect(localeLine).toContain(
+      `MESSAGE_LOCALE: message \`msg.${'a'.repeat(60)}...\` has no \`fr\` entry, and the document declares \`locales\` [en, fr]; write the missing entry under each declared locale`,
+    );
+    expect(localeLine).not.toContain(`message \`${longKey}\``);
+
+    const bindingSchema = await scratchDocument('overlong-binding-msg-key.schema.json', {
+      schemaId: 'overlong_binding_msg_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { [longKey]: { en: 'Missing {missing_arg}' } },
+      rules: [
+        {
+          ruleId: 'r_ok',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: longKey,
+          expr: 'present(f_ok)',
+        },
+      ],
+    });
+    const bindingRun = runAxiom(['check', bindingSchema]);
+    expect(bindingRun.status).toBe(1);
+    const bindingLines = bindingRun.stderr.trim().split('\n');
+    expect(bindingLines).toHaveLength(1);
+    const bindingLine = bindingLines[0] ?? '';
+    expect(bindingLine).toContain(
+      `$.rules[0].messageKey: MESSAGE_BINDING: message \`msg.${'a'.repeat(60)}...\` interpolates \`missing_arg\``,
+    );
+    expect(bindingLine).not.toContain('tail');
+  });
+
+  it('bounds an over-long duplicate context root path in DUPLICATE_IDENTIFIER CLI output', async () => {
+    const longRoot = `ctx.${'r'.repeat(80)}.tail`;
+    const schema = await scratchDocument('overlong-duplicate-root.schema.json', {
+      schemaId: 'overlong_duplicate_root',
+      schemaVersion: 1,
+      exprVersion: 1,
+      context: {
+        roots: [
+          { path: longRoot, primitive: 'string' },
+          { path: longRoot, primitive: 'integer' },
+        ],
+      },
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      rules: [],
+    });
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    const lines = run.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? '';
+    expect(line).toContain(
+      `$.context.roots[1].path: DUPLICATE_IDENTIFIER: context root path \`ctx.${'r'.repeat(60)}...\` is declared more than once; list each root \`path\` once`,
+    );
+    expect(line).not.toContain('tail');
+  });
+
+  it('bounds over-long labels in curated pre-metaschema and expression UNKNOWN_IDENTIFIER CLI output while preserving repair prose', async () => {
+    const longFieldId = `f_${'a'.repeat(80)}_tail`;
+    const curatedSchema = await scratchDocument('overlong-curated-field.schema.json', {
+      schemaId: 'overlong_curated_field',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: longFieldId, primitive: 'string', control: 'text', minItems: 1 }],
+      rules: [],
+    });
+    const curatedRun = runAxiom(['check', curatedSchema]);
+    expect(curatedRun.status).toBe(1);
+    const minItemsLine = curatedRun.stderr
+      .trim()
+      .split('\n')
+      .find((line) => line.includes('$.fields[0].minItems:'));
+    expect(minItemsLine).toBeDefined();
+    expect(minItemsLine).toContain(`\`f_${'a'.repeat(62)}...\``);
+    expect(minItemsLine).not.toContain('_tail');
+    expect(minItemsLine).toContain('did you mean `minLength`?');
+
+    const longIdent = `${'x'.repeat(100)}tail`;
+    const exprSchema = await scratchDocument('overlong-expr-ident.schema.json', {
+      schemaId: 'overlong_expr_ident',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      messages: { m_ok: { en: 'ok' } },
+      rules: [
+        {
+          ruleId: 'r_ok',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_ok',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm_ok',
+          expr: `present(${longIdent})`,
+        },
+      ],
+    });
+    const exprRun = runAxiom(['check', exprSchema]);
+    expect(exprRun.status).toBe(1);
+    const exprLine = exprRun.stderr
+      .trim()
+      .split('\n')
+      .find((line) => line.includes('$.rules[0].expr:'));
+    expect(exprLine).toBeDefined();
+    expect(exprLine).toContain('$.rules[0].expr: UNKNOWN_IDENTIFIER:');
+    expect(exprLine).toContain(`\`${'x'.repeat(64)}...\``);
+    expect(exprLine).not.toContain('tail');
+    expect(exprLine).toContain('Use a declared field, context root, table or rule id');
+  });
 });
 
 describe('axiom-cli compile', () => {
@@ -893,6 +1151,27 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stderr).toContain('row 2, column points');
   });
 
+  it('preserves the complete expected column list on a wide CSV INVALID_HEADER diagnostic', async () => {
+    const outputs = Array.from({ length: 123 }, (_, index) => ({
+      columnId: `output_col_${String(index + 1).padStart(3, '0')}`,
+      primitive: 'string',
+      role: 'output',
+    }));
+    const csv = await scratchFile('wide-header.csv', 'rowId\n');
+    const declaration = await scratchDocument('wide-header.declaration.json', {
+      tableId: 't_wide_header',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [{ columnId: 'key_code', primitive: 'string', role: 'key' }, ...outputs],
+    });
+    const run = runAxiom(['compile-dataset', csv, '--declaration', declaration]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('INVALID_HEADER');
+    expect(run.stderr).toContain('output_col_123');
+  });
+
   it('refuses two versions of one table whose effective windows overlap', async () => {
     // A `data` table is append-only, so an overlap can only exist across versions; the
     // catalog check is the same one the runtime store applies when it is constructed.
@@ -1029,6 +1308,143 @@ describe('axiom-cli compile-dataset', () => {
     expect(run.stderr).toContain('"<202e>EVIL"');
     expect(run.stderr).not.toContain('\u202e');
   });
+
+  it('bounds an over-long astral columnId on code-point boundaries in CLI diagnostics', async () => {
+    // Duplicate `units: ['kg', 'kg']` triggers `uniqueItems:` so the CLI prints the `column`
+    // prefix; placing U+1F600 at code point 64 (after 63 ASCII chars) pins surrogate-safe slicing.
+    const prefix = `${'a'.repeat(63)}\u{1F600}`;
+    const tail = 'x'.repeat(200);
+    const longColumnId = `${prefix}${tail}`;
+    const csv = await scratchFile('overlong-col.csv', 'rowId,o\nrow_a,ok\n');
+    const declaration = await scratchDocument('overlong-col.declaration.json', {
+      tableId: 't_overlong_col',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        {
+          columnId: longColumnId,
+          primitive: 'quantity',
+          role: 'key',
+          units: ['kg', 'kg'],
+          scale: 2,
+        },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', csv, '--declaration', declaration]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('uniqueItems:');
+    expect(run.stderr).toContain(`column ${prefix}...`);
+    expect(run.stderr).not.toContain('x'.repeat(20));
+  });
+
+  it('bounds an over-long astral output key across location, detail, and path in DATASET_BOUNDS CLI output', async () => {
+    const prefix = `${'k'.repeat(63)}\u{1F600}`;
+    const longOutputKey = `${prefix}${'z'.repeat(200)}`;
+    const oversizedKeyDoc = await scratchDocument('overlong-output-key.dataset.json', {
+      tableId: 't_overlong_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [longOutputKey]: 'c'.repeat(65_540) },
+        },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', oversizedKeyDoc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('DATASET_BOUNDS');
+    expect(run.stderr).toContain(`column ${prefix}...`);
+    expect(run.stderr).toContain(`column \`${prefix}...\``);
+    expect(run.stderr).toContain(`[$.rows[0].output.${prefix}...]`);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
+
+  it('bounds a dotted output key at the 256-code-point path cap on an astral boundary in DATASET_BOUNDS CLI output', async () => {
+    // A dotted key keeps every segment below 64 code points, so this pins the 256-code-point
+    // joined path cap with U+1F600 at code point 256 (`$.rows[0].output.` is 17 chars).
+    const dottedKey = `${'a.'.repeat(119)}\u{1F600}.tail`;
+    const dottedKeyDoc = await scratchDocument('dotted-output-key.dataset.json', {
+      tableId: 't_dotted_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [dottedKey]: 'c'.repeat(65_540) },
+        },
+      ],
+    });
+    const dottedRun = runAxiom(['compile-dataset', dottedKeyDoc]);
+    expect(dottedRun.status).toBe(1);
+    expect(dottedRun.stderr).toContain('DATASET_BOUNDS');
+    expect(dottedRun.stderr).toContain(`[$.rows[0].output.${'a.'.repeat(119)}\u{1F600}...]`);
+    expect(dottedRun.stderr).not.toContain('.tail]');
+  });
+
+  it('bounds an over-long illegal output member name and explains the identifier grammar in DATASET_INVALID CLI output', async () => {
+    const prefix = `A${'b'.repeat(62)}\u{1F600}`;
+    const longIllegalKey = `${prefix}${'z'.repeat(200)}`;
+    const doc = await scratchDocument('overlong-illegal-output-key.dataset.json', {
+      tableId: 't_overlong_illegal_output_key',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'k', primitive: 'string', role: 'key' },
+        { columnId: 'o', primitive: 'string', role: 'output' },
+      ],
+      rows: [
+        {
+          rowId: 'row_a',
+          key: ['ok'],
+          output: { [longIllegalKey]: 'ok' },
+        },
+      ],
+    });
+    const run = runAxiom(['compile-dataset', doc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('DATASET_INVALID');
+    expect(run.stderr).toContain('propertyNames');
+    expect(run.stderr).toContain(`Property name "${prefix}..." does not match schema.`);
+    expect(run.stderr).toContain('the member name must match');
+    expect(run.stderr).not.toContain('the value must match');
+    expect(run.stderr).toContain('^[a-z][a-z0-9_]{0,63}$');
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
+
+  it('bounds an over-long duplicate object member name in JSON_INGEST_ERROR CLI output', async () => {
+    const prefix = `${'k'.repeat(63)}\u{1F600}`;
+    const longDuplicateKey = `${prefix}${'z'.repeat(200)}`;
+    const quotedKey = JSON.stringify(longDuplicateKey);
+    const doc = await scratchFile(
+      'overlong-duplicate-key.dataset.json',
+      `{${quotedKey}:1,${quotedKey}:2}`,
+    );
+    const run = runAxiom(['compile-dataset', doc]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('JSON_INGEST_ERROR');
+    expect(run.stderr).toContain(`duplicate object member ${JSON.stringify(`${prefix}...`)}`);
+    expect(run.stderr).not.toContain('z'.repeat(20));
+  });
 });
 
 /**
@@ -1051,27 +1467,40 @@ describe('bounded CSV input', () => {
   });
 
   it('refuses an over-size dataset CSV at the stat boundary, without reading it', async () => {
-    const csv = await oversizedCsvPath('over-limit.csv');
+    const csv = await oversizedPath('over-limit.csv', MAX_DATASET_INPUT_BYTES);
     const declarationFile = await scratchDocument('over.declaration.json', declaration('t_over'));
     const run = runAxiom(['compile-dataset', csv, '--declaration', declarationFile]);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe('');
     expect(run.stderr).toContain(csv);
-    expect(run.stderr).toContain(`${String(MAX_INPUT_BYTES)}-byte (8 MiB) input limit`);
-    expect(run.stderr).toContain(String(MAX_INPUT_BYTES + 1));
+    expect(run.stderr).toContain('CSV_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
   });
 
-  it('refuses an over-size scenario matrix at the read boundary', async () => {
+  it('refuses an over-size dataset JSON at the stat boundary, without reading it', async () => {
+    const jsonFile = await oversizedPath('over-limit.dataset.json', MAX_DATASET_INPUT_BYTES);
+    const run = runAxiom(['compile-dataset', jsonFile]);
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(jsonFile);
+    expect(run.stderr).toContain('DATASET_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
+  });
+
+  it('refuses an over-size scenario matrix at the 8 MiB read boundary', async () => {
     const schema = await scratchDocument('suite.schema.json', amountDocument());
-    const suite = await oversizedCsvPath('over-limit.suite.csv');
+    const suite = await oversizedPath('over-limit.suite.csv', MAX_INPUT_BYTES);
     const run = runAxiom(['test', schema, '--suite', suite]);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe('');
     expect(run.stderr).toContain(suite);
+    expect(run.stderr).toContain('CSV_BOUNDS');
     expect(run.stderr).toContain(`${String(MAX_INPUT_BYTES)}-byte (8 MiB) input limit`);
   });
 
-  it('reads a dataset CSV exactly at the input bound', async () => {
+  it('reads a dataset CSV exactly at the 16 MiB input bound', async () => {
     const schema = await scratchDocument('limit.schema.json', amountDocument());
     const csv = await scratchFile('at-limit.csv', exactLimitCsv());
     const declarationFile = await scratchDocument('limit.declaration.json', declaration('t_limit'));
@@ -1088,7 +1517,7 @@ describe('bounded CSV input', () => {
     const readPath = pathToFileURL(path.join(path.dirname(cliPath), 'cli', 'read.js')).href;
     const script = [
       `import { readText } from ${JSON.stringify(readPath)};`,
-      "const result = await readText('-', { maxBytes: 8 });",
+      "const result = await readText('-', { maxBytes: 8, boundsCode: 'DATASET_BOUNDS' });",
       'process.exitCode = result.ok ? 0 : result.exitCode;',
     ].join('\n');
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
@@ -1098,6 +1527,7 @@ describe('bounded CSV input', () => {
     expect(result.status).toBe(2);
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('<stdin>');
+    expect(result.stderr).toContain('DATASET_BOUNDS');
     expect(result.stderr).toContain('8-byte input limit at byte 9');
   });
 });
@@ -2378,6 +2808,58 @@ describe('axiom-cli diff', () => {
     expect(cliParagraph).toMatch(/cannot be written/u);
   });
 
+  it('refuses an over-size dataset file regardless of filename at the stat boundary', async () => {
+    const before = await scratchDocument('before.set.json', regionTable());
+    const oversized = await oversizedPath('over-limit.set.json', MAX_DATASET_INPUT_BYTES);
+    const run = runAxiom(['diff', before, oversized]);
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(oversized);
+    expect(run.stderr).toContain('INPUT_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
+  });
+
+  it('refuses an over-size dataset streamed on stdin at the stream crossing', async () => {
+    const before = await scratchDocument('before.set.json', regionTable());
+    const prefix =
+      '{"tableId":"t_regions","tableVersion":2,"binding":"behavior","kind":"set","values":[';
+    const oversizedStream = Buffer.alloc(MAX_DATASET_INPUT_BYTES + 1, 0x20);
+    oversizedStream.write(prefix, 0, 'utf8');
+    const run = runAxiom(['diff', before, '-'], { input: oversizedStream });
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('<stdin>');
+    expect(run.stderr).toContain('INPUT_BOUNDS');
+    expect(run.stderr).toContain(
+      `${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit at byte ${String(MAX_DATASET_INPUT_BYTES + 1)}`,
+    );
+  });
+
+  it('diffs a normal schema named dataset.json as a schema', async () => {
+    const before = await scratchDocument('before.json', amountDocument());
+    const after = await scratchDocument('dataset.json', {
+      ...amountDocument(),
+      schemaVersion: 2,
+    });
+    const run = runAxiom(['diff', before, after]);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe('');
+    expect(run.stdout).toContain('schema demo_cli: version 1 -> 2');
+  });
+
+  it('refuses an over-size schema named dataset.json under the uniform input ceiling', async () => {
+    const before = await scratchDocument('before.json', amountDocument());
+    const oversized = await oversizedPath('dataset.json', MAX_DATASET_INPUT_BYTES);
+    const run = runAxiom(['diff', before, oversized]);
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(oversized);
+    expect(run.stderr).toContain('INPUT_BOUNDS');
+    expect(run.stderr).toContain(`${String(MAX_DATASET_INPUT_BYTES)}-byte (16 MiB) input limit`);
+    expect(run.stderr).toContain(String(MAX_DATASET_INPUT_BYTES + 1));
+  });
+
   it('exits 2 with one document argument', async () => {
     const schema = await scratchDocument('schema.json', amountDocument());
     const run = runAxiom(['diff', schema]);
@@ -2727,26 +3209,27 @@ describe('axiom-cli --max-diagnostics', () => {
     expect(lines[3]).toContain('… and 206 more diagnostics withheld');
   });
 
-  // The matrix is five commands times four invalid caps: twenty spawned processes, each paying
-  // Node's start-up cost. That is a matrix worth keeping — the point is that every reporting
-  // command's own reader rejects the value — but it is not a five-second case under load
-  // (observed 6.1 s), so the budget is stated instead of the coverage being trimmed.
-  it('refuses a cap that is neither a positive integer nor `all` on every reporting command', async () => {
-    const schema = await scratchFile('any.schema.json', '{}\n');
-    for (const command of ['check', 'compile', 'test', 'diff', 'explain-deps']) {
+  // Split the 5x4 matrix by command so each case runs four child spawns well inside the
+  // accumulated-overrun guard (`HANG_GUARD_MS`) instead of stacking twenty synchronous launches;
+  // `runAxiom`'s per-child `CHILD_TIMEOUT_MS` ceiling and `result.error` rethrow supply
+  // `ETIMEDOUT` when a single child hangs.
+  it.each(['check', 'compile', 'test', 'diff', 'explain-deps'] as const)(
+    'refuses a cap that is neither a positive integer nor `all` on `%s`',
+    async (command) => {
+      const schema = await scratchFile('any.schema.json', '{}\n');
       const target = command === 'diff' ? [schema, schema] : [schema];
       for (const value of ['0', 'none', '-1', '2.5']) {
         const run = runAxiom([command, ...target, `--max-diagnostics=${value}`]);
         expect(run.status, `${command} ${value}`).toBe(2);
         expect(run.stderr, `${command} ${value}`).toContain('usage');
-        // Named by this command's own reader, so the option was parsed and rejected —
+        // Named by this command's own reader, so the option was parsed and rejected,
         // not an unknown-option refusal from a command that never declared it.
         expect(run.stderr, `${command} ${value}`).toContain(
           `--max-diagnostics is a positive integer or \`all\`, not \`${value}\``,
         );
       }
-    }
-  }, 30_000);
+    },
+  );
 
   it('runs every reporting command to completion with the cap in force', async () => {
     const schema = await duplicatedFieldsSchema('capped-commands.json');
@@ -3293,6 +3776,218 @@ describe('authoring feedback', () => {
     // The validator's cause ends its own sentence, so the repair starts a new one rather than
     // producing the `schema.; did you mean` the naive join would.
     expect(suggestionLines[0]).not.toContain('.;');
+  });
+
+  it('omits over-long option suggestions from CLI stderr while preserving exact suggestions on compile()', async () => {
+    const longCode = `opt_${'a'.repeat(260)}_tail`;
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_long_option_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          options: [{ code: longCode, labelKey: 'opt.long' }],
+        },
+      ],
+      messages: {
+        'opt.long': { en: 'Long option' },
+        'validate.plan': { en: 'Invalid plan' },
+      },
+      rules: [
+        {
+          ruleId: 'r_plan',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_plan',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.plan',
+          expr: 'f_plan == "missing"',
+        },
+      ],
+    };
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find((diagnostic) => diagnostic.code === 'UNKNOWN_OPTION');
+      expect(entry?.suggestions).toContain(longCode);
+    }
+
+    const schema = await scratchDocument('long-option-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_OPTION');
+    expect(run.stderr).not.toContain('_tail');
+    expect(run.stderr).not.toContain('did you mean');
+  });
+
+  it('prints a declared 70-code-point option suggestion through CLI suggestionText', async () => {
+    const mediumCode = `opt_${'a'.repeat(66)}`;
+    const typoCode = `opt_${'a'.repeat(65)}b`;
+    expect(Array.from(mediumCode)).toHaveLength(70);
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_medium_option_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          options: [{ code: mediumCode, labelKey: 'opt.medium' }],
+        },
+      ],
+      messages: {
+        'opt.medium': { en: 'Medium option' },
+        'validate.plan': { en: 'Invalid plan' },
+      },
+      rules: [
+        {
+          ruleId: 'r_plan',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_plan',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.plan',
+          expr: `f_plan == "${typoCode}"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find((diagnostic) => diagnostic.code === 'UNKNOWN_OPTION');
+      expect(entry?.suggestions).toContain(mediumCode);
+      expect(entry?.detail).not.toContain('did you mean');
+    }
+
+    const schema = await scratchDocument('medium-option-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_OPTION');
+    expect(run.stderr).toContain(`did you mean \`${mediumCode}\`?`);
+  });
+
+  it('prints a legal 69-code-point dotted nested-field suggestion on compile() and CLI stderr', async () => {
+    const recordId = `r_${'a'.repeat(48)}`;
+    const leafId = 'f_nested_leaf_name';
+    const nestedPath = `${recordId}.${leafId}`;
+    expect(Array.from(nestedPath)).toHaveLength(69);
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_dotted_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: recordId,
+          primitive: 'record',
+          fields: [{ fieldId: leafId, primitive: 'string', control: 'text' }],
+        },
+      ],
+      messages: { 'validate.leaf': { en: 'Invalid leaf' } },
+      rules: [
+        {
+          ruleId: 'r_leaf',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.leaf',
+          expr: `${leafId} == "ok"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find(
+        (diagnostic) => diagnostic.code === 'UNKNOWN_IDENTIFIER',
+      );
+      expect(entry?.suggestions).toContain(nestedPath);
+      expect(entry?.detail).toContain(`did you mean ${nestedPath}?`);
+    }
+
+    const schema = await scratchDocument('dotted-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_IDENTIFIER');
+    expect(run.stderr).toContain(`did you mean ${nestedPath}?`);
+  });
+
+  it('omits over-256-code-point expression suggestions while retaining an actionable repair', async () => {
+    const segmentIds = Array.from(
+      { length: 5 },
+      (_, index) => `r_${String(index)}_${'a'.repeat(51)}`,
+    );
+    const leafId = 'f_deep_leaf';
+    const deepPath = `${segmentIds.join('.')}.${leafId}`;
+    expect(Array.from(deepPath).length).toBeGreaterThan(256);
+
+    let nested: Record<string, unknown> = {
+      fieldId: leafId,
+      primitive: 'string',
+      control: 'text',
+    };
+    for (let index = segmentIds.length - 1; index >= 0; index -= 1) {
+      nested = {
+        fieldId: segmentIds[index],
+        primitive: 'record',
+        fields: [nested],
+      };
+    }
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_deep_suggestion_fallback',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [nested],
+      messages: { 'validate.deep': { en: 'Invalid deep leaf' } },
+      rules: [
+        {
+          ruleId: 'r_deep',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.deep',
+          expr: `${leafId} == "ok"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find(
+        (diagnostic) => diagnostic.code === 'UNKNOWN_IDENTIFIER',
+      );
+      expect(entry?.suggestions).toContain(deepPath);
+      expect(entry?.detail).not.toContain('did you mean');
+      expect(entry?.detail).not.toContain(segmentIds[4]);
+      expect(entry?.detail).not.toContain(schemaDiagnosticRepair('UNKNOWN_IDENTIFIER').repair);
+      expect(entry?.detail).not.toContain('Use a declared field');
+    }
+
+    const schema = await scratchDocument('deep-suggestion-fallback.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_IDENTIFIER');
+    expect(run.stderr).not.toContain('did you mean');
+    expect(run.stderr).not.toContain(segmentIds[4]);
+    const repairMatches = run.stderr.match(/Use a declared field/gu) ?? [];
+    expect(repairMatches).toHaveLength(1);
+  });
+
+  it('propagates ETIMEDOUT when a child exceeds timeoutMs', () => {
+    expect(() => runAxiom(['--help'], { timeoutMs: 1 })).toThrow(/ETIMEDOUT/u);
   });
 
   it('explains a failed case with the operand the case never supplied', async () => {

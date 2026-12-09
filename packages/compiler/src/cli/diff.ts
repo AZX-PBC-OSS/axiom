@@ -230,8 +230,21 @@ function isSameDocument(before: unknown, after: unknown): boolean {
   return canonicalizeRestricted(before) === canonicalizeRestricted(after);
 }
 
+/**
+ * Uniform 16 MiB input byte ceiling owned by `axiom-cli diff` for both schema and dataset
+ * positionals so editing dataset limits does not silently change `diff`. `cli.test.ts` pins
+ * this constant equal to the 16 MiB dataset input ceiling so moving only one is caught
+ * explicitly.
+ */
+const MAX_DIFF_INPUT_BYTES: number = 16 * 1024 * 1024;
+
 async function readClassified(target: string, cap: DiagnosticCap): Promise<DocumentRead> {
-  const read = await readText(target);
+  // Enforce a uniform 16 MiB input ceiling across both schemas and datasets (files at stat and
+  // standard input at the stream crossing) because document kind is determined only after parsing.
+  const read = await readText(target, {
+    maxBytes: MAX_DIFF_INPUT_BYTES,
+    boundsCode: 'INPUT_BOUNDS',
+  });
   if (!read.ok) return { ok: false, exitCode: read.exitCode };
   // A diff compares two documents the author wrote, so each is read by the front door its
   // extension names; the value is what the comparison classifies, and the format decides how

@@ -10,6 +10,7 @@ import { DATASET_SCALAR_PRIMITIVE_SET, isScalarPrimitive } from '@azx-pbc/axiom-
 import { withArticle } from '../../article.js';
 import { ExpressionCompileError } from '../diagnostics.js';
 import { closestNames } from '../suggest.js';
+import { boundedDiagnosticLabel } from '../values/code-points.js';
 import type { CheckContext } from './context.js';
 import type { Operands } from './operands.js';
 import type { StaticType } from './types.js';
@@ -94,7 +95,7 @@ function datasetTable(
     throw new ExpressionCompileError(
       'TABLE_NOT_DECLARED',
       ctx.offsetOf(arg),
-      `\`${op}\` names table \`${arg.path}\`, which the artifact does not declare; declare it in \`datasets\`, or correct the table id`,
+      `\`${op}\` names table \`${boundedDiagnosticLabel(arg.path)}\`, which the artifact does not declare; declare it in \`datasets\`, or correct the table id`,
       closestNames(arg.path, [...ctx.datasets.keys()]),
     );
   }

@@ -3,6 +3,7 @@ import { Validator } from '@cfworker/json-schema';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
 import { documentPath, documentSegments } from '../document-path.js';
 import { closestNames } from '../expr/suggest.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { collapseValidatorErrors } from './collapse.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { refusedMemberDetail, refusedMembersDetail, refusalOwnerOf } from './member-wording.js';
@@ -181,14 +182,15 @@ function enumRefusal(
     return { detail: `${error.keyword}: ${error.error}`, suggestions: [] };
   }
   const suggestions = closestNames(value, values);
+  const label = quoted(boundedDiagnosticLabel(value));
   if (suggestions.length === 0) {
     return {
-      detail: `${quoted(value)} is not one of the values this member admits; it admits ${values.map(quoted).join(', ')}`,
+      detail: `${label} is not one of the values this member admits; it admits ${values.map(quoted).join(', ')}`,
       suggestions,
     };
   }
   return {
-    detail: `${quoted(value)} is not one of the values this member admits; did you mean ${suggestions.map(quoted).join(' or ')}?`,
+    detail: `${label} is not one of the values this member admits; did you mean ${suggestions.map(quoted).join(' or ')}?`,
     suggestions,
   };
 }
@@ -332,7 +334,7 @@ function describeRefusal(
         detail:
           member === undefined
             ? `${error.keyword}: ${error.error}`
-            : `${quoted(member)} is not a member of this object; remove it or use an admitted member.`,
+            : `${quoted(boundedDiagnosticLabel(member))} is not a member of this object; remove it or use an admitted member.`,
         suggestions: rootMemberSuggestions(error),
       };
     }

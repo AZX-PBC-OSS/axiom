@@ -1,29 +1,64 @@
 import leven from 'leven';
 
 /**
- * Bounded edit-distance suggestions for a name the compiler could not resolve,
- * The bound keeps a long unrelated list from turning a typo report into
- * noise: a candidate is offered only when it is close relative to its own length, and at
- * most three candidates are offered.
+ * Maximum UTF-16 code-unit length scored for edit-distance suggestions.
+ *
+ * Measured in UTF-16 code units (independent of `MAX_DIAGNOSTIC_PATH_CODE_POINTS`, which counts
+ * Unicode code points), covering identifiers and practical dotted paths while capping `leven` DP
+ * work strictly to O(1) per candidate even on oversized near-matches.
+ */
+export const MAX_SUGGESTION_LENGTH: number = 256;
+
+/**
+ * Bounded edit-distance suggestions for a name the compiler could not resolve.
+ *
+ * The admission bound keeps a long unrelated list from turning a typo report into noise: a
+ * candidate is offered only when it is close relative to its own length, and at most three
+ * candidates are offered. Names and candidates longer than 256 UTF-16 code units are skipped
+ * before scoring so edit-distance work stays bounded per candidate.
  */
 export function closestNames(
   name: string,
   candidates: readonly string[],
   limit = 3,
 ): readonly string[] {
-  const unique = [...new Set(candidates)].filter((candidate) => candidate !== name);
-  const scored = unique
-    .map((candidate) => ({ candidate, distance: leven(name, candidate) }))
-    .filter(({ candidate, distance }) => distance <= maxDistance(candidate))
-    .sort((a, b) =>
-      a.distance === b.distance ? (a.candidate < b.candidate ? -1 : 1) : a.distance - b.distance,
-    );
+  if (name.length > MAX_SUGGESTION_LENGTH) return [];
+  const seen = new Set<string>();
+  const scored: { readonly candidate: string; readonly distance: number }[] = [];
+  for (const candidate of candidates) {
+    if (candidate === name || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const distance = scoreCandidate(name, candidate);
+    if (distance !== undefined) {
+      scored.push({ candidate, distance });
+    }
+  }
+  scored.sort((a, b) =>
+    a.distance === b.distance ? (a.candidate < b.candidate ? -1 : 1) : a.distance - b.distance,
+  );
   return scored.slice(0, limit).map((entry) => entry.candidate);
 }
 
-/** Two edits for a short name, three for a longer one, and never more than a third of it. */
+/** Edit-distance admission bound: 1 for lengths 0 to 2, 2 for 3 to 5, and 3 for 6 or more. */
 function maxDistance(candidate: string): number {
   return Math.max(1, Math.min(3, Math.floor(candidate.length / 3) + 1));
+}
+
+/**
+ * Edit distance between `name` and `candidate` when both fit within the suggestion ceiling and
+ * the distance stays within `maxDistance(candidate)`, or `undefined` otherwise.
+ */
+function scoreCandidate(name: string, candidate: string): number | undefined {
+  if (name.length > MAX_SUGGESTION_LENGTH || candidate.length > MAX_SUGGESTION_LENGTH) {
+    return undefined;
+  }
+  const bound = maxDistance(candidate);
+  if (Math.abs(name.length - candidate.length) > bound) return undefined;
+  if (candidate === name) return 0;
+  // `maxDistance: bound` clamps distant candidates to `bound` and would wrongly admit them under
+  // `distance <= bound`; `bound + 1` keeps exact distances within the bound and clamps beyond it above `bound`.
+  const distance = leven(name, candidate, { maxDistance: bound + 1 });
+  return distance <= bound ? distance : undefined;
 }
 
 /** One candidate a reader reaches through a path, scored by the member name it ends in. */
@@ -80,22 +115,23 @@ export function closestByLeaf(
   candidates: readonly LeafCandidate[],
   limit = 3,
 ): readonly string[] {
-  const unique = new Map<string, LeafCandidate>();
+  if (name.length > MAX_SUGGESTION_LENGTH) return [];
+  const seen = new Set<string>();
+  const scored: { readonly suggestion: string; readonly distance: number }[] = [];
   for (const candidate of candidates) {
-    if (candidate.suggestion !== name && !unique.has(candidate.suggestion)) {
-      unique.set(candidate.suggestion, candidate);
+    if (candidate.suggestion === name || seen.has(candidate.suggestion)) continue;
+    seen.add(candidate.suggestion);
+    const distance = scoreCandidate(name, candidate.leaf);
+    if (distance !== undefined) {
+      scored.push({ suggestion: candidate.suggestion, distance });
     }
   }
-  return [...unique.values()]
-    .map((candidate) => ({ candidate, distance: leven(name, candidate.leaf) }))
-    .filter(({ candidate, distance }) => distance <= maxDistance(candidate.leaf))
-    .sort((left, right) =>
-      left.distance === right.distance
-        ? left.candidate.suggestion < right.candidate.suggestion
-          ? -1
-          : 1
-        : left.distance - right.distance,
-    )
-    .slice(0, limit)
-    .map(({ candidate }) => candidate.suggestion);
+  scored.sort((left, right) =>
+    left.distance === right.distance
+      ? left.suggestion < right.suggestion
+        ? -1
+        : 1
+      : left.distance - right.distance,
+  );
+  return scored.slice(0, limit).map(({ suggestion }) => suggestion);
 }

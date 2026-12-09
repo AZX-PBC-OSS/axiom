@@ -152,6 +152,15 @@ describe('declared media constraints', () => {
     expect(diagnostics[0]).toContain(detail);
   });
 
+  it('bounds an over-long malformed accept entry in SCHEMA_INVALID output', () => {
+    const longAccept = `bad_${'m'.repeat(80)}_tail`;
+    const diagnostics = diagnosticsOf([photo({ accept: [longAccept] })]);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toContain('SCHEMA_INVALID');
+    expect(diagnostics[0]).toContain(`"bad_${'m'.repeat(60)}..."`);
+    expect(diagnostics[0]).not.toContain('_tail');
+  });
+
   it.each([
     ['a string field', { fieldId: 'f_photo', primitive: 'string', control: 'text' }],
     [

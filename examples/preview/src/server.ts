@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import {
   canonicalizeRestricted,
   evaluate,
@@ -16,6 +16,7 @@ import { compileDocumentFile, editableAccess, formatDiagnostic } from './compile
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { previewPage } from './page';
 import type { SubmitAnswer } from './protocol';
+import { terminalText } from './terminal';
 
 /**
  * The preview server: compile one draft, serve it through Vite, and decide one submit.
@@ -33,7 +34,7 @@ export class PreviewCompileError extends Error {
   constructor(documentPath: string, diagnostics: readonly SchemaDiagnostic[]) {
     super(
       [
-        `${documentPath} does not compile, so there is no form to serve:`,
+        `${terminalText(documentPath)} does not compile, so there is no form to serve:`,
         ...diagnostics.map((diagnostic) => `  ${formatDiagnostic(diagnostic)}`),
       ].join('\n'),
     );
@@ -126,7 +127,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   if (!compiled.ok) throw new PreviewCompileError(options.documentPath, compiled.diagnostics);
   const write = options.write ?? ((text: string) => process.stdout.write(text));
   const log = options.log ?? ((text: string) => process.stderr.write(text));
-  const style = await readFile(new URL('./style.css', import.meta.url), 'utf8');
+  const style = await readFile(resolve(import.meta.dirname, 'style.css'), 'utf8');
   const access = editableAccess(compiled.artifact);
   const payload = {
     documentPath: options.documentPath,
@@ -143,7 +144,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     configFile: false,
     // The page's own entry is `src/client.tsx` below this root; the shared renderer is resolved
     // through the workspace package, so the preview and the Web example paint one adapter.
-    root: fileURLToPath(new URL('../', import.meta.url)),
+    root: resolve(import.meta.dirname, '..'),
     appType: 'custom',
     logLevel: 'error',
     plugins: [react()],
@@ -202,7 +203,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   });
   const url = `http://${host}:${String(port)}/`;
   log(
-    `Axiom preview (development aid) — ${options.documentPath}\n` +
+    `Axiom preview (development aid): ${terminalText(options.documentPath)}\n` +
       `  serving ${url}\n` +
       `  read_write on every declared field; no persistence, no auth, loopback only.\n` +
       `  Ctrl-C stops it. Submit prints the canonical report here.\n`,

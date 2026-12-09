@@ -1379,3 +1379,193 @@ describe('document paths a card reader cannot place', () => {
     expect(unattachedDiagnostics(document, [diagnostic])).toEqual([diagnostic]);
   });
 });
+
+describe('bounded option refusal details', () => {
+  function storeWithOptions(codes: readonly string[]): AuthoringStore {
+    const store = createAuthoringStore(emptyFourLocale());
+    const added = store.dispatch({
+      kind: 'addField',
+      field: {
+        fieldId: 'f_plan',
+        label: 'Plan',
+        primitive: 'string',
+        control: 'select',
+        options: codes.map((code, index) => ({ code, label: `Option ${String(index)}` })),
+      },
+    });
+    expect(added.ok).toBe(true);
+    return store;
+  }
+
+  it('bounds over-long option codes on empty-domain, non-empty-domain, and already-deprecated refusals', () => {
+    const longMissing = `${'m'.repeat(70)}_missing_tail`;
+    const longDeclared = `${'d'.repeat(70)}_declared_tail`;
+
+    const noDomainStore = measureStore();
+    const emptyDomain = noDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_measure',
+      code: longMissing,
+    });
+    expect(emptyDomain.ok).toBe(false);
+    if (!emptyDomain.ok) {
+      expect(emptyDomain.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(emptyDomain.refusal.detail).toContain(`\`${'m'.repeat(64)}...\``);
+      expect(emptyDomain.refusal.detail).not.toContain('_missing_tail');
+    }
+
+    const withDomainStore = storeWithOptions([longDeclared]);
+    const unknown = withDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: longMissing,
+    });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) {
+      expect(unknown.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(unknown.refusal.detail).toContain(`\`${'m'.repeat(64)}...\``);
+      expect(unknown.refusal.detail).toContain(`\`${'d'.repeat(64)}...\``);
+      expect(unknown.refusal.detail).not.toContain('_missing_tail');
+      expect(unknown.refusal.detail).not.toContain('_declared_tail');
+    }
+
+    expect(
+      withDomainStore.dispatch({ kind: 'deprecateOption', fieldId: 'f_plan', code: longDeclared })
+        .ok,
+    ).toBe(true);
+    const alreadyDeprecated = withDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: longDeclared,
+    });
+    expect(alreadyDeprecated.ok).toBe(false);
+    if (!alreadyDeprecated.ok) {
+      expect(alreadyDeprecated.refusal.code).toBe('ALREADY_DEPRECATED');
+      expect(alreadyDeprecated.refusal.detail).toContain(`\`${'d'.repeat(64)}...\``);
+      expect(alreadyDeprecated.refusal.detail).not.toContain('_declared_tail');
+    }
+  });
+
+  it('caps wide option domains at 12 inline entries and leaves exact-12 domains uncapped', () => {
+    const exactCodes = Array.from(
+      { length: 12 },
+      (_, index) => `opt_${String(index).padStart(2, '0')}`,
+    );
+    const exactStore = storeWithOptions(exactCodes);
+    const exactRefusal = exactStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: 'missing',
+    });
+    expect(exactRefusal.ok).toBe(false);
+    if (!exactRefusal.ok) {
+      expect(exactRefusal.refusal.code).toBe('UNKNOWN_OPTION');
+      for (const code of exactCodes) {
+        expect(exactRefusal.refusal.detail).toContain(`\`${code}\``);
+      }
+      expect(exactRefusal.refusal.detail).not.toContain('more');
+    }
+
+    const wideCodes = Array.from(
+      { length: 15 },
+      (_, index) => `opt_${String(index).padStart(2, '0')}`,
+    );
+    const wideStore = storeWithOptions(wideCodes);
+    const wideRefusal = wideStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: 'missing',
+    });
+    expect(wideRefusal.ok).toBe(false);
+    if (!wideRefusal.ok) {
+      expect(wideRefusal.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(wideRefusal.refusal.detail).toContain('`opt_00`');
+      expect(wideRefusal.refusal.detail).toContain('`opt_11`');
+      expect(wideRefusal.refusal.detail).toContain(', and 3 more');
+      expect(wideRefusal.refusal.detail).not.toContain('opt_12');
+      expect(wideRefusal.refusal.detail).not.toContain('opt_14');
+    }
+  });
+
+  it('bounds over-long duplicate option codes on addOption refusals', () => {
+    const longDuplicate = `${'x'.repeat(70)}_dup_tail`;
+    const store = storeWithOptions(['initial']);
+
+    expect(
+      store.dispatch({
+        kind: 'addOption',
+        fieldId: 'f_plan',
+        code: longDuplicate,
+        label: 'First',
+      }).ok,
+    ).toBe(true);
+
+    const duplicate = store.dispatch({
+      kind: 'addOption',
+      fieldId: 'f_plan',
+      code: longDuplicate,
+      label: 'Second',
+    });
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) {
+      expect(duplicate.refusal.code).toBe('DUPLICATE_ID');
+      expect(duplicate.refusal.detail).toContain(`\`${'x'.repeat(64)}...\``);
+      expect(duplicate.refusal.detail).not.toContain('_dup_tail');
+    }
+  });
+
+  it('preserves astral surrogate pairs at the 64-code-point refusal boundary', () => {
+    const astralCode = `${'a'.repeat(63)}\u{1F600}Z`;
+    expect(Array.from(astralCode)).toHaveLength(65);
+
+    const store = measureStore();
+    const refused = store.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_measure',
+      code: astralCode,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(refused.refusal.detail).toContain(`\`${'a'.repeat(63)}\u{1F600}...\``);
+      expect(refused.refusal.detail).not.toContain('\u{1F600}Z');
+      const hasLoneSurrogate = Array.from(refused.refusal.detail).some((character) => {
+        const codePoint = character.codePointAt(0) ?? 0;
+        return codePoint >= 0xd800 && codePoint <= 0xdfff;
+      });
+      expect(hasLoneSurrogate).toBe(false);
+    }
+  });
+
+  it('bounds over-long invalid duration option codes through parseCommand and store.dispatch', () => {
+    const longInvalid = `${'u'.repeat(70)}_tail`;
+    const command: AuthoringCommand = {
+      kind: 'addField',
+      field: {
+        fieldId: 'f_wait',
+        label: 'Wait',
+        primitive: 'duration',
+        control: 'select',
+        unit: 'minutes',
+        options: [{ code: longInvalid, label: 'Invalid' }],
+      },
+    };
+
+    const parsed = parseCommand(command);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(parsed.refusal.detail).toContain(`\`${'u'.repeat(64)}...\``);
+      expect(parsed.refusal.detail).not.toContain('_tail');
+    }
+
+    const store = createAuthoringStore(emptyFourLocale());
+    const dispatched = store.dispatch(command);
+    expect(dispatched.ok).toBe(false);
+    if (!dispatched.ok) {
+      expect(dispatched.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(dispatched.refusal.detail).toContain(`\`${'u'.repeat(64)}...\``);
+      expect(dispatched.refusal.detail).not.toContain('_tail');
+    }
+  });
+});

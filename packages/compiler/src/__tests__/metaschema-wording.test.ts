@@ -133,4 +133,20 @@ describe('the metaschema refusal in the words an author acts on', () => {
       'the text must match ^[a-z][a-z0-9_]{0,63}$ — a lower-case identifier: a letter first, then lower-case letters, digits or underscores',
     );
   });
+
+  it.each(['unevaluatedProperties', 'additionalProperties'] as const)(
+    'bounds an over-long astral member name on direct %s diagnostics',
+    (keyword) => {
+      const prefix = `${'m'.repeat(63)}\u{1F600}`;
+      const longMember = `${prefix}${'z'.repeat(100)}`;
+      const diagnostic = diagnosticOf({
+        keyword,
+        keywordLocation: '#/$defs/example',
+        error: `Property "${longMember}" does not match schema.`,
+      });
+      expect(diagnostic.detail).toBe(
+        `\`${prefix}...\` is not a member of this object; remove it or use an admitted member.`,
+      );
+    },
+  );
 });

@@ -4,6 +4,7 @@ import type {
   DatasetDiagnosticCode,
   SchemaDiagnostic,
 } from '@azx-pbc/axiom-compiler';
+import type { AuthoringOption } from '../schema/document.js';
 
 /**
  * The closed set of reasons an authoring store refuses a change.
@@ -290,7 +291,7 @@ export function datasetRefusal(
  * `compileDataset` also reads CSV, which states `INVALID_HEADER` and `CSV_BOUNDS`, and
  * `compileDatasetInstallation` states `OVERLAPPING_WINDOW` for a set of individually valid tables.
  * Neither door is this store's: `checkDatasetCandidate` and `readDatasetDocument` compile one JSON
- * table, so the refusal mapping is total over these six and never sees the other three.
+ * table, so the refusal mapping is total over these seven codes and never sees the other three.
  */
 type DatasetDocumentDiagnosticCode = Exclude<
   DatasetDiagnosticCode,
@@ -310,7 +311,7 @@ function isDatasetDocumentDiagnosticCode(
  * else. A row diagnostic is a 1-based table row rather than an id, and its detail already names the
  * row it found; the declared column travels structurally because the diagnostic states it. The code
  * is the compiler's own reason: a duplicate identifier or key stays that reason, an uncanonical
- * cell stays `INVALID_CELL`, and a table-level semantic complaint is the candidate's structure.
+ * cell stays `INVALID_CELL`, and a table-level semantic or bounds complaint is the candidate's structure.
  */
 export function datasetDiagnosticRefusal(diagnostic: DatasetDiagnostic): AuthoringRefusal {
   const subject: DatasetRefusalSubject =
@@ -330,6 +331,7 @@ export function datasetDiagnosticRefusal(diagnostic: DatasetDiagnostic): Authori
       return datasetRefusal('INVALID_CELL', diagnostic.path, diagnostic.detail, subject);
     case 'INVALID_ROW':
       return datasetRefusal('INVALID_ROW', diagnostic.path, diagnostic.detail, subject);
+    case 'DATASET_BOUNDS':
     case 'DATASET_INVALID':
     case 'JSON_INGEST_ERROR':
       return datasetRefusal('INVALID_STRUCTURE', diagnostic.path, diagnostic.detail, subject);
@@ -352,4 +354,37 @@ export function closedShapeRefusal(diagnostic: SchemaDiagnostic): AuthoringRefus
     diagnostic.keyword === 'additionalProperties'
     ? authoringRefusal('UNKNOWN_PROPERTY', diagnostic.path, diagnostic.detail)
     : authoringRefusal('INVALID_STRUCTURE', diagnostic.path, diagnostic.detail);
+}
+
+/** Maximum Unicode code points preserved when echoing an untrusted option code in refusals. */
+const MAX_REFUSAL_LABEL_CODE_POINTS = 64;
+
+/** Maximum declared options listed inline in an option-domain refusal before summarizing. */
+const MAX_REFUSAL_LIST_ITEMS = 12;
+
+/**
+ * Truncates an untrusted refusal label to `MAX_REFUSAL_LABEL_CODE_POINTS` Unicode code points
+ * plus `...` without splitting UTF-16 surrogate pairs.
+ */
+export function boundedRefusalLabel(text: string): string {
+  if (text.length <= MAX_REFUSAL_LABEL_CODE_POINTS) return text;
+  let offset = 0;
+  let count = 0;
+  while (offset < text.length && count < MAX_REFUSAL_LABEL_CODE_POINTS) {
+    const cp = text.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  if (offset >= text.length) return text;
+  return `${text.slice(0, offset)}...`;
+}
+
+/** Formats declared option codes as bounded backtick labels, capping inline entries at 12. */
+export function boundedOptionDomain(options: readonly AuthoringOption[]): string {
+  const shown = options
+    .slice(0, MAX_REFUSAL_LIST_ITEMS)
+    .map((declared) => `\`${boundedRefusalLabel(String(declared.code))}\``)
+    .join(', ');
+  if (options.length <= MAX_REFUSAL_LIST_ITEMS) return shown;
+  return `${shown}, and ${String(options.length - MAX_REFUSAL_LIST_ITEMS)} more`;
 }

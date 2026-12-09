@@ -120,6 +120,15 @@ describe('the quantity declaration', () => {
     expect(diagnostic).toContain('SCHEMA_INVALID');
     expect(diagnostic).toContain('domain of a `quantity` declaration');
   });
+
+  it('bounds an over-long malformed units entry in SCHEMA_INVALID output', () => {
+    const longUnit = `BAD_${'u'.repeat(80)}_tail`;
+    const [diagnostic] = diagnosticsOf([quantity({ units: [longUnit] })]);
+    expect(diagnostic).toBeDefined();
+    expect(diagnostic).toContain('SCHEMA_INVALID');
+    expect(diagnostic).toContain(`"BAD_${'u'.repeat(60)}..."`);
+    expect(diagnostic).not.toContain('_tail');
+  });
 });
 
 describe('the quantity type', () => {

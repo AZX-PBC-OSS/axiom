@@ -88,6 +88,10 @@ export function evaluateItemRule(
   if (addressing.outcome !== 'addressed') {
     return [identityRefusalResult(state, rule, field, addressing)];
   }
+  // An item rule answers once per row, so its row count is the block of report entries it is
+  // about to allocate. Checking before mapping keys or row wrappers refuses an over-ceiling
+  // array before allocating row-key, row-wrapper, or report arrays.
+  state.evaluator.ensureDecisionRoom(array.value.length, 'item rule');
   const rowKeys = addressing.rows.map((row) => row.rowKey);
   // A declared row is a closed record: its members are the array's declared fields, in
   // declaration order, whether or not this row stated each one. Carrying them lets an item
@@ -102,10 +106,6 @@ export function evaluateItemRule(
           closedMembers: rowMemberNames,
         };
   });
-  // An item rule answers once per row, so its row count is the block of report entries it is
-  // about to allocate. The check runs before the first result exists: a hostile record is
-  // refused here rather than after a result per row has been built.
-  state.evaluator.ensureDecisionRoom(elements.length, 'item rule');
   // The read states the members each row withheld, including sideband a computed writer carried
   // through the overlay. A row no longer carries those members, so the binder must answer
   // `UNKNOWN` rather than the absence their removal would state. The ordered array aligns with
@@ -220,9 +220,13 @@ function duplicateRowResults(
     return [outcomeResult(state, rule, 'UNKNOWN')];
   }
   const status: Outcome = rule.kind === 'validate' ? 'FAIL' : 'UNKNOWN';
-  // The duplicate path still produces one entry per offending row, so it is bounded by the
-  // same decision allowance before it allocates them.
-  state.evaluator.ensureDecisionRoom(items.length, 'item rule');
+  // The duplicate path produces one entry per offending duplicate row (or one fallback entry),
+  // so it reserves only that offending count rather than every row in the array.
+  let duplicateCount = 0;
+  for (const count of counts.values()) {
+    if (count >= 2) duplicateCount += count;
+  }
+  state.evaluator.ensureDecisionRoom(Math.max(1, duplicateCount), 'item rule');
   const results: RuleResult[] = [];
   for (let index = 0; index < items.length; index += 1) {
     const key = rowKeyOfItem(field, items, index, manifest);

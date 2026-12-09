@@ -24,8 +24,8 @@ import { SqliteOfflineStore } from '../offline/sqlite-store.js';
  * artifact is far inside that budget on this host, and cannot show that any device is. The
  * ceiling below is a hang and complexity guard, two orders of magnitude above the measured tail.
  * It runs in the isolated performance project via `pnpm perf:all` (an explicit observation lane,
- * not the cliff-only release gate), never in the default suite: it is a wall clock, and the
- * default suite asserts counts.
+ * distinct from the manual `pnpm perf` cliff lane), never in the default suite: it is a wall clock,
+ * and the default suite asserts counts.
  */
 
 const RECORD_DATE = '2026-09-01';

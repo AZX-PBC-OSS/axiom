@@ -13,13 +13,25 @@
  * - A `propertyNames` child is a property-name string appended to the container, not a node in
  *   the document, so it is folded into the container the caller can locate.
  * - A `false` leaf carries the innermost member refusal that the member wrapper above it names
- *   in prose, so it survives as the cause and the wrapper is dropped.
+ *   in prose, so it survives as the cause and the wrapper is dropped, except when a failing
+ *   `properties` sibling causes `unevaluatedProperties` to cascade a `false` leaf onto a valid
+ *   declared member.
  */
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { IDENTIFIER_PATTERN, metaschemaAt } from './pointer.js';
+import { notePropertyNameFoldVisit } from './measurement.js';
 import { SCHEMA_V1 } from './schema-v1.generated.js';
 import type { LocatedError } from './located.js';
-import { isPrefix, locate, locationKey, memberIndex, sameLocation } from './located.js';
+import {
+  isPrefix,
+  locate,
+  locationKey,
+  memberIndex,
+  parentLocationKey,
+  sameLocation,
+} from './located.js';
 import { applyUnionDecisions, decideUnions } from './unions.js';
 
 /**
@@ -47,37 +59,183 @@ const PASS_THROUGH_KEYWORDS: ReadonlySet<string> = new Set([
   'unevaluatedItems',
 ]);
 
-/**
- * Whether an error is the validator walking a `propertyNames` schema. Its instance location is
- * the property-name string appended to the container, which is not a node in the document: the
- * container is the only location a caller can underline or repair.
- */
-function isPropertyNameChild(child: LocatedError, owners: readonly LocatedError[]): boolean {
-  return owners.some(
-    (owner) =>
-      child.at.length === owner.at.length + 1 &&
-      sameLocation(child.at.slice(0, -1), owner.at) &&
-      child.unit.keywordLocation.startsWith(`${owner.unit.keywordLocation}/`),
-  );
+const PROPERTY_NAME_PREFIX = 'Property name "';
+const PROPERTY_NAME_SUFFIX = '" does not match schema.';
+
+function extractPropertyName(error: string): string | undefined {
+  if (!error.startsWith(PROPERTY_NAME_PREFIX) || !error.endsWith(PROPERTY_NAME_SUFFIX)) {
+    return undefined;
+  }
+  return error.slice(PROPERTY_NAME_PREFIX.length, error.length - PROPERTY_NAME_SUFFIX.length);
+}
+
+function boundedPropertyNameError(error: string, rawName: string | undefined): string {
+  if (rawName === undefined) return error;
+  const bounded = boundedDiagnosticLabel(rawName);
+  if (bounded === rawName) return error;
+  return `${PROPERTY_NAME_PREFIX}${bounded}${PROPERTY_NAME_SUFFIX}`;
+}
+
+interface OwnerEntry {
+  readonly prefix: string;
+  readonly key: string;
+}
+
+interface ChildSlot {
+  readonly first: LocatedError;
+  firstCause: LocatedError | undefined;
+}
+
+interface OwnerChildren {
+  readonly all: ChildSlot;
+  readonly byName: Map<string, ChildSlot>;
+}
+
+function recordChildSlot(
+  slot: ChildSlot | undefined,
+  candidate: LocatedError,
+  isCause: boolean,
+): ChildSlot {
+  if (slot === undefined) {
+    return { first: candidate, firstCause: isCause ? candidate : undefined };
+  }
+  if (slot.firstCause === undefined && isCause) {
+    slot.firstCause = candidate;
+  }
+  return slot;
 }
 
 /**
  * Every reason with each `propertyNames` child folded into its container: the container is
  * kept, with the child's own refusal appended so the message still names what the name missed,
  * and the property-name location is dropped.
+ *
+ * Children are indexed once by `(parentLocation, ownerKeywordLocation)` and member name so
+ * folding stays linear even when one container has thousands of illegal property names.
  */
-function foldPropertyNames(located: readonly LocatedError[]): readonly LocatedError[] {
-  const owners = located.filter(({ unit }) => unit.keyword === 'propertyNames');
-  if (owners.length === 0) return located;
-  return located.flatMap((entry) => {
-    if (isPropertyNameChild(entry, owners)) return [];
-    if (entry.unit.keyword !== 'propertyNames') return [entry];
-    const child = located.find((candidate) => isPropertyNameChild(candidate, [entry]));
-    if (child === undefined) return [entry];
-    return [
-      { unit: { ...entry.unit, error: `${entry.unit.error} ${child.unit.error}` }, at: entry.at },
-    ];
-  });
+function foldPropertyNames(
+  located: readonly LocatedError[],
+  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  schema: Schema,
+): readonly LocatedError[] {
+  // Precompute each unique `(parentKey, keywordLocation)` prefix and bucket key once so
+  // Passes 2 and 3 avoid per-entry template allocations.
+  const ownersByParent = new Map<string, Map<string, OwnerEntry>>();
+  const ownerKeyByIndex: (string | undefined)[] = new Array<string | undefined>(located.length);
+  for (let i = 0; i < located.length; i += 1) {
+    const entry = located[i];
+    if (entry === undefined || entry.unit.keyword !== 'propertyNames') continue;
+    const parentKey = locationKey(entry.at);
+    let byKwLoc = ownersByParent.get(parentKey);
+    if (byKwLoc === undefined) {
+      byKwLoc = new Map<string, OwnerEntry>();
+      ownersByParent.set(parentKey, byKwLoc);
+    }
+    const kwLoc = entry.unit.keywordLocation;
+    let ownerEntry = byKwLoc.get(kwLoc);
+    if (ownerEntry === undefined) {
+      const prefix = `${kwLoc}/`;
+      ownerEntry = { prefix, key: `${parentKey}\0${prefix}` };
+      byKwLoc.set(kwLoc, ownerEntry);
+    }
+    ownerKeyByIndex[i] = ownerEntry.key;
+  }
+  if (ownersByParent.size === 0) return located;
+
+  const ownerListsByParent = new Map<string, readonly OwnerEntry[]>();
+  for (const [parentKey, byKwLoc] of ownersByParent) {
+    ownerListsByParent.set(parentKey, Array.from(byKwLoc.values()));
+  }
+
+  // Dense byte flags avoid boxed-number Set hashing on `0..located.length - 1`.
+  const isChild = new Uint8Array(located.length);
+  const childrenByOwner = new Map<string, OwnerChildren>();
+  for (let i = 0; i < located.length; i += 1) {
+    const entry = located[i];
+    if (entry === undefined) continue;
+    notePropertyNameFoldVisit();
+    if (entry.at.length === 0) continue;
+    const owners = ownerListsByParent.get(parentLocationKey(entry.at));
+    if (owners === undefined) continue;
+    const memberName = entry.at[entry.at.length - 1];
+    const isCause = !PASS_THROUGH_KEYWORDS.has(entry.unit.keyword);
+    for (const owner of owners) {
+      notePropertyNameFoldVisit();
+      if (!entry.unit.keywordLocation.startsWith(owner.prefix)) continue;
+      isChild[i] = 1;
+      const bucket = childrenByOwner.get(owner.key);
+      if (bucket === undefined) {
+        const byName = new Map<string, ChildSlot>();
+        if (memberName !== undefined) {
+          byName.set(memberName, recordChildSlot(undefined, entry, isCause));
+        }
+        childrenByOwner.set(owner.key, {
+          all: recordChildSlot(undefined, entry, isCause),
+          byName,
+        });
+      } else {
+        recordChildSlot(bucket.all, entry, isCause);
+        if (memberName !== undefined) {
+          const existingName = bucket.byName.get(memberName);
+          if (existingName === undefined) {
+            bucket.byName.set(memberName, recordChildSlot(undefined, entry, isCause));
+          } else {
+            recordChildSlot(existingName, entry, isCause);
+          }
+        }
+      }
+    }
+  }
+
+  const folded: LocatedError[] = [];
+  for (let i = 0; i < located.length; i += 1) {
+    if (isChild[i] === 1) continue;
+    const entry = located[i];
+    if (entry === undefined) continue;
+    const ownerKey = ownerKeyByIndex[i];
+    if (ownerKey === undefined) {
+      folded.push(entry);
+      continue;
+    }
+    notePropertyNameFoldVisit();
+    const rawName = extractPropertyName(entry.unit.error);
+    const ownerError = boundedPropertyNameError(entry.unit.error, rawName);
+    const bucket = childrenByOwner.get(ownerKey);
+    const slot =
+      bucket === undefined
+        ? undefined
+        : ((rawName === undefined ? undefined : bucket.byName.get(rawName)) ?? bucket.all);
+    const child = slot === undefined ? undefined : (slot.firstCause ?? slot.first);
+    if (child === undefined) {
+      folded.push({ unit: { ...entry.unit, error: ownerError }, at: entry.at });
+      continue;
+    }
+    const childCause = causeOf(child.unit, child.at, members, schema, 'member name');
+    folded.push({
+      unit: { ...entry.unit, error: `${ownerError} ${childCause.error}` },
+      at: entry.at,
+    });
+  }
+  return folded;
+}
+
+function findMemberWrapper(
+  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  parentKey: string,
+  rawMember: string,
+): OutputUnit | undefined {
+  // The validator quotes the member's own spelling, not its JSON escape, so the name is
+  // matched as it appears in the document (`Property "extra" does not match ...`).
+  // Prefer a non-`unevaluatedProperties` wrapper so a genuine `properties: false` refusal never
+  // depends on validator emission order.
+  const quoted = `"${rawMember}"`;
+  let fallback: OutputUnit | undefined;
+  for (const candidate of members.get(parentKey) ?? []) {
+    if (!candidate.error.includes(quoted)) continue;
+    if (candidate.keyword !== 'unevaluatedProperties') return candidate;
+    fallback ??= candidate;
+  }
+  return fallback;
 }
 
 /**
@@ -90,13 +248,18 @@ function causeOf(
   at: readonly string[],
   members: ReadonlyMap<string, readonly OutputUnit[]>,
   schema: Schema,
+  subject: 'value' | 'member name' = 'value',
 ): OutputUnit {
   if (unit.keyword === 'pattern') {
     // The keyword location points at the pattern itself, so the bound is the value there.
     if (metaschemaAt(unit.keywordLocation, schema) === IDENTIFIER_PATTERN) {
+      const error =
+        subject === 'member name'
+          ? `the member name must match ${IDENTIFIER_PATTERN}: a lower-case identifier (a letter first, then lower-case letters, digits or underscores)`
+          : `the value must match ${IDENTIFIER_PATTERN} — a lower-case identifier: a letter first, then lower-case letters, digits or underscores`;
       return {
         ...unit,
-        error: `the value must match ${IDENTIFIER_PATTERN} — a lower-case identifier: a letter first, then lower-case letters, digits or underscores`,
+        error,
       };
     }
     return unit;
@@ -107,18 +270,20 @@ function causeOf(
   // by the member its message names: an object can refuse several members at once, and the
   // message about one of them says nothing about another.
   if (unit.keyword !== 'false') return unit;
-  // The validator quotes the member's own spelling, not its JSON escape, so the name is
-  // matched as it appears in the document (`Property "extra" does not match …`).
-  const member = `"${at[at.length - 1] ?? ''}"`;
-  const container = members
-    .get(locationKey(at.slice(0, -1)))
-    ?.find((candidate) => candidate.error.includes(member));
+  const rawMember = at[at.length - 1] ?? '';
+  const member = `"${rawMember}"`;
+  const container = findMemberWrapper(members, parentLocationKey(at), rawMember);
   if (container === undefined) return unit;
+  const boundedMember = boundedDiagnosticLabel(rawMember);
+  const error =
+    boundedMember === rawMember
+      ? container.error
+      : container.error.replace(member, () => `"${boundedMember}"`);
   return {
     ...unit,
     keyword: container.keyword,
     keywordLocation: container.keywordLocation,
-    error: container.error,
+    error,
   };
 }
 
@@ -129,9 +294,29 @@ function causeOf(
 function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonly OutputUnit[] {
   const located = locate(errors);
   const members = memberIndex(located);
-  const adjusted = foldPropertyNames(located);
+  const adjusted = foldPropertyNames(located, members, schema);
   const decisions = decideUnions(adjusted, schema);
   const independent = applyUnionDecisions(adjusted, decisions);
+  // Precompute members declared (not forbidden with `false`) by failing `properties` subschemas.
+  // In Draft 2020-12 `allOf`/`if`/`then` + sibling `unevaluatedProperties: false`, a failing
+  // `then` discards its `properties` annotations and causes `unevaluatedProperties` to emit
+  // cascading `false` leaves on valid declared siblings.
+  const declaredByFailingProperties = new Map<string, Set<string>>();
+  for (const entry of independent) {
+    if (entry.unit.keyword !== 'properties') continue;
+    const props = metaschemaAt(entry.unit.keywordLocation, schema);
+    if (!isRecord(props)) continue;
+    const key = locationKey(entry.at);
+    let names = declaredByFailingProperties.get(key);
+    for (const [member, subschema] of Object.entries(props)) {
+      if (subschema === false) continue;
+      if (names === undefined) {
+        names = new Set<string>();
+        declaredByFailingProperties.set(key, names);
+      }
+      names.add(member);
+    }
+  }
   // A `false` leaf carries the innermost member refusal; it counts as a cause even though the
   // wrapper at the same location names it in prose.
   const causes = independent.filter(({ unit }) => !PASS_THROUGH_KEYWORDS.has(unit.keyword));
@@ -150,7 +335,18 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
       const beneath = causes.some(
         (cause) => cause !== entry && isPrefix(at, cause.at) && !sameLocation(at, cause.at),
       );
-      return !beside && !beneath;
+      if (beside || beneath) return false;
+      const rawMember = at[at.length - 1];
+      if (rawMember !== undefined) {
+        const parentKey = parentLocationKey(at);
+        if (declaredByFailingProperties.get(parentKey)?.has(rawMember)) {
+          const wrapper = findMemberWrapper(members, parentKey, rawMember);
+          // `findMemberWrapper` prefers a specific wrapper over `unevaluatedProperties`,
+          // distinguishing a cascade from a genuine `properties: false` member refusal.
+          if (wrapper?.keyword === 'unevaluatedProperties') return false;
+        }
+      }
+      return true;
     }
     return true;
   });

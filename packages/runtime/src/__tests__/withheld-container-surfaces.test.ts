@@ -23,9 +23,10 @@ import type {
  * Row identity is a record value in two of three identity modes, and the rows a masked, hidden
  * or stored-`write_only` container holds are facts about values this device may not read. So is
  * their number: `count()` over the container, the rows an item rule would key, and the readout a
- * layout card renders are all derived from the same withheld list. This file walks every surface
- * the engine emits — report, diagnostics, explanation, presentation, submission projection and
- * the derived state — with one sentinel per position, so a surface that spells one fails here.
+ * layout card renders are all derived from the same withheld list. This file walks every
+ * access-filtered surface the engine emits (report, diagnostics, explanation, presentation,
+ * submission projection, and derived state, excluding unfiltered host persistence doors) with one
+ * sentinel per position, so a surface that spells one fails here.
  */
 
 const KEY = 'MARKER-row-key-4c1a';
@@ -290,7 +291,8 @@ describe('no surface spells a withheld container', () => {
       expect(container?.rows).toEqual([]);
       expect(spellingRows(state)).toEqual([]);
 
-      // The engine's surfaces, including one binding and the pass trace.
+      // The engine's access-filtered and derived surfaces, including bindings and the pass trace.
+      // Natural-keyed arrays never populate the host row manifest.
       const engine = createEngine(compiled, { input, ports: {} });
       for (const [surface, bytes] of [
         ['engine form', canonicalizeRestricted(engine.getFormState())],
@@ -301,14 +303,91 @@ describe('no surface spells a withheld container', () => {
         ['engine explanation', canonicalizeRestricted(engine.explainField('f_rows'))],
         ['engine member explanation', canonicalizeRestricted(engine.explainField('f_cell'))],
         ['engine submission', canonicalizeRestricted(engine.exportSubmission())],
-        ['engine manifest', JSON.stringify(engine.rowManifest())],
       ] as const) {
         expectNoSentinel(surface, bytes);
       }
+      expect(engine.rowManifest()).toEqual({});
       expect(engine.getField('f_rows').addressableRows).toEqual([]);
       expect(engine.getField('f_cell').rows).toEqual([]);
       // A caller's guessed key names no row of committed state.
       expect(() => engine.getField('f_rows', KEY)).toThrow(/no row/u);
+    },
+  );
+
+  it.each(['masked', 'hidden', 'write_only'] as const)(
+    'withholds assigned row ids from derived surfaces while retaining host persistence doors for a %s container',
+    (access) => {
+      const assignedFirst = 'MARKER-assigned-row-3f1c';
+      const assignedSecond = 'MARKER-assigned-row-8a4d';
+      const assignedSchema: CompiledSchema = {
+        ...schema(),
+        schemaId: 'withheld_assigned_container_surfaces',
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            fields: [
+              { fieldId: 'f_key', primitive: 'string', control: 'text' },
+              { fieldId: 'f_cell', primitive: 'string', control: 'text' },
+              {
+                fieldId: 'f_box',
+                primitive: 'record',
+                fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
+              },
+              {
+                fieldId: 'f_inner',
+                primitive: 'array',
+                items: { primitive: 'string' },
+                control: 'text',
+              },
+            ],
+          },
+          { fieldId: 'f_echo', primitive: 'string', control: 'text' },
+        ],
+      };
+      const input = overlaid(access);
+      const identity = { f_rows: [assignedFirst, assignedSecond] } as const;
+      const engine = createEngine(assignedSchema, {
+        input,
+        identity,
+        ports: { idFactory: () => 'unused-id' },
+      });
+
+      const expectNoAssignedSentinel = (surface: string, text: string): void => {
+        expectNoSentinel(surface, text);
+        expect(text, `${surface} spells the first assigned row id`).not.toContain(assignedFirst);
+        expect(text, `${surface} spells the second assigned row id`).not.toContain(assignedSecond);
+      };
+
+      // Every access-filtered, derived, control, report, presentation, and submission surface
+      // must withhold both row values and assigned row ids.
+      for (const [surface, bytes] of [
+        ['assigned engine form', canonicalizeRestricted(engine.getFormState())],
+        ['assigned engine report', canonicalizeRestricted(engine.report())],
+        ['assigned engine pass', canonicalizeRestricted(engine.lastPass())],
+        ['assigned engine binding', canonicalizeRestricted(engine.getField('f_rows'))],
+        ['assigned engine member binding', canonicalizeRestricted(engine.getField('f_cell'))],
+        ['assigned engine explanation', canonicalizeRestricted(engine.explainField('f_rows'))],
+        [
+          'assigned engine member explanation',
+          canonicalizeRestricted(engine.explainField('f_cell')),
+        ],
+        ['assigned engine submission', canonicalizeRestricted(engine.exportSubmission())],
+        [
+          'assigned presentation',
+          canonicalizeRestricted(evaluatePresentation(assignedSchema, input)),
+        ],
+      ] as const) {
+        expectNoAssignedSentinel(surface, bytes);
+      }
+      expect(engine.getField('f_rows').addressableRows).toEqual([]);
+      expect(engine.getField('f_cell').rows).toEqual([]);
+      expect(() => engine.getField('f_rows', assignedFirst)).toThrow(/no row/u);
+
+      // Host session persistence doors remain unfiltered so saved drafts replay losslessly.
+      expect(engine.values()).toEqual(VALUES);
+      expect(engine.rowManifest()).toEqual({ f_rows: [assignedFirst, assignedSecond] });
     },
   );
 

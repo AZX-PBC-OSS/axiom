@@ -329,6 +329,32 @@ describe('the declared locale set', () => {
 
     expect(diagnosticsOf(pluralDocument(['en', 'ar']))).toEqual([]);
   });
+
+  it('bounds an over-long invalid plural branch key in MESSAGE_COMPILE_ERROR', () => {
+    const longBranch = `=0${'0'.repeat(80)}987654321`;
+    const document = pluralDocument(['en']);
+    document.messages['validate.plural'] = {
+      en: `{n, plural, ${longBranch} {# one} other {# other}}`,
+    };
+    const error = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_COMPILE_ERROR');
+    expect(error).toBeDefined();
+    expect(error?.detail).toContain(`plural branch \`=0${'0'.repeat(62)}...\``);
+    expect(error?.detail).not.toContain('987654321');
+  });
+
+  it('bounds a long malformed ICU parser error detail to 256 code points plus ellipsis', () => {
+    const document = pluralDocument(['en']);
+    document.messages['validate.plural'] = {
+      en: `{x, select, a {${'q'.repeat(300)}_tail`,
+    };
+    const error = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_COMPILE_ERROR');
+    expect(error).toBeDefined();
+    expect(error?.detail.startsWith('Unexpected message end at line 1 col ')).toBe(true);
+    // 256-code-point cap plus '...'
+    expect(Array.from(error?.detail ?? '')).toHaveLength(259);
+    expect(error?.detail.endsWith('...')).toBe(true);
+    expect(error?.detail).not.toContain('_tail');
+  });
 });
 
 describe('message arguments in a params-less slot', () => {
@@ -602,6 +628,26 @@ describe('a select branch needs a declared option domain', () => {
     if (rule !== undefined) rule['params'] = { pick: 'f_choice' };
     expect(diagnosticsOf(document)).toEqual([]);
   });
+
+  it('caps wide unknown select branch lists in MESSAGE_BINDING and names the remainder', () => {
+    const document = selectDocument();
+    const rule = document.rules?.[0];
+    if (rule !== undefined) rule['params'] = { pick: 'f_choice' };
+    const branches = Array.from({ length: 25 }, (_, index) =>
+      index === 24 ? 'branch_24_tail' : `branch_${String(index).padStart(2, '0')}`,
+    );
+    const body = branches.map((branch) => `${branch} {${branch}}`).join(' ');
+    document.messages['validate.select'] = Object.fromEntries(
+      LOCALES.map((locale) => [locale, `{pick, select, ${body} other {Other}}`]),
+    );
+    const binding = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_BINDING');
+    expect(binding).toBeDefined();
+    expect(binding?.detail).toContain('`branch_00`');
+    expect(binding?.detail).toContain('`branch_11`');
+    expect(binding?.detail).toContain('and 13 more');
+    expect(binding?.detail).not.toContain('branch_12');
+    expect(binding?.detail).not.toContain('branch_24_tail');
+  });
 });
 
 describe('a message slot inside a nested declaration', () => {
@@ -715,6 +761,35 @@ describe('an unbound interpolated argument', () => {
     expect(detail).toContain('`params` holds one member per interpolated name');
     expect(detail).toContain('"n": "f_n"');
     expect(detail).toContain('remove `{n}`');
+  });
+
+  it('bounds over-long message keys and unbound interpolation names without quoting a truncated repair example', () => {
+    const longKey = `msg.${'k'.repeat(80)}.tail`;
+    const longParam = `${'p'.repeat(80)}tail`;
+    const document = baseDocument(['en']);
+    document.messages[longKey] = { en: `Value: {${longParam}}` };
+    document.rules = [
+      {
+        ruleId: 'r_choice_noted',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_choice',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: longKey,
+        expr: 'present(f_choice)',
+      },
+    ];
+    const binding = diagnosticsOf(document).filter((entry) => entry.code === 'MESSAGE_BINDING');
+    expect(binding).toHaveLength(1);
+    const detail = binding[0]?.detail ?? '';
+    expect(detail).toContain(`message \`msg.${'k'.repeat(60)}...\``);
+    expect(detail).toContain(`interpolates \`${'p'.repeat(64)}...\``);
+    expect(detail).not.toContain('tail');
+    expect(detail).toContain(
+      'bind the interpolated name there, or remove that placeholder from the message',
+    );
+    expect(detail).not.toMatch(/"[^"]*\.\.\."/);
   });
 });
 

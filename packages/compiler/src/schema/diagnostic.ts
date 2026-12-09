@@ -59,7 +59,13 @@ export interface SchemaDiagnostic {
   readonly code: SchemaDiagnosticCode;
   /** Where in the document, as `$.rules[0].expr`; `$` is the whole document. */
   readonly path: string;
-  /** The concrete cause, kept verbatim so a caller can report or log it unchanged. */
+  /**
+   * The concrete cause. Ordinary cause prose is preserved verbatim, while document-echoed
+   * labels and values may be bounded to 64 code points followed by `...` (up to 67 code
+   * points). `path` (and `instancePath`, when present) locates the refused document node
+   * rather than every separately echoed identifier; the raw text remains in the caller's
+   * document (or on dedicated structured fields such as `messageKey` when carried).
+   */
   readonly detail: string;
   /**
    * The metadata below is the same cause stated structurally, so a caller can act on a

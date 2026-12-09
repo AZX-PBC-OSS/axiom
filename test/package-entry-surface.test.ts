@@ -21,6 +21,7 @@ import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
 import type {
   BarcodeScanRequest,
@@ -32,6 +33,7 @@ import type {
 } from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
+import type { Engine } from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 
@@ -572,6 +574,15 @@ describe('the authoring surfaces door', () => {
 describe('the react host door', () => {
   it('publishes exactly the reviewed host exports', () => {
     expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
+  });
+
+  it('publishes the host row-manifest persistence doors as types', () => {
+    expectTypeOf<FormHandle['getRowManifest']>().toEqualTypeOf<
+      () => Readonly<Record<string, readonly string[]>>
+    >();
+    expectTypeOf<Engine['rowManifest']>().toEqualTypeOf<
+      () => Readonly<Record<string, readonly string[]>>
+    >();
   });
 
   it('planted extra export: a helper added to the door is reported by name', () => {

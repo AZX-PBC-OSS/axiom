@@ -12,10 +12,16 @@ import {
 import { indefiniteArticle } from '../article.js';
 import { documentPath } from '../document-path.js';
 import { closestNames } from '../expr/suggest.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { fieldDeclarations, listAt, textAt } from './document.js';
 import type { FieldDeclaration } from './document.js';
 import { noteWriterComparison } from './measurement.js';
+
+function boundedJsonValue(value: unknown): string {
+  if (typeof value === 'string') return JSON.stringify(boundedDiagnosticLabel(value));
+  return boundedDiagnosticLabel(JSON.stringify(value) ?? String(value));
+}
 
 /** Rule kinds that write a field, so two of them naming one field is conflict. */
 const WRITER_KINDS: ReadonlySet<string> = new Set(['compute', 'defaultCompute']);
@@ -175,13 +181,14 @@ function moneyDomainRefusals(
   const currency = holder['currency'];
   const scale = holder['scale'];
   if (primitive !== 'money') {
+    const primitiveLabel = boundedDiagnosticLabel(String(primitive));
     if (currency !== undefined) {
       refusals.push(
         memberRefusal(
           document,
           owner,
           'currency',
-          `\`currency\` is the domain of a \`money\` declaration; ${label} is \`${String(primitive)}\` — declare the money domain on a \`money\` root, or remove \`currency\``,
+          `\`currency\` is the domain of a \`money\` declaration; ${label} is \`${primitiveLabel}\` — declare the money domain on a \`money\` root, or remove \`currency\``,
           [],
         ),
       );
@@ -194,7 +201,7 @@ function moneyDomainRefusals(
           document,
           owner,
           'scale',
-          `\`scale\` is the domain of a \`money\` or \`quantity\` declaration; ${label} is \`${String(primitive)}\` — declare the domain on a measured root, or remove \`scale\``,
+          `\`scale\` is the domain of a \`money\` or \`quantity\` declaration; ${label} is \`${primitiveLabel}\` — declare the domain on a measured root, or remove \`scale\``,
           [],
         ),
       );
@@ -262,7 +269,7 @@ function quantityUnitsRefusals(
         locatedRefusal(
           document,
           at,
-          `\`units\` entry ${JSON.stringify(unit)} on \`quantity\` ${fieldId} is not a lower-case unit code; write one like \`sqm\`, \`lm\`, \`each\`, \`m3\` or \`kg\``,
+          `\`units\` entry ${boundedJsonValue(unit)} on \`quantity\` ${fieldId} is not a lower-case unit code; write one like \`sqm\`, \`lm\`, \`each\`, \`m3\` or \`kg\``,
         ),
       );
       return;
@@ -273,7 +280,7 @@ function quantityUnitsRefusals(
         locatedRefusal(
           document,
           [...owner, 'units'],
-          `\`units\` on \`quantity\` ${fieldId} lists \`${unit}\` twice (entries ${String(first)} and ${String(index)}); the unit set is a domain, so remove the duplicate`,
+          `\`units\` on \`quantity\` ${fieldId} lists \`${boundedDiagnosticLabel(unit)}\` twice (entries ${String(first)} and ${String(index)}); the unit set is a domain, so remove the duplicate`,
         ),
       );
       return;
@@ -307,7 +314,7 @@ function durationUnitRefusals(
       locatedRefusal(
         document,
         [...owner, 'unit'],
-        `\`unit\` on duration ${fieldId} is ${JSON.stringify(unit)}; a duration unit is \`minutes\`, \`hours\` or \`seconds\``,
+        `\`unit\` on duration ${fieldId} is ${boundedJsonValue(unit)}; a duration unit is \`minutes\`, \`hours\` or \`seconds\``,
       ),
     );
   }
@@ -336,7 +343,7 @@ function mediaConstraintRefusals(
     const kind =
       primitive === 'array'
         ? 'a list whose `items.primitive` is not `media_ref`'
-        : `${articleForPrimitive(primitive)} \`${String(primitive)}\` value`;
+        : `${articleForPrimitive(primitive)} \`${boundedDiagnosticLabel(String(primitive))}\` value`;
     refusals.push(
       memberRefusal(
         document,
@@ -369,7 +376,7 @@ function mediaConstraintRefusals(
             locatedRefusal(
               document,
               at,
-              `\`accept\` entry ${JSON.stringify(entry)} on field \`${fieldId}\` is not a media type or a leading-dot extension; write a lower-case media type such as \`image/png\` or \`image/*\`, or an extension such as \`.pdf\``,
+              `\`accept\` entry ${boundedJsonValue(entry)} on field \`${fieldId}\` is not a media type or a leading-dot extension; write a lower-case media type such as \`image/png\` or \`image/*\`, or an extension such as \`.pdf\``,
             ),
           );
           return;
@@ -380,7 +387,7 @@ function mediaConstraintRefusals(
             locatedRefusal(
               document,
               at,
-              `\`accept\` on field \`${fieldId}\` lists \`${canonical}\` twice (entries ${String(first)} and ${String(index)}); remove the duplicate, because one entry states the constraint`,
+              `\`accept\` on field \`${fieldId}\` lists \`${boundedDiagnosticLabel(canonical)}\` twice (entries ${String(first)} and ${String(index)}); remove the duplicate, because one entry states the constraint`,
             ),
           );
           return;
@@ -403,7 +410,7 @@ function mediaConstraintRefusals(
           document,
           owner,
           member,
-          `\`${member}\` on field \`${fieldId}\` is ${String(bound)}; a byte bound is a positive safe integer, so write a whole number of bytes such as \`5000000\``,
+          `\`${member}\` on field \`${fieldId}\` is ${boundedDiagnosticLabel(String(bound))}; a byte bound is a positive safe integer, so write a whole number of bytes such as \`5000000\``,
           [33],
         ),
       );
@@ -445,10 +452,7 @@ const OPTION_AVAILABILITY_MEMBERS = [
  * compiler could evaluate, so the sentence names the member and the repair instead of leaving the
  * author to infer it from the pair.
  */
-function optionAuthorityDetail(
-  field: Record<string, unknown>,
-  fieldId: string | undefined,
-): string {
+function optionAuthorityDetail(field: Record<string, unknown>, label: string): string {
   const stated = new Set<string>();
   for (const option of listAt(field, 'options')) {
     if (!isRecord(option)) continue;
@@ -459,7 +463,6 @@ function optionAuthorityDetail(
   if (stated.size === 0) {
     return '`options` and `optionSource` are two authorities for one value domain, not both: remove `options` to keep the dynamic source, or remove `optionSource` to keep the static list';
   }
-  const label = fieldId === undefined ? 'this field' : `field \`${fieldId}\``;
   return `${label} takes its codes from \`optionSource\` and its \`options\` state ${[...stated].join(', ')}; availability and alternatives are a declaration about codes the document declares, and a dynamically sourced code has none to evaluate — remove \`optionSource\` to keep the declared codes and their availability, or remove \`options\` and the availability they state to keep the dynamic source`;
 }
 
@@ -483,13 +486,18 @@ export function memberAdmissibilityDiagnostics(
     fields.forEach((field, index) => {
       if (!isRecord(field)) return;
       const owner = [...path, index];
+      const rawFieldId = textAt(field, 'fieldId');
+      const fieldId = rawFieldId === undefined ? 'this field' : boundedDiagnosticLabel(rawFieldId);
       if (field['options'] !== undefined && field['optionSource'] !== undefined) {
         refusals.push(
           memberRefusal(
             document,
             owner,
             'optionSource',
-            optionAuthorityDetail(field, textAt(field, 'fieldId')),
+            optionAuthorityDetail(
+              field,
+              rawFieldId === undefined ? fieldId : `field \`${fieldId}\``,
+            ),
             [13],
           ),
         );
@@ -513,7 +521,6 @@ export function memberAdmissibilityDiagnostics(
       // expression slot and compiles to no rule at all, while a whitespace-only string parses to
       // no expression. Either way the authored requirement or reveal silently does nothing, so
       // the member is refused here with the two spellings that state the intent.
-      const blankFieldId = textAt(field, 'fieldId') ?? 'this field';
       for (const member of ['requiredWhen', 'visibleWhen'] as const) {
         const condition = field[member];
         if (typeof condition !== 'string' || condition.trim() !== '') continue;
@@ -523,22 +530,23 @@ export function memberAdmissibilityDiagnostics(
             owner,
             member,
             member === 'requiredWhen'
-              ? `field \`${blankFieldId}\` states no condition for \`requiredWhen\`; name the condition that makes the field required (for example \`f_service == "premium"\`), or declare \`required: true\` when the field is always required`
-              : `field \`${blankFieldId}\` states no condition for \`visibleWhen\`; name the condition that reveals the field (for example \`f_service == "premium"\`), or remove \`visibleWhen\` when the field is always shown`,
+              ? `field \`${fieldId}\` states no condition for \`requiredWhen\`; name the condition that makes the field required (for example \`f_service == "premium"\`), or declare \`required: true\` when the field is always required`
+              : `field \`${fieldId}\` states no condition for \`visibleWhen\`; name the condition that reveals the field (for example \`f_service == "premium"\`), or remove \`visibleWhen\` when the field is always shown`,
             [],
           ),
         );
       }
       const control = textAt(field, 'control');
       if (field['covers'] !== undefined && control !== 'signature_capture') {
-        const fieldId = textAt(field, 'fieldId') ?? 'this field';
         refusals.push(
           memberRefusal(
             document,
             owner,
             'covers',
             `\`covers\` is admitted only on a \`signature_capture\` field, because it states the targets that signature binds; \`${fieldId}\` ${
-              control === undefined ? 'declares no control' : `declares control \`${control}\``
+              control === undefined
+                ? 'declares no control'
+                : `declares control \`${boundedDiagnosticLabel(control)}\``
             }, so remove \`covers\` or declare the field as \`signature_capture\``,
             [14],
           ),
@@ -549,7 +557,6 @@ export function memberAdmissibilityDiagnostics(
       // could recompute. The metaschema's `then.required` is the backstop; this names the
       // member and the repair instead of leaving the author with the keyword.
       if (control === 'signature_capture' && field['covers'] === undefined) {
-        const fieldId = textAt(field, 'fieldId') ?? 'this field';
         refusals.push({
           diagnostic: {
             code: 'SCHEMA_INVALID',
@@ -564,7 +571,7 @@ export function memberAdmissibilityDiagnostics(
         });
       }
       const primitive = textAt(field, 'primitive');
-      const fieldId = textAt(field, 'fieldId') ?? 'this field';
+      const primitiveLabel = boundedDiagnosticLabel(String(primitive));
       mediaConstraintRefusals(document, owner, field, primitive, fieldId, refusals);
       if (primitive !== 'array') {
         for (const member of ['rowsFrom', 'rowsFromSource'] as const) {
@@ -574,7 +581,7 @@ export function memberAdmissibilityDiagnostics(
               document,
               owner,
               member,
-              `\`${member}\` sizes an \`array\` field; field \`${fieldId}\` is ${articleForPrimitive(primitive)} \`${String(primitive)}\` value — move the row-count source to the array it describes`,
+              `\`${member}\` sizes an \`array\` field; field \`${fieldId}\` is ${articleForPrimitive(primitive)} \`${primitiveLabel}\` value — move the row-count source to the array it describes`,
               [34],
             ),
           );
@@ -607,7 +614,7 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'minItems',
-            `\`minItems\` counts entries; field \`${fieldId}\` holds one \`${String(primitive)}\` value — ${countAlternative(primitive, 'minimum')}`,
+            `\`minItems\` counts entries; field \`${fieldId}\` holds one \`${primitiveLabel}\` value — ${countAlternative(primitive, 'minimum')}`,
             [16],
           ),
         );
@@ -618,7 +625,7 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'maxItems',
-            `\`maxItems\` counts entries; field \`${fieldId}\` holds one \`${String(primitive)}\` value — ${countAlternative(primitive, 'maximum')}`,
+            `\`maxItems\` counts entries; field \`${fieldId}\` holds one \`${primitiveLabel}\` value — ${countAlternative(primitive, 'maximum')}`,
             [16],
           ),
         );
@@ -629,7 +636,7 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'maxScale',
-            `\`maxScale\` bounds the fractional digits of a \`decimal\` value; field \`${fieldId}\` is ${articleForPrimitive(primitive)} \`${String(primitive)}\` ${primitive === 'money' || primitive === 'quantity' ? 'field, which states its fractional digits in `scale` — declare `maxScale` on a `decimal` field' : primitive === 'integer' ? 'field, which carries no fractional part — use a `decimal` field when a fraction is needed' : 'value — declare `maxScale` on a `decimal` field'}`,
+            `\`maxScale\` bounds the fractional digits of a \`decimal\` value; field \`${fieldId}\` is ${articleForPrimitive(primitive)} \`${primitiveLabel}\` ${primitive === 'money' || primitive === 'quantity' ? 'field, which states its fractional digits in `scale` — declare `maxScale` on a `decimal` field' : primitive === 'integer' ? 'field, which carries no fractional part — use a `decimal` field when a fraction is needed' : 'value — declare `maxScale` on a `decimal` field'}`,
             [38],
           ),
         );
@@ -677,7 +684,7 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'minLength',
-            `\`minLength\` counts the characters of a string; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${String(primitive)} value${primitive === 'array' ? ' — did you mean `minItems`?' : ''}`,
+            `\`minLength\` counts the characters of a string; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${primitiveLabel} value${primitive === 'array' ? ' — did you mean `minItems`?' : ''}`,
             [22],
           ),
         );
@@ -688,7 +695,7 @@ export function memberAdmissibilityDiagnostics(
             document,
             owner,
             'maxLength',
-            `\`maxLength\` counts the characters of a string; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${String(primitive)} value${primitive === 'array' ? ' — did you mean `maxItems`?' : ''}`,
+            `\`maxLength\` counts the characters of a string; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${primitiveLabel} value${primitive === 'array' ? ' — did you mean `maxItems`?' : ''}`,
             [22],
           ),
         );
@@ -708,7 +715,7 @@ export function memberAdmissibilityDiagnostics(
       const owner: readonly (string | number)[] = ['context', 'roots', index];
       const primitive = textAt(root, 'primitive');
       const path = textAt(root, 'path') ?? '$';
-      const label = `context root \`${path}\``;
+      const label = `context root \`${boundedDiagnosticLabel(path)}\``;
       moneyDomainRefusals(document, owner, root, primitive, label, refusals);
       quantityUnitsRefusals(document, owner, root, primitive, label, refusals);
       durationUnitRefusals(document, owner, root, primitive, label, refusals);
@@ -738,6 +745,9 @@ export function memberAdmissibilityDiagnostics(
     if (!isRecord(rule)) return;
     const kind = textAt(rule, 'kind');
     if (kind === undefined) return;
+    const kindLabel = boundedDiagnosticLabel(kind);
+    const rawRuleId = textAt(rule, 'ruleId');
+    const ruleId = boundedDiagnosticLabel(rawRuleId ?? `$.rules[${String(index)}]`);
     const owner: readonly (string | number)[] = ['rules', index];
     // A note is documentation, and documentation that states nothing is noise: a blank note
     // would sit in the artifact as an empty explanation, and one past the bound is an essay
@@ -745,7 +755,6 @@ export function memberAdmissibilityDiagnostics(
     const note = rule['note'];
     if (typeof note === 'string') {
       const trimmed = note.trim();
-      const ruleId = textAt(rule, 'ruleId') ?? `$.rules[${String(index)}]`;
       if (trimmed === '') {
         refusals.push(
           memberRefusal(
@@ -777,7 +786,7 @@ export function memberAdmissibilityDiagnostics(
           document,
           owner,
           'fieldIds',
-          `\`fieldIds\` is admitted only on a \`visible\` or \`enabled\` record-scoped rule, which decides several targets at once; a \`${kind}\` rule decides one field in \`fieldId\`, so remove \`fieldIds\`, or declare a record-scoped \`visible\` or \`enabled\` rule`,
+          `\`fieldIds\` is admitted only on a \`visible\` or \`enabled\` record-scoped rule, which decides several targets at once; a \`${kindLabel}\` rule decides one field in \`fieldId\`, so remove \`fieldIds\`, or declare a record-scoped \`visible\` or \`enabled\` rule`,
           [9, 10],
         ),
       );
@@ -788,7 +797,7 @@ export function memberAdmissibilityDiagnostics(
           document,
           owner,
           'reasons',
-          `\`reasons\` is admitted only on a \`screen\` rule, where each reason is a declared screen outcome; a \`${kind}\` rule raises one message, so remove \`reasons\`, or declare the rule as \`kind: "screen"\``,
+          `\`reasons\` is admitted only on a \`screen\` rule, where each reason is a declared screen outcome; a \`${kindLabel}\` rule raises one message, so remove \`reasons\`, or declare the rule as \`kind: "screen"\``,
           [5],
         ),
       );
@@ -799,7 +808,7 @@ export function memberAdmissibilityDiagnostics(
           document,
           owner,
           'gate',
-          `\`gate\` is admitted only on a \`gate\` rule; a \`${kind}\` rule's expression is its own condition, so remove \`gate\`, or declare the rule as \`kind: "gate"\``,
+          `\`gate\` is admitted only on a \`gate\` rule; a \`${kindLabel}\` rule's expression is its own condition, so remove \`gate\`, or declare the rule as \`kind: "gate"\``,
           [7],
         ),
       );
@@ -813,7 +822,7 @@ export function memberAdmissibilityDiagnostics(
           document,
           owner,
           'suggests',
-          `\`suggests\` is admitted only on a \`validate\` rule, where each alternative names a change set that clears the failure; a \`${kind}\` rule states a branch rather than a verdict, so an alternative to it names nothing a host could offer — remove \`suggests\`, or declare the rule as \`kind: "validate"\``,
+          `\`suggests\` is admitted only on a \`validate\` rule, where each alternative names a change set that clears the failure; a \`${kindLabel}\` rule states a branch rather than a verdict, so an alternative to it names nothing a host could offer — remove \`suggests\`, or declare the rule as \`kind: "validate"\``,
           [],
         ),
       );
@@ -825,13 +834,12 @@ export function memberAdmissibilityDiagnostics(
     // one cause must not be reported twice.
     const suggests = rule['suggests'];
     if (kind === 'validate' && Array.isArray(suggests)) {
-      const listedRuleId = textAt(rule, 'ruleId') ?? `$.rules[${String(index)}]`;
       if (suggests.length === 0) {
         refusals.push(
           locatedRefusal(
             document,
             [...owner, 'suggests'],
-            `rule \`${listedRuleId}\` declares \`suggests\` with no alternative; an alternative set with nothing in it offers a host nothing, so state one alternative with its \`labelKey\` and the operations that clear the failure, or remove \`suggests\``,
+            `rule \`${ruleId}\` declares \`suggests\` with no alternative; an alternative set with nothing in it offers a host nothing, so state one alternative with its \`labelKey\` and the operations that clear the failure, or remove \`suggests\``,
           ),
         );
       }
@@ -843,7 +851,7 @@ export function memberAdmissibilityDiagnostics(
           locatedRefusal(
             document,
             [...owner, 'suggests', suggestionIndex, 'operations'],
-            `alternative ${String(suggestionIndex + 1)} of rule \`${listedRuleId}\` declares no operation; an alternative that writes nothing offers a host nothing, so state at least one \`value\`, \`null\`, \`remove\`, \`append\` or \`removeRow\` operation, or remove the alternative`,
+            `alternative ${String(suggestionIndex + 1)} of rule \`${ruleId}\` declares no operation; an alternative that writes nothing offers a host nothing, so state at least one \`value\`, \`null\`, \`remove\`, \`append\` or \`removeRow\` operation, or remove the alternative`,
           ),
         );
       });
@@ -863,7 +871,7 @@ export function memberAdmissibilityDiagnostics(
           document,
           [...owner, 'gate'],
           'onReadOnlyError',
-          `\`onReadOnlyError\` is admitted only on a non-hard gate: a hard gate always blocks, so it declares no read-only policy; remove \`onReadOnlyError\` from gate \`${textAt(rule, 'ruleId') ?? '$'}\`, or set \`"hard": false\``,
+          `\`onReadOnlyError\` is admitted only on a non-hard gate: a hard gate always blocks, so it declares no read-only policy; remove \`onReadOnlyError\` from gate \`${boundedDiagnosticLabel(rawRuleId ?? '$')}\`, or set \`"hard": false\``,
           [],
         ),
       );
@@ -1065,11 +1073,12 @@ function signatureCoverageDiagnostics(
       listAt(field, 'covers').forEach((target, targetIndex) => {
         if (typeof target !== 'string') return;
         const targetAt = `${at}.covers[${String(targetIndex)}]`;
+        const targetLabel = boundedDiagnosticLabel(target);
         if (target === fieldId) {
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `signature field \`${target}\` covers itself; a signature cannot bind the value that carries its own digest`,
+            detail: `signature field \`${targetLabel}\` covers itself; a signature cannot bind the value that carries its own digest`,
           });
           return;
         }
@@ -1077,7 +1086,7 @@ function signatureCoverageDiagnostics(
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `signature field \`${fieldId ?? at}\` is declared inside \`${target}\` and cannot cover its own container; a signature cannot bind the value that carries its own digest`,
+            detail: `signature field \`${boundedDiagnosticLabel(fieldId ?? at)}\` is declared inside \`${targetLabel}\` and cannot cover its own container; a signature cannot bind the value that carries its own digest`,
           });
           return;
         }
@@ -1085,16 +1094,17 @@ function signatureCoverageDiagnostics(
           diagnostics.push({
             code: 'SIGNATURE_COVERAGE',
             path: targetAt,
-            detail: `covers \`${target}\`, which this document does not declare; a signature can only bind the values of a declared field`,
+            detail: `covers \`${targetLabel}\`, which this document does not declare; a signature can only bind the values of a declared field`,
           });
           return;
         }
         const container = arrayMembers.get(target);
         if (container === undefined) return;
+        const containerLabel = boundedDiagnosticLabel(container);
         diagnostics.push({
           code: 'SIGNATURE_COVERAGE',
           path: targetAt,
-          detail: `covers \`${target}\`, a member of the array \`${container}\`; a declared target names a field, never a row, so declare \`${container}\` itself — its value is the whole list`,
+          detail: `covers \`${targetLabel}\`, a member of the array \`${containerLabel}\`; a declared target names a field, never a row, so declare \`${containerLabel}\` itself — its value is the whole list`,
         });
       });
       const nextAncestors = fieldId === undefined ? ancestors : [...ancestors, fieldId];
@@ -1415,7 +1425,7 @@ function declarationMemberDiagnostics(
       ) {
         refuseAt(
           `${at}.${member}`,
-          `\`${member}\` on ${String(primitive)} field \`${fieldId}\` must be canonical decimal text; \`${boundText(bound)}\` is not — write it without an exponent, leading zeros or trailing fractional zeros`,
+          `\`${member}\` on ${String(primitive)} field \`${fieldId}\` must be canonical decimal text; \`${boundedDiagnosticLabel(boundText(bound))}\` is not — write it without an exponent, leading zeros or trailing fractional zeros`,
         );
       }
       // A date/instant bound's shape is the metaschema's `pattern`; whether the calendar holds
@@ -1532,6 +1542,9 @@ function declarationMemberDiagnostics(
  * A natural `rowKey` is checked against the declaration it names: the
  * metaschema cannot see across the two declarations, and an unresolvable key would silently
  * leave every item without the identity a row-scoped access rule is matched against.
+ *
+ * Runs after closed-shape acceptance, where `$defs.identifier` already caps field and rule
+ * identifiers at 64 characters.
  */
 export function declarationDiagnostics(
   document: Record<string, unknown>,
@@ -1605,7 +1618,7 @@ export function declarationDiagnostics(
           diagnostics.push({
             code: 'DUPLICATE_IDENTIFIER',
             path: `${at}.options[${String(optionIndex)}].code`,
-            detail: `option code \`${String(code)}\` is declared more than once in field \`${fieldId ?? at}\`; choose an option \`code\` this field does not already use`,
+            detail: `option code \`${boundedDiagnosticLabel(String(code))}\` is declared more than once in field \`${boundedDiagnosticLabel(fieldId ?? at)}\`; choose an option \`code\` this field does not already use`,
           });
         }
         codes.add(key);
@@ -1767,7 +1780,7 @@ export function declarationDiagnostics(
         diagnostics.push({
           code: 'DUPLICATE_IDENTIFIER',
           path: `$.context.roots[${String(index)}].path`,
-          detail: `context root path \`${rootPath}\` is declared more than once; list each root \`path\` once`,
+          detail: `context root path \`${boundedDiagnosticLabel(rootPath)}\` is declared more than once; list each root \`path\` once`,
         });
       }
       paths.add(rootPath);

@@ -57,7 +57,7 @@ import type {
   SuggestionSpec,
 } from './commands.js';
 import type { AuthoringRefusal } from './refusals.js';
-import { authoringRefusal } from './refusals.js';
+import { authoringRefusal, boundedOptionDomain, boundedRefusalLabel } from './refusals.js';
 import type { RuleExpression } from '../visual/vocabulary.js';
 import { representVisual } from '../visual/represent.js';
 import { documentIndex } from '../schema/declarations.js';
@@ -648,12 +648,13 @@ function unknownOption(
   code: string | number,
   options: readonly AuthoringOption[],
 ): AuthoringRefusal {
+  const codeLabel = boundedRefusalLabel(String(code));
   return authoringRefusal(
     'UNKNOWN_OPTION',
     '$.fields',
     options.length === 0
-      ? `field \`${fieldId}\` declares no option domain, so it has no option \`${String(code)}\``
-      : `field \`${fieldId}\` declares no option \`${String(code)}\`; its domain is ${options.map((declared) => `\`${String(declared.code)}\``).join(', ')}`,
+      ? `field \`${fieldId}\` declares no option domain, so it has no option \`${codeLabel}\``
+      : `field \`${fieldId}\` declares no option \`${codeLabel}\`; its domain is ${boundedOptionDomain(options)}`,
   );
 }
 
@@ -932,7 +933,7 @@ function addOptionToDocument(
     return refuse(
       'DUPLICATE_ID',
       '$.fields',
-      `field \`${fieldId}\` already declares option \`${String(code)}\``,
+      `field \`${fieldId}\` already declares option \`${boundedRefusalLabel(String(code))}\``,
     );
   }
   const key = optionMessageKey(declaration.trail, code);
@@ -2464,7 +2465,7 @@ function deprecateOptionIn(
     return refuse(
       'ALREADY_DEPRECATED',
       '$.fields',
-      `option \`${String(code)}\` of field \`${fieldId}\` is already deprecated`,
+      `option \`${boundedRefusalLabel(String(code))}\` of field \`${fieldId}\` is already deprecated`,
     );
   }
   if (published.fields.has(fieldId)) {

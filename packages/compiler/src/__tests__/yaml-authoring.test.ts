@@ -151,6 +151,15 @@ describe('the YAML front door', () => {
     expect(diagnostic.offset).toBe(14);
   });
 
+  it('bounds an over-long astral duplicate mapping key on code-point boundaries', () => {
+    const exact64 = `${'k'.repeat(63)}\u{1F600}`;
+    const over65 = `${exact64}z`;
+    const kept = refused(`${JSON.stringify(exact64)}: 1\n${JSON.stringify(exact64)}: 2\n`);
+    expect(kept.detail).toBe(`duplicate object member ${JSON.stringify(exact64)}`);
+    const truncated = refused(`${JSON.stringify(over65)}: 1\n${JSON.stringify(over65)}: 2\n`);
+    expect(truncated.detail).toBe(`duplicate object member ${JSON.stringify(`${exact64}...`)}`);
+  });
+
   it('refuses a custom tag, naming it and where it was written', () => {
     const diagnostic = refused('schemaId: !!custom shadowed\n');
     expect(diagnostic.path).toBe('$.schemaId');

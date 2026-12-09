@@ -47,6 +47,7 @@ import {
   ON_HIDE_POLICIES,
 } from './readers.js';
 import type { ScalarPrimitive } from '../../schema/document.js';
+import { boundedRefusalLabel } from '../refusals.js';
 
 /** The field primitives a declaration states, in the metaschema's own vocabulary. */
 export const FIELD_PRIMITIVES: readonly (ScalarPrimitive | 'array' | 'record')[] = [
@@ -286,7 +287,7 @@ export function readFieldSpec(
       fail(
         draftIn,
         `${path}.options[${String(index)}].code`,
-        `a \`duration\` option code is a positive whole amount; received \`${String(option.code)}\`, and the declaration states the unit, so the code states only the amount`,
+        `a \`duration\` option code is a positive whole amount; received \`${boundedRefusalLabel(String(option.code))}\`, and the declaration states the unit, so the code states only the amount`,
       );
     }
   }

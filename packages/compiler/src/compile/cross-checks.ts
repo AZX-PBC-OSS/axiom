@@ -2,6 +2,7 @@ import { isRuleKind, RULE_KINDS } from '@azx-pbc/axiom-runtime';
 import type { CompiledMessage, ExprNode, RuleKind } from '@azx-pbc/axiom-runtime';
 import { closestNames } from '../expr/suggest.js';
 import { gateFoldDetail } from '../expr/typecheck/gate-folds.js';
+import { boundedDiagnosticLabel, boundedDiagnosticList } from '../expr/values/code-points.js';
 import { argumentsOf, selectBranches } from '../messages/compile.js';
 import { messageKeyUses } from '../messages/slots.js';
 import type { Compilation } from './compilation.js';
@@ -148,7 +149,7 @@ export function crossCheckExpression(
       compilation,
       'UNKNOWN_IDENTIFIER',
       path,
-      `\`no_blocking\` names \`${kind ?? 'a value'}\`, which is not a rule kind; write one of ${RULE_KINDS.join(', ')}`,
+      `\`no_blocking\` names \`${kind === undefined ? 'a value' : boundedDiagnosticLabel(kind)}\`, which is not a rule kind; write one of ${RULE_KINDS.join(', ')}`,
     );
   }
   for (const target of ruleReferences(node)) {
@@ -157,7 +158,7 @@ export function crossCheckExpression(
       compilation,
       'UNKNOWN_IDENTIFIER',
       path,
-      `\`rule_ok\` names rule \`${target}\`, which this schema does not declare; name a declared \`ruleId\`, or add the rule this gate should read`,
+      `\`rule_ok\` names rule \`${boundedDiagnosticLabel(target)}\`, which this schema does not declare; name a declared \`ruleId\`, or add the rule this gate should read`,
       { suggestions: closestNames(target, [...compilation.ruleIds]) },
     );
   }
@@ -176,7 +177,7 @@ export function crossCheckExpression(
       compilation,
       'UNKNOWN_IDENTIFIER',
       path,
-      `\`${call.op}\` names \`${stepId}\`, which this layout does not declare; name a declared \`stepId\` or layout \`sectionId\`, or add the step the fold should read`,
+      `\`${call.op}\` names \`${boundedDiagnosticLabel(stepId)}\`, which this layout does not declare; name a declared \`stepId\` or layout \`sectionId\`, or add the step the fold should read`,
       { suggestions: closestNames(stepId, [...targetIds]) },
     );
   }
@@ -234,17 +235,23 @@ export function crossCheckMessageBinding(compilation: Compilation, use: MessageU
       selects.set(name, declared);
     }
   }
+  const keyLabel = boundedDiagnosticLabel(use.key);
   const member = use.member ?? 'params';
   for (const name of unbound) {
     // The name alone leaves the shape of the block to guesswork, and a plural's argument is the
     // one an author most often assumes the runtime supplies. The block is an object whose every
     // member is one interpolated name bound to an expression, so the example spells that pair
     // with the name this message actually interpolates.
+    const nameLabel = boundedDiagnosticLabel(name);
+    const repair =
+      nameLabel === name
+        ? `bind the interpolated name there, for example \`"${name}": "f_${name}"\`, or remove \`{${name}}\` from the message`
+        : 'bind the interpolated name there, or remove that placeholder from the message';
     refuse(
       compilation,
       'MESSAGE_BINDING',
       use.path,
-      `message \`${use.key}\` interpolates \`${name}\`, which ${use.owner} does not bind; \`${member}\` holds one member per interpolated name, valued by the field path or expression that supplies it — bind the interpolated name there, for example \`"${name}": "f_${name}"\`, or remove \`{${name}}\` from the message`,
+      `message \`${keyLabel}\` interpolates \`${nameLabel}\`, which ${use.owner} does not bind; \`${member}\` holds one member per interpolated name, valued by the field path or expression that supplies it: ${repair}`,
     );
   }
   for (const [name, branches] of selects) {
@@ -258,6 +265,7 @@ export function crossCheckMessageBinding(compilation: Compilation, use: MessageU
       // `other` branch keeps a value outside the written branches renderable.
       continue;
     }
+    const nameLabel = boundedDiagnosticLabel(name);
     const codes = compilation.options.get(fieldId);
     if (codes === undefined) {
       // A dynamic domain is real but not enumerable at compile time; a field with neither
@@ -267,7 +275,7 @@ export function crossCheckMessageBinding(compilation: Compilation, use: MessageU
         compilation,
         'MESSAGE_BINDING',
         use.path,
-        `message \`${use.key}\` selects on \`${name}\`, which ${use.owner} binds to \`${fieldId}\`, and that field declares neither \`options\` nor \`optionSource\`; a \`select\` needs a closed or declared option domain`,
+        `message \`${keyLabel}\` selects on \`${nameLabel}\`, which ${use.owner} binds to \`${fieldId}\`, and that field declares neither \`options\` nor \`optionSource\`; a \`select\` needs a closed or declared option domain`,
       );
       continue;
     }
@@ -277,7 +285,7 @@ export function crossCheckMessageBinding(compilation: Compilation, use: MessageU
       compilation,
       'MESSAGE_BINDING',
       use.path,
-      `message \`${use.key}\` selects on \`${name}\`, which ${use.owner} binds to \`${fieldId}\`; \`${unknown.join('`, `')}\` ${
+      `message \`${keyLabel}\` selects on \`${nameLabel}\`, which ${use.owner} binds to \`${fieldId}\`; ${boundedDiagnosticList(unknown)} ${
         unknown.length === 1 ? 'is not a declared option' : 'are not declared options'
       } of that field`,
     );
@@ -322,12 +330,13 @@ export function crossCheckParamslessMessage(
   for (const message of compiledMessages(compilation, use.key)) {
     for (const name of argumentsOf(message.nodes)) unbound.add(name);
   }
+  const keyLabel = boundedDiagnosticLabel(use.key);
   for (const name of unbound) {
     refuse(
       compilation,
       'MESSAGE_BINDING',
       use.path,
-      `message \`${use.key}\` interpolates \`${name}\`, and this slot declares no \`params\` to bind it; a params-less message is rendered as authored, so declare it without arguments`,
+      `message \`${keyLabel}\` interpolates \`${boundedDiagnosticLabel(name)}\`, and this slot declares no \`params\` to bind it; a params-less message is rendered as authored, so declare it without arguments`,
     );
   }
 }

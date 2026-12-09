@@ -10,8 +10,8 @@ import { engineOf, keystroke } from './fixtures.js';
  * the runtime engine session alone (without mounting React or constructing `FormStore`).
  * `form.bench.ts` measures the same engine-session path through tinybench and prints p50/p75;
  * this file reports the p95 and checks it on a quiet host via `pnpm perf:all` (an explicit
- * observation lane, not the cliff-only release gate, because host contention moves wall-clock
- * p95) and is excluded from the default suite and from coverage.
+ * observation lane, distinct from the manual `pnpm perf` cliff lane, because host contention moves
+ * wall-clock p95) and is excluded from the default suite and from coverage.
  *
  * Measured on 2026-11-24 in this isolated lane: p50 0.97 ms / p95 2.25 ms on a loaded desktop,
  * 0.98 ms p95 on the quiet recording. The ceilings are ten and twenty milliseconds, an order of

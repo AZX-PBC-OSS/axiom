@@ -47,6 +47,24 @@ const NUMBER_CHARS = new Set([
  */
 const NUMBER_SPELLING_PATTERN = /^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 
+const MAX_MEMBER_LABEL_CODE_POINTS = 64;
+
+/**
+ * Bounds a duplicate member name for diagnostic prose without splitting UTF-16 surrogate pairs
+ * or materialising a full-string array over megabyte-scale untrusted keys.
+ */
+function boundedMemberLabel(key: string): string {
+  if (key.length <= MAX_MEMBER_LABEL_CODE_POINTS) return key;
+  let offset = 0;
+  let count = 0;
+  while (offset < key.length && count < MAX_MEMBER_LABEL_CODE_POINTS) {
+    const cp = key.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  return offset >= key.length ? key : `${key.slice(0, offset)}...`;
+}
+
 /**
  * The first code unit a JSON string's plain run cannot carry: an escape introducer, a control
  * character the grammar requires to be escaped, or an unpaired surrogate that has no UTF-8
@@ -357,7 +375,7 @@ class JsonReader {
       const childPath = memberPath(path, key);
       if (Object.hasOwn(result, key)) {
         this.fail(
-          `duplicate object member ${JSON.stringify(key)}; state each member name once`,
+          `duplicate object member ${JSON.stringify(boundedMemberLabel(key))}; state each member name once`,
           path,
           'duplicate_member',
         );

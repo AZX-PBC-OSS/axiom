@@ -2,8 +2,10 @@ version: 2
 
 # A cooldown is the supply-chain defence, not a delay for its own sake: a release that is
 # compromised is usually withdrawn within days, and Dependabot proposing the fixed version is
-# better than proposing the one that was pulled. Security updates ignore the window, because a
-# known advisory is the case where waiting is the risk.
+# better than proposing the one that was pulled. Cooldown applies to Dependabot version updates;
+# advisories arrive through pull-request dependency review and the weekly dependency-audit
+# workflow, and urgent security fixes are applied immediately through the normal manual
+# bump/override path.
 updates:
   - package-ecosystem: npm
     directory: /
@@ -22,6 +24,11 @@ updates:
       npm:
         patterns:
           - "*"
+    # Keep @babel/core on Babel 7 while babel-plugin-react-compiler targets Babel 7 types.
+    # Security advisories for this lockfile are surfaced through the weekly dependency-audit workflow.
+    ignore:
+      - dependency-name: "@babel/core"
+        update-types: ["version-update:semver-major"]
     labels: ["dependencies"]
     commit-message:
       prefix: "chore(deps)"

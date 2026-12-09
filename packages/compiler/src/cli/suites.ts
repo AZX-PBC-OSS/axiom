@@ -79,7 +79,7 @@ export async function readSuites(
     // A scenario matrix carries the CSV front-end's declared input-byte bound, so it is refused
     // by the reader before a large file is buffered. A JSON suite declares no bound.
     const read = csv
-      ? await readText(target, { maxBytes: MAX_INPUT_BYTES })
+      ? await readText(target, { maxBytes: MAX_INPUT_BYTES, boundsCode: 'CSV_BOUNDS' })
       : await readText(target);
     if (!read.ok) return { ok: false, exitCode: read.exitCode };
     const parsed = csv ? parseScenarioCsv(read.text, compiled) : parseScenarioSuite(read.text);

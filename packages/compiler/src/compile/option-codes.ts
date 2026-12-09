@@ -1,5 +1,6 @@
 import type { CompareNode, CompiledField, ExprNode, LiteralNode } from '@azx-pbc/axiom-runtime';
 import { closestNames } from '../expr/suggest.js';
+import { boundedDiagnosticLabel, boundedDiagnosticList } from '../expr/values/code-points.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 
@@ -72,14 +73,16 @@ function fieldAtPath(
 
 /** The literal spelling a refusal quotes: text in backticks, other scalars as authored. */
 function spelling(node: LiteralNode): string {
-  return typeof node.value === 'string' ? `\`${node.value}\`` : String(node.value);
+  return typeof node.value === 'string'
+    ? `\`${boundedDiagnosticLabel(node.value)}\``
+    : String(node.value);
 }
 
 /** The nearest declared code, as prose, or `undefined` when none is close enough to offer. */
 function nearestPhrase(code: string, codes: readonly string[]): string | undefined {
   const closest = closestNames(code, codes);
   if (closest.length === 0) return undefined;
-  return `nearest ${closest.map((candidate) => `\`${candidate}\``).join(' or ')}`;
+  return `nearest ${closest.map((candidate) => `\`${boundedDiagnosticLabel(candidate)}\``).join(' or ')}`;
 }
 
 /** The candidates a repair loop offers for one undeclared code. */
@@ -90,11 +93,13 @@ function suggestionsFor(code: string, codes: readonly string[]): readonly string
 
 /** The message one undeclared code earns at the slot that names it. */
 function undeclaredDetail(cause: string, code: string, codes: readonly string[]): string {
+  const codeLabel = boundedDiagnosticLabel(code);
   const nearest = nearestPhrase(code, codes);
-  const declared = codes.map((entry) => `\`${entry}\``).join(', ');
-  return `${cause} \`${code}\`, which its \`options\` do not declare; the field declares [${declared}]${
+  const declared = boundedDiagnosticList(codes);
+  const repairCode = codeLabel === code ? `\`${code}\`` : 'the code';
+  return `${cause} \`${codeLabel}\`, which its \`options\` do not declare; the field declares [${declared}]${
     nearest === undefined ? '' : `, ${nearest}`
-  }, so spell a declared code or add \`${code}\` to the field's \`options\``;
+  }, so spell a declared code or add ${repairCode} to the field's \`options\``;
 }
 
 /**
@@ -230,15 +235,17 @@ export function crossCheckWriterLiteral(
     const code = literalCode(literal);
     if (code === undefined || codes.includes(code) || reported.has(code)) continue;
     reported.add(code);
+    const codeLabel = boundedDiagnosticLabel(code);
     const nearest = nearestPhrase(code, codes);
-    const declared = codes.map((entry) => `\`${entry}\``).join(', ');
+    const declared = boundedDiagnosticList(codes);
+    const repairCode = codeLabel === code ? `\`${code}\`` : 'the code';
     refuse(
       compilation,
       'UNKNOWN_OPTION',
       path,
       `${subject} writes ${spelling(literal)} into field \`${fieldId}\`, which its \`options\` do not declare; the field declares [${declared}]${
         nearest === undefined ? '' : `, ${nearest}`
-      }, so write a declared code or add \`${code}\` to the field's \`options\``,
+      }, so write a declared code or add ${repairCode} to the field's \`options\``,
       { suggestions: suggestionsFor(code, codes) },
     );
   }

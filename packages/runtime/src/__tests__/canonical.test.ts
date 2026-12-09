@@ -336,6 +336,38 @@ describe('JSON ingestion', () => {
     expect(refusal(() => parseRestrictedJson('{"outer":{"a":1,"a":2}}')).path).toBe('$.outer');
   });
 
+  it('bounds duplicate member names past 64 code points on surrogate-safe boundaries', () => {
+    const exact64Ascii = 'a'.repeat(64);
+    const exact64Astral = `${'a'.repeat(63)}\u{1F600}`;
+    const over65Astral = `${exact64Astral}z`;
+
+    const asciiRefusal = refusal(() =>
+      parseRestrictedJson(`{${JSON.stringify(exact64Ascii)}:1,${JSON.stringify(exact64Ascii)}:2}`),
+    );
+    expect(asciiRefusal.reason).toBe('duplicate_member');
+    expect(asciiRefusal.message).toBe(
+      `duplicate object member ${JSON.stringify(exact64Ascii)}; state each member name once at $`,
+    );
+
+    const astralRefusal = refusal(() =>
+      parseRestrictedJson(
+        `{${JSON.stringify(exact64Astral)}:1,${JSON.stringify(exact64Astral)}:2}`,
+      ),
+    );
+    expect(astralRefusal.reason).toBe('duplicate_member');
+    expect(astralRefusal.message).toBe(
+      `duplicate object member ${JSON.stringify(exact64Astral)}; state each member name once at $`,
+    );
+
+    const truncatedRefusal = refusal(() =>
+      parseRestrictedJson(`{${JSON.stringify(over65Astral)}:1,${JSON.stringify(over65Astral)}:2}`),
+    );
+    expect(truncatedRefusal.reason).toBe('duplicate_member');
+    expect(truncatedRefusal.message).toBe(
+      `duplicate object member ${JSON.stringify(`${exact64Astral}...`)}; state each member name once at $`,
+    );
+  });
+
   it.each([
     ['{"a":1.0}', 'integer'],
     ['[1e3]', 'integer'],

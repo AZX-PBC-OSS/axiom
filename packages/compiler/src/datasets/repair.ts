@@ -23,6 +23,7 @@ export interface DatasetDiagnosticRepair {
 export const DATASET_DIAGNOSTIC_CODES: readonly DatasetDiagnosticCode[] = [
   'JSON_INGEST_ERROR',
   'DATASET_INVALID',
+  'DATASET_BOUNDS',
   'INVALID_HEADER',
   'INVALID_CELL',
   'INVALID_ROW',
@@ -45,6 +46,11 @@ export const DATASET_DIAGNOSTIC_REPAIRS: Readonly<
     anchor: 'change the table',
     repair:
       'Change the table member the detail names so it matches the dataset contract in `spec/semantics/datasets-v1.md`.',
+  },
+  DATASET_BOUNDS: {
+    anchor: 'split the dataset',
+    repair:
+      'Split the dataset so the document, its rows or entries, its columns and each cell stay inside the declared limits.',
   },
   INVALID_HEADER: {
     anchor: 'spell the header',

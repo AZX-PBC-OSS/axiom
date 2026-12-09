@@ -3,7 +3,7 @@
  *
  * One module owns every shape so a benchmark, the structural suite and the cliff smoke test
  * measure the same document rather than three near-copies that drift. Nothing here times
- * anything: the measurement is `vitest bench`'s (`*.bench.ts`) and the four cliffs are
+ * anything: the measurement is `vitest bench`'s (`*.bench.ts`) and the five cliffs are
  * `cliff.smoke.test.ts`'s. The counts these builders produce are the machine-independent half of
  * the lane — `structure.test.ts` pins them.
  *
@@ -30,15 +30,15 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * The documented CSV front-end bounds pinned against the built `@azx-pbc/axiom-compiler` door.
+ * The documented dataset bounds pinned against the built `@azx-pbc/axiom-compiler` door.
  *
- * Restating the contract numbers here rather than importing `packages/compiler/src/csv/limits.ts`
+ * Restating the contract numbers here rather than importing `packages/compiler/src/datasets/limits.ts`
  * keeps the root suite strictly on built package doors and fails loudly if the published compiler
- * drifts from its documented 8 MiB / 1,000-row / 256-column limits.
+ * drifts from its documented 16 MiB / 50,000-row / 256-column limits.
  */
-export const MAX_INPUT_BYTES = 8 * 1024 * 1024;
-export const MAX_DATA_ROWS = 1_000;
-const MAX_COLUMNS = 256;
+export const MAX_DATASET_INPUT_BYTES = 16 * 1024 * 1024;
+export const MAX_DATASET_ROWS = 50_000;
+const MAX_DATASET_COLUMNS = 256;
 
 /** The shapes the compile growth curve is taken from. */
 export const GROWTH_SHAPES = [
@@ -831,25 +831,57 @@ export function csvDataset(rows: number): string {
   return lines.join('\n');
 }
 
-/** The cell width that fills the 8 MiB input bound without crossing it at every other bound. */
-const LEGAL_CELL_TEXT = 'x'.repeat(28);
-
 /**
- * The largest table the dataset front-end admits: every declared bound at once.
+ * One compact JSON decision table of `rows` rows, each with a distinct key.
  *
- * `MAX_DATA_ROWS` rows and `MAX_COLUMNS` header columns, with cells wide enough that the text is
- * 7.36 MB of the 8 MiB input ceiling. The two metadata columns (`rowId`, `outcome`) and one key
- * leave 253 outputs, so the header is exactly 256 columns. This is the legal shape a hostile
- * caller can reach; the case beside it refuses the 100,000-row file, and this one proves the
- * admitted shape is the one with a measured memory ceiling rather than only the refused one.
+ * Kept narrow so 100,000 rows stays well under the 16 MiB UTF-8 byte ceiling and exercises the
+ * pre-validation row-count refusal (`DATASET_BOUNDS`) rather than failing on input bytes first.
  */
-export function largestLegalDataset(): {
+export function jsonDataset(rows: number): string {
+  const rowTexts: string[] = [];
+  for (let index = 0; index < rows; index += 1) {
+    rowTexts.push(
+      `{"rowId":"r${String(index)}","key":["k${String(index)}"],"outcome":"PASS","output":{"w":"1"}}`,
+    );
+  }
+  return (
+    '{"tableId":"t_compile_json_scale","tableVersion":1,"binding":"behavior",' +
+    '"kind":"decision_table","hitPolicy":"UNIQUE",' +
+    '"columns":[{"columnId":"k","primitive":"string","role":"key"},' +
+    '{"columnId":"w","primitive":"decimal","role":"output"}],' +
+    `"rows":[${rowTexts.join(',')}]}`
+  );
+}
+
+/** The cell width that fills the 16 MiB input bound at 2,000 wide rows without crossing it. */
+const LEGAL_CELL_TEXT = 'x'.repeat(28);
+const WIDE_LEGAL_ROWS = 2_000;
+
+export interface LegalDatasetFixture {
   readonly text: string;
   readonly declaration: CsvDatasetDeclaration;
   readonly rows: number;
   readonly columns: number;
-} {
-  const outputCount = MAX_COLUMNS - 3;
+}
+
+/**
+ * The entry-bound legal dataset: `MAX_DATASET_ROWS` (50,000) narrow rows under the 16 MiB ceiling.
+ */
+export function entryBoundLegalDataset(): LegalDatasetFixture {
+  return {
+    text: csvDataset(MAX_DATASET_ROWS),
+    declaration: CSV_DECLARATION,
+    rows: MAX_DATASET_ROWS,
+    columns: 4,
+  };
+}
+
+/**
+ * The wide, input-byte-bound legal dataset: 256 header columns across 2,000 rows (~14.0 MiB of
+ * the 16 MiB ceiling). Two metadata columns (`rowId`, `outcome`) and one key leave 253 outputs.
+ */
+export function wideLegalDataset(): LegalDatasetFixture {
+  const outputCount = MAX_DATASET_COLUMNS - 3;
   const header = [
     'rowId',
     'key',
@@ -857,7 +889,7 @@ export function largestLegalDataset(): {
     'outcome',
   ];
   const lines = [header.join(',')];
-  for (let index = 0; index < MAX_DATA_ROWS; index += 1) {
+  for (let index = 0; index < WIDE_LEGAL_ROWS; index += 1) {
     lines.push(
       [
         `row_${String(index)}`,
@@ -870,7 +902,7 @@ export function largestLegalDataset(): {
   return {
     text: lines.join('\n'),
     declaration: {
-      tableId: 't_legal_bound',
+      tableId: 't_legal_wide_bound',
       tableVersion: 1,
       binding: 'behavior',
       kind: 'decision_table',
@@ -888,7 +920,7 @@ export function largestLegalDataset(): {
         ),
       ],
     },
-    rows: MAX_DATA_ROWS,
+    rows: WIDE_LEGAL_ROWS,
     columns: header.length,
   };
 }

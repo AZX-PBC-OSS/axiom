@@ -1,21 +1,29 @@
 import type { DatasetDeclaration, LookupTableDocument } from '@azx-pbc/axiom-runtime';
+import {
+  MAX_DIAGNOSTIC_LABEL_CODE_POINTS,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  truncateCodePointsRange,
+} from '../expr/values/code-points.js';
+export { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 
 /**
- * The dataset compiler's verdicts, `spec/semantics/datasets-v1.md` §1–3.
+ * The dataset compiler's verdicts (`spec/semantics/datasets-v1.md` §1–3) and internal
+ * presentation-label bounding helpers for prose details and CLI output.
  *
  * A dataset problem is located the way an author debugs it: the table row and the column
  * that disagree, plus the document path every compiler diagnostic already uses. A row is
  * the table's own 1-based row number — for a CSV that is the first line after the header
  * — so a JSON row and a CSV row report the same way.
  *
- * `CSV_BOUNDS` is the one a JSON document cannot produce: a CSV file that exceeds the
- * byte, row, column or cell limits declared in `csv/limits.ts` is refused before its rows
- * are typed, and the diagnostic names the row and column — or, for the file's own size, the
- * byte offset — where the limit was crossed.
+ * `CSV_BOUNDS` and `DATASET_BOUNDS` enforce the unified dataset bounds declared in
+ * `datasets/limits.ts` (input bytes, rows or entries, logical columns, and cell bytes) before
+ * rows are typed or schema-validated: CSV datasets emit `CSV_BOUNDS` and JSON datasets emit
+ * `DATASET_BOUNDS`, naming the row and column or byte offset where the limit was crossed.
  */
 export type DatasetDiagnosticCode =
   | 'JSON_INGEST_ERROR'
   | 'DATASET_INVALID'
+  | 'DATASET_BOUNDS'
   | 'INVALID_HEADER'
   | 'INVALID_CELL'
   | 'INVALID_ROW'
@@ -69,3 +77,53 @@ export type DatasetCompileResult =
 export type DatasetInstallationResult =
   | { readonly ok: true; readonly datasets: readonly CompiledDataset[] }
   | { readonly ok: false; readonly diagnostics: readonly DatasetDiagnostic[] };
+
+/**
+ * Bounds a dataset diagnostic document path for CLI presentation without altering legal paths.
+ *
+ * Each `.`-separated segment is bounded to `MAX_DIAGNOSTIC_LABEL_CODE_POINTS` (64) code points
+ * via `truncateCodePointsRange`, and the joined path is capped at
+ * `MAX_DIAGNOSTIC_PATH_CODE_POINTS` (256) code points (plus `...` if exceeded) on code-point
+ * boundaries so UTF-16 surrogate pairs are never split. Every legal dataset path (such as
+ * `$.rows[49999].output.<64-char-id>`) stays unchanged, while oversized member names and
+ * pathological dotted keys are strictly bounded in CLI stderr.
+ */
+export function boundedDiagnosticPath(path: string): string {
+  // Check the label ceiling (64, not 256) so segments over 64 code points inside a shorter path are never bypassed.
+  if (path.length <= MAX_DIAGNOSTIC_LABEL_CODE_POINTS) return path;
+  // Stream `.`-separated segments and stop at the 257th code point so megabyte-scale untrusted
+  // paths never materialise `split('.')` or `Array.from` buffers.
+  const chunks: string[] = [];
+  let emitted = 0;
+  let start = 0;
+  let isFirst = true;
+  while (true) {
+    if (!isFirst) {
+      if (emitted === MAX_DIAGNOSTIC_PATH_CODE_POINTS) {
+        return `${chunks.join('')}...`;
+      }
+      chunks.push('.');
+      emitted += 1;
+    }
+    const dot = path.indexOf('.', start);
+    const end = dot === -1 ? path.length : dot;
+    const segment = truncateCodePointsRange(path, start, end, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
+    const remaining = MAX_DIAGNOSTIC_PATH_CODE_POINTS - emitted;
+    let segOffset = 0;
+    let segCount = 0;
+    while (segOffset < segment.length && segCount < remaining) {
+      const cp = segment.codePointAt(segOffset);
+      segOffset += cp !== undefined && cp > 0xffff ? 2 : 1;
+      segCount += 1;
+    }
+    if (segOffset < segment.length) {
+      if (segOffset > 0) chunks.push(segment.slice(0, segOffset));
+      return `${chunks.join('')}...`;
+    }
+    if (segment.length > 0) chunks.push(segment);
+    emitted += segCount;
+    if (dot === -1) return chunks.join('');
+    start = dot + 1;
+    isFirst = false;
+  }
+}

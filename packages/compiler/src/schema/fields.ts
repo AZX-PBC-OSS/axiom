@@ -1,6 +1,7 @@
 import { isRecord, tryDecimalString } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle, withArticle } from '../article.js';
 import { closestNames } from '../expr/suggest.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import {
   BOUNDED_CONTROLS,
   CHOOSER_CONTROLS,
@@ -128,13 +129,14 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
           detail: `\`step\` is the increment a number control advances by; field \`${fieldId}\` is ${indefiniteArticle(primitive)} \`${String(primitive)}\` value, so it declares no \`step\``,
         });
       } else if (!positive) {
+        const stepLabel = boundedDiagnosticLabel(String(step));
         diagnostics.push({
           code: 'SCHEMA_INVALID',
           path: `${at}.step`,
           detail:
             primitive === 'integer'
-              ? `\`step\` on integer field \`${fieldId}\` must be a positive whole number; \`${String(step)}\` is not — write a safe integer greater than zero`
-              : `\`step\` on decimal field \`${fieldId}\` must be positive canonical decimal text; \`${String(step)}\` is not — write a value greater than zero without an exponent, leading zeros or trailing fractional zeros`,
+              ? `\`step\` on integer field \`${fieldId}\` must be a positive whole number; \`${stepLabel}\` is not — write a safe integer greater than zero`
+              : `\`step\` on decimal field \`${fieldId}\` must be positive canonical decimal text; \`${stepLabel}\` is not — write a value greater than zero without an exponent, leading zeros or trailing fractional zeros`,
         });
       }
     }
@@ -195,7 +197,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
         diagnostics.push({
           code: 'INVALID_CONTROL',
           path: `${at}.options[${String(index)}].code`,
-          detail: `field \`${fieldId}\` holds \`${optionPrimitive}\` values, so its option codes must be ${expectation}; \`${String(code)}\` is outside that domain`,
+          detail: `field \`${fieldId}\` holds \`${optionPrimitive}\` values, so its option codes must be ${expectation}; \`${boundedDiagnosticLabel(String(code))}\` is outside that domain`,
         });
       });
     }
@@ -215,6 +217,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
     if (source['kind'] === 'field') {
       const target = textAt(source, 'fieldId');
       if (target === undefined) continue;
+      const targetLabel = boundedDiagnosticLabel(target);
       const declared = declarations.get(target);
       if (target === fieldId) {
         diagnostics.push({
@@ -228,7 +231,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
         diagnostics.push({
           code: 'UNKNOWN_IDENTIFIER',
           path: `${atSource}.fieldId`,
-          detail: `field \`${fieldId}\` takes its options from \`${target}\`, which this document does not declare`,
+          detail: `field \`${fieldId}\` takes its options from \`${targetLabel}\`, which this document does not declare`,
           suggestions: closestNames(target, [...declarations.keys()]),
         });
         continue;
@@ -240,7 +243,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
         diagnostics.push({
           code: 'INVALID_RULE_SCOPE',
           path: `${atSource}.fieldId`,
-          detail: `field \`${fieldId}\` takes its options from \`${target}\`, a member of array \`${declared.rowArray}\`${row === undefined ? '' : ` rather than of \`${row}\``}; a field source reads a top-level array or a sibling array in the same row, because another row's values have no row identity here`,
+          detail: `field \`${fieldId}\` takes its options from \`${targetLabel}\`, a member of array \`${declared.rowArray}\`${row === undefined ? '' : ` rather than of \`${row}\``}; a field source reads a top-level array or a sibling array in the same row, because another row's values have no row identity here`,
         });
         continue;
       }
@@ -256,8 +259,8 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
           path: `${atSource}.fieldId`,
           detail:
             targetItems === undefined
-              ? `field \`${fieldId}\` takes its options from \`${target}\`, which is not a scalar array; a field source is a \`string\` or \`integer\` array whose items are the option values`
-              : `field \`${fieldId}\` takes its options from \`${target}\`, whose items are \`${targetItems.primitive}\`; a field source is a \`string\` or \`integer\` array whose items are the option values`,
+              ? `field \`${fieldId}\` takes its options from \`${targetLabel}\`, which is not a scalar array; a field source is a \`string\` or \`integer\` array whose items are the option values`
+              : `field \`${fieldId}\` takes its options from \`${targetLabel}\`, whose items are \`${targetItems.primitive}\`; a field source is a \`string\` or \`integer\` array whose items are the option values`,
         });
       } else {
         const destinationPrimitive = primitive === 'array' ? items?.primitive : primitive;
@@ -265,19 +268,20 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
           diagnostics.push({
             code: 'TYPE_MISMATCH',
             path: `${atSource}.fieldId`,
-            detail: `field \`${fieldId}\` holds \`${destinationPrimitive ?? primitive}\` values but takes its options from \`${target}\`, whose items are \`${targetItems.primitive}\`; a field source and its destination must hold the same item domain`,
+            detail: `field \`${fieldId}\` holds \`${destinationPrimitive ?? primitive}\` values but takes its options from \`${targetLabel}\`, whose items are \`${targetItems.primitive}\`; a field source and its destination must hold the same item domain`,
           });
         }
       }
     }
     for (const [index, dependency] of listAt(source, 'dependsOn').entries()) {
       if (typeof dependency !== 'string') continue;
+      const dependencyLabel = boundedDiagnosticLabel(dependency);
       const dependencySite = declarations.get(dependency);
       if (dependencySite === undefined) {
         diagnostics.push({
           code: 'UNKNOWN_IDENTIFIER',
           path: `${atSource}.dependsOn[${String(index)}]`,
-          detail: `field \`${fieldId}\` keys its host options on \`${dependency}\`, which this document does not declare`,
+          detail: `field \`${fieldId}\` keys its host options on \`${dependencyLabel}\`, which this document does not declare`,
           suggestions: closestNames(dependency, [...declarations.keys()]),
         });
         continue;
@@ -288,7 +292,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
         diagnostics.push({
           code: 'INVALID_RULE_SCOPE',
           path: `${atSource}.dependsOn[${String(index)}]`,
-          detail: `field \`${fieldId}\` keys its host options on \`${dependency}\`, a member of array \`${dependencySite.rowArray}\`${row === undefined ? '' : ` rather than of \`${row}\``}; a row-scoped source keys by values in its own row, or by a top-level field that has no row`,
+          detail: `field \`${fieldId}\` keys its host options on \`${dependencyLabel}\`, a member of array \`${dependencySite.rowArray}\`${row === undefined ? '' : ` rather than of \`${row}\``}; a row-scoped source keys by values in its own row, or by a top-level field that has no row`,
         });
       }
     }

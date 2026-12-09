@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { compile, compileYaml, documentFormatOf } from '@azx-pbc/axiom-compiler';
 import type { CompileWarning, DocumentFormat, SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { AccessEntry, CompiledField, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { terminalText } from './terminal';
 
 /**
  * Compiling the draft a preview was pointed at, with no file or terminal work beyond one read.
@@ -19,7 +20,7 @@ export type CompileOutcome =
 
 /** One diagnostic as a terminal line: where it is, what it is, and what to change. */
 export function formatDiagnostic(diagnostic: SchemaDiagnostic): string {
-  return `${diagnostic.path}: ${diagnostic.code}: ${diagnostic.detail}`;
+  return terminalText(`${diagnostic.path}: ${diagnostic.code}: ${diagnostic.detail}`);
 }
 
 /**
