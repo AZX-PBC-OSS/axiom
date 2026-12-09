@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.16](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.15...v0.0.16) (2026-12-09)
+
+
+### Fixed
+
+* resolve pre-publish release audit defects across runtime, compiler, react, web, and examples ([#72](https://github.com/AZX-PBC-OSS/axiom/issues/72)) ([a16c339](https://github.com/AZX-PBC-OSS/axiom/commit/a16c339320757dfbd10700bc235bc9fa5784787b))
+
 ## [0.0.15](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.14...v0.0.15) (2026-12-09)
 
 
