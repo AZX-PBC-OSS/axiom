@@ -36,6 +36,7 @@ import {
   slotOf,
   utcWindowLabel,
 } from './schedule/clock.js';
+import { isWireArray } from './wire-value.js';
 
 /**
  * The host's copy for the failures an artifact states no message key for.
@@ -1440,7 +1441,7 @@ function displayFor(locale: CountryLocale, projectTimeslot?: TimeslotClockProjec
       if (isDecimalString(text)) return formatDecimal(text, locale);
     }
     if (typeof value === 'boolean') return value ? words.yes : words.no;
-    if (Array.isArray(value)) {
+    if (isWireArray(value)) {
       // A declared repeating-record array (`itemPrimitive === 'record'`) always summarizes as a
       // row count, the empty array included: zero rows is what the count frame's zero category
       // exists to state, and the undecided dash would read as a value that does not exist. An
@@ -1479,6 +1480,18 @@ function displayFor(locale: CountryLocale, projectTimeslot?: TimeslotClockProjec
     SHIPPED_DISPLAY_PROJECTORS.set(display, projectTimeslot);
   }
   return display;
+}
+
+/**
+ * The media types an `accept` constraint admits, in the locale's own words and separator, or the
+ * declared byte bound a `minBytes`/`maxBytes` constraint states.
+ *
+ * `Array.isArray` would widen the list to `any[]`; reading the number arm first keeps both arms
+ * narrow, and the nine locales state the sentence through this one formatter.
+ */
+function admittedMediaTypes(limit: readonly string[] | number, locale: CountryLocale): string {
+  if (typeof limit === 'number') return String(limit);
+  return limit.map((entry) => mediaTypePluralIn(locale, entry)).join(mediaTypeSeparatorIn(locale));
 }
 
 /**
@@ -1540,9 +1553,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('en', entry)).join(mediaTypeSeparatorIn('en'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'en');
         return `${label} takes ${admitted}. The file is ${mediaTypeNameIn('en', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'en');
@@ -1744,9 +1755,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('es', entry)).join(mediaTypeSeparatorIn('es'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'es');
         return `${label} acepta ${admitted}. El archivo es ${mediaTypeNameIn('es', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'es');
@@ -1941,9 +1950,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('pt', entry)).join(mediaTypeSeparatorIn('pt'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'pt');
         return `${label} aceita ${admitted}. O ficheiro é ${mediaTypeNameIn('pt', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'pt');
@@ -2150,9 +2157,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('ar', entry)).join(mediaTypeSeparatorIn('ar'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'ar');
         return `${label} يقبل ${admitted}. هذا الملف ${mediaTypeNameIn('ar', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'ar');
@@ -2383,9 +2388,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('fr', entry)).join(mediaTypeSeparatorIn('fr'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'fr');
         return `${label} accepte ${admitted}. Le fichier est ${mediaTypeNameIn('fr', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'fr');
@@ -2590,9 +2593,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('de', entry)).join(mediaTypeSeparatorIn('de'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'de');
         return `${label} akzeptiert ${admitted}. Die Datei ist ${mediaTypeNameIn('de', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'de');
@@ -2805,9 +2806,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('it', entry)).join(mediaTypeSeparatorIn('it'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'it');
         return `${label} accetta ${admitted}. Il file è ${mediaTypeNameIn('it', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'it');
@@ -3034,9 +3033,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('ru', entry)).join(mediaTypeSeparatorIn('ru'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'ru');
         return `${label} принимает ${admitted}. Этот файл: ${mediaTypeNameIn('ru', String(value))}.`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'ru');
@@ -3264,9 +3261,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     mediaConstraint: (label, member, limit, value) => {
       if (member === 'accept') {
-        const admitted = Array.isArray(limit)
-          ? limit.map((entry) => mediaTypePluralIn('zh', entry)).join(mediaTypeSeparatorIn('zh'))
-          : String(limit);
+        const admitted = admittedMediaTypes(limit, 'zh');
         return `${label}接受${admitted}。此文件是${mediaTypeNameIn('zh', String(value))}。`;
       }
       const { size, bound } = mediaSizeParts(limit, value, 'zh');

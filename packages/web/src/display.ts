@@ -15,6 +15,7 @@ import {
 } from './copy.js';
 import type { FormCopy } from './copy.js';
 import { useLocale } from './host.js';
+import { isWireArray } from './wire-value.js';
 import {
   projectTimeslotSlot,
   projectedWindowLabel,
@@ -92,7 +93,7 @@ export function useValueDisplay(): ValueDisplay {
       : projectedWindowLabel(projected, effectiveLocale);
   };
   return (value, primitive, itemPrimitive) => {
-    if (Array.isArray(value)) {
+    if (isWireArray(value)) {
       const isTimeslotList =
         itemPrimitive === 'timeslot' || (itemPrimitive === undefined && isTimeslotListValue(value));
       if (isTimeslotList) {

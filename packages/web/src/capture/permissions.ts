@@ -148,7 +148,7 @@ export function constraintsFor(
 /** The name of an error-shaped value, without trusting its prototype. */
 function namedError(value: unknown): { readonly name: string } {
   if (typeof value !== 'object' || value === null) return { name: '' };
-  const name = Reflect.get(value, 'name');
+  const name: unknown = Reflect.get(value, 'name');
   return { name: typeof name === 'string' ? name : '' };
 }
 

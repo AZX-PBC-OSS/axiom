@@ -45,6 +45,7 @@ import { deriveFormWarnings, sameFormWarnings } from './store/warnings.js';
 import type { FormWarning } from './store/warnings.js';
 import { DEFAULT_POLICY, errorKey, incompleteRulesOf, sameIdSet } from './store/visibility.js';
 import type { BindingVisibility } from './store/visibility.js';
+import { isWireArray } from './store/wire-value.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionInputs } from './store/inputs.js';
 import {
   evaluationInputOf,
@@ -2806,7 +2807,7 @@ export class FormStore {
     } else {
       // The wire declaration of an array admits an array or `null`, so anything else is a caller
       // that bypassed the parse rather than a value the session can hold.
-      const values = Array.isArray(value) ? value : undefined;
+      const values = isWireArray(value) ? value : undefined;
       if (values === undefined) {
         throw new AxiomError('ENGINE_ERROR', 'an array field holds an array or null', fieldId);
       }
