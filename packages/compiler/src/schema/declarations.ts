@@ -18,8 +18,9 @@ import {
   boundedDiagnosticValue,
   boundedJsonValue,
 } from '../expr/values/code-points.js';
+import { listAt, textAt } from '../document-read.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import { fieldDeclarations, listAt, textAt } from './document.js';
+import { fieldDeclarations } from './document.js';
 import type { FieldDeclaration } from './document.js';
 import { valueBoundKindOf } from './domains.js';
 import { noteWriterComparison } from './measurement.js';

@@ -1,5 +1,5 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
-import { isUnknownArray } from '../compile/document.js';
+import { isUnknownArray } from '../document-read.js';
 import type { CompileFailure, CompileOptions } from '../compile/types.js';
 import { compile, compileComposed } from '../compile.js';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
@@ -54,7 +54,7 @@ function namedIngestRefusal(
   return diagnostics.map((diagnostic) => ({
     ...diagnostic,
     path: `$.overlays[${String(index)}].source${diagnostic.path === '$' ? '' : diagnostic.path.slice(1)}`,
-    detail: `overlay \`${entry.overlayId}\`: ${diagnostic.detail}`,
+    detail: `overlay \`${boundedDiagnosticLabel(entry.overlayId)}\`: ${diagnostic.detail}`,
   }));
 }
 

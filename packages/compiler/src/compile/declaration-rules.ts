@@ -13,7 +13,7 @@ import { fieldDeclarations } from '../schema/document.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 import { warnConditionNeverFires } from './condition-warnings.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 import { compileExpressionSlot } from './expression.js';
 import { requireBooleanCondition } from './conditions.js';
 import { crossCheckExpression } from './cross-checks.js';

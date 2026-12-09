@@ -1,12 +1,12 @@
 import type { CompiledRule, ExprNode } from '@azx-pbc/axiom-runtime';
 import { collectReadRefs, isRecord, recordIndexFromDeclarations } from '@azx-pbc/axiom-runtime';
-import { isUnknownArray } from './document.js';
+import { isUnknownArray, textAt } from '../document-read.js';
 import { compileExpressionSlot } from './expression.js';
 import { refuse } from './compilation.js';
 import { crossCheckExpression } from './cross-checks.js';
 import { crossCheckOptionCodes } from './option-codes.js';
 import type { Compilation } from './compilation.js';
-import { fieldDeclarations, textAt } from '../schema/document.js';
+import { fieldDeclarations } from '../schema/document.js';
 import { typeName } from '../expr/typecheck.js';
 
 /**

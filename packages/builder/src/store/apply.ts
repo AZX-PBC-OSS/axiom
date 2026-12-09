@@ -614,7 +614,7 @@ function holdsChildren(node: AuthoringLayoutNode): boolean {
 function layoutKindLabel(kind: unknown): string {
   if (typeof kind === 'string') return boundedRefusalLabel(kind);
   if (typeof kind === 'number' || typeof kind === 'boolean' || kind === null) return String(kind);
-  return `a value of type ${typeof kind}`;
+  return `value of type ${typeof kind}`;
 }
 
 /**

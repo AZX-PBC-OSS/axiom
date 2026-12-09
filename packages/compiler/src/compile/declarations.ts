@@ -7,7 +7,7 @@ import type {
 import { declaredFields } from '../schema/validate.js';
 import { documentContextRoots } from './artifact.js';
 import { declaredTablesOf } from './datasets.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /** The declarations an expression is checked against, built from the document itself. */
 export function declarationsOf(

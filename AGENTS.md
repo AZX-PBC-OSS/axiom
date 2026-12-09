@@ -36,11 +36,13 @@ TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`, `no-e
 types — `typeAware` is part of the gate, not an optimisation.
 
 Two deliberate relaxations narrow that gate, each scoped to files where the production floor is
-deliberately not applied. Test files and helpers under the `test/` tree
-(`**/__tests__/**`, `*.test.*`, `*.spec.*`, `test/**`) may take the `any`-typed fixtures,
-method calls on mocks, and stringified diagnostics the eight deep type-aware families police, so
-those eight are relaxed there and nowhere else — `require-array-sort-compare` stays global because
-a comparator-less sort is a defect in a test too. The e2e helper modules each Playwright suite
+deliberately not applied. Test and spec files (`**/__tests__/**`, `*.test.*`, `*.spec.*`) and the
+plain-JS worker scripts (`test/**/*.mjs`, which sit outside every TypeScript project) may take the
+`any`-typed fixtures, method calls on mocks, and stringified diagnostics the eight deep type-aware
+families police, so those eight are relaxed there and nowhere else — `require-array-sort-compare`
+(with its default `ignoreStringArrays: true`) stays global everywhere except
+`examples/*/metro.config.js` because a comparator-less non-string sort is a defect in a test too.
+All TypeScript support helpers under `test/` and the e2e helper modules each Playwright suite
 imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match no test glob and
 hold the production floor, while the `*.spec.ts` journeys themselves are tests.
 `examples/*/metro.config.js` is CommonJS outside every TypeScript project

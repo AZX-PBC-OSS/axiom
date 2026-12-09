@@ -64,9 +64,11 @@
     "typescript/restrict-plus-operands": "error",
 
     // The nine type-aware families that read resolved types most deeply. They run at `error` on
-    // production and example sources; the terminal test override below relaxes the eight that
-    // answer to test-only idioms, while `require-array-sort-compare` stays global because a
-    // default sort is a real defect wherever it runs.
+    // production, example, and TypeScript test-helper sources; the terminal override below relaxes
+    // the eight that answer to test-only idioms in test/spec files and plain-JS worker scripts.
+    // `require-array-sort-compare` runs with its default `ignoreStringArrays: true` and stays
+    // global everywhere except `examples/*/metro.config.js` because a default numeric or object
+    // sort is a real defect wherever it runs.
     "typescript/no-base-to-string": "error",
     "typescript/no-deprecated": "error",
     "typescript/no-unsafe-argument": "error",
@@ -895,15 +897,19 @@
     {
       // Terminal override: tests may reach for `any`-typed fixtures, call methods off a mocked
       // object, or stringify diagnostics, so the eight families that police those idioms are
-      // relaxed here and nowhere else. `require-array-sort-compare` is deliberately absent: a
-      // comparator-less sort is a real defect in a test too. The e2e helper modules each suite
-      // imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match no test
-      // glob and hold the production floor; the `*.spec.ts` journeys themselves are tests.
+      // relaxed here and nowhere else. `require-array-sort-compare` (with its default
+      // `ignoreStringArrays: true`) is deliberately absent — it is relaxed only in
+      // `examples/*/metro.config.js` — because a comparator-less non-string sort is a real defect
+      // in a test too. All TypeScript support helpers under `test/` and the e2e helper modules
+      // (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match no glob here and
+      // hold the production floor; `test/**/*.mjs` covers only the plain untyped Node worker
+      // scripts (`test/platform/hostile-entry.mjs`, `test/assurance/offline-evaluation-worker.mjs`)
+      // that sit outside every TypeScript project.
       "files": [
         "**/__tests__/**",
         "**/*.test.{ts,tsx,mts,cts,js,jsx}",
         "**/*.spec.{ts,tsx,mts,cts,js,jsx}",
-        "test/**"
+        "test/**/*.mjs"
       ],
       "rules": {
         "typescript/no-base-to-string": "off",

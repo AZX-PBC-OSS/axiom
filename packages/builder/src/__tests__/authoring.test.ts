@@ -2741,7 +2741,7 @@ describe('editing the layout', () => {
     });
 
     expect(outcome.ok ? undefined : outcome.refusal.code).toBe('INVALID_LAYOUT');
-    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('a value of type object');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('is a `value of type object`');
     expect(outcome.ok ? '' : outcome.refusal.detail).not.toContain('[object Object]');
     expect(store.getState()).toBe(before);
   });

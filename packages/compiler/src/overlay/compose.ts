@@ -7,8 +7,12 @@ import {
   toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type { CompositionReport } from '@azx-pbc/axiom-runtime';
-import { isUnknownArray, listAt, textAt } from '../compile/document.js';
-import { boundedDiagnosticLabel, boundedDiagnosticValue } from '../expr/values/code-points.js';
+import { isUnknownArray, listAt, textAt } from '../document-read.js';
+import {
+  boundedDiagnosticLabel,
+  boundedDiagnosticValue,
+  boundedJsonValue,
+} from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from '../schema/diagnostic.js';
 import type { OverlaySource } from './types.js';
 
@@ -706,7 +710,7 @@ function readOverlay(
         {
           code: 'OVERLAY_REFUSED',
           path: `$.overlays[${String(index)}].overlayId`,
-          detail: `the overlay name must be a lower-case document identifier, as \`tenant\`; received ${JSON.stringify(entry.overlayId)}`,
+          detail: `the overlay name must be a lower-case document identifier, as \`tenant\`; received ${boundedJsonValue(entry.overlayId)}`,
         },
       ],
     };

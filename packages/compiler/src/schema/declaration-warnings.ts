@@ -2,7 +2,8 @@ import { diagnosticDoc } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from '../compile/warning.js';
 import { conditionNeverFires } from '../expr/lint.js';
 import { parseExpression } from '../expr/parser.js';
-import { fieldDeclarations, textAt } from './document.js';
+import { textAt } from '../document-read.js';
+import { fieldDeclarations } from './document.js';
 
 /**
  * The authoring advice a document's field declarations earn without refusing it.

@@ -2,7 +2,7 @@ import { inspectDatasetText, installationDiagnostics } from './document.js';
 import { compileCsvDataset } from './csv.js';
 import type { CsvDatasetDeclaration } from './csv.js';
 import { isRecord } from '@azx-pbc/axiom-runtime';
-import { isUnknownArray } from '../compile/document.js';
+import { isUnknownArray } from '../document-read.js';
 import type {
   CompiledDataset,
   DatasetCompileResult,

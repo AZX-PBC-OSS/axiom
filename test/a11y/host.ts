@@ -7,6 +7,8 @@
  */
 import type { ReactElement } from 'react';
 import type { FieldError, RenderNode } from '@azx-pbc/axiom-react';
+import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
 import {
   renderErrorSummary,
   renderLayout,
@@ -20,6 +22,15 @@ import {
   useWizard,
 } from '@azx-pbc/axiom-react';
 import { e, translate } from './support.js';
+
+/** Formats a wire value without default `[object Object]` coercion on structured values. */
+function wireText(value: WireValue | undefined): string {
+  if (value === undefined) return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return canonicalizeRestricted(value);
+}
 
 /** The human text a failure states; the fixture's messages are keys, so the kind is enough. */
 function errorText(error: FieldError): string {
@@ -174,7 +185,7 @@ export function AnnouncedSummary(): ReactElement {
                     : blocker.kind === 'rowCount'
                       ? `${blocker.fieldId}#rowCount#${String(blocker.expected)}/${String(blocker.actual)}#${blocker.source}`
                       : blocker.kind === 'invalidOption'
-                        ? `${blocker.fieldId}#invalid#${String(blocker.value)}`
+                        ? `${blocker.fieldId}#invalid#${wireText(blocker.value)}`
                         : blocker.kind === 'unavailableOption'
                           ? `${blocker.fieldId}#unavailable#${String(blocker.code)}#${String(blocker.rowKey ?? '')}`
                           : blocker.kind === 'screen'
@@ -389,7 +400,11 @@ function StructuralNode({
           null,
           node.readouts.flatMap((readout) => [
             e('dt', { key: `${readout.label}:dt` }, readout.label),
-            e('dd', { key: `${readout.label}:dd` }, String(readout.value ?? '')),
+            e(
+              'dd',
+              { key: `${readout.label}:dd` },
+              readout.value === null ? '' : wireText(readout.value),
+            ),
           ]),
           node.fields.flatMap((field) => [
             e('dt', { key: `${field.fieldId}:dt` }, field.label),

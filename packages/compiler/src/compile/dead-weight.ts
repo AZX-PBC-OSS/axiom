@@ -12,7 +12,7 @@ import type {
   LayoutNode,
 } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from './warning.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 import type { CompiledRuleEntry } from './rules.js';
 import type { RawLayoutNode } from '../layout/read.js';
 

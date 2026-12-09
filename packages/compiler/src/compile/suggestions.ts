@@ -19,7 +19,7 @@ import { constantOf } from '../expr/lint.js';
 import { closestNames } from '../expr/suggest.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
-import { textAt } from './document.js';
+import { textAt } from '../document-read.js';
 import { compileExpressionSlot } from './expression.js';
 import { crossCheckWriterLiteral } from './option-codes.js';
 import { isArrayElementTarget, rejectTargetMismatch } from './targets.js';

@@ -221,6 +221,35 @@ describe('[EVOL-4.1.1] "A configuration is compiled from a base schema plus an o
     expect(result.diagnostics[0]?.path).toBe('$.overlays[0].source');
     expect(detailOf(result.diagnostics)).toContain('overlay `tenant`');
   });
+
+  it('bounds a huge overlayId in ingest refusal diagnostics', () => {
+    const hugeId = 'a'.repeat(10_000);
+    const result = compileOverlay(JSON.stringify(BASE), [
+      {
+        overlayId: hugeId,
+        source: '{"schemaVersion":4,"schemaVersion":5,"fields":[]}',
+      },
+    ]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const detail = detailOf(result.diagnostics);
+    expect(result.diagnostics[0]?.code).toBe('JSON_INGEST_ERROR');
+    expect(result.diagnostics[0]?.path).toBe('$.overlays[0].source');
+    expect(detail).toContain(`overlay \`${'a'.repeat(64)}...\``);
+    expect(detail.length).toBeLessThan(512);
+  });
+
+  it('bounds a huge invalid overlayId in identifier refusal diagnostics', () => {
+    const hugeId = 'BAD_'.repeat(3_000);
+    const result = compileOverlay(JSON.stringify(BASE), [overlay(hugeId, TENANT)]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const detail = detailOf(result.diagnostics);
+    expect(result.diagnostics[0]?.code).toBe('OVERLAY_REFUSED');
+    expect(result.diagnostics[0]?.path).toBe('$.overlays[0].overlayId');
+    expect(detail).toContain(`received "${hugeId.slice(0, 64)}..."`);
+    expect(detail.length).toBeLessThan(512);
+  });
 });
 
 describe('an overlay entry the contract does not admit', () => {

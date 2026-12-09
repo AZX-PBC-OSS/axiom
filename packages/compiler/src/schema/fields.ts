@@ -10,14 +10,8 @@ import {
   requiresControl,
 } from './controls.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import {
-  documentItem,
-  fieldDeclarations,
-  isControlName,
-  isPrimitiveName,
-  listAt,
-  textAt,
-} from './document.js';
+import { listAt, textAt } from '../document-read.js';
+import { documentItem, fieldDeclarations, isControlName, isPrimitiveName } from './document.js';
 import { optionCodeKindFor } from './domains.js';
 
 /** Whether a declaration is a scalar or attachment array: `items`, never `fields`. */

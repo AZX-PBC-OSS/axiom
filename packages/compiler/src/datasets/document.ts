@@ -23,7 +23,7 @@ import type {
   LookupTableDocument,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { isUnknownArray } from '../compile/document.js';
+import { isUnknownArray } from '../document-read.js';
 import { documentPath } from '../document-path.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
 import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';

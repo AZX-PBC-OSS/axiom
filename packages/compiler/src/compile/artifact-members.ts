@@ -2,7 +2,7 @@ import { SHA256_HEX_PATTERN, isCompositionReport, isRecord, isTier } from '@azx-
 import type { Tier } from '@azx-pbc/axiom-runtime';
 import type { SchemaDiagnostic } from '../schema/diagnostic.js';
 import { validateCompiledDocument } from '../schema/validate.js';
-import { isUnknownArray } from './document.js';
+import { isUnknownArray } from '../document-read.js';
 
 /**
  * One root member the compiled artifact states that the authored document contract does not.
