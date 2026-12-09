@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import type { ReadStream } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -58,8 +59,8 @@ function fileFor(requestPath: string, root: string): ResolvedTarget {
     : { kind: 'forbidden' };
 }
 
-function writeText(response: ServerResponse, status: number, body: string): void {
-  if (!response.headersSent) {
+function writeText(response: ServerResponse, status: number, body: string, closed = false): void {
+  if (!closed && !response.destroyed && !response.headersSent) {
     response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
     response.end(body);
   }
@@ -84,10 +85,11 @@ function reportServerError(operation: string, targetPath: string, error: unknown
   process.stderr.write(`storybook-static ${operation} failed for ${targetPath}: ${label}\n`);
 }
 
-function failServerError(response: ServerResponse): void {
+function failServerError(response: ServerResponse, closed = false): void {
+  if (closed || response.destroyed) return;
   if (!response.headersSent) {
-    writeText(response, 500, 'internal server error');
-  } else if (!response.destroyed) {
+    writeText(response, 500, 'internal server error', closed);
+  } else {
     response.destroy();
   }
 }
@@ -97,26 +99,68 @@ async function handleRequest(
   response: ServerResponse,
   root: string,
 ): Promise<void> {
+  if (response.destroyed) return;
+
+  let closed = false;
+  let activeHandle: FileHandle | undefined;
+  let activeStream: ReadStream | undefined;
+  let closingHandle: Promise<void> | undefined;
+
+  const isClosed = (): boolean => closed || response.destroyed;
+
+  const releaseActive = (): void => {
+    const handleToClose = activeHandle;
+    activeHandle = undefined;
+    if (handleToClose !== undefined) {
+      closingHandle = handleToClose.close().catch(() => {});
+    }
+    const streamToDestroy = activeStream;
+    activeStream = undefined;
+    if (streamToDestroy !== undefined && !streamToDestroy.destroyed) {
+      streamToDestroy.destroy();
+    }
+  };
+
+  const closeActiveHandle = async (): Promise<void> => {
+    const handleToClose = activeHandle;
+    activeHandle = undefined;
+    if (handleToClose !== undefined) {
+      closingHandle = handleToClose.close().catch(() => {});
+    }
+    if (closingHandle !== undefined) {
+      await closingHandle;
+    }
+  };
+
+  // Register before the first await so a client abort during async filesystem work still
+  // tears down any handle or stream acquired before `pipe`.
+  response.once('close', () => {
+    closed = true;
+    releaseActive();
+  });
+
   let canonicalRoot: string;
   try {
     canonicalRoot = await realpath(root);
   } catch (error) {
+    if (isClosed()) return;
     if (isMissingFileError(error)) {
-      writeText(response, 404, 'not found');
+      writeText(response, 404, 'not found', isClosed());
       return;
     }
     reportServerError('realpath(root)', root, error);
-    failServerError(response);
+    failServerError(response, isClosed());
     return;
   }
+  if (isClosed()) return;
 
   const target = fileFor(requestUrl ?? '/', canonicalRoot);
   if (target.kind === 'bad-request') {
-    writeText(response, 400, 'bad request');
+    writeText(response, 400, 'bad request', isClosed());
     return;
   }
   if (target.kind === 'forbidden') {
-    writeText(response, 403, 'forbidden');
+    writeText(response, 403, 'forbidden', isClosed());
     return;
   }
 
@@ -124,49 +168,67 @@ async function handleRequest(
   try {
     resolvedPath = await realpath(target.path);
   } catch (error) {
+    if (isClosed()) return;
     if (isMissingFileError(error)) {
-      writeText(response, 404, 'not found');
+      writeText(response, 404, 'not found', isClosed());
       return;
     }
     reportServerError('realpath', target.path, error);
-    failServerError(response);
+    failServerError(response, isClosed());
     return;
   }
+  if (isClosed()) return;
 
   // Enforce containment on the symlink-resolved path directly before opening the file.
   if (!resolvedPath.startsWith(`${canonicalRoot}${path.sep}`)) {
-    writeText(response, 403, 'forbidden');
+    writeText(response, 403, 'forbidden', isClosed());
     return;
   }
 
-  let handle: FileHandle | undefined;
   let stage: 'open' | 'stat' | 'stream' = 'open';
   try {
-    handle = await open(resolvedPath, 'r');
+    activeHandle = await open(resolvedPath, 'r');
+    if (isClosed()) {
+      await closeActiveHandle();
+      return;
+    }
     stage = 'stat';
-    const details = await handle.stat();
+    const details = await activeHandle.stat();
+    if (isClosed()) {
+      await closeActiveHandle();
+      return;
+    }
     if (!details.isFile()) {
-      const toClose = handle;
-      handle = undefined;
-      await toClose.close().catch(() => {});
-      writeText(response, 404, 'not found');
+      await closeActiveHandle();
+      writeText(response, 404, 'not found', isClosed());
       return;
     }
     stage = 'stream';
     const type = MIME[path.extname(resolvedPath).toLowerCase()] ?? 'application/octet-stream';
-    const stream = handle.createReadStream();
+    const handleForStream = activeHandle;
+    if (handleForStream === undefined || isClosed()) {
+      await closeActiveHandle();
+      return;
+    }
+    const stream = handleForStream.createReadStream();
     // Ownership of the file descriptor transfers to the read stream (`autoClose: true`).
-    handle = undefined;
+    activeHandle = undefined;
+    activeStream = stream;
+    stream.once('close', () => {
+      if (activeStream === stream) activeStream = undefined;
+    });
+    stream.on('error', (error) => {
+      if (isClosed()) return;
+      reportServerError('read-stream', resolvedPath, error);
+      if (!response.destroyed) response.destroy();
+    });
     try {
-      response.once('close', () => {
-        if (!stream.destroyed) stream.destroy();
-      });
+      if (isClosed()) {
+        releaseActive();
+        return;
+      }
       // `writeHead(200, ...)` runs synchronously before streaming starts, so headers are always
       // sent by the time a read error arrives on the stream.
-      stream.on('error', (error) => {
-        reportServerError('read-stream', resolvedPath, error);
-        if (!response.destroyed) response.destroy();
-      });
       response.writeHead(200, {
         'content-type': type,
         'cache-control': 'no-store',
@@ -174,19 +236,18 @@ async function handleRequest(
       });
       stream.pipe(response);
     } catch (error) {
-      stream.destroy();
+      releaseActive();
       throw error;
     }
   } catch (error) {
-    if (handle !== undefined) {
-      await handle.close().catch(() => {});
-    }
+    await closeActiveHandle();
+    if (isClosed()) return;
     if (stage !== 'stream' && isMissingFileError(error)) {
-      writeText(response, 404, 'not found');
+      writeText(response, 404, 'not found', isClosed());
       return;
     }
     reportServerError(stage, resolvedPath, error);
-    failServerError(response);
+    failServerError(response, isClosed());
   }
 }
 

@@ -1,3 +1,4 @@
+import { assertArtifactReceipt } from '../eval/receipt.js';
 import type { CompiledSchema } from '../model/schema.js';
 import type { CompiledField } from '../model/types.js';
 
@@ -31,6 +32,7 @@ const EMPTY_ENCLOSING_ARRAYS: readonly string[] = Object.freeze([]);
  * without adding to `enclosingArrays`.
  */
 export function describeArtifact(compiled: CompiledSchema): ArtifactDescription {
+  assertArtifactReceipt(compiled);
   const fields: DescribedField[] = [];
   const byFieldId = new Map<string, DescribedField>();
 

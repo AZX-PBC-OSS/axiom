@@ -19,6 +19,10 @@ export interface ValueRead {
   noteMissingInput(): void;
   /** Records that the read answered a value the server holds, `[ACCESS-3.1.2]`. */
   noteDeferredInput(): void;
+  /** Records that the read resolved to a host-redacted binding (`[ACCESS-3.1.2]`). */
+  noteRedactedInput(): void;
+  /** Whether the cached resolution for `path` was a host-redacted binding. */
+  isRedactedRead(path: string): boolean;
   /**
    * Records the members one array read withheld, per row. It is the read's own sideband, so the
    * disclosure taint can tell a member the value no longer carries from one it does.
@@ -74,6 +78,7 @@ export function readValue(source: ValueRead, path: string): Evaluated {
     source.noteWithheld(path, withheldRowsOf(cached));
     if (!refused && holdsNoValue(cached)) source.noteMissingInput();
     if (holdsServerValue(cached)) source.noteDeferredInput();
+    if (source.isRedactedRead(path)) source.noteRedactedInput();
     return cached;
   }
   const resolved = source.resolveCached(path);
@@ -98,6 +103,7 @@ export function readValue(source: ValueRead, path: string): Evaluated {
   // deferred value is a handoff the server still owes rather than an open question.
   if (!refused && holdsNoValue(evaluated)) source.noteMissingInput();
   if (holdsServerValue(evaluated)) source.noteDeferredInput();
+  if (resolved.kind === 'redacted') source.noteRedactedInput();
   const complete = evaluatedOf(source, path, resolved);
   source.noteWithheld(path, complete.kind === 'value' ? complete.withheldRows : undefined);
   if (!source.isComputedAffected(path)) source.rememberRead(path, complete);

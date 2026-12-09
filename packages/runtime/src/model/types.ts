@@ -9,6 +9,7 @@
  */
 
 import type { CompositionReport } from './composition.js';
+import type { Tier } from './tier.js';
 
 /** A JSON object holding only canonical wire values. */
 export interface WireRecord {
@@ -269,35 +270,8 @@ export type RuleScope = 'field' | 'record' | 'array' | 'item';
  * tier from untrusted input — the request reader, the CLI's `--target`, the CSV cell and the
  * scenario document — checks it against this tuple rather than restating the pair.
  */
-export const TIERS = ['server', 'client'] as const;
-
-/** The tier a rule is evaluated on, an artifact is built for or a run judges under. */
-export type Tier = (typeof TIERS)[number];
-
-/**
- * The tier the local evaluation door runs as when the caller names none.
- *
- * Evaluation holds no server authority, so an omitted tier is the device: a server-tier rule
- * reports `DEFERRED` with `DEFERRED_SERVER_CHECK` rather than being run by a host that never
- * asked to hold that authority. The diagnostic is the signal — a server host that means to
- * decide those rules states `tier: 'server'` explicitly.
- */
-export const DEFAULT_EVALUATION_TIER: Tier = 'client';
-
-/**
- * The tier the evidence doors run as when the caller names none.
- *
- * Compilation picks the artifact's target; the vector and scenario readers, the suite runner and
- * publish readiness execute the evidence the artifact declares. That evidence is server-tier
- * unless the target says otherwise (`RULES-3.1.2`). This is not the local evaluation default: the two doors answer two
- * questions, so the two constants have two names.
- */
-export const DEFAULT_EVIDENCE_TIER: Tier = 'server';
-
-/** Whether an untrusted value names a tier, so a boundary can refuse one that does not. */
-export function isTier(value: unknown): value is Tier {
-  return typeof value === 'string' && TIERS.some((tier) => tier === value);
-}
+export { DEFAULT_EVIDENCE_TIER, DEFAULT_EVALUATION_TIER, isTier, TIERS } from './tier.js';
+export type { Tier };
 
 /** Field access states, `spec/semantics/access-v1.md`. */
 export type FieldAccess = 'read_write' | 'read_only' | 'write_only' | 'masked' | 'hidden';

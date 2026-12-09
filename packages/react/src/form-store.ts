@@ -70,7 +70,12 @@ import {
 } from './store/layout.js';
 import type { LayoutSlice } from './store/layout.js';
 import { optionPageKey, OptionPages } from './store/option-pages.js';
-import type { OptionBasis, OptionControls, OptionPageState } from './store/option-pages.js';
+import type {
+  OptionBasis,
+  OptionControls,
+  OptionEntryBasis,
+  OptionPageState,
+} from './store/option-pages.js';
 import { ArraySubscriptions, FieldSubscriptions } from './store/publish.js';
 import type { PublishTrace } from './store/publish.js';
 import {
@@ -369,6 +374,22 @@ interface VisibilityEntry {
 }
 
 /**
+ * Shadow-engine backing for a proposal whose operations moved one or more option-domain bases.
+ *
+ * The shadow engine evaluates the candidate against only the surviving option domains without
+ * mutating the live page machine, and `applyProposal` verifies that committed state has not moved
+ * before committing the candidate on that shadow engine.
+ */
+interface FilteredProposalBacking {
+  readonly committedEngine: SessionEngine;
+  readonly committedMutation: number;
+  readonly committedForm: SessionFormState;
+  readonly committedPass: LastPass;
+  readonly shadowEngine: SessionEngine;
+  readonly shadowInputs: SessionInputs;
+}
+
+/**
  * The form session a provider owns: one artifact or draft, one engine in force, and the
  * React-side facts the engine does not keep.
  *
@@ -467,6 +488,8 @@ export class FormStore {
       }
     | undefined;
   private previewed: FormCandidate | undefined;
+  /** The unresolved inputs `previewed` was derived from, so StrictMode replays reuse it. */
+  private previewedBaseInputs: SessionInputs | undefined;
   /**
    * Whether committed state has moved without a publish delivering it.
    *
@@ -479,6 +502,10 @@ export class FormStore {
    * committed-state publish.
    */
   private pendingPublish = false;
+  /** Whether reconciled or reset option entries owe a post-publish `optionPages.notifyAll()`. */
+  private pendingOptionNotify = false;
+  /** Monotonic counter incremented on every committed engine mutation for shadow-proposal staleness. */
+  private committedEngineMutation = 0;
   private hostOverrides: FormStoreOverrides;
   private imperativeOverlay: AccessOverlay | undefined;
   /** Inputs an event handler installed, which stay in force while the props name none. */
@@ -561,6 +588,11 @@ export class FormStore {
    * wrapper without letting wrapper metadata describe a different change set.
    */
   private readonly proposalUserWrites = new WeakMap<SessionCandidate, readonly FieldRef[]>();
+  /** Shadow-engine backings for proposals derived under filtered option domains. */
+  private readonly filteredProposalBackings = new WeakMap<
+    SessionCandidate,
+    FilteredProposalBacking
+  >();
   /**
    * The bindings the user has written in this session, by binding key.
    *
@@ -850,37 +882,62 @@ export class FormStore {
     display?: DisplayOptions,
     mount?: SessionMount,
   ): FormCandidate {
-    const inputs = this.effective(overrides);
+    const baseInputs = this.effective(overrides);
     const shown = display ?? this.session.display;
     const painted = mount === undefined ? this.session.presentation : this.presentationOf(mount);
     if (
       this.previewed !== undefined &&
-      this.sameView(this.previewed, inputs, shown, painted, overrides)
+      this.previewedBaseInputs !== undefined &&
+      this.samePreviewedView(
+        this.previewed,
+        this.previewedBaseInputs,
+        baseInputs,
+        shown,
+        painted,
+        overrides,
+      )
     ) {
       return this.previewed;
     }
     if (
-      sameInputs(inputs, this.session.inputs) &&
+      sameInputs(baseInputs, this.session.inputs) &&
       sameDisplay(shown, this.session.display) &&
       painted === this.session.presentation &&
       sameOverrides(this.session.candidate.overrides, overrides)
     ) {
       this.previewed = this.session.candidate;
+      this.previewedBaseInputs = baseInputs;
       return this.session.candidate;
     }
     // A display-only or presentation-only change reuses the session the store already holds:
     // neither moves the record, so re-opening the engine would evaluate the whole record again
     // and replay every assigned row id for nothing.
-    const engine = sameInputs(inputs, this.session.inputs)
-      ? this.session.engine
-      : this.open(
-          inputs,
-          this.session.engine.values(),
-          this.writesFor(inputs),
-          this.session.engine.rowManifest(),
+    let engine: SessionEngine;
+    let inputs = baseInputs;
+    if (sameInputs(baseInputs, this.session.inputs)) {
+      engine = this.session.engine;
+    } else {
+      const values = this.session.engine.values();
+      const writes = this.writesFor(baseInputs);
+      const manifest = this.session.engine.rowManifest();
+      if (this.optionDomains === undefined || this.optionDomains.size === 0) {
+        engine = this.open(baseInputs, values, writes, manifest);
+      } else {
+        // Open provisionally without stale option domains, filter purely with `domainsFor`, and
+        // only re-open if surviving domains remain. Zero mutation to `optionPages` keeps `preview`
+        // safe under React Concurrent rendering and StrictMode.
+        const provisionalInputs: SessionInputs = { ...baseInputs, optionDomains: undefined };
+        const provisional = this.open(provisionalInputs, values, writes, manifest);
+        const filtered = this.optionPages.domainsFor(
+          this.basisMatcherFor(provisional, provisionalInputs),
         );
+        inputs = { ...baseInputs, optionDomains: filtered };
+        engine = filtered.size === 0 ? provisional : this.open(inputs, values, writes, manifest);
+      }
+    }
     const candidate = this.newCandidate(engine, inputs, shown, painted, overrides);
     this.previewed = candidate;
+    this.previewedBaseInputs = baseInputs;
     return candidate;
   }
 
@@ -896,12 +953,17 @@ export class FormStore {
   commit(candidate: FormCandidate): boolean {
     if (candidate !== this.previewed) return false;
     if (candidate.revision <= this.session.candidate.revision) return false;
+    const previousEngine = this.session.engine;
+    const previousInputs = this.session.inputs;
     // Only a committed render may change which props an imperative setter must yield to.
     this.hostOverrides = candidate.overrides;
     // A commit that re-opened the engine replaced the state a staged write was derived from, so
     // the confirmation it belonged to no longer names the write this session would take. A
     // display-only commit reuses the engine and leaves the confirmation answerable.
-    if (candidate.engine !== this.session.engine) this.retirePending();
+    if (candidate.engine !== previousEngine) {
+      this.committedEngineMutation += 1;
+      this.retirePending();
+    }
     this.snapshots.commit(candidate);
     this.watched.commit(candidate);
     this.arrays.commit(candidate);
@@ -921,16 +983,38 @@ export class FormStore {
       };
       this.candidateWarningsCache = undefined;
     }
+    let committedEngine = candidate.engine;
+    let committedInputs = candidate.inputs;
+    if (candidate.engine !== previousEngine && this.optionPages.hasEntries()) {
+      const before = this.optionPages.domains();
+      const after = this.optionPages.reconcile(
+        this.basisMatcherFor(candidate.engine, candidate.inputs),
+      );
+      if (after !== before) {
+        this.optionDomains = after;
+        this.pendingOptionNotify = true;
+        committedInputs = { ...candidate.inputs, optionDomains: after };
+        if (!sameDomainEntries(candidate.inputs.optionDomains, after)) {
+          committedEngine = this.open(
+            committedInputs,
+            candidate.engine.values(),
+            candidate.engine.sessionWrites(),
+            candidate.engine.rowManifest(),
+          );
+        }
+      }
+    }
     const changed =
-      !sameInputs(candidate.inputs, this.session.inputs) ||
+      committedEngine !== previousEngine ||
+      !sameInputs(committedInputs, previousInputs) ||
       !sameDisplay(candidate.display, this.session.display) ||
       candidate.presentation !== this.session.presentation;
     // Both chrome caches are keyed by the presentation they state, so a locale switch is a miss
     // rather than a stale hit: the render that derived this candidate already painted through
     // its own presentation, and the next reader finds that entry or rebuilds it.
     this.session = {
-      engine: candidate.engine,
-      inputs: candidate.inputs,
+      engine: committedEngine,
+      inputs: committedInputs,
       display: candidate.display,
       presentation: candidate.presentation,
       candidate,
@@ -958,6 +1042,8 @@ export class FormStore {
     // Cleared before any listener runs, so a commit a listener raises re-entrantly is still
     // pending when this publish returns rather than being swallowed by it.
     this.pendingPublish = false;
+    const notifyOptions = this.pendingOptionNotify;
+    this.pendingOptionNotify = false;
     const recordChanged = this.recordDirty;
     this.recordDirty = false;
     // Sticky reveals are session history, so they are reconciled at the first moment committed
@@ -1028,6 +1114,9 @@ export class FormStore {
       recordChanged,
     };
     this.publishListener?.(this.trace, this.handle());
+    // Notify option listeners after the session publish so pickers re-render and reload even when
+    // the new session kept the same option basis, while `optionDomainChanged()` short-circuits.
+    if (notifyOptions) this.optionPages.notifyAll();
   }
 
   /**
@@ -1111,7 +1200,13 @@ export class FormStore {
    */
   reset(values?: Readonly<Record<string, WireValue>>): void {
     const next = validateInitialValues(this.facts, values ?? this.initialValues);
-    const inputs: SessionInputs = { ...this.session.inputs, sessionWrites: [] };
+    const hadOptions = this.optionPages.resetSession();
+    this.optionDomains = hadOptions ? this.optionPages.domains() : undefined;
+    const inputs: SessionInputs = {
+      ...this.session.inputs,
+      sessionWrites: [],
+      optionDomains: this.optionDomains,
+    };
     const engine = this.open(inputs, next, [], undefined);
     this.session = this.newSession(
       engine,
@@ -1120,6 +1215,7 @@ export class FormStore {
       this.session.presentation,
       this.hostOverrides,
     );
+    this.committedEngineMutation += 1;
     this.captureBaseline(engine);
     // A reset is the one retirement path for a session write: the facts that said the user
     // typed a `write_only` value belong to the session that opened before this one.
@@ -1133,7 +1229,9 @@ export class FormStore {
     this.verdictStated = false;
     this.retirePending();
     this.previewed = undefined;
+    this.previewedBaseInputs = undefined;
     this.recordDirty = true;
+    this.pendingOptionNotify = hadOptions;
     this.snapshotChanged();
   }
 
@@ -1222,13 +1320,89 @@ export class FormStore {
    * reaches the loader. The reader's search text is not a member: it narrows the pages of one
    * domain, and the page machine publishes it and owns the request that answers it.
    */
-  optionBasis(fieldId: string, rowKey?: string | number): OptionBasis {
+  optionBasis(
+    fieldId: string,
+    rowKey?: string | number,
+    target?: { readonly engine: SessionEngine; readonly inputs: SessionInputs },
+  ): OptionBasis {
+    const engine = target?.engine ?? this.session.engine;
+    const inputs = target?.inputs ?? this.session.inputs;
+    return this.optionBasisFor(engine, inputs, fieldId, rowKey);
+  }
+
+  private optionBasisFor(
+    engine: SessionEngine,
+    inputs: SessionInputs,
+    fieldId: string,
+    rowKey?: string | number,
+  ): OptionBasis {
     const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     const source = hostOptionSource(facts.field.optionSource, fieldId);
+    return this.buildOptionBasis(
+      fieldId,
+      rowKey,
+      source.sourceId,
+      inputs.env.recordDate,
+      engine.lastPass().accessVersion,
+      (ref) => engine.getField(ref.fieldId, ref.rowKey).value,
+    );
+  }
+
+  private optionBasisFromForm(
+    byId: ReadonlyMap<string, FormFieldState>,
+    recordDate: string | undefined,
+    accessVersion: number,
+    fieldId: string,
+    rowKey?: string | number,
+  ): OptionBasis | undefined {
+    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
+    const source = hostOptionSource(facts.field.optionSource, fieldId);
+    if (rowKey !== undefined) {
+      const containerId = facts.arrayContainerId ?? fieldId;
+      const container = byId.get(containerId);
+      const token = rowKeyToken(rowKey);
+      const present =
+        container?.addressableRows?.some((key) => rowKeyToken(key) === token) ?? false;
+      if (!present) return undefined;
+    }
+    let missingRow = false;
+    const basis = this.buildOptionBasis(
+      fieldId,
+      rowKey,
+      source.sourceId,
+      recordDate,
+      accessVersion,
+      (ref) => {
+        const field = byId.get(ref.fieldId);
+        if (field === undefined) {
+          missingRow = true;
+          return { kind: 'absent' };
+        }
+        if (ref.rowKey === undefined) return field.value;
+        const token = rowKeyToken(ref.rowKey);
+        const row = field.rows?.find((entry) => rowKeyToken(entry.rowKey) === token);
+        if (row === undefined) {
+          missingRow = true;
+          return { kind: 'absent' };
+        }
+        return row.value;
+      },
+    );
+    return missingRow ? undefined : basis;
+  }
+
+  private buildOptionBasis(
+    fieldId: string,
+    rowKey: string | number | undefined,
+    sourceId: string,
+    recordDate: string | undefined,
+    accessVersion: number,
+    readValue: (ref: FieldRef) => ValueState,
+  ): OptionBasis {
     const dependsOn: Record<string, WireValue | undefined> = {};
     let readable = true;
     for (const ref of this.optionDependencyRefs(fieldId, rowKey)) {
-      const value = this.session.engine.getField(ref.fieldId, ref.rowKey).value;
+      const value = readValue(ref);
       if (value.kind === 'withheld') {
         readable = false;
         dependsOn[ref.fieldId] = undefined;
@@ -1236,8 +1410,6 @@ export class FormStore {
       }
       dependsOn[ref.fieldId] = value.kind === 'value' ? value.value : undefined;
     }
-    const recordDate = this.session.inputs.env.recordDate;
-    const accessVersion = this.session.engine.lastPass().accessVersion;
     const dependencies = Object.keys(dependsOn)
       .map((depId) => `${depId}=${valueSignature(dependsOn[depId])}`)
       .join('\u0001');
@@ -1245,7 +1417,7 @@ export class FormStore {
     const signature = [
       this.source.schemaId,
       pageKey,
-      source.sourceId,
+      sourceId,
       recordDate ?? '',
       String(accessVersion),
       readable ? '1' : '0',
@@ -1254,11 +1426,92 @@ export class FormStore {
     return {
       fieldId,
       ...(rowKey === undefined ? {} : { rowKey }),
-      sourceId: source.sourceId,
+      sourceId,
       dependsOn: Object.freeze(dependsOn),
       readable,
       signature,
     };
+  }
+
+  private basisMatcherFor(
+    engine: SessionEngine,
+    inputs: SessionInputs,
+  ): (entry: OptionEntryBasis) => boolean {
+    return (entry: OptionEntryBasis): boolean => {
+      try {
+        const current = this.optionBasisFor(engine, inputs, entry.fieldId, entry.rowKey);
+        return (
+          current.signature === entry.basis.signature && current.readable === entry.basis.readable
+        );
+      } catch {
+        // A row that disappeared from the array is no longer addressable; its old pages cannot
+        // answer for any binding in this view.
+        return false;
+      }
+    };
+  }
+
+  private formBasisMatcher(
+    form: SessionFormState,
+    recordDate: string | undefined,
+  ): (entry: OptionEntryBasis) => boolean {
+    const byId = fieldsByIdOf(form);
+    const accessVersion = form.report.accessVersion;
+    return (entry: OptionEntryBasis): boolean => {
+      const current = this.optionBasisFromForm(
+        byId,
+        recordDate,
+        accessVersion,
+        entry.fieldId,
+        entry.rowKey,
+      );
+      return (
+        current !== undefined &&
+        current.signature === entry.basis.signature &&
+        current.readable === entry.basis.readable
+      );
+    };
+  }
+
+  /**
+   * Reconciles retained option entries against the newly committed `(engine, inputs)` state.
+   *
+   * Fast-paths when no page entries exist. When any entry's basis moved (or its row vanished),
+   * aborts its in-flight request and drops its stale evidence in place, re-opens the engine if a
+   * loaded domain was evicted and the engine still carried it, and schedules `notifyAll()` after
+   * the upcoming `publish()`.
+   */
+  private reconcileCommittedOptions(isWrite: boolean): void {
+    if (!this.optionPages.hasEntries()) return;
+    const before = this.optionPages.domains();
+    const after = this.optionPages.reconcile(
+      this.basisMatcherFor(this.session.engine, this.session.inputs),
+    );
+    if (after === before) return;
+    const nextInputs: SessionInputs = { ...this.session.inputs, optionDomains: after };
+    this.optionDomains = after;
+    this.pendingOptionNotify = true;
+    if (sameDomainEntries(this.session.inputs.optionDomains, after)) {
+      this.session = { ...this.session, inputs: nextInputs };
+      return;
+    }
+    const previousPass = this.session.engine.lastPass();
+    const engine = this.open(
+      nextInputs,
+      this.session.engine.values(),
+      this.session.engine.sessionWrites(),
+      this.session.engine.rowManifest(),
+    );
+    this.session = this.newSession(
+      engine,
+      nextInputs,
+      this.session.display,
+      this.session.presentation,
+      this.hostOverrides,
+    );
+    if (!isWrite && previousPass === this.reportedPass) {
+      this.reportedPass = engine.lastPass();
+    }
   }
 
   /** The declared host option `sourceId` for one field, refusing fields with no host source. */
@@ -1457,6 +1710,7 @@ export class FormStore {
   private structuralRun(run: (engine: SessionEngine) => EngineOutcome): void {
     const outcome = run(this.session.engine);
     if (outcome.outcome === 'refused') throw writeRefusalError(outcome);
+    this.committedEngineMutation += 1;
     this.structuralApplied();
   }
 
@@ -1466,6 +1720,7 @@ export class FormStore {
     this.view.clearRefusals();
     this.clearStatedVerdict();
     this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
     this.snapshotChanged();
   }
 
@@ -1571,15 +1826,30 @@ export class FormStore {
     // A page list released during unmount changes the domain too; re-deriving a session nobody
     // renders would only re-open the engine on the way out.
     if (!this.mounted) return;
-    // The loaded domain is a derivation input, like the record and the access answer: a page
-    // that arrived changes what eligibility can answer, and the next write must be judged by the
-    // domain the user can see. One pass per user-driven page is the price of that; skipping it
-    // left a value from a freshly loaded page reported `invalid-value`.
-    this.configure(this.hostOverrides);
+    // Re-open directly over the session's current committed inputs rather than re-resolving
+    // `hostOverrides`, so an async page arrival preserves any imperative `setEnv`/`setContext`/
+    // `setAccess` update currently in force while refreshing eligibility.
+    const inputs: SessionInputs = { ...this.session.inputs, optionDomains: next };
+    const engine = this.open(
+      inputs,
+      this.session.engine.values(),
+      this.session.engine.sessionWrites(),
+      this.session.engine.rowManifest(),
+    );
+    this.session = this.newSession(
+      engine,
+      inputs,
+      this.session.display,
+      this.session.presentation,
+      this.hostOverrides,
+    );
+    this.committedEngineMutation += 1;
+    this.retirePending();
+    this.markChanged();
     // An option-page load re-opens the engine over unchanged record values; rebase `reportedPass`
     // cleanly so the freshly opened engine's baseline pass is not mistaken for a write pass, and
     // keep `recordDirty` untouched so this non-record publish reports `recordChanged: false`.
-    this.reportedPass = this.session.engine.lastPass();
+    this.reportedPass = engine.lastPass();
     this.publish();
   }
 
@@ -1702,8 +1972,10 @@ export class FormStore {
       const context = { ...this.session.inputs.context, [name]: stored };
       this.imperativeContext = context;
       this.session = { ...this.session, inputs: { ...this.session.inputs, context } };
+      this.committedEngineMutation += 1;
       // A committed session input moved the basis a staged write was derived from.
       this.retirePending();
+      this.reconcileCommittedOptions(false);
       this.snapshotChanged();
     }
     return outcome;
@@ -1718,8 +1990,10 @@ export class FormStore {
       };
       this.imperativeEnv = installed;
       this.session = { ...this.session, inputs: { ...this.session.inputs, env: installed } };
+      this.committedEngineMutation += 1;
       // A committed session input moved the basis a staged write was derived from.
       this.retirePending();
+      this.reconcileCommittedOptions(false);
       this.snapshotChanged();
     }
     return outcome;
@@ -1769,8 +2043,80 @@ export class FormStore {
     this.recordUserWrites(userWrote, before);
     if (operations.some(isUserEdit)) this.clearStatedVerdict();
     if (operations.some(isRecordOperation)) this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
     this.snapshotChanged();
     return written.outcome;
+  }
+
+  /**
+   * Derives a candidate proposal without mutating `optionPages`, filtering out loaded option
+   * domains whose stored basis would move under `operations`.
+   *
+   * Fast-paths directly to `this.session.engine.propose(operations)` when no option domains are
+   * loaded or when every loaded domain's basis holds under the proposed state.
+   */
+  private proposeWithFilteredOptions(
+    operations: readonly EngineOperation[],
+  ): ReturnType<SessionEngine['propose']> {
+    const initial = this.session.engine.propose(operations);
+    if (initial.outcome === 'refused') return initial;
+    if (this.optionDomains === undefined || this.optionDomains.size === 0) return initial;
+    const candidateRecordDate = recordDateAfter(this.session.inputs.env.recordDate, operations);
+    const filtered = this.optionPages.domainsFor(
+      this.formBasisMatcher(initial.candidate.form, candidateRecordDate),
+    );
+    if (filtered === this.optionDomains) return initial;
+    const shadowInputs: SessionInputs = { ...this.session.inputs, optionDomains: filtered };
+    const shadowEngine = this.open(
+      shadowInputs,
+      this.session.engine.values(),
+      this.session.engine.sessionWrites(),
+      this.session.engine.rowManifest(),
+    );
+    const clean = shadowEngine.propose(operations);
+    if (clean.outcome === 'refused') return clean;
+    this.filteredProposalBackings.set(clean.candidate, {
+      committedEngine: this.session.engine,
+      committedMutation: this.committedEngineMutation,
+      committedForm: this.session.engine.getFormState(),
+      committedPass: this.session.engine.lastPass(),
+      shadowEngine,
+      shadowInputs,
+    });
+    return clean;
+  }
+
+  /** Commits one candidate derived either directly on the committed engine or on a shadow engine. */
+  private commitDerivedCandidate(candidate: SessionCandidate): EngineOutcome {
+    const backing = this.filteredProposalBackings.get(candidate);
+    if (backing === undefined) {
+      const outcome = this.session.engine.commit(candidate);
+      if (outcome.outcome === 'committed') this.committedEngineMutation += 1;
+      return outcome;
+    }
+    if (
+      backing.committedEngine !== this.session.engine ||
+      backing.committedMutation !== this.committedEngineMutation ||
+      backing.committedForm !== this.session.engine.getFormState() ||
+      backing.committedPass !== this.session.engine.lastPass()
+    ) {
+      return Object.freeze({
+        outcome: 'refused' as const,
+        code: 'STALE_BASIS' as const,
+        basis: candidate.basis,
+      });
+    }
+    const outcome = backing.shadowEngine.commit(candidate);
+    if (outcome.outcome !== 'committed') return outcome;
+    this.session = this.newSession(
+      backing.shadowEngine,
+      backing.shadowInputs,
+      this.session.display,
+      this.session.presentation,
+      this.hostOverrides,
+    );
+    this.committedEngineMutation += 1;
+    return outcome;
   }
 
   /**
@@ -1780,7 +2126,7 @@ export class FormStore {
    * own proposal, so a host can show the effect before deciding.
    */
   propose(operations: readonly EngineOperation[]): Proposal | SessionRefusal {
-    const proposed = this.session.engine.propose(operations);
+    const proposed = this.proposeWithFilteredOptions(operations);
     if (proposed.outcome === 'refused') return proposed;
     const { candidate } = proposed;
     // The delta is the engine's lazy property, so a host that dry-runs a change set and reads
@@ -1817,7 +2163,7 @@ export class FormStore {
     const before = this.valuesBefore(userWrote);
     // The engine judges the candidate's session and basis, so a proposal derived before the
     // committed state moved is refused whole rather than applied over the newer state.
-    const outcome = this.session.engine.commit(proposal.candidate);
+    const outcome = this.commitDerivedCandidate(proposal.candidate);
     // The apply is the end of the confirmation, whether the engine took it or refused it: a
     // refused proposal is stale, and keeping it pending would offer a host an answer the record
     // can no longer take.
@@ -1844,6 +2190,7 @@ export class FormStore {
       this.view.clearRefusals();
     }
     if (operations.some(isRecordOperation)) this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
     this.markChanged();
     if (this.mounted) this.publish();
     return outcome;
@@ -2056,19 +2403,25 @@ export class FormStore {
     const intercept = this.writeInterceptor;
     if (intercept === undefined) {
       const outcome = this.session.engine.batch(operations);
-      if (outcome.outcome === 'committed') this.retirePending();
+      if (outcome.outcome === 'committed') {
+        this.committedEngineMutation += 1;
+        this.retirePending();
+      }
       return { outcome, staged: false };
     }
     const binding = editedBinding(operations);
     if (binding === undefined) {
       const outcome = this.session.engine.batch(operations);
-      if (outcome.outcome === 'committed') this.retirePending();
+      if (outcome.outcome === 'committed') {
+        this.committedEngineMutation += 1;
+        this.retirePending();
+      }
       return { outcome, staged: false };
     }
-    const proposed = this.session.engine.propose(operations);
+    const proposed = this.proposeWithFilteredOptions(operations);
     if (proposed.outcome === 'refused') return { outcome: proposed, staged: false };
     if (!proposed.addedBlockers.some(offersAlternatives)) {
-      const outcome = this.session.engine.commit(proposed.candidate);
+      const outcome = this.commitDerivedCandidate(proposed.candidate);
       // A narrower write the host did not ask about still moves committed state, so a proposal
       // the user was confirming is no longer the write it confirmed.
       if (outcome.outcome === 'committed') this.retirePending();
@@ -2673,6 +3026,7 @@ export class FormStore {
     this.clearStatedVerdict();
     this.recordUserWrites([ref], [state.value]);
     this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
     this.snapshotChanged();
     return { outcome };
   }
@@ -2733,6 +3087,7 @@ export class FormStore {
     this.recordUserWrites([ref], [state.value]);
     this.view.clearRefusals();
     this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
     this.snapshotChanged();
     return { outcome: written.outcome };
   }
@@ -2974,6 +3329,7 @@ export class FormStore {
    */
   private markChanged(): void {
     this.previewed = undefined;
+    this.previewedBaseInputs = undefined;
     this.snapshotEpoch += 1;
     this.pendingPublish = true;
   }
@@ -3022,6 +3378,7 @@ export class FormStore {
   ): Session {
     const candidate = this.newCandidate(engine, inputs, display, presentation, overrides);
     this.previewed = candidate;
+    this.previewedBaseInputs = inputs;
     return { engine, inputs, display, presentation, candidate };
   }
 
@@ -3036,15 +3393,16 @@ export class FormStore {
     };
   }
 
-  private sameView(
+  private samePreviewedView(
     candidate: FormCandidate,
+    previewedBaseInputs: SessionInputs,
     inputs: SessionInputs,
     display: DisplayOptions,
     presentation: SessionPresentation,
     overrides: FormStoreOverrides,
   ): boolean {
     return (
-      sameInputs(candidate.inputs, inputs) &&
+      sameInputs(previewedBaseInputs, inputs) &&
       sameDisplay(candidate.display, display) &&
       candidate.presentation === presentation &&
       sameOverrides(candidate.overrides, overrides)
@@ -3167,6 +3525,29 @@ function hostOptionSource(
  */
 function valueSignature(value: WireValue | undefined): string {
   return value === undefined ? '-' : canonicalizeRestricted(value);
+}
+
+/** Whether two option-domain maps state the exact same binding keys and item lists. */
+function sameDomainEntries(left: OptionDomains | undefined, right: OptionDomains): boolean {
+  if (left === right) return true;
+  if (left === undefined) return right.size === 0;
+  if (left.size !== right.size) return false;
+  for (const [key, items] of right) {
+    if (left.get(key) !== items) return false;
+  }
+  return true;
+}
+
+/** Resolves the effective `recordDate` after applying `operations` on top of `current`. */
+function recordDateAfter(
+  current: string | undefined,
+  operations: readonly EngineOperation[],
+): string | undefined {
+  let recordDate = current;
+  for (const operation of operations) {
+    if (operation.kind === 'env') recordDate = operation.env.recordDate;
+  }
+  return recordDate;
 }
 
 /**

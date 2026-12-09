@@ -1,5 +1,6 @@
 import { AxiomError } from '../../model/errors.js';
 import {
+  readSubmissionInput,
   refusalOf,
   toEvaluationContext,
   toEvaluationEnv,
@@ -19,15 +20,21 @@ import { toSubmissionTrust } from './authority.js';
 import type { SubmissionTrust } from './authority.js';
 import type { WriteAuthority } from './writes.js';
 import type { SubmissionRefusal } from './refusals.js';
+import {
+  mergeSubmissionValues,
+  parseBodyRowManifest,
+  prepareSubmissionReconciliation,
+} from './reconcile.js';
 
 /**
  * One admission shared by both submission doors.
  *
  * `evaluateSubmission` and `submissionVerdict` differ in what they answer, not in what they
  * trust. This module reads the body, the authority and the stance exactly once, resolves the
- * access window, merges the server's held record beneath the body's answers, and refuses claims
- * the stance does not permit — before any rule runs. The two doors then build their own answer
- * from the admitted input, so a body cannot be admissible at one door and refused at the other.
+ * access window, reconciles the server's held record beneath the body's answers, and refuses
+ * claims the stance does not permit before any rule runs. The two doors then build their own
+ * answer from the admitted input and resolved row identity, so a body cannot be admissible at
+ * one door and refused at the other.
  */
 
 /** What the submission boundary admitted: the evaluated input, or the reason it refused. */
@@ -39,6 +46,14 @@ interface AdmittedSubmission {
   readonly accessWindow: AccessWindow;
   /** The record the *body* stated, before the server's held values were merged beneath it. */
   readonly bodyValues: Readonly<Record<string, WireValue>>;
+  /** The assigned-row manifest aligned with `bodyValues`, for `auditWrites`. */
+  readonly bodyIdentity?: ReadonlyMap<string, readonly (string | number)[]>;
+  /** The assigned-row manifest aligned with the merged `input.values`. */
+  readonly resolvedIdentity?: ReadonlyMap<string, readonly (string | number)[]>;
+  /** Public assigned-row manifest aligned 1:1 with the merged record's assigned arrays. */
+  readonly rowManifest: Readonly<Record<string, readonly string[]>>;
+  /** Wire-typed row key tokens already present in `heldValues`, for natural-key addressing. */
+  readonly existingHeldRows: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** The boundary's answer: an admitted document, or one refusal envelope for every cause. */
@@ -72,7 +87,7 @@ export function admitSubmission(
     // logs rather than a throw after the door. It is read first: a caller that stated an access
     // answer is validated before the body it judges.
     const stated = toSubmissionTrust(trust);
-    const { parsed, paths } = readSubmissionDocument(
+    const { parsed, rawRowManifest, paths } = readSubmissionDocument(
       body,
       authority,
       stated.kind === 'trusted-host' && bodyAuthorsHostFacts,
@@ -104,9 +119,9 @@ export function admitSubmission(
     // write is only ever the server's value, and a writable binding the body answered is the
     // principal's. The stance is what names the difference, so held values require `access`.
     const heldValues = readHeldValues(compiled, authority, stated);
-    const values: Readonly<Record<string, WireValue>> =
-      heldValues === undefined ? bodyValues : { ...heldValues, ...bodyValues };
-    const input: EvaluationInput =
+    const bodyManifest = parseBodyRowManifest(compiled, rawRowManifest, bodyValues);
+    const parsedEnv = toEvaluationEnv(env, authority.lookup, 'authority.lookup');
+    const baseInput = (values: Readonly<Record<string, WireValue>>): EvaluationInput =>
       stated.kind === 'access'
         ? {
             values,
@@ -120,19 +135,25 @@ export function admitSubmission(
             ...(context === undefined ? {} : { context }),
             values,
           };
+    const provisionalInput = baseInput(bodyValues);
     // Resolve the session's own writes before the window is injected into evaluation. Building
     // the window over the unfiltered input would preserve a handoff the evaluation already lifted,
     // leaving readiness and the report with different answers for the same admitted record.
-    const resolvedInput: EvaluationInput = {
-      ...input,
-      ...(input.redacted === undefined
+    const resolvedAccessInput: EvaluationInput = {
+      ...provisionalInput,
+      ...(provisionalInput.redacted === undefined
         ? {}
-        : { redacted: stillRedacted(compiled.fields, input.redacted, input.sessionWrites) }),
+        : {
+            redacted: stillRedacted(
+              compiled.fields,
+              provisionalInput.redacted,
+              provisionalInput.sessionWrites,
+            ),
+          }),
     };
-    const parsedEnv = toEvaluationEnv(env, authority.lookup, 'authority.lookup');
     const accessWindow = createAccessWindow(
       compiled.fields,
-      resolvedInput,
+      resolvedAccessInput,
       parsedEnv,
       'authority.overlay',
     );
@@ -143,13 +164,35 @@ export function admitSubmission(
       stated.kind === 'access'
         ? writeAuthorityOf(stated.entries, accessWindow.snapshotAccess().sessionWrites)
         : undefined;
+    const plan = prepareSubmissionReconciliation(
+      compiled,
+      bodyValues,
+      heldValues,
+      bodyManifest,
+      options.identity,
+      accessWindow,
+      writeAuthority,
+    );
     if (writeAuthority !== undefined) {
-      // Access alone decides this half, so it runs before the evaluation: an unauthorised body
-      // costs no rule and no table resolution, and the held record it tried to override is
-      // refused rather than read.
-      const claimRefusal = auditClaims(compiled, bodyValues, writeAuthority, options.identity);
+      // Access alone decides this half, so it runs before the merge and evaluation: an
+      // unauthorised body costs no rule and no table resolution, and the held record it tried
+      // to override is refused rather than read.
+      const claimRefusal = auditClaims(compiled, bodyValues, writeAuthority, plan.bodyIdentity, {
+        existingHeldRows: plan.existingHeldRows,
+        accessWindow,
+      });
       if (claimRefusal !== undefined) return { ok: false, refusal: claimRefusal };
     }
+    const merged = mergeSubmissionValues(
+      compiled,
+      bodyValues,
+      heldValues,
+      plan,
+      accessWindow,
+      writeAuthority,
+    );
+    if (!merged.ok) return { ok: false, refusal: merged.refusal };
+    const input = baseInput(merged.mergedValues);
     return {
       ok: true,
       value: {
@@ -158,6 +201,12 @@ export function admitSubmission(
         trust: stated,
         accessWindow,
         bodyValues,
+        rowManifest: merged.rowManifest,
+        existingHeldRows: plan.existingHeldRows,
+        ...(plan.bodyIdentity === undefined ? {} : { bodyIdentity: plan.bodyIdentity }),
+        ...(merged.resolvedIdentity === undefined
+          ? {}
+          : { resolvedIdentity: merged.resolvedIdentity }),
         ...(writeAuthority === undefined ? {} : { writeAuthority }),
       },
     };
@@ -200,9 +249,14 @@ function readSubmissionDocument(
   body: unknown,
   authority: SubmissionAuthority,
   bodyAuthorsHostFacts: boolean,
-): { readonly parsed: EvaluationInput; readonly paths: ReferencePaths } {
+): {
+  readonly parsed: EvaluationInput;
+  readonly rawRowManifest: unknown;
+  readonly paths: ReferencePaths;
+} {
   if (!bodyAuthorsHostFacts) {
-    return { parsed: toSubmissionInput(body, authority), paths: AUTHORITY_REFERENCE_PATHS };
+    const { input, rawRowManifest } = readSubmissionInput(body, authority);
+    return { parsed: input, rawRowManifest, paths: AUTHORITY_REFERENCE_PATHS };
   }
   // Read the authority through its own boundary even when the body states the facts, so a
   // JavaScript caller's unknown member and an access pair are refused at the same paths.
@@ -223,7 +277,11 @@ function readSubmissionDocument(
       );
     }
   }
-  return { parsed: toEvaluationInput(body), paths: BODY_REFERENCE_PATHS };
+  return {
+    parsed: toEvaluationInput(body),
+    rawRowManifest: undefined,
+    paths: BODY_REFERENCE_PATHS,
+  };
 }
 
 /** Every field id the artifact declares, at any nesting depth. */

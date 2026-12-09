@@ -3999,7 +3999,7 @@ export const SCHEMA_V1: Schema = {
           "maximum": 9007199254740991
         },
         "minimum": {
-          "description": "The smallest value this field may hold, inclusive. Admitted on `integer`, `decimal`, `money` (minor units), `date` and `instant`; compiles to a hand-written `validate` rule. A `decimal` bound is canonical decimal text, because restricted JSON has no non-integer number. `minItems` is the list count, not this value bound.",
+          "description": "The smallest value this field may hold, inclusive. Admitted on `integer`, `decimal`, `money` (minor units), `quantity`, `date`, `time`, and `instant`; compiles to a hand-written `validate` rule. A `decimal` or `quantity` bound is canonical decimal text, because restricted JSON has no non-integer number. `minItems` is the list count, not this value bound.",
           "oneOf": [
             {
               "type": "number"
@@ -4019,7 +4019,7 @@ export const SCHEMA_V1: Schema = {
           ]
         },
         "maximum": {
-          "description": "The largest value this field may hold, inclusive; `minimum > maximum` is refused at `minimum`. A `decimal` bound is canonical decimal text.",
+          "description": "The largest value this field may hold, inclusive; `minimum > maximum` is refused at `minimum`. Admitted on `integer`, `decimal`, `money` (minor units), `quantity`, `date`, `time`, and `instant`. A `decimal` or `quantity` bound is canonical decimal text.",
           "oneOf": [
             {
               "type": "number"

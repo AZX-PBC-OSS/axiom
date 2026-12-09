@@ -71,13 +71,52 @@ interface Claim {
   readonly path: string;
 }
 
+/** Context carrying held row identities and the access window for narrow natural-key addressing. */
+export interface WriteAuditContext {
+  readonly existingHeldRows?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+  readonly accessWindow?: AccessWindow | undefined;
+}
+
+/**
+ * Whether `claim` is an unchanged, deliverable `read_only` natural key naming an existing held
+ * row, which is addressing evidence rather than a mutation of the key value.
+ *
+ * The row-level claim `{ fieldId: arrayId, rowKey }` runs first, so a locked row is already
+ * refused before this predicate can be consulted. A new row is not in `existingHeldRows`, and a
+ * `masked`, `hidden`, or redacted natural key is never deliverable, so none of them qualify.
+ */
+function isAddressingNaturalKey(
+  claim: Claim,
+  ref: FieldRef,
+  access: FieldAccess,
+  context: WriteAuditContext | undefined,
+): boolean {
+  if (context === undefined) return false;
+  if (claim.rowOf === undefined || claim.rowKey === undefined) return false;
+  // Row-level claims (`claim.field === claim.rowOf`) are never exempt.
+  if (claim.field === claim.rowOf) return false;
+  if (
+    claim.rowOf.rowKey?.mode !== 'natural' ||
+    claim.rowOf.rowKey.fieldId !== claim.field.fieldId
+  ) {
+    return false;
+  }
+  if (context.existingHeldRows?.get(claim.rowOf.fieldId)?.has(rowKeyToken(claim.rowKey)) !== true) {
+    return false;
+  }
+  if (context.accessWindow?.isRedacted(ref) === true) return false;
+  return access === 'read_only';
+}
+
 /**
  * Every present value the body carries that is not a signature, in declaration order.
  *
  * A body is the principal's answers, so one walk serves both passes: access before the
  * evaluation and `enabled` after it. The row key is the declaration's own answer for the
- * position — a natural key member, a value item, or the host's assigned-row manifest — so one
- * row's claim is never judged against a sibling's key.
+ * position: a natural key member, a value item, or the body's assigned-row manifest, so one
+ * row's claim is never judged against a sibling's key. For every addressed row, the row-level
+ * claim `{ fieldId: arrayId, rowKey }` is visited before its member claims so a row-level lock
+ * cannot be bypassed by writable member entries.
  */
 function walkClaims(
   compiled: CompiledSchema,
@@ -108,18 +147,17 @@ function walkClaims(
         continue;
       }
       if (field.primitive !== 'array' || !Array.isArray(value)) continue;
-      if (field.fields === undefined || field.fields.length === 0) continue;
       const manifest = identity?.get(field.fieldId);
+      const hasMembers = field.fields !== undefined && field.fields.length > 0;
       for (const [index, row] of value.entries()) {
-        if (!isRecord(row)) continue;
         const key = rowKeyOfItem(field, value, index, manifest);
-        const nested = walk(
-          field.fields,
-          row,
-          `${path}.${field.fieldId}[${String(index)}]`,
-          key,
-          field,
-        );
+        const rowPath = `${path}.${field.fieldId}[${String(index)}]`;
+        if (key !== undefined) {
+          const rowRefusal = visit({ field, rowKey: key, rowOf: field, path: rowPath });
+          if (rowRefusal !== undefined) return rowRefusal;
+        }
+        if (!hasMembers || !isRecord(row)) continue;
+        const nested = walk(field.fields, row, rowPath, key, field);
         if (nested !== undefined) return nested;
       }
     }
@@ -190,10 +228,14 @@ export function auditClaims(
   values: Readonly<Record<string, unknown>>,
   authority: WriteAuthority,
   identity?: ReadonlyMap<string, readonly (string | number)[]>,
+  context?: WriteAuditContext,
 ): SubmissionRefusal | undefined {
   return walkClaims(compiled, values, identity, (claim) => {
     const ref = refOf(claim);
     const access = resolveProjectedAccess(authority.projection, ref, authority.sessionWrites);
+    if (isAddressingNaturalKey(claim, ref, access, context)) {
+      return undefined;
+    }
     if (!permitsUserWrite(access)) {
       return writeRefusal(
         {
@@ -227,9 +269,15 @@ export function auditWrites(
   report: Pick<EvaluationReport, 'rules'>,
   authority: WriteAuthority,
   identity?: ReadonlyMap<string, readonly (string | number)[]>,
+  context?: WriteAuditContext,
 ): SubmissionRefusal | undefined {
   const enabled = enabledIndex(compiled, report);
   return walkClaims(compiled, values, identity, (claim) => {
+    const ref = refOf(claim);
+    const access = resolveProjectedAccess(authority.projection, ref, authority.sessionWrites);
+    if (isAddressingNaturalKey(claim, ref, access, context)) {
+      return undefined;
+    }
     const refusal = judge(
       claim.field,
       claim.rowKey,

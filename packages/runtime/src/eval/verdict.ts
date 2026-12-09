@@ -94,17 +94,26 @@ export function submissionVerdict(
   // `toSubmissionInput`, which refuses them by name.
   const admission = admitSubmission(compiled, body, env, authority, trust, options, true);
   if (!admission.ok) return { outcome: 'REFUSED', refusal: admission.refusal };
-  const { input, env: parsedEnv, trust: stated, writeAuthority, accessWindow } = admission.value;
+  const {
+    input,
+    env: parsedEnv,
+    trust: stated,
+    writeAuthority,
+    accessWindow,
+    bodyValues,
+    bodyIdentity,
+    resolvedIdentity,
+    existingHeldRows,
+  } = admission.value;
   // The two artifact-scope questions `evaluateSubmission` answers before any rule or table:
   // the artifact's dataset allow-list, and the signature captures the stance covers. They are
   // asked here too, so a body refused at one door is refused at this one for the same reason.
   const undeclared = undeclaredDataset(compiled);
   if (undeclared !== undefined) return { outcome: 'REFUSED', refusal: datasetRefusal(undeclared) };
-  const signatureRefusal = auditSignatures(compiled, input, stated);
+  const signatureRefusal = auditSignatures(compiled, input, stated, resolvedIdentity);
   if (signatureRefusal !== undefined) return { outcome: 'REFUSED', refusal: signatureRefusal };
-  const identity = options.identity;
   const assignedRowKeys =
-    identity === undefined ? undefined : (fieldId: string) => identity.get(fieldId);
+    resolvedIdentity === undefined ? undefined : (fieldId: string) => resolvedIdentity.get(fieldId);
   const evaluation = new Evaluation(compiled, input, parsedEnv, {
     accessWindow,
     ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
@@ -113,15 +122,14 @@ export function submissionVerdict(
   // The `enabled` half of the write audit needs the report; the access half already ran in the
   // admission, so a forged value never reaches a rule.
   if (writeAuthority !== undefined) {
-    const refusal = auditWrites(
-      compiled,
-      admission.value.bodyValues,
-      reportBody,
-      writeAuthority,
-      identity,
-    );
+    const refusal = auditWrites(compiled, bodyValues, reportBody, writeAuthority, bodyIdentity, {
+      existingHeldRows,
+      accessWindow,
+    });
     if (refusal !== undefined) return { outcome: 'REFUSED', refusal };
   }
+  const resolvedOptions: FormStateOptions =
+    resolvedIdentity === undefined ? options : { ...options, identity: resolvedIdentity };
   // The derivation reads the *body*: `describeFormState` derives the same facts from the same
   // body, and the decision states that body rather than sealing it. `submissionVerdict` is the
   // readiness door — a host that needs the `reportHash` takes it from `evaluateSubmission` or
@@ -139,7 +147,7 @@ export function submissionVerdict(
       layoutHidden: evaluation.layoutHidden(),
       overridden: evaluation.overriddenResults(),
     },
-    options,
+    resolvedOptions,
   );
   if (form.verdict === 'BLOCKED') return { outcome: 'BLOCKED', report: reportBody, form };
   // An undecided record is not a submission either, and it projects no values: a host that

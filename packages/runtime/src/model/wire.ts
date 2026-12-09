@@ -21,6 +21,7 @@ import { toDurationValue } from './duration.js';
 import { intrinsicMembers, isIntrinsicPrimitive } from './intrinsic.js';
 import { INTRINSIC_MEMBERS } from './members.generated.js';
 import { AxiomError, LateBoundTypeMismatch } from './errors.js';
+import type { BoundaryRefusal } from './errors.js';
 import { isRecord } from './guards.js';
 import { isSafeInteger } from './integer.js';
 import { valueDomainOf } from './domain.js';
@@ -36,7 +37,6 @@ import type {
   CompiledField,
   CoordinateValue,
   DatasetColumn,
-  DiagnosticCode,
   FieldRef,
   GateOverride,
   ItemPrimitive,
@@ -1357,10 +1357,17 @@ const AUTHORITY_MEMBERS: ReadonlySet<string> = new Set([
  * `toEvaluationInput`, which admits every member because a stored projection is not an
  * authority claim by an untrusted caller.
  */
-export function toSubmissionInput(
+/**
+ * Shared reader for untrusted submission bodies and host authority.
+ *
+ * Keeps public `toSubmissionInput` strictly `values`-only while letting the internal admission
+ * pipeline read optional untrusted `rowManifest` without weakening host-only member refusals.
+ */
+function readSubmissionDocumentInternal(
   value: unknown,
-  authority: SubmissionAuthority = {},
-): EvaluationInput {
+  authority: SubmissionAuthority,
+  admitRowManifest: boolean,
+): { readonly input: EvaluationInput; readonly rawRowManifest: unknown } {
   const source = expectRecord(value, '$', 'a submission body');
   for (const member of HOST_ONLY_SUBMISSION_MEMBERS) {
     if (Object.hasOwn(source, member)) {
@@ -1370,7 +1377,9 @@ export function toSubmissionInput(
       );
     }
   }
-  checkMembers(source, '$', ['values'], []);
+  checkMembers(source, '$', ['values'], admitRowManifest ? ['rowManifest'] : []);
+  const rawRowManifest =
+    admitRowManifest && Object.hasOwn(source, 'rowManifest') ? source['rowManifest'] : undefined;
   const host = expectAuthority(authority);
   // The authority is a closed shape too. Reading a member it does not state is how a typo
   // (`heldValue`, `redact`) becomes a host fact the door silently ignores; naming it here makes
@@ -1402,9 +1411,9 @@ export function toSubmissionInput(
   // The authority is read by the same readers as a stored projection, and each one builds a
   // fresh list or record: the success arm promises the input the report was decided from, so a
   // host that keeps writing to the value it passed must not rewrite that input underneath the
-  // report — and a JavaScript caller's malformed authority is refused at `authority.<member>`
+  // report, and a JavaScript caller's malformed authority is refused at `authority.<member>`
   // rather than reaching the evaluator as a typed value it never checked.
-  return evaluationInputOf(
+  const input = evaluationInputOf(
     {
       values: expectRecord(source['values'], '$.values', 'values'),
       ...(context === undefined
@@ -1426,6 +1435,28 @@ export function toSubmissionInput(
     },
     parsedAccessOf(parsedOverlay, parsedAccess),
   );
+  return { input, rawRowManifest };
+}
+
+export function toSubmissionInput(
+  value: unknown,
+  authority: SubmissionAuthority = {},
+): EvaluationInput {
+  return readSubmissionDocumentInternal(value, authority, false).input;
+}
+
+/**
+ * Internal submission-door reader admitting optional untrusted `rowManifest` alongside `values`.
+ *
+ * Host-only members (`context`, `overlay`, `access`, `redacted`, `sessionWrites`) remain refused
+ * by name at `$.<member>`, and `rowManifest` is validated against the artifact's top-level
+ * assigned arrays by the submission reconciler.
+ */
+export function readSubmissionInput(
+  value: unknown,
+  authority: SubmissionAuthority = {},
+): { readonly input: EvaluationInput; readonly rawRowManifest: unknown } {
+  return readSubmissionDocumentInternal(value, authority, true);
 }
 
 /**
@@ -1525,20 +1556,7 @@ function expectTextItem(value: unknown, path: string): string {
   return expectText(value, path, 'a capability name');
 }
 
-/**
- * One refusal from the untrusted boundary, stated as data.
- *
- * A host that receives a request body must branch on the answer rather than catch a throw, so
- * an `AxiomError` is turned into the three facts it carries: the runtime's diagnostic code, the
- * path the refusal happened at, and the plain-language detail without the path the message
- * already appends. `path` is `$` for the request document itself and `$.values.<fieldId>` for a
- * member the wire cannot carry.
- */
-export interface BoundaryRefusal {
-  readonly code: DiagnosticCode;
-  readonly path: string;
-  readonly detail: string;
-}
+export type { BoundaryRefusal } from './errors.js';
 
 /**
  * The data form of one boundary error.

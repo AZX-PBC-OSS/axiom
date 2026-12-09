@@ -1,4 +1,5 @@
 import { fieldKey } from '../access/projection.js';
+import { rowKeyOfItem } from '../addressing.js';
 import { verifySignature } from '../verify-signature.js';
 import type { SignatureVerification } from '../verify-signature.js';
 import { isRecord } from '../../model/guards.js';
@@ -61,12 +62,13 @@ export function auditSignatures(
   compiled: CompiledSchema,
   input: EvaluationInput,
   trust: SubmissionTrust,
+  identity?: ReadonlyMap<string, readonly (string | number)[]>,
 ): SubmissionRefusal | undefined {
   const captures = capturesOf(trust);
   if (captures === undefined) return undefined;
   const declarations = declarationsById(compiled.fields);
-  for (const located of collectSignatures(compiled.fields, input.values)) {
-    const refusal = auditOne(compiled, input, located, declarations, captures, trust);
+  for (const located of collectSignatures(compiled.fields, input.values, identity)) {
+    const refusal = auditOne(compiled, input, located, declarations, captures, trust, identity);
     if (refusal !== undefined) return refusal;
   }
   return undefined;
@@ -80,6 +82,7 @@ function auditOne(
   declarations: ReadonlyMap<string, CompiledField>,
   captures: readonly CapturedSignature[],
   trust: SubmissionTrust,
+  identity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
 ): SubmissionRefusal | undefined {
   const stored = storedSignatureOf(located.value);
   if (stored === undefined) {
@@ -138,6 +141,7 @@ function auditOne(
     input,
     located.ref.fieldId,
     stored,
+    identity === undefined ? {} : { assignedRowKeys: (fieldId) => identity.get(fieldId) },
   );
   if (verification.kind === 'verified') return undefined;
   return signatureRefusal(
@@ -257,6 +261,7 @@ function declarationsById(fields: readonly CompiledField[]): ReadonlyMap<string,
 function collectSignatures(
   fields: readonly CompiledField[],
   values: Readonly<Record<string, unknown>>,
+  identity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
 ): readonly LocatedSignature[] {
   const located: LocatedSignature[] = [];
   const visit = (
@@ -284,9 +289,13 @@ function collectSignatures(
         continue;
       }
       if (field.primitive === 'array' && Array.isArray(value) && field.fields !== undefined) {
+        const manifest = identity?.get(field.fieldId);
         value.forEach((row: unknown, index: number) => {
           if (!isRecord(row)) return;
-          const key = naturalRowKey(field, row);
+          const key =
+            field.rowKey?.mode === 'assigned'
+              ? rowKeyOfItem(field, value, index, manifest)
+              : naturalRowKey(field, row);
           visit(field.fields ?? [], row, `${path}.${field.fieldId}[${String(index)}]`, key);
         });
       }

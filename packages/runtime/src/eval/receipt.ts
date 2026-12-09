@@ -33,7 +33,7 @@
 
 import { ARTIFACT_ROOT_MEMBERS } from '../model/artifact-members.js';
 import { isCompositionReport } from '../model/composition.js';
-import { isTier } from '../model/types.js';
+import { isTier } from '../model/tier.js';
 import { AXIOM_VERSION, compareVersions, isVersionText } from '../version.js';
 
 function presentArtifact(compiled: unknown, what: string): object {

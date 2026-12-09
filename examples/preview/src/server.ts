@@ -16,7 +16,7 @@ import { compileDocumentFile, editableAccess, formatDiagnostic } from './compile
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { previewPage } from './page';
 import type { SubmitAnswer } from './protocol';
-import { terminalText } from './terminal';
+import { jsonTerminalText, terminalText } from './terminal';
 
 /**
  * The preview server: compile one draft, serve it through Vite, and decide one submit.
@@ -178,7 +178,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
           }),
         )
         .then((answer) => {
-          if (answer.kind === 'report') write(`\n${answer.report}\n`);
+          if (answer.kind === 'report') write(`\n${jsonTerminalText(answer.report)}\n`);
           sendJson(response, answer.kind === 'report' ? 200 : 400, answer);
         });
       return;

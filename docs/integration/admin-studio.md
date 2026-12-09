@@ -38,7 +38,7 @@ In production studios, pass your currently published compiled artifact as the ba
 
 ## 2. Edit documents through atomic commands
 
-Every change goes through `store.dispatch` using a command from the store's command union. Each dispatch either commits cleanly as one undoable step or fails with a structured error, leaving both the document and undo history unchanged.
+Every change goes through `store.dispatch(command, context?)` for a single command or `store.dispatchAll(commands, context?)` for an atomic multi-command batch (such as the command lists returned by `@azx-pbc/axiom-form-builder`'s `commandsForRule` and `commandsForInspectorChange`). Each call either commits cleanly as one undoable step (checking, compiling, and notifying subscribers once for the whole batch) or refuses with a structured error, rolling back the entire batch and leaving both the document and undo history unchanged. Passing an empty list to `dispatchAll([])` is a no-op that returns the current state without pushing history or firing listeners.
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -477,7 +477,7 @@ export function publishTheChange(store: AuthoringStore): void {
 
 ### Audit history
 
-Every `store.dispatch` call accepts optional `{ actor, at }` metadata supplied by your app (the store never reads system clocks or user sessions itself). Call `store.history()` to read the ordered list of committed commands up to the current undo position, each with a human-readable summary. Coalesced typing runs collapse into a single undo entry:
+Every `store.dispatch` and `store.dispatchAll` call accepts optional `{ actor, at }` metadata supplied by your app (the store never reads system clocks or user sessions itself). Call `store.history()` to read the ordered list of committed steps up to the current undo position, each with a human-readable summary. Coalesced typing runs collapse into a single undo entry:
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';

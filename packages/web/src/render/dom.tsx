@@ -36,7 +36,7 @@ import type {
   WizardStep,
 } from '@azx-pbc/axiom-react';
 import { directionOf, fieldKey } from '@azx-pbc/axiom-runtime';
-import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
 import type { FocusEvent, ReactElement, ReactNode, Ref } from 'react';
 import {
   createElement,
@@ -1273,6 +1273,14 @@ export interface IssueList {
   readonly count: number;
 }
 
+/** The captured-media constraint this renderer writes a sentence for, `MODEL-2.1.20`. */
+type MediaBlocker = Extract<FormBlocker, { readonly kind: 'media' }>;
+
+/** Names the array entry when a media constraint was raised by one, so the sentence is unambiguous. */
+function mediaLabel(label: string, blocker: MediaBlocker): string {
+  return blocker.index === undefined ? label : `${label} #${String(blocker.index + 1)}`;
+}
+
 /** The host's issues when it states none: one shared empty list, so the absent case allocates nothing. */
 const NO_EXTRA_ITEMS: readonly RenderErrorInput[] = [];
 
@@ -1314,6 +1322,7 @@ export function useIssueList(
         idPrefix,
         stepByField,
         extraItems: host,
+        formatMediaLabel: mediaLabel,
       }),
     [summary, fields, translate, copy, idPrefix, stepByField, host],
   );

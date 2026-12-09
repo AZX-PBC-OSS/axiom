@@ -1893,13 +1893,16 @@ function withUnpaintedHeldValues(
  * is not spent before it lands either: the replacement can be painted in a later commit than the
  * one that dropped focus, so a render with nothing to hand on to leaves the request outstanding.
  */
-function useChoiceListFocusHandoff(shared: SharedProps): {
+function useChoiceListFocusHandoff(
+  shared: SharedProps,
+  pending = false,
+): {
   readonly shared: SharedProps;
   readonly onListFocus: () => void;
 } {
   const restoreFocus = useRef(false);
   useEffect(() => {
-    if (!restoreFocus.current) return;
+    if (!restoreFocus.current || pending) return;
     const active = document.activeElement;
     const control = document.getElementById(shared.id);
     // Focus inside this binding's own affordance says the entry the reader was on is still
@@ -3145,8 +3148,11 @@ function AsyncChoice({
   // replace: an unreadable basis or an availability list must not revive an invisible filter.
   const [query, setQuery] = useState<string | undefined>(undefined);
   // This owner outlives the availability branch it can replace, so it is the one that can hand
-  // the keyboard on to the control that takes the branch's place.
-  const handoff = useChoiceListFocusHandoff(shared);
+  // the keyboard on to the control that takes the branch's place once the replacement page settles.
+  const handoff = useChoiceListFocusHandoff(
+    shared,
+    pages.readable && !pages.resolved && pages.error === undefined,
+  );
   const items = deduplicateOptionItems(pages.items);
   const heldValue =
     field.value === undefined || field.value === null || field.withheld === true
@@ -4065,7 +4071,10 @@ function HostListEntry({
   const display = useValueDisplay();
   const { nativeMultiSelect } = useHostActions();
   const write = useFieldWrite(field);
-  const handoff = useChoiceListFocusHandoff(shared);
+  const handoff = useChoiceListFocusHandoff(
+    shared,
+    pages.readable && !pages.resolved && pages.error === undefined,
+  );
   const items = deduplicateOptionItems(pages.items);
   const chosen = Array.isArray(field.value) ? field.value : [];
   const selected = items.flatMap((item, index) =>

@@ -839,3 +839,152 @@ describe('non-withheld rules omit paramsWithheld', () => {
     expect(REPORT_VALIDATOR.validate(invalid).valid).toBe(false);
   });
 });
+
+describe('paramsWithheld separates access redaction from server-tier DEFERRED computes', () => {
+  const schema: CompiledSchema = {
+    schemaId: 'params_server_compute_vs_redaction',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_items', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_redacted', primitive: 'integer', control: 'integer' },
+      {
+        fieldId: 'f_lines',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_line_id' },
+        fields: [
+          { fieldId: 'f_line_id', primitive: 'string', control: 'text' },
+          { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_line_total', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_line_secret', primitive: 'integer', control: 'integer' },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_total',
+        kind: 'compute',
+        scope: 'field',
+        fieldId: 'f_total',
+        evaluateOn: 'server',
+        expr: { kind: 'call', op: '*', args: [path('f_items'), int(2)] },
+      },
+      {
+        ruleId: 'r_line_total',
+        kind: 'compute',
+        scope: 'item',
+        fieldId: 'f_lines',
+        targetFieldId: 'f_line_total',
+        evaluateOn: 'server',
+        expr: { kind: 'call', op: '*', args: [path('$it.f_qty'), int(10)] },
+      },
+      {
+        ruleId: 'r_check_server_first',
+        kind: 'validate',
+        scope: 'record',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { total: path('f_total') },
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_check_server_second',
+        kind: 'validate',
+        scope: 'record',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { total: path('f_total') },
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_check_redacted_first',
+        kind: 'validate',
+        scope: 'record',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { secret: path('f_redacted') },
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_check_redacted_cached',
+        kind: 'validate',
+        scope: 'record',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { secret: path('f_redacted') },
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_check_item_server_compute',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_lines',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { lineTotal: path('$it.f_line_total') },
+        expr: bool(false),
+      },
+      {
+        ruleId: 'r_check_item_redacted',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_lines',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'm.check',
+        params: { lineSecret: path('$it.f_line_secret') },
+        expr: bool(false),
+      },
+    ],
+  };
+
+  it('omits paramsWithheld for server-tier compute reads (field and item) while setting it for direct, cached, and binder redactions', () => {
+    const input: EvaluationInput = {
+      values: {
+        f_items: 3,
+        f_lines: [{ f_line_id: 'l1', f_qty: 4, f_line_secret: 99 }],
+      },
+      redacted: [{ fieldId: 'f_redacted' }, { fieldId: 'f_line_secret', rowKey: 'l1' }],
+    };
+    const report = evaluate(schema, input, {});
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+
+    const byId = new Map(report.rules.map((entry) => [entry.ruleId, entry] as const));
+
+    // Direct server-tier compute: params omitted, paramsWithheld omitted.
+    const serverFirst = byId.get('r_check_server_first');
+    expect(serverFirst?.params).toBeUndefined();
+    expect(Object.hasOwn(serverFirst ?? {}, 'paramsWithheld')).toBe(false);
+
+    // Second read of server-tier compute: still omits paramsWithheld.
+    const serverSecond = byId.get('r_check_server_second');
+    expect(serverSecond?.params).toBeUndefined();
+    expect(Object.hasOwn(serverSecond ?? {}, 'paramsWithheld')).toBe(false);
+
+    // Direct redaction control: params omitted, paramsWithheld: true.
+    const redactedFirst = byId.get('r_check_redacted_first');
+    expect(redactedFirst?.params).toBeUndefined();
+    expect(redactedFirst?.paramsWithheld).toBe(true);
+
+    // Cache-hit read of the same redacted path: still marks paramsWithheld: true.
+    const redactedCached = byId.get('r_check_redacted_cached');
+    expect(redactedCached?.params).toBeUndefined();
+    expect(redactedCached?.paramsWithheld).toBe(true);
+
+    // Item-scoped server-tier compute row member: omits paramsWithheld.
+    const itemServer = byId.get('r_check_item_server_compute');
+    expect(itemServer?.params).toBeUndefined();
+    expect(Object.hasOwn(itemServer ?? {}, 'paramsWithheld')).toBe(false);
+
+    // Item-scoped redacted row member control: marks paramsWithheld: true.
+    const itemRedacted = byId.get('r_check_item_redacted');
+    expect(itemRedacted?.params).toBeUndefined();
+    expect(itemRedacted?.paramsWithheld).toBe(true);
+  });
+});

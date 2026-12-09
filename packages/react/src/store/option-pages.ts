@@ -157,6 +157,14 @@ export interface OptionBasis {
   readonly signature: string;
 }
 
+/** One retained binding and its stored basis, inspected during pure filtering or reconciliation. */
+export interface OptionEntryBasis {
+  readonly key: string;
+  readonly fieldId: string;
+  readonly rowKey?: string | number;
+  readonly basis: OptionBasis;
+}
+
 /** What one binding's page machine currently states. */
 export interface OptionPageState {
   /** The items the current query's pages hold, in the order the source offered them. */
@@ -203,6 +211,7 @@ export interface OptionControls {
 }
 
 const EMPTY_ITEMS: readonly OptionItem[] = Object.freeze([]);
+const EMPTY_DOMAINS: OptionDomains = new Map();
 
 const EMPTY_STATE: OptionPageState = Object.freeze({
   items: EMPTY_ITEMS,
@@ -411,6 +420,11 @@ export class OptionPages {
     return controls;
   }
 
+  /** Whether any binding currently has a retained or loaded entry in the page machine. */
+  hasEntries(): boolean {
+    return this.entries.size > 0;
+  }
+
   /** The domain every offered binding states, keyed by binding key; eligibility reads this. */
   domains(): OptionDomains {
     this.domainsCache ??= new Map(
@@ -426,6 +440,81 @@ export class OptionPages {
       }),
     );
     return this.domainsCache;
+  }
+
+  /**
+   * Pure projection of currently loaded domains whose stored basis satisfies `basisMatches`.
+   *
+   * Mutates no entries, aborts no requests, and writes no caches, so render-phase `preview()` and
+   * side-effect-free `propose()` stay safe under React Concurrent rendering and StrictMode.
+   */
+  domainsFor(basisMatches: (entry: OptionEntryBasis) => boolean): OptionDomains {
+    if (this.entries.size === 0) return this.domainsCache ?? EMPTY_DOMAINS;
+    if (this.domainsCache !== undefined && this.domainsCache.size === 0) return this.domainsCache;
+    let allMatch = true;
+    const kept: (readonly [string, readonly OptionItem[]])[] = [];
+    for (const [key, entry] of this.entries) {
+      const items =
+        entry.evidence.length > 0 ? entry.evidence : entry.answered ? EMPTY_ITEMS : undefined;
+      if (items === undefined) continue;
+      if (entry.basis !== undefined && basisMatches(this.entryBasisOf(entry, entry.basis))) {
+        kept.push([key, items] as const);
+      } else {
+        allMatch = false;
+      }
+    }
+    if (allMatch && this.domainsCache !== undefined) return this.domainsCache;
+    return kept.length === 0 ? EMPTY_DOMAINS : new Map(kept);
+  }
+
+  /**
+   * Resets every retained entry whose stored basis no longer satisfies `basisMatches` in place.
+   *
+   * Preserves live `retain()` registrations, ports, and stable controls while aborting stale
+   * in-flight requests and dropping superseded evidence. Clears `domainsCache` when any entry was
+   * reset and returns the surviving domains without notifying listeners synchronously.
+   */
+  reconcile(basisMatches: (entry: OptionEntryBasis) => boolean): OptionDomains {
+    let changed = false;
+    for (const entry of this.entries.values()) {
+      if (entry.basis === undefined) continue;
+      if (basisMatches(this.entryBasisOf(entry, entry.basis))) continue;
+      // Preserve `entry.query` and `entry.error` across in-session basis moves so the reader's
+      // search text survives and an already-displayed failure stays mounted while the retry loads
+      // rather than unmounting and re-announcing on every keystroke; `ensure()` clears the failure
+      // if the next basis is unreadable, and `resetSession()` clears both for a new session.
+      this.resetEntryInPlace(entry, 'basis');
+      changed = true;
+    }
+    if (changed) {
+      this.domainsCache = undefined;
+    }
+    return this.domains();
+  }
+
+  /**
+   * Retires every loaded domain, cancels debounce timers, and aborts in-flight requests in place.
+   *
+   * Preserves live `retain()` registrations, cancellation ports, and control identities so mounted
+   * pickers reload cleanly once the caller publishes the reset session and calls `notifyAll()`.
+   * Does not notify listeners synchronously so callers never re-enter `optionDomainChanged()`
+   * while opening the new session engine.
+   */
+  resetSession(): boolean {
+    if (this.entries.size === 0) {
+      this.domainsCache = undefined;
+      return false;
+    }
+    for (const entry of this.entries.values()) {
+      this.resetEntryInPlace(entry, 'session');
+    }
+    this.domainsCache = undefined;
+    return true;
+  }
+
+  /** Notifies all page listeners after the store has finished publishing a session transition. */
+  notifyAll(): void {
+    this.notify();
   }
 
   /** Resumes after a remount, including a child effect that recorded its basis while unmounted. */
@@ -512,10 +601,34 @@ export class OptionPages {
   private resetBasis(entry: Entry, keepError: boolean): void {
     this.cancelWaiting(entry);
     this.clearPages(entry, keepError);
+    const hadDomain = entry.evidence.length > 0 || entry.answered;
     entry.evidence = EMPTY_ITEMS;
     entry.offeredKeys.clear();
     entry.answered = false;
-    this.domainsCache = undefined;
+    // Only invalidate the cached domain map when this entry actually contributed to it; an
+    // already-empty entry starting a fresh load after reset or reconcile changes no domain.
+    if (hadDomain) this.domainsCache = undefined;
+  }
+
+  /**
+   * Resets one entry's session-bound state in place while preserving its registration and controls.
+   *
+   * `retain()` closes over the `Entry` object and its subscriber count, so replacing or deleting
+   * map entries during reset or reconciliation would corrupt refcounts and control identities.
+   */
+  private resetEntryInPlace(entry: Entry, scope: 'basis' | 'session'): void {
+    this.resetBasis(entry, scope === 'basis');
+    entry.basis = undefined;
+    if (scope === 'session') entry.query = '';
+  }
+
+  private entryBasisOf(entry: Entry, basis: OptionBasis): OptionEntryBasis {
+    return {
+      key: entry.key,
+      fieldId: entry.fieldId,
+      ...(entry.rowKey === undefined ? {} : { rowKey: entry.rowKey }),
+      basis,
+    };
   }
 
   /** Drops the painted pages and aborts the request that would replace them, evidence excepted. */

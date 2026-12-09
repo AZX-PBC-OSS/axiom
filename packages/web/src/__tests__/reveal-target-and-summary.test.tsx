@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import {
   FormProvider,
+  seededIdFactory,
   useField,
   useForm,
   useFormatMessage,
@@ -316,6 +317,102 @@ describe('useIssueList stepId attribution and extraItems enrichment', () => {
 
     const extra = captured?.items.find((item) => item.message === 'Host check failed.');
     expect(extra?.stepId).toBe('step_three');
+  });
+
+  it('numbers offending entries in a media_ref[] summary with 1-based #N labels', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'web_media_array_summary_labels',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_photos',
+          primitive: 'array',
+          control: 'media_capture',
+          labelKey: 'l.photos',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+          maxBytes: 100,
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.sec',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_photos', colSpan: 1 }],
+        },
+      ],
+      messages: messagesOf({
+        'l.sec': 'Evidence',
+        'l.photos': 'Photos',
+      }),
+    };
+
+    let captured: IssueList | undefined;
+    function Reader(): ReactElement {
+      const translate = useFormatMessage('en');
+      captured = useIssueList(schema.fields, translate);
+      return <ErrorSummary translate={translate} />;
+    }
+
+    const validPhoto = {
+      id: 'm1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/png',
+      byteSize: 50,
+      status: 'READY',
+      tags: [],
+    };
+    const oversizePhoto = {
+      id: 'm2',
+      sha256: 'b'.repeat(64),
+      mime: 'image/png',
+      byteSize: 250,
+      status: 'READY',
+      tags: [],
+    };
+
+    const view = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_photos: [validPhoto, oversizePhoto] }}
+        access={[{ fieldId: 'f_photos', access: 'read_write' }]}
+        idFactory={seededIdFactory('media-arr')}
+        showErrors="always"
+        idPrefix="media-arr"
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(captured?.items).toHaveLength(1);
+    expect(captured?.items[0]?.message).toContain('Photos #2');
+    expect(captured?.items[0]?.message).not.toContain('Photos #1');
+    view.unmount();
+
+    // When both items violate constraints, each gets its own distinct 1-based label.
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{
+          f_photos: [{ ...oversizePhoto, id: 'm1' }, oversizePhoto],
+        }}
+        access={[{ fieldId: 'f_photos', access: 'read_write' }]}
+        idFactory={seededIdFactory('media-arr-both')}
+        showErrors="always"
+        idPrefix="media-arr-both"
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(captured?.items).toHaveLength(2);
+    expect(captured?.items[0]?.message).toContain('Photos #1');
+    expect(captured?.items[1]?.message).toContain('Photos #2');
   });
 });
 

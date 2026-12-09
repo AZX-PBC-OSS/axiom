@@ -6,7 +6,6 @@ import {
   refusalOf,
   rowKeyToken,
   rowKeyValue,
-  toFieldRef,
   toWireValue,
   wireDeclarationOf,
 } from '../model/wire.js';
@@ -26,16 +25,9 @@ import type {
 import type { EvaluationInput } from '../model/access.js';
 import type { CompiledSchema } from '../model/schema.js';
 import { DEFERRED, UNKNOWN } from '../model/types.js';
-import {
-  arrayFieldIds,
-  fieldKey,
-  mayRead,
-  redactionKey,
-  resolveProjectedAccess,
-  stillRedacted,
-} from './access/projection.js';
+import { fieldKey, mayRead, resolveProjectedAccess } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
-import { mayQuoteProjected } from './access/window.js';
+import { createRedactionPredicate, mayQuoteProjected } from './access/window.js';
 import type { AccessWindow } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
@@ -185,10 +177,8 @@ interface Policies {
   readonly snapshot: SubmissionSnapshot;
   readonly document: OnHidePolicy;
   readonly isHidden: (fieldId: string) => boolean;
-  /** The redacted references under `redactionKey`, collapsing row-scoped array redactions to the array declaration. */
-  readonly redacted: ReadonlySet<string>;
-  /** Every declared array field id, shared with `redactionKey` so projection matches the access window. */
-  readonly arrays: ReadonlySet<string>;
+  /** Single redaction authority shared with `AccessWindow.isRedacted`. */
+  readonly isRedacted: (ref: FieldRef) => boolean;
   /** Single `[ACCESS-1.3.4]` quoting authority delegated from `AccessWindow.mayQuote`. */
   readonly mayQuote: (ref: FieldRef) => boolean;
   /** The computed targets this projection carries, derived from the report it reads. */
@@ -363,21 +353,16 @@ function isWritableValue(field: CompiledField, ref: FieldRef, policies: Policies
   );
 }
 
-/** Whether `ref` is redacted under the access window's key rule (declaration-wide or exact row). */
-function isRedacted(ref: FieldRef, policies: Policies): boolean {
-  if (policies.redacted.has(ref.fieldId)) return true;
-  return policies.redacted.has(redactionKey(policies.arrays, ref));
-}
-
 /**
- * Whether this declaration's value is withheld/.
+ * Whether this declaration's value is withheld.
  *
  * Access first: a value the device may not read is not its to submit. Then the hiding
- * policy, which decides only what a hidden value means — a visible value travels whatever
+ * policy, which decides only what a hidden value means: a visible value travels whatever
  * its policy says, and the policy a field declares is its own, so a member of a preserved
- * container is still decided by the member. */
+ * container is still decided by the member.
+ */
 function isWithheld(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
-  if (isRedacted(ref, policies)) return true;
+  if (policies.isRedacted(ref)) return true;
   if (!mayRead(policies.snapshot.access.access, ref, policies.snapshot.access.sessionWrites)) {
     return true;
   }
@@ -581,7 +566,7 @@ function projectValue(
       // declaration above; this check guards any remaining per-row read restriction and records
       // the withheld row so a signature over it refuses to travel.
       if (
-        isRedacted(rowRef, policies) ||
+        policies.isRedacted(rowRef) ||
         !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
       ) {
         // A withheld row of a natural-key array must never spell its natural key (`[ACCESS-1.3.4]`).
@@ -886,30 +871,18 @@ export function projectSubmissionWalk(
   const statuses = ruleStatuses(snapshot.report);
   const computed = computedTargets(compiled, snapshot.report);
   const rowComputed = rowComputedTargets(compiled, snapshot.report);
-  const arrays = arrayFieldIds(compiled.fields);
-  const redacted = new Set(
-    stillRedacted(compiled.fields, input.redacted ?? [], input.sessionWrites).map((ref, index) =>
-      redactionKey(arrays, toFieldRef(ref, `$.redacted[${String(index)}]`)),
-    ),
-  );
   const window = snapshot.window;
+  const isRedacted: (ref: FieldRef) => boolean =
+    window !== undefined
+      ? (ref) => window.isRedacted(ref)
+      : createRedactionPredicate(compiled.fields, input.redacted, input.sessionWrites);
   const mayQuote: (ref: FieldRef) => boolean =
     window !== undefined
       ? (ref) => window.mayQuote(ref)
-      : (ref) =>
-          mayQuoteProjected(
-            snapshot.access.access,
-            (at) => redacted.has(at.fieldId) || redacted.has(redactionKey(arrays, at)),
-            ref,
-          );
+      : (ref) => mayQuoteProjected(snapshot.access.access, isRedacted, ref);
   const policies: Policies = {
     snapshot,
-    // The record the device exports carries its own writes: a value it wrote is not the server's
-    // withheld value any more, so the projection states it rather than omitting it. Both
-    // `stillRedacted` and this index use `redactionKey`, so a row-scoped redaction on an array
-    // collapses to the whole array declaration, matching the access window.
-    redacted,
-    arrays,
+    isRedacted,
     mayQuote,
     document: compiled.onHide ?? 'preserve',
     isHidden: (fieldId) =>

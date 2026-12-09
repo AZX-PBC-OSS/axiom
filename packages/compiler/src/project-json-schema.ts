@@ -6,6 +6,7 @@ import {
   IDENTIFIER_PATTERN,
   INSTANT_PATTERN,
   INTEGER_TEXT_PATTERN,
+  MIME_TYPE_PATTERN,
   SHA256_HEX_PATTERN,
   TIME_PATTERN,
   UNIT_CODE_PATTERN,
@@ -28,9 +29,6 @@ const JSON_SCHEMA_DRAFT_2020_12 = 'https://json-schema.org/draft/2020-12/schema'
 
 /** Civil date pattern matching `spec/metaschema/schema.v1.json` `$defs/plainDate`. */
 const PLAIN_DATE_SCHEMA_PATTERN = '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$';
-
-/** Media type pattern matching `spec/metaschema/schema.v1.json` `$defs/mediaRef.properties.mime`. */
-const MIME_TYPE_SCHEMA_PATTERN = '^[a-z]+/[a-z0-9.+-]+$';
 
 interface StringLengthBounds {
   readonly minLength?: number;
@@ -65,11 +63,12 @@ function isSafeInteger(value: unknown): value is number {
 }
 
 /**
- * If `node` is an absence or null guard over a single path (`absent(p)`, `empty(p)`, `p == null`,
- * or `null == p`), returns that path; otherwise returns `undefined`.
+ * If `node` is an absence or null guard over a single path (`absent(p)`, `p == null`, or
+ * `null == p`), returns that path; otherwise returns `undefined`. `empty(p)` is excluded
+ * because it also holds for `""`, which a projected `minLength` bound would reject.
  */
 function guardPathOf(node: ExprNode): string | undefined {
-  if (node.kind === 'call' && (node.op === 'absent' || node.op === 'empty')) {
+  if (node.kind === 'call' && node.op === 'absent') {
     const arg = node.args[0];
     return node.args.length === 1 && arg !== undefined && arg.kind === 'path'
       ? arg.path
@@ -454,6 +453,7 @@ function durationSchema(
       amount: {
         type: 'integer',
         minimum: 0,
+        maximum: Number.MAX_SAFE_INTEGER,
         ...(amounts === undefined ? {} : { enum: amounts }),
       },
       unit: {
@@ -502,11 +502,11 @@ function mediaRefSchema(minBytes: number | undefined, maxBytes: number | undefin
     properties: {
       id: { type: 'string', pattern: IDENTIFIER_PATTERN.source },
       sha256: { type: 'string', pattern: SHA256_HEX_PATTERN.source },
-      mime: { type: 'string', pattern: MIME_TYPE_SCHEMA_PATTERN },
+      mime: { type: 'string', pattern: MIME_TYPE_PATTERN.source },
       byteSize: {
         type: 'integer',
         minimum: minimumBytes,
-        ...(isSafeNonNegativeInteger(maxBytes) ? { maximum: maxBytes } : {}),
+        maximum: isSafeNonNegativeInteger(maxBytes) ? maxBytes : Number.MAX_SAFE_INTEGER,
       },
       capturedAt: instantSchema(),
       geo: {
@@ -540,7 +540,7 @@ function signatureRefSchema(): WireRecord {
       mediaRefId: { type: 'string', pattern: IDENTIFIER_PATTERN.source },
       signerRole: { type: 'string', pattern: CODE_PATTERN.source },
       signedAt: instantSchema(),
-      schemaVersion: { type: 'integer', minimum: 1 },
+      schemaVersion: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
       coveredTargets: {
         type: 'array',
         minItems: 1,
@@ -551,7 +551,11 @@ function signatureRefSchema(): WireRecord {
             rowKey: {
               oneOf: [
                 { type: 'string', minLength: 1, not: { const: 'current' } },
-                { type: 'integer' },
+                {
+                  type: 'integer',
+                  minimum: Number.MIN_SAFE_INTEGER,
+                  maximum: Number.MAX_SAFE_INTEGER,
+                },
               ],
             },
           },
@@ -590,6 +594,8 @@ function projectItem(item: FieldItem, parent: CompiledField): WireRecord {
       const values = integerEnumOf(codes);
       return {
         type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
         ...(values === undefined ? {} : { enum: values }),
       };
     }
@@ -687,8 +693,8 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
       const values = integerEnumOf(closedOptionCodes(field));
       return {
         type: 'integer',
-        ...(isSafeInteger(field.minimum) ? { minimum: field.minimum } : {}),
-        ...(isSafeInteger(field.maximum) ? { maximum: field.maximum } : {}),
+        minimum: isSafeInteger(field.minimum) ? field.minimum : Number.MIN_SAFE_INTEGER,
+        maximum: isSafeInteger(field.maximum) ? field.maximum : Number.MAX_SAFE_INTEGER,
         ...(values === undefined ? {} : { enum: values }),
       };
     }
@@ -754,24 +760,30 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
  * Every field property and scalar/attachment array item admits `null` as its cleared wire value
  * via `anyOf: [schema, { type: 'null' }]`, matching the runtime wire contract (`toWireValue` and
  * submission export); record-array rows remain non-null objects whose member properties each admit
- * `null`. Value-identity scalar/attachment arrays omit `uniqueItems` because Axiom's wire reader
- * permits repeated `null` cleared entries while JSON Schema `uniqueItems` rejects them
- * (`media_ref.tags` keeps `uniqueItems: true` because its elements are non-null strings).
+ * `null`. Integer wire sites default `minimum`/`maximum` to `Number.MIN_SAFE_INTEGER` and
+ * `Number.MAX_SAFE_INTEGER` unless a tighter bound is declared. Value-identity scalar/attachment
+ * arrays omit `uniqueItems` because Axiom's wire reader permits repeated `null` cleared entries
+ * while JSON Schema `uniqueItems` rejects them (`media_ref.tags` keeps `uniqueItems: true` because
+ * its elements are non-null strings).
  *
  * In addition to structural wire types, the projection includes static authoring constraints:
  * statically required fields (unconditional `required` without conditional visibility, plus
  * natural row keys), closed option domains (`enum`), decimal `maxScale` patterns, and static
- * scalar/array/media bounds (`minLength`/`maxLength`, `minimum`/`maximum`, `minItems`/`maxItems`,
+ * bounds (`minLength`/`maxLength`, integer-only `minimum`/`maximum`, `minItems`/`maxItems`,
  * `minBytes`/`maxBytes`). Because the runtime wire reader and `tryExportSubmission` admit drafts
  * and rule-violating values, this projected document is not a permissive export validator:
  * partial/draft exports, unanswered fields, fields withheld or omitted by access controls,
  * redaction, `writableOnly`, an undetermined sole `compute`, or visibility rules, and
  * rule-violating drafts remain valid runtime exports that can fail these static constraints.
  *
- * Dynamic rules (`requiredWhen`, `visibleWhen`, cross-field validations, and host/field option
- * sources), non-null duplicate detection on value-identity arrays, and intra-value checks that
- * Draft 2020-12 does not express (such as timeslot endpoint ordering and coordinate range bounds)
- * remain runtime evaluator concerns.
+ * The following checks remain runtime evaluator concerns and are not enforced by this projection:
+ * dynamic rules (`requiredWhen`, `visibleWhen`, cross-field validations, and host/field option
+ * sources), non-integer value bounds (`minimum`/`maximum` on `decimal`, `money`, `quantity`,
+ * `date`, `time`, and `instant` fields), `media_ref.accept` filters, `signature_ref.covers`
+ * target checks, calendar date validity when Draft 2020-12 `format` assertion is disabled (the
+ * projected `date` pattern checks `YYYY-MM-DD` syntax only), non-null duplicate detection on
+ * value-identity arrays, and intra-value invariants Draft 2020-12 does not express (timeslot
+ * endpoint ordering and coordinate range bounds).
  */
 export function projectJsonSchema(compiled: CompiledSchema): WireRecord {
   const rules = indexRuleConstraints(compiled);

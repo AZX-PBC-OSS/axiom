@@ -293,6 +293,11 @@ export type SubmissionEvaluation =
        * trusted. `unstated` is the default and means no write authority was claimed.
        */
       readonly trust: SubmissionTrustKind;
+      /**
+       * Assigned-row manifests aligned 1:1 with the merged record's top-level assigned arrays
+       * (empty object `{}` when no assigned array carries a reconciled manifest).
+       */
+      readonly rowManifest: Readonly<Record<string, readonly string[]>>;
     }
   | { readonly outcome: 'refused'; readonly refusal: SubmissionRefusal };
 
@@ -402,33 +407,53 @@ export function evaluateSubmission<Body, Env = unknown>(
     false,
   );
   if (!admission.ok) return { outcome: 'refused', refusal: admission.refusal };
-  const { input, env: parsedEnv, trust: stated, writeAuthority, accessWindow } = admission.value;
+  const {
+    input,
+    env: parsedEnv,
+    trust: stated,
+    writeAuthority,
+    accessWindow,
+    bodyValues,
+    bodyIdentity,
+    resolvedIdentity,
+    rowManifest,
+    existingHeldRows,
+  } = admission.value;
   // The artifact's own scope: a table it never declared cannot be read, whatever the caller
   // trusts about the body. This runs before any rule can resolve a table.
   const undeclared = undeclaredDataset(compiled);
   if (undeclared !== undefined) return { outcome: 'refused', refusal: datasetRefusal(undeclared) };
-  const signatureRefusal = auditSignatures(compiled, input, stated);
+  const signatureRefusal = auditSignatures(compiled, input, stated, resolvedIdentity);
   if (signatureRefusal !== undefined) return { outcome: 'refused', refusal: signatureRefusal };
+  const resolvedOptions: FormStateOptions =
+    resolvedIdentity === undefined ? options : { ...options, identity: resolvedIdentity };
   const evaluation = new Evaluation(compiled, input, parsedEnv, {
     accessWindow,
-    ...evaluationOptions(options),
+    ...evaluationOptions(resolvedOptions),
   });
   const reportBody = evaluation.runBody();
   if (writeAuthority !== undefined) {
     // The `enabled` half of the audit needs the report; the access half already ran in the
     // boundary, so an unauthorised body never reached a rule or a table.
-    const refusal = auditWrites(
-      compiled,
-      admission.value.bodyValues,
-      reportBody,
-      writeAuthority,
-      options.identity,
-    );
+    const refusal = auditWrites(compiled, bodyValues, reportBody, writeAuthority, bodyIdentity, {
+      existingHeldRows,
+      accessWindow,
+    });
     if (refusal !== undefined) return { outcome: 'refused', refusal };
   }
   const report = sealReport(reportBody);
-  const readiness = Object.freeze(readinessOf(formStateOf(compiled, evaluation, input, options)));
-  return { outcome: 'evaluated', report, readiness, input, env: parsedEnv, trust: stated.kind };
+  const readiness = Object.freeze(
+    readinessOf(formStateOf(compiled, evaluation, input, resolvedOptions)),
+  );
+  return {
+    outcome: 'evaluated',
+    report,
+    readiness,
+    input,
+    env: parsedEnv,
+    trust: stated.kind,
+    rowManifest,
+  };
 }
 
 /** A gate's stateless verdict, `evaluateGate()`. */
@@ -683,23 +708,31 @@ function holdsDeclaredValue(compiled: CompiledSchema, values: unknown): boolean 
  * manifest reaches the projection on the snapshot rather than beside it, so a projection cannot
  * answer for rows its own evaluation never named.
  */
-export function exportSubmission(
+/**
+ * Shared normalization and single-pass evaluation for both `exportSubmission` and
+ * `tryExportSubmission`, so malformed JS inputs and inherited prototype options behave identically.
+ */
+function prepareSubmissionExport(
   compiled: CompiledSchema,
   input: EvaluationInput,
-  env: EvaluationEnv = {},
-  options: SubmissionExportOptions = {},
-): WireRecord {
-  assertArtifactReceipt(compiled);
+  env: EvaluationEnv,
+  options: SubmissionExportOptions,
+): {
+  readonly parsed: EvaluationInput;
+  readonly snapshot: SubmissionSnapshot;
+  readonly projection: SubmissionProjectionOptions;
+} {
+  const parsed = toEvaluationInput(input);
   // The manifest governs both halves of this call, and the projection reads it from the snapshot.
-  // Read the projection option from the original structural options object: object rest copies
-  // only own enumerable properties, so it would silently drop a prototype's `writableOnly`.
+  // Read options from the original structural options object: object rest copies only own
+  // enumerable properties, so it would silently drop a prototype's `writableOnly` or `assignedRowKeys`.
   const assignedRowKeys = options.assignedRowKeys;
   const writableOnly = options.writableOnly;
   const projection: SubmissionProjectionOptions =
     writableOnly === undefined ? {} : { writableOnly };
   const evaluation = new Evaluation(
     compiled,
-    input,
+    parsed,
     env,
     assignedRowKeys === undefined ? {} : { assignedRowKeys },
   );
@@ -710,7 +743,18 @@ export function exportSubmission(
     window: evaluation.accessWindow(),
     ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
   };
-  return projectSubmission(compiled, input, snapshot, projection);
+  return { parsed, snapshot, projection };
+}
+
+export function exportSubmission(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+  env: EvaluationEnv = {},
+  options: SubmissionExportOptions = {},
+): WireRecord {
+  assertArtifactReceipt(compiled);
+  const { parsed, snapshot, projection } = prepareSubmissionExport(compiled, input, env, options);
+  return projectSubmission(compiled, parsed, snapshot, projection);
 }
 
 /**
@@ -726,24 +770,7 @@ export function tryExportSubmission(
 ): SubmissionExportResult {
   assertArtifactReceipt(compiled);
   try {
-    const parsed = toEvaluationInput(input);
-    const assignedRowKeys = options.assignedRowKeys;
-    const writableOnly = options.writableOnly;
-    const projection: SubmissionProjectionOptions =
-      writableOnly === undefined ? {} : { writableOnly };
-    const evaluation = new Evaluation(
-      compiled,
-      parsed,
-      env,
-      assignedRowKeys === undefined ? {} : { assignedRowKeys },
-    );
-    const report = evaluation.run();
-    const snapshot: SubmissionSnapshot = {
-      report,
-      access: evaluation.snapshotAccess(),
-      window: evaluation.accessWindow(),
-      ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
-    };
+    const { parsed, snapshot, projection } = prepareSubmissionExport(compiled, input, env, options);
     return tryProjectSubmission(compiled, parsed, snapshot, projection);
   } catch (error) {
     if (error instanceof AxiomError) return { ok: false, refusal: refusalOf(error) };

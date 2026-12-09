@@ -384,6 +384,16 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
     this.denials.noteDeferred(this.decisionRule(), this.currentRowKey());
   }
 
+  /** Records that a read resolved to a host-redacted binding (`[ACCESS-3.1.2]`). */
+  noteRedactedInput(): void {
+    this.denials.noteRedacted();
+  }
+
+  /** Whether the cached resolution for `path` was a host-redacted binding. */
+  isRedactedRead(path: string): boolean {
+    return this.resolvedCache.get(path)?.kind === 'redacted';
+  }
+
   /**
    * Records that a rule did not decide and read a value the server holds, `RULES-2.1.1`.
    *
@@ -413,6 +423,16 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
   /** Whether a read since `mark` held a server value, optionally only for one rule. */
   deferredSince(mark: number, ruleId?: string): boolean {
     return this.denials.deferredSince(mark, ruleId);
+  }
+
+  /** The position in the redacted-read counter, for message-parameter withholding. */
+  redactedMark(): number {
+    return this.denials.redactedMark();
+  }
+
+  /** Whether a read since `mark` resolved to a host-redacted binding. */
+  redactedSince(mark: number): boolean {
+    return this.denials.redactedSince(mark);
   }
 
   /** Every rule binding this evaluation could not decide from, refused or unfilled. */

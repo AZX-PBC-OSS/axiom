@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -80,6 +80,50 @@ function abortOnFirstChunk(port: number, rawPath: string): Promise<number> {
     req.once('close', () => {
       if (aborted) resolve(status);
       else reject(new Error('request closed before receiving the first chunk'));
+    });
+    req.end();
+  });
+}
+
+function abortBeforeFirstChunk(
+  server: Server,
+  port: number,
+  rawPath: string,
+): Promise<{ readonly headersSentAtClose: boolean; readonly response: ServerResponse }> {
+  return new Promise((resolve, reject) => {
+    let clientClosed = false;
+    let serverClosed = false;
+    let headersSentAtClose = false;
+    let serverResponse: ServerResponse | undefined;
+
+    const finish = (): void => {
+      if (clientClosed && serverClosed && serverResponse !== undefined) {
+        resolve({ headersSentAtClose, response: serverResponse });
+      }
+    };
+
+    const req = request({ host: '127.0.0.1', port, path: rawPath, method: 'GET', agent: false });
+
+    server.once('request', (_request, response) => {
+      serverResponse = response;
+      response.once('close', () => {
+        headersSentAtClose = response.headersSent;
+        serverClosed = true;
+        finish();
+      });
+      // Destroy the client connection while `handleRequest` is suspended before `writeHead`/`pipe`.
+      req.destroy();
+    });
+
+    req.on('error', () => {
+      // Expected when aborting the request before headers arrive.
+    });
+    req.once('close', () => {
+      clientClosed = true;
+      finish();
+    });
+    req.once('response', () => {
+      reject(new Error('expected cancellation before response headers arrived'));
     });
     req.end();
   });
@@ -232,6 +276,59 @@ describe('the Storybook static server path and symlink containment', () => {
         body: 'export const ok = true;\n',
       });
     } finally {
+      await closeServer(cancelServer);
+    }
+  });
+
+  it('releases handles and skips streaming across repeated pre-first-chunk client cancellations', async () => {
+    const cancelServer = createStaticServer(root);
+    const cancelPort = await listenEphemeral(cancelServer);
+    const stderrLines: string[] = [];
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+      return true;
+    });
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown): void => {
+      uncaught.push(error);
+    };
+    const onUnhandled = (reason: unknown): void => {
+      uncaught.push(reason);
+    };
+    process.on('uncaughtException', onUncaught);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const fileHandlesBefore = process
+        .getActiveResourcesInfo()
+        .filter((resource) => resource === 'FileHandle').length;
+      const responses: ServerResponse[] = [];
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const result = await abortBeforeFirstChunk(cancelServer, cancelPort, '/large.bin');
+        expect(result.headersSentAtClose).toBe(false);
+        responses.push(result.response);
+      }
+
+      // A subsequent real request forces the event loop and libuv pool past any pending async I/O.
+      const afterCancel = await rawGet(cancelPort, '/assets/app.js');
+      expect(afterCancel).toEqual({
+        status: 200,
+        contentType: 'text/javascript; charset=utf-8',
+        body: 'export const ok = true;\n',
+      });
+
+      // None of the aborted pre-pipe responses should have proceeded to write headers, leak file
+      // descriptors, or report errors.
+      const fileHandlesAfter = process
+        .getActiveResourcesInfo()
+        .filter((resource) => resource === 'FileHandle').length;
+      expect(fileHandlesAfter).toBe(fileHandlesBefore);
+      expect(responses.every((res) => !res.headersSent)).toBe(true);
+      expect(stderrLines).toEqual([]);
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      process.off('unhandledRejection', onUnhandled);
+      stderrSpy.mockRestore();
       await closeServer(cancelServer);
     }
   });

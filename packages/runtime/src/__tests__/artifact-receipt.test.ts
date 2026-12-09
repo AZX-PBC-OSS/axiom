@@ -12,6 +12,7 @@ import {
   explain,
   exportSubmission,
 } from '@azx-pbc/axiom-runtime';
+import { describeArtifact } from '@azx-pbc/axiom-runtime/describe';
 import { evaluateAllNaive } from '@azx-pbc/axiom-runtime/testing';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 
@@ -118,6 +119,7 @@ describe('the artifact receipt', () => {
       () => evaluateForm(asArtifact(broken), { values: { f_amount: '1' } }),
       () => describeFormState(asArtifact(broken), { values: { f_amount: '1' } }),
       () => evaluateAllNaive(asArtifact(broken), { values: { f_amount: '1' } }),
+      () => describeArtifact(asArtifact(broken)),
       () => createEngine(asArtifact(broken), { input: { values: { f_amount: '1' } } }),
     ]) {
       expect(entry).toThrow(/Axiom: the artifact/);
@@ -180,6 +182,7 @@ describe('the receipt names the member a rehydrated artifact broke', () => {
     () => evaluateForm(compiled, { values: { f_amount: '1' } }),
     () => describeFormState(compiled, { values: { f_amount: '1' } }),
     () => evaluateAllNaive(compiled, { values: { f_amount: '1' } }),
+    () => describeArtifact(compiled),
     () => createEngine(compiled, { input: { values: { f_amount: '1' } } }),
   ];
 

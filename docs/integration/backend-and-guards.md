@@ -16,7 +16,8 @@ Treat every incoming HTTP request body as `unknown`. Use
 `evaluateSubmission(compiled, body, env?, authority?, trust?, options?)` as your backend entry point
 for untrusted payloads.
 
-The request `body` can contain **only the user's submitted values**. Any host-owned member in `body`
+The request `body` carries the user's submitted `values` (and, when needed for structural edits to
+assigned record arrays, an optional `rowManifest`). Any host-owned member in `body`
 (`context`, `overlay`, `access`, `redacted`, or `sessionWrites`) is rejected at `$.<member>`. Any
 value targeting a field that the principal cannot write is also rejected. Pass all server-owned
 facts through `authority: SubmissionAuthority`, which includes the `lookup` port and the server's
@@ -59,16 +60,41 @@ submissions that failed readiness checks.
 
 ### Merging server-owned fields: `authority.heldValues`
 
-Clients should omit fields they are not allowed to write. Pass the server's existing values for
-those fields in `authority.heldValues` (keyed by `fieldId`). The engine validates `heldValues` just
-like body values and merges them **beneath** the client's writable answers.
+Clients should omit fields they are not allowed to write (for example, by submitting the writable
+projection from `tryExportSubmission({ writableOnly: true })`). Pass the server's existing values
+for the record in `authority.heldValues` (keyed by `fieldId`). Under `{ kind: 'access' }`, the
+engine validates `heldValues` just like body values and reconciles them **beneath** the client's
+writable answers using declaration-aware merging:
 
-- Rules that read a `read_only` field see the server's stored value.
-- If the client includes a value for a non-writable field in `body`, the call fails with
-  `ACCESS_DENIED` (identifying the binding and access state) instead of silently overwriting it.
-- `heldValues` is only applied under `{ kind: 'access' }`, where write permissions are explicit.
-- If `body` includes a value for a `write_only` field that is missing from
-  `authority.sessionWrites`, the call fails with `WRITE_UNRECORDED` instead of silently dropping it.
+- **Top-level fields and explicit clears:** Omitted top-level keys preserve their held values, so
+  rules that read a `read_only` field see the server's stored value. Explicit `null` clears a
+  field unless protected held content cannot survive: clearing a `record` that holds a populated
+  non-writable or redacted descendant, or clearing an `array` with a non-writable row or a row
+  holding a populated non-writable descendant, fails with `ACCESS_DENIED`.
+- **Nested `record` containers:** Records merge member-wise recursively, keeping non-writable held
+  members intact while applying writable client edits to sibling members.
+- **Record `array` containers:** Rows reconcile by natural key or assigned row ID. Non-writable
+  held rows stay preserved in predecessor-anchored order relative to surviving held rows, matched
+  rows merge member-wise to preserve non-writable row members, and omitting a writable held row
+  that contains a populated non-writable or redacted member fails with `ACCESS_DENIED`.
+- **Structural edits on assigned arrays (`body.rowManifest`):** Pass the server's persisted
+  assigned-row manifest in `options.identity`. For structural edits (adding, removing, or
+  reordering rows) on top-level `assigned` record arrays, clients can include an optional
+  `body.rowManifest` matching `tryExportSubmission({ writableOnly: true }).rowManifest` (validated
+  at `$.rowManifest.<fieldId>` as unique non-`'current'` string IDs aligned 1:1 with
+  `body.values.<fieldId>`). When `body.rowManifest` is omitted on an assigned array with held rows,
+  the engine reconciles unambiguous sparse payloads (omitted, `[]`, full held length, or writable
+  held subsequence length) and refuses ambiguous lengths at `$.values.<fieldId>` when protected
+  held rows or members exist.
+- **Reconciled manifest on output (`outcome.rowManifest`):** On `SubmissionEvaluation`'s
+  `outcome: 'evaluated'` arm, `outcome.rowManifest` returns the reconciled assigned-row manifest
+  for the merged record (`Readonly<Record<string, readonly string[]>>`), ready for downstream
+  `exportSubmission`, `evaluateGate`, or persistence.
+- **Write enforcement:** If the client writes a non-writable field, row, or row member in `body`,
+  the call fails with `ACCESS_DENIED` (identifying the binding and access state) instead of
+  silently overwriting it. `heldValues` is only applied under `{ kind: 'access' }`. If `body`
+  includes a value for a `write_only` field that is missing from `authority.sessionWrites`, the
+  call fails with `WRITE_UNRECORDED` instead of silently dropping it.
 
 ### Marking server-held values: `authority.redacted`
 

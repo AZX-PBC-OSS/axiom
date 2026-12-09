@@ -502,7 +502,7 @@ export function paramsOf(
       for (const [name, node] of Object.entries(nodes)) {
         const taintMark = state.reader.taintMark();
         const binderMark = state.evaluator.binderQuoteMark();
-        const deferredMark = state.reader.deferredMark();
+        const redactedMark = state.reader.redactedMark();
         let evaluated: Evaluated;
         try {
           evaluated = state.evaluator.evaluate(node);
@@ -520,10 +520,10 @@ export function paramsOf(
           state.evaluator.touchedBinderQuote(binderMark);
         // A value this device does not hold makes the message unrenderable for the same
         // reason, without turning a decided rule undecided. Distinguish an omission caused by a
-        // withheld or server-redacted binding from a genuinely absent input so hosts know why
-        // the arguments were omitted (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
+        // withheld or server-redacted binding from a genuinely absent input or server-tier
+        // compute deferral so hosts know why the arguments were omitted (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
         if (evaluated.kind === 'absent' || isUndetermined(evaluated.value)) {
-          return withheld || quoteWithheld || state.reader.deferredSince(deferredMark)
+          return withheld || quoteWithheld || state.reader.redactedSince(redactedMark)
             ? { kind: 'withheld' }
             : NO_PARAMS;
         }
