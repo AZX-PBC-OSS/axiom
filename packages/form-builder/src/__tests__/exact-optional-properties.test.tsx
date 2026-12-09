@@ -97,6 +97,23 @@ describe('mergeDefined and explicit-undefined override preservation', () => {
       count: 3,
       enabled: true,
     });
+
+    // An own `__proto__` entry on overrides must not alter the merged object's prototype.
+    const maliciousProto = { polluted: 'yes' };
+    const withOwnProto = Object.defineProperty(
+      { save: 'Guarded Save' } as Record<string, unknown>,
+      '__proto__',
+      { value: maliciousProto, enumerable: true, configurable: true },
+    );
+    const guarded = mergeDefined(defaults, withOwnProto);
+    expect(guarded).toEqual({
+      cancel: 'Cancel',
+      save: 'Guarded Save',
+      count: 3,
+      enabled: true,
+    });
+    expect(Object.getPrototypeOf(guarded)).toBe(Object.prototype);
+    expect('polluted' in guarded).toBe(false);
   });
 
   it('preserves default labels across every form-builder component when explicit undefined keys are passed', () => {

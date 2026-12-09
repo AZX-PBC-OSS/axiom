@@ -4,7 +4,13 @@ import { useEffect } from 'react';
 import { AccessibilityInfo, Platform, Text, TextInput, View } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
-import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  renderErrorSummary,
+  seededIdFactory,
+  useForm,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
 import type { FormHandle, RenderErrorInput, TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import type { CompiledSchema, FieldAccess, TimeslotValue } from '@azx-pbc/axiom-runtime';
 import {
@@ -17,6 +23,7 @@ import {
   NativeConfigurator,
   RenderedForm,
   hostCopy,
+  toNativeProps,
   useConfirmationStage,
   useFocusBinding,
   useIssueList,
@@ -371,7 +378,7 @@ describe('TimeslotClockProjector mounted via FormProvider without explicit HostC
     }));
 
     const control = screen.getByTestId('control:f_slot:');
-    expect(control.textContent).toContain('1 September 2026, 09:00–10:00 EDT');
+    expect(control.textContent).toContain('1 September 2026, 9:00 AM–10:00 AM EDT');
     expect(control.textContent).not.toContain('UTC');
   });
 
@@ -379,7 +386,7 @@ describe('TimeslotClockProjector mounted via FormProvider without explicit HostC
     renderTimeslotForm(() => undefined);
 
     const control = screen.getByTestId('control:f_slot:');
-    expect(control.textContent).toContain('1 September 2026, 13:00–14:00 UTC');
+    expect(control.textContent).toContain('1 September 2026, 1:00 PM–2:00 PM UTC');
   });
 });
 
@@ -735,6 +742,108 @@ describe('ErrorSummary extraItems, useIssueList, useFocusBinding, cross-step rev
       expect(announce).toHaveBeenCalledTimes(2);
     } finally {
       Platform.OS = originalPlatform;
+    }
+  });
+
+  it('states the field label once for copy-formatted blockers and prefixes field-scoped rule messages consistently across visible text and accessibilityLabel', () => {
+    const CARDINALITY_AND_RULE_SCHEMA = compileDocument({
+      schemaId: 's_native_summary_label_parity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_items',
+          primitive: 'array',
+          control: 'tags',
+          labelKey: 'l.items',
+          minItems: 2,
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'text',
+          labelKey: 'l.code',
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_code_prefix',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_code',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: 'f_code == null || f_code == "OK"',
+          messageKey: 'm.code_ok',
+        },
+      ],
+      layout: [
+        { kind: 'field', fieldId: 'f_items', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_code', colSpan: 1 },
+      ],
+      messages: {
+        'l.items': { en: 'Items' },
+        'l.code': { en: 'Code' },
+        'm.code_ok': { en: 'must be OK' },
+      },
+    });
+    const labels: Readonly<Record<string, string>> = {
+      'l.items': 'Items',
+      'l.code': 'Code',
+      'm.code_ok': 'must be OK',
+    };
+    const labelTranslate = (key: string): string => labels[key] ?? key;
+
+    let derivedItems: IssueList['items'] = [];
+    function CaptureIssues(): null {
+      const list = useIssueList(CARDINALITY_AND_RULE_SCHEMA.fields, labelTranslate);
+      useEffect(() => {
+        derivedItems = list.items;
+      });
+      return null;
+    }
+
+    render(
+      <FormProvider
+        compiled={CARDINALITY_AND_RULE_SCHEMA}
+        initialValues={{ f_items: ['only-one'], f_code: 'BAD' }}
+        access={[
+          { fieldId: 'f_items', access: 'read_write' },
+          { fieldId: 'f_code', access: 'read_write' },
+        ]}
+        showErrors="always"
+        idPrefix="labelparity"
+        idFactory={seededIdFactory('labelparity')}
+      >
+        <CaptureIssues />
+        <ErrorSummary translate={labelTranslate} />
+      </FormProvider>,
+    );
+
+    const summary = screen.getByRole('alert');
+    const copySentence = hostCopy('en').cardinality('Items', 'minItems', 1, 2) ?? '';
+    // Host-copy sentences already interpolate the field label — never "Items: Items needs at least 2 entries...".
+    expect(summary.textContent).toContain(copySentence);
+    expect(summary.textContent).not.toContain('Items: Items');
+    // Field-scoped artifact rules still prefix their field label once.
+    expect(summary.textContent).toContain('Code: must be OK');
+
+    // `toNativeProps` accessibilityLabel uses the same single-owner formatting as visible text.
+    const node = renderErrorSummary({
+      errors: derivedItems,
+      fields: CARDINALITY_AND_RULE_SCHEMA.fields,
+      translate: labelTranslate,
+      idPrefix: 'labelparity',
+    });
+    expect(node).toBeDefined();
+    if (node !== undefined) {
+      const projected = toNativeProps(node);
+      expect(projected.accessibilityLabel).toBe(`Code: must be OK. ${copySentence}`);
+      expect(projected.accessibilityLabel).not.toContain('Items: Items');
     }
   });
 });

@@ -189,7 +189,7 @@ export function applyTheme(
   const branded = BRAND_OVERRIDES.get(target);
   if (branded !== undefined) {
     for (const [property, write] of branded) {
-      if (property in properties || owned.has(property) || write.themePrior === undefined) continue;
+      if (property in properties || write.themePrior === undefined) continue;
       // Withdrawing a controlled value hidden by a brand must survive the brand's retirement.
       // Rebase the brand to what preceded that controlled value, not to the withdrawn value.
       branded.set(property, {

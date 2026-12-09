@@ -7,6 +7,7 @@ import {
   rowKeyToken,
   sameWireValue,
   toAccessOverlay,
+  toContextRootKey,
   toWireValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
@@ -405,13 +406,6 @@ export class FormStore {
   private readonly arrayWriters = new ArrayWriters();
   private readonly optionPages: OptionPages;
   private optionDomains: OptionDomains | undefined;
-  private readonly optionDependsOnCache = new Map<
-    string,
-    {
-      readonly signature: string;
-      readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
-    }
-  >();
   /**
    * The last chrome pass one committed state and one presentation evaluated.
    *
@@ -1167,7 +1161,6 @@ export class FormStore {
     this.fieldIndex = undefined;
     this.warningsCache = undefined;
     this.candidateWarningsCache = undefined;
-    this.optionDependsOnCache.clear();
   }
 
   /** The stable write callback for one binding; the same function on every call. */
@@ -1258,19 +1251,11 @@ export class FormStore {
       readable ? '1' : '0',
       dependencies,
     ].join('\u0000');
-    const cached = this.optionDependsOnCache.get(pageKey);
-    const frozenDependsOn =
-      cached !== undefined && cached.signature === signature
-        ? cached.dependsOn
-        : Object.freeze(dependsOn);
-    if (cached?.signature !== signature) {
-      this.optionDependsOnCache.set(pageKey, { signature, dependsOn: frozenDependsOn });
-    }
     return {
       fieldId,
       ...(rowKey === undefined ? {} : { rowKey }),
       sourceId: source.sourceId,
-      dependsOn: frozenDependsOn,
+      dependsOn: Object.freeze(dependsOn),
       readable,
       signature,
     };
@@ -1701,9 +1686,9 @@ export class FormStore {
   private applyContext(root: string, value: WireValue): EngineOutcome {
     const outcome = this.session.engine.setContext(root, value);
     if (outcome.outcome === 'committed') {
-      const name = root.replace(/^context\./, '');
+      const name = toContextRootKey(root);
       const declaration = this.source.contextRoots?.find(
-        (entry) => entry.path.replace(/^context\./, '') === name,
+        (entry) => toContextRootKey(entry.path) === name,
       );
       if (declaration === undefined) {
         throw new AxiomError('ENGINE_ERROR', 'a committed context root has no declaration', name);
@@ -1994,9 +1979,9 @@ export class FormStore {
     for (const operation of operations) {
       switch (operation.kind) {
         case 'context': {
-          const name = operation.root.replace(/^context\./, '');
+          const name = toContextRootKey(operation.root);
           const declaration = this.source.contextRoots?.find(
-            (entry) => entry.path.replace(/^context\./, '') === name,
+            (entry) => toContextRootKey(entry.path) === name,
           );
           // The engine refused an undeclared root, so the batch never committed and this walk
           // never runs. Skipping here keeps that refusal the only answer.
@@ -2325,7 +2310,6 @@ export class FormStore {
     this.view.retire(key);
     this.visibilityMemo.delete(key);
     this.arrays.retireRow(ref.fieldId, ref.rowKey);
-    this.optionDependsOnCache.delete(key);
     this.userWrites.delete(key);
   }
 

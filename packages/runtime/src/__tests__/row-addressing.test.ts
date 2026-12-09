@@ -5,6 +5,7 @@ import {
   describeFormState,
   evaluate,
   projectSubmission,
+  tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
 import { isRecord } from '../model/values.js';
 import type {
@@ -809,5 +810,123 @@ describe('one addressing authority projects the submission', () => {
     // The manifest names one id for two rows, so it names neither: no member is exported under
     // an identity the record does not have.
     expect(projected).toEqual({ f_rank: [{}, {}] });
+  });
+
+  it.each([
+    { label: 'duplicate ids', manifest: ['same', 'same'] as readonly (string | number)[] },
+    { label: 'reserved current id', manifest: ['current', 'ok'] as readonly (string | number)[] },
+    { label: 'empty string id', manifest: ['', 'ok'] as readonly (string | number)[] },
+    { label: 'lone surrogate id', manifest: ['\uD800', 'ok'] as readonly (string | number)[] },
+    { label: 'numeric id', manifest: [5, 'ok'] as readonly (string | number)[] },
+  ])(
+    'publishes no rowManifest entry for reconciled-length assigned arrays with $label',
+    ({ manifest }) => {
+      const recordCompiled: CompiledSchema = {
+        schemaId: 'test_assigned_manifest_guard_record',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rank',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            fields: [{ fieldId: 'f_rank_item', primitive: 'string', control: 'text' }],
+          },
+        ],
+        rules: [],
+      };
+      const recordInput = {
+        values: { f_rank: [{ f_rank_item: 'a' }, { f_rank_item: 'b' }] },
+        overlay: OPEN,
+      };
+      const recordReport = evaluate(recordCompiled, recordInput, {});
+      const recordWindow = createAccessWindow(recordCompiled.fields, recordInput, {});
+      const recordProjected = tryProjectSubmission(recordCompiled, recordInput, {
+        report: recordReport,
+        access: recordWindow.snapshotAccess(),
+        window: recordWindow,
+        assignedRowKeys: () => manifest,
+      });
+      expect(recordProjected).toEqual({
+        ok: true,
+        values: { f_rank: [{ f_rank_item: 'a' }, { f_rank_item: 'b' }] },
+        rowManifest: {},
+        withheld: [],
+      });
+
+      const scalarCompiled: CompiledSchema = {
+        schemaId: 'test_assigned_manifest_guard_scalar',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_tags',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            items: { primitive: 'string' },
+          },
+        ],
+        rules: [],
+      };
+      const scalarInput = { values: { f_tags: ['a', 'b'] }, overlay: OPEN };
+      const scalarReport = evaluate(scalarCompiled, scalarInput, {});
+      const scalarWindow = createAccessWindow(scalarCompiled.fields, scalarInput, {});
+      const scalarProjected = tryProjectSubmission(scalarCompiled, scalarInput, {
+        report: scalarReport,
+        access: scalarWindow.snapshotAccess(),
+        window: scalarWindow,
+        assignedRowKeys: () => manifest,
+      });
+      expect(scalarProjected).toEqual({
+        ok: true,
+        values: { f_tags: ['a', 'b'] },
+        rowManifest: {},
+        withheld: [],
+      });
+    },
+  );
+
+  it('publishes rowManifest for reconciled-length assigned arrays when all ids are valid and unique', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_assigned_manifest_valid',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rank',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_rank_item', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+      ],
+      rules: [],
+    };
+    const input = {
+      values: {
+        f_rank: [{ f_rank_item: 'a' }, { f_rank_item: 'b' }],
+        f_tags: ['x', 'y'],
+      },
+      overlay: OPEN,
+    };
+    const report = evaluate(compiled, input, {});
+    const window = createAccessWindow(compiled.fields, input, {});
+    const projected = tryProjectSubmission(compiled, input, {
+      report,
+      access: window.snapshotAccess(),
+      window,
+      assignedRowKeys: (fieldId) => (fieldId === 'f_rank' ? ['r1', 'r2'] : ['t1', 't2']),
+    });
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: { f_rank: ['r1', 'r2'], f_tags: ['t1', 't2'] },
+      withheld: [],
+    });
   });
 });

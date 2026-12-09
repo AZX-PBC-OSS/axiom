@@ -1,9 +1,13 @@
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
-import { renderValueText, useTimeslotClockProjector } from '@azx-pbc/axiom-react';
+import {
+  formatTimeslotClockMinutes,
+  renderValueText,
+  useTimeslotClockProjector,
+  validateTimeslotClockProjection,
+} from '@azx-pbc/axiom-react';
 import type {
   BufferRefusalReason,
-  TimeslotClockProjection,
   TimeslotClockProjector,
   ValueDisplay,
 } from '@azx-pbc/axiom-react';
@@ -1277,65 +1281,18 @@ function mediaRefTextFor(
   return line === '' ? MEDIA_NOUNS[locale].file : line;
 }
 
-/**
- * Thrown when a host `TimeslotClockProjector` returns a malformed non-`undefined` projection.
- *
- * A projector that declines to project a slot returns `undefined` (falling back to UTC); returning
- * an object with an invalid civil date, out-of-range or non-integer minutes, or a non-string
- * `zoneLabel` is a host contract error that fails loudly rather than painting corrupt clock text.
- */
-class InvalidTimeslotClockProjectionError extends Error {
-  override readonly name = 'InvalidTimeslotClockProjectionError';
-}
-
-function isMinuteOfDay(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1439;
-}
-
-/** Validates a non-`undefined` `TimeslotClockProjection` returned by a host projector. */
-function validateTimeslotClockProjection(projection: unknown): TimeslotClockProjection {
-  if (!isRecord(projection)) {
-    throw new InvalidTimeslotClockProjectionError(
-      'TimeslotClockProjector must return a projection object or undefined.',
-    );
-  }
-  const localDate = projection['localDate'];
-  if (typeof localDate !== 'string' || tryParsePlainDate(localDate) === undefined) {
-    throw new InvalidTimeslotClockProjectionError(
-      `TimeslotClockProjection.localDate must be a valid civil date (YYYY-MM-DD); received ${String(localDate)}.`,
-    );
-  }
-  const startMinutes = projection['startMinutes'];
-  if (!isMinuteOfDay(startMinutes)) {
-    throw new InvalidTimeslotClockProjectionError(
-      `TimeslotClockProjection.startMinutes must be an integer in 0..1439; received ${String(startMinutes)}.`,
-    );
-  }
-  const endMinutes = projection['endMinutes'];
-  if (!isMinuteOfDay(endMinutes)) {
-    throw new InvalidTimeslotClockProjectionError(
-      `TimeslotClockProjection.endMinutes must be an integer in 0..1439; received ${String(endMinutes)}.`,
-    );
-  }
-  const zoneLabel = projection['zoneLabel'];
-  if (zoneLabel !== undefined && typeof zoneLabel !== 'string') {
-    throw new InvalidTimeslotClockProjectionError(
-      `TimeslotClockProjection.zoneLabel must be a string or undefined; received ${typeof zoneLabel}.`,
-    );
-  }
-  return {
-    localDate,
-    startMinutes,
-    endMinutes,
-    ...(zoneLabel === undefined ? {} : { zoneLabel }),
-  };
-}
-
-/** Formats minutes since midnight (`0..1439`) as `HH:MM` using pure integer arithmetic. */
-function formatMinutesClock(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+/** Formats one canonical UTC timeslot instant's clock using the shared locale clock convention. */
+function timeslotInstantClock(iso: string, locale: HostCopyLocale, showSeconds: boolean): string {
+  const minutes = Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+  const clock = formatTimeslotClockMinutes(minutes, locale);
+  if (!showSeconds) return clock;
+  const seconds = iso.slice(17, 19);
+  const milliseconds = iso.slice(20, 23);
+  const preciseSeconds = `${seconds}${milliseconds === '000' ? '' : `.${milliseconds}`}`;
+  const period = clock.lastIndexOf(' ');
+  return period === -1
+    ? `${clock}:${preciseSeconds}`
+    : `${clock.slice(0, period)}:${preciseSeconds}${clock.slice(period)}`;
 }
 
 /**
@@ -1358,15 +1315,15 @@ function timeslotTextFor(
     if (raw !== undefined) {
       const projected = validateTimeslotClockProjection(raw);
       const dateText = formatCivilDate(projected.localDate, locale);
-      const startText = formatMinutesClock(projected.startMinutes);
-      const endText = formatMinutesClock(projected.endMinutes);
-      const zone = projected.zoneLabel?.trim();
-      const suffix = zone === undefined || zone === '' ? '' : ` ${zone}`;
+      const startText = formatTimeslotClockMinutes(projected.startMinutes, locale);
+      const endText = formatTimeslotClockMinutes(projected.endMinutes, locale);
+      const suffix = projected.zoneLabel === undefined ? '' : ` ${projected.zoneLabel}`;
       return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${startText}–${endText}${suffix}`;
     }
   }
   const { start, end } = value;
-  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
+  const showSeconds = start.slice(17, 23) !== '00.000' || end.slice(17, 23) !== '00.000';
+  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${timeslotInstantClock(start, locale, showSeconds)}–${timeslotInstantClock(end, locale, showSeconds)} UTC`;
 }
 
 /** The order a locale writes the three date parts in a numeric signature line. */

@@ -57,6 +57,22 @@ describe('examples/web ThemePanel and host overrides', () => {
     expect(root.getAttribute('data-density')).toBe('compact');
   });
 
+  it('preserves a host axis updated after mount when useTheme unmounts', () => {
+    const root = document.documentElement;
+    root.setAttribute('data-ax-scheme', 'dark');
+    function Harness(): null {
+      useTheme();
+      return null;
+    }
+    const { unmount } = render(<Harness />);
+    expect(root.getAttribute('data-ax-scheme')).toBe('auto');
+
+    // A sibling route or host script updates the scheme while mounted.
+    root.setAttribute('data-ax-scheme', 'light');
+    unmount();
+    expect(root.getAttribute('data-ax-scheme')).toBe('light');
+  });
+
   it('does not wipe host-applied --ax-accent or --ax-focus-ring overrides on applyTheme', () => {
     document.documentElement.style.setProperty('--ax-accent', '#1f46cc');
     document.documentElement.style.setProperty('--ax-focus-ring', '#1f46cc');

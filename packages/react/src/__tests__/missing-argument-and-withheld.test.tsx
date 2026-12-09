@@ -14,6 +14,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import {
   FormProvider,
+  translateMessage,
   useField,
   useFormatMessage,
   useLayoutNode,
@@ -231,6 +232,46 @@ describe('missing message argument fallback and precedence', () => {
       </FormProvider>,
     );
     expect(sliceText).toBe('layout:callout.limit:limit');
+  });
+
+  it('forwards paramsWithheld and omits trailing undefined args cleanly in translateMessage', () => {
+    const calls: Array<readonly unknown[]> = [];
+    const spy: RenderTranslate = (...args) => {
+      calls.push(args);
+      return args[0];
+    };
+    let withheldCount = 0;
+    const withheld = (): string => {
+      withheldCount += 1;
+      return 'Restricted requirement.';
+    };
+
+    // No params, not withheld: 1-arg call, raw key returned without invoking withheldMessage.
+    expect(translateMessage(spy, 'm.plain', undefined, undefined, withheld)).toBe('m.plain');
+    expect(calls.at(-1)).toEqual(['m.plain']);
+    expect(withheldCount).toBe(0);
+
+    // Params present, not withheld: 2-arg call without trailing undefined options.
+    expect(translateMessage(spy, 'm.with_param', { count: 2 }, undefined, withheld)).toBe(
+      'm.with_param',
+    );
+    expect(calls.at(-1)).toEqual(['m.with_param', { count: 2 }]);
+    expect(withheldCount).toBe(0);
+
+    // Withheld and translate returns raw key: forwards `{ paramsWithheld: true }` and falls back.
+    expect(translateMessage(spy, 'm.secret', undefined, true, withheld)).toBe(
+      'Restricted requirement.',
+    );
+    expect(calls.at(-1)).toEqual(['m.secret', undefined, { paramsWithheld: true }]);
+    expect(withheldCount).toBe(1);
+
+    // Withheld when host onMissingArgument or static text answers: does not call withheldMessage.
+    const hostHandled: RenderTranslate = (_key, _params, options) =>
+      options?.paramsWithheld === true ? 'Host custom sentence.' : 'unexpected';
+    expect(translateMessage(hostHandled, 'm.secret', undefined, true, withheld)).toBe(
+      'Host custom sentence.',
+    );
+    expect(withheldCount).toBe(1);
   });
 });
 

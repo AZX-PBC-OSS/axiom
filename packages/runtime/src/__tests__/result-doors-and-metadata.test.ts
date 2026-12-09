@@ -222,6 +222,64 @@ describe('verifySignature and evaluateExpr fold boundary AxiomErrors', () => {
       expect(overlayResult.diagnostic.code).toBe('ENGINE_ERROR');
       expect(overlayResult.diagnostic.params?.['path']).toBe('$.overlay.accessVersion');
     }
+
+    // Read-loop boundary refusal on a covered target preserves target addressing and cause details.
+    const wrongDomainResult = verifySignature(
+      catalogue,
+      { values: { f_amount: 'not-an-integer' } },
+      'f_sig',
+      stored,
+    );
+    expect(wrongDomainResult.kind).toBe('unverifiable');
+    if (wrongDomainResult.kind === 'unverifiable') {
+      expect(wrongDomainResult.diagnostic.code).toBe('ENGINE_ERROR');
+      expect(wrongDomainResult.diagnostic.fieldId).toBe('f_amount');
+      expect(wrongDomainResult.diagnostic.params?.['path']).toBe('f_amount');
+      expect(wrongDomainResult.diagnostic.params?.['detail']).toMatch(/integer/i);
+    }
+
+    // Row-addressed covered target read refusal preserves both fieldId and rowKey beside cause.
+    const rowSchema: CompiledSchema = {
+      schemaId: 'sig_row_boundary_fold',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+          ],
+        },
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+        },
+      ],
+    };
+    const rowCatalogue: SchemaCatalogue = new Map([[1, rowSchema]]);
+    const rowStored: StoredSignature = {
+      coveredTargets: [{ fieldId: 'f_qty', rowKey: 'line-1' }],
+      schemaVersion: 1,
+      dataHash: signatureBinding([{ target: { fieldId: 'f_qty', rowKey: 'line-1' }, value: 2 }], 1),
+    };
+    const badRowResult = verifySignature(
+      rowCatalogue,
+      { values: { f_lines: [{ f_key: 'line-1', f_qty: 'bad-qty' }] } },
+      'f_sig',
+      rowStored,
+    );
+    expect(badRowResult.kind).toBe('unverifiable');
+    if (badRowResult.kind === 'unverifiable') {
+      expect(badRowResult.diagnostic.code).toBe('ENGINE_ERROR');
+      expect(badRowResult.diagnostic.fieldId).toBe('f_qty');
+      expect(badRowResult.diagnostic.rowKey).toBe('line-1');
+      expect(badRowResult.diagnostic.params?.['path']).toBe('f_lines[0].f_qty');
+      expect(badRowResult.diagnostic.params?.['detail']).toMatch(/integer/i);
+    }
   });
 
   it('folds boundary AxiomErrors in evaluateExpr into failed while keeping assertExpressionReceipt throwing TypeError', () => {

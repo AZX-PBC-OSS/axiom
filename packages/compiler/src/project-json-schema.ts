@@ -628,6 +628,16 @@ interface EnclosingArray {
   readonly naturalKeyFieldId?: string;
 }
 
+/**
+ * Wraps a field or scalar-item schema to admit `null`, which the runtime wire contract accepts
+ * as the empty/cleared value for every Axiom primitive.
+ */
+function nullable(schema: WireRecord): WireRecord {
+  return {
+    anyOf: [schema, { type: 'null' }],
+  };
+}
+
 function projectObjectFields(
   fields: readonly CompiledField[],
   rules: RuleConstraints,
@@ -637,7 +647,7 @@ function projectObjectFields(
   const required: string[] = [];
 
   for (const field of fields) {
-    propertyEntries.push([field.fieldId, projectField(field, rules)]);
+    propertyEntries.push([field.fieldId, nullable(projectField(field, rules))]);
     if (
       enclosingArray?.naturalKeyFieldId === field.fieldId ||
       isStaticallyRequired(field, rules, enclosingArray?.fieldId)
@@ -715,9 +725,11 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
           ? { naturalKeyFieldId: field.rowKey.fieldId }
           : {}),
       };
+      // Scalar and attachment array items admit `null` through `checkDeclaration`, whereas
+      // record-array rows are always objects (whose individual member properties admit `null`).
       const itemsSchema: WireRecord =
         field.items !== undefined
-          ? projectItem(field.items, field)
+          ? nullable(projectItem(field.items, field))
           : projectObjectFields(field.fields ?? [], rules, enclosingArray);
       // Scalar and attachment arrays without an explicit rowKey use canonical value identity,
       // which refuses duplicate entries at the wire boundary.
@@ -739,11 +751,19 @@ function projectField(field: CompiledField, rules: RuleConstraints): WireRecord 
  * Projects a compiled Axiom schema into a deterministic JSON Schema Draft 2020-12 document
  * describing the structural shape of its submission wire value object.
  *
+ * Every field property and scalar/attachment array item admits `null` as its cleared wire value
+ * via `anyOf: [schema, { type: 'null' }]`, matching the runtime wire contract (`toWireValue` and
+ * submission export); record-array rows remain non-null objects whose member properties each admit
+ * `null`.
+ *
  * The projection captures structural wire types, closed option domains, statically required
  * fields, and static scalar bounds (`minLength`/`maxLength`, `minimum`/`maximum`,
- * `minItems`/`maxItems`, `minBytes`/`maxBytes`). Dynamic rules (`requiredWhen`, `visibleWhen`,
- * cross-field validations, and host/field option sources) remain runtime concerns and are not
- * over-approximated here.
+ * `minItems`/`maxItems`, `minBytes`/`maxBytes`). `required` reflects unconditional static
+ * declarations (fields without conditional visibility and natural row keys); an exported
+ * submission can still omit a statically required field when access controls, redaction,
+ * `writableOnly`, an undetermined sole `compute`, or visibility withholding omits it at runtime.
+ * Dynamic rules (`requiredWhen`, `visibleWhen`, cross-field validations, and host/field option
+ * sources) remain runtime concerns and are not over-approximated here.
  */
 export function projectJsonSchema(compiled: CompiledSchema): WireRecord {
   const rules = indexRuleConstraints(compiled);

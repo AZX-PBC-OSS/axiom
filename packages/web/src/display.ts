@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import type { OptionItem } from '@azx-pbc/axiom-runtime';
 import {
   renderValueText,
+  translateMessage,
   useFormValueDisplay,
   useTimeslotClockProjector,
 } from '@azx-pbc/axiom-react';
@@ -11,7 +12,6 @@ import {
   isShippedFormDisplay,
   listSeparatorFor,
   shippedLocaleOfFormCopy,
-  translateMessage,
 } from './copy.js';
 import type { FormCopy } from './copy.js';
 import { useLocale } from './host.js';

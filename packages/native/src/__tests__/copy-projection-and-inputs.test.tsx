@@ -3,7 +3,11 @@ import { cleanup, render } from '@testing-library/react';
 import { createContext, useContext, useEffect } from 'react';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
-import { FormProvider } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  InvalidTimeslotClockProjectionError,
+  translateMessage,
+} from '@azx-pbc/axiom-react';
 import type { TimeslotClockProjection, TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import type { CompiledSchema, TimeslotValue } from '@azx-pbc/axiom-runtime';
 import {
@@ -27,9 +31,9 @@ import type {
 } from '../host.js';
 import type { InputChainTarget } from '../input-chain.js';
 import type { LayoutComponents } from '../render/layout.js';
+import { mergeDefined } from '../render/merge-defined.js';
 import { controlA11yProps, toNativeProps } from '../render/native.js';
 import type { ControlA11yProps, NativeNodeProps } from '../render/native.js';
-import { translateMessage } from '../translate-message.js';
 
 afterEach(cleanup);
 
@@ -113,7 +117,7 @@ describe('translateMessage helper', () => {
     expect(rendered).toBe('Custom host restricted explanation');
   });
 
-  it('passes undefined options and preserves the raw key when params were not withheld', () => {
+  it('omits trailing options and preserves the raw key when params were not withheld', () => {
     const translate = vi.fn((key: string) => key);
     const withheldSpy = vi.fn(fallback);
 
@@ -125,7 +129,7 @@ describe('translateMessage helper', () => {
       withheldSpy,
     );
 
-    expect(translate).toHaveBeenCalledWith('m.undeclared', { limit: 10 }, undefined);
+    expect(translate).toHaveBeenCalledWith('m.undeclared', { limit: 10 });
     expect(rendered).toBe('m.undeclared');
     expect(withheldSpy).not.toHaveBeenCalled();
   });
@@ -160,9 +164,9 @@ describe('TimeslotClockProjector in hostCopy', () => {
     expect(firstEn).not.toBe(otherEn);
 
     // Slot projection results are never cached across calls.
-    expect(firstEn.display(SLOT, 'timeslot')).toBe('1 September 2026, 09:00–10:00 EST');
+    expect(firstEn.display(SLOT, 'timeslot')).toBe('1 September 2026, 9:00 AM–10:00 AM EST');
     minuteOffset = 60;
-    expect(firstEn.display(SLOT, 'timeslot')).toBe('1 September 2026, 10:00–11:00 EST');
+    expect(firstEn.display(SLOT, 'timeslot')).toBe('1 September 2026, 10:00 AM–11:00 AM EST');
     expect(projector).toHaveBeenCalledTimes(2);
   });
 
@@ -181,7 +185,7 @@ describe('TimeslotClockProjector in hostCopy', () => {
       startMinutes: 1380,
       endMinutes: 0,
     }));
-    expect(midnightEnd.display(SLOT, 'timeslot')).toBe('1 September 2026, 23:00–00:00');
+    expect(midnightEnd.display(SLOT, 'timeslot')).toBe('1 September 2026, 11:00 PM–12:00 AM');
     expect(midnightEnd.display(SLOT, 'timeslot')).not.toContain('UTC');
 
     const blankZone = hostCopy('en', () => ({
@@ -190,12 +194,12 @@ describe('TimeslotClockProjector in hostCopy', () => {
       endMinutes: 59,
       zoneLabel: '   ',
     }));
-    expect(blankZone.display(SLOT, 'timeslot')).toBe('1 September 2026, 00:00–00:59');
+    expect(blankZone.display(SLOT, 'timeslot')).toBe('1 September 2026, 12:00 AM–12:59 AM');
   });
 
   it('falls back cleanly to explicit UTC when the projector returns undefined', () => {
     const fallback = hostCopy('en', () => undefined);
-    expect(fallback.display(SLOT, 'timeslot')).toBe('1 September 2026, 09:00–10:30 UTC');
+    expect(fallback.display(SLOT, 'timeslot')).toBe('1 September 2026, 9:00 AM–10:30 AM UTC');
   });
 
   it.each([
@@ -221,7 +225,7 @@ describe('TimeslotClockProjector in hostCopy', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(Error);
+    expect(caught).toBeInstanceOf(InvalidTimeslotClockProjectionError);
     expect((caught as Error).name).toBe('InvalidTimeslotClockProjectionError');
   });
 
@@ -243,7 +247,7 @@ describe('TimeslotClockProjector in hostCopy', () => {
         endMinutes: 630,
         zoneLabel: 'AST',
       }));
-      expect(copy.display(SLOT, 'timeslot')).toBe('1 سبتمبر 2026، 09:00–10:30 AST');
+      expect(copy.display(SLOT, 'timeslot')).toBe('1 سبتمبر 2026، 9:00 ص–10:30 ص AST');
     } finally {
       Object.defineProperty(globalThis, 'Intl', { value: originalIntl, configurable: true });
     }
@@ -420,5 +424,44 @@ describe('exactOptionalPropertyTypes input widening while keeping strict output 
       invalid: false,
     };
     expect(strictNode.accessibilityRole).toBe('text');
+  });
+});
+
+describe('mergeDefined slot composition and prototype guard', () => {
+  it('preserves outer entries on explicit undefined, ignores inherited keys, and guards against own __proto__', () => {
+    const outer: { readonly text?: string | undefined; readonly date?: string | undefined } = {
+      text: 'OuterText',
+      date: 'OuterDate',
+    };
+
+    expect(mergeDefined(outer, undefined)).toBe(outer);
+    expect(mergeDefined(undefined, outer)).toBe(outer);
+    expect(mergeDefined(outer, { text: undefined, date: 'InnerDate' })).toEqual({
+      text: 'OuterText',
+      date: 'InnerDate',
+    });
+
+    const inheritedProto = { text: 'InheritedText' };
+    const inheritedInner = Object.assign(Object.create(inheritedProto) as Record<string, unknown>, {
+      date: 'OwnDate',
+    }) as typeof outer;
+    expect(mergeDefined(outer, inheritedInner)).toEqual({
+      text: 'OuterText',
+      date: 'OwnDate',
+    });
+
+    const maliciousProto = { polluted: true };
+    const innerWithOwnProto = Object.defineProperty(
+      { date: 'GuardedDate' } as Record<string, unknown>,
+      '__proto__',
+      { value: maliciousProto, enumerable: true, configurable: true },
+    ) as typeof outer;
+    const merged = mergeDefined(outer, innerWithOwnProto);
+    expect(merged).toEqual({
+      text: 'OuterText',
+      date: 'GuardedDate',
+    });
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(merged !== undefined && 'polluted' in merged).toBe(false);
   });
 });

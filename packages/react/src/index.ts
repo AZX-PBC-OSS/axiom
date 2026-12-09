@@ -62,8 +62,17 @@ export type {
   RevealEntry,
   RevealPhase,
 } from './store/reveal-coordinator.js';
-export { useTimeslotClockProjector } from './timeslot-clock.js';
-export type { TimeslotClockProjection, TimeslotClockProjector } from './timeslot-clock.js';
+export {
+  InvalidTimeslotClockProjectionError,
+  formatTimeslotClockMinutes,
+  useTimeslotClockProjector,
+  validateTimeslotClockProjection,
+} from './timeslot-clock.js';
+export type {
+  TimeslotClockProjection,
+  TimeslotClockProjector,
+  ValidatedTimeslotClockProjection,
+} from './timeslot-clock.js';
 export { useClaimVerdictAnnouncement } from './useClaimVerdictAnnouncement.js';
 export { useWarnings } from './useWarnings.js';
 export type {
@@ -110,7 +119,7 @@ export type {
 export { useWizard, useStep } from './useWizard.js';
 export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from './useMessage.js';
 export type { FormatMessageHookOptions, LocaleAttributes } from './useMessage.js';
-export { formatValueFromDisplay } from './store/messages.js';
+export { formatValueFromDisplay, translateMessage } from './store/messages.js';
 export { useForm, useFormHandle } from './useForm.js';
 export { useFormRuleTargets } from './useFormRuleTargets.js';
 export { useBindingAttempt } from './useBindingAttempt.js';

@@ -6,11 +6,10 @@ import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type {
   BufferRefusalReason,
-  RenderTranslate,
   TimeslotClockProjector,
   ValueDisplay,
 } from '@azx-pbc/axiom-react';
-import type { DurationUnit, FieldAccess, Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import type { DurationUnit, FieldAccess, Primitive } from '@azx-pbc/axiom-runtime';
 import { COUNTRY_NAMES } from './format/country-names.js';
 import type { CountryLocale } from './format/country-names.js';
 import { formatBytes } from './format/bytes.js';
@@ -1396,30 +1395,6 @@ export function projectorOfFormDisplay(
   display: ValueDisplay | undefined,
 ): TimeslotClockProjector | undefined {
   return display === undefined ? undefined : SHIPPED_DISPLAY_PROJECTORS.get(display);
-}
-
-/**
- * Translates one compiled message key while respecting withheld parameters.
- *
- * Host `SessionProps.onMissingArgument` gets first crack because `{ paramsWithheld: true }` is
- * forwarded into `translate`; static messages that do not reference the omitted parameter pass
- * through untouched; and if `translate` still fell back to the raw `key`, the non-disclosing
- * `withheldMessage()` sentence replaces it so built-in renderers never leak raw keys.
- */
-export function translateMessage(
-  translate: RenderTranslate,
-  key: string,
-  params: Readonly<Record<string, WireValue>> | undefined,
-  paramsWithheld: true | undefined,
-  withheldMessage: () => string,
-): string {
-  const rendered =
-    paramsWithheld === true
-      ? translate(key, params, { paramsWithheld: true })
-      : params === undefined
-        ? translate(key)
-        : translate(key, params);
-  return paramsWithheld === true && rendered === key ? withheldMessage() : rendered;
 }
 
 function displayFor(locale: CountryLocale, projectTimeslot?: TimeslotClockProjector): ValueDisplay {

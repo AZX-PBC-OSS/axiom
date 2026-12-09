@@ -2399,8 +2399,19 @@ class Report:
         self.denied: set[str] = set()
         self.quote_withheld_reads: int = 0
         self.deferred_reads: int = 0
+        self.resolving_writers: bool = False
+        self.visibility_in_progress: set[str] = set()
+        self.rules_in_progress: set[str] = set()
         self.index_fields(schema["fields"])
         self.declared_field_paths = set(self.declaration_paths.values())
+        self.visible_rules_by_field: dict[str, list[dict]] = self.build_visibility_index()
+        document_on_hide = schema.get("onHide", "preserve")
+        self.withholdable_fields: set[str] = {
+            field_id
+            for field_id, field in self.fields.items()
+            if (field.get("onHide") or document_on_hide) == "exclude"
+            and field_id in self.visible_rules_by_field
+        }
         # The reserved roots are readable without a declaration (`CTX-1.2.1`); an author may
         # declare any other root, and only a declared one is readable.
         self.context_roots = {
@@ -2441,6 +2452,33 @@ class Report:
             self.fields[field_id] = field
             self.declaration_paths[field_id] = path
             self.index_fields(field.get("fields", []), path)
+
+    def build_visibility_index(self) -> dict[str, list[dict]]:
+        """Every `visible` rule that can hide each declared field, including descendants."""
+        by_field: dict[str, list[dict]] = {}
+
+        def add_descendants(field: dict, rule: dict) -> None:
+            for member in field.get("fields", []):
+                by_field.setdefault(member["fieldId"], []).append(rule)
+                add_descendants(member, rule)
+
+        for rule in self.schema.get("rules", []):
+            if rule["kind"] != "visible":
+                continue
+            if rule.get("scope") == "item" and "targetFieldId" in rule:
+                targets = [rule["targetFieldId"]]
+            elif "fieldIds" in rule:
+                targets = list(rule["fieldIds"])
+            elif "fieldId" in rule:
+                targets = [rule["fieldId"]]
+            else:
+                targets = []
+            for target in targets:
+                by_field.setdefault(target, []).append(rule)
+                declaration = self.fields.get(target)
+                if declaration is not None:
+                    add_descendants(declaration, rule)
+        return by_field
 
     def declared_path(self, path: str) -> tuple[dict | None, list[str]]:
         """The declaration a path lands on, and the declared fields the walk crosses.
@@ -2545,9 +2583,39 @@ class Report:
             return self.field_key({"fieldId": field_id}) in self.session_writes
         return access in ("read_write", "read_only")
 
+    def is_field_visible(self, field_id: str) -> bool:
+        """Whether the `visible` rules reaching `field_id` leave it visible (`RULES-2.1.4`)."""
+        if self.resolving_writers or field_id in self.visibility_in_progress:
+            return True
+        rules = self.visible_rules_by_field.get(field_id, [])
+        if not rules:
+            return True
+        if any(rule["ruleId"] in self.rules_in_progress for rule in rules):
+            return True
+        self.visibility_in_progress.add(field_id)
+        saved_taint = self.quote_withheld_reads
+        saved_deferred = self.deferred_reads
+        try:
+            for rule in rules:
+                try:
+                    if self.rule_status_of(rule["ruleId"]) == "FAIL":
+                        return False
+                except EngineError:
+                    continue
+            return True
+        finally:
+            self.quote_withheld_reads = saved_taint
+            self.deferred_reads = saved_deferred
+            self.visibility_in_progress.discard(field_id)
+
     def is_quote_withheld(self, field_id: str) -> bool:
-        """Whether a payload may not quote `field_id`, including a session-written `write_only`."""
-        return self.access.get(field_id, "read_only") in ("write_only", "masked", "hidden")
+        """Whether a payload may not quote `field_id`, including a session-written `write_only`
+        or a field hidden by a `visible` rule under `onHide: "exclude"` (`[RULES-1.1.8]`)."""
+        if self.access.get(field_id, "read_only") in ("write_only", "masked", "hidden"):
+            return True
+        if field_id not in self.withholdable_fields:
+            return False
+        return not self.is_field_visible(field_id)
 
     def has_quote_withheld_member(self, field: dict) -> bool:
         for member in field.get("fields", []):
@@ -3293,9 +3361,11 @@ class Report:
             return "DEFERRED"
         saved = self.current_rule_id
         self.current_rule_id = rule_id
+        self.rules_in_progress.add(rule_id)
         try:
             status = self.folded_rule_status(rule)
         finally:
+            self.rules_in_progress.discard(rule_id)
             self.current_rule_id = saved
         self.rule_statuses[rule_id] = status
         return status
@@ -3404,8 +3474,10 @@ class Report:
         declared = self.schema.get("rules", [])
         writers = [rule for rule in declared if rule["kind"] in ("compute", "defaultCompute")]
         ordinary = [rule for rule in declared if rule["kind"] not in ("compute", "defaultCompute")]
-        for rule in [*writers, *ordinary]:
+        for index, rule in enumerate([*writers, *ordinary]):
+            self.resolving_writers = index < len(writers)
             self.current_rule_id = rule["ruleId"]
+            self.rules_in_progress.add(rule["ruleId"])
             fields = read_field_refs(rule_expressions(rule))
             try:
                 if rule["evaluateOn"] == "server" and self.env.get("tier", "client") != "server":
@@ -3589,6 +3661,8 @@ class Report:
                 if kind == "validate" and "messageKey" not in rule:
                     raise EngineError("validate rule declares no messageKey")
                 status = self.status(self.evaluate(rule["expr"]))
+                if rule["kind"] == "visible":
+                    self.rule_statuses[rule["ruleId"]] = status
                 if rule["kind"] == "required" and status == "UNKNOWN":
                     context = {"ruleId": rule["ruleId"]}
                     if "fieldId" in rule:
@@ -3609,6 +3683,9 @@ class Report:
                     failed_message_key = DIAGNOSTICS["ENGINE_ERROR"][1]
                     failed["messageKey"] = failed_message_key
                 results.append(failed)
+            finally:
+                self.rules_in_progress.discard(rule["ruleId"])
+        self.resolving_writers = False
         self.current_rule_id = None
 
         # The report's status is the fold of every block-severity rule and every

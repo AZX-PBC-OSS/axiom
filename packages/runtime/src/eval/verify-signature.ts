@@ -260,7 +260,13 @@ export function verifySignature(
       value = reader.readCoveredTarget(target);
     } catch (error) {
       if (!(error instanceof AxiomError)) throw error;
-      return { kind: 'unverifiable', diagnostic: diagnostic(error.code, target) };
+      return {
+        kind: 'unverifiable',
+        diagnostic: diagnosticOfEngineError(error, {
+          fieldId: target.fieldId,
+          ...(target.rowKey === undefined ? {} : { rowKey: target.rowKey }),
+        }),
+      };
     }
     if (value.kind === 'absent' || isUndetermined(value.value)) {
       return {

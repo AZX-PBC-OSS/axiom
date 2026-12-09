@@ -95,6 +95,38 @@ export type MessageFormatter = (
   options?: MessageFormatOptions,
 ) => string;
 
+/** Resolves one compiled message key for the locale being rendered. */
+export type RenderTranslate = (
+  key: string,
+  params?: Readonly<Record<string, WireValue>>,
+  options?: MessageFormatOptions,
+) => string;
+
+/**
+ * Translates one compiled message key while respecting withheld parameters.
+ *
+ * Forwards `{ paramsWithheld: true }` only when `paramsWithheld` is `true` and omits trailing
+ * `undefined` arguments cleanly. Host `SessionProps.onMissingArgument` handlers run first inside
+ * `translate`; static messages that do not reference the omitted parameter pass through untouched;
+ * and if `translate` still returned the raw `key` while `paramsWithheld` is `true`, the
+ * non-disclosing `withheldMessage()` sentence replaces it so callers never print an internal key.
+ */
+export function translateMessage(
+  translate: RenderTranslate,
+  key: string,
+  params: Readonly<Record<string, WireValue>> | undefined,
+  paramsWithheld: true | undefined,
+  withheldMessage: () => string,
+): string {
+  const rendered =
+    paramsWithheld === true
+      ? translate(key, params, { paramsWithheld: true })
+      : params === undefined
+        ? translate(key)
+        : translate(key, params);
+  return paramsWithheld === true && rendered === key ? withheldMessage() : rendered;
+}
+
 /**
  * Adapts a host `ValueDisplay` port into a message `FormatMessageValue` formatter.
  *

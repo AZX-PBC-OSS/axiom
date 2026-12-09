@@ -31,6 +31,30 @@ import { accessFor, projectAccessEntries, resolveOverlay, ruleReadFor } from './
 const NO_SESSION_WRITES: ReadonlySet<string> = new Set();
 
 /**
+ * The single `[ACCESS-1.3.4]` quoting predicate over a resolved projection: a payload may quote
+ * `ref` only when it is neither redacted nor restricted when session writes are ignored.
+ *
+ * Used directly by `AccessWindow.mayQuote` and by `projectSubmission` when a caller supplies
+ * only `SnapshotAccess` without an `AccessWindow`, so quoting never drifts across two copies.
+ */
+export function mayQuoteProjected(
+  projection: AccessProjection,
+  isRedacted: (ref: FieldRef) => boolean,
+  ref: FieldRef,
+): boolean {
+  // Resolving the projection with no session writes reuses the row-fold algebra `accessFor`
+  // uses, so a container carrying one withheld row fails closed here as a whole.
+  return (
+    !isRedacted(ref) &&
+    permitsReadOf(
+      resolveProjectedAccess(projection, ref, NO_SESSION_WRITES),
+      fieldKey(ref),
+      NO_SESSION_WRITES,
+    )
+  );
+}
+
+/**
  * One evaluation's access answer, resolved once.
  *
  * The window is the only place a read asks "may I see this": the reader, a gate's input
@@ -361,16 +385,7 @@ export function createAccessWindow(
       return permitsReadOf(access, fieldKey(ref), sessionWriteKeys);
     },
     mayQuote(ref) {
-      // Resolving the projection with no session writes reuses the row-fold algebra `accessFor`
-      // uses, so a container carrying one withheld row fails closed here as a whole.
-      return (
-        !isRedacted(ref) &&
-        permitsReadOf(
-          resolveProjectedAccess(projection, ref, NO_SESSION_WRITES),
-          fieldKey(ref),
-          NO_SESSION_WRITES,
-        )
-      );
+      return mayQuoteProjected(projection, isRedacted, ref);
     },
     field(ref) {
       const access = resolve(ref);

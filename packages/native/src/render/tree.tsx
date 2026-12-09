@@ -64,10 +64,11 @@ import {
 } from '../input-chain.js';
 import { NativeThemeProvider, useNativeTheme } from '../theme.js';
 import type { NativeTheme, NativeThemeOverrides } from '../theme.js';
-import { translateMessage } from '../translate-message.js';
+import { errorSummaryItemText } from './error-summary-item.js';
 import { announceUpdate, focusTarget, movesAccessibilityFocus } from './focus.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
+import { mergeDefined } from './merge-defined.js';
 import { columnStyle, effectiveColumns, toNativeProps } from './native.js';
 import type { NativeNodeProps, NativeSizeClass } from './native.js';
 import { NativeViewportProvider, useNativeSizeClass } from './viewport.js';
@@ -217,24 +218,6 @@ function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: strin
   if (target === undefined) return false;
   if (target.status !== 'unvisited') return true;
   return steps.slice(0, target.index).every((step) => step.problemCount === 0);
-}
-
-/**
- * Merges two slot maps while preserving outer entries whenever the inner map states `undefined`.
- *
- * Under `exactOptionalPropertyTypes: true`, callers pass `{ date: undefined }` when forwarding
- * optional props; a raw spread would erase the outer provider's slot.
- */
-function mergeDefined<T extends object>(outer: T | undefined, inner: T | undefined): T | undefined {
-  if (inner === undefined) return outer;
-  if (outer === undefined) return inner;
-  const merged = { ...outer };
-  for (const key of Object.keys(inner)) {
-    if (!Object.hasOwn(inner, key)) continue;
-    const value: unknown = Reflect.get(inner, key);
-    if (value !== undefined) Reflect.set(merged, key, value);
-  }
-  return merged;
 }
 
 /** Ownership metadata carried from `ErrorSummary` into its painted `ErrorSummaryView`. */
@@ -1629,8 +1612,7 @@ function ErrorSummaryView({
     >
       {withKeys(node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
         ({ item, key }, index) => {
-          const sentence =
-            item.label === undefined ? item.message : `${item.label}: ${item.message}`;
+          const sentence = errorSummaryItemText(item);
           const binding =
             summaryTargets.get(item.targetId) ??
             (item.fieldId !== undefined && item.targetId === item.fieldId
@@ -1829,21 +1811,29 @@ export function useIssueList(
   const stepByField = useFieldStepMap(declarations);
   const copy = useHostCopy();
   const idPrefix = useIdPrefix();
-  return useMemo(() => {
-    const translateIssue: RenderTranslate = (key, params, options) =>
-      translateMessage(translate, key, params, options?.paramsWithheld, copy.withheldMessage);
-    return deriveIssueItems({
-      summary,
-      fields: declarations,
-      translate: translateIssue,
-      copy,
-      idPrefix,
-      stepByField,
-      extraItems,
-      includeFieldIdOnCopyItems: true,
-      formatMediaLabel: mediaLabel,
-    });
-  }, [summary, declarations, translate, copy, idPrefix, stepByField, extraItems]);
+  return useMemo(
+    () =>
+      deriveIssueItems({
+        summary,
+        fields: declarations,
+        translate,
+        copy: {
+          required: copy.required,
+          cardinality: copy.cardinality,
+          mediaConstraint: copy.mediaConstraint,
+          rowCount: copy.rowCount,
+          invalidValue: copy.invalidValue,
+          unavailableOption: copy.unavailableOption,
+          withheldMessage: copy.withheldMessage,
+          notAnswered: copy.notAnswered,
+        },
+        idPrefix,
+        stepByField,
+        extraItems,
+        formatMediaLabel: mediaLabel,
+      }),
+    [summary, declarations, translate, copy, idPrefix, stepByField, extraItems],
+  );
 }
 
 /**

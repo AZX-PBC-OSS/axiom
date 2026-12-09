@@ -7,7 +7,7 @@ import type {
   CompiledSchema,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
+import { FormProvider, translateMessage, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { FormHandle, MissingMessageArgumentHandler } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import {
@@ -17,7 +17,6 @@ import {
   RenderedForm,
   formCopy,
 } from '@azx-pbc/axiom-web';
-import { translateMessage } from '../copy.js';
 import { message } from './compiled-message.js';
 
 afterEach(cleanup);

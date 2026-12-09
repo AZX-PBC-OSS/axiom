@@ -525,7 +525,9 @@ describe('F4: undecided values paint the shared dash on native just like web', (
     );
 
     expect(screen.getByText('Morning readout: Morning, 07:00 AEST')).toBeTruthy();
-    expect(screen.getByText('Afternoon readout: 9 September 2026, 13:00–14:00 UTC')).toBeTruthy();
+    expect(
+      screen.getByText('Afternoon readout: 9 September 2026, 1:00 PM–2:00 PM UTC'),
+    ).toBeTruthy();
   });
 
   it('falls back to the catalogue for read-only controls and summary fields', () => {
@@ -560,7 +562,7 @@ describe('F4: undecided values paint the shared dash on native just like web', (
       </HostCopyContext.Provider>,
     );
 
-    const fallback = '9 September 2026, 09:00–11:00 UTC';
+    const fallback = '9 September 2026, 9:00 AM–11:00 AM UTC';
     expect(screen.getByTestId('control:f_slot:').textContent).toContain(fallback);
     expect(screen.getByText(`Slot: ${fallback}`)).toBeTruthy();
   });

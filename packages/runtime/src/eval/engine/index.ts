@@ -1392,6 +1392,7 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
         {
           report: state.report,
           access: state.access.snapshotAccess(),
+          window: state.access,
           assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
         },
         options,
@@ -1404,6 +1405,7 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
         {
           report: state.report,
           access: state.access.snapshotAccess(),
+          window: state.access,
           assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
         },
         options,
@@ -1423,6 +1425,7 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
           {
             report: state.report,
             access: state.access.snapshotAccess(),
+            window: state.access,
             assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
           },
           { writableOnly: true },

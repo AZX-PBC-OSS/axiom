@@ -1,4 +1,5 @@
 import type { RenderHeadingLevel, RenderNode } from '@azx-pbc/axiom-react';
+import { errorSummaryItemText } from './error-summary-item.js';
 
 /**
  * The React Native projector: one render node, the accessibility props it exposes, and the
@@ -174,11 +175,7 @@ export function toNativeProps(
     case 'error_summary':
       return {
         accessibilityRole: 'alert',
-        accessibilityLabel: node.items
-          .map((item) =>
-            item.label === undefined ? item.message : `${item.label}: ${item.message}`,
-          )
-          .join('. '),
+        accessibilityLabel: node.items.map(errorSummaryItemText).join('. '),
         // Decided failures interrupt assertively when the reader submits or a blocking rule
         // fails; `ErrorSummaryView` downgrades untouched required-only summaries to polite status.
         accessibilityLiveRegion: 'assertive',

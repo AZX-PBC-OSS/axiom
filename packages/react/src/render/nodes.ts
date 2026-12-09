@@ -9,7 +9,9 @@ import { assertNever } from '@azx-pbc/axiom-runtime';
 import { getInputHints } from '../hints.js';
 import type { InputHints } from '../hints.js';
 import { fieldDomId } from '../field-props.js';
-import type { MessageFormatOptions } from '../store/messages.js';
+import type { RenderTranslate } from '../store/messages.js';
+
+export type { RenderTranslate } from '../store/messages.js';
 
 /**
  * The host-neutral render tree: one layout walked into the nodes a host paints.
@@ -24,13 +26,6 @@ import type { MessageFormatOptions } from '../store/messages.js';
  * session; the adapter reads that binding with `useField` and never compares the identifier to
  * anything. Everything the tree exposes is derived from the declarations the layout places.
  */
-
-/** Resolves one compiled message key for the locale being rendered. */
-export type RenderTranslate = (
-  key: string,
-  params?: Readonly<Record<string, WireValue>>,
-  options?: MessageFormatOptions,
-) => string;
 
 /** One heading level a host may paint; the layout's depth decides it. */
 export type RenderHeadingLevel = 2 | 3 | 4 | 5 | 6;

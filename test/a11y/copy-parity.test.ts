@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { renderValueText } from '@azx-pbc/axiom-react';
-import type { Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import { formatTimeslotClockMinutes, renderValueText } from '@azx-pbc/axiom-react';
+import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
+import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { FORM_COPY_LOCALES, formCopy } from '@azx-pbc/axiom-web';
@@ -1560,10 +1561,12 @@ describe('display parity across all primitives and all nine locales', () => {
 
       const dayText = formCopy(locale).display('2026-09-09') ?? '';
       const secondDayText = formCopy(locale).display('2026-09-10') ?? '';
+      const expectedFirstRange = `${formatTimeslotClockMinutes(540, locale)}–${formatTimeslotClockMinutes(600, locale)} UTC`;
+      const expectedSecondRange = `${formatTimeslotClockMinutes(840, locale)}–${formatTimeslotClockMinutes(900, locale)} UTC`;
       const nativeOneSlot = renderValueText(singleTimeslot, native);
       expect(nativeOneSlot, `${locale}:timeslot[1] is a row count`).not.toBe(expectedOneRow);
       expect(nativeOneSlot, `${locale}:timeslot[1] states no service day`).toContain(dayText);
-      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain('09:00–10:00 UTC');
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain(expectedFirstRange);
       expect(nativeOneSlot, `${locale}:timeslot[1] prints the wire window`).not.toMatch(
         /\d{4}-\d{2}-\d{2}T/u,
       );
@@ -1575,8 +1578,48 @@ describe('display parity across all primitives and all nine locales', () => {
       expect(nativeTwoSlots, `${locale}:timeslot[2] is a row count`).not.toBe(expectedTwoRows);
       expect(nativeTwoSlots, `${locale}:timeslot[2] first day`).toContain(dayText);
       expect(nativeTwoSlots, `${locale}:timeslot[2] second day`).toContain(secondDayText);
-      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain('14:00–15:00 UTC');
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain(expectedSecondRange);
     }
+  });
+
+  it('paints identical projected and UTC-fallback timeslot strings on Web and Native across all nine locales', () => {
+    const slot: TimeslotValue = {
+      slotId: 'slot_parity',
+      localDate: '2026-09-01',
+      start: '2026-09-01T09:00:00.000Z',
+      end: '2026-09-01T10:30:00.000Z',
+    };
+    const projectedClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const utcFallback: TimeslotClockProjector = () => undefined;
+
+    for (const locale of FORM_COPY_LOCALES) {
+      const webProjected = formCopy(locale, projectedClock).display(slot, 'timeslot');
+      const nativeProjected = hostCopy(locale, projectedClock).display(slot, 'timeslot');
+      expect(nativeProjected, `${locale}:projected timeslot parity`).toBe(webProjected);
+
+      const webUtc = formCopy(locale, utcFallback).display(slot, 'timeslot');
+      const nativeUtc = hostCopy(locale, utcFallback).display(slot, 'timeslot');
+      expect(nativeUtc, `${locale}:UTC fallback timeslot parity`).toBe(webUtc);
+    }
+
+    // Explicitly pin the 12-hour (`en`, `ar`) vs 24-hour (`de`, `es`, `fr`) conventions.
+    expect(hostCopy('en', utcFallback).display(slot, 'timeslot')).toBe(
+      '1 September 2026, 9:00 AM–10:30 AM UTC',
+    );
+    expect(hostCopy('ar', utcFallback).display(slot, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00 ص–10:30 ص UTC',
+    );
+    expect(hostCopy('de', utcFallback).display(slot, 'timeslot')).toBe(
+      '1. September 2026, 09:00–10:30 UTC',
+    );
+    expect(hostCopy('en', projectedClock).display(slot, 'timeslot')).toBe(
+      '1 September 2026, 9:00 PM–11:00 PM EDT',
+    );
   });
 });
 

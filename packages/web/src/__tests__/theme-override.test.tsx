@@ -303,6 +303,24 @@ describe('applyTheme with controlled tokens', () => {
     expect(element.style.getPropertyValue('--ax-surface')).toBe('#fafafa');
   });
 
+  it('preserves a newer host inline write when an earlier controlled override is withdrawn', () => {
+    const element = root();
+    element.style.setProperty('--ax-surface', '#fafafa');
+    applyTheme(element, {
+      tokens: hostTokens({ '--ax-surface': '#101014', '--ax-bg': '#0b0b0e' }),
+    });
+    expect(element.style.getPropertyValue('--ax-surface')).toBe('#101014');
+    expect(element.style.getPropertyValue('--ax-bg')).toBe('#0b0b0e');
+
+    // Host overwrites both a previously-present token and a previously-absent token after apply.
+    element.style.setProperty('--ax-surface', '#222226');
+    element.style.setProperty('--ax-bg', '#18181b');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-surface')).toBe('#222226');
+    expect(element.style.getPropertyValue('--ax-bg')).toBe('#18181b');
+  });
+
   it('does not restore an older override over a brand applied afterwards', () => {
     const element = root();
     applyTheme(element, { scheme: 'light', tokens: hostTokens({ '--ax-accent': '#3557c8' }) });

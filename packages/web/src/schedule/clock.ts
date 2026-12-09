@@ -1,4 +1,9 @@
-import type { TimeslotClockProjection, TimeslotClockProjector } from '@azx-pbc/axiom-react';
+import {
+  InvalidTimeslotClockProjectionError,
+  formatTimeslotClockMinutes,
+  validateTimeslotClockProjection,
+} from '@azx-pbc/axiom-react';
+import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
 import {
@@ -105,13 +110,6 @@ function languageOf(locale: string | undefined): Locale {
  */
 const HOUR12_LANGUAGES: ReadonlySet<Locale> = new Set<Locale>(['en', 'ar']);
 
-/** The AM/PM words for the two twelve-hour locales, kept identical to `scheduleText`. */
-const HOUR12_PERIODS: Readonly<Record<'en' | 'ar', { readonly am: string; readonly pm: string }>> =
-  {
-    en: { am: 'AM', pm: 'PM' },
-    ar: { am: 'ص', pm: 'م' },
-  };
-
 /** Whether a locale conventionally reads a 12-hour clock. */
 export function usesHour12(locale: string | undefined): boolean {
   return HOUR12_LANGUAGES.has(languageOf(locale));
@@ -120,19 +118,11 @@ export function usesHour12(locale: string | undefined): boolean {
 /**
  * One clock reading in the host locale: `9:00 AM` on a twelve-hour clock, `09:00` otherwise.
  *
- * No locale formatter or `Intl` table is consulted, so the same bytes render on Node, browsers,
- * and Hermes.
+ * Delegates to `@azx-pbc/axiom-react`'s `formatTimeslotClockMinutes` so Web and Native share one
+ * pure, `Intl`-free clock formatter across Node, browsers, and Hermes.
  */
 export function timeLabel(minutes: number, locale: string | undefined): string {
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  const language = languageOf(locale);
-  if (language !== 'en' && language !== 'ar') {
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  }
-  const periods = HOUR12_PERIODS[language];
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${String(hour12)}:${String(minute).padStart(2, '0')} ${hour < 12 ? periods.am : periods.pm}`;
+  return formatTimeslotClockMinutes(minutes, locale);
 }
 
 /** One canonical instant's clock, retaining seconds and milliseconds when it carries them. */
@@ -190,58 +180,13 @@ export function utcWindowLabel(slot: TimeslotSlot, locale: string | undefined): 
     : range;
 }
 
-function invalidProjectionError(detail: string): Error {
-  const error = new Error(`Invalid TimeslotClockProjection: ${detail}`);
-  error.name = 'InvalidTimeslotProjectionError';
-  return error;
-}
-
-function validateMinuteOfDay(value: unknown, member: 'startMinutes' | 'endMinutes'): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 1439) {
-    throw invalidProjectionError(
-      `${member} must be an integer in 0..1439, received ${String(value)}`,
-    );
-  }
-  return value;
-}
-
-function validateProjection(projection: TimeslotClockProjection): {
-  readonly localDate: CivilDateString;
-  readonly startMinutes: number;
-  readonly endMinutes: number;
-  readonly zoneLabel: string | undefined;
-} {
-  if (typeof projection !== 'object' || projection === null) {
-    throw invalidProjectionError('projection must be an object or undefined');
-  }
-  const { localDate, startMinutes, endMinutes, zoneLabel } = projection;
-  if (!isCivilDateString(localDate)) {
-    throw invalidProjectionError(
-      `localDate must be a valid YYYY-MM-DD civil date, received ${String(localDate)}`,
-    );
-  }
-  const validStart = validateMinuteOfDay(startMinutes, 'startMinutes');
-  const validEnd = validateMinuteOfDay(endMinutes, 'endMinutes');
-  if (zoneLabel !== undefined && typeof zoneLabel !== 'string') {
-    throw invalidProjectionError('zoneLabel must be a string or undefined');
-  }
-  const normalizedZone =
-    zoneLabel === undefined || zoneLabel.trim() === '' ? undefined : zoneLabel.trim();
-  return {
-    localDate,
-    startMinutes: validStart,
-    endMinutes: validEnd,
-    zoneLabel: normalizedZone,
-  };
-}
-
 /**
  * Projects one canonical `TimeslotSlot` through a host `TimeslotClockProjector`.
  *
  * Returns `undefined` when no projector is supplied or when the projector returns `undefined`
- * (signalling fallback to the explicit UTC label). Throws a named `InvalidTimeslotProjectionError`
- * when the projector returns a malformed projection so `FormErrorBoundary` catches it cleanly.
- * Never caches slot results and never reads `Intl`.
+ * (signalling fallback to the explicit UTC label). Throws `InvalidTimeslotClockProjectionError`
+ * via `validateTimeslotClockProjection` when the projector returns a malformed projection so
+ * `FormErrorBoundary` catches it cleanly. Never caches slot results and never reads `Intl`.
  */
 export function projectTimeslotSlot(
   slot: TimeslotSlot,
@@ -250,7 +195,12 @@ export function projectTimeslotSlot(
   if (projectTimeslot === undefined) return undefined;
   const raw = projectTimeslot(slot.value);
   if (raw === undefined) return undefined;
-  const valid = validateProjection(raw);
+  const valid = validateTimeslotClockProjection(raw);
+  if (!isCivilDateString(valid.localDate)) {
+    throw new InvalidTimeslotClockProjectionError(
+      `localDate must be a valid YYYY-MM-DD civil date, received ${valid.localDate}`,
+    );
+  }
   return {
     slot: {
       value: slot.value,

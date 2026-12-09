@@ -707,6 +707,7 @@ export function exportSubmission(
   const snapshot: SubmissionSnapshot = {
     report,
     access: evaluation.snapshotAccess(),
+    window: evaluation.accessWindow(),
     ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
   };
   return projectSubmission(compiled, input, snapshot, projection);
@@ -740,6 +741,7 @@ export function tryExportSubmission(
     const snapshot: SubmissionSnapshot = {
       report,
       access: evaluation.snapshotAccess(),
+      window: evaluation.accessWindow(),
       ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
     };
     return tryProjectSubmission(compiled, parsed, snapshot, projection);

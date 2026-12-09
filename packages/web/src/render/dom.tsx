@@ -49,7 +49,7 @@ import {
 } from 'react';
 import { Control, ControlComponentsContext } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
-import { translateMessage, useHostCopy } from '../copy.js';
+import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { valueDirection } from '../direction.js';
 import { isTimeslotListValue, useValueDisplay } from '../display.js';
@@ -1295,19 +1295,28 @@ export function useIssueList(
   const stepByField = useFieldStepMap(fields);
   const summaryId = structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, '');
   const host = extraItems === undefined || extraItems.length === 0 ? NO_EXTRA_ITEMS : extraItems;
-  const derived = useMemo(() => {
-    const safeTranslate: RenderTranslate = (key, params, options) =>
-      translateMessage(translate, key, params, options?.paramsWithheld, copy.withheldMessage);
-    return deriveIssueItems({
-      summary,
-      fields,
-      translate: safeTranslate,
-      copy,
-      idPrefix,
-      stepByField,
-      extraItems: host,
-    });
-  }, [summary, fields, translate, copy, idPrefix, stepByField, host]);
+  const derived = useMemo(
+    () =>
+      deriveIssueItems({
+        summary,
+        fields,
+        translate,
+        copy: {
+          required: copy.required,
+          cardinality: copy.cardinality,
+          mediaConstraint: copy.mediaConstraint,
+          rowCount: copy.rowCount,
+          invalidValue: copy.invalidValue,
+          unavailableOption: copy.unavailableOption,
+          withheldMessage: copy.withheldMessage,
+          notAnswered: copy.notAnswered,
+        },
+        idPrefix,
+        stepByField,
+        extraItems: host,
+      }),
+    [summary, fields, translate, copy, idPrefix, stepByField, host],
+  );
   useInvalidMarking(derived.items);
   return {
     summaryId,

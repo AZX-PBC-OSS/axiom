@@ -146,9 +146,11 @@ const FIXED_DECIMAL_TEXT_PATTERN: RegExp = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 
 /**
  * Total wire-canonical normalisation for fixed-decimal text: strips trailing fractional zeros
- * (and a bare trailing decimal point) and normalises `-0`, `-0.0`, `-0.00` to `'0'`, returning
- * `undefined` for any input that is not fixed-decimal text (empty text, whitespace, `+`,
- * leading integer zeros, scientific notation, bare `.`, non-finite spellings, or non-strings).
+ * (removing the decimal point when all fractional digits are zero, as in `'10.00'` to `'10'`)
+ * and normalises `-0`, `-0.0`, `-0.00` to `'0'`. Returns `undefined` for any input that is not
+ * fixed-decimal text (empty text, whitespace, `+`, leading integer zeros, scientific notation,
+ * a bare trailing decimal point such as `'12.'`, a leading point such as `'.5'`, non-finite
+ * spellings, or non-strings).
  *
  * Normalising is purely textual, not numeric: `decimal.js` rounds at its working precision and
  * admits exponent notation, a leading `+` and leading zeros, so it would both lose digits a host

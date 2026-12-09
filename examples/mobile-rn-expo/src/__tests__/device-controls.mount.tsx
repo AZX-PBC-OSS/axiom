@@ -1431,7 +1431,7 @@ describe('a host-offered slot', () => {
   }
 
   it.each([
-    ['en', '9 September 2026, 09:00–11:00 UTC'],
+    ['en', '9 September 2026, 9:00 AM–11:00 AM UTC'],
     ['de', '9. September 2026, 09:00–11:00 UTC'],
   ] as const)(
     'paints the window as %s prose rather than as the wire spelling',
@@ -1449,7 +1449,7 @@ describe('a host-offered slot', () => {
     mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: 'Morning callout' }]);
 
     expect(await screen.findByText('Morning callout')).toBeDefined();
-    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+    expect(screen.queryByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeNull();
   });
 
   it('paints the port the form provider was given instead of the catalogue prose', async () => {
@@ -1462,7 +1462,7 @@ describe('a host-offered slot', () => {
     // A host that states its service zone on the provider needs no cloned copy context: the
     // catalogue's UTC prose answers only for a window the port does not format.
     expect(await screen.findByText('Morning, 07:00 AEST')).toBeDefined();
-    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+    expect(screen.queryByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeNull();
   });
 
   it('paints the text a host catalogue supplies instead of its own window prose', async () => {
@@ -1478,7 +1478,7 @@ describe('a host-offered slot', () => {
     mountSlots(serviceCopy, [{ value: SLOT, labelKey: '' }]);
 
     expect(await screen.findByText('Morning, 07:00 to 09:00 AEST')).toBeDefined();
-    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+    expect(screen.queryByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeNull();
   });
 
   it('offers the demo service windows formatted through the active locale display port', async () => {
@@ -1505,11 +1505,11 @@ describe('a host-offered slot', () => {
       { s_availability: availabilitySource },
     );
 
-    expect(await screen.findByText('1 September 2026, 09:00–11:00 UTC')).toBeDefined();
-    expect(screen.getByText('1 September 2026, 11:00–13:00 UTC')).toBeDefined();
+    expect(await screen.findByText('1 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
+    expect(screen.getByText('1 September 2026, 11:00 AM–1:00 PM UTC')).toBeDefined();
     expect(controlOf('f_slot').textContent).not.toContain('Morning callout');
     expect(controlOf('f_slot').textContent).not.toContain('2026-09-01');
-    fireEvent.click(screen.getByText('1 September 2026, 09:00–11:00 UTC'));
+    fireEvent.click(screen.getByText('1 September 2026, 9:00 AM–11:00 AM UTC'));
     // The hours the service keeps are stamped as the UTC instants the wire carries, so the
     // window a reader picked is the one the record states.
     expect(JSON.parse(valueOf('f_slot'))).toEqual({
@@ -1598,7 +1598,7 @@ describe('a host-offered slot', () => {
     );
 
     const offered = await screen.findByRole('radio', {
-      name: 'Visit window: 9 September 2026, 09:00–11:00 UTC',
+      name: 'Visit window: 9 September 2026, 9:00 AM–11:00 AM UTC',
     });
     expect(offered.getAttribute('aria-checked')).toBe('true');
   });
@@ -1645,9 +1645,9 @@ describe('a host-offered slot', () => {
     );
 
     // Page 1 has loaded with `hasMore: true`; the held booking on page 2 remains visible and checked.
-    expect(await screen.findByText('9 September 2026, 09:00–11:00 UTC')).toBeDefined();
+    expect(await screen.findByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
     const heldBeforeLoadMore = screen.getByRole('radio', {
-      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+      name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
     });
     expect(heldBeforeLoadMore.getAttribute('aria-checked')).toBe('true');
 
@@ -1657,7 +1657,7 @@ describe('a host-offered slot', () => {
       expect(screen.queryByRole('button', { name: hostCopy('en').loadMoreOptions() })).toBeNull();
     });
     const heldAfterLoadMore = screen.getAllByRole('radio', {
-      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+      name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
     });
     expect(heldAfterLoadMore).toHaveLength(1);
     expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');

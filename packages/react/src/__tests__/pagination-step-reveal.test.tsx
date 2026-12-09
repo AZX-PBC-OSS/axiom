@@ -13,9 +13,11 @@ import type {
 import {
   DEFAULT_OPTION_PAGE_SIZE,
   FormProvider,
+  InvalidTimeslotClockProjectionError,
   PreviewFormProvider,
   deriveIssueItems,
   fieldStepMap,
+  formatTimeslotClockMinutes,
   renderErrorSummary,
   useAsyncOptions,
   useClaimVerdictAnnouncement,
@@ -25,6 +27,7 @@ import {
   useRevealCoordinator,
   useTimeslotClockProjector,
   useWizard,
+  validateTimeslotClockProjection,
 } from '@azx-pbc/axiom-react';
 import type {
   AsyncOptionList,
@@ -36,6 +39,7 @@ import type {
   OptionRequest,
   RenderTranslate,
   RevealCoordinator,
+  TimeslotClockProjection,
   TimeslotClockProjector,
   Wizard,
 } from '@azx-pbc/axiom-react';
@@ -619,6 +623,7 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
       rowCount: (label, expected, actual) => `rows:${label}:${actual}/${expected}`,
       invalidValue: (label) => `invalid:${label}`,
       unavailableOption: (label) => `unavail:${label}`,
+      withheldMessage: () => 'Restricted requirement not met.',
     };
 
     const stepByField = new Map<string, string>([
@@ -757,5 +762,197 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
       stepId: 'custom_step',
       message: 'Explicit step kept',
     });
+    // Field-scoped rule blocker keeps `fieldId` for label prefixing; copy-formatted items never emit `fieldId`.
+    const ruleItem = derived.items.find((i) => i.message === 'tr:m.rule:withheld');
+    expect(ruleItem?.fieldId).toBe('f_first');
+    const invalidItem = derived.items.find((i) => i.message === 'invalid:tr:l.first');
+    expect(invalidItem?.fieldId).toBeUndefined();
+    const waitingItem = derived.items.find((i) => i.message === 'waiting:tr:l.sig');
+    expect(waitingItem?.fieldId).toBeUndefined();
+  });
+
+  it('applies copy.withheldMessage() in deriveIssueItems when translate returns raw key and keeps host overrides first', () => {
+    const copy: IssueCopy = {
+      required: (label) => `${label} is required`,
+      cardinality: (label, bound, count, limit) => `${label}:${bound}:${count}/${limit}`,
+      mediaConstraint: (label, member) => `${label}:${member}`,
+      rowCount: (label, expected, actual) => `${label}:${actual}/${expected}`,
+      invalidValue: (label) => `${label} is invalid`,
+      unavailableOption: (label) => `${label} is unavailable`,
+      withheldMessage: () => 'Restricted entry.',
+    };
+
+    const translate: RenderTranslate = (key, _params, options) => {
+      if (key === 'm.host_override' && options?.paramsWithheld === true) {
+        return 'Host custom withheld sentence.';
+      }
+      if (key === 'm.static') return 'Static message without missing param.';
+      // Simulates default formatter returning raw key when no onMissingArgument handler answered.
+      return key;
+    };
+
+    const derived = deriveIssueItems({
+      summary: {
+        visibleBlockers: [
+          {
+            kind: 'rule',
+            ruleId: 'r_raw',
+            fieldId: 'f_first',
+            messageKey: 'm.raw_withheld',
+            paramsWithheld: true,
+          },
+          {
+            kind: 'rule',
+            ruleId: 'r_host',
+            fieldId: 'f_first',
+            messageKey: 'm.host_override',
+            paramsWithheld: true,
+          },
+          {
+            kind: 'gate',
+            gateId: 'g_static',
+            itemId: 'i_1',
+            messageKey: 'm.static',
+            paramsWithheld: true,
+          },
+          {
+            kind: 'cardinality',
+            fieldId: 'f_items',
+            bound: 'minItems',
+            count: 1,
+            limit: 2,
+          },
+        ],
+        unansweredBlockers: [],
+        visibleBlockingErrors: [],
+      },
+      fields: WIZARD_SCHEMA.fields,
+      translate,
+      copy,
+      idPrefix: 'form',
+      stepByField: new Map([
+        ['f_first', 'step_one'],
+        ['f_items', 'step_two'],
+      ]),
+    });
+
+    expect(derived.items).toEqual([
+      {
+        fieldId: 'f_first',
+        targetId: 'form-f_first',
+        stepId: 'step_one',
+        message: 'Restricted entry.',
+      },
+      {
+        fieldId: 'f_first',
+        targetId: 'form-f_first',
+        stepId: 'step_one',
+        message: 'Host custom withheld sentence.',
+      },
+      {
+        message: 'Static message without missing param.',
+      },
+      {
+        targetId: 'form-f_items',
+        stepId: 'step_two',
+        message: 'f_items:minItems:1/2',
+      },
+    ]);
+  });
+
+  it('validates TimeslotClockProjection, normalizes blank zoneLabel, and throws InvalidTimeslotClockProjectionError', () => {
+    expect(
+      validateTimeslotClockProjection({
+        localDate: '2026-07-04',
+        startMinutes: 0,
+        endMinutes: 1439,
+        zoneLabel: '  EDT  ',
+      }),
+    ).toEqual({
+      localDate: '2026-07-04',
+      startMinutes: 0,
+      endMinutes: 1439,
+      zoneLabel: 'EDT',
+    });
+
+    expect(
+      validateTimeslotClockProjection({
+        localDate: '2026-07-04',
+        startMinutes: -0,
+        endMinutes: 60,
+        zoneLabel: '   ',
+      }),
+    ).toEqual({
+      localDate: '2026-07-04',
+      startMinutes: 0,
+      endMinutes: 60,
+      zoneLabel: undefined,
+    });
+
+    expect(
+      validateTimeslotClockProjection({
+        localDate: '2026-07-04',
+        startMinutes: 540,
+        endMinutes: 600,
+      }),
+    ).toEqual({
+      localDate: '2026-07-04',
+      startMinutes: 540,
+      endMinutes: 600,
+      zoneLabel: undefined,
+    });
+
+    const badProjections: readonly unknown[] = [
+      null,
+      '2026-07-04',
+      [],
+      { localDate: '2026-02-30', startMinutes: 540, endMinutes: 600 },
+      { localDate: 'not-a-date', startMinutes: 540, endMinutes: 600 },
+      { localDate: 20260704, startMinutes: 540, endMinutes: 600 },
+      { localDate: '2026-07-04', startMinutes: -1, endMinutes: 600 },
+      { localDate: '2026-07-04', startMinutes: 1440, endMinutes: 600 },
+      { localDate: '2026-07-04', startMinutes: 540.5, endMinutes: 600 },
+      { localDate: '2026-07-04', startMinutes: Number.NaN, endMinutes: 600 },
+      { localDate: '2026-07-04', startMinutes: 540, endMinutes: 1440 },
+      { localDate: '2026-07-04', startMinutes: 540, endMinutes: Number.POSITIVE_INFINITY },
+      { localDate: '2026-07-04', startMinutes: 540, endMinutes: 600, zoneLabel: 123 },
+      { localDate: '2026-07-04', startMinutes: 540, endMinutes: 600, zoneLabel: null },
+    ];
+
+    for (const bad of badProjections) {
+      let caught: unknown;
+      try {
+        validateTimeslotClockProjection(bad as TimeslotClockProjection);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(InvalidTimeslotClockProjectionError);
+      expect(caught).toBeInstanceOf(Error);
+      if (caught instanceof InvalidTimeslotClockProjectionError) {
+        expect(caught.name).toBe('InvalidTimeslotClockProjectionError');
+      }
+    }
+  });
+
+  it('formats timeslot clock minutes across all nine locales with zero Intl', () => {
+    // 12-hour locales: en (and default / unrecognized tags) + ar.
+    expect(formatTimeslotClockMinutes(0, 'en')).toBe('12:00 AM');
+    expect(formatTimeslotClockMinutes(540, 'en-US')).toBe('9:00 AM');
+    expect(formatTimeslotClockMinutes(720, undefined)).toBe('12:00 PM');
+    expect(formatTimeslotClockMinutes(785, 'ja-JP')).toBe('1:05 PM');
+    expect(formatTimeslotClockMinutes(1439, 'EN_GB')).toBe('11:59 PM');
+
+    expect(formatTimeslotClockMinutes(0, 'ar')).toBe('12:00 ص');
+    expect(formatTimeslotClockMinutes(540, 'ar-SA')).toBe('9:00 ص');
+    expect(formatTimeslotClockMinutes(720, 'AR_EG')).toBe('12:00 م');
+    expect(formatTimeslotClockMinutes(1439, 'ar')).toBe('11:59 م');
+
+    // 24-hour locales: es, pt, fr, de, it, ru, zh.
+    for (const tag of ['es', 'es-MX', 'pt', 'pt_BR', 'fr', 'de', 'it', 'ru', 'zh', 'zh-Hant']) {
+      expect(formatTimeslotClockMinutes(0, tag)).toBe('00:00');
+      expect(formatTimeslotClockMinutes(540, tag)).toBe('09:00');
+      expect(formatTimeslotClockMinutes(720, tag)).toBe('12:00');
+      expect(formatTimeslotClockMinutes(1439, tag)).toBe('23:59');
+    }
   });
 });

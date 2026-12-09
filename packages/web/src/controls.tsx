@@ -3,6 +3,7 @@ import {
   renderDisplayText,
   renderFieldText,
   renderValueText,
+  translateMessage,
   useAsyncOptions,
   useBindingAttempt,
   useBufferedInput,
@@ -42,7 +43,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { formCopy, translateMessage, useFormCopy, useHostCopy } from './copy.js';
+import { formCopy, useFormCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
 import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';

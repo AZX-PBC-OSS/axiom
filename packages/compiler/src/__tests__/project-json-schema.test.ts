@@ -8,8 +8,11 @@ import {
   isRecord,
   TIME_PATTERN,
   toEvaluationRecord,
+  toWireValue,
+  tryExportSubmission,
+  wireDeclarationOf,
 } from '@azx-pbc/axiom-runtime';
-import type { CompiledSchema, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, CompiledSchema, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { compile, projectJsonSchema } from '../index.js';
 
 function compileOrThrow(
@@ -33,8 +36,33 @@ function recordAt(parent: Record<string, unknown>, key: string): Record<string, 
   return value;
 }
 
-function validateWithDraft2020(schema: WireRecord, instance: unknown): boolean {
-  // `@cfworker/json-schema` types `Schema` as an interface; `WireRecord` is plain JSON Schema data.
+function nullableOf(schema: WireRecord): WireRecord {
+  return { anyOf: [schema, { type: 'null' }] };
+}
+
+function nonNullBranchOf(parent: Record<string, unknown>, key: string): Record<string, unknown> {
+  const wrapper = recordAt(parent, key);
+  const arms = wrapper['anyOf'];
+  if (!Array.isArray(arms) || !isRecord(arms[0])) {
+    throw new Error(`expected nullable anyOf schema at ${key}`);
+  }
+  return arms[0];
+}
+
+function runtimeAccepts(field: CompiledField, value: unknown): boolean {
+  try {
+    toWireValue(value, '$.value', wireDeclarationOf(field));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validateWithDraft2020(
+  schema: Readonly<Record<string, unknown>>,
+  instance: unknown,
+): boolean {
+  // `@cfworker/json-schema` types `Schema` as an interface; projected schemas are plain JSON objects.
   const validator = new Validator(schema as unknown as Schema, '2020-12', false);
   return validator.validate(instance).valid;
 }
@@ -79,13 +107,15 @@ describe('projectJsonSchema', () => {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
       properties: {
-        f_note: { type: 'string' },
+        f_note: nullableOf({ type: 'string' }),
       },
       additionalProperties: false,
     });
     expect(Object.hasOwn(projected, 'required')).toBe(false);
     expect(validateWithDraft2020(projected, {})).toBe(true);
     expect(validateWithDraft2020(projected, { f_note: 'hello' })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_note: null })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_note: 42 })).toBe(false);
     expect(validateWithDraft2020(projected, { f_extra: 'nope' })).toBe(false);
   });
 
@@ -118,6 +148,7 @@ describe('projectJsonSchema', () => {
 
     expect(projected['required']).toEqual(['f_always', 'f_second']);
     expect(validateWithDraft2020(projected, { f_always: 'ok', f_second: 1 })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_always: null, f_second: null })).toBe(true);
     expect(validateWithDraft2020(projected, { f_always: 'ok' })).toBe(false);
     expect(validateWithDraft2020(projected, { f_second: 1 })).toBe(false);
   });
@@ -221,30 +252,38 @@ describe('projectJsonSchema', () => {
     const projected = projectJsonSchema(schema);
     const props = recordAt(projected, 'properties');
 
-    expect(props['f_str']).toEqual({ type: 'string' });
-    expect(props['f_bool']).toEqual({ type: 'boolean' });
-    expect(props['f_int']).toEqual({ type: 'integer' });
-    expect(props['f_dec']).toEqual({
-      type: 'string',
-      pattern: DECIMAL_TEXT_PATTERN.source,
-      not: { const: '-0' },
-    });
-    expect(props['f_date']).toEqual({
-      type: 'string',
-      format: 'date',
-      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$',
-    });
-    expect(props['f_time']).toEqual({
-      type: 'string',
-      pattern: TIME_PATTERN.source,
-    });
-    expect(props['f_instant']).toEqual({
-      type: 'string',
-      format: 'date-time',
-      pattern: INSTANT_PATTERN.source,
-    });
+    expect(props['f_str']).toEqual(nullableOf({ type: 'string' }));
+    expect(props['f_bool']).toEqual(nullableOf({ type: 'boolean' }));
+    expect(props['f_int']).toEqual(nullableOf({ type: 'integer' }));
+    expect(props['f_dec']).toEqual(
+      nullableOf({
+        type: 'string',
+        pattern: DECIMAL_TEXT_PATTERN.source,
+        not: { const: '-0' },
+      }),
+    );
+    expect(props['f_date']).toEqual(
+      nullableOf({
+        type: 'string',
+        format: 'date',
+        pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$',
+      }),
+    );
+    expect(props['f_time']).toEqual(
+      nullableOf({
+        type: 'string',
+        pattern: TIME_PATTERN.source,
+      }),
+    );
+    expect(props['f_instant']).toEqual(
+      nullableOf({
+        type: 'string',
+        format: 'date-time',
+        pattern: INSTANT_PATTERN.source,
+      }),
+    );
 
-    const arrItems = recordAt(recordAt(props, 'f_arr'), 'items');
+    const arrItems = recordAt(nonNullBranchOf(props, 'f_arr'), 'items');
     expect(arrItems['required']).toEqual(['f_row_name', 'f_row_qty']);
 
     const fullValidRecord: WireRecord = {
@@ -451,29 +490,35 @@ describe('projectJsonSchema', () => {
     const projected = projectJsonSchema(schema);
     const props = recordAt(projected, 'properties');
 
-    expect(props['f_status']).toEqual({ type: 'string', enum: ['PASS', 'FAIL'] });
-    expect(props['f_rating']).toEqual({ type: 'integer', enum: [1, 2] });
-    expect(props['f_confirm']).toEqual({ type: 'boolean', enum: [true, false] });
-    expect(props['f_slot_dur']).toEqual({
-      type: 'object',
-      properties: {
-        amount: { type: 'integer', minimum: 0, enum: [15, 30] },
-        unit: { type: 'string', const: 'minutes' },
-      },
-      required: ['amount', 'unit'],
-      additionalProperties: false,
-    });
-    expect(props['f_dynamic']).toEqual({ type: 'string' });
-    expect(props['f_tags']).toEqual({
-      type: 'array',
-      items: { type: 'string', enum: ['PASS', 'FAIL'] },
-      uniqueItems: true,
-    });
-    expect(props['f_dynamic_tags']).toEqual({
-      type: 'array',
-      items: { type: 'string' },
-      uniqueItems: true,
-    });
+    expect(props['f_status']).toEqual(nullableOf({ type: 'string', enum: ['PASS', 'FAIL'] }));
+    expect(props['f_rating']).toEqual(nullableOf({ type: 'integer', enum: [1, 2] }));
+    expect(props['f_confirm']).toEqual(nullableOf({ type: 'boolean', enum: [true, false] }));
+    expect(props['f_slot_dur']).toEqual(
+      nullableOf({
+        type: 'object',
+        properties: {
+          amount: { type: 'integer', minimum: 0, enum: [15, 30] },
+          unit: { type: 'string', const: 'minutes' },
+        },
+        required: ['amount', 'unit'],
+        additionalProperties: false,
+      }),
+    );
+    expect(props['f_dynamic']).toEqual(nullableOf({ type: 'string' }));
+    expect(props['f_tags']).toEqual(
+      nullableOf({
+        type: 'array',
+        items: nullableOf({ type: 'string', enum: ['PASS', 'FAIL'] }),
+        uniqueItems: true,
+      }),
+    );
+    expect(props['f_dynamic_tags']).toEqual(
+      nullableOf({
+        type: 'array',
+        items: nullableOf({ type: 'string' }),
+        uniqueItems: true,
+      }),
+    );
 
     expect(
       validateWithDraft2020(projected, {
@@ -485,12 +530,24 @@ describe('projectJsonSchema', () => {
         f_tags: ['PASS'],
       }),
     ).toBe(true);
+    expect(
+      validateWithDraft2020(projected, {
+        f_status: null,
+        f_rating: null,
+        f_confirm: null,
+        f_slot_dur: null,
+        f_dynamic: null,
+        f_tags: ['PASS', null],
+        f_dynamic_tags: null,
+      }),
+    ).toBe(true);
     expect(validateWithDraft2020(projected, { f_status: 'OTHER' })).toBe(false);
     expect(validateWithDraft2020(projected, { f_rating: 3 })).toBe(false);
     expect(validateWithDraft2020(projected, { f_slot_dur: { amount: 45, unit: 'minutes' } })).toBe(
       false,
     );
     expect(validateWithDraft2020(projected, { f_tags: ['PASS', 'PASS'] })).toBe(false);
+    expect(validateWithDraft2020(projected, { f_tags: ['OTHER'] })).toBe(false);
   });
 
   it('projects static scalar constraints across top-level, nested record, and array item fields', () => {
@@ -597,36 +654,48 @@ describe('projectJsonSchema', () => {
     const projected = projectJsonSchema(schema);
     const props = recordAt(projected, 'properties');
 
-    expect(props['f_title']).toEqual({ type: 'string', minLength: 3, maxLength: 40 });
-    expect(props['f_age']).toEqual({ type: 'integer', minimum: 0, maximum: 120 });
-    expect(props['f_warn_only']).toEqual({ type: 'string' });
-    expect(props['f_cond_len']).toEqual({ type: 'string' });
-    expect(props['f_profile']).toEqual({
-      type: 'object',
-      properties: {
-        f_bio: { type: 'string', minLength: 5 },
-      },
-      additionalProperties: false,
-    });
-    expect(props['f_items']).toEqual({
-      type: 'array',
-      items: {
+    expect(props['f_title']).toEqual(nullableOf({ type: 'string', minLength: 3, maxLength: 40 }));
+    expect(props['f_age']).toEqual(nullableOf({ type: 'integer', minimum: 0, maximum: 120 }));
+    expect(props['f_warn_only']).toEqual(nullableOf({ type: 'string' }));
+    expect(props['f_cond_len']).toEqual(nullableOf({ type: 'string' }));
+    expect(props['f_profile']).toEqual(
+      nullableOf({
         type: 'object',
         properties: {
-          f_item_label: { type: 'string', maxLength: 20 },
+          f_bio: nullableOf({ type: 'string', minLength: 5 }),
         },
         additionalProperties: false,
-      },
-      minItems: 1,
-      maxItems: 5,
-    });
+      }),
+    );
+    expect(props['f_items']).toEqual(
+      nullableOf({
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            f_item_label: nullableOf({ type: 'string', maxLength: 20 }),
+          },
+          additionalProperties: false,
+        },
+        minItems: 1,
+        maxItems: 5,
+      }),
+    );
 
     expect(validateWithDraft2020(projected, { f_title: 'ab' })).toBe(false);
     expect(validateWithDraft2020(projected, { f_title: 'abc' })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_title: null })).toBe(true);
     expect(validateWithDraft2020(projected, { f_age: -1 })).toBe(false);
     expect(validateWithDraft2020(projected, { f_age: 121 })).toBe(false);
     expect(validateWithDraft2020(projected, { f_age: 42 })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_age: null })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_profile: null })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_profile: { f_bio: null } })).toBe(true);
+    expect(validateWithDraft2020(projected, { f_profile: { f_bio: 'ab' } })).toBe(false);
+    expect(validateWithDraft2020(projected, { f_items: null })).toBe(true);
     expect(validateWithDraft2020(projected, { f_items: [] })).toBe(false);
+    expect(validateWithDraft2020(projected, { f_items: [null] })).toBe(false);
+    expect(validateWithDraft2020(projected, { f_items: [{ f_item_label: null }] })).toBe(true);
     expect(validateWithDraft2020(projected, { f_items: [{ f_item_label: 'ok' }] })).toBe(true);
     expect(validateWithDraft2020(projected, { f_items: [{ f_item_label: 'x'.repeat(21) }] })).toBe(
       false,
@@ -703,8 +772,8 @@ describe('projectJsonSchema', () => {
     const projected = projectJsonSchema(schema);
     const props = recordAt(projected, 'properties');
 
-    expect(recordAt(props, 'f_dur')['uniqueItems']).toBeUndefined();
-    expect(recordAt(props, 'f_s')['uniqueItems']).toBeUndefined();
+    expect(nonNullBranchOf(props, 'f_dur')['uniqueItems']).toBeUndefined();
+    expect(nonNullBranchOf(props, 'f_s')['uniqueItems']).toBeUndefined();
 
     const record: WireRecord = {
       f_s: ['a', 'b'],
@@ -722,6 +791,20 @@ describe('projectJsonSchema', () => {
 
     expect(() => toEvaluationRecord(schema, record)).not.toThrow();
     expect(validateWithDraft2020(projected, record)).toBe(true);
+
+    const clearedItemsRecord: WireRecord = {
+      f_s: [null],
+      f_i: [null],
+      f_d: [null],
+      f_m: [null],
+      f_dt: [null],
+      f_med: [null],
+      f_q: [null],
+      f_dur: [null],
+    };
+    expect(() => toEvaluationRecord(schema, clearedItemsRecord)).not.toThrow();
+    expect(validateWithDraft2020(projected, clearedItemsRecord)).toBe(true);
+
     expect(
       validateWithDraft2020(projected, {
         f_med: [{ ...VALID_MEDIA_REF, byteSize: 9999 }],
@@ -865,5 +948,182 @@ describe('projectJsonSchema', () => {
     const canonicalSecond = canonicalizeRestricted(second);
     expect(canonicalFirst).toBe(canonicalSecond);
     expect(JSON.parse(canonicalFirst)).toEqual(first);
+  });
+
+  it('agrees with the runtime wire reader across every primitive including cleared null values', () => {
+    const compiled = compileOrThrow({
+      schemaId: 'wire_differential',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: { 'm.ok': { en: 'OK' } },
+      fields: [
+        { fieldId: 'f_str', primitive: 'string', control: 'text' },
+        { fieldId: 'f_bool', primitive: 'boolean', control: 'checkbox' },
+        { fieldId: 'f_int', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_dec', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_money', primitive: 'money', control: 'money', currency: 'AUD', scale: 2 },
+        { fieldId: 'f_date', primitive: 'date', control: 'date' },
+        { fieldId: 'f_time', primitive: 'time', control: 'time' },
+        { fieldId: 'f_instant', primitive: 'instant', control: 'datetime' },
+        { fieldId: 'f_qty', primitive: 'quantity', control: 'quantity', units: ['kg'] },
+        { fieldId: 'f_slot', primitive: 'timeslot', control: 'timeslot' },
+        { fieldId: 'f_dur', primitive: 'duration', control: 'duration' },
+        { fieldId: 'f_addr', primitive: 'address', control: 'address' },
+        { fieldId: 'f_coord', primitive: 'coordinate', control: 'map' },
+        { fieldId: 'f_media', primitive: 'media_ref', control: 'media_capture' },
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_str'],
+        },
+        {
+          fieldId: 'f_rec',
+          primitive: 'record',
+          fields: [{ fieldId: 'f_rec_code', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_row_name', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+      ],
+    });
+
+    const candidates: readonly [string, unknown][] = [
+      ['null', null],
+      ['empty string', ''],
+      ['empty object', {}],
+      ['empty array', []],
+      ['false', false],
+      ['0', 0],
+      ['1.5', 1.5],
+      ['decimal text', '1.25'],
+      ['decimal scale overflow', '1.255'],
+      ['integer text', '12'],
+      ['money canonical', { minor: '1250', currency: 'AUD', scale: 2 }],
+      ['money scale 7', { minor: '1', currency: 'AUD', scale: 7 }],
+      ['money scale 0', { minor: '1', currency: 'AUD', scale: 0 }],
+      ['money negative minor', { minor: '-5', currency: 'AUD', scale: 2 }],
+      ['quantity integer text', { value: '3', unit: 'kg' }],
+      ['quantity fractional text', { value: '3.25', unit: 'kg' }],
+      [
+        'timeslot valid',
+        {
+          slotId: 'slot_1',
+          localDate: '2026-06-15',
+          start: '2026-06-15T00:00:00.000Z',
+          end: '2026-06-15T01:00:00.000Z',
+        },
+      ],
+      ['duration minutes', { amount: 30, unit: 'minutes' }],
+      ['duration hours', { amount: 2, unit: 'hours' }],
+      ['duration negative', { amount: -2, unit: 'minutes' }],
+      ['address minimal', { line1: '1 St', city: 'Sydney', country: 'AU' }],
+      ['coordinate', { latitude: '-33.8688', longitude: '151.2093' }],
+      ['media_ref', VALID_MEDIA_REF],
+      ['signature_ref', VALID_SIGNATURE_REF],
+      ['record', { f_rec_code: 'A' }],
+      ['record cleared member', { f_rec_code: null }],
+      ['rows', [{ f_row_name: 'r1' }]],
+      ['rows cleared member', [{ f_row_name: null }]],
+      ['rows duplicate-assigned', [{ f_row_name: 'r1' }, { f_row_name: 'r1' }]],
+      ['array with null element', [null]],
+      ['tags', ['a', 'b']],
+      ['tags duplicate', ['a', 'a']],
+      ['tags with null item', ['a', null]],
+    ];
+
+    const projected = projectJsonSchema(compiled);
+    const properties = recordAt(projected, 'properties');
+
+    const disagreements: string[] = [];
+    for (const field of compiled.fields) {
+      const fieldSchema = properties[field.fieldId];
+      if (!isRecord(fieldSchema)) {
+        disagreements.push(`${field.fieldId}: absent from projection`);
+        continue;
+      }
+      for (const [label, candidate] of candidates) {
+        const schemaSays = validateWithDraft2020(fieldSchema, candidate);
+        const runtimeSays = runtimeAccepts(field, candidate);
+        if (schemaSays !== runtimeSays) {
+          disagreements.push(
+            `${field.fieldId} (${field.primitive}) / ${label}: schema=${String(schemaSays)} runtime=${String(runtimeSays)}`,
+          );
+        }
+      }
+    }
+    expect(disagreements).toEqual([]);
+  });
+
+  it('accepts cleared top-level, nested record, and array values emitted by tryExportSubmission', () => {
+    const compiled = compileOrThrow({
+      schemaId: 'cleared_export_contract',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: { 'm.ok': { en: 'OK' } },
+      fields: [
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_profile',
+          primitive: 'record',
+          fields: [{ fieldId: 'f_bio', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_row_note', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+      ],
+    });
+    const projected = projectJsonSchema(compiled);
+
+    const clearedTopLevel = tryExportSubmission(compiled, {
+      values: { f_note: null, f_profile: null, f_rows: null, f_tags: null },
+    });
+    expect(clearedTopLevel.ok).toBe(true);
+    if (!clearedTopLevel.ok) return;
+    expect(clearedTopLevel.values).toEqual({
+      f_note: null,
+      f_profile: null,
+      f_rows: null,
+      f_tags: null,
+    });
+    expect(validateWithDraft2020(projected, clearedTopLevel.values)).toBe(true);
+
+    const clearedNested = tryExportSubmission(compiled, {
+      values: {
+        f_note: 'ok',
+        f_profile: { f_bio: null },
+        f_rows: [{ f_row_note: null }],
+        f_tags: ['alpha', null],
+      },
+    });
+    expect(clearedNested.ok).toBe(true);
+    if (!clearedNested.ok) return;
+    expect(clearedNested.values).toEqual({
+      f_note: 'ok',
+      f_profile: { f_bio: null },
+      f_rows: [{ f_row_note: null }],
+      f_tags: ['alpha', null],
+    });
+    expect(validateWithDraft2020(projected, clearedNested.values)).toBe(true);
   });
 });

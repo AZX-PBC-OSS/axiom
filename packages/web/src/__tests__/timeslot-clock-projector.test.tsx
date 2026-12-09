@@ -3,7 +3,12 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompiledSchema, OptionPage, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
-import { FormProvider, seededIdFactory, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  InvalidTimeslotClockProjectionError,
+  seededIdFactory,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
 import type {
   OptionRequest,
   TimeslotClockProjection,
@@ -154,18 +159,21 @@ describe('formCopy(locale, projectTimeslot) caching, validation, and formatting'
         zoneLabel: 123 as unknown as string,
       },
     },
-  ])('throws InvalidTimeslotProjectionError on malformed projection ($label)', ({ projection }) => {
-    const badProjector: TimeslotClockProjector = () => projection as TimeslotClockProjection;
-    const copy = formCopy('en', badProjector);
-    let caught: unknown;
-    try {
-      copy.display(SLOT_NY_PREV_DAY, 'timeslot');
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).name).toBe('InvalidTimeslotProjectionError');
-  });
+  ])(
+    'throws InvalidTimeslotClockProjectionError on malformed projection ($label)',
+    ({ projection }) => {
+      const badProjector: TimeslotClockProjector = () => projection as TimeslotClockProjection;
+      const copy = formCopy('en', badProjector);
+      let caught: unknown;
+      try {
+        copy.display(SLOT_NY_PREV_DAY, 'timeslot');
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(InvalidTimeslotClockProjectionError);
+      expect((caught as Error).name).toBe('InvalidTimeslotClockProjectionError');
+    },
+  );
 });
 
 describe('SchedulePicker pageSize, TimeslotClockProjector, read-only & summary rendering, and FormErrorBoundary', () => {

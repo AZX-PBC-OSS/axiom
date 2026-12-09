@@ -183,9 +183,11 @@ export function gateInputHash(
 ): string {
   // The projection reads the access answer the evaluation resolved; resolving the same
   // window keeps one answer rather than a second overlay.
+  const window = createAccessWindow(compiled.fields, input, env);
   const snapshot: SubmissionSnapshot = {
     report,
-    access: createAccessWindow(compiled.fields, input, env).snapshotAccess(),
+    access: window.snapshotAccess(),
+    window,
   };
   if (env.recordDate !== undefined) parsePlainDate(env.recordDate, '$.recordDate');
   const gateStatus = decidedGateStatus(report, gateId);

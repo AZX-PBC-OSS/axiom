@@ -119,6 +119,201 @@ describe('FieldRef.rowKey: undefined normalization in sealReport and offline sto
       })),
     };
     expect(() => sealReport(bodyWithOtherUndefined)).toThrow(AxiomError);
+
+    // Extra member alongside `rowKey: undefined` is not a valid FieldRef and must still be refused.
+    const bodyWithExtraOnRef = {
+      ...baseBody,
+      rules: baseBody.rules.map((rule) => ({
+        ...rule,
+        fields: [{ fieldId: 'f_amount', rowKey: undefined, extra: 1 } as unknown as FieldRef],
+      })),
+    };
+    expect(() => sealReport(bodyWithExtraOnRef)).toThrow(AxiomError);
+  });
+
+  it('normalizes rules[].suggestions[].operations[].ref and gates[].items[].fields in both sealReport and readSealedReport', () => {
+    const gateAndSuggestSchema: CompiledSchema = {
+      ...SIMPLE_SCHEMA,
+      schemaId: 'exact_opt_slots',
+      primaryGateId: 'r_gate',
+      rules: [
+        ...(SIMPLE_SCHEMA.rules ?? []),
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'm.ok',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          gate: {
+            hard: false,
+            items: [
+              {
+                itemId: 'i_amount',
+                messageKey: 'm.ok',
+                expr: {
+                  kind: 'compare',
+                  op: '>',
+                  args: [
+                    { kind: 'path', path: 'f_amount' },
+                    { kind: 'literal', domain: 'integer', value: 0 },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          ruleId: 'r_inactive_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'm.ok',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          gate: {
+            hard: false,
+            activeWhen: { kind: 'literal', domain: 'boolean', value: false },
+            items: [
+              {
+                itemId: 'i_never',
+                messageKey: 'm.ok',
+                expr: { kind: 'literal', domain: 'boolean', value: true },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const evaluated = evaluate(gateAndSuggestSchema, { values: { f_amount: 5 } });
+    const { reportHash: _discard, ...evalBody } = evaluated;
+
+    const cleanBody = {
+      ...evalBody,
+      rules: evalBody.rules.map((rule) =>
+        rule.ruleId === 'r_check'
+          ? {
+              ...rule,
+              suggestions: [
+                {
+                  labelKey: 'm.ok',
+                  operations: [
+                    { kind: 'value' as const, ref: { fieldId: 'f_amount' }, value: 1 },
+                    { kind: 'null' as const, ref: { fieldId: 'f_name' } },
+                    { kind: 'remove' as const, ref: { fieldId: 'f_name', rowKey: 'r1' } },
+                    { kind: 'append' as const, fieldId: 'f_rows', row: { f_key: 'k1' } },
+                    { kind: 'removeRow' as const, fieldId: 'f_rows', rowKey: 'k1' },
+                  ],
+                },
+              ],
+            }
+          : rule,
+      ),
+    };
+    const canonicalSealed = sealReport(cleanBody);
+
+    const widenedBody = {
+      ...evalBody,
+      rules: evalBody.rules.map((rule) =>
+        rule.ruleId === 'r_check'
+          ? {
+              ...rule,
+              fields: [{ fieldId: 'f_amount', rowKey: undefined }],
+              suggestions: [
+                {
+                  labelKey: 'm.ok',
+                  operations: [
+                    {
+                      kind: 'value' as const,
+                      ref: { fieldId: 'f_amount', rowKey: undefined },
+                      value: 1,
+                    },
+                    { kind: 'null' as const, ref: { fieldId: 'f_name', rowKey: undefined } },
+                    { kind: 'remove' as const, ref: { fieldId: 'f_name', rowKey: 'r1' } },
+                    { kind: 'append' as const, fieldId: 'f_rows', row: { f_key: 'k1' } },
+                    { kind: 'removeRow' as const, fieldId: 'f_rows', rowKey: 'k1' },
+                  ],
+                },
+              ],
+            }
+          : rule,
+      ),
+      gates: {
+        r_gate: {
+          items: [
+            {
+              itemId: 'i_amount',
+              status: 'PASS' as const,
+              messageKey: 'm.ok',
+              fields: [{ fieldId: 'f_amount', rowKey: undefined }],
+            },
+          ],
+        },
+        r_inactive_gate: { active: false as const },
+      },
+    };
+
+    const resealed = sealReport(widenedBody);
+    expect(resealed.reportHash).toBe(canonicalSealed.reportHash);
+    const checkRule = resealed.rules.find((r) => r.ruleId === 'r_check');
+    const ops = checkRule?.suggestions?.[0]?.operations ?? [];
+    expect(ops[0]?.kind === 'value' && Object.hasOwn(ops[0].ref, 'rowKey')).toBe(false);
+    expect(ops[1]?.kind === 'null' && Object.hasOwn(ops[1].ref, 'rowKey')).toBe(false);
+    expect(ops[2]?.kind === 'remove' && ops[2].ref.rowKey).toBe('r1');
+    const gateEntry = resealed.gates?.['r_gate'];
+    expect(
+      gateEntry !== undefined &&
+        'items' in gateEntry &&
+        Object.hasOwn(gateEntry.items[0]?.fields?.[0] ?? {}, 'rowKey'),
+    ).toBe(false);
+
+    // readSealedReport admits the widened report (including null-prototype input) with matching hash.
+    const admitted = readSealedReport({ ...widenedBody, reportHash: canonicalSealed.reportHash });
+    expect(admitted.ok).toBe(true);
+    if (admitted.ok) {
+      expect(admitted.report.reportHash).toBe(canonicalSealed.reportHash);
+      const admittedGate = admitted.report.gates?.['r_gate'];
+      expect(
+        admittedGate !== undefined &&
+          'items' in admittedGate &&
+          Object.hasOwn(admittedGate.items[0]?.fields?.[0] ?? {}, 'rowKey'),
+      ).toBe(false);
+    }
+
+    const nullProtoReport = Object.assign(Object.create(null) as Record<string, unknown>, {
+      ...widenedBody,
+      reportHash: canonicalSealed.reportHash,
+    });
+    expect(readSealedReport(nullProtoReport).ok).toBe(true);
+
+    // Sparse rules/fields arrays and extra properties on FieldRef are still refused by readSealedReport.
+    const sparseFields: FieldRef[] = [];
+    sparseFields[1] = { fieldId: 'f_amount', rowKey: undefined };
+    expect(
+      readSealedReport({
+        ...canonicalSealed,
+        rules: canonicalSealed.rules.map((rule) =>
+          rule.ruleId === 'r_check' ? { ...rule, fields: sparseFields } : rule,
+        ),
+      }).ok,
+    ).toBe(false);
+    expect(
+      readSealedReport({
+        ...canonicalSealed,
+        rules: canonicalSealed.rules.map((rule) =>
+          rule.ruleId === 'r_check'
+            ? { ...rule, fields: [{ fieldId: 'f_amount', rowKey: undefined, extra: 1 }] }
+            : rule,
+        ),
+      }).ok,
+    ).toBe(false);
+    expect(
+      readSealedReport({
+        ...canonicalSealed,
+        gates: 'not-an-object',
+      }).ok,
+    ).toBe(false);
   });
 
   it('readSealedReport and MemoryOfflineStore.saveReport normalize FieldRef.rowKey: undefined cleanly', async () => {
@@ -267,6 +462,7 @@ describe('exactOptionalPropertyTypes: true explicit-undefined parity across runt
         access: { entries: new Map([['f_amount', 'read_write']]), rowEntries: new Map() },
         sessionWrites: new Set(),
       },
+      window: undefined,
       assignedRowKeys: undefined,
     };
     expect(projectSubmission(SIMPLE_SCHEMA, input, snapshot, projectionOptions)).toEqual({

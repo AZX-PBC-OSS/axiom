@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { applyTheme as applyRootTheme } from '@azx-pbc/axiom-web';
+import { applyTheme as applyRootTheme, clearTheme } from '@azx-pbc/axiom-web';
 
 /**
  * The demo's appearance contract.
@@ -92,23 +92,14 @@ export function useTheme(): {
 } {
   const [theme, setTheme] = useState<Theme>(readTheme);
   useEffect(() => {
-    const root = document.documentElement;
-    const previousScheme = root.getAttribute('data-ax-scheme');
-    const previousDensity = root.getAttribute('data-ax-density');
-    const previousDensityMirror = root.getAttribute('data-density');
-    return () => {
-      if (previousScheme === null) root.removeAttribute('data-ax-scheme');
-      else root.setAttribute('data-ax-scheme', previousScheme);
-      if (previousDensity === null) root.removeAttribute('data-ax-density');
-      else root.setAttribute('data-ax-density', previousDensity);
-      if (previousDensityMirror === null) root.removeAttribute('data-density');
-      else root.setAttribute('data-density', previousDensityMirror);
-    };
-  }, []);
-  useEffect(() => {
     applyTheme(theme);
     writeTheme(theme);
   }, [theme]);
+  useEffect(() => {
+    return () => {
+      clearTheme(document.documentElement);
+    };
+  }, []);
   return { theme, setTheme };
 }
 

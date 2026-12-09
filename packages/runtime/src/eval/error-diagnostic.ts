@@ -8,6 +8,7 @@ import { budgetRefusalParams } from './budget.js';
 /** What one engine refusal was doing when it raised. */
 export interface EngineErrorContext {
   readonly ruleId?: string | undefined;
+  readonly fieldId?: string | undefined;
   readonly itemId?: string | undefined;
   readonly rowKey?: string | number | undefined;
   /**
@@ -34,6 +35,7 @@ export function diagnosticOfEngineError(
 ): Diagnostic {
   const addressed = {
     ...(context.ruleId === undefined ? {} : { ruleId: context.ruleId }),
+    ...(context.fieldId === undefined ? {} : { fieldId: context.fieldId }),
     ...(context.itemId === undefined ? {} : { itemId: context.itemId }),
     ...(context.rowKey === undefined ? {} : { rowKey: context.rowKey }),
   };

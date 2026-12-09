@@ -30,12 +30,13 @@ import {
   arrayFieldIds,
   fieldKey,
   mayRead,
-  permitsReadOf,
   redactionKey,
   resolveProjectedAccess,
   stillRedacted,
 } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
+import { mayQuoteProjected } from './access/window.js';
+import type { AccessWindow } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
@@ -61,6 +62,14 @@ export interface SubmissionSnapshot {
   readonly report: ReportFacts;
   /** The access projection that report rendered, so the two cannot disagree. */
   readonly access: SnapshotAccess;
+  /**
+   * The access window that produced `access`, when available.
+   *
+   * Supplies the single `[ACCESS-1.3.4]` `mayQuote` authority directly for natural-key disclosure
+   * checks; callers that construct `SnapshotAccess` directly may omit it, and the projection
+   * falls back to the same underlying `mayQuoteProjected` helper over `access`.
+   */
+  readonly window?: AccessWindow | undefined;
   /**
    * The session's assigned-row manifest, when the record has identity the values do not carry.
    *
@@ -132,9 +141,6 @@ export type SubmissionExportResult =
 /** Omits a value the projection does not permit, without ever reading the value. */
 const OMITTED: unique symbol = Symbol('omitted');
 
-/** Empty session-write set used for `[ACCESS-1.3.4]` quote eligibility checks. */
-const NO_SESSION_WRITES: ReadonlySet<string> = new Set();
-
 /**
  * One projection's state: the targets it withheld, the aligned assigned-row manifest, and every
  * signature it carries.
@@ -183,6 +189,8 @@ interface Policies {
   readonly redacted: ReadonlySet<string>;
   /** Every declared array field id, shared with `redactionKey` so projection matches the access window. */
   readonly arrays: ReadonlySet<string>;
+  /** Single `[ACCESS-1.3.4]` quoting authority delegated from `AccessWindow.mayQuote`. */
+  readonly mayQuote: (ref: FieldRef) => boolean;
   /** The computed targets this projection carries, derived from the report it reads. */
   readonly computed: ReadonlyMap<string, ComputedTarget>;
   /** The row-scoped computed targets, keyed by the member one row owns. */
@@ -399,9 +407,8 @@ function reconciledAssignedManifest(
 
 /**
  * Whether a natural-key row's identity may be stated in public `withheld` output under
- * `[ACCESS-1.3.4]`: the key member must be quotable (not `masked`, `hidden`, `write_only` even
- * when session-written, or redacted), not hidden-with-exclude, and not an undetermined sole
- * computed field.
+ * `[ACCESS-1.3.4]`: delegates quoting eligibility to `AccessWindow.mayQuote` and layers the
+ * projection-specific hidden-with-exclude and undetermined sole-writer checks.
  */
 function isNaturalKeyStateable(
   arrayField: CompiledField,
@@ -415,22 +422,7 @@ function isNaturalKeyStateable(
   if (keyField === undefined) return false;
   const fieldRef: FieldRef = { fieldId: keyFieldId };
   const rowRef: FieldRef = { fieldId: keyFieldId, rowKey: itemKey };
-  if (isRedacted(fieldRef, policies) || isRedacted(rowRef, policies)) return false;
-  const projection = policies.snapshot.access.access;
-  if (
-    !permitsReadOf(
-      resolveProjectedAccess(projection, fieldRef, NO_SESSION_WRITES),
-      keyFieldId,
-      NO_SESSION_WRITES,
-    ) ||
-    !permitsReadOf(
-      resolveProjectedAccess(projection, rowRef, NO_SESSION_WRITES),
-      fieldKey(rowRef),
-      NO_SESSION_WRITES,
-    )
-  ) {
-    return false;
-  }
+  if (!policies.mayQuote(fieldRef) || !policies.mayQuote(rowRef)) return false;
   if (policies.isHidden(keyFieldId) && (keyField.onHide ?? policies.document) === 'exclude') {
     return false;
   }
@@ -895,18 +887,30 @@ export function projectSubmissionWalk(
   const computed = computedTargets(compiled, snapshot.report);
   const rowComputed = rowComputedTargets(compiled, snapshot.report);
   const arrays = arrayFieldIds(compiled.fields);
+  const redacted = new Set(
+    stillRedacted(compiled.fields, input.redacted ?? [], input.sessionWrites).map((ref, index) =>
+      redactionKey(arrays, toFieldRef(ref, `$.redacted[${String(index)}]`)),
+    ),
+  );
+  const window = snapshot.window;
+  const mayQuote: (ref: FieldRef) => boolean =
+    window !== undefined
+      ? (ref) => window.mayQuote(ref)
+      : (ref) =>
+          mayQuoteProjected(
+            snapshot.access.access,
+            (at) => redacted.has(at.fieldId) || redacted.has(redactionKey(arrays, at)),
+            ref,
+          );
   const policies: Policies = {
     snapshot,
     // The record the device exports carries its own writes: a value it wrote is not the server's
     // withheld value any more, so the projection states it rather than omitting it. Both
     // `stillRedacted` and this index use `redactionKey`, so a row-scoped redaction on an array
     // collapses to the whole array declaration, matching the access window.
-    redacted: new Set(
-      stillRedacted(compiled.fields, input.redacted ?? [], input.sessionWrites).map((ref, index) =>
-        redactionKey(arrays, toFieldRef(ref, `$.redacted[${String(index)}]`)),
-      ),
-    ),
+    redacted,
     arrays,
+    mayQuote,
     document: compiled.onHide ?? 'preserve',
     isHidden: (fieldId) =>
       isHiddenBy(visibility, (rule: CompiledRule) => statuses.get(rule.ruleId), fieldId),

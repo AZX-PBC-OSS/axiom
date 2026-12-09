@@ -4,14 +4,16 @@ import type { FieldError } from '../field-error.js';
 import { fieldDomId } from '../field-props.js';
 import { bindingKey } from '../store/bindings.js';
 import type { FormSummary } from '../store/form-channel.js';
-import type { RenderErrorInput, RenderTranslate } from './nodes.js';
+import { translateMessage } from '../store/messages.js';
+import type { RenderTranslate } from '../store/messages.js';
+import type { RenderErrorInput } from './nodes.js';
 
 /**
  * Host copy port for blocker kinds that carry no artifact message of their own.
  *
  * Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` copy catalogues satisfy this port so both
  * renderers share one blocker-to-issue derivation without duplicating deduplication, `stepId`
- * attribution, `paramsWithheld` forwarding, or `extraItems` merging.
+ * attribution, `paramsWithheld` forwarding and fallback, or `extraItems` merging.
  */
 export interface IssueCopy {
   readonly required: (label: string, rowName?: string) => string;
@@ -37,6 +39,11 @@ export interface IssueCopy {
   ) => string;
   readonly invalidValue: (label: string) => string;
   readonly unavailableOption: (label: string) => string;
+  /**
+   * Non-disclosing fallback sentence used when a translated message had withheld parameters
+   * (`paramsWithheld: true`) and `translate` returned the raw message key.
+   */
+  readonly withheldMessage: () => string;
   /** Sentence for an untouched waiting requirement; falls back to `required` when absent. */
   readonly notAnswered?: ((label: string, rowName?: string) => string) | undefined;
 }
@@ -55,12 +62,6 @@ export interface DeriveIssuesInput {
   readonly stepByField?: ReadonlyMap<string, string> | undefined;
   /** Host-supplied issues appended after session issues and counted as decided failures. */
   readonly extraItems?: readonly RenderErrorInput[] | undefined;
-  /**
-   * Whether `fieldId` is attached on copy-formatted blocker items (`required`, `cardinality`,
-   * `scale`, `media`, `rowCount`, `invalidOption`, `unavailableOption`). Defaults to `false`,
-   * avoiding duplicate label prefixes when host copy already interpolates the field label.
-   */
-  readonly includeFieldIdOnCopyItems?: boolean | undefined;
   /**
    * Optional label customiser for `media` blockers (for example appending a 1-based item index
    * on array-of-media fields). Defaults to the field's translated label.
@@ -92,22 +93,19 @@ type RequiredBlocker = Extract<FormBlocker, { readonly kind: 'required' }>;
  * - Splits `unansweredBlockers` into decided failures (kept as failures) and waiting `required`
  *   questions (appended after failures).
  * - Deduplicates `visibleBlockingErrors` against `rule` and `gate` blockers so no reason repeats.
- * - Forwards `paramsWithheld: true` on every translated message whose params were withheld.
+ * - Routes every translated message through `translateMessage`, forwarding `{ paramsWithheld: true }`
+ *   so host `onMissingArgument` runs first and falling back to `copy.withheldMessage()` when the
+ *   raw message key is returned.
+ * - Omits `fieldId` on host-copy and field-specific sentence items (`required`, `cardinality`,
+ *   `scale`, `media`, `rowCount`, `invalidOption`, `unavailableOption`) so renderers never prepend
+ *   a duplicate field label while preserving `targetId` and `stepId` for jump-to-field and
+ *   cross-step reveal. Field-scoped `rule` blockers keep `fieldId` for label attribution.
  * - Attaches `stepId` from `stepByField` on every field-linked item and on `extraItems` that name
  *   a `fieldId` without an explicit `stepId`.
  */
 export function deriveIssueItems(input: DeriveIssuesInput): DerivedIssues {
-  const {
-    summary,
-    fields,
-    translate,
-    copy,
-    idPrefix,
-    stepByField,
-    extraItems,
-    includeFieldIdOnCopyItems = false,
-    formatMediaLabel,
-  } = input;
+  const { summary, fields, translate, copy, idPrefix, stepByField, extraItems, formatMediaLabel } =
+    input;
   const labelOf = labelReaderOf(fields, translate);
   const waiting = splitWaiting(summary.unansweredBlockers);
   const decidedBlockers =
@@ -122,21 +120,12 @@ export function deriveIssueItems(input: DeriveIssuesInput): DerivedIssues {
     copy,
     idPrefix,
     stepByField,
-    includeFieldIdOnCopyItems,
     formatMediaLabel,
   );
   const questions =
     waiting.questions.length === 0
       ? []
-      : unansweredOf(
-          waiting.questions,
-          labelOf,
-          translate,
-          copy,
-          idPrefix,
-          stepByField,
-          includeFieldIdOnCopyItems,
-        );
+      : unansweredOf(waiting.questions, labelOf, translate, copy, idPrefix, stepByField);
   const mergedExtra = mergeExtraItems(extraItems, stepByField);
   const items: readonly RenderErrorInput[] =
     mergedExtra.length === 0
@@ -159,21 +148,17 @@ function blockingOf(
   copy: IssueCopy,
   idPrefix: string,
   stepByField: ReadonlyMap<string, string> | undefined,
-  includeFieldIdOnCopyItems: boolean,
   formatMediaLabel: DeriveIssuesInput['formatMediaLabel'],
 ): readonly RenderErrorInput[] {
   const items: RenderErrorInput[] = [];
   const required: RenderErrorInput[] = [];
   const ruleKeys = new Set<string>();
   const gateKeys = new Set<string>();
-  const copyFieldAttr = (fieldId: string): { readonly fieldId?: string } =>
-    includeFieldIdOnCopyItems ? { fieldId } : {};
 
   for (const blocker of blockers) {
     switch (blocker.kind) {
       case 'required': {
         required.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
           ...stepAttr(stepByField, blocker.fieldId),
           message: declaredText(
@@ -181,6 +166,7 @@ function blockingOf(
             blocker.messageKey,
             blocker.params,
             blocker.paramsWithheld,
+            copy.withheldMessage,
             () => copy.required(labelOf(blocker.fieldId), blocker.rowName),
           ),
         });
@@ -195,7 +181,6 @@ function blockingOf(
         );
         if (message !== undefined) {
           items.push({
-            ...copyFieldAttr(blocker.fieldId),
             targetId: fieldDomId(idPrefix, blocker.fieldId),
             ...stepAttr(stepByField, blocker.fieldId),
             message,
@@ -205,11 +190,15 @@ function blockingOf(
       }
       case 'scale': {
         items.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
           ...stepAttr(stepByField, blocker.fieldId),
-          message: declaredText(translate, blocker.messageKey, undefined, undefined, () =>
-            includeFieldIdOnCopyItems ? labelOf(blocker.fieldId) : blocker.fieldId,
+          message: declaredText(
+            translate,
+            blocker.messageKey,
+            undefined,
+            undefined,
+            copy.withheldMessage,
+            () => labelOf(blocker.fieldId),
           ),
         });
         break;
@@ -219,7 +208,6 @@ function blockingOf(
         const named =
           formatMediaLabel === undefined ? baseLabel : formatMediaLabel(baseLabel, blocker);
         items.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
           ...stepAttr(stepByField, blocker.fieldId),
           message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
@@ -228,7 +216,6 @@ function blockingOf(
       }
       case 'rowCount': {
         items.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: fieldDomId(idPrefix, blocker.fieldId),
           ...stepAttr(stepByField, blocker.fieldId),
           message: copy.rowCount(
@@ -244,7 +231,6 @@ function blockingOf(
       }
       case 'invalidOption': {
         items.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
           ...stepAttr(stepByField, blocker.fieldId),
           message: copy.invalidValue(labelOf(blocker.fieldId)),
@@ -253,7 +239,6 @@ function blockingOf(
       }
       case 'unavailableOption': {
         items.push({
-          ...copyFieldAttr(blocker.fieldId),
           targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
           ...stepAttr(stepByField, blocker.fieldId),
           message: declaredText(
@@ -261,6 +246,7 @@ function blockingOf(
             blocker.messageKey,
             blocker.params,
             blocker.paramsWithheld,
+            copy.withheldMessage,
             () => copy.unavailableOption(labelOf(blocker.fieldId)),
           ),
         });
@@ -270,11 +256,12 @@ function blockingOf(
         items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
         for (const reason of blocker.reasons) {
           items.push({
-            message: translateWithMeta(
+            message: translateMessage(
               translate,
               reason.messageKey,
               reason.params,
               reason.paramsWithheld,
+              copy.withheldMessage,
             ),
           });
         }
@@ -283,11 +270,12 @@ function blockingOf(
       case 'gate': {
         gateKeys.add(gateKeyOf(blocker.gateId, blocker.itemId));
         items.push({
-          message: translateWithMeta(
+          message: translateMessage(
             translate,
             blocker.messageKey,
             blocker.params,
             blocker.paramsWithheld,
+            copy.withheldMessage,
           ),
         });
         break;
@@ -302,11 +290,12 @@ function blockingOf(
                 targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
                 ...stepAttr(stepByField, blocker.fieldId),
               }),
-          message: translateWithMeta(
+          message: translateMessage(
             translate,
             blocker.messageKey,
             blocker.params,
             blocker.paramsWithheld,
+            copy.withheldMessage,
           ),
         });
         break;
@@ -329,22 +318,24 @@ function blockingOf(
       case 'deferred':
         if (ruleKeys.has(ruleKeyOf(error.ruleId, error.messageKey))) break;
         items.push({
-          message: translateWithMeta(
+          message: translateMessage(
             translate,
             error.messageKey,
             error.params,
             error.paramsWithheld,
+            copy.withheldMessage,
           ),
         });
         break;
       case 'gate':
         if (gateKeys.has(gateKeyOf(error.gateId, error.itemId))) break;
         items.push({
-          message: translateWithMeta(
+          message: translateMessage(
             translate,
             error.messageKey,
             error.params,
             error.paramsWithheld,
+            copy.withheldMessage,
           ),
         });
         break;
@@ -377,11 +368,9 @@ function unansweredOf(
   copy: IssueCopy,
   idPrefix: string,
   stepByField: ReadonlyMap<string, string> | undefined,
-  includeFieldIdOnCopyItems: boolean,
 ): readonly RenderErrorInput[] {
   const waitingCopy = copy.notAnswered ?? copy.required;
   return blockers.map((blocker) => ({
-    ...(includeFieldIdOnCopyItems ? { fieldId: blocker.fieldId } : {}),
     targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
     ...stepAttr(stepByField, blocker.fieldId),
     message: declaredText(
@@ -389,6 +378,7 @@ function unansweredOf(
       blocker.messageKey,
       blocker.params,
       blocker.paramsWithheld,
+      copy.withheldMessage,
       () => waitingCopy(labelOf(blocker.fieldId), blocker.rowName),
     ),
   }));
@@ -420,27 +410,17 @@ function stepAttr(
   return stepId === undefined ? {} : { stepId };
 }
 
-function translateWithMeta(
-  translate: RenderTranslate,
-  messageKey: string,
-  params: Readonly<Record<string, WireValue>> | undefined,
-  paramsWithheld: true | undefined,
-): string {
-  return paramsWithheld === true
-    ? translate(messageKey, params, { paramsWithheld: true })
-    : translate(messageKey, params);
-}
-
 function declaredText(
   translate: RenderTranslate,
   messageKey: string | undefined,
   params: Readonly<Record<string, WireValue>> | undefined,
   paramsWithheld: true | undefined,
+  withheldMessage: () => string,
   fallback: () => string,
 ): string {
   return messageKey === undefined
     ? fallback()
-    : translateWithMeta(translate, messageKey, params, paramsWithheld);
+    : translateMessage(translate, messageKey, params, paramsWithheld, withheldMessage);
 }
 
 function labelReaderOf(

@@ -358,7 +358,7 @@ for (const repair of notCausalRepairs(verification, compiled.schema)) {
 }
 ```
 
-- **`FIELD_PALETTE`**: Derived directly from the compiler's primitive/control matrix. Each entry lists `needs` (`options`, `moneyDomain`, `rowKey`, `members`) so your UI can collect required settings before dispatching `addField` or `addRecordArray`.
+- **`FIELD_PALETTE`**: Derived directly from the compiler's primitive/control matrix. Each entry lists `needs` (`options`, `moneyDomain`, `rowKey`, `members`, `covers`) so your UI can collect required settings before dispatching `addField` or `addRecordArray`. When `needs.options` is `true`, the entry also carries `optionCodeKind` (`'text'`, `'ordinal'`, `'boolean'`, or `'amount'`) so your UI knows which `options[].code` format the declaration admits.
 - **`fieldCards(document, context)` & `unattachedDiagnostics`**: Group field declarations, diagnostics, and translation gaps per field in a single `O(F + D + G)` pass so editors can render inline error badges on each field card. `messageCardFieldIds(document)` builds the matching message-key-to-field-id index once for projections that resolve many keys, including copied-text rows whose missing-locale gap has already been filled.
 - **`layoutIndex(document)`**: Indexes the layout tree from the compiler's `readLayout`, exposing `root`, `nodes` (depth-first), `groups`, `placements`, `wizard`, `nodeAt(path)`, and `placementOf(fieldId)` with child-index paths ready for layout commands. Unknown layout shapes appear as `kind: 'unknown'` so users can inspect and fix them.
 

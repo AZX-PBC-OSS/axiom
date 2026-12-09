@@ -1,4 +1,10 @@
-import { renderValueText, useForm, useFormState, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  renderValueText,
+  translateMessage,
+  useForm,
+  useFormState,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
 import type { Proposal, RenderTranslate, ValueDisplay, WriteProposal } from '@azx-pbc/axiom-react';
 import { assertNever, canonicalizeRestricted, toEngineOperations } from '@azx-pbc/axiom-runtime';
 import type {
@@ -17,7 +23,6 @@ import { LocaleContext, useHostCopy } from './copy.js';
 import { labelKeysOf } from './field-labels.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
-import { translateMessage } from './translate-message.js';
 
 /**
  * The confirmation journey on the device: the same protocol the Web example mounts, painted with

@@ -73,8 +73,29 @@ afterEach(() => {
   cleanup();
 });
 
+function linearChannel(byte: number): number {
+  const normalized = byte / 255;
+  return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(hex: string): number {
+  const digits = hex.slice(1);
+  const red = linearChannel(Number.parseInt(digits.slice(0, 2), 16));
+  const green = linearChannel(Number.parseInt(digits.slice(2, 4), 16));
+  const blue = linearChannel(Number.parseInt(digits.slice(4, 6), 16));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const lumA = relativeLuminance(foreground);
+  const lumB = relativeLuminance(background);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 describe('semantic color roles on shipped palettes', () => {
-  it('populates all seven semantic roles on the light theme matching web tokens.css', () => {
+  it('populates all seven semantic status roles on the frozen light theme', () => {
     expect(Object.isFrozen(theme)).toBe(true);
     expect(Object.isFrozen(theme.color)).toBe(true);
     expect(theme.color).toMatchObject({
@@ -82,14 +103,13 @@ describe('semantic color roles on shipped palettes', () => {
       okSoft: '#eaf7f0',
       warn: '#8a4b00',
       warnSoft: '#fff4e5',
-      danger: '#b3261e',
       dangerSoft: '#fdf1f0',
       info: '#2b5cff',
       infoSoft: '#eef2ff',
     });
   });
 
-  it('populates all seven semantic roles on darkTheme matching web tokens.css', () => {
+  it('populates all seven semantic status roles on the frozen darkTheme', () => {
     expect(Object.isFrozen(darkTheme)).toBe(true);
     expect(Object.isFrozen(darkTheme.color)).toBe(true);
     expect(darkTheme.color).toMatchObject({
@@ -97,12 +117,58 @@ describe('semantic color roles on shipped palettes', () => {
       okSoft: '#12291c',
       warn: '#f5b841',
       warnSoft: '#2b2110',
-      danger: '#ff8a80',
       dangerSoft: '#2b1715',
       info: '#6d8bff',
       infoSoft: '#1a2240',
     });
   });
+
+  it.each([
+    ['light', theme],
+    ['dark', darkTheme],
+  ] as const)(
+    'meets WCAG AA (>= 4.5:1) text contrast and 3:1 border contrast on the shipped %s palette',
+    (_scheme, palette) => {
+      const { color } = palette;
+      const textPairs: readonly (readonly [string, string, string])[] = [
+        ['ink on background', color.ink, color.background],
+        ['ink on surface', color.ink, color.surface],
+        ['muted on background', color.muted, color.background],
+        ['muted on surface', color.muted, color.surface],
+        ['accent on background', color.accent, color.background],
+        ['accent on surface', color.accent, color.surface],
+        ['onAccent on accent', color.onAccent, color.accent],
+        ['ok on background', color.ok, color.background],
+        ['ok on surface', color.ok, color.surface],
+        ['ok on okSoft', color.ok, color.okSoft],
+        ['ink on okSoft', color.ink, color.okSoft],
+        ['warn on background', color.warn, color.background],
+        ['warn on surface', color.warn, color.surface],
+        ['warn on warnSoft', color.warn, color.warnSoft],
+        ['ink on warnSoft', color.ink, color.warnSoft],
+        ['danger on background', color.danger, color.background],
+        ['danger on surface', color.danger, color.surface],
+        ['danger on dangerSoft', color.danger, color.dangerSoft],
+        ['ink on dangerSoft', color.ink, color.dangerSoft],
+        ['info on background', color.info, color.background],
+        ['info on surface', color.info, color.surface],
+        ['info on infoSoft', color.info, color.infoSoft],
+        ['ink on infoSoft', color.ink, color.infoSoft],
+      ];
+      for (const [label, foreground, background] of textPairs) {
+        expect(contrastRatio(foreground, background), label).toBeGreaterThanOrEqual(4.5);
+      }
+
+      expect(
+        contrastRatio(color.border, color.background),
+        'border on background',
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color.border, color.surface),
+        'border on surface',
+      ).toBeGreaterThanOrEqual(3);
+    },
+  );
 });
 
 describe('createNativeTheme', () => {

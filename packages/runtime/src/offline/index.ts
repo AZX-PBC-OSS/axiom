@@ -1,7 +1,7 @@
 import { canonicalHash, canonicalHashOwned, copyRestricted } from '../canonical/jcs.js';
 import { objectShapeViolation, prototypeOf, setOwn } from '../canonical/restricted.js';
 import { AxiomError } from '../model/errors.js';
-import { normalizeReportFieldRefs } from '../model/normalize-report.js';
+import { normalizeSealedReportFieldRefs } from '../model/normalize-report.js';
 import type { DatasetDigestMismatch } from '../lookup/digest.js';
 import type { CompiledSchema } from '../model/schema.js';
 import type { EvaluationReport, LookupTableDocument } from '../model/types.js';
@@ -467,7 +467,7 @@ export function readSealedReport(value: unknown): SealedReportAdmission {
   // round-trip without weakening `copyRestricted` for any other `undefined` property.
   let copied: unknown;
   try {
-    copied = copyRestricted(normalizeReportFieldRefs(value));
+    copied = copyRestricted(normalizeSealedReportFieldRefs(value));
   } catch (error) {
     if (!(error instanceof AxiomError)) throw error;
     return { ok: false, refusal: refusalOf(error) };

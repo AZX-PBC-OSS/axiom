@@ -65,6 +65,17 @@ describe('examples/studio App scheme synchronisation', () => {
     expect(root.getAttribute('data-ax-density')).toBe('compact');
     expect(root.getAttribute('data-density')).toBe('compact');
   });
+
+  it('preserves a host scheme written after mount when Studio unmounts', () => {
+    const root = document.documentElement;
+    root.setAttribute('data-ax-scheme', 'dark');
+    const { unmount } = render(<App />);
+    expect(root.getAttribute('data-ax-scheme')).toBe('auto');
+
+    root.setAttribute('data-ax-scheme', 'light');
+    unmount();
+    expect(root.getAttribute('data-ax-scheme')).toBe('light');
+  });
 });
 
 describe('Studio settings state', () => {

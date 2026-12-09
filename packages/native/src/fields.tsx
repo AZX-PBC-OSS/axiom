@@ -2,6 +2,7 @@ import {
   renderDisplayText,
   renderFieldText,
   renderValueText,
+  translateMessage,
   useAsyncOptions,
   useBindingAttempt,
   useBufferedInput,
@@ -61,7 +62,6 @@ import { useHostCopy } from './copy.js';
 import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
 import { createHostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
-import { translateMessage } from './translate-message.js';
 import { useHostActions } from './host.js';
 import type {
   BarcodeScanRequest,

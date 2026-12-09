@@ -151,6 +151,7 @@ export function submissionVerdict(
     const values = projectSubmission(compiled, input, {
       report: reportBody,
       access: evaluation.snapshotAccess(),
+      window: accessWindow,
       ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
     });
     return {

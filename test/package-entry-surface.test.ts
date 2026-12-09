@@ -152,6 +152,7 @@ const REACT_ROOT_EXPORTS = [
   'DEFAULT_OPTION_PAGE_SIZE',
   'FormErrorBoundary',
   'FormProvider',
+  'InvalidTimeslotClockProjectionError',
   'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
   'deriveIssueItems',
@@ -160,6 +161,7 @@ const REACT_ROOT_EXPORTS = [
   'fieldDomId',
   'fieldErrorId',
   'fieldStepMap',
+  'formatTimeslotClockMinutes',
   'formatValueFromDisplay',
   'freeNaturalKey',
   'getInputHints',
@@ -172,6 +174,7 @@ const REACT_ROOT_EXPORTS = [
   'renderRowName',
   'renderValueText',
   'seededIdFactory',
+  'translateMessage',
   'useAsyncOptions',
   'useBindingAttempt',
   'useBufferedInput',
@@ -207,6 +210,7 @@ const REACT_ROOT_EXPORTS = [
   'useWarnings',
   'useWatch',
   'useWizard',
+  'validateTimeslotClockProjection',
 ] as const;
 
 /**
