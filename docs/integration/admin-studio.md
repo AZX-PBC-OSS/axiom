@@ -38,7 +38,7 @@ In production studios, pass your currently published compiled artifact as the ba
 
 ## 2. Edit documents through atomic commands
 
-Every change goes through `store.dispatch(command, context?)` for a single command or `store.dispatchAll(commands, context?)` for an atomic multi-command batch (such as the command lists returned by `@azx-pbc/axiom-form-builder`'s `commandsForRule` and `commandsForInspectorChange`). Each call either commits cleanly as one undoable step (checking, compiling, and notifying subscribers once for the whole batch) or refuses with a structured error, rolling back the entire batch and leaving both the document and undo history unchanged. Passing an empty list to `dispatchAll([])` is a no-op that returns the current state without pushing history or firing listeners.
+Every change goes through `store.dispatch(command, context?)` for a single command or `store.dispatchAll(commands, context?)` for an atomic multi-command batch (such as the command list returned by `@azx-pbc/axiom-form-builder`'s `commandsForRule` or `commandsForInspectorChange(...).commands`). Each call either commits cleanly as one undoable step (checking, compiling, and notifying subscribers once for the whole batch), returns the previous state with no new history step or subscriber notification when the batch is empty (`dispatchAll([])`) or produces no net document change, or refuses with a structured error, rolling back the entire batch and leaving both the document and undo history unchanged.
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';

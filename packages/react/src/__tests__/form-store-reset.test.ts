@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createCancellationPort } from '@azx-pbc/axiom-runtime';
+import { AxiomError, createCancellationPort, createEngine } from '@azx-pbc/axiom-runtime';
 import type { AccessEntry, CompiledSchema, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
+import { fieldFacts } from '../store/fields.js';
+import { resolveSessionInputs } from '../store/inputs.js';
+import { basisMatcherFor, formBasisMatcher } from '../store/option-lifecycle.js';
 import { OptionPages } from '../store/option-pages.js';
 import type { OptionRequest } from '../store/option-pages.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
@@ -239,5 +242,225 @@ describe('FormStore.reset', () => {
       expect(refused).toMatchObject({ outcome: 'refused', code: 'STALE_BASIS' });
     }
     release();
+  });
+
+  it('commits a staged proposal when the first option consumer mounts after reset() and avoids spurious fresh-session re-derivation', () => {
+    let resolveLoad: ((page: OptionPage) => void) | undefined;
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' },
+        access: ADVANCED_ACCESS,
+        optionSources: {
+          s_choice: () =>
+            new Promise<OptionPage>((resolve) => {
+              resolveLoad = resolve;
+            }),
+        },
+      },
+      'test',
+    );
+
+    let publishes = 0;
+    store.observePublishes(() => {
+      publishes += 1;
+    });
+
+    // Fresh session: retaining and starting the first option load before any page settles
+    // changes no option domain and must not re-open the engine or emit a spurious publish.
+    const releaseFresh = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 20);
+    expect(publishes).toBe(0);
+    releaseFresh();
+
+    // Reset with no retained entries, stage a proposal, then mount an option consumer before
+    // applying the proposal: empty domains must stay canonical so the proposal commits cleanly.
+    store.reset({ ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' });
+    publishes = 0;
+    const proposal = store.propose([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_other' },
+        value: 'confirmed-after-reset',
+        origin: 'user',
+      },
+    ]);
+    expect(proposal.outcome).toBe('proposed');
+    if (proposal.outcome !== 'proposed') return;
+
+    const releasePostReset = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 20);
+    expect(publishes).toBe(0);
+
+    const applied = store.applyProposal(proposal);
+    expect(applied.outcome).toBe('committed');
+    expect(store.getFieldProps('f_other').value).toBe('confirmed-after-reset');
+
+    // Reset again while an option consumer is already retained, stage another proposal, and
+    // re-ensure before applying: both empty-domain reset arms behave identically.
+    store.reset({ ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' });
+    publishes = 0;
+    const secondProposal = store.propose([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_other' },
+        value: 'confirmed-with-retained',
+        origin: 'user',
+      },
+    ]);
+    expect(secondProposal.outcome).toBe('proposed');
+    if (secondProposal.outcome !== 'proposed') return;
+
+    store.ensureOptions('f_choice', undefined, 20);
+    expect(publishes).toBe(0);
+    expect(store.applyProposal(secondProposal).outcome).toBe('committed');
+    expect(store.getFieldProps('f_other').value).toBe('confirmed-with-retained');
+
+    resolveLoad?.({ items: [{ value: 'c-a', labelKey: 'option.a' }], nextCursor: null });
+    releasePostReset();
+  });
+
+  it('propose() with an env recordDate operation filters stale loaded option domains', async () => {
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' },
+        access: ADVANCED_ACCESS,
+        env: { recordDate: '2026-03-01' },
+        optionSources: {
+          s_choice: () =>
+            Promise.resolve({
+              items: [{ value: 'c-a', labelKey: 'option.a' }],
+              nextCursor: null,
+            }),
+        },
+      },
+      'test',
+    );
+    const release = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 20);
+    for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+
+    store.handle().setValue('f_choice', 'c-b');
+    expect(
+      store.getFormSummary().errors.filter((error) => error.kind === 'invalid-value'),
+    ).toHaveLength(1);
+
+    const proposal = store.propose([{ kind: 'env', env: { recordDate: '2026-04-01' } }]);
+    expect(proposal.outcome).toBe('proposed');
+    if (proposal.outcome === 'proposed') {
+      expect(
+        proposal.candidate.form.blockers.filter((blocker) => blocker.kind === 'invalidOption'),
+      ).toHaveLength(0);
+      expect(store.applyProposal(proposal).outcome).toBe('committed');
+      expect(
+        store.getFormSummary().errors.filter((error) => error.kind === 'invalid-value'),
+      ).toHaveLength(0);
+    }
+    release();
+  });
+
+  it('notifies option page listeners after session publish completes on reset and reconciliation', async () => {
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' },
+        access: ADVANCED_ACCESS,
+        optionSources: {
+          s_choice: (request) =>
+            Promise.resolve({
+              items: [{ value: `c-${String(request.dependsOn['f_kind'])}`, labelKey: 'option.a' }],
+              nextCursor: null,
+            }),
+        },
+      },
+      'test',
+    );
+    const release = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 20);
+    for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+
+    const order: string[] = [];
+    store.observePublishes(() => {
+      order.push(`publish:${String(store.getFieldProps('f_kind').value)}`);
+    });
+    const unsubscribePages = store.subscribeOptionPages(() => {
+      order.push(`option-pages:${String(store.getFieldProps('f_kind').value)}`);
+    });
+
+    store.handle().setValue('f_kind', 'b');
+    expect(order).toEqual(['publish:b', 'option-pages:b']);
+
+    order.length = 0;
+    store.reset({ ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a' });
+    expect(order).toEqual(['publish:a', 'option-pages:a']);
+
+    unsubscribePages();
+    release();
+  });
+
+  it('basisMatcherFor returns false for a disappeared row and throws on real derivation defects', () => {
+    const facts = fieldFacts(ADVANCED_SCHEMA.fields);
+    const engine = createEngine(ADVANCED_SCHEMA, {
+      input: {
+        values: {
+          ...ADVANCED_VALUES,
+          f_rows: [{ f_row_id: 'r0', f_row_kind: 'a', f_row_choice: 'c-a', f_row_value: 'v' }],
+        },
+        access: ADVANCED_ACCESS,
+      },
+    });
+    const inputs = resolveSessionInputs({ access: ADVANCED_ACCESS });
+    const matcher = basisMatcherFor(facts, ADVANCED_SCHEMA.schemaId, engine, inputs);
+    const dummyBasis = {
+      fieldId: 'f_row_choice',
+      rowKey: 'r_gone',
+      sourceId: 's_row_choice',
+      dependsOn: { f_row_kind: 'a' },
+      readable: true,
+      signature: 'sig',
+    };
+
+    // An unaddressed row cleanly reports a non-matching basis.
+    expect(
+      matcher({
+        key: 'f_row_choice@r_gone',
+        fieldId: 'f_row_choice',
+        rowKey: 'r_gone',
+        basis: dummyBasis,
+      }),
+    ).toBe(false);
+
+    // Real derivation defects (undeclared field, field with no host source, or missing dependency
+    // entry in form state) throw loudly instead of being swallowed as silent resets.
+    expect(() =>
+      matcher({
+        key: 'f_unknown',
+        fieldId: 'f_unknown',
+        basis: { ...dummyBasis, fieldId: 'f_unknown' },
+      }),
+    ).toThrow(AxiomError);
+    expect(() =>
+      matcher({
+        key: 'f_other',
+        fieldId: 'f_other',
+        basis: { ...dummyBasis, fieldId: 'f_other' },
+      }),
+    ).toThrow(AxiomError);
+
+    const baseForm = engine.getFormState();
+    const brokenForm = {
+      ...baseForm,
+      fields: baseForm.fields.filter((field) => field.fieldId !== 'f_row_kind'),
+    };
+    const brokenMatcher = formBasisMatcher(facts, ADVANCED_SCHEMA.schemaId, brokenForm, undefined);
+    expect(() =>
+      brokenMatcher({
+        key: 'f_row_choice@r0',
+        fieldId: 'f_row_choice',
+        rowKey: 'r0',
+        basis: { ...dummyBasis, rowKey: 'r0' },
+      }),
+    ).toThrow(AxiomError);
   });
 });

@@ -230,6 +230,7 @@ function itemMemberPresence(
   rowKey: string | number,
 ): Presence {
   if (state.accessWindow.isRedacted({ fieldId: memberField.fieldId, rowKey })) {
+    state.reader.noteRedactedInput();
     return 'redacted';
   }
   const computed =
@@ -304,6 +305,9 @@ function requiredRuleOutcome(state: EvaluationState, rule: CompiledRule): Outcom
     const status = andAll(results.map((result) => result.status));
     if (status === 'FAIL') return 'PASS';
     if (status === 'DEFERRED') {
+      if (rule.fieldId !== undefined && state.accessWindow.isRedacted({ fieldId: rule.fieldId })) {
+        state.reader.noteRedactedInput();
+      }
       state.reader.noteDeferredInput();
       return 'DEFERRED';
     }
@@ -327,6 +331,7 @@ function requiredRuleOutcome(state: EvaluationState, rule: CompiledRule): Outcom
   if (arrayId === undefined) return andAll(outcomes);
   if (state.accessWindow.isRedacted({ fieldId: arrayId })) {
     state.reader.noteDeferredInput();
+    state.reader.noteRedactedInput();
     outcomes.push('DEFERRED');
     return andAll(outcomes);
   }

@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { Server, ServerResponse } from 'node:http';
@@ -5,6 +6,35 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStaticServer } from '../../e2e/serve.js';
+
+function hasRawTerminalControl(text: string): boolean {
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    if (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x061c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countOpenFileDescriptors(): number | undefined {
+  for (const fdDir of ['/dev/fd', '/proc/self/fd']) {
+    try {
+      return readdirSync(fdDir).length;
+    } catch {
+      // Try the next POSIX descriptor table.
+    }
+  }
+  return undefined;
+}
 
 interface HttpResult {
   readonly status: number;
@@ -38,19 +68,34 @@ async function closeServer(server: Server): Promise<void> {
 
 function rawGet(port: number, rawPath: string): Promise<HttpResult> {
   return new Promise<HttpResult>((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path: rawPath, method: 'GET' }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      response.on('end', () => {
-        resolve({
-          status: response.statusCode ?? 0,
-          contentType: response.headers['content-type'],
-          body: Buffer.concat(chunks).toString('utf8'),
+    let result: HttpResult | undefined;
+    let closed = false;
+    const finish = (): void => {
+      if (result !== undefined && closed) {
+        resolve(result);
+      }
+    };
+    const req = request(
+      { host: '127.0.0.1', port, path: rawPath, method: 'GET', agent: false },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
         });
-      });
-      response.on('error', reject);
+        response.on('end', () => {
+          result = {
+            status: response.statusCode ?? 0,
+            contentType: response.headers['content-type'],
+            body: Buffer.concat(chunks).toString('utf8'),
+          };
+          finish();
+        });
+        response.on('error', reject);
+      },
+    );
+    req.once('close', () => {
+      closed = true;
+      finish();
     });
     req.on('error', reject);
     req.end();
@@ -231,29 +276,69 @@ describe('the Storybook static server path and symlink containment', () => {
 
   it('returns 500 and logs operational filesystem errors instead of masking them as 404', async () => {
     const stderrLines: string[] = [];
-    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
       stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
       return true;
     });
+    try {
+      const failed = await rawGet(port, '/loop-a');
+      expect(failed.status).toBe(500);
+      expect(failed.body).toBe('internal server error');
+      expect(stderrLines.join('')).toContain('ELOOP');
+      expect(stderrLines.join('')).toContain('loop-a');
 
-    const failed = await rawGet(port, '/loop-a');
-    expect(failed.status).toBe(500);
-    expect(failed.body).toBe('internal server error');
-    expect(stderrLines.join('')).toContain('ELOOP');
-    expect(stderrLines.join('')).toContain('loop-a');
+      // A non-missing filesystem error must leave the server healthy for subsequent requests.
+      const healthy = await rawGet(port, '/');
+      expect(healthy).toEqual({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: '<h1>storybook</h1>',
+      });
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
 
-    // A non-missing filesystem error must leave the server healthy for subsequent requests.
-    const healthy = await rawGet(port, '/');
-    expect(healthy).toEqual({
-      status: 200,
-      contentType: 'text/html; charset=utf-8',
-      body: '<h1>storybook</h1>',
+  it('escapes terminal and bidi controls in stderr diagnostics for failing request paths', async () => {
+    const stderrLines: string[] = [];
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+      return true;
     });
+    try {
+      // Exceeds POSIX NAME_MAX (255 bytes) so `realpath` fails with ENAMETOOLONG and includes
+      // the decoded path in both the server diagnostic and Node's error message.
+      const hostilePath = `/%1b%5B2J%0d%0a%7f%c2%9b%d8%9c%e2%80%ae%e2%81%a6${'a'.repeat(300)}`;
+      const failed = await rawGet(port, hostilePath);
+      expect(failed.status).toBe(500);
+      expect(failed.body).toBe('internal server error');
+
+      const output = stderrLines.join('');
+      expect(output.endsWith('\n')).toBe(true);
+      const bodyWithoutTrailingNewline = output.slice(0, -1);
+      expect(hasRawTerminalControl(bodyWithoutTrailingNewline)).toBe(false);
+      expect(bodyWithoutTrailingNewline).toContain('ENAMETOOLONG');
+      expect(bodyWithoutTrailingNewline).toContain('<1b>[2J');
+      expect(bodyWithoutTrailingNewline).toContain('<0d><0a>');
+      expect(bodyWithoutTrailingNewline).toContain('<7f>');
+      expect(bodyWithoutTrailingNewline).toContain('<9b>');
+      expect(bodyWithoutTrailingNewline).toContain('<61c>');
+      expect(bodyWithoutTrailingNewline).toContain('<202e>');
+      expect(bodyWithoutTrailingNewline).toContain('<2066>');
+    } finally {
+      stderrSpy.mockRestore();
+    }
   });
 
   it('releases file streams cleanly across repeated mid-body client cancellations', async () => {
+    const openFdsBefore = countOpenFileDescriptors();
+    if (process.platform !== 'win32') {
+      expect(openFdsBefore).toBeDefined();
+    }
+
     const cancelServer = createStaticServer(root);
     const cancelPort = await listenEphemeral(cancelServer);
+    let serverClosed = false;
     try {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const serverResponseClosed = new Promise<void>((resolve) => {
@@ -275,14 +360,30 @@ describe('the Storybook static server path and symlink containment', () => {
         contentType: 'text/javascript; charset=utf-8',
         body: 'export const ok = true;\n',
       });
-    } finally {
+
       await closeServer(cancelServer);
+      serverClosed = true;
+
+      const openFdsAfter = countOpenFileDescriptors();
+      if (openFdsBefore !== undefined && openFdsAfter !== undefined) {
+        expect(openFdsAfter).toBeLessThanOrEqual(openFdsBefore + 1);
+      }
+    } finally {
+      if (!serverClosed) {
+        await closeServer(cancelServer);
+      }
     }
   });
 
   it('releases handles and skips streaming across repeated pre-first-chunk client cancellations', async () => {
+    const openFdsBefore = countOpenFileDescriptors();
+    if (process.platform !== 'win32') {
+      expect(openFdsBefore).toBeDefined();
+    }
+
     const cancelServer = createStaticServer(root);
     const cancelPort = await listenEphemeral(cancelServer);
+    let serverClosed = false;
     const stderrLines: string[] = [];
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
       stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
@@ -298,9 +399,6 @@ describe('the Storybook static server path and symlink containment', () => {
     process.on('uncaughtException', onUncaught);
     process.on('unhandledRejection', onUnhandled);
     try {
-      const fileHandlesBefore = process
-        .getActiveResourcesInfo()
-        .filter((resource) => resource === 'FileHandle').length;
       const responses: ServerResponse[] = [];
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const result = await abortBeforeFirstChunk(cancelServer, cancelPort, '/large.bin');
@@ -316,12 +414,17 @@ describe('the Storybook static server path and symlink containment', () => {
         body: 'export const ok = true;\n',
       });
 
+      // Close the ephemeral server so its listening and accepted sockets release before reading
+      // the OS descriptor table; leaked file handles remain open past `server.close()`.
+      await closeServer(cancelServer);
+      serverClosed = true;
+
       // None of the aborted pre-pipe responses should have proceeded to write headers, leak file
       // descriptors, or report errors.
-      const fileHandlesAfter = process
-        .getActiveResourcesInfo()
-        .filter((resource) => resource === 'FileHandle').length;
-      expect(fileHandlesAfter).toBe(fileHandlesBefore);
+      const openFdsAfter = countOpenFileDescriptors();
+      if (openFdsBefore !== undefined && openFdsAfter !== undefined) {
+        expect(openFdsAfter).toBeLessThanOrEqual(openFdsBefore + 1);
+      }
       expect(responses.every((res) => !res.headersSent)).toBe(true);
       expect(stderrLines).toEqual([]);
       expect(uncaught).toEqual([]);
@@ -329,7 +432,9 @@ describe('the Storybook static server path and symlink containment', () => {
       process.off('uncaughtException', onUncaught);
       process.off('unhandledRejection', onUnhandled);
       stderrSpy.mockRestore();
-      await closeServer(cancelServer);
+      if (!serverClosed) {
+        await closeServer(cancelServer);
+      }
     }
   });
 

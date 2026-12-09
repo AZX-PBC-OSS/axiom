@@ -987,4 +987,247 @@ describe('paramsWithheld separates access redaction from server-tier DEFERRED co
     expect(itemRedacted?.params).toBeUndefined();
     expect(itemRedacted?.paramsWithheld).toBe(true);
   });
+
+  it('sets paramsWithheld on gate items when required_in reaches host redaction, but not when it reaches a server-tier compute', () => {
+    const requiredIn = (stepId: string): ExprNode => ({
+      kind: 'call',
+      op: 'required_in',
+      args: [str(stepId)],
+    });
+    const gateSchema: CompiledSchema = {
+      schemaId: 'params_gate_required_in_redaction_vs_server_compute',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_redacted_field', primitive: 'string', control: 'text' },
+        { fieldId: 'f_seed', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_server_field', primitive: 'integer', control: 'integer' },
+        {
+          fieldId: 'f_redacted_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_r_id' },
+          fields: [
+            { fieldId: 'f_r_id', primitive: 'string', control: 'text' },
+            { fieldId: 'f_r_secret', primitive: 'string', control: 'text' },
+          ],
+        },
+        {
+          fieldId: 'f_server_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_s_id' },
+          fields: [
+            { fieldId: 'f_s_id', primitive: 'string', control: 'text' },
+            { fieldId: 'f_s_qty', primitive: 'integer', control: 'integer' },
+            { fieldId: 'f_s_total', primitive: 'integer', control: 'integer' },
+          ],
+        },
+        {
+          fieldId: 'f_whole_redacted_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_w_id' },
+          fields: [
+            { fieldId: 'f_w_id', primitive: 'string', control: 'text' },
+            { fieldId: 'f_w_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'step',
+          stepId: 's_redacted_field',
+          titleKey: 'step.redacted_field',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_redacted_field', colSpan: 1 }],
+        },
+        {
+          kind: 'step',
+          stepId: 's_server_field',
+          titleKey: 'step.server_field',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_server_field', colSpan: 1 }],
+        },
+        {
+          kind: 'step',
+          stepId: 's_redacted_item',
+          titleKey: 'step.redacted_item',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_redacted_rows', colSpan: 1 }],
+        },
+        {
+          kind: 'step',
+          stepId: 's_server_item',
+          titleKey: 'step.server_item',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_server_rows', colSpan: 1 }],
+        },
+        {
+          kind: 'step',
+          stepId: 's_redacted_array',
+          titleKey: 'step.redacted_array',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_whole_redacted_rows', colSpan: 1 }],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_compute_server_field',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_server_field',
+          evaluateOn: 'server',
+          expr: { kind: 'call', op: '*', args: [path('f_seed'), int(2)] },
+        },
+        {
+          ruleId: 'r_compute_server_item',
+          kind: 'compute',
+          scope: 'item',
+          fieldId: 'f_server_rows',
+          targetFieldId: 'f_s_total',
+          evaluateOn: 'server',
+          expr: { kind: 'call', op: '*', args: [path('$it.f_s_qty'), int(10)] },
+        },
+        {
+          ruleId: 'r_req_redacted_field',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_redacted_field',
+          evaluateOn: 'client',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_req_server_field',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_server_field',
+          evaluateOn: 'client',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_req_redacted_item',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_redacted_rows',
+          targetFieldId: 'f_r_secret',
+          evaluateOn: 'client',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_req_server_item',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_server_rows',
+          targetFieldId: 'f_s_total',
+          evaluateOn: 'client',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_req_redacted_array',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_whole_redacted_rows',
+          targetFieldId: 'f_w_note',
+          evaluateOn: 'client',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'gate.blocked',
+          expr: bool(true),
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'g_direct_redacted',
+                messageKey: 'gate.item.direct',
+                expr: bool(false),
+                params: { secret: path('f_redacted_field') },
+              },
+              {
+                itemId: 'g_fold_redacted_field',
+                messageKey: 'gate.item.redacted_field',
+                expr: bool(false),
+                params: { pending: requiredIn('s_redacted_field') },
+              },
+              {
+                itemId: 'g_fold_server_field',
+                messageKey: 'gate.item.server_field',
+                expr: bool(false),
+                params: { pending: requiredIn('s_server_field') },
+              },
+              {
+                itemId: 'g_fold_redacted_item',
+                messageKey: 'gate.item.redacted_item',
+                expr: bool(false),
+                params: { pending: requiredIn('s_redacted_item') },
+              },
+              {
+                itemId: 'g_fold_server_item',
+                messageKey: 'gate.item.server_item',
+                expr: bool(false),
+                params: { pending: requiredIn('s_server_item') },
+              },
+              {
+                itemId: 'g_fold_redacted_array',
+                messageKey: 'gate.item.redacted_array',
+                expr: bool(false),
+                params: { pending: requiredIn('s_redacted_array') },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const report = evaluate(
+      gateSchema,
+      {
+        values: {
+          f_seed: 3,
+          f_redacted_rows: [{ f_r_id: 'r1', f_r_secret: 'classified' }],
+          f_server_rows: [{ f_s_id: 's1', f_s_qty: 4 }],
+          f_whole_redacted_rows: [{ f_w_id: 'w1', f_w_note: 'held' }],
+        },
+        redacted: [
+          { fieldId: 'f_redacted_field' },
+          { fieldId: 'f_r_secret', rowKey: 'r1' },
+          { fieldId: 'f_whole_redacted_rows' },
+        ],
+      },
+      { tier: 'client' },
+    );
+    expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+
+    const gateReport = report.gates?.['r_gate'];
+    if (gateReport === undefined || !('items' in gateReport)) {
+      throw new Error('expected active gate report');
+    }
+    const itemById = new Map(gateReport.items.map((item) => [item.itemId, item] as const));
+
+    expect(itemById.get('g_direct_redacted')?.params).toBeUndefined();
+    expect(itemById.get('g_direct_redacted')?.paramsWithheld).toBe(true);
+
+    expect(itemById.get('g_fold_redacted_field')?.params).toBeUndefined();
+    expect(itemById.get('g_fold_redacted_field')?.paramsWithheld).toBe(true);
+
+    expect(itemById.get('g_fold_server_field')?.params).toBeUndefined();
+    expect(Object.hasOwn(itemById.get('g_fold_server_field') ?? {}, 'paramsWithheld')).toBe(false);
+
+    expect(itemById.get('g_fold_redacted_item')?.params).toBeUndefined();
+    expect(itemById.get('g_fold_redacted_item')?.paramsWithheld).toBe(true);
+
+    expect(itemById.get('g_fold_server_item')?.params).toBeUndefined();
+    expect(Object.hasOwn(itemById.get('g_fold_server_item') ?? {}, 'paramsWithheld')).toBe(false);
+
+    expect(itemById.get('g_fold_redacted_array')?.params).toBeUndefined();
+    expect(itemById.get('g_fold_redacted_array')?.paramsWithheld).toBe(true);
+  });
 });

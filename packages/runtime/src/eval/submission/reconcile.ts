@@ -10,7 +10,7 @@ import { mayRead, resolveProjectedAccess } from '../access/projection.js';
 import type { AccessWindow } from '../access/window.js';
 import { permitsUserWrite, writeRefusalRepair } from '../access/write.js';
 import { arrayDeclarations, assignedRowKeyOf, declarationOf, rowKeyOfItem } from '../addressing.js';
-import { bindingOf, writeCause } from './refusals.js';
+import { bindingOf, statedRowRef, writeCause } from './refusals.js';
 import type { SubmissionRefusal } from './refusals.js';
 import type { WriteAuthority } from './writes.js';
 
@@ -146,51 +146,72 @@ export function parseBodyRowManifest(
   return manifest;
 }
 
-/** Whether a reference is protected from user modification or destruction (`ops.ts` parity). */
-function isProtectedMember(
+/** Why a held binding cannot be modified, cleared, or dropped by a user submission. */
+type ProtectedLockReason = 'redacted' | 'signature' | 'write_only_held' | 'access';
+
+/** Why a held member is protected from user modification or destruction (`ops.ts` parity), or `undefined`. */
+function protectedMemberReason(
   field: CompiledField,
   ref: FieldRef,
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
-): boolean {
-  if (field.primitive === 'signature_ref') return true;
-  if (accessWindow.isRedacted(ref)) return true;
+): ProtectedLockReason | undefined {
+  if (field.primitive === 'signature_ref') return 'signature';
+  if (accessWindow.isRedacted(ref)) return 'redacted';
   const access = resolveProjectedAccess(
     writeAuthority.projection,
     ref,
     writeAuthority.sessionWrites,
   );
-  return !permitsUserWrite(access);
+  return permitsUserWrite(access) ? undefined : 'access';
 }
 
 /**
- * Whether a held row is non-writable or withheld from the principal's `writableOnly` body.
+ * Why a held row is non-writable or withheld from the principal's `writableOnly` body, or `undefined`.
  *
  * A `read_only`, `masked`, `hidden`, redacted, or un-written `write_only` row is omitted from
  * `exportSubmission({ writableOnly: true })` and must be preserved rather than deleted when
  * omitted from the body.
  */
+function lockedHeldRowReason(
+  fieldId: string,
+  rowKey: string | number,
+  accessWindow: AccessWindow,
+  writeAuthority: WriteAuthority,
+): ProtectedLockReason | undefined {
+  const ref: FieldRef = { fieldId, rowKey };
+  if (accessWindow.isRedacted(ref)) return 'redacted';
+  const access = resolveProjectedAccess(
+    writeAuthority.projection,
+    ref,
+    writeAuthority.sessionWrites,
+  );
+  if (!permitsUserWrite(access)) return 'access';
+  return mayRead(writeAuthority.projection, ref, writeAuthority.sessionWrites)
+    ? undefined
+    : 'write_only_held';
+}
+
+/** Whether a held row is locked or withheld from the principal's `writableOnly` body. */
 function isLockedHeldRow(
   fieldId: string,
   rowKey: string | number,
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
 ): boolean {
-  const ref: FieldRef = { fieldId, rowKey };
-  if (accessWindow.isRedacted(ref)) return true;
-  const access = resolveProjectedAccess(
-    writeAuthority.projection,
-    ref,
-    writeAuthority.sessionWrites,
-  );
-  if (!permitsUserWrite(access)) return true;
-  return !mayRead(writeAuthority.projection, ref, writeAuthority.sessionWrites);
+  return lockedHeldRowReason(fieldId, rowKey, accessWindow, writeAuthority) !== undefined;
 }
 
-/** Builds a structured `ACCESS_DENIED` submission refusal matching `writes.ts`. */
+/**
+ * Builds a structured `ACCESS_DENIED` submission refusal matching `writes.ts` while obeying
+ * `[ACCESS-1.3.4]` (collapsing unstateable row keys) and stating the accurate lock cause.
+ */
 function accessDeniedRefusal(
   ref: FieldRef,
+  arrayField: CompiledField | undefined,
   path: string,
+  reason: ProtectedLockReason,
+  accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
 ): SubmissionRefusal {
   const access = resolveProjectedAccess(
@@ -198,18 +219,27 @@ function accessDeniedRefusal(
     ref,
     writeAuthority.sessionWrites,
   );
+  const statedRef = statedRowRef(ref, arrayField, accessWindow);
   const repair = writeRefusalRepair('ACCESS_DENIED');
+  const causeText =
+    reason === 'redacted'
+      ? 'binding is redacted'
+      : reason === 'signature'
+        ? 'binding is a system-captured signature_ref'
+        : reason === 'write_only_held'
+          ? 'held write_only row is withheld from this session'
+          : `access is ${access}, enabled is true`;
   return {
     code: 'ACCESS_DENIED',
     path,
-    detail: `a user write to ${bindingOf(ref)} was refused with ACCESS_DENIED: access is ${access}, enabled is true; ${repair}`,
+    detail: `a user write to ${bindingOf(statedRef)} was refused with ACCESS_DENIED: ${causeText}; ${repair}`,
     cause: writeCause({
       write: {
         outcome: 'refused',
         code: 'ACCESS_DENIED',
         origin: 'user',
-        fieldId: ref.fieldId,
-        ...(ref.rowKey === undefined ? {} : { rowKey: ref.rowKey }),
+        fieldId: statedRef.fieldId,
+        ...(statedRef.rowKey === undefined ? {} : { rowKey: statedRef.rowKey }),
       },
       access,
       enabled: true,
@@ -219,8 +249,9 @@ function accessDeniedRefusal(
 }
 
 /**
- * Checks whether clearing or deleting a held record/row would destroy any populated protected
- * (non-writable, redacted, or `signature_ref`) descendant at any depth.
+ * Checks whether clearing or deleting a held record/row would destroy any protected
+ * (non-writable, redacted, or `signature_ref`) descendant at any depth, conservatively including
+ * explicit `null` values to match `ops.ts`.
  */
 function findProtectedDescendant(
   members: readonly CompiledField[],
@@ -230,7 +261,7 @@ function findProtectedDescendant(
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
   heldIdentity: ReadonlyMap<string, readonly string[]> | undefined,
-  insideArray: boolean,
+  enclosingArray: CompiledField | undefined,
 ): SubmissionRefusal | undefined {
   for (const member of members) {
     if (!Object.hasOwn(record, member.fieldId)) continue;
@@ -238,8 +269,16 @@ function findProtectedDescendant(
     if (heldValue === undefined) continue;
     const memberRef = refFor(member.fieldId, rowKey);
     const memberPath = `${path}.${member.fieldId}`;
-    if (isProtectedMember(member, memberRef, accessWindow, writeAuthority)) {
-      return accessDeniedRefusal(memberRef, memberPath, writeAuthority);
+    const lockReason = protectedMemberReason(member, memberRef, accessWindow, writeAuthority);
+    if (lockReason !== undefined) {
+      return accessDeniedRefusal(
+        memberRef,
+        enclosingArray,
+        memberPath,
+        lockReason,
+        accessWindow,
+        writeAuthority,
+      );
     }
     if (member.primitive === 'record') {
       const nestedMembers = wireMembers(heldValue);
@@ -252,7 +291,7 @@ function findProtectedDescendant(
           accessWindow,
           writeAuthority,
           heldIdentity,
-          insideArray,
+          enclosingArray,
         );
         if (deeper !== undefined) return deeper;
       }
@@ -260,12 +299,12 @@ function findProtectedDescendant(
       const deeper = findProtectedArrayClear(
         member,
         heldValue,
-        insideArray ? undefined : heldIdentity?.get(member.fieldId),
+        enclosingArray !== undefined ? undefined : heldIdentity?.get(member.fieldId),
         memberPath,
         accessWindow,
         writeAuthority,
         heldIdentity,
-        true,
+        enclosingArray,
       );
       if (deeper !== undefined) return deeper;
     }
@@ -274,8 +313,8 @@ function findProtectedDescendant(
 }
 
 /**
- * Checks whether clearing a held array (`array: null`) would destroy any non-writable/redacted
- * row or any row containing a populated protected descendant.
+ * Checks whether clearing or replacing a held array would destroy any non-writable/redacted
+ * row or any row containing a protected descendant (including explicit `null` values).
  */
 function findProtectedArrayClear(
   field: CompiledField,
@@ -285,17 +324,28 @@ function findProtectedArrayClear(
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
   heldIdentity: ReadonlyMap<string, readonly string[]> | undefined,
-  insideArray: boolean,
+  enclosingArray: CompiledField | undefined,
 ): SubmissionRefusal | undefined {
+  const insideArray = enclosingArray !== undefined;
   for (let index = 0; index < heldRows.length; index += 1) {
     const item = heldRows[index];
-    const rowKey = insideArray ? undefined : rowKeyOfItem(field, heldRows, index, heldIds);
+    const rowKey =
+      insideArray && field.rowKey?.mode !== 'natural'
+        ? undefined
+        : rowKeyOfItem(field, heldRows, index, heldIds);
     const rowPath = `${path}[${String(index)}]`;
-    if (
-      rowKey !== undefined &&
-      isLockedHeldRow(field.fieldId, rowKey, accessWindow, writeAuthority)
-    ) {
-      return accessDeniedRefusal({ fieldId: field.fieldId, rowKey }, rowPath, writeAuthority);
+    if (rowKey !== undefined) {
+      const rowLock = lockedHeldRowReason(field.fieldId, rowKey, accessWindow, writeAuthority);
+      if (rowLock !== undefined) {
+        return accessDeniedRefusal(
+          { fieldId: field.fieldId, rowKey },
+          field,
+          rowPath,
+          rowLock,
+          accessWindow,
+          writeAuthority,
+        );
+      }
     }
     if (field.fields !== undefined && item !== undefined) {
       const itemMembers = wireMembers(item);
@@ -308,7 +358,7 @@ function findProtectedArrayClear(
           accessWindow,
           writeAuthority,
           heldIdentity,
-          true,
+          field,
         );
         if (deeper !== undefined) return deeper;
       }
@@ -401,7 +451,7 @@ export function prepareSubmissionReconciliation(
             accessWindow,
             writeAuthority,
             heldIdentity,
-            false,
+            undefined,
           ) !== undefined
         ) {
           throw new AxiomError(
@@ -439,7 +489,7 @@ export function prepareSubmissionReconciliation(
             accessWindow,
             writeAuthority,
             heldIdentity,
-            false,
+            undefined,
           ) !== undefined
         ) {
           throw new AxiomError(
@@ -457,7 +507,7 @@ export function prepareSubmissionReconciliation(
           accessWindow,
           writeAuthority,
           heldIdentity,
-          false,
+          undefined,
         ) !== undefined
       ) {
         throw new AxiomError(
@@ -520,64 +570,32 @@ function buildRowManifest(
   return manifest;
 }
 
-/** Preserves held assigned-array identities when an enclosing container was omitted in body. */
-function preserveHeldIdentities(
+/** Preserves top-level assigned-array identities when an enclosing container comes from one side alone. */
+function preserveAssignedIdentities(
   field: CompiledField,
-  heldValue: WireValue,
-  heldIdentity: ReadonlyMap<string, readonly string[]> | undefined,
+  value: WireValue,
+  sourceIdentity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
   resolvedIdentity: Map<string, readonly (string | number)[]>,
   insideArray: boolean,
 ): void {
   if (insideArray) return;
   if (field.primitive === 'array') {
-    if (Array.isArray(heldValue) && field.rowKey?.mode === 'assigned') {
-      const ids = heldIdentity?.get(field.fieldId);
-      if (ids !== undefined && ids.length === heldValue.length) {
+    if (Array.isArray(value) && field.rowKey?.mode === 'assigned') {
+      const ids = sourceIdentity?.get(field.fieldId);
+      if (ids !== undefined && ids.length === value.length) {
         resolvedIdentity.set(field.fieldId, ids);
       }
     }
     return;
   }
   if (field.primitive === 'record') {
-    const members = wireMembers(heldValue);
+    const members = wireMembers(value);
     if (members !== undefined) {
       for (const member of field.fields ?? []) {
         if (!Object.hasOwn(members, member.fieldId)) continue;
         const child = members[member.fieldId];
         if (child !== undefined) {
-          preserveHeldIdentities(member, child, heldIdentity, resolvedIdentity, false);
-        }
-      }
-    }
-  }
-}
-
-/** Preserves explicit body assigned-array identities when a container had no held counterpart. */
-function preserveBodyIdentities(
-  field: CompiledField,
-  bodyValue: WireValue,
-  bodyIdentity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
-  resolvedIdentity: Map<string, readonly (string | number)[]>,
-  insideArray: boolean,
-): void {
-  if (insideArray) return;
-  if (field.primitive === 'array') {
-    if (Array.isArray(bodyValue) && field.rowKey?.mode === 'assigned') {
-      const ids = bodyIdentity?.get(field.fieldId);
-      if (ids !== undefined && ids.length === bodyValue.length) {
-        resolvedIdentity.set(field.fieldId, ids);
-      }
-    }
-    return;
-  }
-  if (field.primitive === 'record') {
-    const members = wireMembers(bodyValue);
-    if (members !== undefined) {
-      for (const member of field.fields ?? []) {
-        if (!Object.hasOwn(members, member.fieldId)) continue;
-        const child = members[member.fieldId];
-        if (child !== undefined) {
-          preserveBodyIdentities(member, child, bodyIdentity, resolvedIdentity, false);
+          preserveAssignedIdentities(member, child, sourceIdentity, resolvedIdentity, false);
         }
       }
     }
@@ -613,10 +631,11 @@ export function mergeSubmissionValues(
     bodyRecord: Readonly<Record<string, WireValue>>,
     rowKey: string | number | undefined,
     path: string,
-    insideArray: boolean,
+    enclosingArray: CompiledField | undefined,
   ):
     | { readonly ok: true; readonly value: WireRecord }
     | { readonly ok: false; readonly refusal: SubmissionRefusal } => {
+    const insideArray = enclosingArray !== undefined;
     const merged: Record<string, WireValue> = {};
     for (const member of members) {
       const hasHeld = Object.hasOwn(heldRecord, member.fieldId);
@@ -627,14 +646,26 @@ export function mergeSubmissionValues(
       if (!hasBody) {
         if (heldVal !== undefined) {
           setOwn(merged, member.fieldId, heldVal);
-          preserveHeldIdentities(member, heldVal, plan.heldIdentity, resolvedIdentity, insideArray);
+          preserveAssignedIdentities(
+            member,
+            heldVal,
+            plan.heldIdentity,
+            resolvedIdentity,
+            insideArray,
+          );
         }
         continue;
       }
       if (!hasHeld || heldVal === undefined || heldVal === null) {
         if (bodyVal !== undefined) {
           setOwn(merged, member.fieldId, bodyVal);
-          preserveBodyIdentities(member, bodyVal, plan.bodyIdentity, resolvedIdentity, insideArray);
+          preserveAssignedIdentities(
+            member,
+            bodyVal,
+            plan.bodyIdentity,
+            resolvedIdentity,
+            insideArray,
+          );
         }
         continue;
       }
@@ -651,7 +682,7 @@ export function mergeSubmissionValues(
               accessWindow,
               writeAuthority,
               plan.heldIdentity,
-              insideArray,
+              enclosingArray,
             );
             if (refusal !== undefined) return { ok: false, refusal };
           }
@@ -664,7 +695,7 @@ export function mergeSubmissionValues(
             accessWindow,
             writeAuthority,
             plan.heldIdentity,
-            insideArray,
+            enclosingArray,
           );
           if (refusal !== undefined) return { ok: false, refusal };
         }
@@ -683,7 +714,7 @@ export function mergeSubmissionValues(
             bodyMembers,
             rowKey,
             childPath,
-            insideArray,
+            enclosingArray,
           );
           if (!nested.ok) return nested;
           setOwn(merged, member.fieldId, nested.value);
@@ -692,7 +723,7 @@ export function mergeSubmissionValues(
       }
 
       if (member.primitive === 'array' && isWireValueArray(heldVal) && isWireValueArray(bodyVal)) {
-        const nested = mergeArrayField(member, heldVal, bodyVal, childPath, insideArray);
+        const nested = mergeArrayField(member, heldVal, bodyVal, childPath, enclosingArray);
         if (!nested.ok) return nested;
         setOwn(merged, member.fieldId, nested.value);
         continue;
@@ -708,10 +739,11 @@ export function mergeSubmissionValues(
     heldRows: readonly WireValue[],
     bodyRows: readonly WireValue[],
     path: string,
-    insideArray: boolean,
+    enclosingArray: CompiledField | undefined,
   ):
     | { readonly ok: true; readonly value: readonly WireValue[] }
     | { readonly ok: false; readonly refusal: SubmissionRefusal } => {
+    const insideArray = enclosingArray !== undefined;
     const itemFields = field.fields;
     // Scalar/value arrays remain atomic; preserve assigned ids if top-level and aligned.
     if (itemFields === undefined || itemFields.length === 0) {
@@ -724,12 +756,7 @@ export function mergeSubmissionValues(
       return { ok: true, value: bodyRows };
     }
 
-    // Nested arrays inside another array row do not acquire v1 composite identity.
-    if (insideArray) {
-      return { ok: true, value: bodyRows };
-    }
-
-    if (field.rowKey?.mode === 'assigned') {
+    if (!insideArray && field.rowKey?.mode === 'assigned') {
       const heldIds = plan.heldIdentity?.get(field.fieldId);
       const bodyIds = plan.bodyIdentity?.get(field.fieldId);
       if (heldIds === undefined || bodyIds === undefined) {
@@ -755,7 +782,7 @@ export function mergeSubmissionValues(
       const keyFieldId = field.rowKey.fieldId;
       const heldKeys = extractUniqueNaturalKeys(heldRows, keyFieldId);
       const bodyKeys = extractUniqueNaturalKeys(bodyRows, keyFieldId);
-      if (heldKeys === undefined) {
+      if (heldKeys === undefined || bodyKeys === undefined) {
         const protectedRefusal = findProtectedArrayClear(
           field,
           heldRows,
@@ -764,21 +791,7 @@ export function mergeSubmissionValues(
           accessWindow,
           writeAuthority,
           plan.heldIdentity,
-          false,
-        );
-        if (protectedRefusal !== undefined) return { ok: false, refusal: protectedRefusal };
-        return { ok: true, value: bodyRows };
-      }
-      if (bodyKeys === undefined) {
-        const protectedRefusal = findProtectedArrayClear(
-          field,
-          heldRows,
-          undefined,
-          path,
-          accessWindow,
-          writeAuthority,
-          plan.heldIdentity,
-          false,
+          enclosingArray,
         );
         if (protectedRefusal !== undefined) return { ok: false, refusal: protectedRefusal };
         return { ok: true, value: bodyRows };
@@ -795,6 +808,20 @@ export function mergeSubmissionValues(
       );
     }
 
+    // Nested assigned arrays and unkeyed record arrays have no v1 composite identity: fail closed
+    // whenever held rows carry protected members or signatures rather than dropping them or
+    // mis-pairing reordered rows by position.
+    const protectedRefusal = findProtectedArrayClear(
+      field,
+      heldRows,
+      undefined,
+      path,
+      accessWindow,
+      writeAuthority,
+      plan.heldIdentity,
+      enclosingArray,
+    );
+    if (protectedRefusal !== undefined) return { ok: false, refusal: protectedRefusal };
     return { ok: true, value: bodyRows };
   };
 
@@ -855,7 +882,7 @@ export function mergeSubmissionValues(
         continue;
       }
       // Omitting a writable held row deletes it; match `Engine.removeRow` (`ops.ts`) by refusing
-      // whenever the dropped row holds a populated protected (non-writable or redacted) member.
+      // whenever the dropped row holds a protected (non-writable, redacted, or `signature_ref`) member.
       const heldRowMembers = wireMembers(entry.row);
       if (heldRowMembers !== undefined) {
         const refusal = findProtectedDescendant(
@@ -866,7 +893,7 @@ export function mergeSubmissionValues(
           accessWindow,
           writeAuthority,
           plan.heldIdentity,
-          true,
+          field,
         );
         if (refusal !== undefined) return { ok: false, refusal };
       }
@@ -897,7 +924,7 @@ export function mergeSubmissionValues(
           bodyRowMembers,
           bodyKey,
           `${path}[${String(index)}]`,
-          true,
+          field,
         );
         if (!merged.ok) return merged;
         nextRow = merged.value;
@@ -926,7 +953,7 @@ export function mergeSubmissionValues(
     bodyValues,
     undefined,
     '$.values',
-    false,
+    undefined,
   );
   if (!mergedRoot.ok) return mergedRoot;
 

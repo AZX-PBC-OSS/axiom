@@ -31,6 +31,7 @@ import { createRedactionPredicate, mayQuoteProjected } from './access/window.js'
 import type { AccessWindow } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
+import { assertArtifactReceipt } from './receipt.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
 /**
@@ -57,9 +58,10 @@ export interface SubmissionSnapshot {
   /**
    * The access window that produced `access`, when available.
    *
-   * Supplies the single `[ACCESS-1.3.4]` `mayQuote` authority directly for natural-key disclosure
-   * checks; callers that construct `SnapshotAccess` directly may omit it, and the projection
-   * falls back to the same underlying `mayQuoteProjected` helper over `access`.
+   * Supplies the single redaction (`isRedacted`) and `[ACCESS-1.3.4]` `mayQuote` authorities
+   * directly; callers that construct `SnapshotAccess` directly may omit it, and the projection
+   * falls back to the same underlying `createRedactionPredicate` and `mayQuoteProjected` helpers
+   * over `input` and `access`.
    */
   readonly window?: AccessWindow | undefined;
   /**
@@ -938,6 +940,7 @@ export function projectSubmission(
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
 ): WireRecord {
+  assertArtifactReceipt(compiled);
   const walked = projectSubmissionWalk(compiled, input, snapshot, options);
   // A value the projection withholds — hidden, masked, redacted, or a `write_only` this session
   // did not write — must not be bound by a signature that travels. A value omitted only because
@@ -953,7 +956,7 @@ export function projectSubmission(
  * Computes the projected `WireRecord`, aligned assigned-row `rowManifest`, and deduplicated
  * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a single
  * walk over the record and access projection, returning `{ ok: false, refusal }` instead of
- * throwing `AxiomError`.
+ * throwing `AxiomError`. An invalid compiled artifact receipt still throws `TypeError`.
  */
 export function tryProjectSubmission(
   compiled: CompiledSchema,
@@ -961,6 +964,7 @@ export function tryProjectSubmission(
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
 ): SubmissionExportResult {
+  assertArtifactReceipt(compiled);
   try {
     const walked = projectSubmissionWalk(compiled, input, snapshot, options);
     assertSignaturesCarried(compiled, walked.state);

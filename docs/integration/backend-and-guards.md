@@ -87,9 +87,19 @@ writable answers using declaration-aware merging:
   held subsequence length) and refuses ambiguous lengths at `$.values.<fieldId>` when protected
   held rows or members exist.
 - **Reconciled manifest on output (`outcome.rowManifest`):** On `SubmissionEvaluation`'s
-  `outcome: 'evaluated'` arm, `outcome.rowManifest` returns the reconciled assigned-row manifest
-  for the merged record (`Readonly<Record<string, readonly string[]>>`), ready for downstream
-  `exportSubmission`, `evaluateGate`, or persistence.
+  `outcome: 'evaluated'` arm (and on `submissionVerdict()`'s `SUBMIT` arm), `rowManifest` returns
+  the reconciled assigned-row manifest for the merged record
+  (`Readonly<Record<string, readonly string[]>>`). This evaluation-envelope manifest is host
+  bookkeeping containing all reconciled top-level assigned row IDs without access or redaction
+  filtering, not an access-filtered client view (export through `tryExportSubmission()` when
+  sending a manifest back to a client). Adapt the plain record to each downstream boundary:
+  - **`exportSubmission` / `tryExportSubmission`:** pass
+    `{ assignedRowKeys: (fieldId) => outcome.rowManifest[fieldId] }`.
+  - **`evaluateGate` / `evaluateSubmission`:** pass
+    `{ identity: new Map(Object.entries(outcome.rowManifest)) }` in `FormStateOptions`.
+  - **Persistence:** store `outcome.rowManifest` directly as a plain JSON object alongside the
+    accepted record, and rehydrate it with `new Map(Object.entries(storedRowManifest))` for
+    `options.identity` on subsequent requests.
 - **Write enforcement:** If the client writes a non-writable field, row, or row member in `body`,
   the call fails with `ACCESS_DENIED` (identifying the binding and access state) instead of
   silently overwriting it. `heldValues` is only applied under `{ kind: 'access' }`. If `body`
@@ -254,15 +264,16 @@ export function judge(
     };
   }
   // `exportSubmission` refuses with the same code and path as the door for any value the wire
-  // cannot carry, so this call cannot disagree with the report above. An assigned-row manifest
-  // reaches the projection as `assignedRowKeys`, the same identity the evaluation ran with.
-  const identity = options.identity;
+  // cannot carry, so this call cannot disagree with the report above. Adapt the reconciled
+  // `outcome.rowManifest` record to each downstream boundary's expected shape.
+  const hasManifest = Object.keys(outcome.rowManifest).length > 0;
   const submission = exportSubmission(compiled, outcome.input, outcome.env, {
-    ...(identity === undefined
-      ? {}
-      : { assignedRowKeys: (fieldId: string) => identity.get(fieldId) }),
+    ...(hasManifest ? { assignedRowKeys: (fieldId: string) => outcome.rowManifest[fieldId] } : {}),
   });
-  const gate = evaluateGate(compiled, outcome.input, outcome.env, [], options);
+  const gateOptions: FormStateOptions = hasManifest
+    ? { ...options, identity: new Map(Object.entries(outcome.rowManifest)) }
+    : options;
+  const gate = evaluateGate(compiled, outcome.input, outcome.env, [], gateOptions);
   const verdict = gate.hasGate ? gate.outcome : 'no_gate';
   return {
     ok: true,

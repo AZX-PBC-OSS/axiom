@@ -2,19 +2,30 @@ import { describe, expect, it } from 'vitest';
 import {
   AxiomError,
   createEngine,
+  deriveFormState,
   describeFormState,
   evaluate,
   evaluateExpr,
   evaluateForm,
   evaluateGate,
   evaluatePresentation,
+  evaluateReadiness,
   evaluateSubmission,
   explain,
   exportSubmission,
+  findUnattestedWriteOnly,
+  gateInputHash,
+  gateInputHashOrNone,
+  projectSubmission,
+  submissionVerdict,
+  tryDescribeFormState,
+  tryEvaluateGate,
+  tryExportSubmission,
+  tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
 import { describeArtifact } from '@azx-pbc/axiom-runtime/describe';
 import { evaluateAllNaive } from '@azx-pbc/axiom-runtime/testing';
-import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, FormSnapshot, SubmissionSnapshot } from '@azx-pbc/axiom-runtime';
 
 /**
  * The artifact receipt every entry checks, so a foreign or future artifact is refused rather
@@ -50,6 +61,43 @@ function artifact(): Record<string, unknown> {
 /** The artifact as a value the entry's parameter type accepts, which is what a cast produces. */
 function asArtifact(value: Record<string, unknown>): CompiledSchema {
   return value as unknown as CompiledSchema;
+}
+
+const VALID_INPUT = { values: { f_amount: '1' } };
+const VALID_ARTIFACT = asArtifact(artifact());
+const VALID_FORM_SNAPSHOT: FormSnapshot = evaluateForm(VALID_ARTIFACT, VALID_INPUT);
+const VALID_REPORT = evaluate(VALID_ARTIFACT, VALID_INPUT);
+const VALID_SUBMISSION_SNAPSHOT: SubmissionSnapshot = {
+  report: VALID_REPORT,
+  access: VALID_FORM_SNAPSHOT.access.snapshotAccess(),
+  window: VALID_FORM_SNAPSHOT.access,
+};
+
+function receiptEntries(compiled: CompiledSchema): readonly (() => unknown)[] {
+  return [
+    () => evaluate(compiled, VALID_INPUT),
+    () => evaluateReadiness(compiled, VALID_INPUT),
+    () => explain(compiled, VALID_INPUT),
+    () => evaluateGate(compiled, VALID_INPUT),
+    () => tryEvaluateGate(compiled, VALID_INPUT),
+    () => gateInputHash(compiled, VALID_INPUT, {}, VALID_REPORT, 'r_amount'),
+    () => gateInputHashOrNone(compiled, VALID_INPUT, {}, VALID_REPORT, 'r_amount'),
+    () => evaluateSubmission(compiled, VALID_INPUT),
+    () => submissionVerdict(compiled, VALID_INPUT),
+    () => exportSubmission(compiled, VALID_INPUT),
+    () => tryExportSubmission(compiled, VALID_INPUT),
+    () => projectSubmission(compiled, VALID_INPUT, VALID_SUBMISSION_SNAPSHOT),
+    () => tryProjectSubmission(compiled, VALID_INPUT, VALID_SUBMISSION_SNAPSHOT),
+    () => findUnattestedWriteOnly(compiled, VALID_INPUT),
+    () => evaluatePresentation(compiled, { values: {} }),
+    () => evaluateForm(compiled, VALID_INPUT),
+    () => describeFormState(compiled, VALID_INPUT),
+    () => tryDescribeFormState(compiled, VALID_INPUT),
+    () => deriveFormState(compiled, VALID_FORM_SNAPSHOT),
+    () => evaluateAllNaive(compiled, VALID_INPUT),
+    () => describeArtifact(compiled),
+    () => createEngine(compiled, { input: VALID_INPUT }),
+  ];
 }
 
 describe('the artifact receipt', () => {
@@ -107,21 +155,11 @@ describe('the artifact receipt', () => {
     ['a missing field list', { fields: undefined }],
     ['a misspelled target', { target: 'Client' }],
     ['a numeric target', { target: 1 }],
+    ['a misspelled onHide', { onHide: 'exclud' }],
   ])('refuses %s before evaluating anything', (_label, patch) => {
     const broken = { ...artifact(), ...patch };
-    for (const entry of [
-      () => evaluate(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => explain(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => evaluateGate(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => evaluateSubmission(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => exportSubmission(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => evaluatePresentation(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => evaluateForm(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => describeFormState(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => evaluateAllNaive(asArtifact(broken), { values: { f_amount: '1' } }),
-      () => describeArtifact(asArtifact(broken)),
-      () => createEngine(asArtifact(broken), { input: { values: { f_amount: '1' } } }),
-    ]) {
+    for (const entry of receiptEntries(asArtifact(broken))) {
+      expect(entry).toThrow(TypeError);
       expect(entry).toThrow(/Axiom: the artifact/);
     }
   });
@@ -172,20 +210,6 @@ const LITERAL = { kind: 'literal', domain: 'boolean', value: true };
  * structure: a refusal that prints a structure can print a hidden one.
  */
 describe('the receipt names the member a rehydrated artifact broke', () => {
-  const ENTRIES = (compiled: CompiledSchema): readonly (() => unknown)[] => [
-    () => evaluate(compiled, { values: { f_amount: '1' } }),
-    () => explain(compiled, { values: { f_amount: '1' } }),
-    () => evaluateGate(compiled, { values: { f_amount: '1' } }),
-    () => evaluateSubmission(compiled, { values: { f_amount: '1' } }),
-    () => exportSubmission(compiled, { values: { f_amount: '1' } }),
-    () => evaluatePresentation(compiled, { values: {} }),
-    () => evaluateForm(compiled, { values: { f_amount: '1' } }),
-    () => describeFormState(compiled, { values: { f_amount: '1' } }),
-    () => evaluateAllNaive(compiled, { values: { f_amount: '1' } }),
-    () => describeArtifact(compiled),
-    () => createEngine(compiled, { input: { values: { f_amount: '1' } } }),
-  ];
-
   it.each([
     ['rules stated as text', { rules: 'nope' }, /states rules as "nope"/],
     ['rules holding null', { rules: [null] }, /states a rule entry that is null/],
@@ -194,7 +218,8 @@ describe('the receipt names the member a rehydrated artifact broke', () => {
     ['a field entry that is a number', { fields: [7] }, /states a field entry that is 7/],
     ['onHide outside the two policies', { onHide: 'exclud' }, /states onHide "exclud"/],
   ])('refuses %s before evaluating anything', (_label, patch, pattern) => {
-    for (const entry of ENTRIES(asArtifact({ ...artifact(), ...patch }))) {
+    for (const entry of receiptEntries(asArtifact({ ...artifact(), ...patch }))) {
+      expect(entry).toThrow(TypeError);
       expect(entry).toThrow(pattern);
     }
   });

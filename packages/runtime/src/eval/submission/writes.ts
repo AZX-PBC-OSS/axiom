@@ -17,7 +17,7 @@ import { rowKeyOfItem } from '../addressing.js';
 import { rowKeyToken } from '../../model/wire.js';
 import type { AccessEntry } from '../../model/access.js';
 import type { CompiledSchema } from '../../model/schema.js';
-import { bindingOf, writeCause } from './refusals.js';
+import { bindingOf, statedRowRef, writeCause } from './refusals.js';
 import type { SubmissionRefusal } from './refusals.js';
 
 /**
@@ -237,13 +237,14 @@ export function auditClaims(
       return undefined;
     }
     if (!permitsUserWrite(access)) {
+      const stated = statedRowRef(ref, claim.rowOf, context?.accessWindow);
       return writeRefusal(
         {
           outcome: 'refused',
           code: 'ACCESS_DENIED',
           origin: 'user',
-          fieldId: ref.fieldId,
-          ...(ref.rowKey === undefined ? {} : { rowKey: ref.rowKey }),
+          fieldId: stated.fieldId,
+          ...(stated.rowKey === undefined ? {} : { rowKey: stated.rowKey }),
         },
         access,
         true,
@@ -251,11 +252,12 @@ export function auditClaims(
       );
     }
     if (access === 'write_only' && !authority.sessionWrites.has(fieldKey(ref))) {
+      const stated = statedRowRef(ref, claim.rowOf, context?.accessWindow);
       return {
         code: 'WRITE_UNRECORDED',
         path: claim.path,
-        detail: unattestedWriteOnlyDetail(ref, 'authority.sessionWrites'),
-        cause: { kind: 'session-write', ref, access: 'write_only' },
+        detail: unattestedWriteOnlyDetail(stated, 'authority.sessionWrites'),
+        cause: { kind: 'session-write', ref: stated, access: 'write_only' },
       };
     }
     return undefined;
@@ -280,10 +282,12 @@ export function auditWrites(
     }
     const refusal = judge(
       claim.field,
+      claim.rowOf,
       claim.rowKey,
       enabled.enabledFor(claim.field.fieldId, claim.rowOf, claim.rowKey),
       claim.path,
       authority,
+      context?.accessWindow,
     );
     return refusal;
   });
@@ -292,10 +296,12 @@ export function auditWrites(
 /** Judges one present value against the access answer and the `enabled` rules. */
 function judge(
   field: CompiledField,
+  rowOf: CompiledField | undefined,
   rowKey: string | number | undefined,
   enabled: boolean,
   path: string,
   authority: WriteAuthority,
+  accessWindow: AccessWindow | undefined,
 ): SubmissionRefusal | undefined {
   const ref =
     rowKey === undefined ? { fieldId: field.fieldId } : { fieldId: field.fieldId, rowKey };
@@ -313,7 +319,15 @@ function judge(
     changed: true,
   });
   if (refusal === undefined) return undefined;
-  return writeRefusal(refusal, access, enabled, path);
+  const stated = statedRowRef(ref, rowOf, accessWindow);
+  const statedWrite: WriteRefusal = {
+    outcome: 'refused',
+    code: refusal.code,
+    origin: refusal.origin,
+    fieldId: stated.fieldId,
+    ...(stated.rowKey === undefined ? {} : { rowKey: stated.rowKey }),
+  };
+  return writeRefusal(statedWrite, access, enabled, path);
 }
 
 /** One write refusal in the door's envelope, with the predicate's own answer as the cause. */

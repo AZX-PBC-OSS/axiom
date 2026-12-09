@@ -1337,27 +1337,6 @@ const AUTHORITY_MEMBERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Reads the body of an untrusted submission, and the authority only its host may state.
- *
- * A submission body is the record and nothing else. The access overlay, the hydrated context,
- * the withheld references and the session's own writes decide the questions the record is
- * judged by; reading them from the same untrusted document would let the caller state both the
- * record and the answer. So the body is closed to those five members — each refused by name
- * with its path — and the host passes them as the second argument, where they are already the
- * typed value it holds rather than something a caller could have written.
- *
- * `values` is the one member the body carries, and it is still untrusted: the door applies
- * `toEvaluationRecord` against the artifact after this reader returns, so a value the wire
- * cannot carry is refused at `$.values.<fieldId>` exactly as the export refuses it. The
- * authority may not state `values` — it is the record, not a host answer — and a JavaScript
- * caller that supplies it is refused at `authority.values` rather than silently getting the
- * body's record.
- *
- * A host that holds a stored projection rather than an HTTP body reads it through
- * `toEvaluationInput`, which admits every member because a stored projection is not an
- * authority claim by an untrusted caller.
- */
-/**
  * Shared reader for untrusted submission bodies and host authority.
  *
  * Keeps public `toSubmissionInput` strictly `values`-only while letting the internal admission
@@ -1438,6 +1417,27 @@ function readSubmissionDocumentInternal(
   return { input, rawRowManifest };
 }
 
+/**
+ * Reads the body of an untrusted submission, and the authority only its host may state.
+ *
+ * A submission body is the record and nothing else. The access overlay, the hydrated context,
+ * the withheld references and the session's own writes decide the questions the record is
+ * judged by; reading them from the same untrusted document would let the caller state both the
+ * record and the answer. So the body is closed to those five members (each refused by name
+ * with its path) and the host passes them as the second argument, where they are already the
+ * typed value it holds rather than something a caller could have written.
+ *
+ * `values` is the one member `toSubmissionInput` admits on the body, and it is still untrusted:
+ * the door applies `toEvaluationRecord` against the artifact after this reader returns, so a
+ * value the wire cannot carry is refused at `$.values.<fieldId>` exactly as the export refuses
+ * it. The authority may not state `values` (it is the record, not a host answer) and a
+ * JavaScript caller that supplies it is refused at `authority.values` rather than silently
+ * getting the body's record.
+ *
+ * A host that holds a stored projection rather than an HTTP body reads it through
+ * `toEvaluationInput`, which admits every member because a stored projection is not an
+ * authority claim by an untrusted caller.
+ */
 export function toSubmissionInput(
   value: unknown,
   authority: SubmissionAuthority = {},

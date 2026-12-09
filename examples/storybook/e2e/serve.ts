@@ -78,11 +78,34 @@ function isMissingFileError(error: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
+function isTerminalControl(code: number): boolean {
+  return (
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x061c ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/** Encodes C0, DEL, C1, and Unicode Bidi_Control code points as `<hex>` before stderr output. */
+function terminalText(value: string): string {
+  let encoded = '';
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    encoded += isTerminalControl(code) ? `<${code.toString(16).padStart(2, '0')}>` : character;
+  }
+  return encoded;
+}
+
 function reportServerError(operation: string, targetPath: string, error: unknown): void {
   const code = errorCodeOf(error);
   const detail = error instanceof Error ? error.message : String(error);
   const label = code !== undefined ? `${code}: ${detail}` : detail;
-  process.stderr.write(`storybook-static ${operation} failed for ${targetPath}: ${label}\n`);
+  const line = terminalText(`storybook-static ${operation} failed for ${targetPath}: ${label}`);
+  process.stderr.write(`${line}\n`);
 }
 
 function failServerError(response: ServerResponse, closed = false): void {

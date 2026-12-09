@@ -1,6 +1,7 @@
-import type { FieldAccess, FieldRef } from '../../model/types.js';
+import type { CompiledField, FieldAccess, FieldRef } from '../../model/types.js';
 import type { DiagnosticCode } from '../../model/types.js';
 import type { BoundaryRefusal } from '../../model/wire.js';
+import type { AccessWindow } from '../access/window.js';
 import type { SignatureVerification } from '../verify-signature.js';
 import type { WriteRefusal, WriteRefusalCode } from '../access/write.js';
 
@@ -112,4 +113,34 @@ export function bindingOf(ref: {
   readonly rowKey?: string | number | undefined;
 }): string {
   return ref.rowKey === undefined ? ref.fieldId : `${ref.fieldId}@${String(ref.rowKey)}`;
+}
+
+/**
+ * Collapses a row-scoped reference to `{ fieldId }` whenever stating `rowKey` would disclose a
+ * withheld or unquotable row identity under `[ACCESS-1.3.4]`.
+ *
+ * A row whose own binding is redacted or unquotable (`masked`, `hidden`, `write_only`) never
+ * states its key, and a natural-key row never states an unquotable natural-key member.
+ */
+export function statedRowRef(
+  ref: FieldRef,
+  arrayField: CompiledField | undefined,
+  accessWindow: AccessWindow | undefined,
+): FieldRef {
+  if (ref.rowKey === undefined || accessWindow === undefined) return ref;
+  if (arrayField === undefined) return { fieldId: ref.fieldId };
+  if (!accessWindow.mayQuote({ fieldId: arrayField.fieldId, rowKey: ref.rowKey })) {
+    return { fieldId: ref.fieldId };
+  }
+  if (arrayField.rowKey?.mode === 'natural') {
+    const keyFieldId = arrayField.rowKey.fieldId;
+    if (
+      keyFieldId === undefined ||
+      !accessWindow.mayQuote({ fieldId: keyFieldId }) ||
+      !accessWindow.mayQuote({ fieldId: keyFieldId, rowKey: ref.rowKey })
+    ) {
+      return { fieldId: ref.fieldId };
+    }
+  }
+  return ref;
 }

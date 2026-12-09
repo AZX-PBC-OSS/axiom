@@ -44,6 +44,12 @@ export type SubmissionDecision =
       readonly form: FormState;
       /** The `onHide: "exclude"` projection, the record this verdict describes. */
       readonly values: WireRecord;
+      /**
+       * Assigned-row manifests aligned 1:1 with the reconciled record's top-level assigned arrays
+       * (empty object `{}` when no assigned array carries a reconciled manifest). Host
+       * bookkeeping for persistence, not an access-filtered client view.
+       */
+      readonly rowManifest: Readonly<Record<string, readonly string[]>>;
       /** Whether a server-tier decision remains; a handoff, never a block. */
       readonly deferred: boolean;
     }
@@ -103,6 +109,7 @@ export function submissionVerdict(
     bodyValues,
     bodyIdentity,
     resolvedIdentity,
+    rowManifest,
     existingHeldRows,
   } = admission.value;
   // The two artifact-scope questions `evaluateSubmission` answers before any rule or table:
@@ -167,6 +174,7 @@ export function submissionVerdict(
       report: reportBody,
       form,
       values,
+      rowManifest,
       deferred: form.hasDeferredChecks,
     };
   } catch (error) {

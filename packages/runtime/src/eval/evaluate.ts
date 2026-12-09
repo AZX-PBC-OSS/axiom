@@ -295,7 +295,8 @@ export type SubmissionEvaluation =
       readonly trust: SubmissionTrustKind;
       /**
        * Assigned-row manifests aligned 1:1 with the merged record's top-level assigned arrays
-       * (empty object `{}` when no assigned array carries a reconciled manifest).
+       * (empty object `{}` when no assigned array carries a reconciled manifest). Host
+       * bookkeeping for persistence, not an access-filtered client view.
        */
       readonly rowManifest: Readonly<Record<string, readonly string[]>>;
     }
@@ -688,27 +689,6 @@ function holdsDeclaredValue(compiled: CompiledSchema, values: unknown): boolean 
 }
 
 /**
- * The read-only submission projection (`spec/semantics/access-v1.md` `[ACCESS-1.3.2]`, `[ACCESS-5.1.1]`
- * and `spec/semantics/rules-v1.md` `[RULES-2.1.10]`): a hydrated `write_only` value is omitted unless
- * the host lists that target in `sessionWrites`, so a stored secret is never exported by a stateless
- * caller that did not write it, and a value a `visible` rule hides is dropped only where the field's
- * `onHide` policy says so.
- *
- * The projection derives its own snapshot. A caller cannot prove that a report it supplies was
- * evaluated against the values it also supplies, so one call evaluates the record once and projects
- * the access, visibility and tier that evaluation answered. A stale or forged snapshot is therefore
- * not expressible here.
- *
- * A projection is not confidentiality: it keeps a client from exporting a value it may not
- * read, and cannot recall one the host already sent (`[ACCESS-7.1.2]`). A server re-projects
- * the submission it accepts rather than trusting this answer (`[ACCESS-7.1.4]`).
- *
- * `options.assignedRowKeys` is forwarded to the evaluation and to the snapshot it projects, so
- * row-scoped rules, access entries, redactions and covered signatures resolve one manifest. That
- * manifest reaches the projection on the snapshot rather than beside it, so a projection cannot
- * answer for rows its own evaluation never named.
- */
-/**
  * Shared normalization and single-pass evaluation for both `exportSubmission` and
  * `tryExportSubmission`, so malformed JS inputs and inherited prototype options behave identically.
  */
@@ -746,6 +726,27 @@ function prepareSubmissionExport(
   return { parsed, snapshot, projection };
 }
 
+/**
+ * The read-only submission projection (`spec/semantics/access-v1.md` `[ACCESS-1.3.2]`, `[ACCESS-5.1.1]`
+ * and `spec/semantics/rules-v1.md` `[RULES-2.1.10]`): a hydrated `write_only` value is omitted unless
+ * the host lists that target in `sessionWrites`, so a stored secret is never exported by a stateless
+ * caller that did not write it, and a value a `visible` rule hides is dropped only where the field's
+ * `onHide` policy says so.
+ *
+ * The projection derives its own snapshot. A caller cannot prove that a report it supplies was
+ * evaluated against the values it also supplies, so one call evaluates the record once and projects
+ * the access, visibility and tier that evaluation answered. A stale or forged snapshot is therefore
+ * not expressible here.
+ *
+ * A projection is not confidentiality: it keeps a client from exporting a value it may not
+ * read, and cannot recall one the host already sent (`[ACCESS-7.1.2]`). A server re-projects
+ * the submission it accepts rather than trusting this answer (`[ACCESS-7.1.4]`).
+ *
+ * `options.assignedRowKeys` is forwarded to the evaluation and to the snapshot it projects, so
+ * row-scoped rules, access entries, redactions and covered signatures resolve one manifest. That
+ * manifest reaches the projection on the snapshot rather than beside it, so a projection cannot
+ * answer for rows its own evaluation never named.
+ */
 export function exportSubmission(
   compiled: CompiledSchema,
   input: EvaluationInput,
