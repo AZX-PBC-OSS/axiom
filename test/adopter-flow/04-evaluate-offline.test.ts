@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   canonicalHash,
   canonicalizeRestricted,
+  compareCodePoints,
   evaluate,
   parseRestrictedJson,
 } from '@azx-pbc/axiom-runtime';
@@ -101,12 +102,16 @@ describe('evaluate offline', () => {
       'DEFERRED',
     );
     expect(reports.client.rules.find((rule) => rule.ruleId === 'r_gate')?.status).toBe('DEFERRED');
-    expect(
-      reports.client.diagnostics
-        .filter((diagnostic) => diagnostic.code === 'DEFERRED_SERVER_CHECK')
-        .map((diagnostic) => diagnostic.ruleId)
-        .toSorted(),
-    ).toEqual(['r_amount_server', 'r_gate']);
+    const deferredRuleIds = reports.client.diagnostics
+      .filter((diagnostic) => diagnostic.code === 'DEFERRED_SERVER_CHECK')
+      .map((diagnostic) => {
+        if (diagnostic.ruleId === undefined) {
+          throw new Error('a deferred-server-check diagnostic names no rule');
+        }
+        return diagnostic.ruleId;
+      })
+      .sort(compareCodePoints);
+    expect(deferredRuleIds).toEqual(['r_amount_server', 'r_gate']);
     expect(reports.client.status).toBe('DEFERRED');
 
     // The server artifact runs the same record through the same rules and decides them.

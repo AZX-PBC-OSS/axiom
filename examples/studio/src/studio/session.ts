@@ -51,12 +51,16 @@ export interface DraftSession extends AuthoringStore {
    * refusal stands against the draft at the cursor.
    *
    * A refused dispatch or replacement records its refusal here and notifies subscribers, so a
-   * host banner read from this method needs no copy of its own. A successful dispatch, a
+   * host banner read from this callback needs no copy of its own. A successful dispatch, a
    * successful replacement, and an undo or redo that moves the cursor clear it, so the banner
    * never names a refusal for a state the author already left. An undo or redo that moves
    * nothing leaves it standing: the draft it names is still the draft at the cursor.
+   *
+   * A function property rather than a method, for the reason `AuthoringStore.getState` is: it is
+   * a `useSyncExternalStore` snapshot getter, so a binding hands React the reference itself and
+   * the reference must carry no receiver.
    */
-  refusal(): AuthoringRefusal | undefined;
+  readonly refusal: () => AuthoringRefusal | undefined;
 }
 
 /** The refusal a source replacement earns when it moves behind the published edition. */
@@ -400,8 +404,6 @@ export function openSession(
       swap(next);
       return { ok: true, state: snapshot() };
     },
-    refusal(): AuthoringRefusal | undefined {
-      return lastRefusal;
-    },
+    refusal: () => lastRefusal,
   };
 }

@@ -273,7 +273,9 @@ describe('an over-budget alternative in two rules of one report', () => {
     });
     const refusals = REFUSALS(report);
     expect(refusals).toHaveLength(2);
-    expect(refusals.map((entry) => entry.ruleId).sort()).toEqual(['r_line_a', 'r_line_b']);
+    expect(
+      refusals.flatMap((entry) => (entry.ruleId === undefined ? [] : [entry.ruleId])).sort(),
+    ).toEqual(['r_line_a', 'r_line_b']);
     // Both rules still decided FAIL on both rows: a refused auxiliary alternative never
     // un-decides a verdict that was already reached.
     for (const ruleId of ['r_line_a', 'r_line_b']) {

@@ -432,10 +432,12 @@ describe('from builder commands to a rendered, submittable form', () => {
     fireEvent.click(buttonByText(container, 'Add row'));
 
     // The array container is a region, not a control; its four members are one control each.
-    const bindings = [...container.querySelectorAll<HTMLElement>('[data-binding]')].map((element) =>
-      element.getAttribute('data-binding'),
-    );
-    expect(bindings.sort()).toEqual([
+    const bindings = [...container.querySelectorAll<HTMLElement>('[data-binding]')]
+      .map((element) => element.getAttribute('data-binding'))
+      // The selector matches on the attribute's presence, so no element here lacks it.
+      .filter((binding): binding is string => binding !== null)
+      .sort();
+    expect(bindings).toEqual([
       'f_amount',
       'f_code',
       'f_kind',
@@ -446,7 +448,6 @@ describe('from builder commands to a rendered, submittable form', () => {
     ]);
 
     for (const fieldId of bindings) {
-      if (fieldId === null) continue;
       const controls = container.querySelectorAll(
         `[data-binding="${fieldId}"] input, [data-binding="${fieldId}"] select, ` +
           `[data-binding="${fieldId}"] textarea, [data-binding="${fieldId}"] output[data-readonly]`,

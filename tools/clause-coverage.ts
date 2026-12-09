@@ -30,6 +30,7 @@ import {
   loadClauseAttribution,
   requiredClauses,
 } from './extract-doc-examples.js';
+import { isUnknownArray } from './value-guards.js';
 
 /** One environment member a witness may set. */
 type EnvironmentMember = 'recordDate' | 'tier' | 'accessVersion';
@@ -184,7 +185,7 @@ function witnessedArtifact(fixture: CorpusVectorFixture, witness: Witness): Comp
     throw new Error(`${fixture.vectorId}: an expression witness needs an authored schema.json`);
   }
   const authored = parseRestrictedJson(fixture.authored);
-  if (!isRecord(authored) || !Array.isArray(authored['rules'])) {
+  if (!isRecord(authored) || !isUnknownArray(authored['rules'])) {
     throw new Error(`${fixture.vectorId}: schema.json declares no rules`);
   }
   let replaced = false;

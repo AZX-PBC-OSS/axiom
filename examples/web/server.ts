@@ -2110,7 +2110,8 @@ export async function createServedServer(options: {
           return;
         }
         const { body } = parsed;
-        const fieldId = String(body['fieldId'] ?? '');
+        const rawFieldId = body['fieldId'];
+        const fieldId = typeof rawFieldId === 'string' ? rawFieldId : '';
         const agent = PRINCIPALS['agent'];
         if (agent === undefined) throw new Error('the agent principal is not configured');
         const { values } = readableValues(

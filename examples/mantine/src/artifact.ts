@@ -72,6 +72,16 @@ export const EDITABLE: readonly AccessEntry[] = [
 ];
 
 /**
+ * Whether a wire value is a list, so it renders member by member rather than as one value.
+ *
+ * `Array.isArray` narrows to `any[]`, which would let an unchecked member reach `renderValueText`;
+ * the predicate keeps each member a `WireValue`.
+ */
+function isWireList(value: Exclude<WireValue, null>): value is readonly WireValue[] {
+  return Array.isArray(value);
+}
+
+/**
  * The host's text for a value no control edits.
  *
  * The library has no locale, so a boolean and a list — whose canonical wire spellings are not
@@ -83,7 +93,7 @@ export function displayValue(
   primitive?: Primitive,
 ): string | undefined {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (Array.isArray(value)) {
+  if (isWireList(value)) {
     return value.map((entry) => renderValueText(entry, displayValue)).join(', ');
   }
   if (!isRecord(value)) return undefined;
@@ -175,6 +185,7 @@ function signatureText(
     );
   }
   const coveredTargets = ownMember(value, 'coveredTargets');
+  // The member is untyped here and only its length is read, so the list test needs no element type.
   if (Array.isArray(coveredTargets)) {
     const count = coveredTargets.length;
     parts.push(count === 1 ? '1 field covered' : `${String(count)} fields covered`);

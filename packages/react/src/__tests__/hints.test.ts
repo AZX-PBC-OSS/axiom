@@ -187,7 +187,10 @@ const HINT_CASES = CONTROLS.map((control) => [control, EXPECTED_HINTS[control]] 
 
 describe('getInputHints', () => {
   it('covers the closed control union exactly', () => {
-    const named = CONTROLS.map((control) => getInputHints(control).control).sort();
+    const named = CONTROLS.flatMap((control) => {
+      const controlName = getInputHints(control).control;
+      return controlName === undefined ? [] : [controlName];
+    }).sort();
     expect(named).toEqual([...CONTROLS].sort());
     // The table states every arm, and no arm it could not be asked about.
     expect(Object.keys(EXPECTED_HINTS).sort()).toEqual([...CONTROLS].sort());

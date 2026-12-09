@@ -393,7 +393,11 @@ describe('authored compilation', () => {
     const result = compile(source(authoredDocument()));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.declaredEvidence.gaps.map((gap) => gap.ruleId).sort()).toEqual([
+    const gapRuleIds = result.declaredEvidence.gaps.map((gap) => {
+      if (gap.ruleId === undefined) throw new Error('a declared-evidence gap names no rule');
+      return gap.ruleId;
+    });
+    expect(gapRuleIds.sort()).toEqual([
       'r_gate',
       'r_history',
       'r_note_default',

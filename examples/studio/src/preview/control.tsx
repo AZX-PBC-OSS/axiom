@@ -16,6 +16,7 @@ import type {
 import type { CompiledField, UnavailableOption, WireValue } from '@azx-pbc/axiom-runtime';
 import {
   WriteRefusedError,
+  canonicalizeRestricted,
   isRecord,
   optionCodeValue,
   sameWireValue,
@@ -258,7 +259,7 @@ function MediaListPreview(props: {
   readonly write: (value: WireValue | undefined) => boolean;
 }): ReactElement {
   const copy = useStudioCopy();
-  const entries = Array.isArray(props.field.value) ? props.field.value : [];
+  const entries = isWireList(props.field.value) ? props.field.value : [];
   const accept = props.field.descriptor.accept;
   const remove = (index: number): void => {
     props.write(entries.filter((_entry, position) => position !== index));
@@ -324,7 +325,7 @@ function FreeTextListPreview(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const [draft, setDraft] = useState('');
-  const entries = Array.isArray(props.field.value) ? props.field.value : [];
+  const entries = isWireList(props.field.value) ? props.field.value : [];
   const add = (): void => {
     const text = draft.trim();
     if (text === '') return;
@@ -351,8 +352,8 @@ function FreeTextListPreview(props: {
         </button>
       ) : null}
       <ul data-preview-list="">
-        {withKeys(entries, (entry) => String(entry)).map(({ item, key, index }) => {
-          const name = String(item);
+        {withKeys(entries, entryText).map(({ item, key, index }) => {
+          const name = entryText(item);
           return (
             <li key={key}>
               <span>{name}</span>
@@ -496,6 +497,22 @@ function SignaturePreviewInput(props: {
   );
 }
 
+/** The list a control's value holds, or no entries when the value is not a list. */
+function isWireList(value: WireValue | undefined): value is readonly WireValue[] {
+  return Array.isArray(value);
+}
+
+/**
+ * One free-text list entry as the words the control shows.
+ *
+ * A text list writes strings, so that arm is the ordinary case. A stored member that is not text —
+ * a record or a list a host round-tripped — is shown as its canonical JSON rather than as
+ * `[object Object]`, and reads as the same identity in the entry's React key.
+ */
+function entryText(entry: WireValue): string {
+  return typeof entry === 'string' ? entry : canonicalizeRestricted(entry);
+}
+
 /** The media type a stored reference states, or `undefined` when the value carries none. */
 function mediaMimeOf(value: WireValue | undefined): string | undefined {
   if (!isRecord(value)) return undefined;
@@ -526,7 +543,7 @@ function signatureOf(
   const covered = value['coveredTargets'];
   return {
     signedAt: typeof signedAt === 'string' ? signedAt : undefined,
-    covered: Array.isArray(covered) ? covered.length : 0,
+    covered: isWireList(covered) ? covered.length : 0,
   };
 }
 
@@ -695,7 +712,7 @@ export function PreviewField(props: {
           {...element}
           multiple
           value={
-            Array.isArray(field.value)
+            isWireList(field.value)
               ? field.value.flatMap((entry) => {
                   const code = selectedCode(field, entry);
                   return code === undefined ? [] : [code];

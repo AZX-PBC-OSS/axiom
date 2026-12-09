@@ -24,6 +24,7 @@ import path from 'node:path';
 import { parseRestrictedJson } from '@azx-pbc/axiom-runtime';
 import { isEntryPoint, repoRootFrom, runTool } from './cli.js';
 import type { ToolResult } from './cli.js';
+import { isUnknownArray } from './value-guards.js';
 
 /** Where the metaschemas are authored, relative to the repository root. */
 export const METASCHEMA_DIR = 'spec/metaschema';
@@ -666,8 +667,8 @@ const AUTHORED_EXPRESSION_DESCRIPTION =
  */
 function authoredBranch(holder: unknown, what: string): Record<string, unknown> {
   const branches = isRecord(holder) ? holder['oneOf'] : undefined;
-  const authored = Array.isArray(branches)
-    ? branches.find((branch: unknown) => isRecord(branch) && branch['type'] === 'string')
+  const authored = isUnknownArray(branches)
+    ? branches.find((branch) => isRecord(branch) && branch['type'] === 'string')
     : undefined;
   if (!isRecord(authored)) {
     throw new Error(

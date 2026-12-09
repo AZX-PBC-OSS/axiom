@@ -78,6 +78,24 @@ describe('the agent route', () => {
     ).toBe('agent_capability_required');
   });
 
+  it('refuses a non-string field id instead of coercing it into a writable field', async () => {
+    const running = await server();
+    const agent = await session(running, 'agent');
+    const before = await recordValues(running, agent, 'request-info');
+
+    const response = await fetch(`${running.url}/api/fixtures/request-info/agent`, {
+      method: 'POST',
+      headers: { cookie: agent, 'content-type': 'application/json' },
+      body: JSON.stringify({ fieldId: ['f_response_ref'], value: 'resp-not-coerced' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      refused: { reason: 'not_fillable', fieldId: '', by: 'server' },
+    });
+    expect(await recordValues(running, agent, 'request-info')).toEqual(before);
+  });
+
   it('fills the calling principal record, not a record every principal shares', async () => {
     const running = await server();
     const agent = await session(running, 'agent');

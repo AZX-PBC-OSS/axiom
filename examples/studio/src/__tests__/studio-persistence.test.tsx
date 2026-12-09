@@ -1296,15 +1296,18 @@ describe('replaceDraft quarantines unreadable bytes', () => {
     expect(loadedSchemaId(loadDraftFor({ kind: 'blank' }))).toBe('kept_work');
   });
 
-  it('refuses to overwrite unreadable bytes if quarantining fails on quota', () => {
-    const unreadable = '{not json';
-    globalThis.localStorage.setItem(blankKey, unreadable);
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('the quota is full', 'QuotaExceededError');
-    });
+  it.each(['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'])(
+    'refuses to overwrite unreadable bytes if quarantining fails with %s',
+    (name) => {
+      const unreadable = '{not json';
+      globalThis.localStorage.setItem(blankKey, unreadable);
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('the quota is full', name);
+      });
 
-    expect(replaceDraft(draftWrite('kept_work'))).toEqual({ ok: false, reason: 'quota' });
-    expect(storedText(blankKey)).toBe(unreadable);
-    expect(storedText(quarantineKey)).toBeNull();
-  });
+      expect(replaceDraft(draftWrite('kept_work'))).toEqual({ ok: false, reason: 'quota' });
+      expect(storedText(blankKey)).toBe(unreadable);
+      expect(storedText(quarantineKey)).toBeNull();
+    },
+  );
 });
