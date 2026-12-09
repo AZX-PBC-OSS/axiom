@@ -18,7 +18,7 @@ pnpm add @azx-pbc/axiom-form-builder react@^19         # optional: shipped rule 
 
 ## 1. Connect the authoring store to React
 
-`createAuthoringStore` creates a stateful editing session from an authoring document. Its `getState` and `subscribe` methods implement React's `useSyncExternalStore` interface and return referentially stable snapshots, so a five-line hook bridges the store directly to React without copying draft state into component state:
+`createAuthoringStore` creates a stateful editing session from an authoring document. Its `getState` and `subscribe` callbacks implement React's `useSyncExternalStore` interface; both are function-valued members, so the binding receives the references themselves. `getState` returns referentially stable snapshots, so a five-line hook bridges the store directly to React without copying draft state into component state:
 
 ```typescript
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';

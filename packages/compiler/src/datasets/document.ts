@@ -23,6 +23,7 @@ import type {
   LookupTableDocument,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
+import { isUnknownArray } from '../compile/document.js';
 import { documentPath } from '../document-path.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
 import { exceedsUtf8Bytes, utf8Crossing } from '../ingest/utf8.js';
@@ -118,7 +119,7 @@ function numberAt(record: Record<string, unknown>, key: string): number {
 function listAt(record: Record<string, unknown>, key: string): readonly unknown[] {
   const value = record[key];
   if (value === undefined) return [];
-  if (!Array.isArray(value)) refuseDocument(`${key} is not a list`);
+  if (!isUnknownArray(value)) refuseDocument(`${key} is not a list`);
   return value;
 }
 
@@ -510,7 +511,7 @@ function keyTextOf(key: readonly WireValue[]): string | undefined {
  * the operator should have named instead, because the refusals alone cannot.
  */
 function catalogGuide(value: unknown): readonly DatasetDiagnostic[] {
-  return isRecord(value) && Array.isArray(value['tables'])
+  return isRecord(value) && isUnknownArray(value['tables'])
     ? [
         diagnostic(
           'DATASET_INVALID',
@@ -543,7 +544,7 @@ function scalarExceedsCellBytes(cell: unknown): boolean {
 function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] {
   if (!isRecord(value)) return [];
   const rawRows = value['rows'];
-  if (Array.isArray(rawRows) && rawRows.length > MAX_DATASET_ROWS) {
+  if (isUnknownArray(rawRows) && rawRows.length > MAX_DATASET_ROWS) {
     const firstPast = MAX_DATASET_ROWS + 1;
     return [
       diagnostic(
@@ -555,7 +556,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
     ];
   }
   const rawValues = value['values'];
-  if (Array.isArray(rawValues) && rawValues.length > MAX_DATASET_ROWS) {
+  if (isUnknownArray(rawValues) && rawValues.length > MAX_DATASET_ROWS) {
     const firstPast = MAX_DATASET_ROWS + 1;
     return [
       diagnostic(
@@ -566,7 +567,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
     ];
   }
   const rawColumns = value['columns'];
-  if (Array.isArray(rawColumns)) {
+  if (isUnknownArray(rawColumns)) {
     const reserved = reservedDatasetColumnCount(value['kind']);
     const logicalWidth = rawColumns.length + reserved;
     if (logicalWidth > MAX_DATASET_COLUMNS) {
@@ -589,7 +590,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
   }
 
   const cellDiagnostics: DatasetDiagnostic[] = [];
-  if (Array.isArray(rawColumns)) {
+  if (isUnknownArray(rawColumns)) {
     for (let index = 0; index < rawColumns.length; index += 1) {
       const column = rawColumns[index];
       if (
@@ -607,7 +608,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
       }
     }
   }
-  if (Array.isArray(rawValues)) {
+  if (isUnknownArray(rawValues)) {
     for (let index = 0; index < rawValues.length; index += 1) {
       if (scalarExceedsCellBytes(rawValues[index])) {
         cellDiagnostics.push(
@@ -620,9 +621,9 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
       }
     }
   }
-  if (Array.isArray(rawRows)) {
+  if (isUnknownArray(rawRows)) {
     const keyColumnIds: (string | undefined)[] = [];
-    if (Array.isArray(rawColumns)) {
+    if (isUnknownArray(rawColumns)) {
       for (let index = 0; index < rawColumns.length; index += 1) {
         const column = rawColumns[index];
         if (isRecord(column) && column['role'] === 'key') {
@@ -652,7 +653,7 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
         );
       }
       const key = row['key'];
-      if (Array.isArray(key)) {
+      if (isUnknownArray(key)) {
         if (key.length > MAX_DATASET_COLUMNS) {
           cellDiagnostics.push(
             diagnostic(
@@ -722,13 +723,13 @@ function datasetBoundsDiagnostics(value: unknown): readonly DatasetDiagnostic[] 
 function columnUnitsUniquenessDiagnostics(value: unknown): readonly DatasetDiagnostic[] {
   if (!isRecord(value)) return [];
   const columns = value['columns'];
-  if (!Array.isArray(columns)) return [];
+  if (!isUnknownArray(columns)) return [];
   const diagnostics: DatasetDiagnostic[] = [];
   for (let index = 0; index < columns.length; index += 1) {
     const column = columns[index];
     if (!isRecord(column)) continue;
     const units = column['units'];
-    if (!Array.isArray(units)) continue;
+    if (!isUnknownArray(units)) continue;
     const seen = new Set<string>();
     const rawColumnId = column['columnId'];
     const columnId =

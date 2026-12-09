@@ -7,7 +7,8 @@ import {
   toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type { CompositionReport } from '@azx-pbc/axiom-runtime';
-import { listAt, textAt } from '../compile/document.js';
+import { isUnknownArray, listAt, textAt } from '../compile/document.js';
+import { boundedDiagnosticLabel, boundedDiagnosticValue } from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from '../schema/diagnostic.js';
 import type { OverlaySource } from './types.js';
 
@@ -91,6 +92,13 @@ interface Layer {
   readonly index: number;
   readonly overlayId: string;
   schemaVersion: number;
+}
+
+/** The layer, document path and field one merge refusal names. */
+interface FieldEdit {
+  readonly layer: Layer;
+  readonly path: string;
+  readonly fieldId: string;
 }
 
 interface OverlayRead {
@@ -183,8 +191,7 @@ function signerClause(signers: readonly string[]): string {
 function composeDomain(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   const diagnostics: SchemaDiagnostic[] = [];
   const members = [
@@ -202,9 +209,9 @@ function composeDomain(
     if (sameValue(existing[member], incoming[member])) continue;
     diagnostics.push(
       refuse(
-        layer,
-        `${path}.${member}`,
-        `changes \`${String(existing['fieldId'] ?? '')}\` ${member} from ${canonicalizeRestricted(
+        edit.layer,
+        `${edit.path}.${member}`,
+        `changes \`${boundedDiagnosticLabel(edit.fieldId)}\` ${member} from ${canonicalizeRestricted(
           existing[member],
         )} to ${canonicalizeRestricted(incoming[member])}; that is the field's domain or identity, so a value recorded under the base would no longer be admitted`,
       ),
@@ -217,8 +224,7 @@ function composeDomain(
 function composeOptions(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   if (!Object.hasOwn(incoming, 'options') || !Object.hasOwn(existing, 'options')) return [];
   const before = optionCodes(existing['options']);
@@ -227,9 +233,9 @@ function composeOptions(
   if (lost.length === 0) return [];
   return [
     refuse(
-      layer,
-      `${path}.options`,
-      `narrows \`${String(existing['fieldId'] ?? '')}\` options from [${before.join(
+      edit.layer,
+      `${edit.path}.options`,
+      `narrows \`${boundedDiagnosticLabel(edit.fieldId)}\` options from [${before.join(
         ', ',
       )}] to [${after.join(', ')}]; a retained value may hold a removed code`,
     ),
@@ -255,22 +261,21 @@ function acceptEntryCoveredBy(entry: string, base: readonly string[]): boolean {
 function composeAccept(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   if (!Object.hasOwn(incoming, 'accept') || !Object.hasOwn(existing, 'accept')) return [];
   const beforeRaw = existing['accept'];
   const afterRaw = incoming['accept'];
-  if (!Array.isArray(beforeRaw) || !Array.isArray(afterRaw)) return [];
+  if (!isUnknownArray(beforeRaw) || !isUnknownArray(afterRaw)) return [];
   const before = beforeRaw.filter((entry): entry is string => typeof entry === 'string');
   const after = afterRaw.filter((entry): entry is string => typeof entry === 'string');
   const added = after.filter((entry) => !acceptEntryCoveredBy(entry, before));
   if (added.length === 0) return [];
   return [
     refuse(
-      layer,
-      `${path}.accept`,
-      `widens \`${String(existing['fieldId'] ?? '')}\` \`accept\` by adding [${added.join(
+      edit.layer,
+      `${edit.path}.accept`,
+      `widens \`${boundedDiagnosticLabel(edit.fieldId)}\` \`accept\` by adding [${added.join(
         ', ',
       )}]; an overlay may narrow a safety bound, never relax it`,
     ),
@@ -281,8 +286,7 @@ function composeAccept(
 function composeBounds(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   const diagnostics: SchemaDiagnostic[] = [];
   for (const { member, direction } of NARROW_ONLY_BOUNDS) {
@@ -294,15 +298,15 @@ function composeBounds(
     if (!widened) continue;
     diagnostics.push(
       refuse(
-        layer,
-        `${path}.${member}`,
-        `widens \`${String(existing['fieldId'] ?? '')}\` \`${member}\` from ${String(
+        edit.layer,
+        `${edit.path}.${member}`,
+        `widens \`${boundedDiagnosticLabel(edit.fieldId)}\` \`${member}\` from ${String(
           before,
         )} to ${String(after)}; an overlay may narrow a safety bound, never relax it`,
       ),
     );
   }
-  diagnostics.push(...composeAccept(existing, incoming, layer, path));
+  diagnostics.push(...composeAccept(existing, incoming, edit));
   return diagnostics;
 }
 
@@ -310,15 +314,14 @@ function composeBounds(
 function composeRequired(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   if (existing['required'] !== true || incoming['required'] !== false) return [];
   return [
     refuse(
-      layer,
-      `${path}.required`,
-      `removes \`required\` from \`${String(existing['fieldId'] ?? '')}\`; an overlay may narrow a validation, never relax one`,
+      edit.layer,
+      `${edit.path}.required`,
+      `removes \`required\` from \`${boundedDiagnosticLabel(edit.fieldId)}\`; an overlay may narrow a validation, never relax one`,
     ),
   ];
 }
@@ -327,18 +330,17 @@ function composeRequired(
 function composeCondition(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
   member: 'requiredWhen' | 'visibleWhen',
 ): readonly SchemaDiagnostic[] {
   if (!Object.hasOwn(incoming, member) || !Object.hasOwn(existing, member)) return [];
   if (sameValue(existing[member], incoming[member])) return [];
   return [
     refuse(
-      layer,
-      `${path}.${member}`,
-      `replaces \`${member}\` on \`${String(
-        existing['fieldId'] ?? '',
+      edit.layer,
+      `${edit.path}.${member}`,
+      `replaces \`${member}\` on \`${boundedDiagnosticLabel(
+        edit.fieldId,
       )}\`; a replaced condition changes which records the field judges, so it is a new rule rather than an overlay edit`,
     ),
   ];
@@ -348,18 +350,17 @@ function composeCondition(
 function composeDeprecation(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): readonly SchemaDiagnostic[] {
   const before = isRecord(existing['annotations']) ? existing['annotations'] : undefined;
   const after = isRecord(incoming['annotations']) ? incoming['annotations'] : undefined;
   if (before?.['deprecated'] !== true || after?.['deprecated'] !== false) return [];
   return [
     refuse(
-      layer,
-      `${path}.annotations.deprecated`,
-      `revives deprecated field \`${String(
-        existing['fieldId'] ?? '',
+      edit.layer,
+      `${edit.path}.annotations.deprecated`,
+      `revives deprecated field \`${boundedDiagnosticLabel(
+        edit.fieldId,
       )}\`; a retired identifier stays reserved for the retention window`,
     ),
   ];
@@ -369,17 +370,17 @@ function composeDeprecation(
 function composeField(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  layer: Layer,
-  path: string,
+  edit: FieldEdit,
 ): { readonly field: Record<string, unknown>; readonly diagnostics: readonly SchemaDiagnostic[] } {
+  const { layer, path } = edit;
   const diagnostics: SchemaDiagnostic[] = [
-    ...composeDomain(existing, incoming, layer, path),
-    ...composeOptions(existing, incoming, layer, path),
-    ...composeBounds(existing, incoming, layer, path),
-    ...composeRequired(existing, incoming, layer, path),
-    ...composeCondition(existing, incoming, layer, path, 'requiredWhen'),
-    ...composeCondition(existing, incoming, layer, path, 'visibleWhen'),
-    ...composeDeprecation(existing, incoming, layer, path),
+    ...composeDomain(existing, incoming, edit),
+    ...composeOptions(existing, incoming, edit),
+    ...composeBounds(existing, incoming, edit),
+    ...composeRequired(existing, incoming, edit),
+    ...composeCondition(existing, incoming, edit, 'requiredWhen'),
+    ...composeCondition(existing, incoming, edit, 'visibleWhen'),
+    ...composeDeprecation(existing, incoming, edit),
   ];
   const field: Record<string, unknown> = { ...existing };
   for (const [member, value] of Object.entries(incoming)) {
@@ -460,7 +461,7 @@ function composeFieldList(
       fields[existingIndex] = entry;
       continue;
     }
-    const merged = composeField(previous, entry, layer, at);
+    const merged = composeField(previous, entry, { layer, path: at, fieldId });
     diagnostics.push(...merged.diagnostics);
     fields[existingIndex] = merged.field;
   }
@@ -646,7 +647,7 @@ function composeDatasets(
   path: string,
 ): { readonly datasets: readonly unknown[]; readonly diagnostics: readonly SchemaDiagnostic[] } {
   const diagnostics: SchemaDiagnostic[] = [];
-  const datasets = Array.isArray(existing) ? [...existing] : [];
+  const datasets = isUnknownArray(existing) ? [...existing] : [];
   if (!Array.isArray(incoming)) {
     return {
       datasets,
@@ -834,14 +835,17 @@ export function composeOverlays(
     overlays.push({ overlayId: layer.overlayId, schemaVersion: layer.schemaVersion });
 
     const schemaId = overlay['schemaId'];
-    if (schemaId !== undefined && schemaId !== base['schemaId']) {
+    const baseSchemaId = textAt(base, 'schemaId') ?? '';
+    if (schemaId !== undefined && schemaId !== baseSchemaId) {
       diagnostics.push(
         refuse(
           layer,
           '$.schemaId',
-          `names schema \`${String(
+          `names schema \`${boundedDiagnosticValue(
             schemaId,
-          )}\`, but the base document is \`${String(base['schemaId'])}\`; an overlay composes one document`,
+          )}\`, but the base document is \`${boundedDiagnosticValue(
+            baseSchemaId,
+          )}\`; an overlay composes one document`,
         ),
       );
     }

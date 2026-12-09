@@ -18,21 +18,15 @@ import type {
   Primitive,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
+import { listAt, textAt } from '../compile/document.js';
 import { exprNodeOf } from '../expr/boundary.js';
 import { CONTROLS_BY_PRIMITIVE } from './controls.js';
 
-/** The members every document walk reads, narrowed from the validated tree. */
-export function listAt(record: Record<string, unknown>, key: string): readonly unknown[] {
-  const value = record[key];
-  if (!Array.isArray(value)) return [];
-  const list: readonly unknown[] = value;
-  return list;
-}
-
-export function textAt(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key];
-  return typeof value === 'string' ? value : undefined;
-}
+/**
+ * The document-member readers, stated once for every stage: the compile pipeline and the schema
+ * walks both read a member of an untrusted or already-validated tree.
+ */
+export { listAt, textAt };
 
 /** Whether `value` is a safe integer, so a declared `scale` narrows without a cast. */
 function isSafeInteger(value: unknown): value is number {

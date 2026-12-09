@@ -189,6 +189,25 @@ describe('[EVOL-4.1.1] "A configuration is compiled from a base schema plus an o
     expect(detailOf(diagnostics)).toContain('`target`');
   });
 
+  it('refuses an overlay that names another schema, quoting both documents', () => {
+    const diagnostics = refusal([
+      overlay('tenant', { schemaVersion: 4, schemaId: 'other_shop', fields: [] }),
+    ]);
+    expect(diagnostics[0]?.code).toBe('OVERLAY_REFUSED');
+    expect(diagnostics[0]?.path).toBe('$.schemaId');
+    expect(detailOf(diagnostics)).toContain('`other_shop`');
+    expect(detailOf(diagnostics)).toContain('`overlay_fixture`');
+  });
+
+  it('spells a `schemaId` that is not a name as JSON rather than `[object Object]`', () => {
+    const diagnostics = refusal([
+      overlay('tenant', { schemaVersion: 4, schemaId: { name: 'other' }, fields: [] }),
+    ]);
+    expect(diagnostics[0]?.path).toBe('$.schemaId');
+    expect(detailOf(diagnostics)).toContain('`{"name":"other"}`');
+    expect(detailOf(diagnostics)).not.toContain('[object Object]');
+  });
+
   it('reads every overlay through the restricted-JSON ingest and names the layer', () => {
     const result = compileOverlay(JSON.stringify(BASE), [
       {
@@ -201,6 +220,54 @@ describe('[EVOL-4.1.1] "A configuration is compiled from a base schema plus an o
     expect(result.diagnostics[0]?.code).toBe('JSON_INGEST_ERROR');
     expect(result.diagnostics[0]?.path).toBe('$.overlays[0].source');
     expect(detailOf(result.diagnostics)).toContain('overlay `tenant`');
+  });
+});
+
+describe('an overlay entry the contract does not admit', () => {
+  /**
+   * `compileOverlay` states `OverlaySource[]`, but a JavaScript caller can hand over anything. The
+   * door's contract is that a refusal is data, so a hostile entry earns a structured diagnostic
+   * rather than a `TypeError` raised while reading a member of it.
+   */
+  const UNREADABLE_ENTRIES: readonly (readonly [string, unknown])[] = [
+    ['null', null],
+    ['text', 'tenant'],
+    ['a number', 4],
+    ['a list', []],
+    ['an object that states no overlayId', { source: '{"schemaVersion":4}' }],
+    ['an object whose overlayId is not text', { overlayId: 7, source: '{"schemaVersion":4}' }],
+  ];
+
+  it.each(UNREADABLE_ENTRIES)('refuses %s instead of throwing', (_shape, entry) => {
+    const result = compileOverlay(JSON.stringify(BASE), [entry as OverlaySource]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: 'OVERLAY_REFUSED', path: '$.overlays[0]' }),
+    ]);
+  });
+
+  it('refuses a source that is not text, naming the layer', () => {
+    const entry: unknown = { overlayId: 'tenant', source: null };
+    const result = compileOverlay(JSON.stringify(BASE), [entry as OverlaySource]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: 'OVERLAY_REFUSED', path: '$.overlays[0].source' }),
+    ]);
+    expect(detailOf(result.diagnostics)).toContain('overlay `tenant`');
+    expect(detailOf(result.diagnostics)).toContain('received null');
+  });
+
+  it('refuses a hostile entry beside a well-formed one, reading neither into the composition', () => {
+    const result = compileOverlay(JSON.stringify(BASE), [
+      null as unknown as OverlaySource,
+      overlay('tenant', TENANT),
+    ]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]?.path).toBe('$.overlays[0]');
   });
 });
 

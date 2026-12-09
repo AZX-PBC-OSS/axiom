@@ -76,6 +76,29 @@ export function boundedDiagnosticLabel(text: string): string {
 }
 
 /**
+ * The bounded JSON spelling of one untrusted diagnostic value.
+ *
+ * `JSON.stringify` shows an author the value they wrote: `String` states
+ * `[object Object]` for a record and hides the mistake the refusal is naming. Text is bounded
+ * before it is quoted, so the quotes a refusal prints stay balanced; anything else is bounded
+ * after stringifying, and `JSON.stringify` answers `undefined` for a function or a symbol, so the
+ * type is the fallback.
+ */
+export function boundedJsonValue(value: unknown): string {
+  return typeof value === 'string'
+    ? JSON.stringify(boundedDiagnosticLabel(value))
+    : boundedDiagnosticLabel(JSON.stringify(value) ?? typeof value);
+}
+
+/**
+ * The bounded spelling of one untrusted diagnostic value: text as authored, anything else as its
+ * bounded JSON.
+ */
+export function boundedDiagnosticValue(value: unknown): string {
+  return typeof value === 'string' ? boundedDiagnosticLabel(value) : boundedJsonValue(value);
+}
+
+/**
  * Maximum entries printed inline in a diagnostic's enumerated value list before summarizing the
  * remainder.
  */

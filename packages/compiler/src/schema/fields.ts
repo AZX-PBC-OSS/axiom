@@ -1,7 +1,7 @@
 import { assertNever, isRecord, tryDecimalString } from '@azx-pbc/axiom-runtime';
 import { indefiniteArticle, withArticle } from '../article.js';
 import { closestNames } from '../expr/suggest.js';
-import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel, boundedDiagnosticValue } from '../expr/values/code-points.js';
 import {
   BOUNDED_CONTROLS,
   CHOOSER_CONTROLS,
@@ -130,7 +130,7 @@ export function fieldDiagnostics(document: Record<string, unknown>): readonly Sc
           detail: `\`step\` is the increment a number control advances by; field \`${fieldId}\` is ${indefiniteArticle(primitive)} \`${String(primitive)}\` value, so it declares no \`step\``,
         });
       } else if (!positive) {
-        const stepLabel = boundedDiagnosticLabel(String(step));
+        const stepLabel = boundedDiagnosticValue(step);
         diagnostics.push({
           code: 'SCHEMA_INVALID',
           path: `${at}.step`,

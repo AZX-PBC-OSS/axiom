@@ -1,28 +1,47 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
+import { isUnknownArray } from '../compile/document.js';
 import type { CompileFailure, CompileOptions } from '../compile/types.js';
 import { compile, compileComposed } from '../compile.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { ingestJsonDocument } from '../ingest/document.js';
 import { inspectSchemaDocument } from '../schema/validate.js';
 import type { SchemaDiagnostic } from '../schema/diagnostic.js';
 import { composeOverlays } from './compose.js';
 import type { OverlayCompileResult, OverlaySource } from './types.js';
 
-/** The refusal a non-text overlay earns before the restricted-JSON reader sees it. */
-function sourceRefusal(index: number, entry: OverlaySource): SchemaDiagnostic | undefined {
-  if (typeof entry.overlayId !== 'string') {
-    return {
-      code: 'OVERLAY_REFUSED',
-      path: `$.overlays[${String(index)}]`,
-      detail: 'an overlay must state a lower-case `overlayId` and its restricted-JSON `source`',
-    };
-  }
-  if (typeof entry.source === 'string') return undefined;
-  return {
+/** One overlay entry as a caller supplied it, or the refusal the shape earns. */
+type OverlayEntryRead =
+  | { readonly ok: true; readonly entry: OverlaySource }
+  | { readonly ok: false; readonly refusal: SchemaDiagnostic };
+
+/**
+ * The refusal one supplied overlay earns before any text is read.
+ *
+ * The declared type is the `{ overlayId, source }` pair the contract states, but a JavaScript
+ * caller can hand over anything, so every member is narrowed here: a hostile entry is a refusal
+ * rather than a `TypeError` from reading a member of `null`.
+ */
+function readOverlayEntry(index: number, supplied: unknown): OverlayEntryRead {
+  const at = `$.overlays[${String(index)}]`;
+  const shapeRefusal: SchemaDiagnostic = {
     code: 'OVERLAY_REFUSED',
-    path: `$.overlays[${String(index)}].source`,
-    detail: `overlay \`${entry.overlayId}\` must be supplied as restricted-JSON text; received ${
-      entry.source === null ? 'null' : Array.isArray(entry.source) ? 'a list' : typeof entry.source
-    }`,
+    path: at,
+    detail: 'an overlay must state a lower-case `overlayId` and its restricted-JSON `source`',
+  };
+  if (!isRecord(supplied)) return { ok: false, refusal: shapeRefusal };
+  const overlayId = supplied['overlayId'];
+  if (typeof overlayId !== 'string') return { ok: false, refusal: shapeRefusal };
+  const source = supplied['source'];
+  if (typeof source === 'string') return { ok: true, entry: { overlayId, source } };
+  return {
+    ok: false,
+    refusal: {
+      code: 'OVERLAY_REFUSED',
+      path: `${at}.source`,
+      detail: `overlay \`${boundedDiagnosticLabel(overlayId)}\` must be supplied as restricted-JSON text; received ${
+        source === null ? 'null' : isUnknownArray(source) ? 'a list' : typeof source
+      }`,
+    },
   };
 }
 
@@ -90,7 +109,7 @@ export function compileOverlay(
     throw new Error('the metaschema accepted a base document that is not an object');
   }
   const baseDocument = inspection.document;
-  if (!Array.isArray(overlays)) {
+  if (!isUnknownArray(overlays)) {
     return failure([
       {
         code: 'OVERLAY_REFUSED',
@@ -105,12 +124,13 @@ export function compileOverlay(
   if (overlays.length === 0) return compile(base, options);
   const loaded: { entry: OverlaySource; parsed: unknown }[] = [];
   const diagnostics: SchemaDiagnostic[] = [];
-  for (const [index, entry] of overlays.entries()) {
-    const refusal = sourceRefusal(index, entry);
-    if (refusal !== undefined) {
-      diagnostics.push(refusal);
+  for (const [index, supplied] of overlays.entries()) {
+    const read = readOverlayEntry(index, supplied);
+    if (!read.ok) {
+      diagnostics.push(read.refusal);
       continue;
     }
+    const entry = read.entry;
     const ingested = ingestJsonDocument(entry.source);
     if (!ingested.ok) {
       diagnostics.push(...namedIngestRefusal(index, entry, ingested.diagnostics));

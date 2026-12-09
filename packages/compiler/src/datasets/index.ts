@@ -2,6 +2,7 @@ import { inspectDatasetText, installationDiagnostics } from './document.js';
 import { compileCsvDataset } from './csv.js';
 import type { CsvDatasetDeclaration } from './csv.js';
 import { isRecord } from '@azx-pbc/axiom-runtime';
+import { isUnknownArray } from '../compile/document.js';
 import type {
   CompiledDataset,
   DatasetCompileResult,
@@ -100,7 +101,10 @@ export function compileDataset(source: DatasetSource): DatasetCompileResult {
 export function compileDatasetInstallation(
   sources: readonly DatasetSource[],
 ): DatasetInstallationResult {
-  if (!Array.isArray(sources)) {
+  // The declared type is a list, but a JavaScript caller can hand over anything: this door's
+  // contract is that a refusal is data, so a non-list is answered with a structured diagnostic
+  // instead of throwing from the walk below.
+  if (!isUnknownArray(sources)) {
     return invalidSource(
       `dataset installation sources must be an array; received ${describeSourceValue(sources)}`,
     );
