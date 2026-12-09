@@ -328,12 +328,14 @@ function declaredPathType(
         'UNKNOWN_IDENTIFIER',
         offset,
         `${boundedDiagnosticLabel(current.fieldId)} has no member \`${boundedDiagnosticLabel(segment)}\``,
-        closestNames(
-          segment,
-          (current.fields ?? intrinsicMembers(current.primitive) ?? []).map(
-            (candidate) => candidate.fieldId,
-          ),
-        ),
+        segment.length > MAX_SUGGESTION_LENGTH
+          ? []
+          : closestNames(
+              segment,
+              (current.fields ?? intrinsicMembers(current.primitive) ?? []).map(
+                (candidate) => candidate.fieldId,
+              ),
+            ),
       );
     }
     current = member;
@@ -443,10 +445,12 @@ export function descendType(
         'UNKNOWN_IDENTIFIER',
         offset,
         `${typeName(current)} has no member \`${segmentLabel}\``,
-        closestNames(
-          segment,
-          current.fields.map((candidate) => candidate.fieldId),
-        ),
+        segment.length > MAX_SUGGESTION_LENGTH
+          ? []
+          : closestNames(
+              segment,
+              current.fields.map((candidate) => candidate.fieldId),
+            ),
       );
     }
     current = staticTypeOf(member);

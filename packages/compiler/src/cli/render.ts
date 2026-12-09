@@ -191,7 +191,11 @@ function suggestionText(diagnostic: SchemaDiagnostic): string {
   if (suggestions === undefined || suggestions.length === 0) return '';
   if (diagnostic.expected !== undefined) return '';
   if (/\bdid you mean\b/iu.test(diagnostic.detail)) return '';
-  return `did you mean ${suggestions.map((name) => `\`${name}\``).join(' or ')}?`;
+  // Never truncate a suggestion into a fake spelling with `...`: omit any candidate that exceeds
+  // the label ceiling, while leaving the structured `diagnostic.suggestions` intact for editors.
+  const printable = suggestions.filter((name) => boundedDiagnosticLabel(name) === name);
+  if (printable.length === 0) return '';
+  return `did you mean ${printable.map((name) => `\`${name}\``).join(' or ')}?`;
 }
 
 /**

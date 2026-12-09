@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkSchema, compile } from '@azx-pbc/axiom-compiler';
 import type { CompileResult, SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
+import { MAX_DIAGNOSTIC_LIST_ITEMS } from '../expr/values/code-points.js';
 
 /**
  * The checks that prove a document wrong from the document alone, pushed as far forward as the
@@ -236,6 +237,39 @@ describe('closed option codes', () => {
     expect(entry?.detail).toContain("add the code to the field's `options`");
     expect(entry?.detail).not.toMatch(/add `[^`]*\.\.\.`/);
     expect(entry?.suggestions).toContain(longDeclared);
+  });
+
+  it('caps the declared option list in UNKNOWN_OPTION comparison diagnostics and names the remainder', () => {
+    const remainder = 13;
+    const total = MAX_DIAGNOSTIC_LIST_ITEMS + remainder;
+    const options = Array.from({ length: total }, (_, index) => ({
+      code: index === total - 1 ? 'opt_24_tail' : `opt_${String(index).padStart(2, '0')}`,
+      labelKey: GOLD,
+    }));
+    const document = base();
+    document.fields = [
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'select',
+        options,
+      },
+      field('f_name', 'string', 'text'),
+      field('f_count', 'integer', 'integer'),
+    ];
+    document.rules = [validate('f_plan == "missing"')];
+    const result = compile(source(document));
+    const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
+    expect(entry).toBeDefined();
+    expect(entry?.detail).toContain('`opt_00`');
+    expect(entry?.detail).toContain(
+      `\`opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS - 1).padStart(2, '0')}\``,
+    );
+    expect(entry?.detail).toContain(`and ${String(remainder)} more`);
+    expect(entry?.detail).not.toContain(
+      `opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS).padStart(2, '0')}`,
+    );
+    expect(entry?.detail).not.toContain('opt_24_tail');
   });
 });
 
@@ -542,6 +576,73 @@ describe('writer literals against the target domain', () => {
       }),
     );
     expect(result.ok).toBe(true);
+  });
+
+  it('bounds an over-long writer literal in UNKNOWN_OPTION prose without quoting a truncated repair target', () => {
+    const longLiteral = `${'w'.repeat(80)}_writer_tail`;
+    const result = compile(
+      source({
+        ...base(),
+        rules: [
+          {
+            ruleId: 'r_plan',
+            kind: 'compute',
+            scope: 'field',
+            fieldId: 'f_plan',
+            evaluateOn: 'client',
+            expr: `"${longLiteral}"`,
+          },
+        ],
+      }),
+    );
+    const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
+    expect(entry).toBeDefined();
+    expect(entry?.detail).toContain(`\`${'w'.repeat(64)}...\``);
+    expect(entry?.detail).not.toContain('_writer_tail');
+    expect(entry?.detail).toContain("add the code to the field's `options`");
+    expect(entry?.detail).not.toMatch(/add `[^`]*\.\.\.`/);
+  });
+
+  it('caps the declared option list in UNKNOWN_OPTION writer diagnostics and names the remainder', () => {
+    const remainder = 13;
+    const total = MAX_DIAGNOSTIC_LIST_ITEMS + remainder;
+    const options = Array.from({ length: total }, (_, index) => ({
+      code: index === total - 1 ? 'opt_24_tail' : `opt_${String(index).padStart(2, '0')}`,
+      labelKey: GOLD,
+    }));
+    const document = base();
+    document.fields = [
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'select',
+        options,
+      },
+      field('f_name', 'string', 'text'),
+      field('f_count', 'integer', 'integer'),
+    ];
+    document.rules = [
+      {
+        ruleId: 'r_plan',
+        kind: 'compute',
+        scope: 'field',
+        fieldId: 'f_plan',
+        evaluateOn: 'client',
+        expr: '"missing"',
+      },
+    ];
+    const result = compile(source(document));
+    const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
+    expect(entry).toBeDefined();
+    expect(entry?.detail).toContain('`opt_00`');
+    expect(entry?.detail).toContain(
+      `\`opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS - 1).padStart(2, '0')}\``,
+    );
+    expect(entry?.detail).toContain(`and ${String(remainder)} more`);
+    expect(entry?.detail).not.toContain(
+      `opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS).padStart(2, '0')}`,
+    );
+    expect(entry?.detail).not.toContain('opt_24_tail');
   });
 });
 

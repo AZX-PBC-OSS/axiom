@@ -331,7 +331,7 @@ describe('the declared locale set', () => {
   });
 
   it('bounds an over-long invalid plural branch key in MESSAGE_COMPILE_ERROR', () => {
-    const longBranch = `=0${'0'.repeat(80)}9`;
+    const longBranch = `=0${'0'.repeat(80)}987654321`;
     const document = pluralDocument(['en']);
     document.messages['validate.plural'] = {
       en: `{n, plural, ${longBranch} {# one} other {# other}}`,
@@ -339,7 +339,19 @@ describe('the declared locale set', () => {
     const error = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_COMPILE_ERROR');
     expect(error).toBeDefined();
     expect(error?.detail).toContain(`plural branch \`=0${'0'.repeat(62)}...\``);
-    expect(error?.detail).not.toContain('9');
+    expect(error?.detail).not.toContain('987654321');
+  });
+
+  it('bounds a long malformed ICU parser error detail to 256 code points plus ellipsis', () => {
+    const document = pluralDocument(['en']);
+    document.messages['validate.plural'] = {
+      en: `{x, select, a {${'q'.repeat(300)}_tail`,
+    };
+    const error = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_COMPILE_ERROR');
+    expect(error).toBeDefined();
+    expect(error?.detail.endsWith('...')).toBe(true);
+    expect(Array.from(error?.detail ?? '').length).toBeLessThanOrEqual(259);
+    expect(error?.detail).not.toContain('_tail');
   });
 });
 
@@ -613,6 +625,26 @@ describe('a select branch needs a declared option domain', () => {
     const rule = document.rules?.[0];
     if (rule !== undefined) rule['params'] = { pick: 'f_choice' };
     expect(diagnosticsOf(document)).toEqual([]);
+  });
+
+  it('caps wide unknown select branch lists in MESSAGE_BINDING and names the remainder', () => {
+    const document = selectDocument();
+    const rule = document.rules?.[0];
+    if (rule !== undefined) rule['params'] = { pick: 'f_choice' };
+    const branches = Array.from({ length: 25 }, (_, index) =>
+      index === 24 ? 'branch_24_tail' : `branch_${String(index).padStart(2, '0')}`,
+    );
+    const body = branches.map((branch) => `${branch} {${branch}}`).join(' ');
+    document.messages['validate.select'] = Object.fromEntries(
+      LOCALES.map((locale) => [locale, `{pick, select, ${body} other {Other}}`]),
+    );
+    const binding = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_BINDING');
+    expect(binding).toBeDefined();
+    expect(binding?.detail).toContain('`branch_00`');
+    expect(binding?.detail).toContain('`branch_11`');
+    expect(binding?.detail).toContain('and 13 more');
+    expect(binding?.detail).not.toContain('branch_12');
+    expect(binding?.detail).not.toContain('branch_24_tail');
   });
 });
 

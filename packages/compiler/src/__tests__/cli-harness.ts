@@ -16,16 +16,26 @@ const packageRoot = path.resolve(import.meta.dirname, '..', '..');
 /** The built entry point, so a test runs the file a packed install ships rather than the source. */
 export const cliPath: string = path.join(packageRoot, 'dist', 'cli.js');
 
+/**
+ * Per-child termination ceiling for synchronous `runAxiom` launches.
+ *
+ * Ordered strictly below `cli.test.ts`'s per-case wall-clock guard (`HANG_GUARD_MS = 60_000`) so
+ * a hung child is terminated by `spawnSync` and surfaces `ETIMEDOUT` first rather than being
+ * misattributed to a case-level `TestTimeoutError`.
+ */
+export const CHILD_TIMEOUT_MS: number = 30_000;
+
 export interface CliRun {
   readonly status: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-/** How a test supplies standard input, or the directory a relative document is resolved in. */
+/** How a test supplies standard input, working directory, or an explicit child timeout. */
 export interface RunOptions {
   readonly input?: string | NodeJS.ArrayBufferView;
   readonly cwd?: string;
+  readonly timeoutMs?: number;
 }
 
 const scratchDirs: string[] = [];
@@ -60,9 +70,10 @@ export async function removeScratchDirs(): Promise<void> {
 export function runAxiom(args: readonly string[], options: RunOptions = {}): CliRun {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     encoding: 'utf8',
-    // The child must carry its own ceiling: `spawnSync` blocks the worker's event loop, so the
-    // per-test timeout cannot interrupt a CLI that never exits.
-    timeout: 120_000,
+    // Per-child termination ceiling ordered below `cli.test.ts`'s per-case wall-clock guard
+    // (`HANG_GUARD_MS = 60_000`), so a hung child terminates first with `ETIMEDOUT` instead of
+    // surfacing as a case-level `TestTimeoutError`.
+    timeout: options.timeoutMs ?? CHILD_TIMEOUT_MS,
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
   });

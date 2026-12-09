@@ -178,6 +178,18 @@ describe('a declaration condition is reported at the declaration', () => {
     expect(warning?.detail).toContain('is always true');
     expect(warning?.detail).toContain('required: true');
   });
+
+  it('bounds an over-long visibleWhen expression in its warning detail', () => {
+    const longCondition = `1 < 0 and "${'a'.repeat(80)}_cond_tail" == ""`;
+    const field = { ...TEXT, visibleWhen: longCondition };
+    const result = compiled([field]);
+    expect(result.ok).toBe(true);
+    const warning = warningsOf(result).find((entry) => entry.path === '$.fields[0].visibleWhen');
+    expect(warning).toBeDefined();
+    expect(warning?.detail).toContain('...');
+    expect(warning?.detail).toContain('never visible');
+    expect(warning?.detail).not.toContain('_cond_tail');
+  });
 });
 
 describe('a pure computed field is substituted at its read site', () => {

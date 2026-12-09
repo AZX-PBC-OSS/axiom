@@ -2,7 +2,7 @@ import { isRuleKind, RULE_KINDS } from '@azx-pbc/axiom-runtime';
 import type { CompiledMessage, ExprNode, RuleKind } from '@azx-pbc/axiom-runtime';
 import { closestNames } from '../expr/suggest.js';
 import { gateFoldDetail } from '../expr/typecheck/gate-folds.js';
-import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel, boundedDiagnosticList } from '../expr/values/code-points.js';
 import { argumentsOf, selectBranches } from '../messages/compile.js';
 import { messageKeyUses } from '../messages/slots.js';
 import type { Compilation } from './compilation.js';
@@ -285,7 +285,7 @@ export function crossCheckMessageBinding(compilation: Compilation, use: MessageU
       compilation,
       'MESSAGE_BINDING',
       use.path,
-      `message \`${keyLabel}\` selects on \`${nameLabel}\`, which ${use.owner} binds to \`${fieldId}\`; \`${unknown.map(boundedDiagnosticLabel).join('`, `')}\` ${
+      `message \`${keyLabel}\` selects on \`${nameLabel}\`, which ${use.owner} binds to \`${fieldId}\`; ${boundedDiagnosticList(unknown)} ${
         unknown.length === 1 ? 'is not a declared option' : 'are not declared options'
       } of that field`,
     );

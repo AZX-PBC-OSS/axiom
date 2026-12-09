@@ -10,6 +10,7 @@ import type { StaticType, UndecidedFold } from '../expr/typecheck.js';
 import { lintWarnings } from '../expr/lint-warnings.js';
 import type { LintFinding } from '../expr/lint.js';
 import { undecidedWarnings } from '../expr/undecided.js';
+import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { analyzeExpression } from '../expr/values/interval.js';
 import { inlineExpression } from '../expr/values/inline.js';
 import type { InlineResult } from '../expr/values/inline.js';
@@ -36,8 +37,9 @@ function refusalExtra(
 
 /** One expression refusal as the compiler reports it, with its bounded suggestions. */
 function refusalDetail(diagnostic: ExprDiagnostic): string {
-  if (diagnostic.suggestions.length === 0) return diagnostic.detail;
-  return `${diagnostic.detail}; did you mean ${diagnostic.suggestions.join(' or ')}?`;
+  const printable = diagnostic.suggestions.filter((name) => boundedDiagnosticLabel(name) === name);
+  if (printable.length === 0) return diagnostic.detail;
+  return `${diagnostic.detail}; did you mean ${printable.join(' or ')}?`;
 }
 
 /** One expression slot: the compiled node and the static type it was given. */
@@ -87,7 +89,8 @@ function declarationConditionWarning(
   const analysis = analyzeExpression(compilation.declarations, node, scope);
   if (!analysis.derived || analysis.truth === 'unknown') return undefined;
   const source = sourceOf(value);
-  const subject = source === undefined ? `this \`${role}\` condition` : `\`${source}\``;
+  const subject =
+    source === undefined ? `this \`${role}\` condition` : `\`${boundedDiagnosticLabel(source)}\``;
   if (role === 'visibleWhen') {
     if (analysis.truth === 'true') {
       return {

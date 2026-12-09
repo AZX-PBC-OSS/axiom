@@ -1,6 +1,6 @@
 import type { CompareNode, CompiledField, ExprNode, LiteralNode } from '@azx-pbc/axiom-runtime';
 import { closestNames } from '../expr/suggest.js';
-import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel, boundedDiagnosticList } from '../expr/values/code-points.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 
@@ -95,7 +95,7 @@ function suggestionsFor(code: string, codes: readonly string[]): readonly string
 function undeclaredDetail(cause: string, code: string, codes: readonly string[]): string {
   const codeLabel = boundedDiagnosticLabel(code);
   const nearest = nearestPhrase(code, codes);
-  const declared = codes.map((entry) => `\`${boundedDiagnosticLabel(entry)}\``).join(', ');
+  const declared = boundedDiagnosticList(codes);
   const repairCode = codeLabel === code ? `\`${code}\`` : 'the code';
   return `${cause} \`${codeLabel}\`, which its \`options\` do not declare; the field declares [${declared}]${
     nearest === undefined ? '' : `, ${nearest}`
@@ -237,7 +237,7 @@ export function crossCheckWriterLiteral(
     reported.add(code);
     const codeLabel = boundedDiagnosticLabel(code);
     const nearest = nearestPhrase(code, codes);
-    const declared = codes.map((entry) => `\`${boundedDiagnosticLabel(entry)}\``).join(', ');
+    const declared = boundedDiagnosticList(codes);
     const repairCode = codeLabel === code ? `\`${code}\`` : 'the code';
     refuse(
       compilation,

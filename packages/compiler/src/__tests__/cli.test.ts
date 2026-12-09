@@ -8,6 +8,7 @@ import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { MAX_INPUT_BYTES } from '../csv/limits.js';
 import { MAX_DATASET_CELL_BYTES, MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import {
+  CHILD_TIMEOUT_MS,
   cliPath,
   removeScratchDirs,
   runAxiom,
@@ -20,14 +21,16 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const corpusSchema = path.join(repoRoot, 'spec/corpus/walking-skeleton/basic.schema.json');
 
 /**
- * A hang guard for the CLI child each case starts, never a latency budget.
+ * Per-case wall-clock guard for CLI cases in this file, distinct from `runAxiom`'s per-child
+ * termination ceiling (`CHILD_TIMEOUT_MS = 30_000` in `cli-harness.ts`).
  *
  * Every case spawns `node dist/cli.js` over a real document: process start plus a compile is
- * O(compile) work per case, and under a fully loaded pool it crossed the 5 s default. A test
- * here asserts an exit code or printed bytes, never elapsed time, so the ceiling is stated once
- * for the file rather than copied onto every case.
+ * O(compile) work per spawn, and multi-spawn cases under a loaded pool crossed the 5 s default.
+ * Because `CHILD_TIMEOUT_MS` sits strictly below `HANG_GUARD_MS`, a single hung child terminates
+ * with `ETIMEDOUT` first, while `HANG_GUARD_MS` bounds accumulated wall time across the spawns in
+ * one case. Tests here assert exit codes and printed bytes, never elapsed time.
  */
-const HANG_GUARD_MS = 60_000;
+const HANG_GUARD_MS = CHILD_TIMEOUT_MS * 2;
 vi.setConfig({ testTimeout: HANG_GUARD_MS });
 
 afterEach(removeScratchDirs);
@@ -3204,12 +3207,14 @@ describe('axiom-cli --max-diagnostics', () => {
     expect(lines[3]).toContain('… and 206 more diagnostics withheld');
   });
 
-  // Split by command so each case launches four child processes under the file-level hang guard
-  // instead of stacking all twenty synchronous launches inside one timeout.
+  // Split the 5x4 matrix by command so each case runs four child spawns well inside the per-case
+  // wall-clock guard (`HANG_GUARD_MS = 60_000`) instead of stacking twenty synchronous launches,
+  // while `runAxiom`'s shorter per-child ceiling (`CHILD_TIMEOUT_MS = 30_000`) still attributes a
+  // hung child directly to `ETIMEDOUT`.
   it.each(['check', 'compile', 'test', 'diff', 'explain-deps'] as const)(
     'refuses a cap that is neither a positive integer nor `all` on `%s`',
     async (command) => {
-      const schema = await scratchFile(`any-${command}.schema.json`, '{}\n');
+      const schema = await scratchFile('any.schema.json', '{}\n');
       const target = command === 'diff' ? [schema, schema] : [schema];
       for (const value of ['0', 'none', '-1', '2.5']) {
         const run = runAxiom([command, ...target, `--max-diagnostics=${value}`]);
@@ -3769,6 +3774,52 @@ describe('authoring feedback', () => {
     // The validator's cause ends its own sentence, so the repair starts a new one rather than
     // producing the `schema.; did you mean` the naive join would.
     expect(suggestionLines[0]).not.toContain('.;');
+  });
+
+  it('omits over-long option suggestions from CLI stderr while preserving exact suggestions on compile()', async () => {
+    const longCode = `opt_${'a'.repeat(100)}_tail`;
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_long_option_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          options: [{ code: longCode, labelKey: 'opt.long' }],
+        },
+      ],
+      messages: {
+        'opt.long': { en: 'Long option' },
+        'validate.plan': { en: 'Invalid plan' },
+      },
+      rules: [
+        {
+          ruleId: 'r_plan',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_plan',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.plan',
+          expr: 'f_plan == "missing"',
+        },
+      ],
+    };
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find((diagnostic) => diagnostic.code === 'UNKNOWN_OPTION');
+      expect(entry?.suggestions).toContain(longCode);
+    }
+
+    const schema = await scratchDocument('long-option-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_OPTION');
+    expect(run.stderr).not.toContain('_tail');
+    expect(run.stderr).not.toContain('did you mean');
   });
 
   it('explains a failed case with the operand the case never supplied', async () => {

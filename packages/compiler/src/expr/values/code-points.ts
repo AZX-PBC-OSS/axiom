@@ -75,6 +75,31 @@ export function boundedDiagnosticLabel(text: string): string {
   return truncateCodePoints(text, MAX_DIAGNOSTIC_LABEL_CODE_POINTS);
 }
 
+/**
+ * Maximum entries printed inline in a diagnostic's enumerated value list before summarizing the
+ * remainder.
+ */
+export const MAX_DIAGNOSTIC_LIST_ITEMS: number = 12;
+
+/**
+ * Formats an untrusted list of diagnostic values as backtick-quoted labels, capping each label
+ * with `boundedDiagnosticLabel` and capping the inline count to `limit`.
+ *
+ * When `items.length <= limit`, every entry is emitted as `` `<label>` `` joined by `, `. When
+ * `items.length > limit`, the first `limit` entries are followed by `, and <N> more`.
+ */
+export function boundedDiagnosticList(
+  items: readonly string[],
+  limit: number = MAX_DIAGNOSTIC_LIST_ITEMS,
+): string {
+  const shown = items
+    .slice(0, limit)
+    .map((entry) => `\`${boundedDiagnosticLabel(entry)}\``)
+    .join(', ');
+  if (items.length <= limit) return shown;
+  return `${shown}, and ${String(items.length - limit)} more`;
+}
+
 /** The code-point index of `find` in `text`, or `-1` when it does not occur. */
 export function codePointIndexOf(text: string, find: string): number {
   const subject = Array.from(text);
