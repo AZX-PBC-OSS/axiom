@@ -1,4 +1,4 @@
-import { objectShapeViolation, prototypeOf, setOwn } from '../canonical/restricted.js';
+import { emptyRecord, objectShapeViolation, prototypeOf, setOwn } from '../canonical/restricted.js';
 import { assertNever } from './errors.js';
 import type {
   EvaluatedSuggestion,
@@ -160,7 +160,7 @@ function replaceOwn(
   key: string,
   next: unknown,
 ): Record<string, unknown> {
-  const copy: Record<string, unknown> = prototypeOf(record) === null ? Object.create(null) : {};
+  const copy = emptyRecord(prototypeOf(record) === null ? 'shielded' : 'plain');
   for (const existing of Object.keys(record)) {
     setOwn(copy, existing, existing === key ? next : record[existing]);
   }

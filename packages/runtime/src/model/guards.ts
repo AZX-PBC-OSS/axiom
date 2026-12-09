@@ -9,3 +9,15 @@
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/**
+ * Whether `value` is a list, leaving each element for the caller to narrow.
+ *
+ * `Array.isArray` narrows an `unknown` to `any[]`, which lets an unchecked element stand in for
+ * a wire value further down. Naming the check keeps the elements `unknown` so a caller walks
+ * them with `isRecord` or `isWireValue`, and keeps a caller's own element type when it already
+ * holds one.
+ */
+export function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}

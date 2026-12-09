@@ -1,5 +1,6 @@
 import type { WireValue } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
+import { isUnknownArray } from '../../model/guards.js';
 import { wireMembers } from '../../model/values.js';
 import { RESERVED_ROW_KEY } from '../../model/wire.js';
 import {
@@ -263,7 +264,7 @@ export function hydrateIdentity(
       manifest !== undefined && Object.hasOwn(manifest, fieldId) ? manifest[fieldId] : undefined;
     const count = itemsOf(values, declaration).length;
     if (supplied !== undefined) {
-      if (!Array.isArray(supplied)) {
+      if (!isUnknownArray(supplied)) {
         return { outcome: 'refused', code: 'IDENTITY_UNSUPPORTED', fieldId };
       }
       const refusal = validateManifest(fieldId, supplied);

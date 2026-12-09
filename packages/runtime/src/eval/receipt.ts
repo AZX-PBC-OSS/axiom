@@ -33,6 +33,7 @@
 
 import { ARTIFACT_ROOT_MEMBERS } from '../model/artifact-members.js';
 import { isCompositionReport } from '../model/composition.js';
+import { isRecord } from '../model/guards.js';
 import { isTier } from '../model/tier.js';
 import { AXIOM_VERSION, compareVersions, isVersionText } from '../version.js';
 
@@ -43,9 +44,17 @@ function presentArtifact(compiled: unknown, what: string): object {
   return compiled;
 }
 
-/** Whether a member a list may hold is a record: the only shape every entry can walk. */
-function isMemberRecord(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * One member of an untrusted object, read as untrusted data.
+ *
+ * `Reflect.get` is typed `any`, which would let a member this receipt has not checked flow into
+ * a branch as though it had been. Naming the read keeps the answer `unknown`, so every use
+ * below narrows it first; the read stays reflective because the property name is constructed
+ * from a member list rather than written in the source.
+ */
+function readMember(target: object, key: string): unknown {
+  const value: unknown = Reflect.get(target, key);
+  return value;
 }
 
 /**
@@ -92,7 +101,7 @@ const LIST_MEMBERS = [
 ] as const;
 
 function assertMemberList(artifact: object, member: string, noun: string): void {
-  const list: unknown = Reflect.get(artifact, member);
+  const list = readMember(artifact, member);
   if (list === undefined) return;
   if (!Array.isArray(list)) {
     throw new TypeError(
@@ -100,7 +109,7 @@ function assertMemberList(artifact: object, member: string, noun: string): void 
     );
   }
   for (const item of list) {
-    if (isMemberRecord(item)) continue;
+    if (isRecord(item)) continue;
     throw new TypeError(
       `Axiom: the artifact states a ${noun} entry that is ${spell(item)}; this runtime reads an object`,
     );
@@ -110,7 +119,7 @@ function assertMemberList(artifact: object, member: string, noun: string): void 
 /** Refuses an artifact this runtime cannot evaluate, naming the member that failed. */
 export function assertArtifactReceipt(compiled: unknown): void {
   const artifact = presentArtifact(compiled, 'artifact');
-  const version = Reflect.get(artifact, 'exprVersion');
+  const version = readMember(artifact, 'exprVersion');
   if (version !== 1) {
     throw new TypeError(
       version === undefined
@@ -118,10 +127,10 @@ export function assertArtifactReceipt(compiled: unknown): void {
         : `Axiom: the artifact states exprVersion ${spell(version)}; this runtime implements 1`,
     );
   }
-  if (typeof Reflect.get(artifact, 'schemaId') !== 'string') {
+  if (typeof readMember(artifact, 'schemaId') !== 'string') {
     throw new TypeError('Axiom: the artifact states no schemaId');
   }
-  const schemaVersion = Reflect.get(artifact, 'schemaVersion');
+  const schemaVersion = readMember(artifact, 'schemaVersion');
   if (typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) {
     throw new TypeError('Axiom: the artifact states no integer schemaVersion');
   }
@@ -146,7 +155,7 @@ export function assertArtifactReceipt(compiled: unknown): void {
   // The producer stamp is the package-skew refusal. A runtime older than the compiler that made
   // the artifact cannot know the members or semantics that release added, so it refuses by name
   // rather than reading the members it happens to recognise.
-  const producerVersion = Reflect.get(artifact, 'producerVersion');
+  const producerVersion = readMember(artifact, 'producerVersion');
   if (producerVersion !== undefined) {
     if (typeof producerVersion !== 'string' || !isVersionText(producerVersion)) {
       throw new TypeError(
@@ -170,14 +179,14 @@ export function assertArtifactReceipt(compiled: unknown): void {
     }
   }
   // The one required list, refused by name before the shared loop reaches it.
-  if (!Array.isArray(Reflect.get(artifact, 'fields'))) {
+  if (!Array.isArray(readMember(artifact, 'fields'))) {
     throw new TypeError('Axiom: the artifact states no field list');
   }
   for (const [member, noun] of LIST_MEMBERS) assertMemberList(artifact, member, noun);
   // The tier-pairing refusal reads the target to tell a device artifact from a server one, so a
   // rehydrated artifact that misspells it must be refused here rather than silently read as the
   // server default — whose server-tier rules would then be credited from stubs.
-  const target = Reflect.get(artifact, 'target');
+  const target = readMember(artifact, 'target');
   if (target !== undefined && !isTier(target)) {
     throw new TypeError(
       `Axiom: the artifact states a target outside the two tiers: ${spell(target)}`,
@@ -186,7 +195,7 @@ export function assertArtifactReceipt(compiled: unknown): void {
   // The same argument one step quieter: every hiding decision compares this member to `exclude`,
   // so a misspelling is read as `preserve` and a hidden value the author meant to drop travels
   // in the submission.
-  const onHide = Reflect.get(artifact, 'onHide');
+  const onHide = readMember(artifact, 'onHide');
   if (onHide !== undefined && onHide !== 'preserve' && onHide !== 'exclude') {
     throw new TypeError(
       `Axiom: the artifact states onHide ${spell(onHide)}; this runtime implements "preserve" or "exclude"`,
@@ -194,7 +203,7 @@ export function assertArtifactReceipt(compiled: unknown): void {
   }
   // A composition is copied into every report verbatim. A malformed one would seal a version
   // report no configuration ever had, and assembly has no refusal arm to report it from.
-  const composition = Reflect.get(artifact, 'composition');
+  const composition = readMember(artifact, 'composition');
   if (composition !== undefined && !isCompositionReport(composition)) {
     throw new TypeError(
       'Axiom: the artifact states a composition that is not an ordered list of named overlay editions',
@@ -205,7 +214,7 @@ export function assertArtifactReceipt(compiled: unknown): void {
 /** The same receipt for a standalone compiled expression, which states no schema. */
 export function assertExpressionReceipt(compiled: unknown): void {
   const expression = presentArtifact(compiled, 'compiled expression');
-  const version = Reflect.get(expression, 'exprVersion');
+  const version = readMember(expression, 'exprVersion');
   if (version !== 1) {
     throw new TypeError(
       version === undefined
@@ -216,38 +225,38 @@ export function assertExpressionReceipt(compiled: unknown): void {
   // The tree is the member every evaluation starts from. A rehydrated expression that misspells
   // it otherwise reports `ENGINE_ERROR` with no path and no member named, which sends a host
   // looking for a fault in the record it evaluated.
-  if (!isMemberRecord(Reflect.get(expression, 'expr'))) {
+  if (!isRecord(readMember(expression, 'expr'))) {
     throw new TypeError('Axiom: the compiled expression states no expression tree');
   }
-  const declarations = Reflect.get(expression, 'declarations');
-  if (!isMemberRecord(declarations)) {
+  const declarations = readMember(expression, 'declarations');
+  if (!isRecord(declarations)) {
     throw new TypeError('Axiom: the compiled expression states no declaration table');
   }
   // The members `evaluateExpr` reads off the declaration table, each walked before a decision: a
   // `fields` list is indexed, a `context` declaration supplies roots, and `schemaVersion` becomes
   // the value `context.schema_version` reads. A wrong shape decides a wrong answer rather than a
   // diagnosable failure, so each is refused by the name a host needs to fix its storage.
-  const fields = Reflect.get(declarations, 'fields');
-  if (fields !== undefined && (!Array.isArray(fields) || !fields.every(isMemberRecord))) {
+  const fields = readMember(declarations, 'fields');
+  if (fields !== undefined && (!Array.isArray(fields) || !fields.every(isRecord))) {
     throw new TypeError(
       `Axiom: the compiled expression states declarations.fields as ${spell(fields)}; this runtime reads a list of objects`,
     );
   }
-  const context = Reflect.get(declarations, 'context');
+  const context = readMember(declarations, 'context');
   if (context !== undefined) {
-    if (!isMemberRecord(context)) {
+    if (!isRecord(context)) {
       throw new TypeError(
         `Axiom: the compiled expression states declarations.context as ${spell(context)}; this runtime reads an object`,
       );
     }
-    const roots = Reflect.get(context, 'roots');
-    if (roots !== undefined && (!Array.isArray(roots) || !roots.every(isMemberRecord))) {
+    const roots = readMember(context, 'roots');
+    if (roots !== undefined && (!Array.isArray(roots) || !roots.every(isRecord))) {
       throw new TypeError(
         `Axiom: the compiled expression states declarations.context.roots as ${spell(roots)}; this runtime reads a list of objects`,
       );
     }
   }
-  const schemaVersion = Reflect.get(declarations, 'schemaVersion');
+  const schemaVersion = readMember(declarations, 'schemaVersion');
   if (
     schemaVersion !== undefined &&
     (typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion) || schemaVersion < 1)

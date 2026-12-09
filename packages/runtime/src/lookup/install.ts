@@ -1,6 +1,7 @@
 import { canonicalizeRestricted, canonicalHash } from '../canonical/jcs.js';
 import { daysFromCivil, parsePlainDate } from '../expr/plain-date.js';
 import { AxiomError, LateBoundTypeMismatch } from '../model/errors.js';
+import { isUnknownArray } from '../model/guards.js';
 import type { DatasetColumn, HitPolicy, LookupRow, LookupTableDocument } from '../model/types.js';
 import { refusalOf } from '../model/wire.js';
 import type { BoundaryRefusal } from '../model/wire.js';
@@ -168,7 +169,7 @@ export function tableRefusalOf(error: AxiomError): MemoryLookupStoreRefusal {
 export function prepareInstallation(
   documents: readonly LookupTableDocument[],
 ): ReadonlyMap<string, PreparedTable> {
-  if (!Array.isArray(documents)) {
+  if (!isUnknownArray(documents)) {
     throw tagTableRefusal(
       new AxiomError('ENGINE_ERROR', 'lookup tables must be an array', '$'),
       0,

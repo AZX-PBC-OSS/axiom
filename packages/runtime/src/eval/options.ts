@@ -1,5 +1,5 @@
 import type { CompiledField, DurationUnit, WireValue } from '../model/types.js';
-import { sameWireValue } from '../model/values.js';
+import { isWireArray, sameWireValue } from '../model/values.js';
 
 /**
  * One value a domain offers, and nothing else.
@@ -142,7 +142,7 @@ function ineligibleAmong<T>(
   valueOf: (item: T) => WireValue,
 ): WireValue | undefined {
   if (selected === undefined || selected === null) return undefined;
-  if (Array.isArray(selected)) {
+  if (isWireArray(selected)) {
     // The array arm is the multi-select selection: every member must be offered.
     for (const member of selected) {
       if (ineligibleAmong(member, items, valueOf) !== undefined) return member;

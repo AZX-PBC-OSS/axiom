@@ -12,6 +12,8 @@
  * The version is the overlay document's own `schemaVersion`; `overlayId` is the host's name for
  * the layer (for example `tenant` or `process`), which is not part of any schema document.
  */
+import { isRecord, isUnknownArray } from './guards.js';
+
 export interface AppliedOverlay {
   /** The host's name for this layer, as it supplied it to `compileOverlay`. */
   readonly overlayId: string;
@@ -68,16 +70,16 @@ function isEdition(value: unknown): value is number {
  * into a sealed report.
  */
 export function isCompositionReport(value: unknown): value is CompositionReport {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   // The composition itself is closed by the report contract, so a third member is refused for
   // the same reason an overlay entry's third member is: a value the contract does not carry
   // would otherwise be copied into the report body and hashed into `reportHash`.
   if (compositionMemberOutside(value) !== undefined) return false;
   if (!isEdition(ownMember(value, 'baseVersion'))) return false;
   const overlays = ownMember(value, 'overlays');
-  if (!Array.isArray(overlays) || overlays.length === 0) return false;
+  if (!isUnknownArray(overlays) || overlays.length === 0) return false;
   for (const overlay of overlays) {
-    if (typeof overlay !== 'object' || overlay === null || Array.isArray(overlay)) return false;
+    if (!isRecord(overlay)) return false;
     // A composition entry states exactly its two facts. An extra member would be a value the
     // report contract does not carry, and an unreported member in a hashed document is the
     // silent difference the closed shape exists to refuse.
