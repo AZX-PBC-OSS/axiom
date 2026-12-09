@@ -13,17 +13,17 @@ import {
 import { indefiniteArticle } from '../article.js';
 import { documentPath } from '../document-path.js';
 import { closestNames } from '../expr/suggest.js';
-import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import {
+  boundedDiagnosticLabel,
+  boundedDiagnosticValue,
+  boundedJsonValue,
+} from '../expr/values/code-points.js';
+import { listAt, textAt } from '../document-read.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import { fieldDeclarations, listAt, textAt } from './document.js';
+import { fieldDeclarations } from './document.js';
 import type { FieldDeclaration } from './document.js';
 import { valueBoundKindOf } from './domains.js';
 import { noteWriterComparison } from './measurement.js';
-
-function boundedJsonValue(value: unknown): string {
-  if (typeof value === 'string') return JSON.stringify(boundedDiagnosticLabel(value));
-  return boundedDiagnosticLabel(JSON.stringify(value) ?? String(value));
-}
 
 /** Rule kinds that write a field, so two of them naming one field is conflict. */
 const WRITER_KINDS: ReadonlySet<string> = new Set(['compute', 'defaultCompute']);
@@ -412,7 +412,7 @@ function mediaConstraintRefusals(
           document,
           owner,
           member,
-          `\`${member}\` on field \`${fieldId}\` is ${boundedDiagnosticLabel(String(bound))}; a byte bound is a positive safe integer, so write a whole number of bytes such as \`5000000\``,
+          `\`${member}\` on field \`${fieldId}\` is ${boundedDiagnosticValue(bound)}; a byte bound is a positive safe integer, so write a whole number of bytes such as \`5000000\``,
           [33],
         ),
       );
@@ -1392,7 +1392,7 @@ function declarationMemberDiagnostics(
       if (typeof minimum !== 'number' || !Number.isSafeInteger(minimum)) {
         refuseAt(
           `${at}.minimum`,
-          `\`minimum\` on ${articleForPrimitive(primitive)} ${String(primitive)} field is a whole ${primitive === 'money' ? 'minor-unit count' : 'number'}; field \`${fieldId}\` declares ${String(minimum)}, which is not a safe integer`,
+          `\`minimum\` on ${articleForPrimitive(primitive)} ${String(primitive)} field is a whole ${primitive === 'money' ? 'minor-unit count' : 'number'}; field \`${fieldId}\` declares ${boundedDiagnosticValue(minimum)}, which is not a safe integer`,
         );
       }
     }
@@ -1400,7 +1400,7 @@ function declarationMemberDiagnostics(
       if (typeof maximum !== 'number' || !Number.isSafeInteger(maximum)) {
         refuseAt(
           `${at}.maximum`,
-          `\`maximum\` on ${articleForPrimitive(primitive)} ${String(primitive)} field is a whole ${primitive === 'money' ? 'minor-unit count' : 'number'}; field \`${fieldId}\` declares ${String(maximum)}, which is not a safe integer`,
+          `\`maximum\` on ${articleForPrimitive(primitive)} ${String(primitive)} field is a whole ${primitive === 'money' ? 'minor-unit count' : 'number'}; field \`${fieldId}\` declares ${boundedDiagnosticValue(maximum)}, which is not a safe integer`,
         );
       }
     }

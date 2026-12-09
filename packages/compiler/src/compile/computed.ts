@@ -5,7 +5,7 @@ import { ExpressionCompileError } from '../expr/diagnostics.js';
 import { checkExpressionBudget, parseExpression } from '../expr/parser.js';
 import { checkExpression } from '../expr/typecheck.js';
 import type { ComputedFieldIndex, ComputedStatus } from '../expr/values/inline.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /**
  * The definitions a document states through its `compute` rules.

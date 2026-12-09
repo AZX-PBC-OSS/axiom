@@ -9,6 +9,7 @@ import {
   closeList,
   describePrototype,
   emptyList,
+  emptyRecord,
   hasUnpairedSurrogate,
   objectShapeViolation,
   prototypeOf,
@@ -54,18 +55,6 @@ function checkObjectShape(value: object, path: string): readonly string[] {
       'carry members as enumerable data under string names and without a callable toJSON; the profile admits data records only',
     );
   return Object.getOwnPropertyNames(value);
-}
-
-/**
- * A record to fill. A `plain` copy is an ordinary object, because the caller that stores it
- * reads it far more often than the walk writes it and `Object.create(null)` would leave it in
- * dictionary mode; `setOwn` makes that fill safe. A `shielded` record is the serialiser's
- * input and carries no prototype at all, so no inherited member can reach the serialiser.
- */
-function emptyRecord(shape: ContainerShape): Record<string, unknown> {
-  // `Object.create(null)` is the one expression the standard library types as `any`; the
-  // assertion records the record it builds rather than widening the copy's type.
-  return shape === 'shielded' ? (Object.create(null) as Record<string, unknown>) : {};
 }
 
 /** Whether the value wraps a primitive rather than carrying a plain record. */

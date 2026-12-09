@@ -8,8 +8,9 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { WireDeclaration } from '@azx-pbc/axiom-runtime';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { listAt } from '../document-read.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import { declaredContextRoots, declaredFields, listAt } from './document.js';
+import { declaredContextRoots, declaredFields } from './document.js';
 
 /** Reads one vector value against the declaration it must satisfy, or names why not. */
 function testValueDiagnostic(

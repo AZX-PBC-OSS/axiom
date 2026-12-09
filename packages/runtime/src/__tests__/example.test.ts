@@ -292,6 +292,19 @@ describe('the operator ladder a documented example may write', () => {
     expect(() => parseExampleExpression('1 in [1] in [true]')).toThrow(/does not chain/);
   });
 
+  it('refuses a non-text left operand on the text membership arm', () => {
+    let refusal: unknown;
+    try {
+      evaluateExample(parseExampleExpression('1 in "cat"'));
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(AxiomError);
+    if (!(refusal instanceof AxiomError)) throw new Error('expected an AxiomError refusal');
+    expect(refusal.code).toBe('ENGINE_ERROR');
+    expect(refusal.message).toMatch(/text on its left/);
+  });
+
   it('runs the shared arithmetic, so a zero divisor is the language error', () => {
     expect(() => evaluateExample(parseExampleExpression('round(1 / 0, 2)'))).toThrow(/zero/);
   });

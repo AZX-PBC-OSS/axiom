@@ -72,6 +72,7 @@ import { formatDecimal, groupCanonicalNumericText, isDecimalString } from './for
 import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
 import { resolveLocale } from './format/locale.js';
 import type { Locale } from './format/locale.js';
+import { isWireArray } from './wire-value.js';
 
 /**
  * One control, painted from its declaration.
@@ -771,7 +772,7 @@ function FreeformListEntry({
   const copy = useHostCopy();
   const display = useValueDisplay();
   const write = useFieldWrite(field);
-  const committed = Array.isArray(field.value)
+  const committed = isWireArray(field.value)
     ? field.value
         .map((entry) => renderValueText(entry, display, field.descriptor.items?.primitive))
         .join(', ')
@@ -1828,6 +1829,21 @@ function declaredChoiceEntries(
   });
 }
 
+/**
+ * A host option's code as a DOM value and a `data-option-code` hook state it.
+ *
+ * A primitive code is its own text. A structured value has no such text — `String(value)` collapses
+ * every record to `[object Object]` and every list to a comma-joined one — so it is stated as its
+ * canonical wire text, which is also the identity the choice list compares membership by. The code
+ * is only ever a hook and a form value; the entry's `value` is what a press writes.
+ */
+function hostChoiceCode(value: WireValue): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return canonicalizeRestricted(value);
+}
+
 /** A loaded page as choice entries, matched to the record's answer for the same code. */
 function hostChoiceEntries(
   items: readonly OptionItem[],
@@ -1849,7 +1865,7 @@ function hostChoiceEntries(
     return {
       value: item.value,
       key: `host:${String(index)}:${canonicalizeRestricted(item.value)}`,
-      code: String(item.value),
+      code: hostChoiceCode(item.value),
       label,
       ...(item.deprecated === true ? { deprecated: true } : {}),
       ...(answer === undefined
@@ -2351,7 +2367,7 @@ function latestMediaItems(
   try {
     const state = form.getField(field.fieldId, field.rowKey);
     if (state.value.kind === 'withheld') return undefined;
-    if (state.value.kind === 'value' && Array.isArray(state.value.value)) {
+    if (state.value.kind === 'value' && isWireArray(state.value.value)) {
       return state.value.value;
     }
     return [];
@@ -4087,7 +4103,7 @@ function HostListEntry({
     pages.readable && !pages.resolved && pages.error === undefined,
   );
   const items = deduplicateOptionItems(pages.items);
-  const chosen = Array.isArray(field.value) ? field.value : [];
+  const chosen = isWireArray(field.value) ? field.value : [];
   const selected = items.flatMap((item, index) =>
     chosen.some((entry) => sameWireValue(entry, item.value)) ? [String(index)] : [],
   );

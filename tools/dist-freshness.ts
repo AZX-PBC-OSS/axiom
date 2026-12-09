@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { workspacePackages } from './workspace-packages.js';
+import { isUnknownArray } from './value-guards.js';
 
 /**
  * Whether every workspace package's `dist` was emitted from the `src` that is on disk now.
@@ -179,7 +180,7 @@ function emittedTextFor(
 
   const sources = parsed['sources'];
   const contents = parsed['sourcesContent'];
-  if (!Array.isArray(sources) || !Array.isArray(contents)) return { kind: 'absent' };
+  if (!isUnknownArray(sources) || !isUnknownArray(contents)) return { kind: 'absent' };
 
   for (const [index, source] of sources.entries()) {
     if (typeof source !== 'string') continue;

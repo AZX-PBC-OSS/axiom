@@ -605,6 +605,19 @@ function holdsChildren(node: AuthoringLayoutNode): boolean {
 }
 
 /**
+ * The kind a layout refusal quotes.
+ *
+ * `kind` is a member of an authoring document, so it is untrusted text: a name is bounded as
+ * authored, and a value that is not a name is stated as what it holds. A refusal is built and
+ * returned rather than thrown, so this names a non-scalar instead of serialising it.
+ */
+function layoutKindLabel(kind: unknown): string {
+  if (typeof kind === 'string') return boundedRefusalLabel(kind);
+  if (typeof kind === 'number' || typeof kind === 'boolean' || kind === null) return String(kind);
+  return `value of type ${typeof kind}`;
+}
+
+/**
  * A new layout tree with the node at `path` replaced by `update(node)`.
  *
  * The one walk both layout rewrites share: an index addresses a child of the record children a
@@ -669,7 +682,7 @@ function appendLayoutChild(
       refusal: authoringRefusal(
         'INVALID_LAYOUT',
         '$.layout',
-        `the node at ${JSON.stringify(parentPath)} is a \`${String(target['kind'])}\`, which holds no children; add a section, group or step and place this node inside it`,
+        `the node at ${JSON.stringify(parentPath)} is a \`${layoutKindLabel(target['kind'])}\`, which holds no children; add a section, group or step and place this node inside it`,
       ),
     };
   }
@@ -2675,7 +2688,7 @@ function editLayoutNodeIn(
     return refuse(
       'INVALID_LAYOUT',
       '$.layout',
-      `the node at ${JSON.stringify(path)} is a \`${String(target['kind'])}\` and the edit states \`${String(statedKind)}\`; a node keeps its kind, and a node of another kind is added and the old one removed`,
+      `the node at ${JSON.stringify(path)} is a \`${layoutKindLabel(target['kind'])}\` and the edit states \`${layoutKindLabel(statedKind)}\`; a node keeps its kind, and a node of another kind is added and the old one removed`,
     );
   }
   const layout = replaceLayoutNode(document.layout, path, (existing) =>
@@ -2823,7 +2836,7 @@ function setGroupColumnsIn(
     return refuse(
       'INVALID_LAYOUT',
       `$.layout`,
-      `the node at ${JSON.stringify(path)} is a \`${String(node['kind'])}\`; only a group lays out columns`,
+      `the node at ${JSON.stringify(path)} is a \`${layoutKindLabel(node['kind'])}\`; only a group lays out columns`,
     );
   }
   const clamped: ClampedField[] = [];
@@ -3275,7 +3288,7 @@ function insertLayoutChild(
       refusal: authoringRefusal(
         'INVALID_LAYOUT',
         '$.layout',
-        `the node at ${JSON.stringify(parentPath)} is a \`${String(target['kind'])}\`, which holds no children; add a section, group or step and place this node inside it`,
+        `the node at ${JSON.stringify(parentPath)} is a \`${layoutKindLabel(target['kind'])}\`, which holds no children; add a section, group or step and place this node inside it`,
       ),
     };
   }

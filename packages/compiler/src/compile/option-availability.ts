@@ -4,7 +4,8 @@ import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 import { requireBooleanCondition } from './conditions.js';
 import { crossCheckExpression, crossCheckMessageBinding } from './cross-checks.js';
-import { fieldDeclarations, listAt, textAt } from '../schema/document.js';
+import { isUnknownArray, listAt, textAt } from '../document-read.js';
+import { fieldDeclarations } from '../schema/document.js';
 import { compileExpressionSlot, compileParams } from './expression.js';
 import { crossCheckOptionCodes } from './option-codes.js';
 import { compileSuggestions } from './suggestions.js';
@@ -198,14 +199,14 @@ export function compileOptionAvailability(
  * while an option that declares none keeps the bytes it had before availability existed.
  */
 export function withOptionSlots(fields: unknown, compiled: CompiledOptionSlots): unknown {
-  if (!Array.isArray(fields)) return fields;
+  if (!isUnknownArray(fields)) return fields;
   return fields.map((field) => {
     if (!isRecord(field)) return field;
     const fieldId = typeof field['fieldId'] === 'string' ? field['fieldId'] : undefined;
     const slots = fieldId === undefined ? undefined : compiled.get(fieldId);
     const options = field['options'];
     const patched =
-      slots === undefined || !Array.isArray(options)
+      slots === undefined || !isUnknownArray(options)
         ? field
         : {
             ...field,
@@ -214,7 +215,7 @@ export function withOptionSlots(fields: unknown, compiled: CompiledOptionSlots):
               return slot === undefined || !isRecord(option) ? option : { ...option, ...slot };
             }),
           };
-    return Array.isArray(patched['fields'])
+    return isUnknownArray(patched['fields'])
       ? { ...patched, fields: withOptionSlots(patched['fields'], compiled) }
       : patched;
   });

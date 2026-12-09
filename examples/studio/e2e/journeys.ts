@@ -256,7 +256,14 @@ export async function downloadSource(
   ]);
   const stream = await download.createReadStream();
   const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  for await (const raw of stream) {
+    // The stream is Playwright's, typed `any`: a chunk is text or bytes, and anything else is a
+    // download this harness cannot read as source.
+    const chunk: unknown = raw;
+    if (typeof chunk === 'string') chunks.push(Buffer.from(chunk, 'utf8'));
+    else if (chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk));
+    else throw new Error('the downloaded source emitted a chunk that is neither text nor bytes');
+  }
   return { fileName: download.suggestedFilename(), text: Buffer.concat(chunks).toString('utf8') };
 }
 

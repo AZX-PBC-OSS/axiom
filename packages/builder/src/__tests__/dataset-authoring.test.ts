@@ -18,6 +18,7 @@ import type {
   DatasetCommand,
   DatasetPin,
   DatasetRowSpec,
+  DatasetState,
   DatasetStore,
 } from '@azx-pbc/axiom-builder';
 import type { DatasetColumn } from '@azx-pbc/axiom-runtime';
@@ -1367,6 +1368,28 @@ describe('the dataset command door', () => {
     expect(store.undo()).toMatchObject({ ok: false, reason: 'nothing_to_undo' });
     expect(store.canUndo()).toBe(false);
     expect(store.canRedo()).toBe(true);
+  });
+
+  it('serves a stable snapshot and notification detached from the store object', () => {
+    const store = lookupStore();
+    const { getState, subscribe } = store;
+    const snapshots: DatasetState[] = [];
+    const release = subscribe(() => snapshots.push(getState()));
+    const opened = getState();
+
+    expect(getState()).toBe(opened);
+    expect(
+      store.dispatch({
+        kind: 'addDatasetRow',
+        tableId: 't_prices',
+        row: priceRow('row_us_gold', 'US', 1, '1250'),
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(snapshots).toEqual([getState()]);
+    expect(getState()).not.toBe(opened);
+    release();
+    expect(getState().canUndo).toBe(true);
   });
 
   it('refuses a candidate the dataset compiler refuses, naming its reason', () => {

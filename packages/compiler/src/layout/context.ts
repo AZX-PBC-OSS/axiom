@@ -1,6 +1,6 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import { declaredSectionIds, fieldsById } from '../compile/declarations.js';
-import { listAt, textAt } from '../compile/document.js';
+import { listAt, textAt } from '../document-read.js';
 import { declaredFields } from '../schema/document.js';
 import type { LayoutShapeContext } from './shape.js';
 

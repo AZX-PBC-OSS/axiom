@@ -1,5 +1,5 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
-import { listAt, textAt } from '../compile/document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /**
  * The wire read of the layout tree: the validated document's layout as a total list of raw

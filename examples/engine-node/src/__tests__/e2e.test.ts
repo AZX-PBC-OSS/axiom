@@ -144,7 +144,7 @@ describe('the fixtures are current', () => {
   it('runs both command-line verbs the fixtures are compiled with', async () => {
     const invocations = await axiomInvocations();
     const verbs = new Set(invocations.map((entry) => entry.argv[0]));
-    expect([...verbs].sort()).toEqual(['compile', 'compile-dataset']);
+    expect(verbs).toEqual(new Set(['compile', 'compile-dataset']));
     for (const name of FIXTURE_NAMES) {
       expect(
         invocations.some((entry) => entry.fixture === name && entry.argv[0] === 'compile'),

@@ -217,7 +217,7 @@ async function sweep(
   const keys = await requestOf(store.getAllKeys());
   const entries: QueuedSubmission[] = [];
   for (const key of Array.isArray(keys) ? keys : []) {
-    const raw = await requestOf(store.get(key));
+    const raw = await requestOf<unknown>(store.get(key));
     const read = readEntry(raw);
     if (read.kind === 'readable') {
       entries.push(read.entry);
@@ -235,7 +235,7 @@ async function heldEntry(
   quarantine: IDBObjectStore,
   clientId: string,
 ): Promise<QueuedSubmission | undefined> {
-  const raw = await requestOf(store.get(clientId));
+  const raw = await requestOf<unknown>(store.get(clientId));
   if (raw === undefined) return undefined;
   const read = readEntry(raw);
   if (read.kind === 'readable') return read.entry;
@@ -281,7 +281,7 @@ export function createIndexedDbBackend(database: IDBDatabase): QueueBackend {
       const keys = await requestOf(store.getAllKeys());
       const rows: QuarantinedSubmission[] = [];
       for (const key of Array.isArray(keys) ? keys : []) {
-        const value = await requestOf(store.get(key));
+        const value = await requestOf<unknown>(store.get(key));
         if (!isQuarantineRow(value)) continue;
         rows.push({ key: Number(key), reason: value.reason, raw: value.raw });
       }
@@ -408,7 +408,7 @@ export function createIndexedDbBackend(database: IDBDatabase): QueueBackend {
       const transaction = database.transaction(STORE, 'readwrite');
       const done = settled(transaction);
       const store = transaction.objectStore(STORE);
-      const held = await requestOf(store.get(clientId));
+      const held = await requestOf<unknown>(store.get(clientId));
       if (held === undefined) {
         await done;
         return false;

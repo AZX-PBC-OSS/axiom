@@ -4,7 +4,7 @@ import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { canonicalLocale, isLocaleTag } from '../messages/locale.js';
 import { messageKeyUses } from '../messages/slots.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /**
  * One declared locale a catalogue entry does not state: the unit an authoring store hands a

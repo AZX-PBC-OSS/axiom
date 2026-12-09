@@ -38,7 +38,7 @@ import {
   suppliedTablesOf,
   suppliedVersionsOf,
 } from './compile/datasets.js';
-import { listAt, textAt } from './compile/document.js';
+import { listAt, textAt } from './document-read.js';
 import { crossCheckItemTargets } from './compile/item-targets.js';
 import { checkDeclaredMessages, declarationRules } from './compile/declaration-rules.js';
 import { compileMessages } from './compile/messages.js';

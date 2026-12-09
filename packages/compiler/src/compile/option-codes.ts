@@ -1,6 +1,10 @@
 import type { CompareNode, CompiledField, ExprNode, LiteralNode } from '@azx-pbc/axiom-runtime';
 import { closestNames } from '../expr/suggest.js';
-import { boundedDiagnosticLabel, boundedDiagnosticList } from '../expr/values/code-points.js';
+import {
+  boundedDiagnosticLabel,
+  boundedDiagnosticList,
+  boundedDiagnosticValue,
+} from '../expr/values/code-points.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 
@@ -75,7 +79,7 @@ function fieldAtPath(
 function spelling(node: LiteralNode): string {
   return typeof node.value === 'string'
     ? `\`${boundedDiagnosticLabel(node.value)}\``
-    : String(node.value);
+    : boundedDiagnosticValue(node.value);
 }
 
 /** The nearest declared code, as prose, or `undefined` when none is close enough to offer. */

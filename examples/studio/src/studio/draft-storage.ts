@@ -376,12 +376,9 @@ function defaultStorage(): Storage | undefined {
 
 function isQuotaError(cause: unknown): boolean {
   if (typeof DOMException !== 'undefined' && cause instanceof DOMException) {
-    return (
-      cause.name === 'QuotaExceededError' ||
-      cause.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-      cause.code === 22 ||
-      cause.code === 1014
-    );
+    // `DOMException.code` is deprecated, and the two numbers it carried (22, 1014) are the legacy
+    // aliases of exactly these two names, so the name is the whole answer.
+    return cause.name === 'QuotaExceededError' || cause.name === 'NS_ERROR_DOM_QUOTA_REACHED';
   }
   return cause instanceof Error && cause.name === 'QuotaExceededError';
 }

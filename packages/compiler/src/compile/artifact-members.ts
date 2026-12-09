@@ -2,6 +2,7 @@ import { SHA256_HEX_PATTERN, isCompositionReport, isRecord, isTier } from '@azx-
 import type { Tier } from '@azx-pbc/axiom-runtime';
 import type { SchemaDiagnostic } from '../schema/diagnostic.js';
 import { validateCompiledDocument } from '../schema/validate.js';
+import { isUnknownArray } from '../document-read.js';
 
 /**
  * One root member the compiled artifact states that the authored document contract does not.
@@ -81,7 +82,7 @@ function compiledDatasets(value: unknown): {
   readonly value: unknown;
   readonly diagnostics: readonly SchemaDiagnostic[];
 } {
-  if (!Array.isArray(value)) return { value, diagnostics: [] };
+  if (!isUnknownArray(value)) return { value, diagnostics: [] };
   const diagnostics: SchemaDiagnostic[] = [];
   const stripped = value.map((entry, index) => {
     if (!isRecord(entry)) return entry;

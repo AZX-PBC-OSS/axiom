@@ -159,8 +159,11 @@ function chooseFile(canvas: HTMLElement, file: File): void {
 }
 
 function typeInto(input: HTMLInputElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-  setter?.call(input, value);
+  // Writing through the prototype's setter bypasses React's value tracker, so the `input` event
+  // below is still a change from the tracker's point of view and the panel re-reads the field.
+  if (!Reflect.set(HTMLInputElement.prototype, 'value', value, input)) {
+    throw new Error('the native input value setter refused the write');
+  }
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 

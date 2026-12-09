@@ -5,78 +5,104 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The device lane mounts components against `react-native-web`, which focuses a host element
  * through its own `focus` method and implements neither of the native accessibility calls. That
- * proves the Web branch and nothing about iOS or Android, so the platform boundary is doubled here
- * instead: the two accessibility calls and the native handle lookup are typed spies, and each case
- * states the platform it is reasoning about.
+ * proves the Web branch and nothing about iOS or Android, so the platform boundary is doubled
+ * here instead: the two accessibility calls are typed spies, and each case states the platform it
+ * is reasoning about.
  */
 
 const platform = vi.hoisted(() => ({
-  findNodeHandle: vi.fn<(target: object | null) => number | null>(),
-  setAccessibilityFocus: vi.fn<(tag: number) => void>(),
+  sendAccessibilityEvent: vi.fn<(handle: object, eventType: string) => void>(),
   announceForAccessibility: vi.fn<(message: string) => void>(),
 }));
 
 vi.mock('react-native', () => ({
   AccessibilityInfo: {
-    setAccessibilityFocus: platform.setAccessibilityFocus,
+    sendAccessibilityEvent: platform.sendAccessibilityEvent,
     announceForAccessibility: platform.announceForAccessibility,
   },
-  findNodeHandle: platform.findNodeHandle,
 }));
 
+const { AccessibilityInfo } = await import('react-native');
 const { announceUpdate, canFocusView, focusTarget, focusableHandle, movesAccessibilityFocus } =
   await import('../render/focus.js');
 const { createInputChain } = await import('../input-chain.js');
 
-/** A mounted view: no `focus` method, so it is addressed the way a device addresses it. */
-const view: object = { nativeTag: 'view' };
+/**
+ * A mounted native view, as the renderer hands one back through a host ref.
+ *
+ * It answers `nodeType` like every `ReactNativeElement`, and deliberately has no `focus` method:
+ * a device addresses it by accessibility event, never by the Web target's own `focus`.
+ */
+function hostElement(): object {
+  return { nodeType: 1 };
+}
 
-/** A host element, as the Web target mounts one. */
-function hostElement(): { focus: () => void } {
-  return { focus: vi.fn<() => void>() };
+/** A host element as the Web target mounts one. */
+function webElement(): { focus: () => void; blur: () => void } {
+  return { focus: vi.fn<() => void>(), blur: vi.fn<() => void>() };
 }
 
 beforeEach(() => {
-  platform.findNodeHandle.mockReset();
-  platform.setAccessibilityFocus.mockReset();
+  platform.sendAccessibilityEvent.mockReset();
   platform.announceForAccessibility.mockReset();
-  platform.findNodeHandle.mockReturnValue(41);
 });
 
 describe('a focus request on a device', () => {
-  it('moves iOS accessibility focus through the native tag it resolves', () => {
+  it('moves iOS accessibility focus by sending the host element the focus event', () => {
+    const view = hostElement();
+
     expect(focusTarget(view, 'ios')).toBe(true);
 
-    expect(platform.findNodeHandle).toHaveBeenCalledWith(view);
-    expect(platform.setAccessibilityFocus).toHaveBeenCalledWith(41);
+    expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(view, 'focus');
   });
 
   it('treats macOS like iOS, which shares the implementation', () => {
+    const view = hostElement();
+
     expect(focusTarget(view, 'macos')).toBe(true);
 
-    expect(platform.setAccessibilityFocus).toHaveBeenCalledWith(41);
+    expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(view, 'focus');
+  });
+
+  it('addresses a legacy host instance without DOM node metadata', () => {
+    // The package's React Native peer range starts at 0.78. Through 0.81, HostInstance exposes
+    // NativeMethods rather than ReactNativeElement's nodeType, and the renderer accepts that ref.
+    const view = { focus: vi.fn<() => void>(), blur: vi.fn<() => void>() };
+
+    expect(focusTarget(view, 'ios')).toBe(true);
+
+    expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(view, 'focus');
+    expect(view.focus).not.toHaveBeenCalled();
   });
 
   it('does nothing for an unmounted target', () => {
     expect(focusTarget(null, 'ios')).toBe(false);
 
-    expect(platform.findNodeHandle).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
-  it('tolerates a view the renderer cannot resolve to a tag', () => {
-    platform.findNodeHandle.mockReturnValue(null);
+  it('fails closed when the target is not a mounted host element', () => {
+    // A composite component instance or a detached ref is not something the accessibility bridge
+    // can address; asking it to would throw inside the renderer.
+    expect(focusTarget({}, 'ios')).toBe(false);
 
-    expect(focusTarget(view, 'ios')).toBe(false);
-
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
-  it('leaves Android to the announcement, whose focus call is a documented no-op', () => {
-    expect(focusTarget(view, 'android')).toBe(false);
+  it('fails closed on a build that exposes no accessibility-event call', () => {
+    Reflect.deleteProperty(AccessibilityInfo, 'sendAccessibilityEvent');
+    try {
+      expect(canFocusView('ios')).toBe(false);
+      expect(focusTarget(hostElement(), 'ios')).toBe(false);
+    } finally {
+      Reflect.set(AccessibilityInfo, 'sendAccessibilityEvent', platform.sendAccessibilityEvent);
+    }
+  });
 
-    expect(platform.findNodeHandle).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+  it('leaves Android to the announcement, which is the only focus news it can carry', () => {
+    expect(focusTarget(hostElement(), 'android')).toBe(false);
+
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
   it.each(['ios', 'macos', 'android', 'windows', 'web'] as const)(
@@ -89,72 +115,71 @@ describe('a focus request on a device', () => {
 });
 
 describe('non-text control focus handles across platforms', () => {
-  it('routes iOS non-text focus through setAccessibilityFocus instead of an inert host focus()', () => {
+  it('routes iOS non-text focus through the focus event instead of an inert host focus()', () => {
     const inertFocus = vi.fn<() => void>();
-    const nativeElement = { focus: inertFocus, blur: vi.fn<() => void>() };
+    const nativeElement = { nodeType: 1, focus: inertFocus, blur: vi.fn<() => void>() };
     const chain = createInputChain();
     chain.register('f_choice', focusableHandle(nativeElement, 'ios'));
 
     expect(chain.focusBinding('f_choice')).toBe(true);
     expect(inertFocus).not.toHaveBeenCalled();
-    expect(platform.findNodeHandle).toHaveBeenCalledWith(nativeElement);
-    expect(platform.setAccessibilityFocus).toHaveBeenCalledWith(41);
+    expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(nativeElement, 'focus');
   });
 
-  it('returns false from focusBinding on iOS when findNodeHandle cannot resolve a native tag', () => {
-    platform.findNodeHandle.mockReturnValue(null);
+  it('returns false from focusBinding on iOS when the control is not a mounted host element', () => {
     const nativeElement = { focus: vi.fn<() => void>() };
     const chain = createInputChain();
     chain.register('f_choice', focusableHandle(nativeElement, 'ios'));
 
     expect(chain.focusBinding('f_choice')).toBe(false);
     expect(nativeElement.focus).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
-  it('returns false honestly on Android without calling inert focus() or setAccessibilityFocus', () => {
+  it('returns false honestly on Android without an inert focus() or a focus event', () => {
     const inertFocus = vi.fn<() => void>();
-    const nativeElement = { focus: inertFocus };
+    const nativeElement = { nodeType: 1, focus: inertFocus };
     const chain = createInputChain();
     chain.register('f_choice', focusableHandle(nativeElement, 'android'));
 
     expect(chain.focusBinding('f_choice')).toBe(false);
     expect(inertFocus).not.toHaveBeenCalled();
-    expect(platform.findNodeHandle).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
   it('preserves DOM focus() and blur() on Web', () => {
-    const webElement = { focus: vi.fn<() => void>(), blur: vi.fn<() => void>() };
-    const handle = focusableHandle(webElement, 'web');
+    const element = webElement();
+    const handle = focusableHandle(element, 'web');
     const chain = createInputChain();
     chain.register('f_choice', handle);
 
     expect(chain.focusBinding('f_choice')).toBe(true);
-    expect(webElement.focus).toHaveBeenCalledTimes(1);
-    expect(platform.findNodeHandle).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(element.focus).toHaveBeenCalledTimes(1);
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
 
     handle.blur?.();
-    expect(webElement.blur).toHaveBeenCalledTimes(1);
+    expect(element.blur).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('a focus request on the Web target', () => {
   it('focuses the host element itself', () => {
-    const element = hostElement();
+    const element = webElement();
 
     expect(focusTarget(element, 'web')).toBe(true);
 
     expect(element.focus).toHaveBeenCalledTimes(1);
-    expect(platform.findNodeHandle).not.toHaveBeenCalled();
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
   it('does nothing for an unmounted target', () => {
     expect(focusTarget(null, 'web')).toBe(false);
 
-    expect(platform.setAccessibilityFocus).not.toHaveBeenCalled();
+    expect(platform.sendAccessibilityEvent).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a target with no focus method to call', () => {
+    expect(focusTarget({ nodeType: 1 }, 'web')).toBe(false);
   });
 });
 

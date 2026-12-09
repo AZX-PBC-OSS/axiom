@@ -63,6 +63,18 @@ import {
 export type RuntimeValue = WireValue | Undetermined;
 
 /**
+ * Whether a runtime value is a list.
+ *
+ * The elements may each be one of the two sentinels: a list node folds an absent member to
+ * `UNKNOWN`, and a documentation example may write a sentinel item. The refinement therefore
+ * stays `RuntimeValue`, where `isWireArray` would claim every element had already passed the
+ * wire contract.
+ */
+function isRuntimeList(value: RuntimeValue): value is readonly RuntimeValue[] {
+  return Array.isArray(value);
+}
+
+/**
  * The built-ins this module answers from evaluated arguments alone. The compiled language
  * defines more (`BuiltinOperator`): the evaluator answers the aggregates, `present`,
  * `is_relevant`, `is_unique`, `digest`, the dataset lookups and the gate-only built-ins
@@ -388,7 +400,7 @@ function sequenceOperand(
   const operand = args[0];
   if (operand === undefined || operand === null) return UNKNOWN;
   if (isUndetermined(operand)) return operand;
-  if (!Array.isArray(operand)) {
+  if (!isRuntimeList(operand)) {
     throw new AxiomError('ENGINE_ERROR', `${op} requires a list`, path);
   }
   const elements: SequenceElement[] = [];
@@ -445,11 +457,11 @@ export function applyBuiltin(
         throw new AxiomError('ENGINE_ERROR', `${op} requires a list`, path);
       if (isUndetermined(operand)) return operand;
       if (operand === null) return UNKNOWN;
-      if (!Array.isArray(operand)) {
+      if (!isRuntimeList(operand)) {
         throw new AxiomError('ENGINE_ERROR', `${op} requires a list`, path);
       }
       return sumDecimals(
-        operand.map((element: RuntimeValue) =>
+        operand.map((element) =>
           isUndetermined(element)
             ? element
             : element === null
@@ -495,7 +507,7 @@ export function applyBuiltin(
       ensureArity(op, args, 1, path);
       const operand = args[0] ?? null;
       if (typeof operand === 'string') return codePointLength(operand);
-      if (Array.isArray(operand)) return operand.length;
+      if (isRuntimeList(operand)) return operand.length;
       throw new AxiomError('ENGINE_ERROR', 'len requires a text or list operand', path);
     }
     case 'lower':
@@ -552,7 +564,7 @@ export function applyBuiltin(
       if (typeof operand === 'number' && isSafeInteger(operand)) {
         return String(operand);
       }
-      if (operand !== null && typeof operand === 'object' && !Array.isArray(operand)) {
+      if (operand !== null && typeof operand === 'object' && !isRuntimeList(operand)) {
         const members = operand as Readonly<Record<string, unknown>>;
         if ('minor' in members || 'currency' in members || 'scale' in members) {
           const money = toMoneyValue(members, path);
@@ -786,7 +798,7 @@ export function applyBuiltin(
       const operand = args[0];
       if (isUndetermined(operand)) return operand;
       if (operand === null || operand === undefined) return UNKNOWN;
-      if (!Array.isArray(operand)) {
+      if (!isRuntimeList(operand)) {
         throw new AxiomError('ENGINE_ERROR', `${op} requires a list`, path);
       }
       const values: RuntimeValue[] = [];
@@ -812,7 +824,7 @@ export function applyBuiltin(
       const operand = args[0];
       if (isUndetermined(operand)) return operand;
       if (operand === null || operand === undefined) return UNKNOWN;
-      if (!Array.isArray(operand)) {
+      if (!isRuntimeList(operand)) {
         throw new AxiomError('ENGINE_ERROR', `${op} requires a list`, path);
       }
       // An empty list is the empty value `null`, the binder's own convention for a boundary
@@ -851,7 +863,7 @@ export function applyBuiltin(
       const separator = stringArgument(args[1] ?? null, op, path);
       // `propagated` lifts a `null` list to UNKNOWN, so a non-array here is a value the list
       // signature does not admit.
-      if (!Array.isArray(list)) {
+      if (!isRuntimeList(list)) {
         throw new AxiomError('ENGINE_ERROR', 'join requires a list of text', path);
       }
       const parts: string[] = [];
@@ -935,7 +947,7 @@ export function applyBuiltin(
       const operand = args[0];
       if (isUndetermined(operand)) return operand;
       if (operand === null || operand === undefined) return UNKNOWN;
-      if (!Array.isArray(operand)) {
+      if (!isRuntimeList(operand)) {
         throw new AxiomError('ENGINE_ERROR', 'mode requires a list', path);
       }
       const values: RuntimeValue[] = [];

@@ -212,30 +212,92 @@ describe('a barcode with no host scan action', () => {
   });
 });
 
+/** Mounts the two-field return-key chain with both bindings writable. */
+function mountChain(): void {
+  render(
+    <HostCopyContext.Provider value={ENGLISH}>
+      <FormProvider
+        compiled={CHAIN_SCHEMA}
+        initialValues={{ f_code: null, f_next: null }}
+        access={[
+          { fieldId: 'f_code', access: 'read_write' },
+          { fieldId: 'f_next', access: 'read_write' },
+        ]}
+        idPrefix="barcode-chain"
+        idFactory={seededIdFactory('native-barcode-chain')}
+      >
+        <RenderedForm fields={CHAIN_SCHEMA.fields} translate={translate} />
+        <FieldValueReader />
+      </FormProvider>
+    </HostCopyContext.Provider>,
+  );
+}
+
+/** The text entry the chain's second field painted. */
+function nextInput(): HTMLInputElement {
+  const next = screen.getByTestId('control:f_next:').querySelector('input');
+  if (!(next instanceof HTMLInputElement)) throw new Error('the next field painted no entry');
+  return next;
+}
+
+/**
+ * Lets the tick `react-native-web` schedules after a single-line return-key submit run.
+ *
+ * `react-native-web@0.21.4` does not read `submitBehavior`, so a control that asks for a submit
+ * without a blur behaves as if it asked for neither and the platform blurs the submitting entry
+ * from a `setTimeout(…, 0)`. The form's own return-key chain has to survive that tick, so each
+ * case below makes its final focus assertion after it. The platform's timer is queued during the
+ * key handling and this one after it, and same-delay timers run in the order they were
+ * queued, so resolving here means the platform's blur has already run: this is a boundary, not a
+ * wait for a duration.
+ */
+async function afterSubmitTick(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 describe('the barcode keyboard-focus chain', () => {
-  it('moves return-key focus to the following field', () => {
-    render(
-      <HostCopyContext.Provider value={ENGLISH}>
-        <FormProvider
-          compiled={CHAIN_SCHEMA}
-          initialValues={{ f_code: null, f_next: null }}
-          access={[
-            { fieldId: 'f_code', access: 'read_write' },
-            { fieldId: 'f_next', access: 'read_write' },
-          ]}
-          idPrefix="barcode-chain"
-          idFactory={seededIdFactory('native-barcode-chain')}
-        >
-          <RenderedForm fields={CHAIN_SCHEMA.fields} translate={translate} />
-        </FormProvider>
-      </HostCopyContext.Provider>,
-    );
+  it('keeps the following field focused once the platform submit tick has run', async () => {
+    mountChain();
     const barcode = inputOf();
-    const next = screen.getByTestId('control:f_next:').querySelector('input');
-    if (!(next instanceof HTMLInputElement)) throw new Error('the next field painted no entry');
+    const next = nextInput();
     barcode.focus();
     fireEvent.keyDown(barcode, { key: 'Enter' });
     expect(document.activeElement).toBe(next);
+
+    await afterSubmitTick();
+
+    expect(document.activeElement).toBe(next);
+  });
+
+  it('leaves focus nowhere at the end of the chain, keeping the record it typed', async () => {
+    mountChain();
+    const barcode = inputOf();
+    const next = nextInput();
+    fireEvent.change(barcode, { target: { value: 'TR-4471' } });
+    next.focus();
+    fireEvent.keyDown(next, { key: 'Enter' });
+
+    // The chain owns this blur on native, where `submitBehavior="submit"` suppresses the
+    // platform's automatic one. Prove it before RNW's deferred default blur can mask a failure.
+    expect(document.activeElement).toBe(document.body);
+
+    await afterSubmitTick();
+
+    expect(document.activeElement).toBe(document.body);
+    expect(JSON.parse(storedValue())).toBe('TR-4471');
+  });
+
+  it('leaves focus nowhere when a lone barcode field has no following control', async () => {
+    mount();
+    const barcode = inputOf();
+    barcode.focus();
+    fireEvent.keyDown(barcode, { key: 'Enter' });
+
+    await afterSubmitTick();
+
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

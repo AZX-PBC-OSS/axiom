@@ -11,7 +11,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { documentContextRoot } from '../schema/validate.js';
 import { compiledTargetOf } from './artifact-members.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /** The declared context roots, in the form the artifact carries them. */
 export function documentContextRoots(document: Record<string, unknown>): readonly ContextRoot[] {

@@ -603,6 +603,74 @@ describe('a host option label the provider formats', () => {
   });
 });
 
+describe('a host option code stated as a DOM value', () => {
+  const STRING_RADIO: CompiledField = {
+    fieldId: 'f_pick',
+    primitive: 'string',
+    control: 'radio',
+    labelKey: 'l.pick',
+    optionSource: { kind: 'host', sourceId: 's_pick' },
+  };
+  const DURATION_RADIO: CompiledField = {
+    fieldId: 'f_pick',
+    primitive: 'duration',
+    control: 'radio',
+    labelKey: 'l.pick',
+    unit: 'minutes',
+    optionSource: { kind: 'host', sourceId: 's_pick' },
+  };
+
+  function hostSource(values: readonly WireValue[]): {
+    readonly s_pick: () => Promise<OptionPage>;
+  } {
+    return {
+      s_pick: async () => ({
+        items: values.map((value, index) => ({ value, labelKey: `l.${String(index)}` })),
+        nextCursor: null,
+      }),
+    };
+  }
+
+  function radios(container: HTMLElement): readonly HTMLInputElement[] {
+    return within(container).getAllByRole<HTMLInputElement>('radio');
+  }
+
+  it('states a primitive code as the text the record holds', async () => {
+    const container = mount(STRING_RADIO, null, PICK_LABELS, {
+      optionSources: hostSource(['a', 'b']),
+    });
+    await waitFor(() => expect(radios(container)).toHaveLength(2));
+    expect(radios(container).map((radio) => radio.value)).toEqual(['a', 'b']);
+  });
+
+  it('states a structured code by its canonical wire text rather than [object Object]', async () => {
+    const user = userEvent.setup();
+    const container = mount(DURATION_RADIO, null, PICK_LABELS, {
+      // The second record states its members in the other order: canonical text sorts members
+      // rather than depending on the host's insertion order.
+      optionSources: hostSource([
+        { amount: 30, unit: 'minutes' },
+        { unit: 'minutes', amount: 60 },
+      ]),
+    });
+    await waitFor(() => expect(radios(container)).toHaveLength(2));
+    const entries = radios(container);
+    expect(entries.map((radio) => radio.value)).toEqual([
+      '{"amount":30,"unit":"minutes"}',
+      '{"amount":60,"unit":"minutes"}',
+    ]);
+
+    const second = entries[1];
+    if (second === undefined) throw new Error('the second structured entry has no radio');
+    await user.click(second);
+
+    // The code is a DOM hook only: the press still writes the structured value itself.
+    expect(
+      JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? ''),
+    ).toEqual({ amount: 60, unit: 'minutes' });
+  });
+});
+
 describe('a deprecated option', () => {
   const deprecated: CompiledField = {
     ...SELECT_FIELD,

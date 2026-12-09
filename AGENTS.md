@@ -27,23 +27,27 @@ spend an `any`, `as`, `@ts-ignore`, or disable directive where a boundary parse 
 exists.
 
 The `typescript` plugin must be named explicitly: listing `plugins` replaces oxlint's default set,
-of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all. Eleven
-TypeScript rules run at `error` (`ban-ts-comment`, `no-explicit-any`, `no-this-alias`,
-`no-duplicate-type-constituents`, `no-redundant-type-constituents`,
+of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all. Twenty
+TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`, `no-explicit-any`,
+`no-this-alias`, `no-duplicate-type-constituents`, `no-redundant-type-constituents`,
 `no-useless-default-assignment`, `await-thenable`, `no-floating-promises`, `no-misused-promises`,
-`only-throw-error`, `restrict-plus-operands`), and the last eight resolve types, which is why
-`typeAware` is part of the gate rather than an optimisation.
+`only-throw-error`, `restrict-plus-operands`) and the nine type-aware families (`no-unsafe-*`,
+`no-deprecated`, `no-base-to-string`, `require-array-sort-compare`, `unbound-method`), which resolve
+types — `typeAware` is part of the gate, not an optimisation.
 
-The remaining 9 families that draw conclusions from type information are **off by name**, not unset:
-`no-unsafe-*`, `no-deprecated`, `no-base-to-string`, `require-array-sort-compare`, and
-`unbound-method`. They would evaluate (`options.typeAware` is on for the eight rules above);
-measured on the 0.0.1 release tree (2026-11-27), the eleven active gate rules report 0 findings and
-these 9 families report 403 findings (`no-unsafe-assignment` 170, `no-base-to-string` 64,
-`no-unsafe-argument` 60, `no-unsafe-return` 24, `unbound-method` 24, `no-unsafe-member-access` 22,
-`no-deprecated` 19, `require-array-sort-compare` 11, `no-unsafe-call` 9). Turning them on is
-therefore a body of work, not a flag: `oxlint --type-aware` (the CLI spelling of the option already
-declared) makes them meaningful only once those findings are repaired in the same change, or the
-gate is born red.
+Two deliberate relaxations narrow that gate, each scoped to files where the production floor is
+deliberately not applied. Test and spec files (`**/__tests__/**`, `*.test.*`, `*.spec.*`) and the
+plain-JS worker scripts (`test/**/*.mjs`, which sit outside every TypeScript project) may take the
+`any`-typed fixtures, method calls on mocks, and stringified diagnostics the eight deep type-aware
+families police, so those eight are relaxed there and nowhere else — `require-array-sort-compare`
+(with its default `ignoreStringArrays: true`) stays global everywhere except
+`examples/*/metro.config.js` because a comparator-less non-string sort is a defect in a test too.
+All TypeScript support helpers under `test/` and the e2e helper modules each Playwright suite
+imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match no test glob and
+hold the production floor, while the `*.spec.ts` journeys themselves are tests.
+`examples/*/metro.config.js` is CommonJS outside every TypeScript project
+(it would leak Node globals into the app to type it), so all nine families are off there; every
+other rule still runs.
 
 ```sh
 pnpm typecheck   # tsc -b

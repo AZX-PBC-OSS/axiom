@@ -1,4 +1,4 @@
-import { isRecord, moneyAmountText } from '@azx-pbc/axiom-runtime';
+import { canonicalizeRestricted, isRecord, moneyAmountText } from '@azx-pbc/axiom-runtime';
 import type { ExprNode } from '@azx-pbc/axiom-runtime';
 import { parseSource, sourceOf } from './expression.js';
 import type { ReadableRule, RuleContext } from './types.js';
@@ -236,7 +236,12 @@ function tableLabel(path: string, labels: Labels): string {
 function literalText(node: Extract<ExprNode, { kind: 'literal' }>): string {
   switch (node.domain) {
     case 'string':
-      return typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value);
+      // A text literal is quoted so the sentence reads `starts with "A"`. A node whose domain and
+      // value disagree is a compiler defect the editor still has to render, so it is spelled as
+      // the value it carries rather than as `[object Object]`.
+      return typeof node.value === 'string'
+        ? JSON.stringify(node.value)
+        : canonicalizeRestricted(node.value);
     case 'money':
       if (isRecord(node.value)) {
         const currency = node.value['currency'];
@@ -257,7 +262,9 @@ function literalText(node: Extract<ExprNode, { kind: 'literal' }>): string {
     case 'null':
       return 'null';
     default:
-      return String(node.value);
+      // A decimal, date, instant, time or duration literal is canonical text; every other domain
+      // is a number or a boolean.
+      return typeof node.value === 'string' ? node.value : canonicalizeRestricted(node.value);
   }
 }
 

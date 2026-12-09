@@ -858,7 +858,9 @@ type PageMetaReadout =
 function pageMetaOf(raw: unknown): PageMetaReadout {
   if (raw === undefined) return { kind: 'absent' };
   if (!isRecord(raw)) return { kind: 'refused' };
-  const prototype: object | null = Object.getPrototypeOf(raw);
+  // `Reflect.getPrototypeOf` states the `object | null` answer directly; `Object.getPrototypeOf`
+  // is typed `any`, which would carry an untyped prototype into the refusal below.
+  const prototype = Reflect.getPrototypeOf(raw);
   if (prototype !== Object.prototype && prototype !== null) return { kind: 'refused' };
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) setOwn(copy, key, value);

@@ -9,7 +9,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import type { Compilation } from './compilation.js';
 import { warnConditionNeverFires } from './condition-warnings.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 import type { CompiledMessageBinding } from './expression.js';
 import { compileExpressionSlot, compileParams } from './expression.js';
 import { requireBooleanCondition } from './conditions.js';

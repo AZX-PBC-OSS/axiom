@@ -306,7 +306,11 @@ describe('the metaschema and the command set', () => {
     if (!isObject(kind) || !Array.isArray(kind['enum'])) {
       throw new Error('the rule kind has no enum');
     }
-    expect([...(kind['enum'] as readonly unknown[])].sort()).toEqual([...RULE_KINDS].sort());
+    const declaredKinds: readonly unknown[] = kind['enum'];
+    // Set equality ignores declaration order as the old sorted comparison did; the length check
+    // keeps a duplicate or an extra non-string member from disappearing into the set.
+    expect(declaredKinds).toHaveLength(RULE_KINDS.length);
+    expect(new Set(declaredKinds)).toEqual(new Set(RULE_KINDS));
   });
 
   it('keeps the command kinds list and the union the same size', () => {

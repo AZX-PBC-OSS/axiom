@@ -93,6 +93,10 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 /** One manifest, parsed from the file that owns it. */
 export function manifestAt(relative: string): PackageManifest {
   const parsed = JSON.parse(readText(relative)) as PackageManifest;
@@ -190,11 +194,11 @@ export function npmPackedEntries(directory: PackageDirectory): readonly string[]
     timeout: HANG_GUARD_MS,
   });
   const parsed: unknown = JSON.parse(output);
-  if (!Array.isArray(parsed) || parsed.length === 0) {
+  if (!isUnknownArray(parsed) || parsed.length === 0) {
     throw new Error(`npm pack --dry-run --json for packages/${directory} printed no pack record`);
   }
-  const record = parsed[0];
-  if (!isRecord(record) || !Array.isArray(record['files'])) {
+  const record: unknown = parsed[0];
+  if (!isRecord(record) || !isUnknownArray(record['files'])) {
     throw new Error(`npm pack --dry-run --json for packages/${directory} printed no file list`);
   }
   const entries = record['files'].flatMap((file) =>

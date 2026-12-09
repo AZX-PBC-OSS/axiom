@@ -68,9 +68,14 @@ describe('a row result names its natural key', () => {
       fc.property(uniqueRows, (rows) => {
         const report = evaluate(SCHEMA, { values: { f_rows: rows } }, {});
         const keys = rows.map((row) => row.f_key);
+        const reportedKeys = report.rules.flatMap((result) =>
+          result.rowKey === undefined ? [] : [result.rowKey],
+        );
         expect(report.diagnostics).toEqual([]);
-        expect(report.rules.map((result) => result.rowKey).sort()).toEqual([...keys].sort());
         expect(report.rules).toHaveLength(rows.length);
+        // One result per row, named by that row's natural key: with as many results as rows and a
+        // key set equal to the record's, every key names exactly one result and no key is unstated.
+        expect(new Set(reportedKeys)).toEqual(new Set(keys));
       }),
       propertyOptions(),
     );

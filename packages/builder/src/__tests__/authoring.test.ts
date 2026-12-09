@@ -23,9 +23,14 @@ import type {
   AuthoringRefusalCode,
   AuthoringRule,
   AuthoringRuleKind,
+  AuthoringState,
   AuthoringStore,
+  DispatchContext,
+  DispatchOutcome,
   FieldPaletteEntry,
   GateEditSpec,
+  HistoryOutcome,
+  HistoryStep,
   MemberSpec,
 } from '@azx-pbc/axiom-builder';
 import {
@@ -79,6 +84,76 @@ function cyclingText(index: number): AuthoringCommand {
 function diagnosticCodes(store: AuthoringStore): readonly string[] {
   return store.getState().diagnostics.map((diagnostic) => diagnostic.code);
 }
+
+/**
+ * A store a host spreads to wrap it: the surface is copied and the binding pair is restated as
+ * function properties, so the snapshot and the subscription arrive without the store's receiver.
+ */
+function wrappedInObjectLiteral(inner: AuthoringStore): AuthoringStore {
+  return {
+    ...inner,
+    getState: () => inner.getState(),
+    subscribe: (listener) => inner.subscribe(listener),
+  };
+}
+
+/**
+ * A store a host implements as a class: every member delegates to the store inside it, which is
+ * what proves the interface is implementable by a class as well as by an object literal.
+ */
+class WrappedStore implements AuthoringStore {
+  readonly getState: () => AuthoringState;
+  readonly subscribe: (listener: () => void) => () => void;
+  private readonly inner: AuthoringStore;
+
+  constructor(inner: AuthoringStore) {
+    this.inner = inner;
+    this.getState = () => inner.getState();
+    this.subscribe = (listener) => inner.subscribe(listener);
+  }
+
+  dispatch(command: AuthoringCommand, context?: DispatchContext): DispatchOutcome {
+    return this.inner.dispatch(command, context);
+  }
+
+  dispatchAll(commands: readonly AuthoringCommand[], context?: DispatchContext): DispatchOutcome {
+    return this.inner.dispatchAll(commands, context);
+  }
+
+  history(): readonly HistoryStep[] {
+    return this.inner.history();
+  }
+
+  undo(): HistoryOutcome {
+    return this.inner.undo();
+  }
+
+  redo(): HistoryOutcome {
+    return this.inner.redo();
+  }
+
+  canUndo(): boolean {
+    return this.inner.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.inner.canRedo();
+  }
+
+  seal(): void {
+    this.inner.seal();
+  }
+}
+
+/**
+ * The shapes a host hands a binding the pair from: the store itself, and the two ways a host wraps
+ * it. Each must serve a snapshot and a notification detached from the store object.
+ */
+const STORE_WRAPPERS: readonly (readonly [string, (inner: AuthoringStore) => AuthoringStore])[] = [
+  ['the store itself', (inner) => inner],
+  ['an object-literal wrapper', wrappedInObjectLiteral],
+  ['a class wrapper', (inner) => new WrappedStore(inner)],
+];
 
 /**
  * A command as a host's form state hands it over: a value the store must narrow, not one the
@@ -1422,6 +1497,28 @@ describe('the snapshot chain', () => {
     expect(notifications).toHaveLength(3);
   });
 
+  it.each(STORE_WRAPPERS)(
+    'serves %s a stable snapshot and one notification per commit, detached from the store',
+    (_shape, wrap) => {
+      // A host binding reads the pair off the store and hands React the references themselves, so
+      // each shape has to answer with no receiver: `useSyncExternalStore(store.subscribe,
+      // store.getState)` is the documented subscription.
+      const store = wrap(storeWithMeasure());
+      const { getState, subscribe } = store;
+      const snapshots: AuthoringState[] = [];
+      const release = subscribe(() => snapshots.push(getState()));
+      const opened = getState();
+
+      expect(getState()).toBe(opened);
+      expect(store.dispatch(cyclingText(1))).toMatchObject({ ok: true });
+
+      expect(snapshots).toEqual([getState()]);
+      expect(getState()).not.toBe(opened);
+      release();
+      expect(getState().canUndo).toBe(true);
+    },
+  );
+
   it('keeps published-ness derived: the baseline set survives 200 undo/redo steps', () => {
     const document = storeWithMeasure().getState().document;
     const baseline = { schemaVersion: 1, fields: ['f_measure'] };
@@ -2625,6 +2722,27 @@ describe('editing the layout', () => {
     });
 
     expect(outcome.ok ? undefined : outcome.refusal.code).toBe('INVALID_LAYOUT');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('describes a non-text layout kind without default object stringification', () => {
+    // Layout nodes deliberately remain wire records at this boundary. A host that opens an unchecked
+    // draft can therefore supply a malformed kind; the refusal must not print `[object Object]`.
+    const store = createAuthoringStore({
+      ...emptyFourLocale(),
+      layout: [{ kind: { custom: true } }],
+    });
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editLayoutNode',
+      target: [0],
+      node: { kind: 'field', fieldId: 'f_note' },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('INVALID_LAYOUT');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('is a `value of type object`');
+    expect(outcome.ok ? '' : outcome.refusal.detail).not.toContain('[object Object]');
     expect(store.getState()).toBe(before);
   });
 

@@ -504,6 +504,16 @@ function isIntegerConstant(
   return constant.domain === 'integer' && typeof constant.value === 'number';
 }
 
+/** The text operands of one `+`, or `undefined` when an operand is not a text constant. */
+function textOperands(constants: readonly Constant[]): readonly string[] | undefined {
+  const texts: string[] = [];
+  for (const constant of constants) {
+    if (constant.domain !== 'string' || typeof constant.value !== 'string') return undefined;
+    texts.push(constant.value);
+  }
+  return texts;
+}
+
 function foldArithmetic(op: '+' | '-' | '*', constants: readonly Constant[]): Constant | undefined {
   if (op === '-' && constants.length === 1) {
     const [only] = constants;
@@ -518,8 +528,9 @@ function foldArithmetic(op: '+' | '-' | '*', constants: readonly Constant[]): Co
       value: subtractDecimalTexts(asDecimalString('0'), asDecimalString(only.value)),
     };
   }
-  if (op === '+' && constants.every((c) => c.domain === 'string' && typeof c.value === 'string')) {
-    return { domain: 'string', value: constants.map((c) => String(c.value)).join('') };
+  if (op === '+') {
+    const texts = textOperands(constants);
+    if (texts !== undefined) return { domain: 'string', value: texts.join('') };
   }
   if (!constants.every(isNumericConstant)) return undefined;
   const numeric = constants as readonly NumericConstant[];
@@ -698,6 +709,11 @@ function mirrored(op: CompareNode['op']): CompareNode['op'] {
   }
 }
 
+/** Whether a constant's value is a list: the wire union's other arms are never arrays. */
+function isConstantList(value: WireValue): value is readonly WireValue[] {
+  return Array.isArray(value);
+}
+
 function constantComparison(node: CompareNode): string | undefined {
   const [leftNode, rightNode] = node.args;
   if (leftNode === undefined || rightNode === undefined) return undefined;
@@ -705,7 +721,7 @@ function constantComparison(node: CompareNode): string | undefined {
   const right = constantOf(rightNode);
   if (left !== undefined && right !== undefined) {
     if (node.op === 'in') {
-      if (right.domain !== 'array' || !Array.isArray(right.value)) return undefined;
+      if (right.domain !== 'array' || !isConstantList(right.value)) return undefined;
       const holds = right.value.some((item) => sameWireValue(item, left.value));
       return `this \`in\` test is always ${holds ? 'true' : 'false'}; remove it or compare against a list that can hold the value`;
     }

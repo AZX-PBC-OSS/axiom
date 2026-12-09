@@ -5,6 +5,7 @@ import type { RowKeyFieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
 import type { BindingView } from './derive.js';
 import type { FieldFacts } from './fields.js';
+import { isWireArray } from './wire-value.js';
 
 /**
  * The session facts the engine does not own: what the user has touched, what a submit has
@@ -321,7 +322,7 @@ export function heldValuesOf(
     const elements = arrayFacts === undefined ? undefined : valueAt(record, arrayFacts.path);
     for (const row of rows) {
       const index = keyIndex?.get(row.rowKey);
-      const element = index === undefined || !Array.isArray(elements) ? undefined : elements[index];
+      const element = index === undefined || !isWireArray(elements) ? undefined : elements[index];
       // A row binding of the array itself is the element; a member's row binding is that
       // member inside the row, and a member of a row is addressed by its own `fieldId`.
       held.set(

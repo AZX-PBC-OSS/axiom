@@ -30,7 +30,7 @@ import { unchanged } from './unchanged.js';
  * It is the whole editing surface of a builder UI, and it has no opinion about the UI: no React,
  * no DOM, no clock, no randomness. `getState` and `subscribe` are the
  * `useSyncExternalStore`-compatible pair, so a React binding subscribes without the store
- * depending on React; a Vue, Svelte or plain-DOM binding uses the same two methods. The snapshot
+ * depending on React; a Vue, Svelte or plain-DOM binding uses the same two callbacks. The snapshot
  * states the history position beside the document, so one subscription renders Undo and Redo.
  *
  * Editing is a command dispatch. A dispatch either commits exactly one undo step (with the
@@ -109,8 +109,12 @@ export interface AuthoringStore {
    * otherwise, so `useSyncExternalStore(store.subscribe, store.getState)` renders the draft and
    * whether undo and redo are available from one snapshot. A host that is not rendering can read
    * the same two flags from `canUndo()` and `canRedo()`.
+   *
+   * A function property rather than a method: a binding passes the reference itself
+   * (`useSyncExternalStore(store.subscribe, store.getState)`), which is only sound when the
+   * function carries no receiver.
    */
-  getState(): AuthoringState;
+  readonly getState: () => AuthoringState;
   /**
    * Applies one command, or refuses it without touching the document or the history.
    *
@@ -136,8 +140,13 @@ export interface AuthoringStore {
    * host supplied. A coalesced run of keystrokes is one entry.
    */
   history(): readonly HistoryStep[];
-  /** Registers a listener; the returned function releases it and may be called twice. */
-  subscribe(listener: () => void): () => void;
+  /**
+   * Registers a listener; the returned function releases it and may be called twice.
+   *
+   * A function property for the same reason as `getState`: the binding hands React the reference
+   * itself, never `store.subscribe(...)` through the store object.
+   */
+  readonly subscribe: (listener: () => void) => () => void;
   /** Moves the cursor to the previous retained state. */
   undo(): HistoryOutcome;
   /** Moves the cursor to the next retained state. */

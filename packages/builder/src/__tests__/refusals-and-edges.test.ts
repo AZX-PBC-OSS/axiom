@@ -1261,7 +1261,12 @@ describe('translations and locale fallbacks', () => {
 
   it('reads every layout member the compiler names a message through', () => {
     const layoutSlots = MESSAGE_SLOTS.filter((slot) => slot.path.startsWith('layout.'));
-    const members = new Set(layoutSlots.map((slot) => slot.path.split('.').at(-1)));
+    const members = new Set(
+      layoutSlots.flatMap((slot) => {
+        const member = slot.path.split('.').at(-1);
+        return member === undefined ? [] : [member];
+      }),
+    );
 
     // `namedMessageKeys` reads exactly these members of a layout node; a slot added to the
     // compiler's table must extend that reader, and this case is what says so.

@@ -299,8 +299,13 @@ function membershipExample(leftNode: ExampleNode, rightNode: ExampleNode): Runti
   if (isUndetermined(left)) return left;
   if (isUndetermined(right)) return right;
   if (left === null || right === null) return UNKNOWN;
-  if (typeof right === 'string') return right.includes(String(left));
-  if (Array.isArray(right)) {
+  if (typeof right === 'string') {
+    if (typeof left !== 'string') {
+      throw new AxiomError('ENGINE_ERROR', '`in` requires text on its left when its right is text');
+    }
+    return right.includes(left);
+  }
+  if (isRuntimeList(right)) {
     const typedLeft = valueOf(left, exampleDomain(leftNode));
     return right.some((item) => !isUndetermined(item) && valuesEqual(typedLeft, valueOf(item), ''));
   }
@@ -309,6 +314,16 @@ function membershipExample(leftNode: ExampleNode, rightNode: ExampleNode): Runti
 
 function exampleDomain(node: ExampleNode): LiteralDomain | undefined {
   return node.kind === 'literal' ? node.domain : undefined;
+}
+
+/**
+ * Whether an example value is a list.
+ *
+ * `evaluateExample` returns a list of `RuntimeValue`s, so an element may be either sentinel; the
+ * refinement keeps that union rather than claiming each element is a wire value.
+ */
+function isRuntimeList(value: RuntimeValue): value is readonly RuntimeValue[] {
+  return Array.isArray(value);
 }
 
 /** The declared domain of each member of an example list literal, or none. */

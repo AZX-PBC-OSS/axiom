@@ -13,7 +13,7 @@ import type {
   Tier,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledDatasetDeclaration } from '../datasets/index.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 
 /** The table ids the document itself declares, `schema.v1.json` `datasetRef`. */
 export function declaredTablesOf(document: Record<string, unknown>): ReadonlySet<string> {

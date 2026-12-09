@@ -1301,9 +1301,10 @@ function RecordsView({
       focusTarget(preferred, Platform.OS);
       return;
     }
-    // The Web target focuses the host element itself. iOS moves screen reader focus through the
-    // native tag; Android's accessibility-focus call is a no-op, so there the polite live region
-    // that states how many rows remain is what tells the reader the removal landed.
+    // The Web target focuses the host element itself. iOS moves screen reader focus by sending the
+    // element a `focus` accessibility event; Android cannot move accessibility focus, so there the
+    // polite live region that states how many rows remain is what tells the reader the removal
+    // landed.
     focusTarget(
       target.kind === 'add'
         ? addButton.current

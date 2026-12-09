@@ -75,14 +75,25 @@ export type DatasetHistoryOutcome =
 
 /** The dataset store's whole surface. */
 export interface DatasetStore {
-  /** The current state: the table, the diagnostics a compile reports, and the pin's answer. */
-  getState(): DatasetState;
+  /**
+   * The current state: the table, the diagnostics a compile reports, and the pin's answer.
+   *
+   * A function property rather than a method: a binding passes the reference itself
+   * (`useSyncExternalStore(store.subscribe, store.getState)`), which is only sound when the
+   * function carries no receiver.
+   */
+  readonly getState: () => DatasetState;
   /** Applies one command, or refuses it without touching the document or the history. */
   dispatch(command: DatasetCommand, context?: DispatchContext): DatasetDispatchOutcome;
   /** The commands that produced the state at the cursor, oldest first, with the host's attribution. */
   history(): readonly HistoryStep[];
-  /** Registers a listener; the returned function releases it and may be called twice. */
-  subscribe(listener: () => void): () => void;
+  /**
+   * Registers a listener; the returned function releases it and may be called twice.
+   *
+   * A function property for the same reason as `getState`: the binding hands React the reference
+   * itself, never `store.subscribe(...)` through the store object.
+   */
+  readonly subscribe: (listener: () => void) => () => void;
   /** Moves the cursor to the previous retained state. */
   undo(): DatasetHistoryOutcome;
   /** Moves the cursor to the next retained state. */

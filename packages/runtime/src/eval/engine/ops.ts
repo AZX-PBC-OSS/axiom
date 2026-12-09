@@ -5,7 +5,13 @@ import type { CompiledField, FieldAccess, FieldRef, WireValue } from '../../mode
 import type { CompiledSchema } from '../../model/schema.js';
 import type { AccessOverlay, EvaluationEnv, EvaluationInput } from '../../model/access.js';
 import { isReservedContextRoot, isTier, toContextRootKey } from '../../model/types.js';
-import { isRecord, isWireValue, sameWireValue, wireMembers } from '../../model/values.js';
+import {
+  isRecord,
+  isWireArray,
+  isWireValue,
+  sameWireValue,
+  wireMembers,
+} from '../../model/values.js';
 import {
   rowKeyToken,
   rowKeyValue,
@@ -435,12 +441,13 @@ function readArrayAtPath(
   values: Readonly<Record<string, WireValue>>,
   path: readonly string[],
 ): readonly WireValue[] | undefined {
-  let current: unknown = values;
+  let current: WireValue = values;
   for (const segment of path) {
-    if (!isRecord(current)) return undefined;
-    current = current[segment];
+    const members = wireMembers(current);
+    if (members === undefined) return undefined;
+    current = members[segment] ?? null;
   }
-  return Array.isArray(current) ? current : undefined;
+  return isWireArray(current) ? current : undefined;
 }
 
 /** Writes an array through its record containers, copying each container on the path. */
@@ -473,7 +480,7 @@ function readDeclared(
   if (declaration.arrayFieldId !== undefined) {
     if (index === undefined) return undefined;
     const array = readArrayAtPath(values, declaration.arrayPath);
-    if (!Array.isArray(array)) return undefined;
+    if (array === undefined) return undefined;
     let cursor: WireValue | undefined = array[index];
     for (const segment of declaration.rowSegments) {
       cursor = wireMembers(cursor ?? null)?.[segment] ?? undefined;
@@ -607,7 +614,7 @@ function signatureMemberOf(
 ): CompiledField | undefined {
   if (value === undefined) return undefined;
   // An array's own value is its rows; a record's is the one value its members are read from.
-  for (const held of Array.isArray(value) ? value : [value]) {
+  for (const held of isWireArray(value) ? value : [value]) {
     const members = wireMembers(held);
     if (members === undefined) continue;
     for (const member of field.fields ?? []) {
@@ -665,6 +672,16 @@ function signatureRefusal(
 }
 
 /**
+ * The rows a list-valued operand holds, or none when it is absent or not a list.
+ *
+ * A whole-array write compares the held rows with the incoming ones, so both sides are read as
+ * the wire lists they are rather than as the `any[]` a bare `Array.isArray` narrows to.
+ */
+function wireRowsOf(value: WireValue | undefined): readonly WireValue[] {
+  return value !== undefined && isWireArray(value) ? value : [];
+}
+
+/**
  * Checks a whole-array write (or an array inside a record) against every row member's access.
  *
  * Natural-keyed rows are paired by key so reordering or editing a writable sibling while echoing a
@@ -680,8 +697,8 @@ function checkArrayRows(
 ): WriteRefusal | undefined {
   const members = field.fields;
   if (members === undefined || members.length === 0) return undefined;
-  const heldRows = Array.isArray(held) ? held : [];
-  const nextRows = Array.isArray(next) ? next : [];
+  const heldRows = wireRowsOf(held);
+  const nextRows = wireRowsOf(next);
   if (heldRows.length === 0 && nextRows.length === 0) return undefined;
   if (field.rowKey?.mode === 'natural' && field.rowKey.fieldId !== undefined) {
     const keyField = field.rowKey.fieldId;

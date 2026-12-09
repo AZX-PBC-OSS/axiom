@@ -1,5 +1,5 @@
 import type { CompiledField, FieldItem, Primitive, WireValue } from '@azx-pbc/axiom-runtime';
-import { toMoneyValue, valueDomainOf } from '@azx-pbc/axiom-runtime';
+import { isRecord, toMoneyValue, valueDomainOf } from '@azx-pbc/axiom-runtime';
 import type { ValueDomain } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -268,9 +268,9 @@ export function literalMoneyDomain(value: WireValue): MoneyDomain {
 
 /** The units and scale a quantity literal states, or none when the value is not one. */
 export function literalQuantityDomain(value: WireValue): QuantityDomain {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return UNKNOWN_QUANTITY;
-  const unit = Reflect.get(value, 'unit');
-  const amount = Reflect.get(value, 'value');
+  if (!isRecord(value)) return UNKNOWN_QUANTITY;
+  const unit = value['unit'];
+  const amount = value['value'];
   if (typeof unit !== 'string' || typeof amount !== 'string') return UNKNOWN_QUANTITY;
   return { units: [unit], scale: undefined };
 }

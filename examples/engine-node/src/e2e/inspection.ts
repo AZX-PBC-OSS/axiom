@@ -131,6 +131,18 @@ function attachment(): WireValue {
   };
 }
 
+/** Whether a value is a list, leaving each member for the caller to narrow. */
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+/** Whether one stored attachment states `tag` among the tags it carries. */
+function attachmentCarriesTag(stored: unknown, tag: string): boolean {
+  if (typeof stored !== 'object' || stored === null) return false;
+  const tags = 'tags' in stored ? stored['tags'] : undefined;
+  return isUnknownArray(tags) && tags.includes(tag);
+}
+
 /** The value the derived form holds for a covered target, refused when it has none to sign. */
 function coveredValue(form: FormState, fieldId: string): WireValue {
   const field = fieldOf(form, fieldId);
@@ -273,16 +285,12 @@ export function proveInspection(fixture: Fixture): InspectionProof {
         'the photo array carries an assigned row key: a session without a factory refuses to open, and with one an appended photo commits',
         refusedOpen &&
           appended.outcome === 'committed' &&
-          Array.isArray(appendedRows) &&
+          isUnknownArray(appendedRows) &&
           appendedRows.length === 2 &&
           attached?.value.kind === 'value' &&
-          Array.isArray(attached.value.value) &&
+          isUnknownArray(attached.value.value) &&
           attached.value.value.length === 2 &&
-          attached.value.value.some((photo) =>
-            typeof photo === 'object' && photo !== null && 'tags' in photo
-              ? photo['tags'].includes('meter')
-              : false,
-          ) &&
+          attached.value.value.some((photo) => attachmentCarriesTag(photo, 'meter')) &&
           outcomeOf(attachmentsReport, 'r_geo_range') === 'FAIL' &&
           gateItemStatus(attachmentsReport, 'g_geo') === 'FAIL',
       ),

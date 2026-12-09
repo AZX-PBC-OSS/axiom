@@ -1,6 +1,6 @@
 import { compareCodePoints, isRecord } from '@azx-pbc/axiom-runtime';
 import type { SchemaDiagnostic } from './diagnostic.js';
-import { listAt, textAt } from './document.js';
+import { listAt, textAt } from '../document-read.js';
 import { selectPrimary } from './primary.js';
 
 /**

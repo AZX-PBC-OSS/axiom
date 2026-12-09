@@ -1,11 +1,12 @@
 import type { CompiledRule, ExprNode } from '@azx-pbc/axiom-runtime';
-import { collectReadRefs, recordIndexFromDeclarations } from '@azx-pbc/axiom-runtime';
+import { collectReadRefs, isRecord, recordIndexFromDeclarations } from '@azx-pbc/axiom-runtime';
+import { isUnknownArray, textAt } from '../document-read.js';
 import { compileExpressionSlot } from './expression.js';
 import { refuse } from './compilation.js';
 import { crossCheckExpression } from './cross-checks.js';
 import { crossCheckOptionCodes } from './option-codes.js';
 import type { Compilation } from './compilation.js';
-import { fieldDeclarations, textAt } from '../schema/document.js';
+import { fieldDeclarations } from '../schema/document.js';
 import { typeName } from '../expr/typecheck.js';
 
 /**
@@ -212,17 +213,16 @@ export function withRowsFrom(
   fields: unknown,
   compiled: ReadonlyMap<string, CompiledRowsFrom>,
 ): unknown {
-  if (!Array.isArray(fields)) return fields;
+  if (!isUnknownArray(fields)) return fields;
   return fields.map((field) => {
-    if (typeof field !== 'object' || field === null || Array.isArray(field)) return field;
-    const record = field as Record<string, unknown>;
-    const fieldId = typeof record['fieldId'] === 'string' ? record['fieldId'] : undefined;
+    if (!isRecord(field)) return field;
+    const fieldId = typeof field['fieldId'] === 'string' ? field['fieldId'] : undefined;
     const slot = fieldId === undefined ? undefined : compiled.get(fieldId);
-    const nested = withRowsFrom(record['fields'], compiled);
+    const nested = withRowsFrom(field['fields'], compiled);
     return {
-      ...record,
+      ...field,
       ...(slot === undefined ? {} : { rowsFrom: slot.expr, rowsFromSource: slot.source }),
-      ...(Array.isArray(record['fields']) ? { fields: nested } : {}),
+      ...(isUnknownArray(field['fields']) ? { fields: nested } : {}),
     };
   });
 }

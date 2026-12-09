@@ -151,6 +151,20 @@ export function setOwn(target: Record<string, unknown>, key: string, value: unkn
 export type ContainerShape = 'plain' | 'shielded';
 
 /**
+ * A record to fill. A `plain` record is an ordinary object, because the caller that stores it
+ * reads it far more often than the walk writes it and a prototype-less object leaves it in
+ * dictionary mode; `setOwn` makes that fill safe. A `shielded` record is the serialiser's input
+ * and carries no prototype at all, so no inherited member can reach the serialiser.
+ */
+export function emptyRecord(shape: ContainerShape): Record<string, unknown> {
+  // `Object.create(null)` is the one standard-library expression typed `any`; the assertion
+  // records the record it builds rather than widening the copy's type. Creating `{}` and
+  // stripping its prototype instead measures about twice as slow to create and fill, which is
+  // the serialiser's hot loop, so the direct null-prototype creation stays.
+  return shape === 'shielded' ? (Object.create(null) as Record<string, unknown>) : {};
+}
+
+/**
  * A list to fill. It carries no prototype until `closeList`, so an element store creates an
  * own element even when a host installed a setter under that index name on `Object.prototype`:
  * along the ordinary chain the store would be absorbed while `length` still counted the index,

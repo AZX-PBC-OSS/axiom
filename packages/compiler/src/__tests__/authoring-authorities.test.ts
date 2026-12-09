@@ -88,7 +88,12 @@ describe('missingTranslations', () => {
 
     // One walk, two renderings: the compile's refusal per message names exactly the locales the
     // gap list holds for that message, so a store's badge and a build's refusal cannot disagree.
-    expect([...fromRefusals.entries()].sort()).toEqual([...fromGaps.entries()].sort());
+    // Both sides answer the same message keys and the same locales in each, in no stated order.
+    const byMessageKey = (
+      map: ReadonlyMap<string, readonly string[]>,
+    ): ReadonlyMap<string, readonly string[]> =>
+      new Map([...map].map(([messageKey, locales]) => [messageKey, [...locales].sort()] as const));
+    expect(byMessageKey(fromRefusals)).toEqual(byMessageKey(fromGaps));
   });
 
   it('answers nothing for a document that declares no locale set', () => {

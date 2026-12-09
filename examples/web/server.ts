@@ -2110,7 +2110,14 @@ export async function createServedServer(options: {
           return;
         }
         const { body } = parsed;
-        const fieldId = String(body['fieldId'] ?? '');
+        const rawFieldId = body['fieldId'];
+        if (typeof rawFieldId !== 'string') {
+          json(response, 400, {
+            refused: { reason: 'invalid_body', detail: 'fieldId must be a string', by: 'server' },
+          });
+          return;
+        }
+        const fieldId = rawFieldId;
         const agent = PRINCIPALS['agent'];
         if (agent === undefined) throw new Error('the agent principal is not configured');
         const { values } = readableValues(
@@ -2132,7 +2139,20 @@ export async function createServedServer(options: {
           json(response, 403, { refused: { reason: 'not_fillable', fieldId, by: 'server' } });
           return;
         }
-        const written = toWireValue(body['value'], '$.value', wireDeclarationOf(declaration));
+        let written: WireValue;
+        try {
+          written = toWireValue(body['value'], '$.value', wireDeclarationOf(declaration));
+        } catch (error) {
+          json(response, 400, {
+            refused: {
+              reason: 'invalid_value',
+              fieldId,
+              detail: error instanceof Error ? error.message : 'the value is not a wire value',
+              by: 'server',
+            },
+          });
+          return;
+        }
         const writeKey = agentWritesKeyOf(fixture, principal);
         agentWrites.set(writeKey, {
           ...(agentWrites.get(writeKey) ?? {}),

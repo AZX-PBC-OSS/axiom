@@ -356,7 +356,7 @@ export function closedShapeRefusal(diagnostic: SchemaDiagnostic): AuthoringRefus
     : authoringRefusal('INVALID_STRUCTURE', diagnostic.path, diagnostic.detail);
 }
 
-/** Maximum Unicode code points preserved when echoing an untrusted option code in refusals. */
+/** Maximum Unicode code points preserved when echoing an untrusted identifier or kind in refusals. */
 const MAX_REFUSAL_LABEL_CODE_POINTS = 64;
 
 /** Maximum declared options listed inline in an option-domain refusal before summarizing. */

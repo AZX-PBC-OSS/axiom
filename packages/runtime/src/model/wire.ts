@@ -1497,7 +1497,7 @@ export function toLookupPort(value: unknown, path = '$.lookup'): LookupPort {
       refuse(`${path}.${member}`, `a lookup port must implement ${member}()`);
     }
   }
-  const columns = Reflect.get(port, 'columns');
+  const columns: unknown = Reflect.get(port, 'columns');
   if (columns !== undefined && typeof columns !== 'function') {
     refuse(`${path}.columns`, 'a lookup port states columns() as a function or omits it');
   }
