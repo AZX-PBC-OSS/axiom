@@ -4,6 +4,7 @@ import type {
   DatasetDiagnosticCode,
   SchemaDiagnostic,
 } from '@azx-pbc/axiom-compiler';
+import type { AuthoringOption } from '../schema/document.js';
 
 /**
  * The closed set of reasons an authoring store refuses a change.
@@ -353,4 +354,37 @@ export function closedShapeRefusal(diagnostic: SchemaDiagnostic): AuthoringRefus
     diagnostic.keyword === 'additionalProperties'
     ? authoringRefusal('UNKNOWN_PROPERTY', diagnostic.path, diagnostic.detail)
     : authoringRefusal('INVALID_STRUCTURE', diagnostic.path, diagnostic.detail);
+}
+
+/** Maximum Unicode code points preserved when echoing an untrusted option code in refusals. */
+const MAX_REFUSAL_LABEL_CODE_POINTS = 64;
+
+/** Maximum declared options listed inline in an option-domain refusal before summarizing. */
+const MAX_REFUSAL_LIST_ITEMS = 12;
+
+/**
+ * Truncates an untrusted refusal label to `MAX_REFUSAL_LABEL_CODE_POINTS` Unicode code points
+ * plus `...` without splitting UTF-16 surrogate pairs.
+ */
+export function boundedRefusalLabel(text: string): string {
+  if (text.length <= MAX_REFUSAL_LABEL_CODE_POINTS) return text;
+  let offset = 0;
+  let count = 0;
+  while (offset < text.length && count < MAX_REFUSAL_LABEL_CODE_POINTS) {
+    const cp = text.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  if (offset >= text.length) return text;
+  return `${text.slice(0, offset)}...`;
+}
+
+/** Formats declared option codes as bounded backtick labels, capping inline entries at 12. */
+export function boundedOptionDomain(options: readonly AuthoringOption[]): string {
+  const shown = options
+    .slice(0, MAX_REFUSAL_LIST_ITEMS)
+    .map((declared) => `\`${boundedRefusalLabel(String(declared.code))}\``)
+    .join(', ');
+  if (options.length <= MAX_REFUSAL_LIST_ITEMS) return shown;
+  return `${shown}, and ${String(options.length - MAX_REFUSAL_LIST_ITEMS)} more`;
 }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
+import { compile, schemaDiagnosticRepair, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { MAX_INPUT_BYTES } from '../csv/limits.js';
 import { MAX_DATASET_CELL_BYTES, MAX_DATASET_INPUT_BYTES } from '../datasets/limits.js';
 import {
@@ -3824,6 +3824,56 @@ describe('authoring feedback', () => {
     expect(run.stderr).not.toContain('did you mean');
   });
 
+  it('prints a declared 70-code-point option suggestion through CLI suggestionText', async () => {
+    const mediumCode = `opt_${'a'.repeat(66)}`;
+    const typoCode = `opt_${'a'.repeat(65)}b`;
+    expect(Array.from(mediumCode)).toHaveLength(70);
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_medium_option_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          options: [{ code: mediumCode, labelKey: 'opt.medium' }],
+        },
+      ],
+      messages: {
+        'opt.medium': { en: 'Medium option' },
+        'validate.plan': { en: 'Invalid plan' },
+      },
+      rules: [
+        {
+          ruleId: 'r_plan',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_plan',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.plan',
+          expr: `f_plan == "${typoCode}"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find((diagnostic) => diagnostic.code === 'UNKNOWN_OPTION');
+      expect(entry?.suggestions).toContain(mediumCode);
+      expect(entry?.detail).not.toContain('did you mean');
+    }
+
+    const schema = await scratchDocument('medium-option-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_OPTION');
+    expect(run.stderr).toContain(`did you mean \`${mediumCode}\`?`);
+  });
+
   it('prints a legal 69-code-point dotted nested-field suggestion on compile() and CLI stderr', async () => {
     const recordId = `r_${'a'.repeat(48)}`;
     const leafId = 'f_nested_leaf_name';
@@ -3922,7 +3972,8 @@ describe('authoring feedback', () => {
       expect(entry?.suggestions).toContain(deepPath);
       expect(entry?.detail).not.toContain('did you mean');
       expect(entry?.detail).not.toContain(segmentIds[4]);
-      expect(entry?.detail).toContain('Use a declared field');
+      expect(entry?.detail).not.toContain(schemaDiagnosticRepair('UNKNOWN_IDENTIFIER').repair);
+      expect(entry?.detail).not.toContain('Use a declared field');
     }
 
     const schema = await scratchDocument('deep-suggestion-fallback.json', document);

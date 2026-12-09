@@ -1486,4 +1486,86 @@ describe('bounded option refusal details', () => {
       expect(wideRefusal.refusal.detail).not.toContain('opt_14');
     }
   });
+
+  it('bounds over-long duplicate option codes on addOption refusals', () => {
+    const longDuplicate = `${'x'.repeat(70)}_dup_tail`;
+    const store = storeWithOptions(['initial']);
+
+    expect(
+      store.dispatch({
+        kind: 'addOption',
+        fieldId: 'f_plan',
+        code: longDuplicate,
+        label: 'First',
+      }).ok,
+    ).toBe(true);
+
+    const duplicate = store.dispatch({
+      kind: 'addOption',
+      fieldId: 'f_plan',
+      code: longDuplicate,
+      label: 'Second',
+    });
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) {
+      expect(duplicate.refusal.code).toBe('DUPLICATE_ID');
+      expect(duplicate.refusal.detail).toContain(`\`${'x'.repeat(64)}...\``);
+      expect(duplicate.refusal.detail).not.toContain('_dup_tail');
+    }
+  });
+
+  it('preserves astral surrogate pairs at the 64-code-point refusal boundary', () => {
+    const astralCode = `${'a'.repeat(63)}\u{1F600}Z`;
+    expect(Array.from(astralCode)).toHaveLength(65);
+
+    const store = measureStore();
+    const refused = store.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_measure',
+      code: astralCode,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(refused.refusal.detail).toContain(`\`${'a'.repeat(63)}\u{1F600}...\``);
+      expect(refused.refusal.detail).not.toContain('\u{1F600}Z');
+      const hasLoneSurrogate = Array.from(refused.refusal.detail).some((character) => {
+        const codePoint = character.codePointAt(0) ?? 0;
+        return codePoint >= 0xd800 && codePoint <= 0xdfff;
+      });
+      expect(hasLoneSurrogate).toBe(false);
+    }
+  });
+
+  it('bounds over-long invalid duration option codes through parseCommand and store.dispatch', () => {
+    const longInvalid = `${'u'.repeat(70)}_tail`;
+    const command: AuthoringCommand = {
+      kind: 'addField',
+      field: {
+        fieldId: 'f_wait',
+        label: 'Wait',
+        primitive: 'duration',
+        control: 'select',
+        unit: 'minutes',
+        options: [{ code: longInvalid, label: 'Invalid' }],
+      },
+    };
+
+    const parsed = parseCommand(command);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(parsed.refusal.detail).toContain(`\`${'u'.repeat(64)}...\``);
+      expect(parsed.refusal.detail).not.toContain('_tail');
+    }
+
+    const store = createAuthoringStore(emptyFourLocale());
+    const dispatched = store.dispatch(command);
+    expect(dispatched.ok).toBe(false);
+    if (!dispatched.ok) {
+      expect(dispatched.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(dispatched.refusal.detail).toContain(`\`${'u'.repeat(64)}...\``);
+      expect(dispatched.refusal.detail).not.toContain('_tail');
+    }
+  });
 });

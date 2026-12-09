@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import {
   canonicalizeRestricted,
   evaluate,
@@ -127,7 +127,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   if (!compiled.ok) throw new PreviewCompileError(options.documentPath, compiled.diagnostics);
   const write = options.write ?? ((text: string) => process.stdout.write(text));
   const log = options.log ?? ((text: string) => process.stderr.write(text));
-  const style = await readFile(new URL('./style.css', import.meta.url), 'utf8');
+  const style = await readFile(resolve(import.meta.dirname, 'style.css'), 'utf8');
   const access = editableAccess(compiled.artifact);
   const payload = {
     documentPath: options.documentPath,
@@ -144,7 +144,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     configFile: false,
     // The page's own entry is `src/client.tsx` below this root; the shared renderer is resolved
     // through the workspace package, so the preview and the Web example paint one adapter.
-    root: fileURLToPath(new URL('../', import.meta.url)),
+    root: resolve(import.meta.dirname, '..'),
     appType: 'custom',
     logLevel: 'error',
     plugins: [react()],

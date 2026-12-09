@@ -11,6 +11,8 @@ import { previewPage } from '../page';
 import type { PreviewDocument } from '../protocol';
 import { readPreviewDocument } from '../protocol';
 import { PreviewCompileError, decideSubmit, startPreviewServer } from '../server';
+import type { PreviewServer } from '../server';
+import { terminalText } from '../terminal';
 
 /**
  * The three promises the preview makes to an author: every declared field has a control, a
@@ -227,28 +229,37 @@ describe('the preview page', () => {
 describe('a document that does not compile', () => {
   it('stops the server and names the diagnostic', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
-    const path = join(directory, 'broken.json');
-    await writeFile(
-      path,
-      JSON.stringify({
-        schemaId: 's_broken_preview',
-        schemaVersion: 1,
-        exprVersion: 1,
-        fields: [
-          { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'field.missing' },
-        ],
-      }),
-      'utf8',
-    );
+    try {
+      const path = join(directory, 'broken.json');
+      await writeFile(
+        path,
+        JSON.stringify({
+          schemaId: 's_broken_preview',
+          schemaVersion: 1,
+          exprVersion: 1,
+          fields: [
+            {
+              fieldId: 'f_note',
+              primitive: 'string',
+              control: 'text',
+              labelKey: 'field.missing',
+            },
+          ],
+        }),
+        'utf8',
+      );
 
-    const started = startPreviewServer({
-      documentPath: path,
-      write: () => undefined,
-      log: () => undefined,
-    });
-    await expect(started).rejects.toBeInstanceOf(PreviewCompileError);
-    await expect(started).rejects.toThrow(/UNRESOLVED_MESSAGE_KEY/u);
-    await expect(started).rejects.toThrow(/field\.missing/u);
+      const started = startPreviewServer({
+        documentPath: path,
+        write: () => undefined,
+        log: () => undefined,
+      });
+      await expect(started).rejects.toBeInstanceOf(PreviewCompileError);
+      await expect(started).rejects.toThrow(/UNRESOLVED_MESSAGE_KEY/u);
+      await expect(started).rejects.toThrow(/field\.missing/u);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('escapes terminal control and bidi sequences in refusal diagnostics and stderr', async () => {
@@ -280,7 +291,7 @@ describe('a document that does not compile', () => {
 
     const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
     try {
-      const path = join(directory, 'hostile.json');
+      const path = join(directory, 'bad-\u202e-doc.json');
       await writeFile(path, JSON.stringify(brokenDocument), 'utf8');
 
       const rejected = await startPreviewServer({
@@ -290,6 +301,8 @@ describe('a document that does not compile', () => {
       }).catch((error: unknown) => error);
       expect(rejected).toBeInstanceOf(PreviewCompileError);
       if (!(rejected instanceof PreviewCompileError)) return;
+      const rejectedHeader = rejected.message.split('\n')[0] ?? '';
+      expect(rejectedHeader).toContain('bad-<202e>-doc.json');
       expect(rejected.message).not.toContain('\x1b');
       expect(rejected.message).not.toContain('\x07');
       expect(rejected.message).not.toContain('\u202e');
@@ -305,6 +318,8 @@ describe('a document that does not compile', () => {
       });
       if (refusedRun.error !== undefined) throw refusedRun.error;
       expect(refusedRun.status).toBe(1);
+      const stderrHeader = refusedRun.stderr.split('\n')[0] ?? '';
+      expect(stderrHeader).toContain('bad-<202e>-doc.json');
       expect(refusedRun.stderr).not.toContain('\x1b');
       expect(refusedRun.stderr).not.toContain('\x07');
       expect(refusedRun.stderr).not.toContain('\u202e');
@@ -329,6 +344,99 @@ describe('a document that does not compile', () => {
       expect(startupRun.stderr).toContain('<1b>');
       expect(startupRun.stderr).toContain('<07>');
       expect(startupRun.stderr).toContain('<202e>');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('terminal output escaping', () => {
+  it('escapes bidi control sequences in the preview startup banner', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
+    let preview: PreviewServer | undefined;
+    try {
+      const validPath = join(directory, 'good-\u202e-doc.json');
+      await writeFile(validPath, JSON.stringify(DOCUMENT), 'utf8');
+      const logged: string[] = [];
+      preview = await startPreviewServer({
+        documentPath: validPath,
+        port: 0,
+        write: () => undefined,
+        log: (text) => {
+          logged.push(text);
+        },
+      });
+      const banner = logged.join('');
+      const firstLine = banner.split('\n')[0] ?? '';
+      expect(firstLine.startsWith('Axiom preview (development aid): ')).toBe(true);
+      expect(firstLine).toContain('good-<202e>-doc.json');
+      expect(banner).not.toContain('\u202e');
+    } finally {
+      if (preview !== undefined) await preview.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('matches axiom-cli terminal escaping across C0, C1, DEL, and Unicode bidi controls', async () => {
+    const controls: readonly string[] = [
+      '\u0000',
+      '\u0007',
+      '\u001b',
+      '\u000a',
+      '\u007f',
+      '\u0085',
+      '\u009b',
+      '\u061c',
+      '\u200e',
+      '\u200f',
+      '\u202a',
+      '\u202e',
+      '\u2066',
+      '\u2069',
+    ];
+    const marker = `m_${controls.join('_')}_z`;
+    const previewEncoded = terminalText(marker);
+
+    const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
+    try {
+      const docPath = join(directory, 'parity.json');
+      await writeFile(
+        docPath,
+        JSON.stringify({
+          schemaId: 's_terminal_parity',
+          schemaVersion: 1,
+          exprVersion: 1,
+          fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+          [marker]: true,
+        }),
+        'utf8',
+      );
+      const axiomCli = resolve(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        '..',
+        'packages',
+        'compiler',
+        'dist',
+        'cli.js',
+      );
+      const cliRun = spawnSync(process.execPath, [axiomCli, 'check', docPath], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      if (cliRun.error !== undefined) throw cliRun.error;
+      expect(cliRun.status).toBe(1);
+      expect(cliRun.stderr).toContain(`\`${previewEncoded}\``);
+      for (const control of controls) {
+        const expectedToken = terminalText(control);
+        expect(expectedToken).toMatch(/^<[0-9a-f]{2,4}>$/u);
+        expect(cliRun.stderr).toContain(expectedToken);
+        if (control !== '\u000a') {
+          expect(cliRun.stderr).not.toContain(control);
+        }
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

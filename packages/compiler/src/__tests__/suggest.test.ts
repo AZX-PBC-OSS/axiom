@@ -3,6 +3,7 @@ import leven from 'leven';
 import { describe, expect, it } from 'vitest';
 import { closestByLeaf, closestNames } from '../expr/suggest.js';
 import type { LeafCandidate } from '../expr/suggest.js';
+import { printableSuggestions } from '../expr/values/code-points.js';
 
 function referenceMaxDistance(candidate: string): number {
   return Math.max(1, Math.min(3, Math.floor(candidate.length / 3) + 1));
@@ -224,5 +225,33 @@ describe('closestByLeaf', () => {
       ),
       { numRuns: 100 },
     );
+  });
+});
+
+describe('printableSuggestions', () => {
+  it('returns an empty list for undefined or empty inputs', () => {
+    expect(printableSuggestions(undefined)).toEqual([]);
+    expect(printableSuggestions([])).toEqual([]);
+  });
+
+  it.each([
+    { label: '256 ASCII code points', candidate: 'a'.repeat(256), kept: true },
+    { label: '257 ASCII code points', candidate: 'a'.repeat(257), kept: false },
+    { label: '256 astral code points', candidate: '\u{1F600}'.repeat(256), kept: true },
+    { label: '257 astral code points', candidate: '\u{1F600}'.repeat(257), kept: false },
+  ])('enforces the 256-code-point ceiling for $label', ({ candidate, kept }) => {
+    expect(printableSuggestions([candidate])).toEqual(kept ? [candidate] : []);
+  });
+
+  it('keeps printable candidates in order while dropping over-limit ones', () => {
+    const exactAscii = 'a'.repeat(256);
+    const exactAstral = '\u{1F600}'.repeat(256);
+    const overAscii = 'b'.repeat(257);
+    const overAstral = '\u{1F600}'.repeat(257);
+    expect(exactAstral.length).toBe(512);
+
+    const input = ['f_short', overAscii, exactAscii, overAstral, exactAstral];
+    expect(printableSuggestions(input)).toEqual(['f_short', exactAscii, exactAstral]);
+    expect(input).toHaveLength(5);
   });
 });

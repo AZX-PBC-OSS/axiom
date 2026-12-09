@@ -46,9 +46,6 @@ export type MessageCompileResult =
 /** The only CLDR category set a `=n`-free branch may name. */
 const CARDINAL_KEYS: ReadonlySet<string> = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
 
-/** Maximum Unicode code points retained from a malformed ICU parser error message. */
-const MAX_DIAGNOSTIC_PARSER_ERROR_CODE_POINTS = MAX_DIAGNOSTIC_PATH_CODE_POINTS;
-
 /** A refusal inside one message, carrying where in the node tree it happened. */
 class MessageFailure extends Error {
   readonly path: string;
@@ -228,7 +225,7 @@ export function compileMessage(
         diagnostics: [
           {
             path: '',
-            detail: truncateCodePoints(error.message, MAX_DIAGNOSTIC_PARSER_ERROR_CODE_POINTS),
+            detail: truncateCodePoints(error.message, MAX_DIAGNOSTIC_PATH_CODE_POINTS),
           },
         ],
       };
