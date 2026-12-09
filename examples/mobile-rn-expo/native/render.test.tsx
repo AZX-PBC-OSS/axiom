@@ -1344,10 +1344,15 @@ describe('the summary of a refused submit', () => {
 
   it('addresses iOS accessibility focus to the first accessible reason', async () => {
     const originalPlatform = Platform.OS;
-    const reactNative = await import('react-native');
-    const findHandle = vi.spyOn(reactNative, 'findNodeHandle').mockReturnValue(undefined);
     Platform.OS = 'ios';
     try {
+      // `react-native-web` implements no accessibility-event call at all, so the device-only wire
+      // is installed for the length of this case rather than assumed: the summary's real effect is
+      // what asks the platform to move focus. Removing it in `finally` keeps the shared module
+      // surface clean for the cases that follow in this no-isolation lane.
+      const sent = vi.fn<(handle: object, eventType: string) => void>();
+      Reflect.set(AccessibilityInfo, 'sendAccessibilityEvent', sent);
+
       render(<App />);
       fireEvent.click(screen.getByLabelText('signup'));
       const input = document.querySelector('[data-testid="control:f_full_name:"] input');
@@ -1358,9 +1363,10 @@ describe('the summary of a refused submit', () => {
         name: 'Full name is required',
       });
 
-      await waitFor(() => expect(findHandle).toHaveBeenCalledWith(reason));
+      await waitFor(() => expect(sent).toHaveBeenCalledWith(reason, 'focus'));
     } finally {
       Platform.OS = originalPlatform;
+      Reflect.deleteProperty(AccessibilityInfo, 'sendAccessibilityEvent');
     }
   });
 

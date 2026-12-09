@@ -63,6 +63,7 @@ import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
 import { createHostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
+import { isWireArray } from './wire-value.js';
 import type {
   BarcodeScanRequest,
   HostActions,
@@ -608,7 +609,7 @@ function Entry({
             returnKeyType={node.control === 'textarea' ? 'default' : 'next'}
             {...(node.control === 'textarea'
               ? {}
-              : { blurOnSubmit: false, onSubmitEditing: () => focusNext() })}
+              : { submitBehavior: 'submit', onSubmitEditing: () => focusNext() })}
             ref={setInputRef}
           />
         );
@@ -628,7 +629,7 @@ function Entry({
             onChangeText={(text) => write(text === '' ? null : text)}
             onBlur={field.onBlur}
             returnKeyType="next"
-            blurOnSubmit={false}
+            submitBehavior="submit"
             onSubmitEditing={() => focusNext()}
             ref={setInputRef}
           />
@@ -969,7 +970,7 @@ function ChoiceEntry({
           onChangeText={setQuery}
           onBlur={field.onBlur}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => focusNext()}
           ref={setInputRef}
         />
@@ -1123,7 +1124,7 @@ function BooleanChoiceEntry({
           onChangeText={setQuery}
           onBlur={field.onBlur}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => focusNext()}
           ref={setInputRef}
         />
@@ -1283,7 +1284,7 @@ function AsyncChoice({
           }}
           onBlur={field.onBlur}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => focusNext()}
           ref={setInputRef}
         />
@@ -1711,7 +1712,7 @@ function latestMediaItems(
   try {
     const state = form.getField(field.fieldId, field.rowKey);
     if (state.value.kind === 'withheld') return undefined;
-    if (state.value.kind === 'value' && Array.isArray(state.value.value)) {
+    if (state.value.kind === 'value' && isWireArray(state.value.value)) {
       return state.value.value;
     }
     return [];
@@ -1961,7 +1962,7 @@ function MediaEntryCore({
   // session's own append delivers, and true for one that already holds rows.
   const canCapture =
     captureMedia !== undefined && field.mayWrite && (!isArray || field.withheld !== true);
-  const items: readonly WireValue[] = isArray && Array.isArray(field.value) ? field.value : [];
+  const items: readonly WireValue[] = isArray && isWireArray(field.value) ? field.value : [];
   // A list inside a repeating record row has no engine identity, so its keys are the list's own.
   // The hook is called here rather than in the row list because the append below is this
   // component's, and a second instance would plan keys for a list the rows are not keyed by.
@@ -2276,7 +2277,7 @@ function BarcodeEntry({
           }}
           onBlur={field.onBlur}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => focusNext()}
           ref={setInputRef}
         />
@@ -2459,7 +2460,7 @@ function CoordinateMemberInput({
         onChangeText={onChange}
         onBlur={onBlur}
         returnKeyType="next"
-        blurOnSubmit={false}
+        submitBehavior="submit"
         onSubmitEditing={() => focusNext()}
         ref={setInputRef}
       />
@@ -2825,7 +2826,7 @@ function ListEntry({
   if (options === undefined) {
     if (node.declaration.items?.primitive !== 'string')
       return <ReadOnlyValue field={field} styles={styles} />;
-    const committed = Array.isArray(field.value)
+    const committed = isWireArray(field.value)
       ? field.value
           .map((entry) => renderValueText(entry, display, node.declaration.items?.primitive))
           .join(', ')
@@ -2853,7 +2854,7 @@ function ListEntry({
           field.onBlur();
         }}
         returnKeyType="next"
-        blurOnSubmit={false}
+        submitBehavior="submit"
         onSubmitEditing={() => {
           commit();
           focusNext();
@@ -2862,7 +2863,7 @@ function ListEntry({
       />
     );
   }
-  const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
+  const held: readonly WireValue[] = isWireArray(field.value) ? field.value : [];
   const heldKeys = new Set(held.map((entry) => canonicalizeRestricted(entry)));
   const declaredValues = options.map((candidate) =>
     optionCodeValue(node.declaration, candidate.code),
@@ -3027,7 +3028,7 @@ function SourceRankEntry({
 }): ReactElement {
   const source = useField(sourceFieldId);
   const display = useHostValueDisplay();
-  const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
+  const items: readonly WireValue[] = isWireArray(source.value) ? source.value : [];
   const domain: readonly RankOption[] = items.map((value, index) => ({
     key: `${String(index)}:${canonicalizeRestricted(value)}`,
     value,
@@ -3122,7 +3123,7 @@ function RankEditor({
   const copy = useHostCopy();
   const display = useHostValueDisplay();
   const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
-  const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
+  const chosen: readonly WireValue[] = isWireArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
     chosen.some((entry) => sameWireValue(entry, value));
   const toggle = (value: WireValue): void => {
@@ -3244,7 +3245,7 @@ function AsyncListEntry({
   const display = useHostValueDisplay();
   const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
   const items = deduplicateOptionItems(pages.items);
-  const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
+  const held: readonly WireValue[] = isWireArray(field.value) ? field.value : [];
   const toggle = (value: WireValue): void => {
     const selected = held.some((entry) => sameWireValue(entry, value));
     const painted = new Set(items.map((item) => canonicalizeRestricted(item.value)));
@@ -3327,8 +3328,8 @@ function SourceListEntry({
   const source = useField(sourceFieldId);
   const display = useHostValueDisplay();
   const focusOptionRef = useFocusableControl(node.fieldId, rowKey);
-  const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
-  const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
+  const items: readonly WireValue[] = isWireArray(source.value) ? source.value : [];
+  const chosen: readonly WireValue[] = isWireArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
     chosen.some((entry) => sameWireValue(entry, value));
   const toggle = (value: WireValue): void => {
@@ -3516,7 +3517,7 @@ function QuantityEntry({
             field.onBlur();
           }}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => {
             commitDraft();
             focusNext();
@@ -3721,7 +3722,7 @@ function DurationEntry({
             field.onBlur();
           }}
           returnKeyType="next"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           onSubmitEditing={() => {
             commit(text);
             focusNext();
@@ -3947,7 +3948,7 @@ function AddressMemberInput({
         onChangeText={onChange}
         onBlur={onBlur}
         returnKeyType="next"
-        blurOnSubmit={false}
+        submitBehavior="submit"
         onSubmitEditing={() => focusNext()}
         ref={setInputRef}
       />
@@ -4176,7 +4177,7 @@ function TemporalEntry({
           field.onBlur();
         }}
         returnKeyType="next"
-        blurOnSubmit={false}
+        submitBehavior="submit"
         onSubmitEditing={() => {
           commit();
           focusNext();
@@ -4318,7 +4319,7 @@ function BufferedEntry({
         field.onBlur();
       }}
       returnKeyType="next"
-      blurOnSubmit={false}
+      submitBehavior="submit"
       onSubmitEditing={submit}
       ref={setInputRef}
     />
