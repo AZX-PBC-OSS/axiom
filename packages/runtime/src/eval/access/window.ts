@@ -222,10 +222,14 @@ function redactionOf(
  * The declarations enclosing each field, itself last, and the declarations each one carries.
  *
  * Building it once per artifact is what makes an enclosing or subtree question a map hit: the
- * derivation asks it per field it walks and the write path asks it per suggestion target, and
- * walking the declaration tree for each was the fields times their nesting.
+ * derivation asks it per field it walks, the write path asks it per suggestion target, and the
+ * submission projection asks it per redacted reference. Walking the declaration tree for each was
+ * the fields times their nesting.
  */
-interface DeclarationTree {
+export interface DeclarationTree {
+  /** Every declaration, by the field id it names. */
+  readonly byId: ReadonlyMap<string, CompiledField>;
+  /** Each field's ancestors, outermost first, the field itself last. */
   readonly enclosing: ReadonlyMap<string, readonly string[]>;
   /** The declarations one declaration carries directly, in declaration order. */
   readonly children: ReadonlyMap<string, readonly string[]>;
@@ -233,14 +237,17 @@ interface DeclarationTree {
 
 const DECLARATION_TREES: WeakMap<readonly CompiledField[], DeclarationTree> = new WeakMap();
 
-function declarationTreeOf(fields: readonly CompiledField[]): DeclarationTree {
+/** One artifact's declaration tree, derived once and shared by every reader of it. */
+export function declarationTreeOf(fields: readonly CompiledField[]): DeclarationTree {
   const cached = DECLARATION_TREES.get(fields);
   if (cached !== undefined) return cached;
+  const byId = new Map<string, CompiledField>();
   const enclosing = new Map<string, string[]>();
   const children = new Map<string, readonly string[]>();
   const visit = (members: readonly CompiledField[], ancestors: readonly string[]): void => {
     for (const field of members) {
       const chain = [...ancestors, field.fieldId];
+      byId.set(field.fieldId, field);
       enclosing.set(field.fieldId, chain);
       const declared = field.fields ?? [];
       if (declared.length > 0)
@@ -252,7 +259,7 @@ function declarationTreeOf(fields: readonly CompiledField[]): DeclarationTree {
     }
   };
   visit(fields, []);
-  const tree: DeclarationTree = { enclosing, children };
+  const tree: DeclarationTree = { byId, enclosing, children };
   DECLARATION_TREES.set(fields, tree);
   return tree;
 }

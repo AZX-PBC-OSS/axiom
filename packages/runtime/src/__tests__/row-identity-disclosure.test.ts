@@ -16,6 +16,7 @@ import type {
   CompiledRule,
   CompiledSchema,
   EvaluationInput,
+  FieldRef,
 } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -1488,5 +1489,594 @@ describe('submission withheld output collapses unquotable natural row keys', () 
     });
     expect(keyWithoutWindow).toEqual(keyWithWindow);
     expect(canonicalizeRestricted(keyWithoutWindow)).not.toContain(secretRowKey);
+  });
+});
+
+describe('an absent redacted reference is withheld as the unit its payload withholds', () => {
+  /**
+   * A record whose redacted parts a host can strip from `values` while still naming them in
+   * `redacted`: a top-level scalar, a nested record, and a member of a natural-key array row.
+   */
+  const ABSENT_FIELDS: readonly CompiledField[] = [
+    { fieldId: 'f_public', primitive: 'string', control: 'text' },
+    { fieldId: 'f_secret', primitive: 'string', control: 'text' },
+    {
+      fieldId: 'f_box',
+      primitive: 'record',
+      fields: [
+        { fieldId: 'f_leaf', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_inner',
+          primitive: 'record',
+          fields: [{ fieldId: 'f_deep', primitive: 'string', control: 'text' }],
+        },
+      ],
+    },
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_key' },
+      fields: [
+        { fieldId: 'f_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_hold',
+          primitive: 'record',
+          fields: [{ fieldId: 'f_taken', primitive: 'string', control: 'text' }],
+        },
+      ],
+    },
+  ];
+
+  /** An outer array whose rows carry an inner array, so a row key names no single list. */
+  const NESTED_ROWS_FIELDS: readonly CompiledField[] = [
+    {
+      fieldId: 'f_outer',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_outer_key' },
+      fields: [
+        { fieldId: 'f_outer_key', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_inner',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+          fields: [
+            { fieldId: 'f_inner_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_inner_cell', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  /** An array addressed by an integer key, so `1` and `'1'` name two different rows. */
+  const INTEGER_KEY_FIELDS: readonly CompiledField[] = [
+    {
+      fieldId: 'f_int_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_code' },
+      fields: [
+        { fieldId: 'f_code', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_label', primitive: 'string', control: 'text' },
+      ],
+    },
+  ];
+
+  it('withholds a stripped scalar, record and row member exactly as the payload that carries them', () => {
+    const compiled = schema(ABSENT_FIELDS);
+    const redacted: readonly FieldRef[] = [
+      { fieldId: 'f_secret' },
+      { fieldId: 'f_box' },
+      { fieldId: 'f_note', rowKey: 'k1' },
+    ];
+    const carried = tryExportSubmission(compiled, {
+      values: {
+        f_public: 'p',
+        f_secret: 'MARKER-stripped-scalar',
+        f_box: { f_leaf: 'MARKER-stripped-leaf', f_inner: { f_deep: 'MARKER-stripped-deep' } },
+        f_rows: [
+          { f_key: 'k1', f_note: 'MARKER-stripped-note' },
+          { f_key: 'k2', f_note: 'kept' },
+        ],
+      },
+      redacted,
+    });
+    const stripped = tryExportSubmission(compiled, {
+      values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2', f_note: 'kept' }] },
+      redacted,
+    });
+
+    const expected = {
+      ok: true,
+      values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2', f_note: 'kept' }] },
+      rowManifest: {},
+      withheld: ['f_box', fieldKey({ fieldId: 'f_note', rowKey: 'k1' }), 'f_secret'],
+    };
+    expect(stripped).toEqual(expected);
+    expect(carried).toEqual(expected);
+  });
+
+  it('records only the highest withheld ancestor whichever order the redaction list states it', () => {
+    const compiled = schema(ABSENT_FIELDS);
+    const descendantFirst = tryExportSubmission(compiled, {
+      values: {},
+      redacted: [{ fieldId: 'f_leaf' }, { fieldId: 'f_deep' }, { fieldId: 'f_box' }],
+    });
+    const ancestorFirst = tryExportSubmission(compiled, {
+      values: {},
+      redacted: [{ fieldId: 'f_box' }, { fieldId: 'f_leaf' }, { fieldId: 'f_deep' }],
+    });
+    expect(descendantFirst).toEqual(ancestorFirst);
+    expect(descendantFirst).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      withheld: ['f_box'],
+    });
+  });
+
+  it.each([
+    ['ancestor first', [{ fieldId: 'f_hold' }, { fieldId: 'f_taken' }]],
+    ['descendant first', [{ fieldId: 'f_taken' }, { fieldId: 'f_hold' }]],
+  ] satisfies readonly (readonly [string, readonly FieldRef[]])[])(
+    'records a field-wide row ancestor once per carried row: %s',
+    (_label, redacted) => {
+      const result = tryExportSubmission(schema(ABSENT_FIELDS), {
+        values: {
+          f_rows: [
+            { f_key: 'k1', f_hold: { f_taken: 'one' } },
+            { f_key: 'k2', f_hold: { f_taken: 'two' } },
+          ],
+        },
+        redacted,
+      });
+      expect(result).toEqual({
+        ok: true,
+        values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+        rowManifest: {},
+        withheld: [
+          fieldKey({ fieldId: 'f_hold', rowKey: 'k1' }),
+          fieldKey({ fieldId: 'f_hold', rowKey: 'k2' }),
+        ],
+      });
+    },
+  );
+
+  it('records a stripped row member as the enclosing row record that withholds it', () => {
+    const compiled = schema(ABSENT_FIELDS);
+    const result = tryExportSubmission(compiled, {
+      values: { f_rows: [{ f_key: 'k1' }] },
+      redacted: [
+        { fieldId: 'f_taken', rowKey: 'k1' },
+        { fieldId: 'f_hold', rowKey: 'k1' },
+      ],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }] },
+      rowManifest: {},
+      withheld: [fieldKey({ fieldId: 'f_hold', rowKey: 'k1' })],
+    });
+  });
+
+  it('collapses a stripped row member to its declaration when the natural key is unquotable', () => {
+    // The key is readable because this session wrote it, and a `write_only` value is never
+    // quotable: the row key it would be qualified by cannot be restated in `withheld`.
+    const secretKey = 'MARKER-absent-unquotable-key';
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_key: secretKey }] },
+      redacted: [{ fieldId: 'f_cell', rowKey: secretKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_key', access: 'write_only' }],
+      },
+      sessionWrites: [{ fieldId: 'f_key' }, { fieldId: 'f_key', rowKey: secretKey }],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.values).toEqual({ f_rows: [{ f_key: secretKey }] });
+      expect(result.withheld).toEqual(['f_cell']);
+      expect(result.withheld.join(',')).not.toContain(secretKey);
+    }
+  });
+
+  it('collapses a stripped row member to the container when its row is not delivered', () => {
+    const hiddenKey = 'MARKER-hidden-row-key';
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_key: hiddenKey }, { f_key: 'k2' }] },
+      redacted: [{ fieldId: 'f_cell', rowKey: hiddenKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          {
+            kind: 'exact',
+            match: fieldKey({ fieldId: 'f_rows', rowKey: hiddenKey }),
+            access: 'hidden',
+          },
+        ],
+      },
+    });
+    expect(result).toEqual({ ok: true, values: {}, rowManifest: {}, withheld: ['f_rows'] });
+    expect(canonicalizeRestricted(result)).not.toContain(hiddenKey);
+  });
+
+  it.each([
+    {
+      label: 'the enclosing array',
+      rules: [{ kind: 'exact' as const, match: 'f_rows', access: 'write_only' as const }],
+      sessionWrites: [{ fieldId: 'f_rows' }, { fieldId: 'f_rows', rowKey: 'k1' }],
+    },
+    {
+      label: 'the enclosing row',
+      rules: [
+        {
+          kind: 'exact' as const,
+          match: fieldKey({ fieldId: 'f_rows', rowKey: 'k1' }),
+          access: 'write_only' as const,
+        },
+      ],
+      sessionWrites: [{ fieldId: 'f_rows', rowKey: 'k1' }],
+    },
+  ])(
+    'collapses a stripped row member to its declaration when $label is not quotable',
+    ({ rules, sessionWrites }) => {
+      // The row travels because this session wrote what carries it, and a `write_only` reference is
+      // never quotable: the row key it would be qualified by cannot be restated in `withheld`.
+      const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+        values: { f_rows: [{ f_key: 'k1' }] },
+        redacted: [{ fieldId: 'f_cell', rowKey: 'k1' }],
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules },
+        sessionWrites,
+      });
+      expect(result).toEqual({
+        ok: true,
+        values: { f_rows: [{ f_key: 'k1' }] },
+        rowManifest: {},
+        withheld: ['f_cell'],
+      });
+    },
+  );
+
+  it('collapses a stripped row member to its declaration when an intermediate record is unquotable', () => {
+    // The row travels because this session wrote its enclosing record, and a `write_only` value is
+    // never quotable: the row key it would be qualified by cannot be restated in `withheld`.
+    const result = tryExportSubmission(schema(ABSENT_FIELDS), {
+      values: { f_rows: [{ f_key: 'k1' }] },
+      redacted: [{ fieldId: 'f_taken', rowKey: 'k1' }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_hold', access: 'write_only' }],
+      },
+      sessionWrites: [{ fieldId: 'f_hold', rowKey: 'k1' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }] },
+      rowManifest: {},
+      withheld: ['f_taken'],
+    });
+  });
+
+  it('collapses a stripped inner-array member to its declaration because a nested row key names no single list', () => {
+    const secretKey = 'MARKER-absent-nested-row-key';
+    const result = tryExportSubmission(schema(NESTED_ROWS_FIELDS), {
+      values: {},
+      redacted: [{ fieldId: 'f_inner_cell', rowKey: secretKey }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      withheld: ['f_inner_cell'],
+    });
+    expect(canonicalizeRestricted(result)).not.toContain(secretKey);
+  });
+
+  it('states a field-wide redaction of an inner-array member as its declaration', () => {
+    // An inner row key names no single list, so the per-row walk cannot be replayed from the
+    // declaration: two outer rows may carry the same inner key. The declaration is the unit the
+    // walk states, and the one a signature over any inner row is checked against.
+    const result = tryExportSubmission(schema(NESTED_ROWS_FIELDS), {
+      values: {
+        f_outer: [
+          {
+            f_outer_key: 'k1',
+            f_inner: [
+              { f_inner_key: 'i1', f_inner_cell: 'c1' },
+              { f_inner_key: 'i2', f_inner_cell: 'c2' },
+            ],
+          },
+        ],
+      },
+      redacted: [{ fieldId: 'f_inner_cell' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {
+        f_outer: [{ f_outer_key: 'k1', f_inner: [{ f_inner_key: 'i1' }, { f_inner_key: 'i2' }] }],
+      },
+      rowManifest: {},
+      withheld: ['f_inner_cell'],
+    });
+  });
+
+  it('states a field-wide redaction of a row member once, never beside the rows it already stated', () => {
+    const carried = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: {
+        f_rows: [
+          { f_key: 'k1', f_cell: 'c1' },
+          { f_key: 'k2', f_cell: 'c2' },
+        ],
+      },
+      redacted: [{ fieldId: 'f_cell' }],
+    });
+    expect(carried).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      rowManifest: {},
+      withheld: [
+        fieldKey({ fieldId: 'f_cell', rowKey: 'k1' }),
+        fieldKey({ fieldId: 'f_cell', rowKey: 'k2' }),
+      ],
+    });
+
+    const stripped = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      redacted: [{ fieldId: 'f_cell' }],
+    });
+    expect(stripped).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      rowManifest: {},
+      withheld: ['f_cell'],
+    });
+
+    // One row kept its value and the other lost it, so the declaration is the one unit that names
+    // what this export leaves out: the walk stated no answer for `k2` to sit beside `k1`'s.
+    const partial = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: {
+        f_rows: [{ f_key: 'k1', f_cell: 'c1' }, { f_key: 'k2' }],
+      },
+      redacted: [{ fieldId: 'f_cell' }],
+    });
+    expect(partial).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      rowManifest: {},
+      withheld: ['f_cell'],
+    });
+  });
+
+  it('withholds an assigned row the manifest addresses, and claims nothing for a row it never addressed', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'absent_assigned_row_redaction',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    };
+    const values = { f_lines: [{ f_item: 'a' }, { f_item: 'b' }] };
+
+    const addressed = tryExportSubmission(
+      compiled,
+      { values, redacted: [{ fieldId: 'f_note', rowKey: 'srv-2' }] },
+      {},
+      { assignedRowKeys: () => ['srv-1', 'srv-2'] },
+    );
+    expect(addressed).toEqual({
+      ok: true,
+      values,
+      rowManifest: { f_lines: ['srv-1', 'srv-2'] },
+      withheld: [fieldKey({ fieldId: 'f_note', rowKey: 'srv-2' })],
+    });
+
+    // No manifest names the rows, so the projection carries both members whole: the redaction
+    // names a row it never addressed, and nothing was withheld.
+    const unaddressed = tryExportSubmission(compiled, {
+      values,
+      redacted: [{ fieldId: 'f_note', rowKey: 'srv-2' }],
+    });
+    expect(unaddressed).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+  });
+
+  it.each([
+    {
+      label: 'a field that declares no rows',
+      values: { f_secret: 'carried' },
+      redacted: [{ fieldId: 'f_secret', rowKey: 'k1' }],
+    },
+    {
+      label: 'a member of a record that declares no rows',
+      values: { f_box: { f_leaf: 'carried' } },
+      redacted: [{ fieldId: 'f_leaf', rowKey: 'k1' }],
+    },
+  ])(
+    'claims nothing for a row key naming $label, because the payload carries the value',
+    ({ values, redacted }) => {
+      const result = tryExportSubmission(schema(ABSENT_FIELDS), { values, redacted });
+      expect(result).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+    },
+  );
+
+  it('claims nothing for a row key inside a nested array whose rows were never addressed', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'absent_nested_assigned_row',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_outer',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_outer_key' },
+          fields: [
+            { fieldId: 'f_outer_key', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_inner',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [{ fieldId: 'f_inner_cell', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+      ],
+    };
+    const values = { f_outer: [{ f_outer_key: 'k1', f_inner: [{ f_inner_cell: 'carried' }] }] };
+    const result = tryExportSubmission(compiled, {
+      values,
+      redacted: [{ fieldId: 'f_inner_cell', rowKey: 'srv-1' }],
+    });
+    expect(result).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+  });
+
+  it('keeps an undeclared redacted reference by its field id and refuses nothing', () => {
+    const result = tryExportSubmission(schema(ABSENT_FIELDS), {
+      values: {},
+      redacted: [{ fieldId: 'f_undeclared', rowKey: 'k1' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      withheld: ['f_undeclared'],
+    });
+  });
+
+  it.each<{
+    readonly label: string;
+    readonly written: string | number;
+    readonly withheld: readonly string[];
+  }>([
+    { label: 'a text key leaves the integer row withheld', written: '1', withheld: ['f_code'] },
+    { label: 'the exact integer key unlocks its row', written: 1, withheld: [] },
+  ])('$label', ({ written, withheld }) => {
+    const result = tryExportSubmission(schema(INTEGER_KEY_FIELDS), {
+      values: {},
+      redacted: [{ fieldId: 'f_code', rowKey: 1 }],
+      sessionWrites: [{ fieldId: 'f_code', rowKey: written }],
+    });
+    expect(result).toEqual({ ok: true, values: {}, rowManifest: {}, withheld });
+  });
+
+  it('suppresses a redacted nested array beneath a record withheld from the same row', () => {
+    const compiled = schema([
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_key' },
+        fields: [
+          { fieldId: 'f_key', primitive: 'string', control: 'text' },
+          {
+            fieldId: 'f_hold',
+            primitive: 'record',
+            fields: [
+              {
+                fieldId: 'f_inner',
+                primitive: 'array',
+                rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+                fields: [
+                  { fieldId: 'f_inner_key', primitive: 'string', control: 'text' },
+                  { fieldId: 'f_inner_cell', primitive: 'string', control: 'text' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const result = tryExportSubmission(compiled, {
+      values: {},
+      redacted: [
+        { fieldId: 'f_hold', rowKey: 'k1' },
+        { fieldId: 'f_inner', rowKey: 'k1' },
+      ],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      withheld: [fieldKey({ fieldId: 'f_hold', rowKey: 'k1' })],
+    });
+  });
+
+  it('states a field-wide row redaction once when a present row has no key', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_key: 'k1', f_cell: 'one' }, { f_cell: 'two' }] },
+      redacted: [{ fieldId: 'f_cell' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k1' }, {}] },
+      rowManifest: {},
+      withheld: ['f_cell'],
+    });
+  });
+
+  it('withholds a stripped row when its keyed siblings remain', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_key: 'k2', f_cell: 'carried' }] },
+      redacted: [{ fieldId: 'f_cell', rowKey: 'k1' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'k2', f_cell: 'carried' }] },
+      rowManifest: {},
+      withheld: [fieldKey({ fieldId: 'f_cell', rowKey: 'k1' })],
+    });
+  });
+
+  it('claims nothing for a row-scoped redaction when a present natural row has no key', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), {
+      values: { f_rows: [{ f_cell: 'carried' }] },
+      redacted: [{ fieldId: 'f_cell', rowKey: 'k1' }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_cell: 'carried' }] },
+      rowManifest: {},
+      withheld: [],
+    });
+  });
+
+  it('agrees with the redaction state whether snapshot.window is supplied or omitted', () => {
+    const compiled = schema(ABSENT_FIELDS);
+    const input: EvaluationInput = {
+      values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      redacted: [
+        { fieldId: 'f_secret' },
+        { fieldId: 'f_box' },
+        { fieldId: 'f_taken', rowKey: 'k1' },
+      ],
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+    };
+    const report = evaluate(compiled, input, {});
+    const window = createAccessWindow(compiled.fields, input, {});
+    const withWindow = tryProjectSubmission(compiled, input, {
+      report,
+      access: window.snapshotAccess(),
+      window,
+    });
+    const withoutWindow = tryProjectSubmission(compiled, input, {
+      report,
+      access: window.snapshotAccess(),
+    });
+    expect(withWindow).toEqual(withoutWindow);
+    expect(withWindow).toEqual({
+      ok: true,
+      values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
+      rowManifest: {},
+      withheld: ['f_box', 'f_secret', fieldKey({ fieldId: 'f_taken', rowKey: 'k1' })],
+    });
   });
 });
