@@ -1658,6 +1658,9 @@ export class FormStore {
     // (`const store = this`) would say the same thing while reading as if scope were lost.
     const handle: FormHandle = {
       handleSubmit: (onValid, onInvalid, options) => this.submit(onValid, onInvalid, options),
+      // The one deliberately retained deprecated member: the thunk alias keeps existing consumers
+      // working while they move to the promise-returning `handleSubmit` above.
+      // oxlint-disable-next-line typescript/no-deprecated
       submitHandler: (onValid, onInvalid, options) => () =>
         this.submit(onValid, onInvalid, options),
       reset: (values) => this.reset(values),

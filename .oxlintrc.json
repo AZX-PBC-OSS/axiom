@@ -15,12 +15,9 @@
   // so the plugin is listed explicitly here.
   "plugins": ["import", "vitest", "react", "typescript"],
   "options": {
-    // Type awareness stays on: three of the six TypeScript rules below
-    // (`no-duplicate-type-constituents`, `no-redundant-type-constituents`,
-    // `no-useless-default-assignment`) answer from a resolved type, so without it they would be
-    // configured but silent — the same hole as a plugin that is not listed. `oxlint-tsgolint` is
-    // a devDependency for this reason. The families whose findings are not yet repaired are
-    // switched off by name in `rules`, where the measurement and the reason live.
+    // Type awareness stays on: seventeen of the twenty TypeScript rules below answer from a
+    // resolved type, so without it they would be configured but silent — the same hole as a
+    // plugin that is not listed. `oxlint-tsgolint` is a devDependency for this reason.
     "typeAware": true,
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
@@ -50,9 +47,10 @@
     "no-implied-eval": "error",
     "no-new-func": "error",
 
-    // TypeScript, the eleven rules the gate runs. Eight resolve a type, which is why `typeAware`
-    // is on above; all eleven report genuine defects in code this repository writes (including
-    // dropped promises, misused async callbacks, non-Error throws, and invalid `+` operands).
+    // TypeScript, the twenty rules the gate runs. Seventeen resolve a type, which is why
+    // `typeAware` is on above; all twenty report genuine defects in code this repository writes
+    // (including dropped promises, misused async callbacks, non-Error throws, invalid `+`
+    // operands, unsafe `any` flows, deprecated API calls, and unsorted comparators).
     "typescript/ban-ts-comment": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-this-alias": "error",
@@ -65,27 +63,19 @@
     "typescript/only-throw-error": "error",
     "typescript/restrict-plus-operands": "error",
 
-    // TypeScript, remaining type-aware families: off on purpose, not unset. Type awareness is on
-    // above because eight of the eleven gate rules need it, so these rules would evaluate; they
-    // are switched off because their findings are a separate body of work, not because they are
-    // false positives. Naming them keeps the decision visible and stops a category default from
-    // deciding it silently. Measured on the 0.0.1 release tree (2026-11-27) with the plugin and
-    // type awareness enabled, the eleven gate rules above report 0 findings and these 9 off-by-name
-    // families report 403 findings: no-unsafe-assignment 170, no-base-to-string 64,
-    // no-unsafe-argument 60, no-unsafe-return 24, unbound-method 24, no-unsafe-member-access 22,
-    // no-deprecated 19, require-array-sort-compare 11, no-unsafe-call 9.
-    // Enabling them is not a flag flip: `oxlint --type-aware` is the CLI spelling of the option
-    // already declared, and the families become meaningful only once those findings are repaired
-    // in the same change, or the gate is born red.
-    "typescript/no-base-to-string": "off",
-    "typescript/no-deprecated": "off",
-    "typescript/no-unsafe-argument": "off",
-    "typescript/no-unsafe-assignment": "off",
-    "typescript/no-unsafe-call": "off",
-    "typescript/no-unsafe-member-access": "off",
-    "typescript/no-unsafe-return": "off",
-    "typescript/require-array-sort-compare": "off",
-    "typescript/unbound-method": "off"
+    // The nine type-aware families that read resolved types most deeply. They run at `error` on
+    // production and example sources; the terminal test override below relaxes the eight that
+    // answer to test-only idioms, while `require-array-sort-compare` stays global because a
+    // default sort is a real defect wherever it runs.
+    "typescript/no-base-to-string": "error",
+    "typescript/no-deprecated": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/require-array-sort-compare": "error",
+    "typescript/unbound-method": "error"
   },
   "overrides": [
     {
@@ -117,8 +107,8 @@
     },
     {
       // A package source is browser-safe unless a later override says otherwise, so
-      // every extension a source can arrive in is covered (WS-M6) and every test form
-      // is excluded (WS-M2). The one-way dependency-graph rule and the escape hatches
+      // every extension a source can arrive in is covered and every test form is
+      // excluded. The one-way dependency-graph rule and the escape hatches
       // are separate overrides below, because a React binding may import React while
       // the runtime and the compiler may not.
       // The two Hermes-inlined tool modules are part of the bundle, so the same
@@ -891,11 +881,39 @@
       // type-aware rules have no program to answer from here; every other rule still runs.
       "files": ["examples/*/metro.config.js"],
       "rules": {
+        "typescript/no-base-to-string": "off",
+        "typescript/no-deprecated": "off",
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off"
+        "typescript/no-unsafe-return": "off",
+        "typescript/require-array-sort-compare": "off",
+        "typescript/unbound-method": "off"
+      }
+    },
+    {
+      // Terminal override: tests may reach for `any`-typed fixtures, call methods off a mocked
+      // object, or stringify diagnostics, so the eight families that police those idioms are
+      // relaxed here and nowhere else. `require-array-sort-compare` is deliberately absent: a
+      // comparator-less sort is a real defect in a test too. The e2e helper modules each suite
+      // imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match no test
+      // glob and hold the production floor; the `*.spec.ts` journeys themselves are tests.
+      "files": [
+        "**/__tests__/**",
+        "**/*.test.{ts,tsx,mts,cts,js,jsx}",
+        "**/*.spec.{ts,tsx,mts,cts,js,jsx}",
+        "test/**"
+      ],
+      "rules": {
+        "typescript/no-base-to-string": "off",
+        "typescript/no-deprecated": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/unbound-method": "off"
       }
     }
   ]
