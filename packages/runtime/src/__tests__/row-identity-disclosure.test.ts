@@ -7,6 +7,7 @@ import {
   evaluate,
   fieldKey,
   SessionRefusedError,
+  signatureBinding,
   tryExportSubmission,
   tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
@@ -1258,4 +1259,234 @@ describe('submission withheld output collapses unquotable natural row keys', () 
       }
     },
   );
+
+  it('matches AccessWindow redaction for ancestor-record and row-scoped ancestor redactions with or without snapshot.window', () => {
+    // 1. Field-wide ancestor record redaction over a nested record and natural-key array, plus signature covering a descendant.
+    const secretNestedKey = 'MARKER-ancestor-redacted-key';
+    const ancestorSchema: CompiledSchema = {
+      schemaId: 'ancestor_redaction_parity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_box',
+          primitive: 'record',
+          fields: [
+            { fieldId: 'f_leaf', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_nested_rows',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_nkey' },
+              fields: [
+                { fieldId: 'f_nkey', primitive: 'string', control: 'text' },
+                { fieldId: 'f_ncell', primitive: 'string', control: 'text' },
+              ],
+            },
+          ],
+        },
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_leaf'],
+        },
+      ],
+    };
+    const sigBlob = {
+      id: 'sig_1',
+      mediaRefId: 'm_1',
+      signerRole: 'SIGNER',
+      signedAt: '2026-01-01T00:00:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_leaf' }],
+      dataHash: signatureBinding([{ target: { fieldId: 'f_leaf' }, value: 'secret-leaf' }], 1),
+      status: 'SIGNED',
+    };
+    const ancestorInput: EvaluationInput = {
+      values: {
+        f_box: {
+          f_leaf: 'secret-leaf',
+          f_nested_rows: [{ f_nkey: secretNestedKey, f_ncell: 'secret-cell' }],
+        },
+      },
+      redacted: [{ fieldId: 'f_box' }],
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+    };
+    const ancestorReport = evaluate(ancestorSchema, ancestorInput, {});
+    const ancestorWindow = createAccessWindow(ancestorSchema.fields, ancestorInput, {});
+    const ancestorWithWindow = tryProjectSubmission(ancestorSchema, ancestorInput, {
+      report: ancestorReport,
+      access: ancestorWindow.snapshotAccess(),
+      window: ancestorWindow,
+    });
+    const ancestorWithoutWindow = tryProjectSubmission(ancestorSchema, ancestorInput, {
+      report: ancestorReport,
+      access: ancestorWindow.snapshotAccess(),
+    });
+    expect(ancestorWithoutWindow).toEqual(ancestorWithWindow);
+    expect(ancestorWithWindow).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      withheld: ['f_box'],
+    });
+    expect(canonicalizeRestricted(ancestorWithoutWindow)).not.toContain(secretNestedKey);
+
+    // Adding a signature covering `f_leaf` under redacted ancestor `f_box` refuses identically with or without window.
+    const signedAncestorInput: EvaluationInput = {
+      ...ancestorInput,
+      values: { ...ancestorInput.values, f_sig: sigBlob },
+    };
+    const signedReport = evaluate(ancestorSchema, signedAncestorInput, {});
+    const signedWindow = createAccessWindow(ancestorSchema.fields, signedAncestorInput, {});
+    const signedWithWindow = tryProjectSubmission(ancestorSchema, signedAncestorInput, {
+      report: signedReport,
+      access: signedWindow.snapshotAccess(),
+      window: signedWindow,
+    });
+    const signedWithoutWindow = tryProjectSubmission(ancestorSchema, signedAncestorInput, {
+      report: signedReport,
+      access: signedWindow.snapshotAccess(),
+    });
+    expect(signedWithoutWindow).toEqual(signedWithWindow);
+    expect(signedWithWindow.ok).toBe(false);
+    if (!signedWithWindow.ok) {
+      expect(signedWithWindow.refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    }
+
+    // 2. Row-scoped ancestor record redaction inside an array row:
+    // `f_inner_box` is redacted on row 'k1', so its descendant `f_secret` on row 'k1' must be
+    // withheld and any signature covering `f_secret@k1` must be refused whether or not window is passed.
+    const rowAncestorSchema: CompiledSchema = {
+      schemaId: 'row_ancestor_redaction_parity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_inner_box',
+              primitive: 'record',
+              fields: [{ fieldId: 'f_secret', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+        {
+          fieldId: 'f_row_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_secret'],
+        },
+      ],
+    };
+    const rowAncestorInput: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: 'k1', f_inner_box: { f_secret: 'MARKER-row-secret-k1' } },
+          { f_key: 'k2', f_inner_box: { f_secret: 'public-k2' } },
+        ],
+      },
+      redacted: [{ fieldId: 'f_inner_box', rowKey: 'k1' }],
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+    };
+    const rowReport = evaluate(rowAncestorSchema, rowAncestorInput, {});
+    const rowWindow = createAccessWindow(rowAncestorSchema.fields, rowAncestorInput, {});
+    const rowWithWindow = tryProjectSubmission(rowAncestorSchema, rowAncestorInput, {
+      report: rowReport,
+      access: rowWindow.snapshotAccess(),
+      window: rowWindow,
+    });
+    const rowWithoutWindow = tryProjectSubmission(rowAncestorSchema, rowAncestorInput, {
+      report: rowReport,
+      access: rowWindow.snapshotAccess(),
+    });
+    expect(rowWithoutWindow).toEqual(rowWithWindow);
+    expect(rowWithWindow).toEqual({
+      ok: true,
+      values: {
+        f_rows: [{ f_key: 'k1' }, { f_key: 'k2', f_inner_box: { f_secret: 'public-k2' } }],
+      },
+      rowManifest: {},
+      withheld: [fieldKey({ fieldId: 'f_inner_box', rowKey: 'k1' })],
+    });
+    expect(canonicalizeRestricted(rowWithoutWindow)).not.toContain('MARKER-row-secret-k1');
+
+    // Also test direct natural-key collapse when a row's key member sits inside a redacted record
+    // ancestor or when a row-scoped record ancestor redaction interacts with signature coverage.
+    const rowSigBlob = {
+      ...sigBlob,
+      coveredTargets: [{ fieldId: 'f_secret', rowKey: 'k1' }],
+      dataHash: signatureBinding(
+        [{ target: { fieldId: 'f_secret', rowKey: 'k1' }, value: 'MARKER-row-secret-k1' }],
+        1,
+      ),
+    };
+    const signedRowInput: EvaluationInput = {
+      ...rowAncestorInput,
+      values: { ...rowAncestorInput.values, f_row_sig: rowSigBlob },
+    };
+    const signedRowReport = evaluate(rowAncestorSchema, signedRowInput, {});
+    const signedRowWindow = createAccessWindow(rowAncestorSchema.fields, signedRowInput, {});
+    const signedRowWithWindow = tryProjectSubmission(rowAncestorSchema, signedRowInput, {
+      report: signedRowReport,
+      access: signedRowWindow.snapshotAccess(),
+      window: signedRowWindow,
+    });
+    const signedRowWithoutWindow = tryProjectSubmission(rowAncestorSchema, signedRowInput, {
+      report: signedRowReport,
+      access: signedRowWindow.snapshotAccess(),
+    });
+    expect(signedRowWithoutWindow).toEqual(signedRowWithWindow);
+    expect(signedRowWithWindow.ok).toBe(false);
+    if (!signedRowWithWindow.ok) {
+      expect(signedRowWithWindow.refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    }
+
+    // 3. Ancestor record redaction where the redacted ancestor holds a natural-key array whose
+    // key member is checked by `mayQuote`: without snapshot.window, `f_key` must still not be
+    // treated as quotable (natural key must not leak in `withheld`).
+    const nestedKeySchema: CompiledSchema = {
+      schemaId: 'ancestor_redacted_natural_key_quote',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_cell', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    };
+    const secretRowKey = 'MARKER-row-redacted-key-99';
+    const rowRedactedKeyInput: EvaluationInput = {
+      values: { f_rows: [{ f_key: secretRowKey, f_cell: 'c1' }] },
+      redacted: [{ fieldId: 'f_key', rowKey: secretRowKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_cell', access: 'masked' }],
+      },
+    };
+    const keyReport = evaluate(nestedKeySchema, rowRedactedKeyInput, {});
+    const keyWindow = createAccessWindow(nestedKeySchema.fields, rowRedactedKeyInput, {});
+    const keyWithWindow = tryProjectSubmission(nestedKeySchema, rowRedactedKeyInput, {
+      report: keyReport,
+      access: keyWindow.snapshotAccess(),
+      window: keyWindow,
+    });
+    const keyWithoutWindow = tryProjectSubmission(nestedKeySchema, rowRedactedKeyInput, {
+      report: keyReport,
+      access: keyWindow.snapshotAccess(),
+    });
+    expect(keyWithoutWindow).toEqual(keyWithWindow);
+    expect(canonicalizeRestricted(keyWithoutWindow)).not.toContain(secretRowKey);
+  });
 });

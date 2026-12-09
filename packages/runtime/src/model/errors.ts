@@ -1,6 +1,21 @@
 import type { DiagnosticCode } from './types.js';
 
 /**
+ * One refusal from the untrusted boundary, stated as data.
+ *
+ * A host that receives a request body must branch on the answer rather than catch a throw, so
+ * an `AxiomError` is turned into the three facts it carries: the runtime's diagnostic code, the
+ * path the refusal happened at, and the plain-language detail without the path the message
+ * already appends. `path` is `$` for the request document itself and `$.values.<fieldId>` for a
+ * member the wire cannot carry.
+ */
+export interface BoundaryRefusal {
+  readonly code: DiagnosticCode;
+  readonly path: string;
+  readonly detail: string;
+}
+
+/**
  * A refusal from the runtime that carries a diagnostic code and the path it
  * happened at, so a caller can turn it into a diagnostic without the cause being
  * discarded. `evaluate` catches these; nothing else swallows them.

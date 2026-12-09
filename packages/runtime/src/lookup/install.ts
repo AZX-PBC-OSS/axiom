@@ -62,12 +62,18 @@ export interface DatasetInstallationProblem {
   readonly detail: string;
 }
 
-function problem(
+/** One installation problem paired with the zero-based index of the offending document. */
+interface IndexedInstallationProblem extends DatasetInstallationProblem {
+  readonly tableIndex: number;
+}
+
+function indexedProblem(
   kind: DatasetInstallationProblem['kind'],
   tableId: string,
   detail: string,
-): DatasetInstallationProblem {
-  return { kind, tableId, detail };
+  tableIndex: number,
+): IndexedInstallationProblem {
+  return { kind, tableId, detail, tableIndex };
 }
 
 /**
@@ -154,85 +160,6 @@ export function tableRefusalOf(error: AxiomError): MemoryLookupStoreRefusal {
   };
 }
 
-/** Locates the zero-based index in `documents` of the table that caused an installation problem. */
-function problemTableIndex(
-  documents: readonly LookupTableDocument[],
-  issue: DatasetInstallationProblem,
-): number {
-  const indices: number[] = [];
-  for (let index = 0; index < documents.length; index += 1) {
-    if (documents[index]?.tableId === issue.tableId) indices.push(index);
-  }
-  if (indices.length === 0) return 0;
-  switch (issue.kind) {
-    case 'duplicate_version': {
-      const seen = new Set<number>();
-      for (const index of indices) {
-        const version = documents[index]?.tableVersion;
-        if (version === undefined) continue;
-        if (seen.has(version)) return index;
-        seen.add(version);
-      }
-      return indices[0] ?? 0;
-    }
-    case 'multiple_behavior_versions':
-      return indices[1] ?? indices[0] ?? 0;
-    case 'inconsistent_table': {
-      const first = documents[indices[0] ?? 0];
-      if (first !== undefined) {
-        for (const index of indices) {
-          const doc = documents[index];
-          if (doc !== undefined && (doc.kind !== first.kind || doc.binding !== first.binding)) {
-            return index;
-          }
-        }
-      }
-      return indices[0] ?? 0;
-    }
-    case 'overlapping_window':
-    case 'version_order': {
-      const windowed: {
-        readonly index: number;
-        readonly version: number;
-        readonly from: number;
-        readonly to: number;
-      }[] = [];
-      const seenVersions = new Set<number>();
-      for (const index of indices) {
-        const doc = documents[index];
-        if (
-          doc === undefined ||
-          doc.effectiveFrom === undefined ||
-          doc.effectiveTo === undefined ||
-          seenVersions.has(doc.tableVersion)
-        ) {
-          continue;
-        }
-        seenVersions.add(doc.tableVersion);
-        windowed.push({
-          index,
-          version: doc.tableVersion,
-          from: dateToDay(doc.effectiveFrom, issue.tableId),
-          to: dateToDay(doc.effectiveTo, issue.tableId),
-        });
-      }
-      windowed.sort((a, b) => a.from - b.from);
-      for (let pos = 1; pos < windowed.length; pos += 1) {
-        const previous = windowed[pos - 1];
-        const current = windowed[pos];
-        if (previous === undefined || current === undefined) continue;
-        if (issue.kind === 'overlapping_window' && current.from < previous.to) {
-          return current.index;
-        }
-        if (issue.kind === 'version_order' && current.version <= previous.version) {
-          return current.index;
-        }
-      }
-      return indices[0] ?? 0;
-    }
-  }
-}
-
 /**
  * Reads every document against the closed dataset contract, refuses the first that cannot answer
  * a call, then refuses a set of versions that cannot be one installation. Both checks run before
@@ -258,12 +185,12 @@ export function prepareInstallation(
     }
     read.push(reading.document);
   }
-  const problems = datasetInstallationProblems(read);
+  const problems = findInstallationProblems(read);
   const first = problems[0];
   if (first !== undefined) {
     throw tagTableRefusal(
       new AxiomError('ENGINE_ERROR', first.detail, first.tableId),
-      problemTableIndex(read, first),
+      first.tableIndex,
       first.tableId,
     );
   }
@@ -300,81 +227,108 @@ function addDocument(tables: Map<string, PreparedTable>, prepared: PreparedVersi
 }
 
 /**
- * The invariants a set of table versions must satisfy to be one installation.
- *
- * A table id names one table; a data-bound table's versions are distinguished by their
- * half-open windows, so two versions covering one date would make a resolution ambiguous
- * and two versions sharing a number would make provenance unreproducible. The check is
- * exported because the compiler refuses the same catalog at publish time: the store cannot
- * be the first place an operator learns that two published windows overlap.
+ * Single-pass installation invariant check that captures the exact offending document index
+ * at detection time so `prepareInstallation` and `datasetInstallationProblems` share one authority.
  */
-export function datasetInstallationProblems(
+function findInstallationProblems(
   documents: readonly LookupTableDocument[],
-): readonly DatasetInstallationProblem[] {
-  const problems: DatasetInstallationProblem[] = [];
-  const versions = new Map<string, LookupTableDocument[]>();
-  for (const document of documents) {
+): readonly IndexedInstallationProblem[] {
+  const problems: IndexedInstallationProblem[] = [];
+  const versions = new Map<
+    string,
+    { readonly document: LookupTableDocument; readonly tableIndex: number }[]
+  >();
+  for (let tableIndex = 0; tableIndex < documents.length; tableIndex += 1) {
+    const document = documents[tableIndex];
+    if (document === undefined) continue;
     const known = versions.get(document.tableId);
-    if (known === undefined) versions.set(document.tableId, [document]);
-    else known.push(document);
+    if (known === undefined) versions.set(document.tableId, [{ document, tableIndex }]);
+    else known.push({ document, tableIndex });
   }
   for (const [tableId, group] of versions) {
+    const first = group[0];
+    if (first === undefined) continue;
     // A table id names one table, so its versions agree on what kind of table it is and how
     // it is clocked. A catalog that mixes them would let `in_set`, `lookup`
     // or `decide` answer from a version of another kind.
-    const kinds = new Set(group.map((document) => document.kind));
-    const bindings = new Set(group.map((document) => document.binding));
+    const kinds = new Set<LookupTableDocument['kind']>();
+    const bindings = new Set<LookupTableDocument['binding']>();
+    let firstKindMismatch: number | undefined;
+    let firstBindingMismatch: number | undefined;
+    for (const entry of group) {
+      kinds.add(entry.document.kind);
+      bindings.add(entry.document.binding);
+      if (firstKindMismatch === undefined && entry.document.kind !== first.document.kind) {
+        firstKindMismatch = entry.tableIndex;
+      }
+      if (firstBindingMismatch === undefined && entry.document.binding !== first.document.binding) {
+        firstBindingMismatch = entry.tableIndex;
+      }
+    }
     if (kinds.size > 1) {
       problems.push(
-        problem(
+        indexedProblem(
           'inconsistent_table',
           tableId,
           `table ${tableId} is declared as more than one kind (${[...kinds].sort().join(', ')}); makes the table id name one table`,
+          firstKindMismatch ?? first.tableIndex,
         ),
       );
     }
     if (bindings.size > 1) {
       problems.push(
-        problem(
+        indexedProblem(
           'inconsistent_table',
           tableId,
           `table ${tableId} declares more than one clock binding (${[...bindings].sort().join(', ')}); makes the table id name one table`,
+          firstBindingMismatch ?? first.tableIndex,
         ),
       );
     }
     const numbers = new Set<number>();
-    for (const document of group) {
-      if (numbers.has(document.tableVersion)) {
+    for (const entry of group) {
+      if (numbers.has(entry.document.tableVersion)) {
         problems.push(
-          problem(
+          indexedProblem(
             'duplicate_version',
             tableId,
-            `table ${tableId} version ${String(document.tableVersion)} is declared twice`,
+            `table ${tableId} version ${String(entry.document.tableVersion)} is declared twice`,
+            entry.tableIndex,
           ),
         );
       }
-      numbers.add(document.tableVersion);
+      numbers.add(entry.document.tableVersion);
     }
-    if (group.some((document) => document.binding === 'behavior') && group.length > 1) {
+    if (group.some((entry) => entry.document.binding === 'behavior') && group.length > 1) {
       problems.push(
-        problem(
+        indexedProblem(
           'multiple_behavior_versions',
           tableId,
           `table ${tableId} is behavior-bound and pins to the case, so it declares one version`,
+          group[1]?.tableIndex ?? first.tableIndex,
         ),
       );
       continue;
     }
-    const windowsByVersion = new Map<number, { version: number; from: number; to: number }>();
-    for (const document of group) {
-      const from = document.effectiveFrom;
-      const to = document.effectiveTo;
+    const windowsByVersion = new Map<
+      number,
+      {
+        readonly tableIndex: number;
+        readonly version: number;
+        readonly from: number;
+        readonly to: number;
+      }
+    >();
+    for (const entry of group) {
+      const from = entry.document.effectiveFrom;
+      const to = entry.document.effectiveTo;
       // A repeated version number is already a problem of its own; comparing it with itself
       // would report the same mistake twice.
       if (from === undefined || to === undefined) continue;
-      if (!windowsByVersion.has(document.tableVersion)) {
-        windowsByVersion.set(document.tableVersion, {
-          version: document.tableVersion,
+      if (!windowsByVersion.has(entry.document.tableVersion)) {
+        windowsByVersion.set(entry.document.tableVersion, {
+          tableIndex: entry.tableIndex,
+          version: entry.document.tableVersion,
           from: dateToDay(from, tableId),
           to: dateToDay(to, tableId),
         });
@@ -388,10 +342,11 @@ export function datasetInstallationProblems(
       if (previous === undefined || current === undefined) continue;
       if (current.from < previous.to) {
         problems.push(
-          problem(
+          indexedProblem(
             'overlapping_window',
             tableId,
             `table ${tableId} versions ${String(previous.version)} and ${String(current.version)} have overlapping effective windows`,
+            current.tableIndex,
           ),
         );
       }
@@ -399,16 +354,36 @@ export function datasetInstallationProblems(
       // older window carrying a higher number is a publication that went backwards.
       if (current.version <= previous.version) {
         problems.push(
-          problem(
+          indexedProblem(
             'version_order',
             tableId,
             `table ${tableId} version ${String(current.version)} covers a later window than version ${String(previous.version)}; makes the version increase with each publication`,
+            current.tableIndex,
           ),
         );
       }
     }
   }
   return problems;
+}
+
+/**
+ * The invariants a set of table versions must satisfy to be one installation.
+ *
+ * A table id names one table; a data-bound table's versions are distinguished by their
+ * half-open windows, so two versions covering one date would make a resolution ambiguous
+ * and two versions sharing a number would make provenance unreproducible. The check is
+ * exported because the compiler refuses the same catalog at publish time: the store cannot
+ * be the first place an operator learns that two published windows overlap.
+ */
+export function datasetInstallationProblems(
+  documents: readonly LookupTableDocument[],
+): readonly DatasetInstallationProblem[] {
+  return findInstallationProblems(documents).map(({ kind, tableId, detail }) => ({
+    kind,
+    tableId,
+    detail,
+  }));
 }
 
 /**

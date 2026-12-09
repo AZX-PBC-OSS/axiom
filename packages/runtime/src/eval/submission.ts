@@ -6,7 +6,6 @@ import {
   refusalOf,
   rowKeyToken,
   rowKeyValue,
-  toFieldRef,
   toWireValue,
   wireDeclarationOf,
 } from '../model/wire.js';
@@ -26,19 +25,13 @@ import type {
 import type { EvaluationInput } from '../model/access.js';
 import type { CompiledSchema } from '../model/schema.js';
 import { DEFERRED, UNKNOWN } from '../model/types.js';
-import {
-  arrayFieldIds,
-  fieldKey,
-  mayRead,
-  redactionKey,
-  resolveProjectedAccess,
-  stillRedacted,
-} from './access/projection.js';
+import { fieldKey, mayRead, resolveProjectedAccess } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
-import { mayQuoteProjected } from './access/window.js';
+import { createRedactionPredicate, mayQuoteProjected } from './access/window.js';
 import type { AccessWindow } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
+import { assertArtifactReceipt } from './receipt.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
 /**
@@ -65,9 +58,10 @@ export interface SubmissionSnapshot {
   /**
    * The access window that produced `access`, when available.
    *
-   * Supplies the single `[ACCESS-1.3.4]` `mayQuote` authority directly for natural-key disclosure
-   * checks; callers that construct `SnapshotAccess` directly may omit it, and the projection
-   * falls back to the same underlying `mayQuoteProjected` helper over `access`.
+   * Supplies the single redaction (`isRedacted`) and `[ACCESS-1.3.4]` `mayQuote` authorities
+   * directly; callers that construct `SnapshotAccess` directly may omit it, and the projection
+   * falls back to the same underlying `createRedactionPredicate` and `mayQuoteProjected` helpers
+   * over `input` and `access`.
    */
   readonly window?: AccessWindow | undefined;
   /**
@@ -166,12 +160,15 @@ interface RowContext {
   readonly naturalKeyFieldId: string | undefined;
   /** Whether the enclosing row's natural key may be stated in public `withheld` output. */
   readonly naturalKeyStateable: boolean;
+  /** Whether the walk is currently inside an enclosing array row. */
+  readonly insideArray: boolean;
 }
 
 const TOP_LEVEL_ROW: RowContext = {
   rowKey: undefined,
   naturalKeyFieldId: undefined,
   naturalKeyStateable: true,
+  insideArray: false,
 };
 
 interface ProjectedSignature {
@@ -185,10 +182,8 @@ interface Policies {
   readonly snapshot: SubmissionSnapshot;
   readonly document: OnHidePolicy;
   readonly isHidden: (fieldId: string) => boolean;
-  /** The redacted references under `redactionKey`, collapsing row-scoped array redactions to the array declaration. */
-  readonly redacted: ReadonlySet<string>;
-  /** Every declared array field id, shared with `redactionKey` so projection matches the access window. */
-  readonly arrays: ReadonlySet<string>;
+  /** Single redaction authority shared with `AccessWindow.isRedacted`. */
+  readonly isRedacted: (ref: FieldRef) => boolean;
   /** Single `[ACCESS-1.3.4]` quoting authority delegated from `AccessWindow.mayQuote`. */
   readonly mayQuote: (ref: FieldRef) => boolean;
   /** The computed targets this projection carries, derived from the report it reads. */
@@ -363,21 +358,16 @@ function isWritableValue(field: CompiledField, ref: FieldRef, policies: Policies
   );
 }
 
-/** Whether `ref` is redacted under the access window's key rule (declaration-wide or exact row). */
-function isRedacted(ref: FieldRef, policies: Policies): boolean {
-  if (policies.redacted.has(ref.fieldId)) return true;
-  return policies.redacted.has(redactionKey(policies.arrays, ref));
-}
-
 /**
- * Whether this declaration's value is withheld/.
+ * Whether this declaration's value is withheld.
  *
  * Access first: a value the device may not read is not its to submit. Then the hiding
- * policy, which decides only what a hidden value means — a visible value travels whatever
+ * policy, which decides only what a hidden value means: a visible value travels whatever
  * its policy says, and the policy a field declares is its own, so a member of a preserved
- * container is still decided by the member. */
+ * container is still decided by the member.
+ */
 function isWithheld(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
-  if (isRedacted(ref, policies)) return true;
+  if (policies.isRedacted(ref)) return true;
   if (!mayRead(policies.snapshot.access.access, ref, policies.snapshot.access.sessionWrites)) {
     return true;
   }
@@ -463,6 +453,77 @@ function recordWithheld(
     return;
   }
   state.publicWithheld.add(key);
+}
+
+/** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
+function isProtectedMember(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
+  if (field.primitive === 'signature_ref') return true;
+  if (policies.isRedacted(ref)) return true;
+  const access = resolveProjectedAccess(
+    policies.snapshot.access.access,
+    ref,
+    policies.snapshot.access.sessionWrites,
+  );
+  return !permitsUserWrite(access);
+}
+
+/** Whether a record inside a nested assigned/unkeyed array row carries any protected descendant. */
+function hasProtectedRecordContent(
+  members: readonly CompiledField[],
+  record: Readonly<Record<string, unknown>>,
+  rowKey: string | number | undefined,
+  policies: Policies,
+): boolean {
+  for (const member of members) {
+    if (!Object.hasOwn(record, member.fieldId)) continue;
+    const value = record[member.fieldId];
+    if (value === undefined) continue;
+    const memberRef = refFor(member.fieldId, rowKey);
+    if (isProtectedMember(member, memberRef, policies)) return true;
+    if (member.primitive === 'record' && isRecord(value)) {
+      if (hasProtectedRecordContent(member.fields ?? [], value, rowKey, policies)) return true;
+    } else if (member.primitive === 'array' && Array.isArray(value)) {
+      if (hasProtectedArrayContent(member, value, policies)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a nested assigned or unkeyed record array carries any protected row or member
+ * (`read_only`, `masked`, `hidden`, redacted, or `signature_ref`) that admission would refuse to
+ * replace wholesale under v1's no-nested-composite-identity boundary.
+ */
+function hasProtectedArrayContent(
+  field: CompiledField,
+  rows: readonly unknown[],
+  policies: Policies,
+): boolean {
+  const itemFields = field.fields ?? [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const item = rows[index];
+    const rowKey =
+      field.rowKey?.mode === 'natural' ? rowKeyOfItem(field, rows, index, undefined) : undefined;
+    if (rowKey !== undefined) {
+      const rowRef: FieldRef = { fieldId: field.fieldId, rowKey };
+      if (policies.isRedacted(rowRef)) return true;
+      const access = resolveProjectedAccess(
+        policies.snapshot.access.access,
+        rowRef,
+        policies.snapshot.access.sessionWrites,
+      );
+      if (!permitsUserWrite(access)) return true;
+      if (
+        !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
+      ) {
+        return true;
+      }
+    }
+    if (itemFields.length > 0 && isRecord(item)) {
+      if (hasProtectedRecordContent(itemFields, item, rowKey, policies)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -555,13 +616,26 @@ function projectValue(
       }
       return exported;
     }
+    // Nested assigned and unkeyed record arrays have no v1 composite identity: emitting a sparse
+    // writable-only replacement body when the held rows contain any protected member would cause
+    // admission to refuse its own export. Omit the nested array and record it as withheld so
+    // admission preserves the server's held nested rows.
+    if (
+      policies.writableOnly &&
+      rowContext.insideArray &&
+      field.rowKey?.mode !== 'natural' &&
+      hasProtectedArrayContent(field, source, policies)
+    ) {
+      recordWithheld(state, ref, rowContext);
+      return OMITTED;
+    }
     const items: WireValue[] = [];
     const assignedManifest =
-      field.rowKey?.mode === 'assigned'
+      !rowContext.insideArray && field.rowKey?.mode === 'assigned'
         ? policies.snapshot.assignedRowKeys?.(field.fieldId)
         : undefined;
     const reconciled =
-      rowKey === undefined && field.rowKey?.mode === 'assigned'
+      !rowContext.insideArray && field.rowKey?.mode === 'assigned'
         ? reconciledAssignedManifest(assignedManifest, source.length)
         : undefined;
     const exportedIds: string[] | undefined = reconciled === undefined ? undefined : [];
@@ -581,7 +655,7 @@ function projectValue(
       // declaration above; this check guards any remaining per-row read restriction and records
       // the withheld row so a signature over it refuses to travel.
       if (
-        isRedacted(rowRef, policies) ||
+        policies.isRedacted(rowRef) ||
         !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
       ) {
         // A withheld row of a natural-key array must never spell its natural key (`[ACCESS-1.3.4]`).
@@ -594,6 +668,7 @@ function projectValue(
         rowKey: itemKey,
         naturalKeyFieldId,
         naturalKeyStateable: isNaturalKeyStateable(field, itemKey, policies),
+        insideArray: true,
       };
       items.push(
         projectMembers(field, item, childRowContext, `${path}[${String(index)}]`, policies, state),
@@ -886,30 +961,18 @@ export function projectSubmissionWalk(
   const statuses = ruleStatuses(snapshot.report);
   const computed = computedTargets(compiled, snapshot.report);
   const rowComputed = rowComputedTargets(compiled, snapshot.report);
-  const arrays = arrayFieldIds(compiled.fields);
-  const redacted = new Set(
-    stillRedacted(compiled.fields, input.redacted ?? [], input.sessionWrites).map((ref, index) =>
-      redactionKey(arrays, toFieldRef(ref, `$.redacted[${String(index)}]`)),
-    ),
-  );
   const window = snapshot.window;
+  const isRedacted: (ref: FieldRef) => boolean =
+    window !== undefined
+      ? (ref) => window.isRedacted(ref)
+      : createRedactionPredicate(compiled.fields, input.redacted, input.sessionWrites);
   const mayQuote: (ref: FieldRef) => boolean =
     window !== undefined
       ? (ref) => window.mayQuote(ref)
-      : (ref) =>
-          mayQuoteProjected(
-            snapshot.access.access,
-            (at) => redacted.has(at.fieldId) || redacted.has(redactionKey(arrays, at)),
-            ref,
-          );
+      : (ref) => mayQuoteProjected(snapshot.access.access, isRedacted, ref);
   const policies: Policies = {
     snapshot,
-    // The record the device exports carries its own writes: a value it wrote is not the server's
-    // withheld value any more, so the projection states it rather than omitting it. Both
-    // `stillRedacted` and this index use `redactionKey`, so a row-scoped redaction on an array
-    // collapses to the whole array declaration, matching the access window.
-    redacted,
-    arrays,
+    isRedacted,
     mayQuote,
     document: compiled.onHide ?? 'preserve',
     isHidden: (fieldId) =>
@@ -965,6 +1028,7 @@ export function projectSubmission(
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
 ): WireRecord {
+  assertArtifactReceipt(compiled);
   const walked = projectSubmissionWalk(compiled, input, snapshot, options);
   // A value the projection withholds — hidden, masked, redacted, or a `write_only` this session
   // did not write — must not be bound by a signature that travels. A value omitted only because
@@ -980,7 +1044,7 @@ export function projectSubmission(
  * Computes the projected `WireRecord`, aligned assigned-row `rowManifest`, and deduplicated
  * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a single
  * walk over the record and access projection, returning `{ ok: false, refusal }` instead of
- * throwing `AxiomError`.
+ * throwing `AxiomError`. An invalid compiled artifact receipt still throws `TypeError`.
  */
 export function tryProjectSubmission(
   compiled: CompiledSchema,
@@ -988,6 +1052,7 @@ export function tryProjectSubmission(
   snapshot: SubmissionSnapshot,
   options: SubmissionProjectionOptions = {},
 ): SubmissionExportResult {
+  assertArtifactReceipt(compiled);
   try {
     const walked = projectSubmissionWalk(compiled, input, snapshot, options);
     assertSignaturesCarried(compiled, walked.state);

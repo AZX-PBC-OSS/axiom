@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compileDocumentText, editableAccess, formatDiagnostic } from '../compile';
@@ -458,6 +460,133 @@ describe('the submit decision', () => {
     expect(answer.report).toBe(answer.report.trim());
     expect(answer.report.startsWith('{')).toBe(true);
     expect(answer.report).toContain('"schemaId":"s_preview_demo"');
+  });
+
+  it('escapes hostile DEL, C1, and bidi controls in terminal report output while keeping HTTP JSON canonical', async () => {
+    const hostileValue = 'a\u007fb\u0085c\u009bd\u061ce\u200ef\u200fg\u202ah\u202ei\u2066j\u2069k';
+    const echoDocument = {
+      schemaId: 's_preview_submit_escape',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_name', primitive: 'string', control: 'text', labelKey: 'field.name' }],
+      rules: [
+        {
+          ruleId: 'r_echo_name',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_name',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: 'false',
+          messageKey: 'validate.echo',
+          params: { entered: 'f_name' },
+        },
+      ],
+      messages: {
+        'field.name': { en: 'Full name' },
+        'validate.echo': { en: 'Rejected: {entered}' },
+      },
+    };
+    const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
+    let preview: PreviewServer | undefined;
+    try {
+      const docPath = join(directory, 'echo.json');
+      await writeFile(docPath, JSON.stringify(echoDocument), 'utf8');
+      const written: string[] = [];
+      preview = await startPreviewServer({
+        documentPath: docPath,
+        port: 0,
+        write: (text) => {
+          written.push(text);
+        },
+        log: () => undefined,
+      });
+
+      const requestBody = JSON.stringify({ values: { f_name: hostileValue } });
+      const httpResponse = await new Promise<{ readonly status: number; readonly body: string }>(
+        (resolveResponse, rejectResponse) => {
+          const req = httpRequest(
+            {
+              host: '127.0.0.1',
+              port: preview?.port,
+              path: '/submit',
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'content-length': Buffer.byteLength(requestBody, 'utf8'),
+              },
+            },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on('data', (chunk: Buffer) => chunks.push(chunk));
+              res.on('end', () => {
+                resolveResponse({
+                  status: res.statusCode ?? 0,
+                  body: Buffer.concat(chunks).toString('utf8'),
+                });
+              });
+              res.on('error', rejectResponse);
+            },
+          );
+          req.on('error', rejectResponse);
+          req.end(requestBody);
+        },
+      );
+
+      expect(httpResponse.status).toBe(200);
+      const parsedBody: unknown = JSON.parse(httpResponse.body);
+      expect(isRecord(parsedBody)).toBe(true);
+      if (!isRecord(parsedBody)) return;
+      expect(parsedBody['kind']).toBe('report');
+      expect(parsedBody['verdict']).toBe('FAIL');
+      const httpReport = parsedBody['report'];
+      expect(typeof httpReport).toBe('string');
+      if (typeof httpReport !== 'string') return;
+
+      // (a) HTTP body stays exact canonical JSON carrying the raw value bytes.
+      const compiledDoc = documentOf(echoDocument);
+      const expected = decideSubmit(compiledDoc.artifact, requestBody, compiledDoc.access);
+      expect(expected.kind).toBe('report');
+      if (expected.kind !== 'report') return;
+      expect(httpReport).toBe(expected.report);
+      expect(httpReport).toContain(hostileValue);
+
+      // (b) Terminal output parses back as valid JSON with the original hostile value intact.
+      const terminalOutput = written.join('');
+      const parsedTerminal: unknown = JSON.parse(terminalOutput.trim());
+      const parsedCanonical: unknown = JSON.parse(httpReport);
+      expect(parsedTerminal).toEqual(parsedCanonical);
+      expect(isRecord(parsedTerminal)).toBe(true);
+      if (!isRecord(parsedTerminal)) return;
+      const rules = parsedTerminal['rules'];
+      expect(Array.isArray(rules)).toBe(true);
+      if (!Array.isArray(rules)) return;
+      const firstRule: unknown = rules[0];
+      expect(isRecord(firstRule)).toBe(true);
+      if (!isRecord(firstRule)) return;
+      const params = firstRule['params'];
+      expect(isRecord(params)).toBe(true);
+      if (!isRecord(params)) return;
+      expect(params['entered']).toBe(hostileValue);
+
+      // (c) Terminal output contains zero raw DEL, C1, or bidi control bytes.
+      expect(
+        /[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(terminalOutput),
+      ).toBe(false);
+      expect(terminalOutput).toContain('\\u007f');
+      expect(terminalOutput).toContain('\\u0085');
+      expect(terminalOutput).toContain('\\u009b');
+      expect(terminalOutput).toContain('\\u061c');
+      expect(terminalOutput).toContain('\\u200e');
+      expect(terminalOutput).toContain('\\u200f');
+      expect(terminalOutput).toContain('\\u202a');
+      expect(terminalOutput).toContain('\\u202e');
+      expect(terminalOutput).toContain('\\u2066');
+      expect(terminalOutput).toContain('\\u2069');
+    } finally {
+      if (preview !== undefined) await preview.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

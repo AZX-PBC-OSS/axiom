@@ -19,6 +19,13 @@ function isTerminalControl(code: number): boolean {
   );
 }
 
+/**
+ * Code points that can reach a terminal unescaped inside serialized JSON text: DEL (0x7f),
+ * the C1 range (0x80..0x9f), and Unicode Bidi_Control characters. Matches the CLI counterpart
+ * in `packages/compiler/src/cli/terminal.ts`.
+ */
+const JSON_TERMINAL_CONTROL = /[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
 /** Encodes terminal control and Unicode bidi control code points as `<hex>`. */
 export function terminalText(text: string): string {
   let encoded = '';
@@ -27,4 +34,16 @@ export function terminalText(text: string): string {
     encoded += isTerminalControl(code) ? `<${code.toString(16).padStart(2, '0')}>` : character;
   }
   return encoded;
+}
+
+/**
+ * Escapes DEL, C1, and Unicode bidi controls inside already-serialized JSON text as `\uXXXX`
+ * escapes so terminal output stays parseable JSON without emitting raw terminal controls.
+ * Mirrors `jsonTerminalText` in `packages/compiler/src/cli/terminal.ts`.
+ */
+export function jsonTerminalText(json: string): string {
+  return json.replace(
+    JSON_TERMINAL_CONTROL,
+    (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`,
+  );
 }

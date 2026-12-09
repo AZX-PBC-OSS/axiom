@@ -91,6 +91,11 @@ export interface ExpressionHost {
    * a Kleene fold that turns the `DEFERRED` into `UNKNOWN`, so readiness still states it.
    */
   noteDeferredInput?(): void;
+  /**
+   * Records that a binder read resolved to a host-redacted binding (`[ACCESS-3.1.2]`), distinct
+   * from a server-tier compute deferral.
+   */
+  noteRedactedInput?(): void;
 }
 
 /**

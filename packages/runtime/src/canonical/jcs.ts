@@ -2,8 +2,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { Decimal } from 'decimal.js';
 import { AxiomError } from '../model/errors.js';
+import type { BoundaryRefusal } from '../model/errors.js';
 import { isSafeInteger } from '../model/integer.js';
-import type { DiagnosticCode } from '../model/types.js';
 import {
   MAX_NESTING_DEPTH,
   closeList,
@@ -424,11 +424,7 @@ export function canonicalizeRestricted(value: unknown): string {
 }
 
 /** Structured refusal returned by {@link tryCanonicalizeRestricted}. */
-export interface CanonicalizeRestrictedRefusal {
-  readonly code: DiagnosticCode;
-  readonly path: string;
-  readonly detail: string;
-}
+export type CanonicalizeRestrictedRefusal = BoundaryRefusal;
 
 /** Result of canonicalising a value under the restricted profile without throwing. */
 export type CanonicalizeRestrictedResult =

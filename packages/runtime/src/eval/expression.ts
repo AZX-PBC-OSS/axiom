@@ -429,6 +429,11 @@ export class ExpressionEvaluator implements CallContext {
   private readScoped(path: string): Evaluated | undefined {
     const evaluated = binderReadScoped(this.scopes, this.paths, path);
     if (evaluated === undefined) return undefined;
+    // The quoting answer travels on its own channel: a `write_only` value this session wrote is
+    // delivered to the expression, so nothing above refuses it, and it is still a value no
+    // payload may state. A dataset call asks this counter, which is what keeps an `in_set` or
+    // `lookup` operand read through a binder out of `lookups[].key` (`ACCESS-1.3.4`).
+    const quoteWithheld = scopedQuoteWithheld(this.scopes, this.paths, path);
     if (evaluated.kind === 'absent' || evaluated.value === null) {
       this.host.noteMissingInput?.();
     } else if (isUndetermined(evaluated.value)) {
@@ -442,6 +447,7 @@ export class ExpressionEvaluator implements CallContext {
         if (fieldId !== undefined) this.host.noteRefusedInput?.(fieldId);
       } else if (cause === 'deferred') {
         this.host.noteDeferredInput?.();
+        if (quoteWithheld) this.host.noteRedactedInput?.();
       } else {
         this.host.noteMissingInput?.();
       }
@@ -455,11 +461,7 @@ export class ExpressionEvaluator implements CallContext {
       // an aggregate that no longer carries the source value's metadata.
       this.binderDeliveryWithheld += 1;
     }
-    // The quoting answer travels on its own channel: a `write_only` value this session wrote is
-    // delivered to the expression, so nothing above refuses it, and it is still a value no
-    // payload may state. A dataset call asks this counter, which is what keeps an `in_set` or
-    // `lookup` operand read through a binder out of `lookups[].key` (`ACCESS-1.3.4`).
-    if (scopedQuoteWithheld(this.scopes, this.paths, path)) this.binderQuoteWithheld += 1;
+    if (quoteWithheld) this.binderQuoteWithheld += 1;
     return evaluated;
   }
 

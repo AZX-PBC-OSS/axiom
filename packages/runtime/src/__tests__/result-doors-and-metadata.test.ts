@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AxiomError,
   JsonIngestError,
@@ -12,6 +12,7 @@ import {
   evaluateGate,
   evaluateSubmission,
   explain,
+  exportSubmission,
   findUnattestedWriteOnly,
   gateInputHash,
   isRuntimeDiagnosticCode,
@@ -32,6 +33,8 @@ import {
 import { MemoryLookupStore, createMemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type {
   AccessOverlay,
+  BoundaryRefusal,
+  CanonicalizeRestrictedRefusal,
   CompiledExpression,
   CompiledSchema,
   ExprNode,
@@ -439,6 +442,120 @@ describe('6 Result doors with domain-named success properties', () => {
     }
   });
 
+  it('reports the exact non-zero offending tableIndex for every dataset installation problem kind', () => {
+    const dataSet = (
+      tableId: string,
+      tableVersion: number,
+      effectiveFrom: string,
+      effectiveTo: string,
+    ): LookupTableDocument => ({
+      tableId,
+      tableVersion,
+      kind: 'set',
+      binding: 'data',
+      effectiveFrom,
+      effectiveTo,
+      values: ['alpha'],
+    });
+    const dataLookup = (
+      tableId: string,
+      tableVersion: number,
+      effectiveFrom: string,
+      effectiveTo: string,
+    ): LookupTableDocument => ({
+      tableId,
+      tableVersion,
+      kind: 'lookup',
+      binding: 'data',
+      hitPolicy: 'UNIQUE',
+      effectiveFrom,
+      effectiveTo,
+      columns: [
+        { columnId: 'c_key', primitive: 'string', role: 'key' },
+        { columnId: 'c_val', primitive: 'integer', role: 'output' },
+      ],
+      rows: [{ rowId: 'r_1', key: ['alpha'], output: { c_val: 1 } }],
+    });
+    const behaviorLookup = (tableId: string, tableVersion: number): LookupTableDocument => ({
+      tableId,
+      tableVersion,
+      kind: 'lookup',
+      binding: 'behavior',
+      hitPolicy: 'UNIQUE',
+      columns: [
+        { columnId: 'c_key', primitive: 'string', role: 'key' },
+        { columnId: 'c_val', primitive: 'integer', role: 'output' },
+      ],
+      rows: [{ rowId: 'r_1', key: ['alpha'], output: { c_val: 1 } }],
+    });
+
+    // multiple_behavior_versions at non-zero index 2
+    const multiBehavior = createMemoryLookupStore([
+      SET_TABLE('t_unrelated', 1),
+      SET_TABLE('t_beh', 1),
+      SET_TABLE('t_beh', 2),
+    ]);
+    expect(multiBehavior.ok).toBe(false);
+    if (!multiBehavior.ok) {
+      expect(multiBehavior.refusal.tableIndex).toBe(2);
+      expect(multiBehavior.refusal.tableId).toBe('t_beh');
+      expect(multiBehavior.refusal.detail).toContain('behavior-bound');
+    }
+
+    // inconsistent_table (kind mismatch) when index 1 has only a binding mismatch and index 2 has a kind mismatch:
+    // kind mismatch is reported first, so tableIndex must point at index 2 rather than index 1.
+    const kindAndBinding = createMemoryLookupStore([
+      dataLookup('t_mix', 1, '2026-01-01', '2026-06-01'),
+      behaviorLookup('t_mix', 2),
+      dataSet('t_mix', 3, '2026-06-01', '2026-12-01'),
+    ]);
+    expect(kindAndBinding.ok).toBe(false);
+    if (!kindAndBinding.ok) {
+      expect(kindAndBinding.refusal.tableIndex).toBe(2);
+      expect(kindAndBinding.refusal.tableId).toBe('t_mix');
+      expect(kindAndBinding.refusal.detail).toContain('more than one kind');
+    }
+
+    // inconsistent_table (binding mismatch only) at non-zero index 2
+    const bindingOnly = createMemoryLookupStore([
+      SET_TABLE('t_unrelated', 1),
+      dataSet('t_bind', 1, '2026-01-01', '2026-06-01'),
+      SET_TABLE('t_bind', 2),
+    ]);
+    expect(bindingOnly.ok).toBe(false);
+    if (!bindingOnly.ok) {
+      expect(bindingOnly.refusal.tableIndex).toBe(2);
+      expect(bindingOnly.refusal.tableId).toBe('t_bind');
+      expect(bindingOnly.refusal.detail).toContain('more than one clock binding');
+    }
+
+    // overlapping_window at non-zero index 2
+    const overlap = createMemoryLookupStore([
+      SET_TABLE('t_unrelated', 1),
+      dataSet('t_win', 1, '2026-01-01', '2026-07-01'),
+      dataSet('t_win', 2, '2026-06-01', '2026-12-01'),
+    ]);
+    expect(overlap.ok).toBe(false);
+    if (!overlap.ok) {
+      expect(overlap.refusal.tableIndex).toBe(2);
+      expect(overlap.refusal.tableId).toBe('t_win');
+      expect(overlap.refusal.detail).toContain('overlapping effective windows');
+    }
+
+    // version_order at non-zero index 2 (later window carries lower version number)
+    const order = createMemoryLookupStore([
+      SET_TABLE('t_unrelated', 1),
+      dataSet('t_ord', 2, '2026-01-01', '2026-06-01'),
+      dataSet('t_ord', 1, '2026-06-01', '2026-12-01'),
+    ]);
+    expect(order.ok).toBe(false);
+    if (!order.ok) {
+      expect(order.refusal.tableIndex).toBe(2);
+      expect(order.refusal.tableId).toBe('t_ord');
+      expect(order.refusal.detail).toContain('covers a later window');
+    }
+  });
+
   it('tryParseRestrictedJson preserves JsonIngestError.detail, offset, and reason', () => {
     const ok = tryParseRestrictedJson('{"a": 1, "b": "ok"}');
     expect(ok).toEqual({ ok: true, value: { a: 1, b: 'ok' } });
@@ -468,6 +585,7 @@ describe('6 Result doors with domain-named success properties', () => {
   });
 
   it('tryCanonicalizeRestricted returns { ok: true, text } or refusal preserving error.detail', () => {
+    expectTypeOf<CanonicalizeRestrictedRefusal>().toEqualTypeOf<BoundaryRefusal>();
     const ok = tryCanonicalizeRestricted({ b: 2, a: 1 });
     expect(ok).toEqual({ ok: true, text: canonicalizeRestricted({ b: 2, a: 1 }) });
 
@@ -559,6 +677,51 @@ describe('6 Result doors with domain-named success properties', () => {
     }
 
     expect(() => tryEvaluateGate({} as CompiledSchema, { values: {} })).toThrow(TypeError);
+  });
+
+  it('exportSubmission and tryExportSubmission agree on malformed JS inputs and inherited options', () => {
+    const badValues = { values: 'not-a-record' } as unknown as Parameters<
+      typeof exportSubmission
+    >[1];
+    const tryBadValues = tryExportSubmission(SERVER_SCHEMA, badValues, { tier: 'server' });
+    expect(tryBadValues.ok).toBe(false);
+    let thrownBadValues: unknown;
+    try {
+      exportSubmission(SERVER_SCHEMA, badValues, { tier: 'server' });
+    } catch (error) {
+      thrownBadValues = error;
+    }
+    expect(thrownBadValues).toBeInstanceOf(AxiomError);
+    if (!tryBadValues.ok && thrownBadValues instanceof AxiomError) {
+      expect(thrownBadValues.code).toBe(tryBadValues.refusal.code);
+      expect(thrownBadValues.path).toBe(tryBadValues.refusal.path);
+      expect(tryBadValues.refusal.path).toBe('$.values');
+    }
+
+    const extraMember = { values: { f_amount: 5 }, unknownRoot: true } as unknown as Parameters<
+      typeof exportSubmission
+    >[1];
+    const tryExtra = tryExportSubmission(SERVER_SCHEMA, extraMember, { tier: 'server' });
+    expect(tryExtra.ok).toBe(false);
+    expect(() => exportSubmission(SERVER_SCHEMA, extraMember, { tier: 'server' })).toThrow(
+      AxiomError,
+    );
+
+    // Inherited writableOnly on prototype is honored by both doors.
+    const proto = { writableOnly: true };
+    const options = Object.create(proto) as { readonly writableOnly?: boolean };
+    const input = {
+      values: { f_amount: 5 },
+      access: [{ fieldId: 'f_amount', access: 'read_only' as const }],
+    };
+    const exported = exportSubmission(SERVER_SCHEMA, input, { tier: 'server' }, options);
+    const tried = tryExportSubmission(SERVER_SCHEMA, input, { tier: 'server' }, options);
+    expect(exported).toEqual({});
+    expect(tried).toEqual({ ok: true, values: {}, rowManifest: {}, withheld: [] });
+
+    // Invalid artifact receipt throws TypeError on both doors.
+    expect(() => exportSubmission({} as CompiledSchema, { values: {} })).toThrow(TypeError);
+    expect(() => tryExportSubmission({} as CompiledSchema, { values: {} })).toThrow(TypeError);
   });
 });
 
@@ -837,6 +1000,40 @@ describe('findUnattestedWriteOnly collects all unattested write_only claims in o
       sessionWrites: [{ fieldId: 'f_pin' }],
     });
     expect(refusals).toEqual([]);
+  });
+
+  it('never discloses a write_only natural row key in returned refs or detail', () => {
+    const secretKey = 'SECRET-NATURAL-42';
+    const refusals = findUnattestedWriteOnly(WRITE_ONLY_SCHEMA, {
+      values: {
+        f_items: [{ f_id: secretKey, f_code: 'c1' }],
+      },
+      access: [
+        { fieldId: 'f_items', access: 'read_write' },
+        { fieldId: 'f_id', access: 'write_only' },
+        { fieldId: 'f_code', access: 'write_only' },
+      ],
+    });
+
+    expect(refusals).toHaveLength(2);
+    expect(JSON.stringify(refusals)).not.toContain(secretKey);
+    expect(refusals.map((r) => ({ code: r.code, path: r.path, ref: r.ref }))).toEqual([
+      {
+        code: 'WRITE_UNRECORDED',
+        path: '$.values.f_items[0].f_id',
+        ref: { fieldId: 'f_id' },
+      },
+      {
+        code: 'WRITE_UNRECORDED',
+        path: '$.values.f_items[0].f_code',
+        ref: { fieldId: 'f_code' },
+      },
+    ]);
+    for (const refusal of refusals) {
+      expect(refusal.detail).toContain('{ fieldId, rowKey }');
+      expect(refusal.detail).toContain('sessionWrites');
+      expect(refusal.detail).not.toContain('list it in');
+    }
   });
 });
 

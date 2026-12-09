@@ -752,6 +752,137 @@ describe('a host page that marks an item unavailable', () => {
     expect(select?.isConnected).toBe(true);
   });
 
+  it('hands focus immediately to a host-sourced combobox input while the refreshed page is pending', async () => {
+    const fixture: ControlFixture = {
+      primitive: 'string',
+      field: {
+        optionSource: { kind: 'host', sourceId: 's_choice', dependsOn: ['f_driver'] },
+      },
+    };
+    const base = schemaFor('combobox', fixture, { required: false });
+    const schema: CompiledSchema = {
+      ...base,
+      fields: [
+        { fieldId: 'f_driver', primitive: 'string', control: 'text', labelKey: 'l.driver' },
+        ...base.fields,
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_driver', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_value', colSpan: 1 },
+          ],
+        },
+      ],
+    };
+    const pending: Array<
+      (page: {
+        readonly items: readonly {
+          readonly value: string;
+          readonly labelKey: string;
+          readonly available?: boolean;
+        }[];
+        readonly nextCursor: string | null;
+      }) => void
+    > = [];
+    mountControl('combobox', fixture, {
+      schema,
+      initialValues: { f_driver: 'first', f_value: 'a' },
+      access: [
+        { fieldId: 'f_driver', access: 'read_write' },
+        { fieldId: 'f_value', access: 'read_write' },
+      ],
+      translate: (key) => LABELS[key] ?? key,
+      optionSources: {
+        s_choice: (request) => {
+          if (request.dependsOn['f_driver'] === 'first') {
+            return Promise.resolve({
+              items: [
+                { value: 'a', labelKey: 'l.a', available: false },
+                { value: 'b', labelKey: 'l.b' },
+              ],
+              nextCursor: null,
+            });
+          }
+          return new Promise((resolve) => {
+            pending.push(resolve);
+          });
+        },
+      },
+    });
+    await settleOptions();
+    const alpha = entryNamed('f_value', 'Alpha');
+    alpha.focus();
+    fireEvent.focus(alpha);
+    expect(document.activeElement).toBe(alpha);
+
+    const driver = wrapperOf('f_driver').querySelector('input');
+    if (driver === null) throw new Error('the dependency did not paint');
+
+    // Moving the dependency replaces the choice list with the enabled combobox input while the
+    // second page is still in flight; keyboard focus must land on that input immediately rather
+    // than dropping to document.body until the request settles.
+    fireEvent.change(driver, { target: { value: 'second' } });
+    await settleOptions();
+    const combobox = wrapperOf('f_value').querySelector('input[role="combobox"]');
+    expect(combobox).toBeInstanceOf(HTMLInputElement);
+    if (!(combobox instanceof HTMLInputElement)) return;
+    expect(combobox.disabled).toBe(false);
+    expect(pending).toHaveLength(1);
+    expect(document.activeElement).toBe(combobox);
+
+    // Resolving the pending request with all-available options keeps focus on the combobox input.
+    const first = pending[0];
+    if (first === undefined) throw new Error('expected first refresh request');
+    first({
+      items: [
+        { value: 'a', labelKey: 'l.a' },
+        { value: 'b', labelKey: 'l.b' },
+      ],
+      nextCursor: null,
+    });
+    await settleOptions();
+    expect(document.activeElement).toBe(combobox);
+
+    // Moving to a third basis whose response returns an unavailable option replaces the combobox
+    // input with the choice list and hands focus onto that replacement list.
+    fireEvent.change(driver, { target: { value: 'third' } });
+    await settleOptions();
+    expect(pending).toHaveLength(2);
+    expect(document.activeElement).toBe(combobox);
+    const second = pending[1];
+    if (second === undefined) throw new Error('expected second refresh request');
+    second({
+      items: [{ value: 'b', labelKey: 'l.b', available: false }],
+      nextCursor: null,
+    });
+    await settleOptions();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(listOf('f_value'));
+    });
+
+    // Once the reader explicitly blurs to the page body, a later refresh must not steal focus back.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.change(driver, { target: { value: 'fourth' } });
+    await settleOptions();
+    expect(pending).toHaveLength(3);
+    const third = pending[2];
+    if (third === undefined) throw new Error('expected third refresh request');
+    third({
+      items: [{ value: 'a', labelKey: 'l.a' }],
+      nextCursor: null,
+    });
+    await settleOptions();
+    expect(wrapperOf('f_value').querySelector('input[role="combobox"]')).toBeInstanceOf(
+      HTMLInputElement,
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('toggles a host-backed multiple selection with its refused item in place', async () => {
     const user = userEvent.setup();
     const fixture: ControlFixture = {

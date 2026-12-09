@@ -1,5 +1,6 @@
 import type { ReportFacts } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
+import { assertArtifactReceipt } from '../receipt.js';
 import { deriveFields, indexDerivedRules, writerTargetsOf } from './field-state.js';
 import type { FormFieldState } from './field-state.js';
 import { NO_FORM_STATE_OPTIONS } from './options.js';
@@ -88,6 +89,7 @@ export function deriveFormState(
   options: FormStateOptions = NO_FORM_STATE_OPTIONS,
   reuse?: DerivedFieldReuse,
 ): FormState {
+  assertArtifactReceipt(compiled);
   const redacted = evaluated.access.redactedFields();
   const rules = indexDerivedRules(compiled, evaluated.report, evaluated.undecided);
   const context = {

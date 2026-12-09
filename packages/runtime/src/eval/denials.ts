@@ -59,6 +59,8 @@ export interface DenialLog {
   noteMissing(ruleId: string | undefined, rowKey: string | number | undefined): void;
   /** Records that the rule in force read an input the server holds, for its own decision mark. */
   noteDeferred(ruleId: string | undefined, rowKey: string | number | undefined): void;
+  /** Records that a read resolved to a host-redacted binding (`[ACCESS-3.1.2]`). */
+  noteRedacted(): void;
   /**
    * Records that one rule did not decide and read an input the server holds, `RULES-2.1.1`.
    *
@@ -77,6 +79,10 @@ export interface DenialLog {
   deferredMark(): number;
   /** Whether a read since `mark` held a server value, optionally only for one rule. */
   deferredSince(mark: number, ruleId?: string): boolean;
+  /** The position in the redacted-read counter, so payload quoting can distinguish redaction from server-tier deferral. */
+  redactedMark(): number;
+  /** Whether a read since `mark` resolved to a host-redacted binding. */
+  redactedSince(mark: number): boolean;
   /** Every rule binding this evaluation could not decide, with its refusal, gap or error. */
   causes(): ReadonlyMap<string, readonly UndecidedBinding[]>;
 }
@@ -101,6 +107,7 @@ export function createDenialLog(): DenialLog {
   const deferred: MissingInput[] = [];
   const handoffs: MissingInput[] = [];
   const decisionErrors: MissingInput[] = [];
+  let redacted = 0;
   const binding = (
     perRule: Map<string | undefined, Map<string, BindingCause>>,
     ruleId: string | undefined,
@@ -137,6 +144,9 @@ export function createDenialLog(): DenialLog {
     noteDeferred(ruleId, rowKey) {
       deferred.push({ ruleId, rowKey });
     },
+    noteRedacted() {
+      redacted += 1;
+    },
     noteHandoff(ruleId, rowKey) {
       handoffs.push({ ruleId, rowKey });
     },
@@ -150,6 +160,8 @@ export function createDenialLog(): DenialLog {
       ruleId === undefined
         ? deferred.length > mark
         : deferred.slice(mark).some((entry) => entry.ruleId === ruleId),
+    redactedMark: () => redacted,
+    redactedSince: (mark) => redacted > mark,
     causes() {
       const perRule = new Map<string | undefined, Map<string, BindingCause>>();
       for (const denial of observed) binding(perRule, denial.ruleId, denial.rowKey).refused = true;

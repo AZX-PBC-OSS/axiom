@@ -79,6 +79,39 @@ describe('a decimal question’s minimum', () => {
     expect(field?.minimum).toBe('2.5');
   });
 
+  it('rolls back both the bound and its generated message in one Undo step', () => {
+    openReading();
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(undo).toHaveProperty('disabled', true);
+
+    const before = draft();
+    const beforeField = before.fields.find((entry) => entry.fieldId === 'f_reading');
+    expect(beforeField?.minimum).toBeUndefined();
+    expect(beforeField?.minimumMessageKey).toBeUndefined();
+    expect(before.messages['f_reading.minimum']).toBeUndefined();
+
+    const row = screen.getByLabelText('Minimum value');
+    fireEvent.change(row, { target: { value: '2.5' } });
+    fireEvent.blur(row);
+
+    expect(document.querySelector('[data-refusal-code]')).toBeNull();
+    const edited = draft();
+    const editedField = edited.fields.find((entry) => entry.fieldId === 'f_reading');
+    expect(editedField?.minimum).toBe('2.5');
+    expect(editedField?.minimumMessageKey).toBe('f_reading.minimum');
+    expect(edited.messages['f_reading.minimum']?.['en']).toBe('This value is too small.');
+    expect(undo).toHaveProperty('disabled', false);
+
+    fireEvent.click(undo);
+
+    const reverted = draft();
+    const revertedField = reverted.fields.find((entry) => entry.fieldId === 'f_reading');
+    expect(revertedField?.minimum).toBeUndefined();
+    expect(revertedField?.minimumMessageKey).toBeUndefined();
+    expect(reverted.messages['f_reading.minimum']).toBeUndefined();
+    expect(undo).toHaveProperty('disabled', true);
+  });
+
   it('leaves a fractional bound the document already states alone when the row is only visited', async () => {
     openReading();
     await applySourceWithBound('2.5');

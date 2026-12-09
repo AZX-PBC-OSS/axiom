@@ -1528,4 +1528,55 @@ describe('payload withholding (paramsWithheld) agreement between runtime and ora
     expect(canonicalizeRestricted(derived.oracle)).toContain('NESTED-KEPT-WHEN-HIDDEN');
     expectOracleMatchesEngine(derived);
   });
+
+  it('omits paramsWithheld for a server-computed parameter identically in runtime and oracle', () => {
+    const document = {
+      schemaId: 'oracle_params_server_compute_deferred',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_items', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_total',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_total',
+          evaluateOn: 'server',
+          expr: 'f_items * 2',
+        },
+        {
+          ruleId: 'r_check',
+          kind: 'validate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'm.check',
+          params: { total: 'f_total' },
+          expr: 'false',
+        },
+      ],
+      messages: { 'm.check': { en: 'Total {total}.' } },
+    };
+    const derived = engineAndOracle(document, { f_items: 3 }, 'params-server-compute-deferred');
+    const ruleOf = (report: unknown): Record<string, unknown> | undefined => {
+      if (!isRecord(report)) return undefined;
+      const rules = report['rules'];
+      if (!Array.isArray(rules)) return undefined;
+      return rules.find(
+        (entry): entry is Record<string, unknown> =>
+          isRecord(entry) && entry['ruleId'] === 'r_check',
+      );
+    };
+    const engineRule = ruleOf(derived.engine);
+    const oracleRule = ruleOf(derived.oracle);
+    expect(engineRule).toBeDefined();
+    expect(Object.hasOwn(engineRule ?? {}, 'params')).toBe(false);
+    expect(Object.hasOwn(engineRule ?? {}, 'paramsWithheld')).toBe(false);
+    expect(oracleRule).toEqual(engineRule);
+  });
 });

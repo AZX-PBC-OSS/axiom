@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   AxiomError,
+  createEngine,
   evaluateGate,
   evaluateSubmission,
   exportSubmission,
+  fieldKey,
+  signatureBinding,
+  submissionVerdict,
+  toSubmissionInput,
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -443,5 +448,1324 @@ describe('the untrusted submission door', () => {
       ['r_qty', 'PASS'],
       ['r_server_qty', 'FAIL'],
     ]);
+  });
+});
+
+describe('declaration-aware heldValues merge, rowManifest, and write authority', () => {
+  const ASSIGNED_MERGE_SCHEMA: CompiledSchema = {
+    schemaId: 'submission_writable_merge',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_addr',
+        primitive: 'record',
+        fields: [
+          { fieldId: 'f_city', primitive: 'string', control: 'text' },
+          { fieldId: 'f_zip', primitive: 'string', control: 'text' },
+          {
+            fieldId: 'f_meta',
+            primitive: 'record',
+            fields: [
+              { fieldId: 'f_tag', primitive: 'string', control: 'text' },
+              { fieldId: 'f_verified', primitive: 'string', control: 'text' },
+            ],
+          },
+        ],
+      },
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        minItems: 2,
+        fields: [
+          { fieldId: 'f_item', primitive: 'string', control: 'text' },
+          { fieldId: 'f_locked_col', primitive: 'string', control: 'text' },
+        ],
+      },
+    ],
+  };
+
+  const ASSIGNED_HELD = {
+    f_addr: { f_city: 'Sydney', f_zip: '2000', f_meta: { f_tag: 'primary', f_verified: 'yes' } },
+    f_rows: [
+      { f_item: 'A', f_locked_col: 'col_a' },
+      { f_item: 'B', f_locked_col: 'col_b' },
+    ],
+  };
+
+  const ASSIGNED_ENTRIES: readonly AccessEntry[] = [
+    { fieldId: 'f_addr', access: 'read_write' },
+    { fieldId: 'f_city', access: 'read_write' },
+    { fieldId: 'f_zip', access: 'read_only' },
+    { fieldId: 'f_meta', access: 'read_write' },
+    { fieldId: 'f_tag', access: 'read_write' },
+    { fieldId: 'f_verified', access: 'read_only' },
+    { fieldId: 'f_rows', access: 'read_write' },
+    { fieldId: 'f_item', access: 'read_write' },
+    { fieldId: 'f_locked_col', access: 'read_only' },
+    { fieldId: 'f_rows', rowKey: 'id_b', access: 'read_only' },
+  ];
+
+  it('keeps server-held record members and locked assigned rows for a writableOnly export without body.rowManifest', () => {
+    const engine = createEngine(ASSIGNED_MERGE_SCHEMA, {
+      input: { values: ASSIGNED_HELD, access: ASSIGNED_ENTRIES },
+      identity: { f_rows: ['id_a', 'id_b'] },
+      ports: { idFactory: () => 'minted' },
+    });
+    const body = engine.tryExportSubmission({ writableOnly: true });
+    expect(body.ok).toBe(true);
+    if (!body.ok) throw new Error('unreachable');
+    expect(body.values).toEqual({
+      f_addr: { f_city: 'Sydney', f_meta: { f_tag: 'primary' } },
+      f_rows: [{ f_item: 'A' }],
+    });
+    expect(body.rowManifest).toEqual({ f_rows: ['id_a'] });
+
+    const outcome = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: body.values },
+      { tier: 'server' },
+      { heldValues: ASSIGNED_HELD },
+      { kind: 'access', entries: ASSIGNED_ENTRIES },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    if (outcome.outcome !== 'evaluated') throw new Error(JSON.stringify(outcome.refusal));
+    expect(outcome.input.values['f_addr']).toEqual({
+      f_city: 'Sydney',
+      f_zip: '2000',
+      f_meta: { f_tag: 'primary', f_verified: 'yes' },
+    });
+    expect(outcome.input.values['f_rows']).toEqual([
+      { f_item: 'A', f_locked_col: 'col_a' },
+      { f_item: 'B', f_locked_col: 'col_b' },
+    ]);
+    expect(outcome.rowManifest).toEqual({ f_rows: ['id_a', 'id_b'] });
+    expect(outcome.readiness.verdict).toBe('SUBMIT');
+
+    const verdict = submissionVerdict(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: body.values },
+      { tier: 'server' },
+      { heldValues: ASSIGNED_HELD },
+      { kind: 'access', entries: ASSIGNED_ENTRIES },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(verdict.outcome).toBe('SUBMIT');
+    if (verdict.outcome === 'SUBMIT') {
+      expect(verdict.values['f_rows']).toEqual([
+        { f_item: 'A', f_locked_col: 'col_a' },
+        { f_item: 'B', f_locked_col: 'col_b' },
+      ]);
+    }
+  });
+
+  it('supports explicit body.rowManifest for adding, editing, reordering, and deleting writable rows around locked rows', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'assigned_structural_edits',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_rows', rowKey: 'id_b', access: 'read_only' },
+    ];
+    const held = {
+      f_rows: [{ f_item: 'A' }, { f_item: 'B' }, { f_item: 'C' }],
+    };
+    const heldIdentity = new Map([['f_rows', ['id_a', 'id_b', 'id_c']]]);
+
+    // Add a new row while editing id_a and omitting id_c (deleting id_c) and omitting locked id_b (preserved after id_a).
+    const addedBody = {
+      values: { f_rows: [{ f_item: 'A2' }, { f_item: 'NEW' }] },
+      rowManifest: { f_rows: ['id_a', 'id_new'] },
+    };
+    const added = evaluateSubmission(
+      schema,
+      addedBody,
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    if (added.outcome !== 'evaluated') throw new Error(JSON.stringify(added.refusal));
+    expect(added.input.values['f_rows']).toEqual([
+      { f_item: 'A2' },
+      { f_item: 'B' },
+      { f_item: 'NEW' },
+    ]);
+    expect(added.rowManifest).toEqual({ f_rows: ['id_a', 'id_b', 'id_new'] });
+
+    const addedVerdict = submissionVerdict(
+      schema,
+      addedBody,
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    expect(addedVerdict.outcome).toBe('SUBMIT');
+    if (addedVerdict.outcome === 'SUBMIT') {
+      expect(addedVerdict.values['f_rows']).toEqual([
+        { f_item: 'A2' },
+        { f_item: 'B' },
+        { f_item: 'NEW' },
+      ]);
+      expect(addedVerdict.rowManifest).toEqual({ f_rows: ['id_a', 'id_b', 'id_new'] });
+    }
+
+    // Reorder writable rows: [C', A'] -> locked id_b stays anchored after id_a => [C', A', B].
+    const reorderedBody = {
+      values: { f_rows: [{ f_item: 'C2' }, { f_item: 'A2' }] },
+      rowManifest: { f_rows: ['id_c', 'id_a'] },
+    };
+    const reordered = evaluateSubmission(
+      schema,
+      reorderedBody,
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    if (reordered.outcome !== 'evaluated') throw new Error(JSON.stringify(reordered.refusal));
+    expect(reordered.input.values['f_rows']).toEqual([
+      { f_item: 'C2' },
+      { f_item: 'A2' },
+      { f_item: 'B' },
+    ]);
+    expect(reordered.rowManifest).toEqual({ f_rows: ['id_c', 'id_a', 'id_b'] });
+
+    const reorderedVerdict = submissionVerdict(
+      schema,
+      reorderedBody,
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    expect(reorderedVerdict.outcome).toBe('SUBMIT');
+    if (reorderedVerdict.outcome === 'SUBMIT') {
+      expect(reorderedVerdict.values['f_rows']).toEqual([
+        { f_item: 'C2' },
+        { f_item: 'A2' },
+        { f_item: 'B' },
+      ]);
+      expect(reorderedVerdict.rowManifest).toEqual({ f_rows: ['id_c', 'id_a', 'id_b'] });
+    }
+  });
+
+  it('enforces row-level access on assigned rows before member claims, refusing forged writes to read_only rows', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'assigned_row_lock',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_rows', rowKey: 'id_b', access: 'read_only' },
+    ];
+    const held = { f_rows: [{ f_item: 'A' }, { f_item: 'B' }] };
+    const heldIdentity = new Map([['f_rows', ['id_a', 'id_b']]]);
+
+    // Explicit rowManifest targeting the read_only row id_b is refused even though f_item is read_write.
+    const explicitForge = evaluateSubmission(
+      schema,
+      {
+        values: { f_rows: [{ f_item: 'FORGED' }] },
+        rowManifest: { f_rows: ['id_b'] },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    expect(explicitForge.outcome).toBe('refused');
+    if (explicitForge.outcome === 'refused') {
+      expect(explicitForge.refusal.code).toBe('ACCESS_DENIED');
+      expect(explicitForge.refusal.path).toBe('$.values.f_rows[0]');
+    }
+
+    // Full-length body without rowManifest aligns against full held manifest and refuses locked row at index 1.
+    const fullLengthForge = evaluateSubmission(
+      schema,
+      { values: { f_rows: [{ f_item: 'A' }, { f_item: 'FORGED' }] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    expect(fullLengthForge.outcome).toBe('refused');
+    if (fullLengthForge.outcome === 'refused') {
+      expect(fullLengthForge.refusal.code).toBe('ACCESS_DENIED');
+      expect(fullLengthForge.refusal.path).toBe('$.values.f_rows[1]');
+    }
+
+    // Ambiguous sparse length without body.rowManifest against protected held rows fails closed.
+    const ambiguous = evaluateSubmission(
+      schema,
+      { values: { f_rows: [{ f_item: 'X' }, { f_item: 'Y' }, { f_item: 'Z' }] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: heldIdentity },
+    );
+    expect(ambiguous.outcome).toBe('refused');
+    if (ambiguous.outcome === 'refused') {
+      expect(ambiguous.refusal.code).toBe('ENGINE_ERROR');
+      expect(ambiguous.refusal.path).toBe('$.values.f_rows');
+    }
+  });
+
+  it.each([
+    {
+      label: '[a(rw), b(ro)] with body [a]',
+      held: [{ f_item: 'A' }, { f_item: 'B' }],
+      heldIds: ['id_a', 'id_b'],
+      body: [{ f_item: 'A2' }],
+      bodyIds: ['id_a'],
+      expectedRows: [{ f_item: 'A2' }, { f_item: 'B' }],
+      expectedIds: ['id_a', 'id_b'],
+    },
+    {
+      label: '[b(ro), a(rw)] with body [a]',
+      held: [{ f_item: 'B' }, { f_item: 'A' }],
+      heldIds: ['id_b', 'id_a'],
+      body: [{ f_item: 'A2' }],
+      bodyIds: ['id_a'],
+      expectedRows: [{ f_item: 'B' }, { f_item: 'A2' }],
+      expectedIds: ['id_b', 'id_a'],
+    },
+    {
+      label: 'delete a from [a(rw), b(ro), c(rw)] -> [b, c]',
+      held: [{ f_item: 'A' }, { f_item: 'B' }, { f_item: 'C' }],
+      heldIds: ['id_a', 'id_b', 'id_c'],
+      body: [{ f_item: 'C2' }],
+      bodyIds: ['id_c'],
+      expectedRows: [{ f_item: 'B' }, { f_item: 'C2' }],
+      expectedIds: ['id_b', 'id_c'],
+    },
+    {
+      label: 'body [] against [a(rw), b(ro)] -> [b]',
+      held: [{ f_item: 'A' }, { f_item: 'B' }],
+      heldIds: ['id_a', 'id_b'],
+      body: [],
+      bodyIds: [],
+      expectedRows: [{ f_item: 'B' }],
+      expectedIds: ['id_b'],
+    },
+  ])(
+    'preserves locked rows in predecessor-anchored order: $label',
+    ({ held, heldIds, body, bodyIds, expectedRows, expectedIds }) => {
+      const schema: CompiledSchema = {
+        schemaId: 'predecessor_anchor_order',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+          },
+        ],
+      };
+      const entries: readonly AccessEntry[] = [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_item', access: 'read_write' },
+        { fieldId: 'f_rows', rowKey: 'id_b', access: 'read_only' },
+      ];
+      const outcome = evaluateSubmission(
+        schema,
+        { values: { f_rows: body }, rowManifest: { f_rows: bodyIds } },
+        { tier: 'server' },
+        { heldValues: { f_rows: held } },
+        { kind: 'access', entries },
+        { identity: new Map([['f_rows', heldIds]]) },
+      );
+      if (outcome.outcome !== 'evaluated') throw new Error(JSON.stringify(outcome.refusal));
+      expect(outcome.input.values['f_rows']).toEqual(expectedRows);
+      expect(outcome.rowManifest).toEqual({ f_rows: expectedIds });
+    },
+  );
+
+  it('reconciles natural-key arrays with read_only natural keys and read_only row members without unlocking locked rows or new rows', () => {
+    const naturalSchema: CompiledSchema = {
+      schemaId: 'natural_merge_contract',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+            { fieldId: 'f_cost', primitive: 'integer', control: 'integer' },
+          ],
+        },
+      ],
+    };
+    const held = {
+      f_lines: [
+        { f_code: 'k1', f_note: 'old', f_cost: 100 },
+        { f_code: 'k2', f_note: 'locked', f_cost: 200 },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_only' },
+      { fieldId: 'f_note', access: 'read_write' },
+      { fieldId: 'f_cost', access: 'read_only' },
+      { fieldId: 'f_lines', rowKey: 'k2', access: 'read_only' },
+    ];
+
+    // Editing writable row k1 while echoing read_only natural key f_code and omitting read_only f_cost succeeds and merges.
+    const edited = evaluateSubmission(
+      naturalSchema,
+      { values: { f_lines: [{ f_code: 'k1', f_note: 'updated' }] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+    );
+    if (edited.outcome !== 'evaluated') throw new Error(JSON.stringify(edited.refusal));
+    expect(edited.input.values['f_lines']).toEqual([
+      { f_code: 'k1', f_note: 'updated', f_cost: 100 },
+      { f_code: 'k2', f_note: 'locked', f_cost: 200 },
+    ]);
+
+    // Adding a NEW row k_new when f_code is read_only is refused ACCESS_DENIED.
+    const addedNew = evaluateSubmission(
+      naturalSchema,
+      {
+        values: {
+          f_lines: [
+            { f_code: 'k1', f_note: 'updated' },
+            { f_code: 'k_new', f_note: 'inserted' },
+          ],
+        },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+    );
+    expect(addedNew.outcome).toBe('refused');
+    if (addedNew.outcome === 'refused') {
+      expect(addedNew.refusal.code).toBe('ACCESS_DENIED');
+      expect(addedNew.refusal.path).toBe('$.values.f_lines[1].f_code');
+    }
+
+    // Forged write to locked natural-key row k2 is refused at row level BEFORE member checks.
+    const lockedRow = evaluateSubmission(
+      naturalSchema,
+      { values: { f_lines: [{ f_code: 'k2', f_note: 'tampered' }] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+    );
+    expect(lockedRow.outcome).toBe('refused');
+    if (lockedRow.outcome === 'refused') {
+      expect(lockedRow.refusal.code).toBe('ACCESS_DENIED');
+      expect(lockedRow.refusal.path).toBe('$.values.f_lines[0]');
+    }
+  });
+
+  it('refuses record: null, array: null, and omitting a writable row when held protected content would be destroyed', () => {
+    // 1. record: null over held record with populated read_only member -> ACCESS_DENIED.
+    const clearRecord = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: { f_addr: null } },
+      { tier: 'server' },
+      { heldValues: ASSIGNED_HELD },
+      { kind: 'access', entries: ASSIGNED_ENTRIES },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(clearRecord.outcome).toBe('refused');
+    if (clearRecord.outcome === 'refused') {
+      expect(clearRecord.refusal.code).toBe('ACCESS_DENIED');
+    }
+
+    // 2. array: null over held array with locked row -> ACCESS_DENIED.
+    const clearArray = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: { f_rows: null } },
+      { tier: 'server' },
+      { heldValues: ASSIGNED_HELD },
+      { kind: 'access', entries: ASSIGNED_ENTRIES },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(clearArray.outcome).toBe('refused');
+    if (clearArray.outcome === 'refused') {
+      expect(clearArray.refusal.code).toBe('ACCESS_DENIED');
+    }
+
+    // 3. Omitting writable row id_a that holds a populated read_only member f_locked_col -> ACCESS_DENIED.
+    const deleteRowWithLockedMember = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: { f_rows: [] }, rowManifest: { f_rows: [] } },
+      { tier: 'server' },
+      { heldValues: ASSIGNED_HELD },
+      { kind: 'access', entries: ASSIGNED_ENTRIES },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(deleteRowWithLockedMember.outcome).toBe('refused');
+    if (deleteRowWithLockedMember.outcome === 'refused') {
+      expect(deleteRowWithLockedMember.refusal.code).toBe('ACCESS_DENIED');
+    }
+
+    // 4. record: null over held record with populated redacted member -> ACCESS_DENIED.
+    const redactedRecordClear = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: { f_addr: null } },
+      { tier: 'server' },
+      {
+        heldValues: { f_addr: { f_city: 'Sydney' } },
+        redacted: [{ fieldId: 'f_city' }],
+      },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_addr', access: 'read_write' },
+          { fieldId: 'f_city', access: 'read_write' },
+        ],
+      },
+    );
+    expect(redactedRecordClear.outcome).toBe('refused');
+    if (redactedRecordClear.outcome === 'refused') {
+      expect(redactedRecordClear.refusal.code).toBe('ACCESS_DENIED');
+    }
+
+    // 5. record: null over held record whose populated members are all writable and unredacted -> allowed.
+    const allowedRecordClear = evaluateSubmission(
+      ASSIGNED_MERGE_SCHEMA,
+      { values: { f_addr: null } },
+      { tier: 'server' },
+      { heldValues: { f_addr: { f_city: 'Sydney' } } },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_addr', access: 'read_write' },
+          { fieldId: 'f_city', access: 'read_write' },
+        ],
+      },
+    );
+    expect(allowedRecordClear.outcome).toBe('evaluated');
+    if (allowedRecordClear.outcome === 'evaluated') {
+      expect(allowedRecordClear.input.values['f_addr']).toBeNull();
+    }
+  });
+
+  it('validates body.rowManifest strictly while keeping public toSubmissionInput values-only', () => {
+    // Public toSubmissionInput remains strictly values-only.
+    expect(() => toSubmissionInput({ values: {}, rowManifest: {} })).toThrow(/undeclared member/);
+
+    const mixedSchema: CompiledSchema = {
+      schemaId: 'manifest_validation',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_assigned',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_a', primitive: 'string' }],
+        },
+        {
+          fieldId: 'f_natural',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_k' },
+          fields: [{ fieldId: 'f_k', primitive: 'string' }],
+        },
+      ],
+    };
+
+    const cases: readonly {
+      readonly label: string;
+      readonly body: unknown;
+      readonly path: string;
+    }[] = [
+      {
+        label: 'non-object rowManifest',
+        body: { values: {}, rowManifest: [] },
+        path: '$.rowManifest',
+      },
+      {
+        label: 'undeclared fieldId',
+        body: { values: {}, rowManifest: { f_unknown: [] } },
+        path: '$.rowManifest.f_unknown',
+      },
+      {
+        label: 'natural-key array',
+        body: { values: { f_natural: [{ f_k: 'k1' }] }, rowManifest: { f_natural: ['k1'] } },
+        path: '$.rowManifest.f_natural',
+      },
+      {
+        label: 'reserved id current',
+        body: { values: { f_assigned: [{ f_a: 'x' }] }, rowManifest: { f_assigned: ['current'] } },
+        path: '$.rowManifest.f_assigned[0]',
+      },
+      {
+        label: 'duplicate id',
+        body: {
+          values: { f_assigned: [{ f_a: 'x' }, { f_a: 'y' }] },
+          rowManifest: { f_assigned: ['id_1', 'id_1'] },
+        },
+        path: '$.rowManifest.f_assigned[1]',
+      },
+      {
+        label: 'length mismatch',
+        body: {
+          values: { f_assigned: [{ f_a: 'x' }] },
+          rowManifest: { f_assigned: ['id_1', 'id_2'] },
+        },
+        path: '$.rowManifest.f_assigned',
+      },
+    ];
+    for (const testCase of cases) {
+      const refused = refusalOf(evaluateSubmission(mixedSchema, testCase.body));
+      expect(refused.code, testCase.label).toBe('ENGINE_ERROR');
+      expect(refused.path, testCase.label).toBe(testCase.path);
+    }
+  });
+
+  it('threads resolvedIdentity into auditSignatures so a captured signature on an assigned row verifies against the merged record', () => {
+    const signedSchema: CompiledSchema = {
+      schemaId: 'assigned_merged_signature',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_summary', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_sig',
+              primitive: 'signature_ref',
+              control: 'signature_capture',
+              covers: ['f_summary'],
+            },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_summary', access: 'read_only' },
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_sig', access: 'read_write' },
+      { fieldId: 'f_rows', rowKey: 'id_b', access: 'read_only' },
+    ];
+    const dataHash = signatureBinding([{ target: { fieldId: 'f_summary' }, value: 'approved' }], 1);
+    const sigValue = {
+      id: 'sig_1',
+      mediaRefId: 'm_1',
+      signerRole: 'OPERATOR',
+      signedAt: '2026-01-01T00:00:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_summary' }],
+      dataHash,
+      status: 'SIGNED',
+    };
+    const outcome = evaluateSubmission(
+      signedSchema,
+      {
+        values: { f_rows: [{ f_item: 'A2', f_sig: sigValue }] },
+        rowManifest: { f_rows: ['id_a'] },
+      },
+      { tier: 'server' },
+      {
+        heldValues: {
+          f_summary: 'approved',
+          f_rows: [{ f_item: 'A' }, { f_item: 'B' }],
+        },
+      },
+      {
+        kind: 'access',
+        entries,
+        signatures: [
+          {
+            ref: { fieldId: 'f_sig', rowKey: 'id_a' },
+            signature: {
+              coveredTargets: sigValue.coveredTargets,
+              schemaVersion: 1,
+              dataHash,
+            },
+          },
+        ],
+      },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    if (outcome.outcome !== 'evaluated') throw new Error(JSON.stringify(outcome.refusal));
+    expect(outcome.rowManifest).toEqual({ f_rows: ['id_a', 'id_b'] });
+    expect(outcome.readiness.verdict).toBe('SUBMIT');
+  });
+
+  it('reconciles nested natural-keyed record arrays inside array rows without dropping protected members or signatures', () => {
+    const nestedSchema: CompiledSchema = {
+      schemaId: 'nested_row_array_merge',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_lines',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_code' },
+              fields: [
+                { fieldId: 'f_code', primitive: 'string', control: 'text' },
+                { fieldId: 'f_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_only' },
+      { fieldId: 'f_qty', access: 'read_write' },
+    ];
+    const held = {
+      f_rows: [{ f_item: 'A', f_lines: [{ f_code: 'k1', f_note: 'server note', f_qty: 2 }] }],
+    };
+    const engine = createEngine(nestedSchema, {
+      input: { values: held, access: entries },
+      identity: { f_rows: ['id_a'] },
+      ports: { idFactory: () => 'minted' },
+    });
+
+    // The session engine refuses wholesale replacement of the nested array that omits `f_note`.
+    expect(
+      engine.setValue({ fieldId: 'f_lines', rowKey: 'id_a' }, [{ f_code: 'k1', f_qty: 5 }], 'user'),
+    ).toMatchObject({ outcome: 'refused', code: 'ACCESS_DENIED' });
+
+    // A writableOnly export omits `f_note`; submission reconciliation preserves it member-wise.
+    const exported = engine.tryExportSubmission({ writableOnly: true });
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) throw new Error('unreachable');
+    expect(exported.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 2 }] },
+    ]);
+
+    const roundTripped = evaluateSubmission(
+      nestedSchema,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    if (roundTripped.outcome !== 'evaluated') throw new Error(JSON.stringify(roundTripped.refusal));
+    expect(roundTripped.input.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_note: 'server note', f_qty: 2 }] },
+    ]);
+
+    // Omitting a nested row that holds a read_only member or clearing via null refuses ACCESS_DENIED.
+    const droppedRow = evaluateSubmission(
+      nestedSchema,
+      { values: { f_rows: [{ f_item: 'A', f_lines: [] }] }, rowManifest: { f_rows: ['id_a'] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    expect(droppedRow).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+
+    const clearedNested = evaluateSubmission(
+      nestedSchema,
+      { values: { f_rows: [{ f_item: 'A', f_lines: null }] }, rowManifest: { f_rows: ['id_a'] } },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    expect(clearedNested).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+
+    // A captured signature inside a nested natural-keyed row cannot be dropped by omitting it.
+    const signedSchema: CompiledSchema = {
+      schemaId: 'nested_row_signature',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_summary', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_lines',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_code' },
+              fields: [
+                { fieldId: 'f_code', primitive: 'string', control: 'text' },
+                {
+                  fieldId: 'f_sig',
+                  primitive: 'signature_ref',
+                  control: 'signature_capture',
+                  covers: ['f_summary'],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const signedEntries: readonly AccessEntry[] = [
+      { fieldId: 'f_summary', access: 'read_only' },
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_write' },
+      { fieldId: 'f_sig', access: 'read_write' },
+    ];
+    const dataHash = signatureBinding([{ target: { fieldId: 'f_summary' }, value: 'approved' }], 1);
+    const storedSignature = {
+      id: 'sig_1',
+      mediaRefId: 'm_1',
+      signerRole: 'OPERATOR',
+      signedAt: '2026-01-01T00:00:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_summary' }],
+      dataHash,
+      status: 'SIGNED',
+    };
+    const heldSigned = {
+      f_summary: 'approved',
+      f_rows: [{ f_item: 'A', f_lines: [{ f_code: 'k1', f_sig: storedSignature }] }],
+    };
+
+    // Without a capture attestation, preserving the held signature triggers auditSignatures refusal.
+    const uncapturedSig = evaluateSubmission(
+      signedSchema,
+      { values: { f_rows: [{ f_item: 'A2', f_lines: [{ f_code: 'k1' }] }] } },
+      { tier: 'server' },
+      { heldValues: heldSigned },
+      { kind: 'access', entries: signedEntries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    expect(uncapturedSig).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+
+    // With the host capture attestation, the signature survives in the merged record.
+    const verifiedSig = evaluateSubmission(
+      signedSchema,
+      { values: { f_rows: [{ f_item: 'A2', f_lines: [{ f_code: 'k1' }] }] } },
+      { tier: 'server' },
+      { heldValues: heldSigned },
+      {
+        kind: 'access',
+        entries: signedEntries,
+        signatures: [
+          {
+            ref: { fieldId: 'f_sig', rowKey: 'k1' },
+            signature: {
+              coveredTargets: storedSignature.coveredTargets,
+              schemaVersion: 1,
+              dataHash,
+            },
+          },
+        ],
+      },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    if (verifiedSig.outcome !== 'evaluated') throw new Error(JSON.stringify(verifiedSig.refusal));
+    expect(JSON.stringify(verifiedSig.input.values['f_rows'])).toContain('sig_1');
+
+    // Omitting the nested row holding the signature refuses ACCESS_DENIED.
+    const droppedSigRow = evaluateSubmission(
+      signedSchema,
+      { values: { f_rows: [{ f_item: 'A2', f_lines: [] }] } },
+      { tier: 'server' },
+      { heldValues: heldSigned },
+      { kind: 'access', entries: signedEntries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    expect(droppedSigRow).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+  });
+
+  it('refuses replacing a nested assigned record array that holds protected members while allowing unprotected replacement', () => {
+    const nestedAssignedSchema: CompiledSchema = {
+      schemaId: 'nested_assigned_array_protection',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_sub',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [
+                { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_sub_qty', primitive: 'integer', control: 'integer' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_sub', access: 'read_write' },
+      { fieldId: 'f_sub_note', access: 'read_only' },
+      { fieldId: 'f_sub_qty', access: 'read_write' },
+    ];
+    const protectedHeld = {
+      f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] }],
+    };
+    const refused = evaluateSubmission(
+      nestedAssignedSchema,
+      {
+        values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_qty: 2 }] }] },
+        rowManifest: { f_rows: ['id_a'] },
+      },
+      { tier: 'server' },
+      { heldValues: protectedHeld },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    expect(refused).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+
+    // Without protected members held in `f_sub`, replacement succeeds.
+    const unprotectedHeld = {
+      f_rows: [{ f_item: 'A', f_sub: [{ f_sub_qty: 1 }] }],
+    };
+    const allowed = evaluateSubmission(
+      nestedAssignedSchema,
+      {
+        values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_qty: 2 }] }] },
+        rowManifest: { f_rows: ['id_a'] },
+      },
+      { tier: 'server' },
+      { heldValues: unprotectedHeld },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    if (allowed.outcome !== 'evaluated') throw new Error(JSON.stringify(allowed.refusal));
+    expect(allowed.input.values['f_rows']).toEqual([{ f_item: 'A', f_sub: [{ f_sub_qty: 2 }] }]);
+  });
+
+  it('refuses clearing a record whose non-writable descendant is explicitly null', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'clear_null_protected',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_addr',
+          primitive: 'record',
+          fields: [{ fieldId: 'f_city', primitive: 'string', control: 'text' }],
+        },
+      ],
+    };
+    const outcome = evaluateSubmission(
+      schema,
+      { values: { f_addr: null } },
+      { tier: 'server' },
+      { heldValues: { f_addr: { f_city: null } } },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_addr', access: 'read_write' },
+          { fieldId: 'f_city', access: 'read_only' },
+        ],
+      },
+    );
+    expect(outcome).toMatchObject({ outcome: 'refused', refusal: { code: 'ACCESS_DENIED' } });
+  });
+
+  it('never spells withheld natural or redacted assigned row keys in protected-clear refusals and names redaction accurately', () => {
+    const sentinelKey = 'SENTINEL-KEY-9f3';
+    const naturalSchema: CompiledSchema = {
+      schemaId: 'withheld_key_refusal',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    };
+    const naturalRefusal = evaluateSubmission(
+      naturalSchema,
+      { values: { f_lines: null } },
+      { tier: 'server' },
+      { heldValues: { f_lines: [{ f_code: sentinelKey, f_note: 'stored' }] } },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_lines', access: 'read_write' },
+          { fieldId: 'f_code', access: 'write_only' },
+          { fieldId: 'f_note', access: 'read_only' },
+        ],
+      },
+    );
+    expect(naturalRefusal.outcome).toBe('refused');
+    if (naturalRefusal.outcome === 'refused') {
+      expect(naturalRefusal.refusal.code).toBe('ACCESS_DENIED');
+      expect(JSON.stringify(naturalRefusal.refusal)).not.toContain(sentinelKey);
+      if (naturalRefusal.refusal.cause?.kind === 'write') {
+        expect(naturalRefusal.refusal.cause.write.rowKey).toBeUndefined();
+      }
+    }
+
+    const sentinelId = 'SERVER-ID-7c1';
+    const assignedSchema: CompiledSchema = {
+      schemaId: 'withheld_id_refusal',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+        },
+      ],
+    };
+    const redactedRefusal = evaluateSubmission(
+      assignedSchema,
+      { values: { f_rows: null } },
+      { tier: 'server' },
+      {
+        heldValues: { f_rows: [{ f_item: 'A' }] },
+        redacted: [{ fieldId: 'f_rows' }],
+      },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_item', access: 'read_write' },
+        ],
+      },
+      { identity: new Map([['f_rows', [sentinelId]]]) },
+    );
+    expect(redactedRefusal.outcome).toBe('refused');
+    if (redactedRefusal.outcome === 'refused') {
+      expect(redactedRefusal.refusal.code).toBe('ACCESS_DENIED');
+      expect(JSON.stringify(redactedRefusal.refusal)).not.toContain(sentinelId);
+      expect(redactedRefusal.refusal.detail).toContain('redacted');
+      expect(redactedRefusal.refusal.detail).not.toContain('access is read_write');
+      if (redactedRefusal.refusal.cause?.kind === 'write') {
+        expect(redactedRefusal.refusal.cause.write.rowKey).toBeUndefined();
+      }
+    }
+
+    const hiddenRefusal = evaluateSubmission(
+      assignedSchema,
+      { values: { f_rows: null } },
+      { tier: 'server' },
+      { heldValues: { f_rows: [{ f_item: 'A' }] } },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_rows', rowKey: sentinelId, access: 'hidden' },
+          { fieldId: 'f_item', access: 'read_write' },
+        ],
+      },
+      { identity: new Map([['f_rows', [sentinelId]]]) },
+    );
+    expect(hiddenRefusal.outcome).toBe('refused');
+    if (hiddenRefusal.outcome === 'refused') {
+      expect(hiddenRefusal.refusal.code).toBe('ACCESS_DENIED');
+      expect(JSON.stringify(hiddenRefusal.refusal)).not.toContain(sentinelId);
+      if (hiddenRefusal.refusal.cause?.kind === 'write') {
+        expect(hiddenRefusal.refusal.cause.write.rowKey).toBeUndefined();
+      }
+    }
+  });
+
+  it('reconciles nested natural-keyed arrays with read_only keys within their enclosing row without authorizing sibling rows or new keys', () => {
+    const naturalLines = {
+      fieldId: 'f_lines',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_code' },
+      fields: [
+        { fieldId: 'f_code', primitive: 'string', control: 'text' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      ],
+    } as const;
+    const nestedSchema: CompiledSchema = {
+      schemaId: 'nested_natural_read_only_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }, naturalLines],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_only' },
+      { fieldId: 'f_qty', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_only' },
+    ];
+    const held = {
+      f_rows: [
+        {
+          f_item: 'A',
+          f_lines: [{ f_code: 'k1', f_qty: 2, f_note: 'server-a' }],
+        },
+        {
+          f_item: 'B',
+          f_lines: [{ f_code: 'k2', f_qty: 5, f_note: 'server-b' }],
+        },
+      ],
+    };
+    const engine = createEngine(nestedSchema, {
+      input: { values: held, access: entries },
+      identity: { f_rows: ['id_a', 'id_b'] },
+      ports: { idFactory: () => 'minted' },
+    });
+    const exported = engine.tryExportSubmission({ writableOnly: true });
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    expect(exported.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 2 }] },
+      { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 5 }] },
+    ]);
+
+    const accepted = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 3 }] },
+            { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 6 }] },
+          ],
+        },
+        rowManifest: exported.rowManifest,
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    if (accepted.outcome !== 'evaluated') throw new Error(JSON.stringify(accepted.refusal));
+    expect(accepted.input.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 3, f_note: 'server-a' }] },
+      { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 6, f_note: 'server-b' }] },
+    ]);
+
+    // A key held under enclosing row id_a must never authorize writing that key under id_b.
+    const crossRow = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 2 }] },
+            { f_item: 'B', f_lines: [{ f_code: 'k1', f_qty: 9 }] },
+          ],
+        },
+        rowManifest: { f_rows: ['id_a', 'id_b'] },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(crossRow).toMatchObject({
+      outcome: 'refused',
+      refusal: {
+        code: 'ACCESS_DENIED',
+        path: '$.values.f_rows[1].f_lines[0].f_code',
+      },
+    });
+
+    // A genuinely new read_only natural key at nested depth is still refused.
+    const newNestedKey = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            {
+              f_item: 'A',
+              f_lines: [
+                { f_code: 'k1', f_qty: 2 },
+                { f_code: 'k_new', f_qty: 1 },
+              ],
+            },
+            { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 5 }] },
+          ],
+        },
+        rowManifest: { f_rows: ['id_a', 'id_b'] },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(newNestedKey).toMatchObject({
+      outcome: 'refused',
+      refusal: {
+        code: 'ACCESS_DENIED',
+        path: '$.values.f_rows[0].f_lines[1].f_code',
+      },
+    });
+  });
+
+  it('withholds nested assigned arrays holding protected members from writableOnly exports so admission accepts and preserves held rows', () => {
+    const nestedAssignedSchema: CompiledSchema = {
+      schemaId: 'nested_assigned_writable_round_trip',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_sub',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [
+                { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_sub_qty', primitive: 'integer', control: 'integer' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_sub', access: 'read_write' },
+      { fieldId: 'f_sub_note', access: 'read_only' },
+      { fieldId: 'f_sub_qty', access: 'read_write' },
+    ];
+    const held = {
+      f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] }],
+    };
+    const engine = createEngine(nestedAssignedSchema, {
+      input: { values: held, access: entries },
+      identity: { f_rows: ['id_a'] },
+      ports: { idFactory: () => 'minted' },
+    });
+    engine.setValue({ fieldId: 'f_item', rowKey: 'id_a' }, 'A2', 'user');
+
+    const exported = engine.tryExportSubmission({ writableOnly: true });
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    expect(exported.values['f_rows']).toEqual([{ f_item: 'A2' }]);
+    expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_sub', rowKey: 'id_a' })]);
+
+    const admitted = evaluateSubmission(
+      nestedAssignedSchema,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_rows']).toEqual([
+      { f_item: 'A2', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] },
+    ]);
+  });
+
+  it('collapses unquotable natural row keys on WRITE_UNRECORDED and directs hosts to attest each written row reference', () => {
+    const secretKey = 'SECRET-KEY-987';
+    const schema: CompiledSchema = {
+      schemaId: 'write_unrecorded_collapsed_natural_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'write_only' },
+      { fieldId: 'f_qty', access: 'read_write' },
+    ];
+    const refused = evaluateSubmission(
+      schema,
+      { values: { f_lines: [{ f_code: secretKey, f_qty: 1 }] } },
+      { tier: 'server' },
+      {},
+      { kind: 'access', entries },
+    );
+    expect(refused.outcome).toBe('refused');
+    if (refused.outcome === 'refused') {
+      expect(refused.refusal.code).toBe('WRITE_UNRECORDED');
+      expect(JSON.stringify(refused.refusal)).not.toContain(secretKey);
+      expect(refused.refusal.cause).toEqual({
+        kind: 'session-write',
+        ref: { fieldId: 'f_code' },
+        access: 'write_only',
+      });
+      expect(refused.refusal.detail).toContain('{ fieldId, rowKey }');
+      expect(refused.refusal.detail).toContain('authority.sessionWrites');
+      expect(refused.refusal.detail).not.toContain('list it in');
+    }
+
+    // Attesting the row reference resolves the refusal.
+    const accepted = evaluateSubmission(
+      schema,
+      { values: { f_lines: [{ f_code: secretKey, f_qty: 1 }] } },
+      { tier: 'server' },
+      { sessionWrites: [{ fieldId: 'f_code', rowKey: secretKey }] },
+      { kind: 'access', entries },
+    );
+    expect(accepted.outcome).toBe('evaluated');
   });
 });

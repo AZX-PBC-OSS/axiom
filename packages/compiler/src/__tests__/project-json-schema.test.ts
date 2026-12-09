@@ -4,8 +4,10 @@ import type { Schema } from '@cfworker/json-schema';
 import {
   canonicalizeRestricted,
   DECIMAL_TEXT_PATTERN,
+  evaluateSubmission,
   INSTANT_PATTERN,
   isRecord,
+  MIME_TYPE_PATTERN,
   TIME_PATTERN,
   toEvaluationRecord,
   toWireValue,
@@ -254,7 +256,13 @@ describe('projectJsonSchema', () => {
 
     expect(props['f_str']).toEqual(nullableOf({ type: 'string' }));
     expect(props['f_bool']).toEqual(nullableOf({ type: 'boolean' }));
-    expect(props['f_int']).toEqual(nullableOf({ type: 'integer' }));
+    expect(props['f_int']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
+      }),
+    );
     expect(props['f_dec']).toEqual(
       nullableOf({
         type: 'string',
@@ -496,13 +504,25 @@ describe('projectJsonSchema', () => {
     const props = recordAt(projected, 'properties');
 
     expect(props['f_status']).toEqual(nullableOf({ type: 'string', enum: ['PASS', 'FAIL'] }));
-    expect(props['f_rating']).toEqual(nullableOf({ type: 'integer', enum: [1, 2] }));
+    expect(props['f_rating']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
+        enum: [1, 2],
+      }),
+    );
     expect(props['f_confirm']).toEqual(nullableOf({ type: 'boolean', enum: [true, false] }));
     expect(props['f_slot_dur']).toEqual(
       nullableOf({
         type: 'object',
         properties: {
-          amount: { type: 'integer', minimum: 0, enum: [15, 30] },
+          amount: {
+            type: 'integer',
+            minimum: 0,
+            maximum: Number.MAX_SAFE_INTEGER,
+            enum: [15, 30],
+          },
           unit: { type: 'string', const: 'minutes' },
         },
         required: ['amount', 'unit'],
@@ -1007,6 +1027,10 @@ describe('projectJsonSchema', () => {
       ['empty array', []],
       ['false', false],
       ['0', 0],
+      ['max safe integer', Number.MAX_SAFE_INTEGER],
+      ['min safe integer', Number.MIN_SAFE_INTEGER],
+      ['unsafe positive integer 2^53', 2 ** 53],
+      ['unsafe negative integer -2^53', -(2 ** 53)],
       ['1.5', 1.5],
       ['decimal text', '1.25'],
       ['decimal scale overflow', '1.255'],
@@ -1176,5 +1200,541 @@ describe('projectJsonSchema', () => {
     if (!exported.ok) return;
     expect(exported.values).toEqual({ f_tags: ['PASS', null, null] });
     expect(validateWithDraft2020(projected, exported.values)).toBe(true);
+  });
+
+  it('does not project minLength from an empty()-guarded length rule that accepts empty strings at runtime', () => {
+    const compiled = compileOrThrow({
+      schemaId: 'empty_guard_length',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: {
+        'err.title_len': { en: 'Title must be at least 3 characters when provided' },
+        'err.code_len': { en: 'Code must be at least 3 characters' },
+      },
+      fields: [
+        { fieldId: 'f_title', primitive: 'string', control: 'text' },
+        { fieldId: 'f_code', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_title_len',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_title',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: 'empty(f_title) or len(f_title ?? "") >= 3',
+          messageKey: 'err.title_len',
+        },
+        {
+          ruleId: 'r_code_len',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_code',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: 'absent(f_code) or len(f_code ?? "") >= 3',
+          messageKey: 'err.code_len',
+        },
+      ],
+    });
+
+    const projected = projectJsonSchema(compiled);
+    const props = recordAt(projected, 'properties');
+
+    expect(props['f_title']).toEqual(nullableOf({ type: 'string' }));
+    expect(props['f_code']).toEqual(nullableOf({ type: 'string', minLength: 3 }));
+
+    // Empty string is accepted by both runtime submission evaluation and the projected schema.
+    const emptyTitleEval = evaluateSubmission(compiled, { values: { f_title: '' } });
+    expect(emptyTitleEval.outcome).toBe('evaluated');
+    if (emptyTitleEval.outcome !== 'evaluated') return;
+    expect(emptyTitleEval.readiness.verdict).toBe('SUBMIT');
+    expect(validateWithDraft2020(projected, { f_title: '' })).toBe(true);
+
+    // Non-empty valid string is accepted by both.
+    const validTitleEval = evaluateSubmission(compiled, { values: { f_title: 'abc' } });
+    expect(validTitleEval.outcome).toBe('evaluated');
+    if (validTitleEval.outcome !== 'evaluated') return;
+    expect(validTitleEval.readiness.verdict).toBe('SUBMIT');
+    expect(validateWithDraft2020(projected, { f_title: 'abc' })).toBe(true);
+
+    // Non-empty short string still blocks at runtime.
+    const shortTitleEval = evaluateSubmission(compiled, { values: { f_title: 'ab' } });
+    expect(shortTitleEval.outcome).toBe('evaluated');
+    if (shortTitleEval.outcome !== 'evaluated') return;
+    expect(shortTitleEval.readiness.verdict).toBe('BLOCKED');
+
+    // By contrast, `absent(f_code) or len(f_code ?? "") >= 3` rejects `""` in both runtime and schema.
+    const emptyCodeEval = evaluateSubmission(compiled, { values: { f_code: '' } });
+    expect(emptyCodeEval.outcome).toBe('evaluated');
+    if (emptyCodeEval.outcome !== 'evaluated') return;
+    expect(emptyCodeEval.readiness.verdict).toBe('BLOCKED');
+    expect(validateWithDraft2020(projected, { f_code: '' })).toBe(false);
+  });
+
+  const lengthBoundCases: readonly {
+    readonly label: string;
+    readonly expr: string;
+    readonly expectedBounds: Readonly<Record<string, number>>;
+    readonly accepted: readonly WireRecord[];
+    readonly rejected: readonly WireRecord[];
+  }[] = [
+    {
+      label: 'documented strict greater-than idiom (absent(f_note) or len(f_note) > 0)',
+      expr: 'absent(f_note) or len(f_note) > 0',
+      expectedBounds: { minLength: 1 },
+      accepted: [{}, { f_note: 'a' }, { f_note: 'abc' }],
+      rejected: [{ f_note: '' }],
+    },
+    {
+      label:
+        'null-and-absent guarded strict greater-than (absent(f_note) or f_note == null or len(f_note) > 0)',
+      expr: 'absent(f_note) or f_note == null or len(f_note) > 0',
+      expectedBounds: { minLength: 1 },
+      accepted: [{}, { f_note: null }, { f_note: 'a' }],
+      rejected: [{ f_note: '' }],
+    },
+    {
+      label: 'left-oriented strict greater-than (len(f_note) > 2)',
+      expr: 'absent(f_note) or len(f_note) > 2',
+      expectedBounds: { minLength: 3 },
+      accepted: [{}, { f_note: 'abc' }, { f_note: 'abcd' }],
+      rejected: [{ f_note: '' }, { f_note: 'ab' }],
+    },
+    {
+      label: 'left-oriented >= (len(f_note) >= 3)',
+      expr: 'absent(f_note) or len(f_note) >= 3',
+      expectedBounds: { minLength: 3 },
+      accepted: [{}, { f_note: 'abc' }, { f_note: 'abcd' }],
+      rejected: [{ f_note: '' }, { f_note: 'ab' }],
+    },
+    {
+      label: 'left-oriented <= (len(f_note) <= 5)',
+      expr: 'absent(f_note) or len(f_note) <= 5',
+      expectedBounds: { maxLength: 5 },
+      accepted: [{}, { f_note: '' }, { f_note: 'abcde' }],
+      rejected: [{ f_note: 'abcdef' }],
+    },
+    {
+      label: 'left-oriented strict less-than (len(f_note) < 5)',
+      expr: 'absent(f_note) or len(f_note) < 5',
+      expectedBounds: { maxLength: 4 },
+      accepted: [{}, { f_note: '' }, { f_note: 'abcd' }],
+      rejected: [{ f_note: 'abcde' }],
+    },
+    {
+      label: 'mirrored strict less-than (0 < len(f_note))',
+      expr: 'absent(f_note) or 0 < len(f_note)',
+      expectedBounds: { minLength: 1 },
+      accepted: [{}, { f_note: 'a' }, { f_note: 'abc' }],
+      rejected: [{ f_note: '' }],
+    },
+    {
+      label: 'mirrored <= (3 <= len(f_note))',
+      expr: 'absent(f_note) or 3 <= len(f_note)',
+      expectedBounds: { minLength: 3 },
+      accepted: [{}, { f_note: 'abc' }, { f_note: 'abcd' }],
+      rejected: [{ f_note: '' }, { f_note: 'ab' }],
+    },
+    {
+      label: 'mirrored strict greater-than (5 > len(f_note))',
+      expr: 'absent(f_note) or 5 > len(f_note)',
+      expectedBounds: { maxLength: 4 },
+      accepted: [{}, { f_note: '' }, { f_note: 'abcd' }],
+      rejected: [{ f_note: 'abcde' }],
+    },
+    {
+      label: 'mirrored >= (5 >= len(f_note))',
+      expr: 'absent(f_note) or 5 >= len(f_note)',
+      expectedBounds: { maxLength: 5 },
+      accepted: [{}, { f_note: '' }, { f_note: 'abcde' }],
+      rejected: [{ f_note: 'abcdef' }],
+    },
+    {
+      label: 'left-oriented strict < 1 boundary projects maxLength 0',
+      expr: 'absent(f_note) or len(f_note) < 1',
+      expectedBounds: { maxLength: 0 },
+      accepted: [{}, { f_note: '' }],
+      rejected: [{ f_note: 'a' }],
+    },
+    {
+      label: 'mirrored strict 1 > boundary projects maxLength 0',
+      expr: 'absent(f_note) or 1 > len(f_note)',
+      expectedBounds: { maxLength: 0 },
+      accepted: [{}, { f_note: '' }],
+      rejected: [{ f_note: 'a' }],
+    },
+    {
+      label: 'left-oriented strict > -1 boundary projects minLength 0',
+      expr: 'absent(f_note) or len(f_note) > -1',
+      expectedBounds: { minLength: 0 },
+      accepted: [{}, { f_note: '' }, { f_note: 'a' }],
+      rejected: [],
+    },
+    {
+      label: 'mirrored strict -1 < boundary projects minLength 0',
+      expr: 'absent(f_note) or -1 < len(f_note)',
+      expectedBounds: { minLength: 0 },
+      accepted: [{}, { f_note: '' }, { f_note: 'a' }],
+      rejected: [],
+    },
+  ];
+
+  it.each(lengthBoundCases)(
+    'projects string length bounds and agrees with runtime evaluation for $label',
+    ({ expr, expectedBounds, accepted, rejected }) => {
+      const compiled = compileOrThrow({
+        schemaId: 'length_bound_matrix',
+        schemaVersion: 1,
+        exprVersion: 1,
+        messages: { 'err.len': { en: 'Invalid note length' } },
+        fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
+        rules: [
+          {
+            ruleId: 'r_note_len',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_note',
+            severity: 'block',
+            evaluateOn: 'client',
+            expr,
+            messageKey: 'err.len',
+          },
+        ],
+      });
+
+      const projected = projectJsonSchema(compiled);
+      const props = recordAt(projected, 'properties');
+      expect(props['f_note']).toEqual(nullableOf({ type: 'string', ...expectedBounds }));
+
+      for (const values of accepted) {
+        const evaluated = evaluateSubmission(compiled, { values });
+        expect(evaluated.outcome).toBe('evaluated');
+        if (evaluated.outcome !== 'evaluated') return;
+        expect(evaluated.readiness.verdict).toBe('SUBMIT');
+        expect(validateWithDraft2020(projected, values)).toBe(true);
+      }
+
+      for (const values of rejected) {
+        const evaluated = evaluateSubmission(compiled, { values });
+        expect(evaluated.outcome).toBe('evaluated');
+        if (evaluated.outcome !== 'evaluated') return;
+        expect(evaluated.readiness.verdict).toBe('BLOCKED');
+        expect(validateWithDraft2020(projected, values)).toBe(false);
+      }
+    },
+  );
+
+  it.each([
+    {
+      label: 'left-oriented > MAX_SAFE_INTEGER (+1 overflow)',
+      expr: 'absent(f_note) or len(f_note) > 9007199254740991',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'mirrored MAX_SAFE_INTEGER < (+1 overflow)',
+      expr: 'absent(f_note) or 9007199254740991 < len(f_note)',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'left-oriented < 0 (-1 underflow)',
+      expr: 'absent(f_note) or len(f_note) < 0',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'mirrored 0 > (-1 underflow)',
+      expr: 'absent(f_note) or 0 > len(f_note)',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'left-oriented > -2 (negative minLength)',
+      expr: 'absent(f_note) or len(f_note) > -2',
+      runtimeAcceptsSample: true,
+    },
+    {
+      label: 'mirrored -2 < (negative minLength)',
+      expr: 'absent(f_note) or -2 < len(f_note)',
+      runtimeAcceptsSample: true,
+    },
+    {
+      label: 'left-oriented >= -1 (negative minLength)',
+      expr: 'absent(f_note) or len(f_note) >= -1',
+      runtimeAcceptsSample: true,
+    },
+    {
+      label: 'left-oriented <= -1 (negative maxLength)',
+      expr: 'absent(f_note) or len(f_note) <= -1',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'mirrored -1 >= (negative maxLength)',
+      expr: 'absent(f_note) or -1 >= len(f_note)',
+      runtimeAcceptsSample: false,
+    },
+    {
+      label: 'mirrored -1 <= (negative minLength)',
+      expr: 'absent(f_note) or -1 <= len(f_note)',
+      runtimeAcceptsSample: true,
+    },
+  ])(
+    'omits projected length bounds at safe-integer and negative boundaries: $label',
+    ({ expr, runtimeAcceptsSample }) => {
+      const compiled = compileOrThrow({
+        schemaId: 'length_bound_overflow',
+        schemaVersion: 1,
+        exprVersion: 1,
+        messages: { 'err.len': { en: 'Invalid note length' } },
+        fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
+        rules: [
+          {
+            ruleId: 'r_note_len',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_note',
+            severity: 'block',
+            evaluateOn: 'client',
+            expr,
+            messageKey: 'err.len',
+          },
+        ],
+      });
+
+      const projected = projectJsonSchema(compiled);
+      const props = recordAt(projected, 'properties');
+      expect(props['f_note']).toEqual(nullableOf({ type: 'string' }));
+      expect(() => canonicalizeRestricted(projected)).not.toThrow();
+
+      for (const sample of ['', 'abc']) {
+        const evaluated = evaluateSubmission(compiled, { values: { f_note: sample } });
+        expect(evaluated.outcome).toBe('evaluated');
+        if (evaluated.outcome !== 'evaluated') return;
+        expect(evaluated.readiness.verdict).toBe(runtimeAcceptsSample ? 'SUBMIT' : 'BLOCKED');
+        // Projection without the unsafe/negative bound stays valid Draft 2020-12 and never rejects
+        // values accepted by runtime.
+        expect(validateWithDraft2020(projected, { f_note: sample })).toBe(true);
+      }
+    },
+  );
+
+  it('defaults safe-integer bounds across all six integer wire sites and rejects 2^53 and -2^53', () => {
+    const unsafePos = 2 ** 53;
+    const unsafeNeg = -(2 ** 53);
+
+    const compiled = compileOrThrow({
+      schemaId: 'safe_integer_bounds',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: {
+        'err.min': { en: 'Too small' },
+        'err.max': { en: 'Too large' },
+        'opt.one': { en: 'One' },
+        'opt.two': { en: 'Two' },
+      },
+      fields: [
+        { fieldId: 'f_int', primitive: 'integer', control: 'integer' },
+        {
+          fieldId: 'f_int_min_only',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 10,
+          minimumMessageKey: 'err.min',
+        },
+        {
+          fieldId: 'f_int_max_only',
+          primitive: 'integer',
+          control: 'integer',
+          maximum: 50,
+          maximumMessageKey: 'err.max',
+        },
+        {
+          fieldId: 'f_int_arr',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'integer' },
+        },
+        {
+          fieldId: 'f_int_arr_enum',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'integer' },
+          options: [
+            { code: 1, labelKey: 'opt.one' },
+            { code: 2, labelKey: 'opt.two' },
+          ],
+        },
+        { fieldId: 'f_dur', primitive: 'duration', control: 'duration' },
+        { fieldId: 'f_media_unbounded', primitive: 'media_ref', control: 'media_capture' },
+        {
+          fieldId: 'f_media_bounded',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          minBytes: 16,
+          maxBytes: 4096,
+        },
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_int'],
+        },
+      ],
+    });
+
+    const projected = projectJsonSchema(compiled);
+    const props = recordAt(projected, 'properties');
+
+    // 1. integer fields (unbounded and one-sided bounds preserve tighter declared bounds).
+    expect(props['f_int']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+    expect(props['f_int_min_only']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: 10,
+        maximum: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+    expect(props['f_int_max_only']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: 50,
+      }),
+    );
+
+    // 2. integer array items (unbounded and with enum).
+    expect(nonNullBranchOf(props, 'f_int_arr')['items']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+    expect(nonNullBranchOf(props, 'f_int_arr_enum')['items']).toEqual(
+      nullableOf({
+        type: 'integer',
+        minimum: Number.MIN_SAFE_INTEGER,
+        maximum: Number.MAX_SAFE_INTEGER,
+        enum: [1, 2],
+      }),
+    );
+
+    // 3. duration.amount preserves minimum 0 and bounds maximum to MAX_SAFE_INTEGER.
+    const durProps = recordAt(nonNullBranchOf(props, 'f_dur'), 'properties');
+    expect(durProps['amount']).toEqual({
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+
+    // 4. media_ref.byteSize defaults maximum to MAX_SAFE_INTEGER when maxBytes is absent,
+    //    and preserves declared maxBytes when present; mime uses runtime MIME_TYPE_PATTERN.
+    const unboundedMediaProps = recordAt(nonNullBranchOf(props, 'f_media_unbounded'), 'properties');
+    expect(unboundedMediaProps['byteSize']).toEqual({
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+    expect(unboundedMediaProps['mime']).toEqual({
+      type: 'string',
+      pattern: MIME_TYPE_PATTERN.source,
+    });
+
+    const boundedMediaProps = recordAt(nonNullBranchOf(props, 'f_media_bounded'), 'properties');
+    expect(boundedMediaProps['byteSize']).toEqual({
+      type: 'integer',
+      minimum: 16,
+      maximum: 4096,
+    });
+
+    // 5 & 6. signature_ref.schemaVersion and coveredTargets[].rowKey integer arm.
+    const sigProps = recordAt(nonNullBranchOf(props, 'f_sig'), 'properties');
+    expect(sigProps['schemaVersion']).toEqual({
+      type: 'integer',
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+    const targetProps = recordAt(
+      recordAt(recordAt(sigProps, 'coveredTargets'), 'items'),
+      'properties',
+    );
+    expect(targetProps['rowKey']).toEqual({
+      oneOf: [
+        { type: 'string', minLength: 1, not: { const: 'current' } },
+        {
+          type: 'integer',
+          minimum: Number.MIN_SAFE_INTEGER,
+          maximum: Number.MAX_SAFE_INTEGER,
+        },
+      ],
+    });
+
+    // Safe boundary values are accepted by both runtime wire validation and projected schema.
+    const safeBoundaryRecords: readonly WireRecord[] = [
+      { f_int: Number.MAX_SAFE_INTEGER },
+      { f_int: Number.MIN_SAFE_INTEGER },
+      { f_int_arr: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER] },
+      { f_dur: { amount: Number.MAX_SAFE_INTEGER, unit: 'minutes' } },
+      { f_media_unbounded: { ...VALID_MEDIA_REF, byteSize: Number.MAX_SAFE_INTEGER } },
+      {
+        f_sig: {
+          ...VALID_SIGNATURE_REF,
+          schemaVersion: Number.MAX_SAFE_INTEGER,
+          coveredTargets: [
+            { fieldId: 'f_int', rowKey: Number.MAX_SAFE_INTEGER },
+            { fieldId: 'f_int', rowKey: Number.MIN_SAFE_INTEGER },
+          ],
+        },
+      },
+    ];
+    for (const candidate of safeBoundaryRecords) {
+      expect(() => toEvaluationRecord(compiled, candidate)).not.toThrow();
+      expect(validateWithDraft2020(projected, candidate)).toBe(true);
+    }
+
+    // Unsafe integers 2^53 and -2^53 are rejected by both runtime and projected schema across all 6 sites.
+    const unsafeCases: readonly [string, Record<string, unknown>][] = [
+      ['integer field 2^53', { f_int: unsafePos }],
+      ['integer field -2^53', { f_int: unsafeNeg }],
+      ['integer array item 2^53', { f_int_arr: [unsafePos] }],
+      ['integer array item -2^53', { f_int_arr: [unsafeNeg] }],
+      ['duration.amount 2^53', { f_dur: { amount: unsafePos, unit: 'minutes' } }],
+      [
+        'media_ref.byteSize 2^53 (unbounded)',
+        { f_media_unbounded: { ...VALID_MEDIA_REF, byteSize: unsafePos } },
+      ],
+      [
+        'signature_ref.schemaVersion 2^53',
+        { f_sig: { ...VALID_SIGNATURE_REF, schemaVersion: unsafePos } },
+      ],
+      [
+        'signature_ref.coveredTargets[].rowKey 2^53',
+        {
+          f_sig: {
+            ...VALID_SIGNATURE_REF,
+            coveredTargets: [{ fieldId: 'f_int', rowKey: unsafePos }],
+          },
+        },
+      ],
+      [
+        'signature_ref.coveredTargets[].rowKey -2^53',
+        {
+          f_sig: {
+            ...VALID_SIGNATURE_REF,
+            coveredTargets: [{ fieldId: 'f_int', rowKey: unsafeNeg }],
+          },
+        },
+      ],
+    ];
+    for (const [label, candidate] of unsafeCases) {
+      expect(() => toEvaluationRecord(compiled, candidate), `runtime rejects ${label}`).toThrow();
+      expect(validateWithDraft2020(projected, candidate), `schema rejects ${label}`).toBe(false);
+    }
   });
 });

@@ -22,6 +22,7 @@ import { fieldKey } from './access/projection.js';
 import { createAccessWindow } from './access/window.js';
 import type { GateOverrideOutcome, ReadOverrides } from './overrides.js';
 import { applyApprovedOverrideBatch, approvalMatchesReport } from './overrides.js';
+import { assertArtifactReceipt } from './receipt.js';
 import { projectSubmission } from './submission.js';
 import type { SubmissionSnapshot } from './submission.js';
 
@@ -181,6 +182,7 @@ export function gateInputHash(
   report: EvaluationReport,
   gateId: string,
 ): string {
+  assertArtifactReceipt(compiled);
   // The projection reads the access answer the evaluation resolved; resolving the same
   // window keeps one answer rather than a second overlay.
   const window = createAccessWindow(compiled.fields, input, env);

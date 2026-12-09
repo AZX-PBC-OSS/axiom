@@ -62,11 +62,28 @@ describe('an option basis keyed by a record dependency', () => {
     expect(loads).toBe(1);
     const before = store.optionBasis('f_pick').signature;
 
-    // A write the engine judges equal is a no-op, so the record is reordered through a real
-    // change and a change back: the committed value is the one the list started with.
-    store.setValueFor('f_dep')({ alpha: 'nine', beta: 'two' });
-    store.setValueFor('f_dep')({ beta: 'two', alpha: 'one' });
-    expect(store.getFieldProps('f_dep').value).toEqual({ beta: 'two', alpha: 'one' });
+    // A single write the engine judges equal is a no-op, so the record is reordered in one atomic
+    // batch through a change and a change back: committed state holds the reordered member keys
+    // without publishing an intermediate different dependency value.
+    store.handle().batch([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_dep' },
+        value: { alpha: 'nine', beta: 'two' },
+        origin: 'user',
+      },
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_dep' },
+        value: { beta: 'two', alpha: 'one' },
+        origin: 'user',
+      },
+    ]);
+    const committed = store.getFieldProps('f_dep').value;
+    expect(committed).toEqual({ beta: 'two', alpha: 'one' });
+    expect(
+      typeof committed === 'object' && committed !== null ? Object.keys(committed) : [],
+    ).toEqual(['beta', 'alpha']);
 
     expect(store.optionBasis('f_pick').signature).toBe(before);
     store.ensureOptions('f_pick', undefined, 20);

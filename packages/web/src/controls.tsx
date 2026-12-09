@@ -1893,21 +1893,27 @@ function withUnpaintedHeldValues(
  * is not spent before it lands either: the replacement can be painted in a later commit than the
  * one that dropped focus, so a render with nothing to hand on to leaves the request outstanding.
  */
-function useChoiceListFocusHandoff(shared: SharedProps): {
+function useChoiceListFocusHandoff(
+  shared: SharedProps,
+  pending = false,
+): {
   readonly shared: SharedProps;
   readonly onListFocus: () => void;
 } {
   const restoreFocus = useRef(false);
   useEffect(() => {
-    if (!restoreFocus.current) return;
+    if (!restoreFocus.current || pending) return;
     const active = document.activeElement;
     const control = document.getElementById(shared.id);
     // Focus inside this binding's own affordance says the entry the reader was on is still
     // painted, so the hand-off is not due and a later render must still be able to make it.
     if (active !== null && control !== null && control.contains(active)) return;
     if (active === null || active === document.body) {
-      control?.focus();
-      if (control !== null && document.activeElement === control) restoreFocus.current = false;
+      if (control !== null) {
+        restoreFocus.current = false;
+        control.focus();
+        if (document.activeElement !== control) restoreFocus.current = true;
+      }
       return;
     }
     // The reader is on an element the page can name, so they moved on: there is nothing to hand
@@ -3145,8 +3151,13 @@ function AsyncChoice({
   // replace: an unreadable basis or an availability list must not revive an invisible filter.
   const [query, setQuery] = useState<string | undefined>(undefined);
   // This owner outlives the availability branch it can replace, so it is the one that can hand
-  // the keyboard on to the control that takes the branch's place.
-  const handoff = useChoiceListFocusHandoff(shared);
+  // the keyboard on to the control that takes the branch's place. The combobox input stays mounted
+  // and enabled while a refreshed page is in flight, so it accepts focus immediately; select and
+  // radio controls disable or replace their target until the refreshed page settles.
+  const handoff = useChoiceListFocusHandoff(
+    shared,
+    node.control !== 'combobox' && pages.readable && !pages.resolved && pages.error === undefined,
+  );
   const items = deduplicateOptionItems(pages.items);
   const heldValue =
     field.value === undefined || field.value === null || field.withheld === true
@@ -3222,11 +3233,12 @@ function AsyncChoice({
       <SearchableChoice
         node={node}
         field={field}
-        shared={shared}
+        shared={handoff.shared}
         {...(rowKey === undefined ? {} : { rowKey })}
         translate={translate}
         query={query}
         setQuery={setQuery}
+        onFocus={handoff.onListFocus}
       />
     );
   }
@@ -3336,6 +3348,7 @@ function SearchableChoice({
   translate,
   query,
   setQuery,
+  onFocus,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
@@ -3344,6 +3357,7 @@ function SearchableChoice({
   readonly translate: RenderTranslate;
   readonly query: string | undefined;
   readonly setQuery: (query: string | undefined) => void;
+  readonly onFocus?: () => void;
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
@@ -3484,7 +3498,10 @@ function SearchableChoice({
           ? { 'aria-activedescendant': `${shared.id}-option-${String(activeAt)}` }
           : {})}
         value={text}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          onFocus?.();
+          setOpen(true);
+        }}
         onChange={(event: ChangeEvent<HTMLInputElement>) => search(event.target.value)}
         onKeyDown={onKeyDown}
         onBlur={(event) => leave(event.relatedTarget)}
@@ -4065,7 +4082,10 @@ function HostListEntry({
   const display = useValueDisplay();
   const { nativeMultiSelect } = useHostActions();
   const write = useFieldWrite(field);
-  const handoff = useChoiceListFocusHandoff(shared);
+  const handoff = useChoiceListFocusHandoff(
+    shared,
+    pages.readable && !pages.resolved && pages.error === undefined,
+  );
   const items = deduplicateOptionItems(pages.items);
   const chosen = Array.isArray(field.value) ? field.value : [];
   const selected = items.flatMap((item, index) =>

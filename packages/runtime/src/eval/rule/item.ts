@@ -148,6 +148,7 @@ export function evaluateItemRule(
     // A scalar element has no member walk to strip it. Answer the row itself before its raw value
     // reaches an expression; a record row's own restriction is already carried by its cell walk.
     if (state.reader.isRedacted(ref)) {
+      state.reader.noteRedactedInput();
       results.push(outcomeResult(state, rule, 'DEFERRED'));
       clearRow(state);
       continue;

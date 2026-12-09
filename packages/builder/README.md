@@ -60,7 +60,9 @@ console.log(built.ok, store.canUndo());
 
 `getState()` returns an `AuthoringState` snapshot containing `document`, compiler `diagnostics`, `canUndo`, and `canRedo`. Putting `canUndo` and `canRedo` directly on the snapshot lets React's `useSyncExternalStore(store.subscribe, store.getState, store.getState)` update both the canvas and undo/redo buttons in one subscription. `store.canUndo()` and `store.canRedo()` expose the same flags for imperative code.
 
-Every committed `dispatch()` returns `effects`:
+`dispatch(command, context?)` applies a single command as one undo step, returns the previous state without pushing history or notifying listeners when the command leaves the document unchanged, or refuses without changing the document, history, or subscribers. `dispatchAll(commands, context?)` applies a sequence of commands atomically: an empty list (`[]`) or a non-empty batch that produces no net document change returns the previous state with no new history step or subscriber notification; if any command is refused, the entire batch rolls back; when every command succeeds with a net document change, the final document is checked and compiled once, committed as one undo/redo step, and subscribers are notified once.
+
+Every committed `dispatch()` or `dispatchAll()` returns `effects`:
 
 - `effects.truncated`: `true` when reaching `HISTORY_LIMIT` (200 steps) drops the oldest undo state.
 - `effects.coalesced`: `true` when rapid edits to the same slot (like typing message text or an expression) merge into one undo step.
@@ -171,7 +173,7 @@ In-progress mistakes (unfinished expressions, type errors, unresolved references
 
 ## Schema commands
 
-`dispatch()` takes an `AuthoringCommand` and returns either the updated state or an `AuthoringRefusal`. Use `parseCommand(value)` to validate untrusted command payloads outside a store (`{ ok: true, command }` or `{ ok: false, refusal }`).
+`dispatch(command, context?)` takes a single `AuthoringCommand` and returns either the updated state or an `AuthoringRefusal`. `dispatchAll(commands, context?)` applies an ordered list of commands atomically in one undo/redo step (for example, multi-command batches from `@azx-pbc/axiom-form-builder`'s `commandsForRule` or `commandsForInspectorChange(...).commands`), returning the previous state with no new history step or subscriber notification when the batch is empty or produces no net document change. Use `parseCommand(value)` to validate untrusted command payloads outside a store (`{ ok: true, command }` or `{ ok: false, refusal }`).
 
 | Command                 | What it changes                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

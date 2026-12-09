@@ -257,6 +257,55 @@ function declarationTreeOf(fields: readonly CompiledField[]): DeclarationTree {
   return tree;
 }
 
+/** Resolved redaction state shared by `createAccessWindow` and `createRedactionPredicate`. */
+interface RedactionState {
+  readonly redacted: ReadonlySet<string>;
+  readonly rowRedacted: ReadonlySet<string>;
+  readonly isRedacted: (ref: FieldRef) => boolean;
+}
+
+/**
+ * Derives declaration-wide and row-scoped redaction state once, including session-write
+ * lifting, array row-redaction collapse, and descendant inheritance through enclosing containers.
+ */
+function createRedactionState(
+  fields: readonly CompiledField[],
+  redactedRefs: readonly FieldRef[] | undefined,
+  sessionWrites: readonly FieldRef[] | undefined,
+): RedactionState {
+  const tree = declarationTreeOf(fields);
+  const redaction = redactionOf(fields, stillRedacted(fields, redactedRefs ?? [], sessionWrites));
+  const redacted = redactedFieldIds(fields, redaction.declarations);
+  // Every declaration a row-scoped redaction lands on, and every declaration that carries one: a
+  // container holding a row the server holds is not a value this device was given.
+  const rowRedacted = new Set<string>();
+  for (const fieldId of redaction.rowFields) {
+    for (const id of tree.enclosing.get(fieldId) ?? [fieldId]) rowRedacted.add(id);
+  }
+  const isRedacted = (ref: FieldRef): boolean => {
+    if (redacted.has(ref.fieldId)) return true;
+    const rowKey = ref.rowKey;
+    if (rowKey === undefined) return false;
+    return (tree.enclosing.get(ref.fieldId) ?? [ref.fieldId]).some((fieldId) =>
+      redaction.rows.has(fieldKey({ fieldId, rowKey })),
+    );
+  };
+  return { redacted, rowRedacted, isRedacted };
+}
+
+/**
+ * Single redaction predicate shared with `projectSubmissionWalk` when a caller supplies
+ * `SnapshotAccess` without an `AccessWindow`, ensuring identical descendant and row-scoped
+ * ancestor redaction inheritance across both doors.
+ */
+export function createRedactionPredicate(
+  fields: readonly CompiledField[],
+  redacted: readonly FieldRef[] | undefined,
+  sessionWrites: readonly FieldRef[] | undefined,
+): (ref: FieldRef) => boolean {
+  return createRedactionState(fields, redacted, sessionWrites).isRedacted;
+}
+
 /**
  * Resolves one evaluation's access answer.
  *
@@ -304,17 +353,11 @@ export function createAccessWindow(
   // whole declaration, because a list the server holds part of is not one this device may receive.
   // Resolve the session's own writes here too: this public door accepts the same `EvaluationInput`
   // as evaluation, so a direct window cannot disagree with the form about a written redaction.
-  const redaction = redactionOf(
+  const { redacted, rowRedacted, isRedacted } = createRedactionState(
     fields,
-    stillRedacted(fields, input.redacted ?? [], input.sessionWrites),
+    input.redacted,
+    input.sessionWrites,
   );
-  const redacted = redactedFieldIds(fields, redaction.declarations);
-  // Every declaration a row-scoped redaction lands on, and every declaration that carries one: a
-  // container holding a row the server holds is not a value this device was given.
-  const rowRedacted = new Set<string>();
-  for (const fieldId of redaction.rowFields) {
-    for (const id of tree.enclosing.get(fieldId) ?? [fieldId]) rowRedacted.add(id);
-  }
   const maskLifted: ReadonlySet<string> = overlay?.allowMaskedRead ?? new Set();
   // The caller's version is the third place the report's one host-supplied leaf enters, so it
   // crosses the same bound as the overlay and the request reader (`asAccessVersion`). Without
@@ -329,15 +372,6 @@ export function createAccessWindow(
     // A host may hold one row of a member rather than the whole declaration, so the redaction is
     // asked per reference (`[ACCESS-3.1.2]`).
     deliveryOf(access, isRedacted(ref), sessionWriteKeys.has(fieldKey(ref)));
-  /** Whether one reference is redacted: its declaration, an ancestor, or this very row. */
-  const isRedacted = (ref: FieldRef): boolean => {
-    if (redacted.has(ref.fieldId)) return true;
-    const rowKey = ref.rowKey;
-    if (rowKey === undefined) return false;
-    return (tree.enclosing.get(ref.fieldId) ?? [ref.fieldId]).some((fieldId) =>
-      redaction.rows.has(fieldKey({ fieldId, rowKey })),
-    );
-  };
   /** The own-level field-wide access a declaration states, before a per-row entry narrows it. */
   const ownAccess = (fieldId: string): FieldAccess =>
     projection.entries.get(fieldKey({ fieldId })) ?? resolve({ fieldId });

@@ -14,6 +14,7 @@ export interface PathQuestions {
   resolveCached(path: string): Resolved;
   noteWithheld(path: string): void;
   noteReadDenials(path: string): void;
+  noteRedactedInput(): void;
   rawPresence(path: string): Presence;
   read(path: string): Evaluated;
   walked(path: string): DeclaredPath | undefined;
@@ -41,6 +42,7 @@ export function presenceOf(questions: PathQuestions, path: string): Presence {
       questions.noteReadDenials(path);
       return questions.rawPresence(path);
     case 'redacted':
+      questions.noteRedactedInput();
       return 'redacted';
     case 'value': {
       // Presence is answered from the same validated read a value path gets, so a
