@@ -90,8 +90,12 @@ function isTerminalControl(code: number): boolean {
   );
 }
 
-/** Encodes C0, DEL, C1, and Unicode Bidi_Control code points as `<hex>` before stderr output. */
-function terminalText(value: string): string {
+/**
+ * Encodes C0, DEL, C1, and Unicode Bidi_Control code points as `<hex>` before stderr output.
+ * Mirrors `packages/compiler/src/cli/terminal.ts`; kept local because `examples/storybook` is
+ * a standalone composite project that does not depend on `examples/preview` or compiler internals.
+ */
+export function terminalText(value: string): string {
   let encoded = '';
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
@@ -117,10 +121,35 @@ function failServerError(response: ServerResponse, closed = false): void {
   }
 }
 
+export interface ActiveResources {
+  readonly openHandles: number;
+  readonly openStreams: number;
+  readonly totalOpened: number;
+}
+
+export interface StaticServerOptions {
+  /** Overrides file opening for deterministic handle-lifetime instrumentation. */
+  readonly openFile?: (resolvedPath: string) => Promise<FileHandle>;
+}
+
+export interface StaticServer {
+  readonly server: Server;
+  /** Snapshot of file handles and read streams currently held by this server instance. */
+  readonly activeResources: () => ActiveResources;
+}
+
+interface ResourceTracker {
+  readonly openFile: (resolvedPath: string) => Promise<FileHandle>;
+  readonly trackHandle: (handle: FileHandle) => void;
+  readonly closeHandle: (handle: FileHandle) => Promise<void>;
+  readonly trackStream: (handle: FileHandle, stream: ReadStream) => void;
+}
+
 async function handleRequest(
   requestUrl: string | undefined,
   response: ServerResponse,
   root: string,
+  tracker: ResourceTracker,
 ): Promise<void> {
   if (response.destroyed) return;
 
@@ -135,7 +164,7 @@ async function handleRequest(
     const handleToClose = activeHandle;
     activeHandle = undefined;
     if (handleToClose !== undefined) {
-      closingHandle = handleToClose.close().catch(() => {});
+      closingHandle = tracker.closeHandle(handleToClose);
     }
     const streamToDestroy = activeStream;
     activeStream = undefined;
@@ -148,7 +177,7 @@ async function handleRequest(
     const handleToClose = activeHandle;
     activeHandle = undefined;
     if (handleToClose !== undefined) {
-      closingHandle = handleToClose.close().catch(() => {});
+      closingHandle = tracker.closeHandle(handleToClose);
     }
     if (closingHandle !== undefined) {
       await closingHandle;
@@ -210,7 +239,9 @@ async function handleRequest(
 
   let stage: 'open' | 'stat' | 'stream' = 'open';
   try {
-    activeHandle = await open(resolvedPath, 'r');
+    const opened = await tracker.openFile(resolvedPath);
+    tracker.trackHandle(opened);
+    activeHandle = opened;
     if (isClosed()) {
       await closeActiveHandle();
       return;
@@ -237,6 +268,7 @@ async function handleRequest(
     // Ownership of the file descriptor transfers to the read stream (`autoClose: true`).
     activeHandle = undefined;
     activeStream = stream;
+    tracker.trackStream(handleForStream, stream);
     stream.once('close', () => {
       if (activeStream === stream) activeStream = undefined;
     });
@@ -275,14 +307,51 @@ async function handleRequest(
 }
 
 /** Creates a static HTTP server strictly contained within `root`. */
-export function createStaticServer(root: string): Server {
+export function createStaticServer(root: string, options?: StaticServerOptions): StaticServer {
   const resolvedRoot = path.resolve(root);
-  return createServer((request, response) => {
-    handleRequest(request.url, response, resolvedRoot).catch((error: unknown) => {
+  const openFile = options?.openFile ?? ((filePath: string) => open(filePath, 'r'));
+  const openHandles = new Set<FileHandle>();
+  const openStreams = new Set<ReadStream>();
+  let totalOpened = 0;
+
+  const tracker: ResourceTracker = {
+    openFile,
+    trackHandle(handle: FileHandle): void {
+      totalOpened += 1;
+      openHandles.add(handle);
+    },
+    closeHandle(handle: FileHandle): Promise<void> {
+      return handle
+        .close()
+        .catch(() => {})
+        .finally(() => {
+          openHandles.delete(handle);
+        });
+    },
+    trackStream(handle: FileHandle, stream: ReadStream): void {
+      openStreams.add(stream);
+      stream.once('close', () => {
+        openStreams.delete(stream);
+        openHandles.delete(handle);
+      });
+    },
+  };
+
+  const server = createServer((request, response) => {
+    handleRequest(request.url, response, resolvedRoot, tracker).catch((error: unknown) => {
       reportServerError('request', request.url ?? '/', error);
       failServerError(response);
     });
   });
+
+  return {
+    server,
+    activeResources: () => ({
+      openHandles: openHandles.size,
+      openStreams: openStreams.size,
+      totalOpened,
+    }),
+  };
 }
 
 function isDirectEntry(): boolean {
@@ -296,7 +365,7 @@ function isDirectEntry(): boolean {
 }
 
 if (isDirectEntry()) {
-  const server = createStaticServer(ROOT);
+  const { server } = createStaticServer(ROOT);
   server.listen(PORT, HOST, () => {
     // Playwright's `webServer` waits for `/index.json`; the line below is for a human running it
     // by hand.

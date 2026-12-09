@@ -1230,4 +1230,223 @@ describe('paramsWithheld separates access redaction from server-tier DEFERRED co
     expect(itemById.get('g_fold_redacted_array')?.params).toBeUndefined();
     expect(itemById.get('g_fold_redacted_array')?.paramsWithheld).toBe(true);
   });
+
+  it('keeps paramsWithheld invariant to rule declaration order for cached required_in and rule_ok folds while omitting it for server-tier compute folds', () => {
+    const foldFields = [
+      { fieldId: 'f_redacted', primitive: 'string', control: 'text' },
+      { fieldId: 'f_seed', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_server_val', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_target', primitive: 'string', control: 'text' },
+      { fieldId: 'f_server_target', primitive: 'string', control: 'text' },
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_row_id' },
+        fields: [
+          { fieldId: 'f_row_id', primitive: 'string', control: 'text' },
+          { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+        ],
+      },
+    ] as const;
+    const foldLayout = [
+      {
+        kind: 'step',
+        stepId: 's_redacted',
+        titleKey: 'step.redacted',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_target', colSpan: 1 }],
+      },
+      {
+        kind: 'step',
+        stepId: 's_server',
+        titleKey: 'step.server',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_server_target', colSpan: 1 }],
+      },
+    ] as const;
+
+    const redactedCondition: ExprNode = {
+      kind: 'compare',
+      op: '>=',
+      args: [{ kind: 'call', op: 'len', args: [path('f_redacted')] }, int(1)],
+    };
+    const serverComputeCondition: ExprNode = {
+      kind: 'compare',
+      op: '>',
+      args: [path('f_server_val'), int(0)],
+    };
+    const rowSecretCondition: ExprNode = {
+      kind: 'compare',
+      op: '>=',
+      args: [{ kind: 'call', op: 'len', args: [path('$it.f_row_secret')] }, int(1)],
+    };
+
+    const serverComputeRule = {
+      ruleId: 'r_compute_server',
+      kind: 'compute',
+      scope: 'field',
+      fieldId: 'f_server_val',
+      evaluateOn: 'server',
+      expr: { kind: 'call', op: '*', args: [path('f_seed'), int(2)] },
+    } as const;
+    const requiredRedacted = {
+      ruleId: 'r_req_redacted',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_target',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'required.target',
+      expr: redactedCondition,
+    } as const;
+    const requiredServer = {
+      ruleId: 'r_req_server',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_server_target',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'required.server_target',
+      expr: serverComputeCondition,
+    } as const;
+    const validateRedacted = {
+      ruleId: 'r_check_redacted',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_target',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.target',
+      expr: redactedCondition,
+    } as const;
+    const validateServer = {
+      ruleId: 'r_check_server',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_server_target',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.server_target',
+      expr: serverComputeCondition,
+    } as const;
+    const validateItemRedacted = {
+      ruleId: 'r_item_redacted',
+      kind: 'validate',
+      scope: 'item',
+      fieldId: 'f_rows',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.row_secret',
+      expr: rowSecretCondition,
+    } as const;
+
+    const gateWithParam = (param: ExprNode) =>
+      ({
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'gate.blocked',
+        expr: bool(true),
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'g_fold',
+              messageKey: 'gate.item.fold',
+              expr: bool(false),
+              params: { pending: param },
+            },
+          ],
+        },
+      }) as const;
+
+    const evalGateItem = (rules: CompiledSchema['rules']) => {
+      const foldSchema: CompiledSchema = {
+        schemaId: 'params_withheld_fold_order',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [...foldFields],
+        layout: [...foldLayout],
+        rules: [...(rules ?? [])],
+      };
+      const report = evaluate(
+        foldSchema,
+        {
+          values: {
+            f_seed: 3,
+            f_target: 'x',
+            f_server_target: 'y',
+            f_rows: [{ f_row_id: 'r1', f_row_secret: 'classified' }],
+          },
+          redacted: [{ fieldId: 'f_redacted' }, { fieldId: 'f_row_secret', rowKey: 'r1' }],
+        },
+        { tier: 'client' },
+      );
+      expect(REPORT_VALIDATOR.validate(report).valid).toBe(true);
+      const gateReport = report.gates?.['r_gate'];
+      if (gateReport === undefined || !('items' in gateReport)) {
+        throw new Error('expected active gate report');
+      }
+      return gateReport.items.find((item) => item.itemId === 'g_fold');
+    };
+
+    const reqRedactedGate = gateWithParam({
+      kind: 'call',
+      op: 'required_in',
+      args: [str('s_redacted')],
+    });
+    expect(evalGateItem([requiredRedacted, reqRedactedGate])?.paramsWithheld).toBe(true);
+    expect(evalGateItem([reqRedactedGate, requiredRedacted])?.paramsWithheld).toBe(true);
+
+    const ruleOkRedactedGate = gateWithParam({
+      kind: 'call',
+      op: 'rule_ok',
+      args: [str('r_check_redacted')],
+    });
+    expect(evalGateItem([validateRedacted, ruleOkRedactedGate])?.paramsWithheld).toBe(true);
+    expect(evalGateItem([ruleOkRedactedGate, validateRedacted])?.paramsWithheld).toBe(true);
+
+    const ruleOkItemRedactedGate = gateWithParam({
+      kind: 'call',
+      op: 'rule_ok',
+      args: [str('r_item_redacted')],
+    });
+    expect(evalGateItem([validateItemRedacted, ruleOkItemRedactedGate])?.paramsWithheld).toBe(true);
+    expect(evalGateItem([ruleOkItemRedactedGate, validateItemRedacted])?.paramsWithheld).toBe(true);
+
+    // Server-tier compute control: both declaration orders omit paramsWithheld.
+    const reqServerGate = gateWithParam({
+      kind: 'call',
+      op: 'required_in',
+      args: [str('s_server')],
+    });
+    const reqServerFoldedFirst = evalGateItem([serverComputeRule, requiredServer, reqServerGate]);
+    const reqServerGateFirst = evalGateItem([serverComputeRule, reqServerGate, requiredServer]);
+    expect(reqServerFoldedFirst?.params).toBeUndefined();
+    expect(Object.hasOwn(reqServerFoldedFirst ?? {}, 'paramsWithheld')).toBe(false);
+    expect(reqServerGateFirst?.params).toBeUndefined();
+    expect(Object.hasOwn(reqServerGateFirst ?? {}, 'paramsWithheld')).toBe(false);
+
+    const ruleOkServerGate = gateWithParam({
+      kind: 'call',
+      op: 'rule_ok',
+      args: [str('r_check_server')],
+    });
+    const ruleOkServerFoldedFirst = evalGateItem([
+      serverComputeRule,
+      validateServer,
+      ruleOkServerGate,
+    ]);
+    const ruleOkServerGateFirst = evalGateItem([
+      serverComputeRule,
+      ruleOkServerGate,
+      validateServer,
+    ]);
+    expect(ruleOkServerFoldedFirst?.params).toBeUndefined();
+    expect(Object.hasOwn(ruleOkServerFoldedFirst ?? {}, 'paramsWithheld')).toBe(false);
+    expect(ruleOkServerGateFirst?.params).toBeUndefined();
+    expect(Object.hasOwn(ruleOkServerGateFirst ?? {}, 'paramsWithheld')).toBe(false);
+  });
 });

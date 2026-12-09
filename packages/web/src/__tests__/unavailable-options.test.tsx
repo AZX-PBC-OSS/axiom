@@ -835,7 +835,9 @@ describe('a host page that marks an item unavailable', () => {
     expect(document.activeElement).toBe(combobox);
 
     // Resolving the pending request with all-available options keeps focus on the combobox input.
-    pending[0]?.({
+    const first = pending[0];
+    if (first === undefined) throw new Error('expected first refresh request');
+    first({
       items: [
         { value: 'a', labelKey: 'l.a' },
         { value: 'b', labelKey: 'l.b' },
@@ -851,7 +853,9 @@ describe('a host page that marks an item unavailable', () => {
     await settleOptions();
     expect(pending).toHaveLength(2);
     expect(document.activeElement).toBe(combobox);
-    pending[1]?.({
+    const second = pending[1];
+    if (second === undefined) throw new Error('expected second refresh request');
+    second({
       items: [{ value: 'b', labelKey: 'l.b', available: false }],
       nextCursor: null,
     });
@@ -865,11 +869,17 @@ describe('a host page that marks an item unavailable', () => {
     expect(document.activeElement).toBe(document.body);
     fireEvent.change(driver, { target: { value: 'fourth' } });
     await settleOptions();
-    pending[2]?.({
+    expect(pending).toHaveLength(3);
+    const third = pending[2];
+    if (third === undefined) throw new Error('expected third refresh request');
+    third({
       items: [{ value: 'a', labelKey: 'l.a' }],
       nextCursor: null,
     });
     await settleOptions();
+    expect(wrapperOf('f_value').querySelector('input[role="combobox"]')).toBeInstanceOf(
+      HTMLInputElement,
+    );
     expect(document.activeElement).toBe(document.body);
   });
 

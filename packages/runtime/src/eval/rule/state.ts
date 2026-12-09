@@ -26,6 +26,12 @@ export interface RuleEvaluation {
    * active (`RULES-2.1.8`). Stays off sealed `RuleResult` to preserve `reportHash` stability.
    */
   readonly overridden?: ReadonlySet<RuleResult>;
+  /**
+   * Whether evaluating this rule observed a host-redacted binding (`[ACCESS-3.1.2]`), distinct
+   * from a server-tier compute deferral. Re-stated when a cached outcome is consumed by a rule
+   * fold so `paramsWithheld` does not depend on rule declaration order.
+   */
+  readonly redacted?: true;
 }
 
 /**

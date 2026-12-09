@@ -5,6 +5,7 @@ import {
   evaluateGate,
   evaluateSubmission,
   exportSubmission,
+  fieldKey,
   signatureBinding,
   submissionVerdict,
   toSubmissionInput,
@@ -1515,5 +1516,256 @@ describe('declaration-aware heldValues merge, rowManifest, and write authority',
         expect(hiddenRefusal.refusal.cause.write.rowKey).toBeUndefined();
       }
     }
+  });
+
+  it('reconciles nested natural-keyed arrays with read_only keys within their enclosing row without authorizing sibling rows or new keys', () => {
+    const naturalLines = {
+      fieldId: 'f_lines',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_code' },
+      fields: [
+        { fieldId: 'f_code', primitive: 'string', control: 'text' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      ],
+    } as const;
+    const nestedSchema: CompiledSchema = {
+      schemaId: 'nested_natural_read_only_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }, naturalLines],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_only' },
+      { fieldId: 'f_qty', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_only' },
+    ];
+    const held = {
+      f_rows: [
+        {
+          f_item: 'A',
+          f_lines: [{ f_code: 'k1', f_qty: 2, f_note: 'server-a' }],
+        },
+        {
+          f_item: 'B',
+          f_lines: [{ f_code: 'k2', f_qty: 5, f_note: 'server-b' }],
+        },
+      ],
+    };
+    const engine = createEngine(nestedSchema, {
+      input: { values: held, access: entries },
+      identity: { f_rows: ['id_a', 'id_b'] },
+      ports: { idFactory: () => 'minted' },
+    });
+    const exported = engine.tryExportSubmission({ writableOnly: true });
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    expect(exported.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 2 }] },
+      { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 5 }] },
+    ]);
+
+    const accepted = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 3 }] },
+            { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 6 }] },
+          ],
+        },
+        rowManifest: exported.rowManifest,
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    if (accepted.outcome !== 'evaluated') throw new Error(JSON.stringify(accepted.refusal));
+    expect(accepted.input.values['f_rows']).toEqual([
+      { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 3, f_note: 'server-a' }] },
+      { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 6, f_note: 'server-b' }] },
+    ]);
+
+    // A key held under enclosing row id_a must never authorize writing that key under id_b.
+    const crossRow = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            { f_item: 'A', f_lines: [{ f_code: 'k1', f_qty: 2 }] },
+            { f_item: 'B', f_lines: [{ f_code: 'k1', f_qty: 9 }] },
+          ],
+        },
+        rowManifest: { f_rows: ['id_a', 'id_b'] },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(crossRow).toMatchObject({
+      outcome: 'refused',
+      refusal: {
+        code: 'ACCESS_DENIED',
+        path: '$.values.f_rows[1].f_lines[0].f_code',
+      },
+    });
+
+    // A genuinely new read_only natural key at nested depth is still refused.
+    const newNestedKey = evaluateSubmission(
+      nestedSchema,
+      {
+        values: {
+          f_rows: [
+            {
+              f_item: 'A',
+              f_lines: [
+                { f_code: 'k1', f_qty: 2 },
+                { f_code: 'k_new', f_qty: 1 },
+              ],
+            },
+            { f_item: 'B', f_lines: [{ f_code: 'k2', f_qty: 5 }] },
+          ],
+        },
+        rowManifest: { f_rows: ['id_a', 'id_b'] },
+      },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a', 'id_b']]]) },
+    );
+    expect(newNestedKey).toMatchObject({
+      outcome: 'refused',
+      refusal: {
+        code: 'ACCESS_DENIED',
+        path: '$.values.f_rows[0].f_lines[1].f_code',
+      },
+    });
+  });
+
+  it('withholds nested assigned arrays holding protected members from writableOnly exports so admission accepts and preserves held rows', () => {
+    const nestedAssignedSchema: CompiledSchema = {
+      schemaId: 'nested_assigned_writable_round_trip',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_sub',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [
+                { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_sub_qty', primitive: 'integer', control: 'integer' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_sub', access: 'read_write' },
+      { fieldId: 'f_sub_note', access: 'read_only' },
+      { fieldId: 'f_sub_qty', access: 'read_write' },
+    ];
+    const held = {
+      f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] }],
+    };
+    const engine = createEngine(nestedAssignedSchema, {
+      input: { values: held, access: entries },
+      identity: { f_rows: ['id_a'] },
+      ports: { idFactory: () => 'minted' },
+    });
+    engine.setValue({ fieldId: 'f_item', rowKey: 'id_a' }, 'A2', 'user');
+
+    const exported = engine.tryExportSubmission({ writableOnly: true });
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    expect(exported.values['f_rows']).toEqual([{ f_item: 'A2' }]);
+    expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_sub', rowKey: 'id_a' })]);
+
+    const admitted = evaluateSubmission(
+      nestedAssignedSchema,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+      { identity: new Map([['f_rows', ['id_a']]]) },
+    );
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_rows']).toEqual([
+      { f_item: 'A2', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] },
+    ]);
+  });
+
+  it('collapses unquotable natural row keys on WRITE_UNRECORDED and directs hosts to attest each written row reference', () => {
+    const secretKey = 'SECRET-KEY-987';
+    const schema: CompiledSchema = {
+      schemaId: 'write_unrecorded_collapsed_natural_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'write_only' },
+      { fieldId: 'f_qty', access: 'read_write' },
+    ];
+    const refused = evaluateSubmission(
+      schema,
+      { values: { f_lines: [{ f_code: secretKey, f_qty: 1 }] } },
+      { tier: 'server' },
+      {},
+      { kind: 'access', entries },
+    );
+    expect(refused.outcome).toBe('refused');
+    if (refused.outcome === 'refused') {
+      expect(refused.refusal.code).toBe('WRITE_UNRECORDED');
+      expect(JSON.stringify(refused.refusal)).not.toContain(secretKey);
+      expect(refused.refusal.cause).toEqual({
+        kind: 'session-write',
+        ref: { fieldId: 'f_code' },
+        access: 'write_only',
+      });
+      expect(refused.refusal.detail).toContain('{ fieldId, rowKey }');
+      expect(refused.refusal.detail).toContain('authority.sessionWrites');
+      expect(refused.refusal.detail).not.toContain('list it in');
+    }
+
+    // Attesting the row reference resolves the refusal.
+    const accepted = evaluateSubmission(
+      schema,
+      { values: { f_lines: [{ f_code: secretKey, f_qty: 1 }] } },
+      { tier: 'server' },
+      { sessionWrites: [{ fieldId: 'f_code', rowKey: secretKey }] },
+      { kind: 'access', entries },
+    );
+    expect(accepted.outcome).toBe('evaluated');
   });
 });

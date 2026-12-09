@@ -68,14 +68,17 @@ export type SubmissionDecision =
 /**
  * Decides one submission's verdict for the record an untrusted body states.
  *
- * This door takes exactly the same arguments and the same stance as `evaluateSubmission` — the
- * body, the environment, the host's `authority`, the `trust` it states and the same
- * `FormStateOptions` — and runs the same admission, so a body cannot be admissible here and
- * refused there. The body is the principal's answers: a body that states `context`, `overlay`,
- * `access`, `redacted` or `sessionWrites` is refused at `$.<member>` unless the stance is
- * `trusted-host`, which states that the caller constructed the document (a stored record, a
- * vector, a test) rather than forwarding a request. The safe default is `unstated`: it admits
- * no body-supplied host fact and claims no write check, and the answer says so.
+ * This door takes the same arguments and stance as `evaluateSubmission` (the body, the
+ * environment, the host's `authority`, the `trust` it states, and the same `FormStateOptions`)
+ * and runs the same admission for every untrusted-body stance (`unstated`, `access`, `verified`),
+ * refusing body-supplied host facts (`context`, `overlay`, `access`, `redacted`, `sessionWrites`)
+ * at `$.<member>`. The one intentional two-door difference is `{ kind: 'trusted-host' }`:
+ * `submissionVerdict` treats a `trusted-host` body as a host-constructed `EvaluationInput`
+ * (allowing stored records, vectors, and tests to carry their own host members while refusing
+ * duplicate entries in `authority`), whereas `evaluateSubmission` always requires host facts in
+ * `authority` (see `docs/integration/host-a-form.md` and `docs/integration/adoption-limits.md`).
+ * The safe default is `unstated`: it admits no body-supplied host fact and claims no write check,
+ * and the answer says so.
  *
  * A stated `kind: 'access'` stance judges every value the body carries with `checkWrite` before
  * the evaluation, so a forged `read_only` value is `REFUSED` rather than folded into `SUBMIT`.

@@ -453,6 +453,7 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
       throw new AxiomError('ENGINE_ERROR', `undeclared field: ${path}`, path);
     }
     const resolved = resolveRows(this, walked, path.split('.'));
+    if (resolved.kind === 'redacted') this.noteRedactedInput();
     return evaluatedOf(this, path, resolved);
   }
 

@@ -81,11 +81,15 @@ export function evaluateRuleOnce(state: EvaluationState, rule: CompiledRule): Ru
   // reports its own scope's row, which for every other scope is none.
   // An item-scope rule sets the row it is working on itself.
   clearRow(state);
+  const redactedMark = state.reader.redactedMark();
   try {
     const evaluated = evaluateRuleSafely(state, rule);
-    state.ruleOutcomes.set(rule, evaluated);
+    const recordedEvaluation: RuleEvaluation = state.reader.redactedSince(redactedMark)
+      ? { ...evaluated, redacted: true }
+      : evaluated;
+    state.ruleOutcomes.set(rule, recordedEvaluation);
     state.ruleDiagnostics.set(rule.ruleId, recorded);
-    return evaluated;
+    return recordedEvaluation;
   } finally {
     state.currentRule = previousRule;
     restoreRow(state, previousRow);
@@ -505,6 +509,23 @@ function evalNode(state: EvaluationState, node: ExprNode): Evaluated {
   return state.evaluator.evaluate(node);
 }
 
+/**
+ * Reads or evaluates one rule's outcome on behalf of a rule fold (`rule_ok`, `rule_ok_in`,
+ * `required_in`, `no_blocking`, `no_blocking_in`).
+ *
+ * A cached hit performs no field reads of its own; re-stating `noteRedactedInput()` when the
+ * cached evaluation observed host redaction keeps `paramsWithheld` invariant to rule declaration
+ * order without flagging server-tier compute deferrals.
+ */
+export function evaluateFoldedRule(state: EvaluationState, rule: CompiledRule): RuleEvaluation {
+  const cached = state.ruleOutcomes.get(rule);
+  if (cached !== undefined) {
+    if (cached.redacted) state.reader.noteRedactedInput();
+    return cached;
+  }
+  return evaluateRuleOnce(state, rule);
+}
+
 /** The rule's outcome for this evaluation. */
 export function outcomeOfRuleId(state: EvaluationState, ruleId: string): Outcome {
   const rule = state.prepared.ruleById.get(ruleId);
@@ -516,7 +537,7 @@ export function outcomeOfRuleId(state: EvaluationState, ruleId: string): Outcome
   // condition no one can satisfy (`RULES-2.1.10`). The rule's own result stays in the report
   // as a fact about the record; this fold is the answer about the visible form.
   if (!isRelevantRule(state, rule)) return 'PASS';
-  return andAll(evaluateRuleOnce(state, rule).results.map((result) => result.status));
+  return andAll(evaluateFoldedRule(state, rule).results.map((result) => result.status));
 }
 
 /**
@@ -559,7 +580,7 @@ export function noBlockingFor(state: EvaluationState, kind: string): boolean {
     if (rule === state.currentRule) continue;
     // The same classification the report's status folds (`RULES-1.1.9`): a `FAIL` that states
     // a branch blocks nothing, while an undecided result blocks because nothing was decided.
-    if (evaluateRuleOnce(state, rule).results.some(isBlocking)) return false;
+    if (evaluateFoldedRule(state, rule).results.some(isBlocking)) return false;
   }
   return true;
 }

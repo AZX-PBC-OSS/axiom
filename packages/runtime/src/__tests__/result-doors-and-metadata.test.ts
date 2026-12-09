@@ -1001,6 +1001,40 @@ describe('findUnattestedWriteOnly collects all unattested write_only claims in o
     });
     expect(refusals).toEqual([]);
   });
+
+  it('never discloses a write_only natural row key in returned refs or detail', () => {
+    const secretKey = 'SECRET-NATURAL-42';
+    const refusals = findUnattestedWriteOnly(WRITE_ONLY_SCHEMA, {
+      values: {
+        f_items: [{ f_id: secretKey, f_code: 'c1' }],
+      },
+      access: [
+        { fieldId: 'f_items', access: 'read_write' },
+        { fieldId: 'f_id', access: 'write_only' },
+        { fieldId: 'f_code', access: 'write_only' },
+      ],
+    });
+
+    expect(refusals).toHaveLength(2);
+    expect(JSON.stringify(refusals)).not.toContain(secretKey);
+    expect(refusals.map((r) => ({ code: r.code, path: r.path, ref: r.ref }))).toEqual([
+      {
+        code: 'WRITE_UNRECORDED',
+        path: '$.values.f_items[0].f_id',
+        ref: { fieldId: 'f_id' },
+      },
+      {
+        code: 'WRITE_UNRECORDED',
+        path: '$.values.f_items[0].f_code',
+        ref: { fieldId: 'f_code' },
+      },
+    ]);
+    for (const refusal of refusals) {
+      expect(refusal.detail).toContain('{ fieldId, rowKey }');
+      expect(refusal.detail).toContain('sessionWrites');
+      expect(refusal.detail).not.toContain('list it in');
+    }
+  });
 });
 
 describe('Gate metadata: FormBlocker.fields, GateEvaluation.ruleHash, and closed GateRefusal', () => {

@@ -9,7 +9,7 @@ import { rowKeyToken, toWireValue, wireDeclarationOf } from '../../model/wire.js
 import { rowKeyOfItem } from '../addressing.js';
 import type { Presence } from '../expr/value.js';
 import { admissionOutcome, isBlocking } from '../seal.js';
-import { evaluateRuleOnce, isRelevantRule } from './execution.js';
+import { evaluateFoldedRule, isRelevantRule } from './execution.js';
 import type { EvaluationState } from './state.js';
 
 /**
@@ -121,12 +121,12 @@ export function rulesInStep(
 
 /** One rule's folded outcome across every row it produced. */
 function foldOf(state: EvaluationState, rule: CompiledRule): Outcome {
-  return andAll(evaluateRuleOnce(state, rule).results.map((result) => result.status));
+  return andAll(evaluateFoldedRule(state, rule).results.map((result) => result.status));
 }
 
 /** One rule's folded *admission* outcome across every row it produced, `RULES-1.1.5`. */
 function admissionOf(state: EvaluationState, rule: CompiledRule): Outcome {
-  return andAll(evaluateRuleOnce(state, rule).results.map(admissionOutcome));
+  return andAll(evaluateFoldedRule(state, rule).results.map(admissionOutcome));
 }
 
 /**
@@ -156,7 +156,7 @@ export function noBlockingIn(state: EvaluationState, stepId: string, op: string)
   for (const rule of rulesInStep(state.compiled, stepId, state.currentRule, op)) {
     if ((rule.severity ?? 'block') !== 'block') continue;
     if (!isRelevantRule(state, rule)) continue;
-    if (evaluateRuleOnce(state, rule).results.some(isBlocking)) return false;
+    if (evaluateFoldedRule(state, rule).results.some(isBlocking)) return false;
   }
   return true;
 }
@@ -299,7 +299,7 @@ function requiredRuleOutcome(state: EvaluationState, rule: CompiledRule): Outcom
     const path = state.reader.declarationPathOf(member);
     return presenceOutcome(state, state.reader.presence(path), { fieldId: member });
   }
-  const results = evaluateRuleOnce(state, rule).results;
+  const results = evaluateFoldedRule(state, rule).results;
   if (results.length === 0) return 'PASS';
   if (results.some((result) => result.rowKey === undefined)) {
     const status = andAll(results.map((result) => result.status));

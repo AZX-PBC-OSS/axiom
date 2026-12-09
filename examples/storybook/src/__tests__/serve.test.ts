@@ -1,46 +1,40 @@
-import { readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, open, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createStaticServer } from '../../e2e/serve.js';
-
-function hasRawTerminalControl(text: string): boolean {
-  for (const character of text) {
-    const code = character.codePointAt(0) ?? 0;
-    if (
-      code <= 0x1f ||
-      (code >= 0x7f && code <= 0x9f) ||
-      code === 0x061c ||
-      code === 0x200e ||
-      code === 0x200f ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function countOpenFileDescriptors(): number | undefined {
-  for (const fdDir of ['/dev/fd', '/proc/self/fd']) {
-    try {
-      return readdirSync(fdDir).length;
-    } catch {
-      // Try the next POSIX descriptor table.
-    }
-  }
-  return undefined;
-}
+import { createStaticServer, terminalText } from '../../e2e/serve.js';
+import type { StaticServer, StaticServerOptions } from '../../e2e/serve.js';
 
 interface HttpResult {
   readonly status: number;
   readonly contentType: string | undefined;
   readonly body: string;
 }
+
+const EXPECTED_PATH_CONTROLS: readonly (readonly [string, string])[] = [
+  ['\u0007', '<07>'],
+  ['\u001b', '<1b>'],
+  ['\u000d', '<0d>'],
+  ['\u000a', '<0a>'],
+  ['\u007f', '<7f>'],
+  ['\u0085', '<85>'],
+  ['\u009b', '<9b>'],
+  ['\u061c', '<61c>'],
+  ['\u200e', '<200e>'],
+  ['\u200f', '<200f>'],
+  ['\u202a', '<202a>'],
+  ['\u202e', '<202e>'],
+  ['\u2066', '<2066>'],
+  ['\u2069', '<2069>'],
+];
+
+const CLI_PARITY_CONTROLS: readonly (readonly [string, string])[] = [
+  ['\u0000', '<00>'],
+  ...EXPECTED_PATH_CONTROLS,
+];
 
 async function listenEphemeral(server: Server): Promise<number> {
   await new Promise<void>((resolve, reject) => {
@@ -66,6 +60,33 @@ async function closeServer(server: Server): Promise<void> {
   });
 }
 
+async function withStaticServer<T>(
+  rootDir: string,
+  run: (context: { readonly staticServer: StaticServer; readonly port: number }) => Promise<T>,
+  options?: StaticServerOptions,
+): Promise<T> {
+  const staticServer = createStaticServer(rootDir, options);
+  const port = await listenEphemeral(staticServer.server);
+  try {
+    return await run({ staticServer, port });
+  } finally {
+    await closeServer(staticServer.server);
+  }
+}
+
+async function captureStderr<T>(run: (lines: readonly string[]) => Promise<T>): Promise<T> {
+  const stderrLines: string[] = [];
+  const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    return true;
+  });
+  try {
+    return await run(stderrLines);
+  } finally {
+    stderrSpy.mockRestore();
+  }
+}
+
 function rawGet(port: number, rawPath: string): Promise<HttpResult> {
   return new Promise<HttpResult>((resolve, reject) => {
     let result: HttpResult | undefined;
@@ -75,6 +96,8 @@ function rawGet(port: number, rawPath: string): Promise<HttpResult> {
         resolve(result);
       }
     };
+    // `agent: false` disables keep-alive pooling so `req` emits `close` as soon as this single
+    // response ends; a pooled keep-alive agent would leave `closed` unset until socket timeout.
     const req = request(
       { host: '127.0.0.1', port, path: rawPath, method: 'GET', agent: false },
       (response) => {
@@ -130,34 +153,46 @@ function abortOnFirstChunk(port: number, rawPath: string): Promise<number> {
   });
 }
 
-function abortBeforeFirstChunk(
+function abortAfterOpen(
   server: Server,
   port: number,
   rawPath: string,
+  setOnOpened: (handler: (() => Promise<void>) | undefined) => void,
 ): Promise<{ readonly headersSentAtClose: boolean; readonly response: ServerResponse }> {
   return new Promise((resolve, reject) => {
     let clientClosed = false;
     let serverClosed = false;
     let headersSentAtClose = false;
     let serverResponse: ServerResponse | undefined;
+    let resolveServerClosed: (() => void) | undefined;
+    const serverClosedPromise = new Promise<void>((done) => {
+      resolveServerClosed = done;
+    });
 
     const finish = (): void => {
       if (clientClosed && serverClosed && serverResponse !== undefined) {
+        setOnOpened(undefined);
         resolve({ headersSentAtClose, response: serverResponse });
       }
     };
 
     const req = request({ host: '127.0.0.1', port, path: rawPath, method: 'GET', agent: false });
 
+    setOnOpened(async () => {
+      // Destroy the client socket right after `open()` acquires the real `FileHandle` and wait
+      // for the server response to register the abort before handing the handle back.
+      req.destroy();
+      await serverClosedPromise;
+    });
+
     server.once('request', (_request, response) => {
       serverResponse = response;
       response.once('close', () => {
         headersSentAtClose = response.headersSent;
         serverClosed = true;
+        resolveServerClosed?.();
         finish();
       });
-      // Destroy the client connection while `handleRequest` is suspended before `writeHead`/`pipe`.
-      req.destroy();
     });
 
     req.on('error', () => {
@@ -168,6 +203,7 @@ function abortBeforeFirstChunk(
       finish();
     });
     req.once('response', () => {
+      setOnOpened(undefined);
       reject(new Error('expected cancellation before response headers arrived'));
     });
     req.end();
@@ -177,7 +213,7 @@ function abortBeforeFirstChunk(
 describe('the Storybook static server path and symlink containment', () => {
   let workspace = '';
   let root = '';
-  let server: Server | undefined;
+  let staticServer: StaticServer | undefined;
   let port = 0;
 
   beforeAll(async () => {
@@ -205,13 +241,13 @@ describe('the Storybook static server path and symlink containment', () => {
     await symlink(path.join(root, 'loop-b'), path.join(root, 'loop-a'));
     await symlink(path.join(root, 'loop-a'), path.join(root, 'loop-b'));
 
-    server = createStaticServer(root);
-    port = await listenEphemeral(server);
+    staticServer = createStaticServer(root);
+    port = await listenEphemeral(staticServer.server);
   });
 
   afterAll(async () => {
-    if (server !== undefined) {
-      await closeServer(server);
+    if (staticServer !== undefined) {
+      await closeServer(staticServer.server);
     }
     if (workspace !== '') {
       await rm(workspace, { recursive: true, force: true });
@@ -275,12 +311,7 @@ describe('the Storybook static server path and symlink containment', () => {
   });
 
   it('returns 500 and logs operational filesystem errors instead of masking them as 404', async () => {
-    const stderrLines: string[] = [];
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-      return true;
-    });
-    try {
+    await captureStderr(async (stderrLines) => {
       const failed = await rawGet(port, '/loop-a');
       expect(failed.status).toBe(500);
       expect(failed.body).toBe('internal server error');
@@ -294,55 +325,92 @@ describe('the Storybook static server path and symlink containment', () => {
         contentType: 'text/html; charset=utf-8',
         body: '<h1>storybook</h1>',
       });
-    } finally {
-      stderrSpy.mockRestore();
-    }
+    });
   });
 
   it('escapes terminal and bidi controls in stderr diagnostics for failing request paths', async () => {
-    const stderrLines: string[] = [];
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-      return true;
-    });
-    try {
+    await captureStderr(async (stderrLines) => {
       // Exceeds POSIX NAME_MAX (255 bytes) so `realpath` fails with ENAMETOOLONG and includes
       // the decoded path in both the server diagnostic and Node's error message.
-      const hostilePath = `/%1b%5B2J%0d%0a%7f%c2%9b%d8%9c%e2%80%ae%e2%81%a6${'a'.repeat(300)}`;
-      const failed = await rawGet(port, hostilePath);
+      const hostileSegment =
+        `${EXPECTED_PATH_CONTROLS.map(([raw]) => (raw === '\u001b' ? `${raw}[2J` : raw)).join('')}` +
+        'a'.repeat(300);
+      const expectedEncodedSegment =
+        '<07><1b>[2J<0d><0a><7f><85><9b><61c><200e><200f><202a><202e><2066><2069>' +
+        'a'.repeat(300);
+      const failed = await rawGet(port, `/${encodeURIComponent(hostileSegment)}`);
       expect(failed.status).toBe(500);
       expect(failed.body).toBe('internal server error');
 
       const output = stderrLines.join('');
       expect(output.endsWith('\n')).toBe(true);
       const bodyWithoutTrailingNewline = output.slice(0, -1);
-      expect(hasRawTerminalControl(bodyWithoutTrailingNewline)).toBe(false);
       expect(bodyWithoutTrailingNewline).toContain('ENAMETOOLONG');
-      expect(bodyWithoutTrailingNewline).toContain('<1b>[2J');
-      expect(bodyWithoutTrailingNewline).toContain('<0d><0a>');
-      expect(bodyWithoutTrailingNewline).toContain('<7f>');
-      expect(bodyWithoutTrailingNewline).toContain('<9b>');
-      expect(bodyWithoutTrailingNewline).toContain('<61c>');
-      expect(bodyWithoutTrailingNewline).toContain('<202e>');
-      expect(bodyWithoutTrailingNewline).toContain('<2066>');
+      expect(bodyWithoutTrailingNewline).toContain(expectedEncodedSegment);
+      for (const [raw, expectedToken] of EXPECTED_PATH_CONTROLS) {
+        expect(bodyWithoutTrailingNewline).toContain(expectedToken);
+        expect(bodyWithoutTrailingNewline).not.toContain(raw);
+      }
+    });
+  });
+
+  it('matches axiom-cli terminal escaping across C0, C1, DEL, and Unicode bidi controls', async () => {
+    for (const [raw, expectedToken] of CLI_PARITY_CONTROLS) {
+      expect(terminalText(raw)).toBe(expectedToken);
+    }
+
+    const marker = `m_${CLI_PARITY_CONTROLS.map(([raw]) => raw).join('_')}_z`;
+    const expectedEncoded = `m_${CLI_PARITY_CONTROLS.map(([, token]) => token).join('_')}_z`;
+    expect(terminalText(marker)).toBe(expectedEncoded);
+
+    const directory = await mkdtemp(path.join(tmpdir(), 'axiom-storybook-cli-'));
+    try {
+      const docPath = path.join(directory, 'parity.json');
+      await writeFile(
+        docPath,
+        JSON.stringify({
+          schemaId: 's_storybook_terminal_parity',
+          schemaVersion: 1,
+          exprVersion: 1,
+          fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+          [marker]: true,
+        }),
+        'utf8',
+      );
+      const axiomCli = path.resolve(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        '..',
+        'packages',
+        'compiler',
+        'dist',
+        'cli.js',
+      );
+      const cliRun = spawnSync(process.execPath, [axiomCli, 'check', docPath], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      if (cliRun.error !== undefined) throw cliRun.error;
+      expect(cliRun.status).toBe(1);
+      expect(cliRun.stderr).toContain(`\`${expectedEncoded}\``);
+      for (const [raw, expectedToken] of CLI_PARITY_CONTROLS) {
+        expect(cliRun.stderr).toContain(expectedToken);
+        if (raw !== '\u000a') {
+          expect(cliRun.stderr).not.toContain(raw);
+        }
+      }
     } finally {
-      stderrSpy.mockRestore();
+      await rm(directory, { recursive: true, force: true });
     }
   });
 
   it('releases file streams cleanly across repeated mid-body client cancellations', async () => {
-    const openFdsBefore = countOpenFileDescriptors();
-    if (process.platform !== 'win32') {
-      expect(openFdsBefore).toBeDefined();
-    }
-
-    const cancelServer = createStaticServer(root);
-    const cancelPort = await listenEphemeral(cancelServer);
-    let serverClosed = false;
-    try {
+    await withStaticServer(root, async ({ staticServer: cancelServer, port: cancelPort }) => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const serverResponseClosed = new Promise<void>((resolve) => {
-          cancelServer.once('request', (_request, response) => {
+          cancelServer.server.once('request', (_request, response) => {
             response.once('close', () => {
               resolve();
             });
@@ -361,34 +429,18 @@ describe('the Storybook static server path and symlink containment', () => {
         body: 'export const ok = true;\n',
       });
 
-      await closeServer(cancelServer);
-      serverClosed = true;
-
-      const openFdsAfter = countOpenFileDescriptors();
-      if (openFdsBefore !== undefined && openFdsAfter !== undefined) {
-        expect(openFdsAfter).toBeLessThanOrEqual(openFdsBefore + 1);
-      }
-    } finally {
-      if (!serverClosed) {
-        await closeServer(cancelServer);
-      }
-    }
+      await vi.waitFor(() => {
+        expect(cancelServer.activeResources()).toEqual({
+          openHandles: 0,
+          openStreams: 0,
+          totalOpened: 6,
+        });
+      });
+    });
   });
 
   it('releases handles and skips streaming across repeated pre-first-chunk client cancellations', async () => {
-    const openFdsBefore = countOpenFileDescriptors();
-    if (process.platform !== 'win32') {
-      expect(openFdsBefore).toBeDefined();
-    }
-
-    const cancelServer = createStaticServer(root);
-    const cancelPort = await listenEphemeral(cancelServer);
-    let serverClosed = false;
-    const stderrLines: string[] = [];
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderrLines.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-      return true;
-    });
+    let onLargeOpened: (() => Promise<void>) | undefined;
     const uncaught: unknown[] = [];
     const onUncaught = (error: unknown): void => {
       uncaught.push(error);
@@ -399,54 +451,69 @@ describe('the Storybook static server path and symlink containment', () => {
     process.on('uncaughtException', onUncaught);
     process.on('unhandledRejection', onUnhandled);
     try {
-      const responses: ServerResponse[] = [];
-      for (let attempt = 0; attempt < 12; attempt += 1) {
-        const result = await abortBeforeFirstChunk(cancelServer, cancelPort, '/large.bin');
-        expect(result.headersSentAtClose).toBe(false);
-        responses.push(result.response);
-      }
+      await captureStderr(async (stderrLines) => {
+        await withStaticServer(
+          root,
+          async ({ staticServer: cancelServer, port: cancelPort }) => {
+            const responses: ServerResponse[] = [];
+            for (let attempt = 0; attempt < 12; attempt += 1) {
+              const result = await abortAfterOpen(
+                cancelServer.server,
+                cancelPort,
+                '/large.bin',
+                (handler) => {
+                  onLargeOpened = handler;
+                },
+              );
+              expect(result.headersSentAtClose).toBe(false);
+              responses.push(result.response);
+            }
 
-      // A subsequent real request forces the event loop and libuv pool past any pending async I/O.
-      const afterCancel = await rawGet(cancelPort, '/assets/app.js');
-      expect(afterCancel).toEqual({
-        status: 200,
-        contentType: 'text/javascript; charset=utf-8',
-        body: 'export const ok = true;\n',
+            const afterCancel = await rawGet(cancelPort, '/assets/app.js');
+            expect(afterCancel).toEqual({
+              status: 200,
+              contentType: 'text/javascript; charset=utf-8',
+              body: 'export const ok = true;\n',
+            });
+
+            await vi.waitFor(() => {
+              expect(cancelServer.activeResources()).toEqual({
+                openHandles: 0,
+                openStreams: 0,
+                totalOpened: 13,
+              });
+            });
+            expect(responses.every((res) => !res.headersSent)).toBe(true);
+            expect(stderrLines).toEqual([]);
+            expect(uncaught).toEqual([]);
+          },
+          {
+            openFile: async (resolvedPath) => {
+              const handle = await open(resolvedPath, 'r');
+              if (resolvedPath.endsWith(`${path.sep}large.bin`) && onLargeOpened !== undefined) {
+                const triggerAbort = onLargeOpened;
+                onLargeOpened = undefined;
+                await triggerAbort();
+              }
+              return handle;
+            },
+          },
+        );
       });
-
-      // Close the ephemeral server so its listening and accepted sockets release before reading
-      // the OS descriptor table; leaked file handles remain open past `server.close()`.
-      await closeServer(cancelServer);
-      serverClosed = true;
-
-      // None of the aborted pre-pipe responses should have proceeded to write headers, leak file
-      // descriptors, or report errors.
-      const openFdsAfter = countOpenFileDescriptors();
-      if (openFdsBefore !== undefined && openFdsAfter !== undefined) {
-        expect(openFdsAfter).toBeLessThanOrEqual(openFdsBefore + 1);
-      }
-      expect(responses.every((res) => !res.headersSent)).toBe(true);
-      expect(stderrLines).toEqual([]);
-      expect(uncaught).toEqual([]);
     } finally {
       process.off('uncaughtException', onUncaught);
       process.off('unhandledRejection', onUnhandled);
-      stderrSpy.mockRestore();
-      if (!serverClosed) {
-        await closeServer(cancelServer);
-      }
     }
   });
 
   it('fails closed with 404 when the configured root directory does not exist', async () => {
-    const missingServer = createStaticServer(path.join(workspace, 'does-not-exist'));
-    const missingPort = await listenEphemeral(missingServer);
-    try {
-      const result = await rawGet(missingPort, '/index.html');
-      expect(result.status).toBe(404);
-      expect(result.body).toBe('not found');
-    } finally {
-      await closeServer(missingServer);
-    }
+    await withStaticServer(
+      path.join(workspace, 'does-not-exist'),
+      async ({ port: missingPort }) => {
+        const result = await rawGet(missingPort, '/index.html');
+        expect(result.status).toBe(404);
+        expect(result.body).toBe('not found');
+      },
+    );
   });
 });

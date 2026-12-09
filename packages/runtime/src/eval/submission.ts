@@ -160,12 +160,15 @@ interface RowContext {
   readonly naturalKeyFieldId: string | undefined;
   /** Whether the enclosing row's natural key may be stated in public `withheld` output. */
   readonly naturalKeyStateable: boolean;
+  /** Whether the walk is currently inside an enclosing array row. */
+  readonly insideArray: boolean;
 }
 
 const TOP_LEVEL_ROW: RowContext = {
   rowKey: undefined,
   naturalKeyFieldId: undefined,
   naturalKeyStateable: true,
+  insideArray: false,
 };
 
 interface ProjectedSignature {
@@ -452,6 +455,77 @@ function recordWithheld(
   state.publicWithheld.add(key);
 }
 
+/** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
+function isProtectedMember(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
+  if (field.primitive === 'signature_ref') return true;
+  if (policies.isRedacted(ref)) return true;
+  const access = resolveProjectedAccess(
+    policies.snapshot.access.access,
+    ref,
+    policies.snapshot.access.sessionWrites,
+  );
+  return !permitsUserWrite(access);
+}
+
+/** Whether a record inside a nested assigned/unkeyed array row carries any protected descendant. */
+function hasProtectedRecordContent(
+  members: readonly CompiledField[],
+  record: Readonly<Record<string, unknown>>,
+  rowKey: string | number | undefined,
+  policies: Policies,
+): boolean {
+  for (const member of members) {
+    if (!Object.hasOwn(record, member.fieldId)) continue;
+    const value = record[member.fieldId];
+    if (value === undefined) continue;
+    const memberRef = refFor(member.fieldId, rowKey);
+    if (isProtectedMember(member, memberRef, policies)) return true;
+    if (member.primitive === 'record' && isRecord(value)) {
+      if (hasProtectedRecordContent(member.fields ?? [], value, rowKey, policies)) return true;
+    } else if (member.primitive === 'array' && Array.isArray(value)) {
+      if (hasProtectedArrayContent(member, value, policies)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a nested assigned or unkeyed record array carries any protected row or member
+ * (`read_only`, `masked`, `hidden`, redacted, or `signature_ref`) that admission would refuse to
+ * replace wholesale under v1's no-nested-composite-identity boundary.
+ */
+function hasProtectedArrayContent(
+  field: CompiledField,
+  rows: readonly unknown[],
+  policies: Policies,
+): boolean {
+  const itemFields = field.fields ?? [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const item = rows[index];
+    const rowKey =
+      field.rowKey?.mode === 'natural' ? rowKeyOfItem(field, rows, index, undefined) : undefined;
+    if (rowKey !== undefined) {
+      const rowRef: FieldRef = { fieldId: field.fieldId, rowKey };
+      if (policies.isRedacted(rowRef)) return true;
+      const access = resolveProjectedAccess(
+        policies.snapshot.access.access,
+        rowRef,
+        policies.snapshot.access.sessionWrites,
+      );
+      if (!permitsUserWrite(access)) return true;
+      if (
+        !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
+      ) {
+        return true;
+      }
+    }
+    if (itemFields.length > 0 && isRecord(item)) {
+      if (hasProtectedRecordContent(itemFields, item, rowKey, policies)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Projects one value for submission: access, then the declaration, then the value.
  *
@@ -542,13 +616,26 @@ function projectValue(
       }
       return exported;
     }
+    // Nested assigned and unkeyed record arrays have no v1 composite identity: emitting a sparse
+    // writable-only replacement body when the held rows contain any protected member would cause
+    // admission to refuse its own export. Omit the nested array and record it as withheld so
+    // admission preserves the server's held nested rows.
+    if (
+      policies.writableOnly &&
+      rowContext.insideArray &&
+      field.rowKey?.mode !== 'natural' &&
+      hasProtectedArrayContent(field, source, policies)
+    ) {
+      recordWithheld(state, ref, rowContext);
+      return OMITTED;
+    }
     const items: WireValue[] = [];
     const assignedManifest =
-      field.rowKey?.mode === 'assigned'
+      !rowContext.insideArray && field.rowKey?.mode === 'assigned'
         ? policies.snapshot.assignedRowKeys?.(field.fieldId)
         : undefined;
     const reconciled =
-      rowKey === undefined && field.rowKey?.mode === 'assigned'
+      !rowContext.insideArray && field.rowKey?.mode === 'assigned'
         ? reconciledAssignedManifest(assignedManifest, source.length)
         : undefined;
     const exportedIds: string[] | undefined = reconciled === undefined ? undefined : [];
@@ -581,6 +668,7 @@ function projectValue(
         rowKey: itemKey,
         naturalKeyFieldId,
         naturalKeyStateable: isNaturalKeyStateable(field, itemKey, policies),
+        insideArray: true,
       };
       items.push(
         projectMembers(field, item, childRowContext, `${path}[${String(index)}]`, policies, state),

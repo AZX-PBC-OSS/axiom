@@ -53,7 +53,7 @@ All of these helpers project directly from `@azx-pbc/axiom-builder`'s model. Rea
 
 ## Connecting to `AuthoringStore`
 
-Your app provides the shell, projects the `AuthoringDocument` with `ruleContextOf` and `readableRulesOf`, and dispatches commands produced by `commandsForRule` and `commandsForInspectorChange`:
+Your app provides the shell, projects the `AuthoringDocument` with `ruleContextOf` and `readableRulesOf`, and dispatches commands produced by `commandsForRule` and `commandsForInspectorChange(...).commands`:
 
 ```tsx
 import { useState, useSyncExternalStore } from 'react';
@@ -153,7 +153,7 @@ export function RulesPane(props: {
 }
 ```
 
-Rule editors emit `EmittedRule`, and inspector panes emit `InspectorChange`. `commandsForRule` and `commandsForInspectorChange` turn both into `AuthoringCommand` lists to pass to `store.dispatchAll(...)` so multi-command edits (such as writing a field bound and its generated message together) commit and undo atomically in one step. `capabilityRuleId` generates collision-free ids for section-level capability gates. When a change has no store command (such as replacing table columns after creation), `outcome.note` explains why and can be localized through `InspectorCommandOptions`.
+Rule editors emit `EmittedRule`, and inspector panes emit `InspectorChange`. `commandsForRule` returns an `AuthoringCommand` list, and `commandsForInspectorChange` returns an `InspectorOutcome` (`{ commands, note? }`) whose `.commands` list you pass to `store.dispatchAll(...)` (`commandsForRule(...)` and `commandsForInspectorChange(...).commands`), so multi-command edits (such as writing a field bound and its generated message together) commit and undo atomically in one step. `capabilityRuleId` generates collision-free ids for section-level capability gates. When a change has no store command (such as replacing table columns after creation), `outcome.note` explains why and can be localized through `InspectorCommandOptions`.
 
 ## Host-owned rule messages
 

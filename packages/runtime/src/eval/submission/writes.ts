@@ -61,6 +61,16 @@ export function writeAuthorityOf(
   return { projection: projectAccess(entries), sessionWrites };
 }
 
+/** Canonical enclosing-scope key for a declared field or array under an optional parent scope. */
+export function heldRowFieldScope(parentScope: string, fieldId: string): string {
+  return `${parentScope}/${JSON.stringify(fieldId)}`;
+}
+
+/** Canonical enclosing-scope key for one addressed row inside `arrayScope`. */
+export function heldRowEntryScope(arrayScope: string, rowKey: string | number): string {
+  return `${arrayScope}[${JSON.stringify(rowKeyToken(rowKey))}]`;
+}
+
 /** One value the body carries, as the write audit addresses it. */
 interface Claim {
   readonly field: CompiledField;
@@ -68,6 +78,8 @@ interface Claim {
   readonly rowKey: string | number | undefined;
   /** The array declaration whose row the value is a member of, when it is one. */
   readonly rowOf: CompiledField | undefined;
+  /** Enclosing scope key of `rowOf` matching `existingHeldRows`, or `undefined` if unaddressable. */
+  readonly rowArrayScope: string | undefined;
   readonly path: string;
 }
 
@@ -92,7 +104,13 @@ function isAddressingNaturalKey(
   context: WriteAuditContext | undefined,
 ): boolean {
   if (context === undefined) return false;
-  if (claim.rowOf === undefined || claim.rowKey === undefined) return false;
+  if (
+    claim.rowOf === undefined ||
+    claim.rowKey === undefined ||
+    claim.rowArrayScope === undefined
+  ) {
+    return false;
+  }
   // Row-level claims (`claim.field === claim.rowOf`) are never exempt.
   if (claim.field === claim.rowOf) return false;
   if (
@@ -101,7 +119,7 @@ function isAddressingNaturalKey(
   ) {
     return false;
   }
-  if (context.existingHeldRows?.get(claim.rowOf.fieldId)?.has(rowKeyToken(claim.rowKey)) !== true) {
+  if (context.existingHeldRows?.get(claim.rowArrayScope)?.has(rowKeyToken(claim.rowKey)) !== true) {
     return false;
   }
   if (context.accessWindow?.isRedacted(ref) === true) return false;
@@ -130,6 +148,8 @@ function walkClaims(
     path: string,
     rowKey: string | number | undefined,
     rowOf: CompiledField | undefined,
+    parentScope: string | undefined,
+    rowArrayScope: string | undefined,
   ): SubmissionRefusal | undefined => {
     for (const field of members) {
       // The walk reads the record's own members. An omitted field whose id is an
@@ -139,31 +159,57 @@ function walkClaims(
       if (value === undefined) continue;
       // A signature is a system-origin capture, never a user write: `auditSignatures` owns it.
       if (field.primitive === 'signature_ref') continue;
-      const refusal = visit({ field, rowKey, rowOf, path: `${path}.${field.fieldId}` });
+      const refusal = visit({
+        field,
+        rowKey,
+        rowOf,
+        rowArrayScope,
+        path: `${path}.${field.fieldId}`,
+      });
       if (refusal !== undefined) return refusal;
+      const fieldScope =
+        parentScope === undefined ? undefined : heldRowFieldScope(parentScope, field.fieldId);
       if (field.primitive === 'record' && isRecord(value)) {
-        const nested = walk(field.fields ?? [], value, `${path}.${field.fieldId}`, rowKey, rowOf);
+        const nested = walk(
+          field.fields ?? [],
+          value,
+          `${path}.${field.fieldId}`,
+          rowKey,
+          rowOf,
+          fieldScope,
+          rowArrayScope,
+        );
         if (nested !== undefined) return nested;
         continue;
       }
       if (field.primitive !== 'array' || !Array.isArray(value)) continue;
-      const manifest = identity?.get(field.fieldId);
+      const manifest = rowOf === undefined ? identity?.get(field.fieldId) : undefined;
       const hasMembers = field.fields !== undefined && field.fields.length > 0;
       for (const [index, row] of value.entries()) {
         const key = rowKeyOfItem(field, value, index, manifest);
         const rowPath = `${path}.${field.fieldId}[${String(index)}]`;
         if (key !== undefined) {
-          const rowRefusal = visit({ field, rowKey: key, rowOf: field, path: rowPath });
+          const rowRefusal = visit({
+            field,
+            rowKey: key,
+            rowOf: field,
+            rowArrayScope: fieldScope,
+            path: rowPath,
+          });
           if (rowRefusal !== undefined) return rowRefusal;
         }
         if (!hasMembers || !isRecord(row)) continue;
-        const nested = walk(field.fields, row, rowPath, key, field);
+        const childScope =
+          fieldScope === undefined || key === undefined
+            ? undefined
+            : heldRowEntryScope(fieldScope, key);
+        const nested = walk(field.fields, row, rowPath, key, field, childScope, fieldScope);
         if (nested !== undefined) return nested;
       }
     }
     return undefined;
   };
-  return walk(compiled.fields, values, '$.values', undefined, undefined);
+  return walk(compiled.fields, values, '$.values', undefined, undefined, '', undefined);
 }
 
 /** The reference one claim names. */
@@ -182,13 +228,21 @@ export interface UnattestedWriteOnlyRefusal {
   readonly access: 'write_only';
 }
 
-function unattestedWriteOnlyDetail(ref: FieldRef, sessionWritesPath: string): string {
+function unattestedWriteOnlyDetail(
+  ref: FieldRef,
+  sessionWritesPath: string,
+  rowKeyCollapsed: boolean,
+): string {
+  if (rowKeyCollapsed) {
+    return `a user write to a row of ${bindingOf(ref)} carries a \`write_only\` value the session did not record; list each row reference written ({ fieldId, rowKey }) in \`${sessionWritesPath}\` so the door can tell this session's write from a client's claim`;
+  }
   return `a user write to ${bindingOf(ref)} carries a \`write_only\` value the session did not record; list it in \`${sessionWritesPath}\` so the door can tell this session's write from a client's claim`;
 }
 
 /**
  * Collects every present `write_only` claim in `values` that is not recorded in
  * `accessWindow.sessionWriteKeys`, in a single declaration-order walk reusing `walkClaims`.
+ * Unquotable natural or withheld row keys are collapsed per `[ACCESS-1.3.4]`.
  */
 export function collectUnattestedWriteOnly(
   compiled: CompiledSchema,
@@ -201,11 +255,13 @@ export function collectUnattestedWriteOnly(
     const ref = refOf(claim);
     const access = accessWindow.accessFor(ref);
     if (access === 'write_only' && !accessWindow.sessionWriteKeys.has(fieldKey(ref))) {
+      const stated = statedRowRef(ref, claim.rowOf, accessWindow);
+      const rowKeyCollapsed = ref.rowKey !== undefined && stated.rowKey === undefined;
       refusals.push({
         code: 'WRITE_UNRECORDED',
         path: claim.path,
-        detail: unattestedWriteOnlyDetail(ref, 'sessionWrites'),
-        ref,
+        detail: unattestedWriteOnlyDetail(stated, 'sessionWrites', rowKeyCollapsed),
+        ref: stated,
         access: 'write_only',
       });
     }
@@ -253,10 +309,11 @@ export function auditClaims(
     }
     if (access === 'write_only' && !authority.sessionWrites.has(fieldKey(ref))) {
       const stated = statedRowRef(ref, claim.rowOf, context?.accessWindow);
+      const rowKeyCollapsed = ref.rowKey !== undefined && stated.rowKey === undefined;
       return {
         code: 'WRITE_UNRECORDED',
         path: claim.path,
-        detail: unattestedWriteOnlyDetail(stated, 'authority.sessionWrites'),
+        detail: unattestedWriteOnlyDetail(stated, 'authority.sessionWrites', rowKeyCollapsed),
         cause: { kind: 'session-write', ref: stated, access: 'write_only' },
       };
     }

@@ -1,10 +1,16 @@
 import { copyRestricted } from '../../canonical/jcs.js';
 import { setOwn } from '../../canonical/restricted.js';
-import { AxiomError } from '../../model/errors.js';
+import { AxiomError, assertNever } from '../../model/errors.js';
 import { isRecord } from '../../model/guards.js';
 import { isWireValueArray, wireMembers } from '../../model/values.js';
 import type { CompiledSchema } from '../../model/schema.js';
-import type { CompiledField, FieldRef, WireRecord, WireValue } from '../../model/types.js';
+import type {
+  CompiledField,
+  FieldAccess,
+  FieldRef,
+  WireRecord,
+  WireValue,
+} from '../../model/types.js';
 import { rowKeyToken, rowKeyValue } from '../../model/wire.js';
 import { mayRead, resolveProjectedAccess } from '../access/projection.js';
 import type { AccessWindow } from '../access/window.js';
@@ -12,6 +18,7 @@ import { permitsUserWrite, writeRefusalRepair } from '../access/write.js';
 import { arrayDeclarations, assignedRowKeyOf, declarationOf, rowKeyOfItem } from '../addressing.js';
 import { bindingOf, statedRowRef, writeCause } from './refusals.js';
 import type { SubmissionRefusal } from './refusals.js';
+import { heldRowEntryScope, heldRowFieldScope } from './writes.js';
 import type { WriteAuthority } from './writes.js';
 
 /**
@@ -202,6 +209,22 @@ function isLockedHeldRow(
   return lockedHeldRowReason(fieldId, rowKey, accessWindow, writeAuthority) !== undefined;
 }
 
+/** Human-readable lock cause for each `ProtectedLockReason` variant. */
+function protectedLockCauseText(reason: ProtectedLockReason, access: FieldAccess): string {
+  switch (reason) {
+    case 'redacted':
+      return 'binding is redacted';
+    case 'signature':
+      return 'binding is a system-captured signature_ref';
+    case 'write_only_held':
+      return 'held write_only row is withheld from this session';
+    case 'access':
+      return `access is ${access}, enabled is true`;
+    default:
+      return assertNever(reason);
+  }
+}
+
 /**
  * Builds a structured `ACCESS_DENIED` submission refusal matching `writes.ts` while obeying
  * `[ACCESS-1.3.4]` (collapsing unstateable row keys) and stating the accurate lock cause.
@@ -221,14 +244,7 @@ function accessDeniedRefusal(
   );
   const statedRef = statedRowRef(ref, arrayField, accessWindow);
   const repair = writeRefusalRepair('ACCESS_DENIED');
-  const causeText =
-    reason === 'redacted'
-      ? 'binding is redacted'
-      : reason === 'signature'
-        ? 'binding is a system-captured signature_ref'
-        : reason === 'write_only_held'
-          ? 'held write_only row is withheld from this session'
-          : `access is ${access}, enabled is true`;
+  const causeText = protectedLockCauseText(reason, access);
   return {
     code: 'ACCESS_DENIED',
     path,
@@ -368,6 +384,88 @@ function findProtectedArrayClear(
 }
 
 /**
+ * Collects existing held row keys scoped by enclosing `(arrayFieldId, rowKey)` chain so a
+ * `read_only` natural key held under one enclosing row only counts as addressing evidence under
+ * that same enclosing row.
+ */
+function collectExistingHeldRows(
+  members: readonly CompiledField[],
+  record: Readonly<Record<string, WireValue>>,
+  heldIdentity: ReadonlyMap<string, readonly string[]>,
+  parentScope: string,
+  into: Map<string, ReadonlySet<string>>,
+  topLevel = true,
+): void {
+  for (const field of members) {
+    if (!Object.hasOwn(record, field.fieldId)) continue;
+    const value = record[field.fieldId];
+    if (value === undefined || value === null) continue;
+    const fieldScope = heldRowFieldScope(parentScope, field.fieldId);
+    if (field.primitive === 'record') {
+      const nested = wireMembers(value);
+      if (nested !== undefined) {
+        collectExistingHeldRows(
+          field.fields ?? [],
+          nested,
+          heldIdentity,
+          fieldScope,
+          into,
+          topLevel,
+        );
+      }
+      continue;
+    }
+    if (field.primitive !== 'array' || !isWireValueArray(value)) continue;
+    const mode = field.rowKey?.mode;
+    if (mode === 'natural') {
+      const keyFieldId = field.rowKey?.fieldId;
+      if (keyFieldId === undefined) continue;
+      const keys = extractUniqueNaturalKeys(value, keyFieldId);
+      if (keys === undefined) continue;
+      into.set(fieldScope, new Set(keys.map((key) => rowKeyToken(key))));
+      if (field.fields === undefined || field.fields.length === 0) continue;
+      for (let index = 0; index < value.length; index += 1) {
+        const row = value[index];
+        const key = keys[index];
+        if (row === undefined || key === undefined) continue;
+        const rowMembers = wireMembers(row);
+        if (rowMembers === undefined) continue;
+        collectExistingHeldRows(
+          field.fields,
+          rowMembers,
+          heldIdentity,
+          heldRowEntryScope(fieldScope, key),
+          into,
+          false,
+        );
+      }
+      continue;
+    }
+    if (topLevel && mode === 'assigned') {
+      const heldIds = heldIdentity.get(field.fieldId);
+      if (heldIds === undefined || heldIds.length !== value.length) continue;
+      into.set(fieldScope, new Set(heldIds.map((id) => rowKeyToken(id))));
+      if (field.fields === undefined || field.fields.length === 0) continue;
+      for (let index = 0; index < value.length; index += 1) {
+        const row = value[index];
+        const key = heldIds[index];
+        if (row === undefined || key === undefined) continue;
+        const rowMembers = wireMembers(row);
+        if (rowMembers === undefined) continue;
+        collectExistingHeldRows(
+          field.fields,
+          rowMembers,
+          heldIdentity,
+          heldRowEntryScope(fieldScope, key),
+          into,
+          false,
+        );
+      }
+    }
+  }
+}
+
+/**
  * Computes pre-audit `bodyIdentity`, validates held `options.identity`, and collects existing held
  * row keys so `auditClaims` audits `bodyValues + bodyIdentity` before merge or evaluation.
  */
@@ -401,24 +499,10 @@ export function prepareSubmissionReconciliation(
   const existingHeldRows = new Map<string, ReadonlySet<string>>();
 
   for (const decl of arrayDeclarations(compiled)) {
-    if (!decl.topLevel) continue;
+    if (!decl.topLevel || decl.mode !== 'assigned') continue;
     const fieldId = decl.field.fieldId;
     const heldVal = readAtPath(heldValues, decl.path);
     const bodyVal = readAtPath(bodyValues, decl.path);
-
-    if (decl.mode === 'natural') {
-      if (Array.isArray(heldVal)) {
-        const tokens = new Set<string>();
-        for (let index = 0; index < heldVal.length; index += 1) {
-          const key = rowKeyOfItem(decl.field, heldVal, index, undefined);
-          if (key !== undefined) tokens.add(rowKeyToken(key));
-        }
-        existingHeldRows.set(fieldId, tokens);
-      }
-      continue;
-    }
-
-    if (decl.mode !== 'assigned') continue;
 
     const rawHeldIds = optionsIdentity?.get(fieldId);
     const explicitBodyIds = bodyManifest?.get(fieldId);
@@ -433,7 +517,6 @@ export function prepareSubmissionReconciliation(
           'options.identity',
         );
         heldIdentity.set(fieldId, heldIds);
-        existingHeldRows.set(fieldId, new Set(heldIds.map((id) => rowKeyToken(id))));
       } else if (heldVal.length === 0) {
         heldIds = [];
         heldIdentity.set(fieldId, []);
@@ -531,6 +614,8 @@ export function prepareSubmissionReconciliation(
     }
   }
 
+  collectExistingHeldRows(compiled.fields, heldValues, heldIdentity, '', existingHeldRows);
+
   return {
     bodyIdentity: bodyIdentity.size > 0 ? bodyIdentity : undefined,
     heldIdentity: heldIdentity.size > 0 ? heldIdentity : undefined,
@@ -576,9 +661,7 @@ function preserveAssignedIdentities(
   value: WireValue,
   sourceIdentity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
   resolvedIdentity: Map<string, readonly (string | number)[]>,
-  insideArray: boolean,
 ): void {
-  if (insideArray) return;
   if (field.primitive === 'array') {
     if (Array.isArray(value) && field.rowKey?.mode === 'assigned') {
       const ids = sourceIdentity?.get(field.fieldId);
@@ -595,7 +678,7 @@ function preserveAssignedIdentities(
         if (!Object.hasOwn(members, member.fieldId)) continue;
         const child = members[member.fieldId];
         if (child !== undefined) {
-          preserveAssignedIdentities(member, child, sourceIdentity, resolvedIdentity, false);
+          preserveAssignedIdentities(member, child, sourceIdentity, resolvedIdentity);
         }
       }
     }
@@ -646,26 +729,18 @@ export function mergeSubmissionValues(
       if (!hasBody) {
         if (heldVal !== undefined) {
           setOwn(merged, member.fieldId, heldVal);
-          preserveAssignedIdentities(
-            member,
-            heldVal,
-            plan.heldIdentity,
-            resolvedIdentity,
-            insideArray,
-          );
+          if (!insideArray) {
+            preserveAssignedIdentities(member, heldVal, plan.heldIdentity, resolvedIdentity);
+          }
         }
         continue;
       }
       if (!hasHeld || heldVal === undefined || heldVal === null) {
         if (bodyVal !== undefined) {
           setOwn(merged, member.fieldId, bodyVal);
-          preserveAssignedIdentities(
-            member,
-            bodyVal,
-            plan.bodyIdentity,
-            resolvedIdentity,
-            insideArray,
-          );
+          if (!insideArray) {
+            preserveAssignedIdentities(member, bodyVal, plan.bodyIdentity, resolvedIdentity);
+          }
         }
         continue;
       }
