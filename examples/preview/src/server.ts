@@ -16,6 +16,7 @@ import { compileDocumentFile, editableAccess, formatDiagnostic } from './compile
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { previewPage } from './page';
 import type { SubmitAnswer } from './protocol';
+import { terminalText } from './terminal';
 
 /**
  * The preview server: compile one draft, serve it through Vite, and decide one submit.
@@ -33,7 +34,7 @@ export class PreviewCompileError extends Error {
   constructor(documentPath: string, diagnostics: readonly SchemaDiagnostic[]) {
     super(
       [
-        `${documentPath} does not compile, so there is no form to serve:`,
+        `${terminalText(documentPath)} does not compile, so there is no form to serve:`,
         ...diagnostics.map((diagnostic) => `  ${formatDiagnostic(diagnostic)}`),
       ].join('\n'),
     );
@@ -202,7 +203,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   });
   const url = `http://${host}:${String(port)}/`;
   log(
-    `Axiom preview (development aid) — ${options.documentPath}\n` +
+    `Axiom preview (development aid): ${terminalText(options.documentPath)}\n` +
       `  serving ${url}\n` +
       `  read_write on every declared field; no persistence, no auth, loopback only.\n` +
       `  Ctrl-C stops it. Submit prints the canonical report here.\n`,

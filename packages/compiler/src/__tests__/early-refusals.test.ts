@@ -74,6 +74,33 @@ function base(): DocumentShape {
   };
 }
 
+function optionDomainDocument(
+  total: number,
+  rule: Record<string, unknown>,
+  tailCode?: string,
+): DocumentShape {
+  const options = Array.from({ length: total }, (_, index) => ({
+    code:
+      tailCode !== undefined && index === total - 1
+        ? tailCode
+        : `opt_${String(index).padStart(2, '0')}`,
+    labelKey: GOLD,
+  }));
+  const document = base();
+  document.fields = [
+    {
+      fieldId: 'f_plan',
+      primitive: 'string',
+      control: 'select',
+      options,
+    },
+    field('f_name', 'string', 'text'),
+    field('f_count', 'integer', 'integer'),
+  ];
+  document.rules = [rule];
+  return document;
+}
+
 function source(document: DocumentShape): string {
   return JSON.stringify(document);
 }
@@ -239,25 +266,25 @@ describe('closed option codes', () => {
     expect(entry?.suggestions).toContain(longDeclared);
   });
 
+  it('lists all declared options without a remainder summary at the exact list limit', () => {
+    const document = optionDomainDocument(
+      MAX_DIAGNOSTIC_LIST_ITEMS,
+      validate('f_plan == "missing"'),
+    );
+    const result = compile(source(document));
+    const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
+    expect(entry).toBeDefined();
+    for (let index = 0; index < MAX_DIAGNOSTIC_LIST_ITEMS; index += 1) {
+      expect(entry?.detail).toContain(`\`opt_${String(index).padStart(2, '0')}\``);
+    }
+    expect(entry?.detail).not.toContain('more');
+  });
+
   it('caps the declared option list in UNKNOWN_OPTION comparison diagnostics and names the remainder', () => {
     const remainder = 13;
     const total = MAX_DIAGNOSTIC_LIST_ITEMS + remainder;
-    const options = Array.from({ length: total }, (_, index) => ({
-      code: index === total - 1 ? 'opt_24_tail' : `opt_${String(index).padStart(2, '0')}`,
-      labelKey: GOLD,
-    }));
-    const document = base();
-    document.fields = [
-      {
-        fieldId: 'f_plan',
-        primitive: 'string',
-        control: 'select',
-        options,
-      },
-      field('f_name', 'string', 'text'),
-      field('f_count', 'integer', 'integer'),
-    ];
-    document.rules = [validate('f_plan == "missing"')];
+    const tailCode = `opt_${String(total - 1).padStart(2, '0')}_tail`;
+    const document = optionDomainDocument(total, validate('f_plan == "missing"'), tailCode);
     const result = compile(source(document));
     const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
     expect(entry).toBeDefined();
@@ -269,7 +296,7 @@ describe('closed option codes', () => {
     expect(entry?.detail).not.toContain(
       `opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS).padStart(2, '0')}`,
     );
-    expect(entry?.detail).not.toContain('opt_24_tail');
+    expect(entry?.detail).not.toContain(tailCode);
   });
 });
 
@@ -606,22 +633,9 @@ describe('writer literals against the target domain', () => {
   it('caps the declared option list in UNKNOWN_OPTION writer diagnostics and names the remainder', () => {
     const remainder = 13;
     const total = MAX_DIAGNOSTIC_LIST_ITEMS + remainder;
-    const options = Array.from({ length: total }, (_, index) => ({
-      code: index === total - 1 ? 'opt_24_tail' : `opt_${String(index).padStart(2, '0')}`,
-      labelKey: GOLD,
-    }));
-    const document = base();
-    document.fields = [
-      {
-        fieldId: 'f_plan',
-        primitive: 'string',
-        control: 'select',
-        options,
-      },
-      field('f_name', 'string', 'text'),
-      field('f_count', 'integer', 'integer'),
-    ];
-    document.rules = [
+    const tailCode = `opt_${String(total - 1).padStart(2, '0')}_tail`;
+    const document = optionDomainDocument(
+      total,
       {
         ruleId: 'r_plan',
         kind: 'compute',
@@ -630,7 +644,8 @@ describe('writer literals against the target domain', () => {
         evaluateOn: 'client',
         expr: '"missing"',
       },
-    ];
+      tailCode,
+    );
     const result = compile(source(document));
     const entry = diagnostic(result, 'UNKNOWN_OPTION', '$.rules[0].expr');
     expect(entry).toBeDefined();
@@ -642,7 +657,7 @@ describe('writer literals against the target domain', () => {
     expect(entry?.detail).not.toContain(
       `opt_${String(MAX_DIAGNOSTIC_LIST_ITEMS).padStart(2, '0')}`,
     );
-    expect(entry?.detail).not.toContain('opt_24_tail');
+    expect(entry?.detail).not.toContain(tailCode);
   });
 });
 

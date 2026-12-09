@@ -19,9 +19,10 @@ export const cliPath: string = path.join(packageRoot, 'dist', 'cli.js');
 /**
  * Per-child termination ceiling for synchronous `runAxiom` launches.
  *
- * Ordered strictly below `cli.test.ts`'s per-case wall-clock guard (`HANG_GUARD_MS = 60_000`) so
- * a hung child is terminated by `spawnSync` and surfaces `ETIMEDOUT` first rather than being
- * misattributed to a case-level `TestTimeoutError`.
+ * `spawnSync`'s `timeout` terminates a hung child and rethrowing `result.error` supplies
+ * `ETIMEDOUT`. Keeping this ceiling below a test case's Vitest `testTimeout` lowers hang latency
+ * and improves multi-spawn attribution, while Vitest checks its case guard only after a
+ * synchronous body returns.
  */
 export const CHILD_TIMEOUT_MS: number = 30_000;
 
@@ -70,9 +71,7 @@ export async function removeScratchDirs(): Promise<void> {
 export function runAxiom(args: readonly string[], options: RunOptions = {}): CliRun {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     encoding: 'utf8',
-    // Per-child termination ceiling ordered below `cli.test.ts`'s per-case wall-clock guard
-    // (`HANG_GUARD_MS = 60_000`), so a hung child terminates first with `ETIMEDOUT` instead of
-    // surfacing as a case-level `TestTimeoutError`.
+    // Terminates a hung child synchronously; rethrowing `result.error` below supplies `ETIMEDOUT`.
     timeout: options.timeoutMs ?? CHILD_TIMEOUT_MS,
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),

@@ -9,11 +9,16 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { assertNever, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { CompileWarning } from '../compile/warning.js';
-import { boundedDiagnosticLabel, boundedDiagnosticPath } from '../datasets/diagnostics.js';
+import { boundedDiagnosticPath } from '../datasets/diagnostics.js';
 import type { DatasetDiagnostic } from '../datasets/index.js';
 import { datasetDiagnosticRepair } from '../datasets/repair.js';
 import { parseDocumentPath } from '../document-path.js';
-import { MAX_DIAGNOSTIC_PATH_CODE_POINTS, truncateCodePoints } from '../expr/values/code-points.js';
+import {
+  boundedDiagnosticLabel,
+  MAX_DIAGNOSTIC_PATH_CODE_POINTS,
+  printableSuggestions,
+  truncateCodePoints,
+} from '../expr/values/code-points.js';
 import { documentFormatOf } from '../ingest/document.js';
 import type { DocumentFormat } from '../ingest/document.js';
 import { ingestDocument } from '../ingest/yaml-document.js';
@@ -187,13 +192,11 @@ export interface DiagnosticReportOptions {
  * list is the repair for a cause — a misspelt root member, a field source — that names none.
  */
 function suggestionText(diagnostic: SchemaDiagnostic): string {
-  const suggestions = diagnostic.suggestions;
-  if (suggestions === undefined || suggestions.length === 0) return '';
   if (diagnostic.expected !== undefined) return '';
   if (/\bdid you mean\b/iu.test(diagnostic.detail)) return '';
   // Never truncate a suggestion into a fake spelling with `...`: omit any candidate that exceeds
-  // the label ceiling, while leaving the structured `diagnostic.suggestions` intact for editors.
-  const printable = suggestions.filter((name) => boundedDiagnosticLabel(name) === name);
+  // the path ceiling, while leaving the structured `diagnostic.suggestions` intact for editors.
+  const printable = printableSuggestions(diagnostic.suggestions);
   if (printable.length === 0) return '';
   return `did you mean ${printable.map((name) => `\`${name}\``).join(' or ')}?`;
 }
@@ -232,9 +235,10 @@ function diagnosticText(diagnostic: SchemaDiagnostic): string {
  */
 function unstatedRepair(diagnostic: SchemaDiagnostic): string {
   if (diagnostic.repairStated === true) return '';
-  // A suggestion is already the repair for a misspelt name: printing the code's generic action
-  // beside `did you mean \`fields\`?` would state the same fix twice in different words.
-  if (diagnostic.suggestions !== undefined && diagnostic.suggestions.length > 0) return '';
+  // A printable suggestion is already the repair for a misspelt name: printing the code's generic
+  // action beside `did you mean \`fields\`?` would state the same fix twice in different words.
+  // When every candidate exceeds the printable ceiling, fall through so the author keeps an action.
+  if (printableSuggestions(diagnostic.suggestions).length > 0) return '';
   const { anchor, repair } = schemaDiagnosticRepair(diagnostic.code);
   return diagnostic.detail.toLowerCase().includes(anchor.toLowerCase()) ? '' : repair;
 }

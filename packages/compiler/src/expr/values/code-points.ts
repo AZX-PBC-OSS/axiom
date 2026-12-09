@@ -83,21 +83,36 @@ export const MAX_DIAGNOSTIC_LIST_ITEMS: number = 12;
 
 /**
  * Formats an untrusted list of diagnostic values as backtick-quoted labels, capping each label
- * with `boundedDiagnosticLabel` and capping the inline count to `limit`.
+ * with `boundedDiagnosticLabel` and capping the inline count to `MAX_DIAGNOSTIC_LIST_ITEMS`.
  *
- * When `items.length <= limit`, every entry is emitted as `` `<label>` `` joined by `, `. When
- * `items.length > limit`, the first `limit` entries are followed by `, and <N> more`.
+ * When `items.length <= MAX_DIAGNOSTIC_LIST_ITEMS`, every entry is emitted as `` `<label>` ``
+ * joined by `, `. When `items.length > MAX_DIAGNOSTIC_LIST_ITEMS`, the first
+ * `MAX_DIAGNOSTIC_LIST_ITEMS` entries are followed by `, and <N> more`.
  */
-export function boundedDiagnosticList(
-  items: readonly string[],
-  limit: number = MAX_DIAGNOSTIC_LIST_ITEMS,
-): string {
+export function boundedDiagnosticList(items: readonly string[]): string {
   const shown = items
-    .slice(0, limit)
+    .slice(0, MAX_DIAGNOSTIC_LIST_ITEMS)
     .map((entry) => `\`${boundedDiagnosticLabel(entry)}\``)
     .join(', ');
-  if (items.length <= limit) return shown;
-  return `${shown}, and ${String(items.length - limit)} more`;
+  if (items.length <= MAX_DIAGNOSTIC_LIST_ITEMS) return shown;
+  return `${shown}, and ${String(items.length - MAX_DIAGNOSTIC_LIST_ITEMS)} more`;
+}
+
+/**
+ * Filters diagnostic suggestions to candidates that fit within `MAX_DIAGNOSTIC_PATH_CODE_POINTS`
+ * (256) Unicode code points without truncation.
+ *
+ * Suggestions can carry legal dotted paths (such as nested record fields) that exceed the
+ * 64-code-point single-identifier label ceiling. Candidates past 256 code points are omitted from
+ * prose rather than truncated into fake spellings, while structured `suggestions` remain intact.
+ */
+export function printableSuggestions(
+  suggestions: readonly string[] | undefined,
+): readonly string[] {
+  if (suggestions === undefined || suggestions.length === 0) return [];
+  return suggestions.filter(
+    (name) => truncateCodePoints(name, MAX_DIAGNOSTIC_PATH_CODE_POINTS) === name,
+  );
 }
 
 /** The code-point index of `find` in `text`, or `-1` when it does not occur. */

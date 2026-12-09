@@ -1379,3 +1379,111 @@ describe('document paths a card reader cannot place', () => {
     expect(unattachedDiagnostics(document, [diagnostic])).toEqual([diagnostic]);
   });
 });
+
+describe('bounded option refusal details', () => {
+  function storeWithOptions(codes: readonly string[]): AuthoringStore {
+    const store = createAuthoringStore(emptyFourLocale());
+    const added = store.dispatch({
+      kind: 'addField',
+      field: {
+        fieldId: 'f_plan',
+        label: 'Plan',
+        primitive: 'string',
+        control: 'select',
+        options: codes.map((code, index) => ({ code, label: `Option ${String(index)}` })),
+      },
+    });
+    expect(added.ok).toBe(true);
+    return store;
+  }
+
+  it('bounds over-long option codes on empty-domain, non-empty-domain, and already-deprecated refusals', () => {
+    const longMissing = `${'m'.repeat(70)}_missing_tail`;
+    const longDeclared = `${'d'.repeat(70)}_declared_tail`;
+
+    const noDomainStore = measureStore();
+    const emptyDomain = noDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_measure',
+      code: longMissing,
+    });
+    expect(emptyDomain.ok).toBe(false);
+    if (!emptyDomain.ok) {
+      expect(emptyDomain.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(emptyDomain.refusal.detail).toContain(`\`${'m'.repeat(64)}...\``);
+      expect(emptyDomain.refusal.detail).not.toContain('_missing_tail');
+    }
+
+    const withDomainStore = storeWithOptions([longDeclared]);
+    const unknown = withDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: longMissing,
+    });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) {
+      expect(unknown.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(unknown.refusal.detail).toContain(`\`${'m'.repeat(64)}...\``);
+      expect(unknown.refusal.detail).toContain(`\`${'d'.repeat(64)}...\``);
+      expect(unknown.refusal.detail).not.toContain('_missing_tail');
+      expect(unknown.refusal.detail).not.toContain('_declared_tail');
+    }
+
+    expect(
+      withDomainStore.dispatch({ kind: 'deprecateOption', fieldId: 'f_plan', code: longDeclared })
+        .ok,
+    ).toBe(true);
+    const alreadyDeprecated = withDomainStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: longDeclared,
+    });
+    expect(alreadyDeprecated.ok).toBe(false);
+    if (!alreadyDeprecated.ok) {
+      expect(alreadyDeprecated.refusal.code).toBe('ALREADY_DEPRECATED');
+      expect(alreadyDeprecated.refusal.detail).toContain(`\`${'d'.repeat(64)}...\``);
+      expect(alreadyDeprecated.refusal.detail).not.toContain('_declared_tail');
+    }
+  });
+
+  it('caps wide option domains at 12 inline entries and leaves exact-12 domains uncapped', () => {
+    const exactCodes = Array.from(
+      { length: 12 },
+      (_, index) => `opt_${String(index).padStart(2, '0')}`,
+    );
+    const exactStore = storeWithOptions(exactCodes);
+    const exactRefusal = exactStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: 'missing',
+    });
+    expect(exactRefusal.ok).toBe(false);
+    if (!exactRefusal.ok) {
+      expect(exactRefusal.refusal.code).toBe('UNKNOWN_OPTION');
+      for (const code of exactCodes) {
+        expect(exactRefusal.refusal.detail).toContain(`\`${code}\``);
+      }
+      expect(exactRefusal.refusal.detail).not.toContain('more');
+    }
+
+    const wideCodes = Array.from(
+      { length: 15 },
+      (_, index) => `opt_${String(index).padStart(2, '0')}`,
+    );
+    const wideStore = storeWithOptions(wideCodes);
+    const wideRefusal = wideStore.dispatch({
+      kind: 'deprecateOption',
+      fieldId: 'f_plan',
+      code: 'missing',
+    });
+    expect(wideRefusal.ok).toBe(false);
+    if (!wideRefusal.ok) {
+      expect(wideRefusal.refusal.code).toBe('UNKNOWN_OPTION');
+      expect(wideRefusal.refusal.detail).toContain('`opt_00`');
+      expect(wideRefusal.refusal.detail).toContain('`opt_11`');
+      expect(wideRefusal.refusal.detail).toContain(', and 3 more');
+      expect(wideRefusal.refusal.detail).not.toContain('opt_12');
+      expect(wideRefusal.refusal.detail).not.toContain('opt_14');
+    }
+  });
+});

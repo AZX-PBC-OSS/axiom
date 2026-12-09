@@ -10,11 +10,12 @@ import type { StaticType, UndecidedFold } from '../expr/typecheck.js';
 import { lintWarnings } from '../expr/lint-warnings.js';
 import type { LintFinding } from '../expr/lint.js';
 import { undecidedWarnings } from '../expr/undecided.js';
-import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import { boundedDiagnosticLabel, printableSuggestions } from '../expr/values/code-points.js';
 import { analyzeExpression } from '../expr/values/interval.js';
 import { inlineExpression } from '../expr/values/inline.js';
 import type { InlineResult } from '../expr/values/inline.js';
 import { DATASET_DECLARATION_CHANNELS } from '../schema/dataset-declaration.js';
+import { schemaDiagnosticRepair } from '../schema/repair.js';
 import type { SchemaDiagnostic } from '../schema/validate.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
@@ -37,9 +38,18 @@ function refusalExtra(
 
 /** One expression refusal as the compiler reports it, with its bounded suggestions. */
 function refusalDetail(diagnostic: ExprDiagnostic): string {
-  const printable = diagnostic.suggestions.filter((name) => boundedDiagnosticLabel(name) === name);
-  if (printable.length === 0) return diagnostic.detail;
-  return `${diagnostic.detail}; did you mean ${printable.join(' or ')}?`;
+  const printable = printableSuggestions(diagnostic.suggestions);
+  if (printable.length > 0) {
+    return `${diagnostic.detail}; did you mean ${printable.join(' or ')}?`;
+  }
+  if (diagnostic.suggestions.length === 0) return diagnostic.detail;
+  const { anchor, repair } = schemaDiagnosticRepair(diagnostic.code);
+  if (diagnostic.detail.toLowerCase().includes(anchor.toLowerCase())) {
+    return diagnostic.detail;
+  }
+  return diagnostic.detail.endsWith('.')
+    ? `${diagnostic.detail} ${repair.charAt(0).toUpperCase()}${repair.slice(1)}`
+    : `${diagnostic.detail}; ${repair}`;
 }
 
 /** One expression slot: the compiled node and the static type it was given. */

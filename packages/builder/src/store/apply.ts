@@ -637,6 +637,36 @@ function addFieldToDocument(document: AuthoringDocument, spec: AddFieldSpec): Ap
   });
 }
 
+const MAX_REFUSAL_LABEL_CODE_POINTS = 64;
+const MAX_REFUSAL_LIST_ITEMS = 12;
+
+/**
+ * Truncates an untrusted refusal label to `MAX_REFUSAL_LABEL_CODE_POINTS` Unicode code points
+ * plus `...` without splitting UTF-16 surrogate pairs.
+ */
+function boundedRefusalLabel(text: string): string {
+  if (text.length <= MAX_REFUSAL_LABEL_CODE_POINTS) return text;
+  let offset = 0;
+  let count = 0;
+  while (offset < text.length && count < MAX_REFUSAL_LABEL_CODE_POINTS) {
+    const cp = text.codePointAt(offset);
+    offset += cp !== undefined && cp > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  if (offset >= text.length) return text;
+  return `${text.slice(0, offset)}...`;
+}
+
+/** Formats declared option codes as bounded backtick labels, capping inline entries at 12. */
+function boundedOptionDomain(options: readonly AuthoringOption[]): string {
+  const shown = options
+    .slice(0, MAX_REFUSAL_LIST_ITEMS)
+    .map((declared) => `\`${boundedRefusalLabel(String(declared.code))}\``)
+    .join(', ');
+  if (options.length <= MAX_REFUSAL_LIST_ITEMS) return shown;
+  return `${shown}, and ${String(options.length - MAX_REFUSAL_LIST_ITEMS)} more`;
+}
+
 /**
  * The refusal a code names that a field's option domain does not declare.
  *
@@ -648,12 +678,13 @@ function unknownOption(
   code: string | number,
   options: readonly AuthoringOption[],
 ): AuthoringRefusal {
+  const codeLabel = boundedRefusalLabel(String(code));
   return authoringRefusal(
     'UNKNOWN_OPTION',
     '$.fields',
     options.length === 0
-      ? `field \`${fieldId}\` declares no option domain, so it has no option \`${String(code)}\``
-      : `field \`${fieldId}\` declares no option \`${String(code)}\`; its domain is ${options.map((declared) => `\`${String(declared.code)}\``).join(', ')}`,
+      ? `field \`${fieldId}\` declares no option domain, so it has no option \`${codeLabel}\``
+      : `field \`${fieldId}\` declares no option \`${codeLabel}\`; its domain is ${boundedOptionDomain(options)}`,
   );
 }
 
@@ -932,7 +963,7 @@ function addOptionToDocument(
     return refuse(
       'DUPLICATE_ID',
       '$.fields',
-      `field \`${fieldId}\` already declares option \`${String(code)}\``,
+      `field \`${fieldId}\` already declares option \`${boundedRefusalLabel(String(code))}\``,
     );
   }
   const key = optionMessageKey(declaration.trail, code);
@@ -2464,7 +2495,7 @@ function deprecateOptionIn(
     return refuse(
       'ALREADY_DEPRECATED',
       '$.fields',
-      `option \`${String(code)}\` of field \`${fieldId}\` is already deprecated`,
+      `option \`${boundedRefusalLabel(String(code))}\` of field \`${fieldId}\` is already deprecated`,
     );
   }
   if (published.fields.has(fieldId)) {

@@ -349,8 +349,9 @@ describe('the declared locale set', () => {
     };
     const error = diagnosticsOf(document).find((entry) => entry.code === 'MESSAGE_COMPILE_ERROR');
     expect(error).toBeDefined();
+    expect(error?.detail.startsWith('Unexpected message end at line 1 col ')).toBe(true);
+    expect(Array.from(error?.detail ?? '')).toHaveLength(259);
     expect(error?.detail.endsWith('...')).toBe(true);
-    expect(Array.from(error?.detail ?? '').length).toBeLessThanOrEqual(259);
     expect(error?.detail).not.toContain('_tail');
   });
 });

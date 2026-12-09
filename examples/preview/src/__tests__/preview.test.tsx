@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compileDocumentText, editableAccess } from '../compile';
+import { compileDocumentText, editableAccess, formatDiagnostic } from '../compile';
 import { PreviewApp } from '../app';
 import { previewPage } from '../page';
 import type { PreviewDocument } from '../protocol';
@@ -248,6 +249,89 @@ describe('a document that does not compile', () => {
     await expect(started).rejects.toBeInstanceOf(PreviewCompileError);
     await expect(started).rejects.toThrow(/UNRESOLVED_MESSAGE_KEY/u);
     await expect(started).rejects.toThrow(/field\.missing/u);
+  });
+
+  it('escapes terminal control and bidi sequences in refusal diagnostics and stderr', async () => {
+    const hostileMember = '\x1b]8;;https://evil.example\x07click\x1b]8;;\x07\u202e\nforged';
+    const brokenDocument = {
+      schemaId: 's_hostile_preview',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+      [hostileMember]: true,
+    };
+
+    const compiled = compileDocumentText(JSON.stringify(brokenDocument));
+    expect(compiled.ok).toBe(false);
+    if (compiled.ok) return;
+    const first = compiled.diagnostics[0];
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+
+    const line = formatDiagnostic(first);
+    expect(line).not.toContain('\x1b');
+    expect(line).not.toContain('\x07');
+    expect(line).not.toContain('\u202e');
+    expect(line).not.toContain('\n');
+    expect(line).toContain('<1b>');
+    expect(line).toContain('<07>');
+    expect(line).toContain('<202e>');
+    expect(line).toContain('<0a>');
+
+    const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
+    try {
+      const path = join(directory, 'hostile.json');
+      await writeFile(path, JSON.stringify(brokenDocument), 'utf8');
+
+      const rejected = await startPreviewServer({
+        documentPath: path,
+        write: () => undefined,
+        log: () => undefined,
+      }).catch((error: unknown) => error);
+      expect(rejected).toBeInstanceOf(PreviewCompileError);
+      if (!(rejected instanceof PreviewCompileError)) return;
+      expect(rejected.message).not.toContain('\x1b');
+      expect(rejected.message).not.toContain('\x07');
+      expect(rejected.message).not.toContain('\u202e');
+      expect(rejected.message).toContain('<1b>');
+      expect(rejected.message).toContain('<07>');
+      expect(rejected.message).toContain('<202e>');
+      expect(rejected.message).toContain('<0a>');
+
+      const mainEntry = resolve(import.meta.dirname, '..', 'main.ts');
+      const refusedRun = spawnSync(process.execPath, ['--import', 'tsx', mainEntry, path], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      if (refusedRun.error !== undefined) throw refusedRun.error;
+      expect(refusedRun.status).toBe(1);
+      expect(refusedRun.stderr).not.toContain('\x1b');
+      expect(refusedRun.stderr).not.toContain('\x07');
+      expect(refusedRun.stderr).not.toContain('\u202e');
+      expect(refusedRun.stderr).toContain('<1b>');
+      expect(refusedRun.stderr).toContain('<07>');
+      expect(refusedRun.stderr).toContain('<202e>');
+      expect(refusedRun.stderr).toContain('<0a>');
+
+      const missingPath = join(
+        directory,
+        '\x1b]8;;https://evil.example\x07missing\x1b]8;;\x07\u202e.json',
+      );
+      const startupRun = spawnSync(process.execPath, ['--import', 'tsx', mainEntry, missingPath], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      if (startupRun.error !== undefined) throw startupRun.error;
+      expect(startupRun.status).toBe(1);
+      expect(startupRun.stderr).not.toContain('\x1b');
+      expect(startupRun.stderr).not.toContain('\x07');
+      expect(startupRun.stderr).not.toContain('\u202e');
+      expect(startupRun.stderr).toContain('<1b>');
+      expect(startupRun.stderr).toContain('<07>');
+      expect(startupRun.stderr).toContain('<202e>');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

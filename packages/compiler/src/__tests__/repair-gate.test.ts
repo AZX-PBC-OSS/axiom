@@ -154,6 +154,30 @@ describe('what a terminal prints', () => {
     expect(output).toContain('choose a `fieldId` no other declaration uses');
   });
 
+  it('retains the code repair when every structured suggestion exceeds the printable ceiling', () => {
+    const oversizedSuggestion = `r_${'a'.repeat(260)}`;
+    const output = stderrOf(() => {
+      reportSchemaDiagnostics(
+        'schema.json',
+        '',
+        [
+          {
+            code: 'UNKNOWN_IDENTIFIER',
+            path: '$.rules[0].expr',
+            detail: '`f_deep` is not a declared field or context root',
+            suggestions: [oversizedSuggestion],
+          },
+        ],
+        'all',
+      );
+    });
+
+    expect(output).toContain('schema.json: $.rules[0].expr: UNKNOWN_IDENTIFIER:');
+    expect(output).not.toContain('did you mean');
+    expect(output).not.toContain(oversizedSuggestion);
+    expect(output).toMatch(/use a declared field, context root, table or rule id/iu);
+  });
+
   it('adds the dataset repair when a row number is all the detail states', () => {
     const output = stderrOf(() => {
       reportDatasetDiagnostics('table.csv', [

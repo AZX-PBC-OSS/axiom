@@ -21,14 +21,16 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const corpusSchema = path.join(repoRoot, 'spec/corpus/walking-skeleton/basic.schema.json');
 
 /**
- * Per-case wall-clock guard for CLI cases in this file, distinct from `runAxiom`'s per-child
- * termination ceiling (`CHILD_TIMEOUT_MS = 30_000` in `cli-harness.ts`).
+ * Per-case accumulated-overrun guard for CLI cases in this file, distinct from `runAxiom`'s
+ * per-child `CHILD_TIMEOUT_MS` ceiling in `cli-harness.ts`.
  *
  * Every case spawns `node dist/cli.js` over a real document: process start plus a compile is
- * O(compile) work per spawn, and multi-spawn cases under a loaded pool crossed the 5 s default.
- * Because `CHILD_TIMEOUT_MS` sits strictly below `HANG_GUARD_MS`, a single hung child terminates
- * with `ETIMEDOUT` first, while `HANG_GUARD_MS` bounds accumulated wall time across the spawns in
- * one case. Tests here assert exit codes and printed bytes, never elapsed time.
+ * O(compile) work per spawn, and multi-spawn cases under a loaded pool crossed Vitest's default
+ * timeout. `spawnSync`'s `timeout` terminates a hung child and rethrowing `result.error` supplies
+ * `ETIMEDOUT`; keeping `CHILD_TIMEOUT_MS` below `HANG_GUARD_MS` lowers hang latency and improves
+ * multi-spawn attribution, while Vitest's `testTimeout` (`HANG_GUARD_MS`) is a post-hoc
+ * accumulated-overrun guard checked only after the synchronous body returns. Tests here assert
+ * exit codes and printed bytes, never elapsed time.
  */
 const HANG_GUARD_MS = CHILD_TIMEOUT_MS * 2;
 vi.setConfig({ testTimeout: HANG_GUARD_MS });
@@ -3207,10 +3209,10 @@ describe('axiom-cli --max-diagnostics', () => {
     expect(lines[3]).toContain('… and 206 more diagnostics withheld');
   });
 
-  // Split the 5x4 matrix by command so each case runs four child spawns well inside the per-case
-  // wall-clock guard (`HANG_GUARD_MS = 60_000`) instead of stacking twenty synchronous launches,
-  // while `runAxiom`'s shorter per-child ceiling (`CHILD_TIMEOUT_MS = 30_000`) still attributes a
-  // hung child directly to `ETIMEDOUT`.
+  // Split the 5x4 matrix by command so each case runs four child spawns well inside the
+  // accumulated-overrun guard (`HANG_GUARD_MS`) instead of stacking twenty synchronous launches;
+  // `runAxiom`'s per-child `CHILD_TIMEOUT_MS` ceiling and `result.error` rethrow supply
+  // `ETIMEDOUT` when a single child hangs.
   it.each(['check', 'compile', 'test', 'diff', 'explain-deps'] as const)(
     'refuses a cap that is neither a positive integer nor `all` on `%s`',
     async (command) => {
@@ -3777,7 +3779,7 @@ describe('authoring feedback', () => {
   });
 
   it('omits over-long option suggestions from CLI stderr while preserving exact suggestions on compile()', async () => {
-    const longCode = `opt_${'a'.repeat(100)}_tail`;
+    const longCode = `opt_${'a'.repeat(260)}_tail`;
     const document: Record<string, unknown> = {
       schemaId: 'demo_long_option_suggestion',
       schemaVersion: 1,
@@ -3820,6 +3822,121 @@ describe('authoring feedback', () => {
     expect(run.stderr).toContain('UNKNOWN_OPTION');
     expect(run.stderr).not.toContain('_tail');
     expect(run.stderr).not.toContain('did you mean');
+  });
+
+  it('prints a legal 69-code-point dotted nested-field suggestion on compile() and CLI stderr', async () => {
+    const recordId = `r_${'a'.repeat(48)}`;
+    const leafId = 'f_nested_leaf_name';
+    const nestedPath = `${recordId}.${leafId}`;
+    expect(Array.from(nestedPath)).toHaveLength(69);
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_dotted_suggestion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: recordId,
+          primitive: 'record',
+          fields: [{ fieldId: leafId, primitive: 'string', control: 'text' }],
+        },
+      ],
+      messages: { 'validate.leaf': { en: 'Invalid leaf' } },
+      rules: [
+        {
+          ruleId: 'r_leaf',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.leaf',
+          expr: `${leafId} == "ok"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find(
+        (diagnostic) => diagnostic.code === 'UNKNOWN_IDENTIFIER',
+      );
+      expect(entry?.suggestions).toContain(nestedPath);
+      expect(entry?.detail).toContain(`did you mean ${nestedPath}?`);
+    }
+
+    const schema = await scratchDocument('dotted-suggestion.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_IDENTIFIER');
+    expect(run.stderr).toContain(`did you mean ${nestedPath}?`);
+  });
+
+  it('omits over-256-code-point expression suggestions while retaining an actionable repair', async () => {
+    const segmentIds = Array.from(
+      { length: 5 },
+      (_, index) => `r_${String(index)}_${'a'.repeat(51)}`,
+    );
+    const leafId = 'f_deep_leaf';
+    const deepPath = `${segmentIds.join('.')}.${leafId}`;
+    expect(Array.from(deepPath).length).toBeGreaterThan(256);
+
+    let nested: Record<string, unknown> = {
+      fieldId: leafId,
+      primitive: 'string',
+      control: 'text',
+    };
+    for (let index = segmentIds.length - 1; index >= 0; index -= 1) {
+      nested = {
+        fieldId: segmentIds[index],
+        primitive: 'record',
+        fields: [nested],
+      };
+    }
+
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_deep_suggestion_fallback',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [nested],
+      messages: { 'validate.deep': { en: 'Invalid deep leaf' } },
+      rules: [
+        {
+          ruleId: 'r_deep',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.deep',
+          expr: `${leafId} == "ok"`,
+        },
+      ],
+    };
+
+    const compiled = compile(JSON.stringify(document));
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) {
+      const entry = compiled.diagnostics.find(
+        (diagnostic) => diagnostic.code === 'UNKNOWN_IDENTIFIER',
+      );
+      expect(entry?.suggestions).toContain(deepPath);
+      expect(entry?.detail).not.toContain('did you mean');
+      expect(entry?.detail).not.toContain(segmentIds[4]);
+      expect(entry?.detail).toContain('Use a declared field');
+    }
+
+    const schema = await scratchDocument('deep-suggestion-fallback.json', document);
+    const run = runAxiom(['check', schema]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('UNKNOWN_IDENTIFIER');
+    expect(run.stderr).not.toContain('did you mean');
+    expect(run.stderr).not.toContain(segmentIds[4]);
+    const repairMatches = run.stderr.match(/Use a declared field/gu) ?? [];
+    expect(repairMatches).toHaveLength(1);
+  });
+
+  it('propagates ETIMEDOUT when a child exceeds timeoutMs', () => {
+    expect(() => runAxiom(['--help'], { timeoutMs: 1 })).toThrow(/ETIMEDOUT/u);
   });
 
   it('explains a failed case with the operand the case never supplied', async () => {
