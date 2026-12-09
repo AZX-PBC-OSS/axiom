@@ -64,6 +64,17 @@ describe('a focus request on a device', () => {
     expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(view, 'focus');
   });
 
+  it('addresses a legacy host instance without DOM node metadata', () => {
+    // The package's React Native peer range starts at 0.78. Through 0.81, HostInstance exposes
+    // NativeMethods rather than ReactNativeElement's nodeType, and the renderer accepts that ref.
+    const view = { focus: vi.fn<() => void>(), blur: vi.fn<() => void>() };
+
+    expect(focusTarget(view, 'ios')).toBe(true);
+
+    expect(platform.sendAccessibilityEvent).toHaveBeenCalledWith(view, 'focus');
+    expect(view.focus).not.toHaveBeenCalled();
+  });
+
   it('does nothing for an unmounted target', () => {
     expect(focusTarget(null, 'ios')).toBe(false);
 

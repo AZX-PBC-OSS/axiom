@@ -76,14 +76,19 @@ export function canFocusView(os: NativePlatformOS): boolean {
 }
 
 /**
- * Whether `target` is a mounted host element the accessibility bridge can address.
+ * Whether `target` has the public shape of a host element the accessibility bridge can address.
  *
- * React Native host elements are DOM-compatible elements and answer `nodeType`; a composite
- * component instance, a plain object or a stale ref does not. The bridge throws inside the
- * renderer when asked to address one of those, so a focus request fails closed here instead.
+ * Current React Native host elements are DOM-compatible and answer `nodeType`. The supported
+ * peer range also includes releases whose HostInstance exposes the legacy native `focus`/`blur`
+ * methods instead, so requiring `nodeType` would reject a valid ref before the bridge sees it.
+ * A plain object satisfies neither shape and fails closed.
  */
 function isAccessibilityEventHandle(target: object): target is AccessibilityEventHandle {
-  return typeof Reflect.get(target, 'nodeType') === 'number';
+  return (
+    typeof Reflect.get(target, 'nodeType') === 'number' ||
+    (typeof Reflect.get(target, 'focus') === 'function' &&
+      typeof Reflect.get(target, 'blur') === 'function')
+  );
 }
 
 /**

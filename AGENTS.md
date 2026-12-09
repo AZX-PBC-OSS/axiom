@@ -36,7 +36,7 @@ TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`, `no-e
 types — `typeAware` is part of the gate, not an optimisation.
 
 Two deliberate relaxations narrow that gate, each scoped to files where the production floor is
-deliberately not applied. Tests
+deliberately not applied. Test files and helpers under the `test/` tree
 (`**/__tests__/**`, `*.test.*`, `*.spec.*`, `test/**`) may take the `any`-typed fixtures,
 method calls on mocks, and stringified diagnostics the eight deep type-aware families police, so
 those eight are relaxed there and nowhere else — `require-array-sort-compare` stays global because
