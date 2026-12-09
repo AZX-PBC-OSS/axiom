@@ -17,7 +17,7 @@ export type HostPositionResult =
       readonly latitude: number;
       readonly longitude: number;
       /** The horizontal radius in metres, when the platform reports one. */
-      readonly accuracy?: number;
+      readonly accuracy?: number | undefined;
       /** The instant the reading was taken, as an ISO 8601 UTC instant. */
       readonly capturedAt: string;
     }
@@ -35,44 +35,44 @@ export type HostPositionResult =
  */
 export interface MediaCaptureRequest {
   /** The field's translated label, so a host panel names what it is capturing for. */
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
-  readonly accept?: readonly string[];
+  readonly accept?: readonly string[] | undefined;
   /** The declaration's lower byte bound, when it states one. */
-  readonly minBytes?: number;
+  readonly minBytes?: number | undefined;
   /** The declaration's upper byte bound, when it states one. */
-  readonly maxBytes?: number;
+  readonly maxBytes?: number | undefined;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the capture stops mattering; check `aborted` before opening a picker. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** The context a capture action passes, so a host dialog can name the field and row it signs for. */
 export interface SignatureCaptureRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the capture stops mattering; dismiss the signing dialog when it fires. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** The context a scan action passes, so a host scanner can name the field and row it reads for. */
 export interface BarcodeScanRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the scan stops mattering; release the scanner when it fires. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** The context a position capture passes, so a host prompt can name the field and row it reads for. */
 export interface PositionCaptureRequest {
-  readonly label?: string;
+  readonly label?: string | undefined;
   /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   /** Aborts when the capture stops mattering; stop the location request when it fires. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -91,10 +91,9 @@ export interface HostActions {
    * excluded is not signed, which is what lets the projection carry the signature while omitting
    * that branch.
    */
-  readonly captureSignature?: (
-    fieldId: string,
-    request?: SignatureCaptureRequest,
-  ) => Promise<string | undefined>;
+  readonly captureSignature?:
+    | ((fieldId: string, request?: SignatureCaptureRequest) => Promise<string | undefined>)
+    | undefined;
   /**
    * Asks the host for one `media_ref` for a field, usually by opening its capture panel.
    *
@@ -104,10 +103,9 @@ export interface HostActions {
    * left the device. A host with no durable storage returns a reference it can still resolve on
    * submit. The request carries the declaration's bounds so a host can refuse before it uploads.
    */
-  readonly captureMedia?: (
-    fieldId: string,
-    request?: MediaCaptureRequest,
-  ) => Promise<WireRecord | undefined>;
+  readonly captureMedia?:
+    | ((fieldId: string, request?: MediaCaptureRequest) => Promise<WireRecord | undefined>)
+    | undefined;
   /**
    * The object URL a captured `media_ref` can be previewed from.
    *
@@ -115,7 +113,7 @@ export interface HostActions {
    * capability answer: the control paints a neutral file glyph and the media type rather than an
    * empty image frame. The host owns the URL's lifetime and revokes it when it chooses.
    */
-  readonly mediaSrc?: (reference: WireRecord) => string | undefined;
+  readonly mediaSrc?: ((reference: WireRecord) => string | undefined) | undefined;
   /**
    * Asks the host for one code read by a scanner or a camera, for a `barcode` field.
    *
@@ -125,10 +123,9 @@ export interface HostActions {
    * keyboard uses; `undefined` and the empty string are the reader cancelling, which leaves the
    * current value alone rather than clearing a code they already typed.
    */
-  readonly scanBarcode?: (
-    fieldId: string,
-    request?: BarcodeScanRequest,
-  ) => Promise<string | undefined>;
+  readonly scanBarcode?:
+    | ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>)
+    | undefined;
   /**
    * Asks the host for the device's current position for a `coordinate` field.
    *
@@ -138,10 +135,9 @@ export interface HostActions {
    * and a denial must be a stated outcome rather than an empty promise. No network request and no
    * map tiles are involved — a host that wants a map brings its own control through the slot map.
    */
-  readonly capturePosition?: (
-    fieldId: string,
-    request?: PositionCaptureRequest,
-  ) => Promise<HostPositionResult>;
+  readonly capturePosition?:
+    | ((fieldId: string, request?: PositionCaptureRequest) => Promise<HostPositionResult>)
+    | undefined;
   /**
    * Paint a multi-pick list as the native `<select multiple>` instead of a checkbox group.
    *
@@ -149,12 +145,12 @@ export interface HostActions {
    * has no usable affordance on iOS. A host that has styled and tested the native control for
    * its own platform asks for it here; the binding, value and errors are the same either way.
    */
-  readonly nativeMultiSelect?: boolean;
+  readonly nativeMultiSelect?: boolean | undefined;
   /**
    * Paint a `timeslot` as the native `<select>` instead of the calendar and day column. The
    * default is the scheduler, which keeps the same wire value and rules.
    */
-  readonly nativeTimeslot?: boolean;
+  readonly nativeTimeslot?: boolean | undefined;
 }
 
 /** The capabilities in force; a page that supplies none keeps every control read-only. */

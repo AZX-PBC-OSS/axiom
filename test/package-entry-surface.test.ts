@@ -152,12 +152,17 @@ const REACT_ROOT_EXPORTS = [
   'DEFAULT_OPTION_PAGE_SIZE',
   'FormErrorBoundary',
   'FormProvider',
+  'InvalidTimeslotClockProjectionError',
   'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
+  'deriveIssueItems',
   'errorKey',
   'fieldDescriptionId',
   'fieldDomId',
   'fieldErrorId',
+  'fieldStepMap',
+  'formatTimeslotClockMinutes',
+  'formatValueFromDisplay',
   'freeNaturalKey',
   'getInputHints',
   'parseBindingKey',
@@ -169,12 +174,15 @@ const REACT_ROOT_EXPORTS = [
   'renderRowName',
   'renderValueText',
   'seededIdFactory',
+  'translateMessage',
   'useAsyncOptions',
   'useBindingAttempt',
   'useBufferedInput',
+  'useClaimVerdictAnnouncement',
   'useDirection',
   'useField',
   'useFieldArray',
+  'useFieldStepMap',
   'useFieldValue',
   'useFieldVisible',
   'useFields',
@@ -193,12 +201,17 @@ const REACT_ROOT_EXPORTS = [
   'useLocaleAttributes',
   'useMessage',
   'useOptionalFormValueDisplay',
+  'useRevealCoordinator',
   'useSchema',
   'useSection',
   'useStep',
+  'useTimeslotClockProjector',
   'useUnaddressedRowKeys',
+  'useWarnings',
   'useWatch',
   'useWizard',
+  'usesTimeslotHour12',
+  'validateTimeslotClockProjection',
 ] as const;
 
 /**
@@ -214,6 +227,7 @@ const WEB_ROOT_EXPORTS: readonly string[] = [
   'CaptureRefusedError',
   'Control',
   'ControlComponentsContext',
+  'ControlLabel',
   'DEFAULT_CAPTURE_MESSAGES',
   'DEFAULT_DIGIT_POLICY',
   'DIGIT_POLICIES',
@@ -250,6 +264,7 @@ const WEB_ROOT_EXPORTS: readonly string[] = [
   'civilDate',
   'civilKey',
   'classifyCaptureError',
+  'clearTheme',
   'clockMinutes',
   'constraintsFor',
   'durationLabel',
@@ -293,6 +308,7 @@ const WEB_ROOT_EXPORTS: readonly string[] = [
   'useHostCopy',
   'useIssueList',
   'useLocale',
+  'useRevealTarget',
 ];
 
 /**
@@ -313,6 +329,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'InputChainContext',
   'LayoutComponentsContext',
   'LayoutTree',
+  'LocaleContext',
   'NATIVE_BREAKPOINTS',
   'NATIVE_THEME_SCHEMES',
   'NativeConfigurator',
@@ -335,10 +352,13 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'toNativeProps',
   'useConfirmationStage',
   'useControlComponents',
+  'useFocusBinding',
   'useHostActions',
   'useHostCopy',
   'useInputChain',
+  'useIssueList',
   'useLayoutComponents',
+  'useLocale',
   'useNativeSizeClass',
   'useNativeTheme',
 ];
@@ -346,8 +366,10 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
 const NATIVE_COPY_EXPORTS: readonly string[] = [
   'HOST_COPY_LOCALES',
   'HostCopyContext',
+  'LocaleContext',
   'hostCopy',
   'useHostCopy',
+  'useLocale',
 ];
 
 const NATIVE_PROJECTION_EXPORTS: readonly string[] = [
@@ -387,6 +409,7 @@ const COMPILER_ROOT_EXPORTS = [
   'LOCALE_TAG_PATTERN',
   'OPTION_BOUND_CONTROLS',
   'SCHEMA_DIAGNOSTIC_CODES',
+  'VALUE_BOUND_KIND_BY_PRIMITIVE',
   'canonicalLocale',
   'captureScenario',
   'checkSchema',
@@ -415,11 +438,13 @@ const COMPILER_ROOT_EXPORTS = [
   'mergeRevisionMigrations',
   'missingTranslations',
   'narrowCsvDatasetDeclaration',
+  'optionCodeKindFor',
   'parseDocumentPath',
   'parseExpr',
   'parseScenarioCsv',
   'parseScenarioSuite',
   'printExpr',
+  'projectJsonSchema',
   'publishReport',
   'readLayout',
   'requiresControl',
@@ -491,6 +516,8 @@ const BUILDER_ROOT_EXPORTS = [
   'PRESENCE_CHECKS',
   'TEXT_MATCH_OPERATORS',
   'admitsLocale',
+  'authoredField',
+  'authoredFields',
   'authoringRefusal',
   'buildDocument',
   'checkDatasetPin',
@@ -517,6 +544,7 @@ const BUILDER_ROOT_EXPORTS = [
   'fieldMessageKey',
   'gateItemMessageKey',
   'importTranslations',
+  'isTranslationGapDiagnostic',
   'layoutIndex',
   'messageCardFieldIds',
   'notCausalRepairs',
@@ -525,6 +553,7 @@ const BUILDER_ROOT_EXPORTS = [
   'parseCommand',
   'parseDatasetCommand',
   'parseVisual',
+  'partitionDiagnostics',
   'projectRule',
   'publishDataset',
   'readDatasetDocument',
@@ -578,10 +607,14 @@ describe('the react host door', () => {
 
   it('publishes the host row-manifest persistence doors as types', () => {
     expectTypeOf<FormHandle['getRowManifest']>().toEqualTypeOf<
-      () => Readonly<Record<string, readonly string[]>>
+      (options?: {
+        readonly writableOnly?: boolean | undefined;
+      }) => Readonly<Record<string, readonly string[]>>
     >();
     expectTypeOf<Engine['rowManifest']>().toEqualTypeOf<
-      () => Readonly<Record<string, readonly string[]>>
+      (options?: {
+        readonly writableOnly?: boolean | undefined;
+      }) => Readonly<Record<string, readonly string[]>>
     >();
   });
 
@@ -605,27 +638,27 @@ describe('the web host door', () => {
 
   it('publishes the capture and scan requests and optional host capabilities as types', () => {
     expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: AbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: AbortSignal | undefined;
     }>();
     expectTypeOf<SignatureCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: AbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: AbortSignal | undefined;
     }>();
     expectTypeOf<PositionCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: AbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: AbortSignal | undefined;
     }>();
     expectTypeOf<MediaCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly accept?: readonly string[];
-      readonly minBytes?: number;
-      readonly maxBytes?: number;
-      readonly rowKey?: string | number;
-      readonly signal?: AbortSignal;
+      readonly label?: string | undefined;
+      readonly accept?: readonly string[] | undefined;
+      readonly minBytes?: number | undefined;
+      readonly maxBytes?: number | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: AbortSignal | undefined;
     }>();
     expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
       ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
@@ -661,31 +694,31 @@ describe('the native host doors', () => {
 
   it('publishes the capture requests and optional capabilities as types', () => {
     expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: NativeHostAbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: NativeHostAbortSignal | undefined;
     }>();
     expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
       | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
       | undefined
     >();
     expectTypeOf<NativePositionCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: NativeHostAbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: NativeHostAbortSignal | undefined;
     }>();
     expectTypeOf<NativeSignatureCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly signal?: NativeHostAbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly signal?: NativeHostAbortSignal | undefined;
     }>();
     expectTypeOf<NativeMediaCaptureRequest>().toEqualTypeOf<{
-      readonly label?: string;
-      readonly rowKey?: string | number;
-      readonly accept?: readonly string[];
-      readonly minBytes?: number;
-      readonly maxBytes?: number;
-      readonly signal?: NativeHostAbortSignal;
+      readonly label?: string | undefined;
+      readonly rowKey?: string | number | undefined;
+      readonly accept?: readonly string[] | undefined;
+      readonly minBytes?: number | undefined;
+      readonly maxBytes?: number | undefined;
+      readonly signal?: NativeHostAbortSignal | undefined;
     }>();
     expectTypeOf<NativeHostAbortSignal>().toEqualTypeOf<{
       readonly aborted: boolean;

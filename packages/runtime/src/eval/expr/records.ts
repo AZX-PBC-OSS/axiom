@@ -1,7 +1,7 @@
 import { AxiomError } from '../../model/errors.js';
 import type { ExprNode, LiteralDomain, WireRecord } from '../../model/types.js';
 import { isUndetermined, UNKNOWN } from '../../model/types.js';
-import { isRecord } from '../../model/values.js';
+import { wireMembers } from '../../model/values.js';
 import { ABSENT, valueOf } from './value.js';
 import type { Evaluated } from './value.js';
 
@@ -92,14 +92,14 @@ export function recordCall(
   if (evaluated.kind === 'absent') return ABSENT;
   if (isUndetermined(evaluated.value)) return evaluated;
   if (evaluated.value === null) return valueOf(UNKNOWN);
-  if (!isRecord(evaluated.value)) {
+  const record = wireMembers(evaluated.value);
+  if (record === undefined) {
     throw new AxiomError(
       'ENGINE_ERROR',
       `\`${op}\` requires a record, got ${typeof evaluated.value}`,
       pathOf(node),
     );
   }
-  const record = evaluated.value;
   const members = membersOf(context, op, node, evaluated.closedMembers, evaluated.memberDomains);
   if (op === 'keys') {
     return {

@@ -37,7 +37,7 @@ export type {
   TableKind,
 } from '../model/types.js';
 
-export type { DatasetInstallationProblem } from './install.js';
+export type { DatasetInstallationProblem, MemoryLookupStoreRefusal } from './install.js';
 export { datasetInstallationProblems } from './install.js';
 // The closed dataset contract's own reader: a browser or Hermes host parses untrusted table text
 // and narrows an unknown value without reaching for the compiler, and the store admits through
@@ -47,10 +47,16 @@ export { isLookupTableDocument, parseLookupTableDocument } from './document.js';
 // The one mismatch shape and comparison the offline door and the evaluation path share, plus
 // the optional capability a custom store states to have its held bytes verified at pairing.
 export type { DatasetDigestMismatch, DigestBearingPort } from './digest.js';
-export { MemoryLookupStore } from './store.js';
+export type { MemoryLookupStoreResult } from './store.js';
+export { createMemoryLookupStore, MemoryLookupStore } from './store.js';
 export { toProvenance } from './provenance.js';
 // The artifact's data identity: every table it pins, resolved against the documents a caller
 // holds. A decision bound to these hashes is bound to the data it was made on, and the answer
 // is the artifact's rather than whichever rules happened to read which table.
 export { resolveDatasetPins } from './pins.js';
-export type { DatasetPinMissReason, ResolvedDatasetPin } from './pins.js';
+export type {
+  BoundDatasetPin,
+  DatasetPinMissReason,
+  MissedDatasetPin,
+  ResolvedDatasetPin,
+} from './pins.js';

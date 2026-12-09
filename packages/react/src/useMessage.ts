@@ -1,9 +1,25 @@
 import { useMemo } from 'react';
 import { directionOf } from '@azx-pbc/axiom-runtime';
 import type { Direction } from '@azx-pbc/axiom-runtime';
-import { hostMessageFormatter, messageFormatter } from './store/messages.js';
-import type { FormatValue, MessageArgument, MessageFormatter } from './store/messages.js';
+import {
+  composeMissingArgumentHandlers,
+  formatValueFromDisplay,
+  hostMessageFormatter,
+  messageFormatter,
+} from './store/messages.js';
+import type {
+  FormatValue,
+  MessageArgument,
+  MessageFormatOptions,
+  MessageFormatter,
+  MissingMessageArgumentHandler,
+} from './store/messages.js';
 import { useFormSession } from './useField.js';
+
+/** Optional hook-level configuration for `useFormatMessage`. */
+export interface FormatMessageHookOptions {
+  readonly onMissingArgument?: MissingMessageArgumentHandler | undefined;
+}
 
 /**
  * One message from the artifact's catalogue, rendered with the runtime's own ICU MF1 fold.
@@ -19,33 +35,61 @@ import { useFormSession } from './useField.js';
 export function useMessage(
   key: string,
   params?: Readonly<Record<string, MessageArgument>>,
+  options?: MessageFormatOptions,
 ): string {
   const { store, candidate } = useFormSession('useMessage');
-  return messageFormatter(store.presentationFor(candidate), undefined)(key, params);
+  return messageFormatter(
+    store.presentationFor(candidate),
+    undefined,
+    undefined,
+    store.getCandidateMissingArgumentHandler(candidate),
+  )(key, params, options);
 }
 
 /**
  * A formatter bound to one artifact and one requested locale, with the host's display port.
  *
  * `formatValue(name, value, descriptor)` answers the text a message interpolates, or
- * `undefined` for a kind this host does not format. Structured values that no formatter
- * answers fall back to the message key, so a host never ships a raw ISO date or a minor-unit
- * amount as though it were display text.
+ * `undefined` for a kind this host does not format. When `formatValue` is omitted and the
+ * enclosing provider supplies `valueDisplay`, structured arguments (`money`, `date`, `instant`,
+ * `timeslot`, `array`, and generic `record`) automatically delegate to
+ * `formatValueFromDisplay(valueDisplay)` while canonical scalars preserve ICU `plural`/`select`.
+ * An explicit `formatValue` always wins over provider `valueDisplay`.
  *
  * A key the catalogue does not declare renders as the key rather than throwing: this hook is
  * also how a host labels an option a server returned, and one unknown `labelKey` must not
  * crash the render that shows it. `useMessage` stays strict, because it is only ever handed a
  * key the artifact itself declared.
  */
-export function useFormatMessage(locale?: string, formatValue?: FormatValue): MessageFormatter {
+export function useFormatMessage(
+  locale?: string,
+  formatValue?: FormatValue,
+  options?: FormatMessageHookOptions,
+): MessageFormatter {
   const { store, candidate } = useFormSession('useFormatMessage');
   // The catalogue is the one this render paints with, so a mount recompiled for another locale
   // hands back a formatter bound to the new words rather than the previous mount's.
   const presentation = store.presentationFor(candidate);
-  return useMemo(
-    () => hostMessageFormatter(presentation, locale, formatValue),
-    [presentation, locale, formatValue],
-  );
+  const providerDisplay = store.getCandidateValueDisplay(candidate);
+  const providerMissingHandler = store.getCandidateMissingArgumentHandler(candidate);
+  const hookMissingHandler = options?.onMissingArgument;
+  return useMemo(() => {
+    const effectiveFormatValue =
+      formatValue ??
+      (providerDisplay === undefined ? undefined : formatValueFromDisplay(providerDisplay));
+    const missingHandler = composeMissingArgumentHandlers(
+      hookMissingHandler,
+      providerMissingHandler,
+    );
+    return hostMessageFormatter(presentation, locale, effectiveFormatValue, missingHandler);
+  }, [
+    presentation,
+    locale,
+    formatValue,
+    providerDisplay,
+    hookMissingHandler,
+    providerMissingHandler,
+  ]);
 }
 
 /**

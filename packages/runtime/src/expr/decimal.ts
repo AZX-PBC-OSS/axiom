@@ -145,33 +145,57 @@ export function asWireDecimalString(text: string, path: string): DecimalString {
 const FIXED_DECIMAL_TEXT_PATTERN: RegExp = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 
 /**
- * The host-boundary constructor of the `DecimalString` brand: normalises fixed-decimal text a
- * device API or a geocoder states into the one canonical spelling, then refuses what cannot be a
- * value.
+ * Total wire-canonical normalisation for fixed-decimal text: strips trailing fractional zeros
+ * (removing the decimal point when all fractional digits are zero, as in `'10.00'` to `'10'`)
+ * and normalises `-0`, `-0.0`, `-0.00` to `'0'`. Returns `undefined` for any input that is not
+ * fixed-decimal text (empty text, whitespace, `+`, leading integer zeros, scientific notation,
+ * a bare trailing decimal point such as `'12.'`, a leading point such as `'.5'`, non-finite
+ * spellings, or non-strings).
  *
- * Normalising is textual, not numeric: `decimal.js` rounds at its working precision and admits
- * exponent notation, a leading `+` and leading zeros, so it would both lose digits a host supplied
- * and accept spellings this contract refuses. Trailing fractional zeros and their bare point are
- * dropped, and `-0`, `-0.0` and `-0.00` are the one value `0`. A spelling that is not
- * fixed-decimal text is refused rather than repaired, so a host cannot pass an exponent, a float or
- * an empty string and get a plausible value back. The refusal states the path but never echoes the
- * text, because a coordinate may be a person's own location.
+ * Normalising is purely textual, not numeric: `decimal.js` rounds at its working precision and
+ * admits exponent notation, a leading `+` and leading zeros, so it would both lose digits a host
+ * supplied and accept spellings this contract refuses. This helper is for host and UI boundaries
+ * preparing fixed-precision text before wire submission; wire readers (`toWireValue`), ingestion
+ * and canonical hashing never call it.
  */
-export function canonicalizeDecimalText(text: string, path = ''): DecimalString {
+export function normalizeDecimalString(text: string): DecimalString | undefined {
   if (typeof text !== 'string' || !FIXED_DECIMAL_TEXT_PATTERN.test(text)) {
-    throw new AxiomError('ENGINE_ERROR', 'not fixed decimal text', path);
+    return undefined;
   }
   const negative = text.startsWith('-');
   const unsigned = negative ? text.slice(1) : text;
   const point = unsigned.indexOf('.');
   const whole = point === -1 ? unsigned : unsigned.slice(0, point);
   const fraction = point === -1 ? '' : unsigned.slice(point + 1).replace(/0+$/, '');
-  if (fraction === '') {
-    // The whole run is `0` or a run starting with a non-zero digit, so this is the only zero.
-    if (whole === '0') return asDecimalString('0', path);
-    return asDecimalString(negative ? `-${whole}` : whole, path);
+  const canonical =
+    fraction === ''
+      ? // The whole run is `0` or a run starting with a non-zero digit, so this is the only zero.
+        whole === '0'
+        ? '0'
+        : negative
+          ? `-${whole}`
+          : whole
+      : negative
+        ? `-${whole}.${fraction}`
+        : `${whole}.${fraction}`;
+  return isCanonicalDecimalText(canonical) ? canonical : undefined;
+}
+
+/**
+ * The host-boundary constructor of the `DecimalString` brand: normalises fixed-decimal text a
+ * device API or a geocoder states into the one canonical spelling, then refuses what cannot be a
+ * value.
+ *
+ * Delegates to `normalizeDecimalString` and refuses anything outside fixed-decimal text with
+ * `AxiomError`. The refusal states the path but never echoes the text, because a coordinate may
+ * be a person's own location.
+ */
+export function canonicalizeDecimalText(text: string, path = ''): DecimalString {
+  const normalized = normalizeDecimalString(text);
+  if (normalized === undefined) {
+    throw new AxiomError('ENGINE_ERROR', 'not fixed decimal text', path);
   }
-  return asDecimalString(negative ? `-${whole}.${fraction}` : `${whole}.${fraction}`, path);
+  return normalized;
 }
 
 /**

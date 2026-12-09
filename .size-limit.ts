@@ -19,6 +19,12 @@ const checks = [
     limit: '130 kB',
   },
   {
+    name: 'runtime-describe',
+    path: 'packages/runtime/dist/describe/index.js',
+    gzip: true,
+    limit: '2 kB',
+  },
+  {
     name: 'runtime-lookup',
     path: 'packages/runtime/dist/lookup/index.js',
     gzip: true,

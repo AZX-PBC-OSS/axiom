@@ -596,3 +596,36 @@ describe('a requirement the hop declares a transform for', () => {
     ).toEqual([{ kind: 'requires-identity-review', subjects: ['f_lines'] }]);
   });
 });
+
+describe('context root prefix normalization in revisionRequirements', () => {
+  it('treats bare and context.-prefixed spellings of the same context root domain as unchanged', () => {
+    const bare = schemaOf({
+      ...baseDocument(),
+      context: { roots: [{ path: 'tenant', primitive: 'string' }] },
+    });
+    const prefixed = schemaOf({
+      ...baseDocument(),
+      context: { roots: [{ path: 'context.tenant', primitive: 'string' }] },
+    });
+    expect(revisionRequirements(bare, prefixed).migrations).toEqual([]);
+    expect(revisionRequirements(prefixed, bare).migrations).toEqual([]);
+  });
+
+  it('reports canonical host-context root keys when a prefixed context root is re-typed or removed', () => {
+    const before = schemaOf({
+      ...baseDocument(),
+      context: { roots: [{ path: 'context.tenant', primitive: 'string' }] },
+    });
+    const retyped = schemaOf({
+      ...baseDocument(),
+      context: { roots: [{ path: 'tenant', primitive: 'integer' }] },
+    });
+    const removed = schemaOf(baseDocument());
+    expect(revisionRequirements(before, retyped).migrations).toEqual([
+      { kind: 'requires-host-mapping', subjects: ['tenant'] },
+    ]);
+    expect(revisionRequirements(before, removed).migrations).toEqual([
+      { kind: 'requires-host-mapping', subjects: ['tenant'] },
+    ]);
+  });
+});

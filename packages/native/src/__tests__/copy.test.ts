@@ -352,11 +352,11 @@ describe('a timeslot in the display port', () => {
   } as const;
 
   it.each([
-    ['en', '9 September 2026, 09:00–11:00 UTC'],
+    ['en', '9 September 2026, 9:00 AM–11:00 AM UTC'],
     ['es', '9 de septiembre de 2026, 09:00–11:00 UTC'],
     ['pt', '9 de setembro de 2026, 09:00–11:00 UTC'],
     ['fr', '9 septembre 2026, 09:00–11:00 UTC'],
-    ['ar', '9 سبتمبر 2026، 09:00–11:00 UTC'],
+    ['ar', '9 سبتمبر 2026، 9:00 ص–11:00 ص UTC'],
     ['de', '9. September 2026, 09:00–11:00 UTC'],
     ['it', '9 settembre 2026, 09:00–11:00 UTC'],
     ['ru', '9 сентября 2026, 09:00–11:00 UTC'],
@@ -385,7 +385,7 @@ describe('a timeslot in the display port', () => {
         start: '2026-09-09T23:00:00.000Z',
         end: '2026-09-10T01:00:00.000Z',
       }),
-    ).toBe('9 September 2026, 23:00–01:00 UTC');
+    ).toBe('9 September 2026, 11:00 PM–1:00 AM UTC');
 
     // A service behind UTC sells the local evening of the 9th, which starts on the 10th in UTC.
     expect(
@@ -395,7 +395,7 @@ describe('a timeslot in the display port', () => {
         start: '2026-09-10T01:00:00.000Z',
         end: '2026-09-10T03:00:00.000Z',
       }),
-    ).toBe('10 September 2026, 01:00–03:00 UTC');
+    ).toBe('10 September 2026, 1:00 AM–3:00 AM UTC');
 
     expect(
       hostCopy('fr').display({
@@ -424,7 +424,7 @@ describe('a timeslot in the display port', () => {
         start: '2026-09-09T09:00:30.000Z',
         end: '2026-09-09T11:00:00.000Z',
       }),
-    ).toBe('9 September 2026, 09:00:30–11:00 UTC');
+    ).toBe('9 September 2026, 9:00:30 AM–11:00:00 AM UTC');
   });
 
   it.each([
@@ -447,7 +447,7 @@ describe('a timeslot in the display port', () => {
       end: '2026-09-09T16:00:00.000Z',
     };
     expect(hostCopy('en').display([SLOT, later])).toBe(
-      '9 September 2026, 09:00–11:00 UTC, 9 September 2026, 14:00–16:00 UTC',
+      '9 September 2026, 9:00 AM–11:00 AM UTC, 9 September 2026, 2:00 PM–4:00 PM UTC',
     );
   });
 

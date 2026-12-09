@@ -1,11 +1,12 @@
-import { isRecord } from '@azx-pbc/axiom-runtime';
 import {
   canonicalMediaAcceptEntry,
   compareDecimalTexts,
   DECIMAL_PRECISION,
+  isRecord,
   parseClockTime,
   parseInstant,
   parsePlainDate,
+  toContextRootKey,
   tryDecimalString,
   UNIT_CODE_PATTERN,
 } from '@azx-pbc/axiom-runtime';
@@ -16,6 +17,7 @@ import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
 import { fieldDeclarations, listAt, textAt } from './document.js';
 import type { FieldDeclaration } from './document.js';
+import { valueBoundKindOf } from './domains.js';
 import { noteWriterComparison } from './measurement.js';
 
 function boundedJsonValue(value: unknown): string {
@@ -83,7 +85,7 @@ export interface MemberAdmissibilityDiagnostic {
  * a member that field does not admit either.
  */
 function countAlternative(primitive: string | undefined, bound: 'minimum' | 'maximum'): string {
-  if (primitive !== undefined && BOUNDED_PRIMITIVES.has(primitive)) {
+  if (valueBoundKindOf(primitive) !== 'none') {
     return `did you mean \`${bound}\`?`;
   }
   if (primitive === 'string') {
@@ -1266,17 +1268,6 @@ function isDeprecated(field: Record<string, unknown> | undefined): boolean {
   return isRecord(annotations) && annotations['deprecated'] === true;
 }
 
-/** The primitives that admit a value bound, `MODEL-2.1.16`. */
-const BOUNDED_PRIMITIVES: ReadonlySet<string> = new Set([
-  'integer',
-  'decimal',
-  'money',
-  'date',
-  'instant',
-  'time',
-  'quantity',
-]);
-
 /** The text a bound is stated in: canonical decimal text for a decimal field, else the value. */
 function boundText(bound: unknown): string {
   return typeof bound === 'string' ? bound : String(bound);
@@ -1285,17 +1276,17 @@ function boundText(bound: unknown): string {
 /**
  * Whether `minimum` does not exceed `maximum` in the field's own domain.
  *
- * A `decimal` field states its bounds as canonical decimal text, and text does not compare the
- * way numbers do (`"10"` sorts before `"2"`), so the two spellings are parsed before the one
- * comparison. Every other bounded primitive compares its own domain: numbers numerically, and
- * canonical date/instant text lexicographically because the spelling is fixed-width.
+ * A `decimal` or `quantity` field states its bounds as canonical decimal text, and text does not
+ * compare the way numbers do (`"10"` sorts before `"2"`), so the two spellings are parsed before
+ * the one comparison. Every other bounded primitive compares its own domain: numbers numerically,
+ * and canonical date/instant/time text lexicographically because the spelling is fixed-width.
  */
 function boundsAreOrdered(
   primitive: string | undefined,
   minimum: unknown,
   maximum: unknown,
 ): boolean {
-  if (primitive === 'decimal' || primitive === 'quantity') {
+  if (valueBoundKindOf(primitive) === 'decimal') {
     const low = tryDecimalString(boundText(minimum));
     const high = tryDecimalString(boundText(maximum));
     if (low !== undefined && high !== undefined) return compareDecimalTexts(low, high) <= 0;
@@ -1352,17 +1343,18 @@ function declarationMemberDiagnostics(
         `field \`${fieldId}\` states both \`required: true\` and \`requiredWhen\`; state one requirement, because two rules with one id would make the report ambiguous — use \`requiredWhen\` for a condition, or \`required: true\` for none`,
       );
     }
+    const boundKind = valueBoundKindOf(primitive);
     if (
       (field['minimum'] !== undefined || field['maximum'] !== undefined) &&
       primitive !== undefined &&
       !isArray &&
-      !BOUNDED_PRIMITIVES.has(primitive)
+      boundKind === 'none'
     ) {
       for (const member of ['minimum', 'maximum'] as const) {
         if (field[member] === undefined) continue;
         refuseAt(
           `${at}.${member}`,
-          `\`${member}\` bounds the value of a numeric or date field; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${primitive} value, so it declares no \`${member}\``,
+          `\`${member}\` bounds the value of a numeric, quantity or temporal field; field \`${fieldId}\` is ${articleForPrimitive(primitive)} ${primitive} value, so it declares no \`${member}\``,
         );
       }
     }
@@ -1396,7 +1388,7 @@ function declarationMemberDiagnostics(
       }
     }
 
-    if ((primitive === 'integer' || primitive === 'money') && minimum !== undefined) {
+    if (boundKind === 'integer' && minimum !== undefined) {
       if (typeof minimum !== 'number' || !Number.isSafeInteger(minimum)) {
         refuseAt(
           `${at}.minimum`,
@@ -1404,7 +1396,7 @@ function declarationMemberDiagnostics(
         );
       }
     }
-    if ((primitive === 'integer' || primitive === 'money') && maximum !== undefined) {
+    if (boundKind === 'integer' && maximum !== undefined) {
       if (typeof maximum !== 'number' || !Number.isSafeInteger(maximum)) {
         refuseAt(
           `${at}.maximum`,
@@ -1419,10 +1411,7 @@ function declarationMemberDiagnostics(
       // canonical decimal text; a whole bound may still be a JSON number. Either way, the text
       // is what the bound literal is built from, and a spelling the brand refuses is refused
       // here rather than minted into an artifact the runtime cannot compare.
-      if (
-        (primitive === 'decimal' || primitive === 'quantity') &&
-        tryDecimalString(boundText(bound)) === undefined
-      ) {
+      if (boundKind === 'decimal' && tryDecimalString(boundText(bound)) === undefined) {
         refuseAt(
           `${at}.${member}`,
           `\`${member}\` on ${String(primitive)} field \`${fieldId}\` must be canonical decimal text; \`${boundedDiagnosticLabel(boundText(bound))}\` is not — write it without an exponent, leading zeros or trailing fractional zeros`,
@@ -1431,18 +1420,18 @@ function declarationMemberDiagnostics(
       // A date/instant bound's shape is the metaschema's `pattern`; whether the calendar holds
       // that day, or the clock that instant, is the implementation's answer, and it must be the
       // same answer the hand-written `date "…"`/`instant "…"` literal gets.
-      if ((primitive === 'date' || primitive === 'instant') && typeof bound === 'string') {
+      if ((boundKind === 'date' || boundKind === 'instant') && typeof bound === 'string') {
         try {
-          if (primitive === 'date') parsePlainDate(bound, `${at}.${member}`);
+          if (boundKind === 'date') parsePlainDate(bound, `${at}.${member}`);
           else parseInstant(bound, `${at}.${member}`);
         } catch (error) {
           refuseAt(
             `${at}.${member}`,
-            `\`${member}\` on ${primitive} field \`${fieldId}\` is \`${bound}\`, which is not a real ${primitive === 'date' ? 'civil date' : 'instant'}: ${error instanceof Error ? error.message : String(error)}`,
+            `\`${member}\` on ${boundKind} field \`${fieldId}\` is \`${bound}\`, which is not a real ${boundKind === 'date' ? 'civil date' : 'instant'}: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       }
-      if (primitive === 'time' && typeof bound === 'string') {
+      if (boundKind === 'time' && typeof bound === 'string') {
         try {
           parseClockTime(bound, `${at}.${member}`);
         } catch (error) {
@@ -1776,14 +1765,15 @@ export function declarationDiagnostics(
       if (!isRecord(root)) return;
       const rootPath = textAt(root, 'path');
       if (rootPath === undefined) return;
-      if (paths.has(rootPath)) {
+      const key = toContextRootKey(rootPath);
+      if (paths.has(key)) {
         diagnostics.push({
           code: 'DUPLICATE_IDENTIFIER',
           path: `$.context.roots[${String(index)}].path`,
           detail: `context root path \`${boundedDiagnosticLabel(rootPath)}\` is declared more than once; list each root \`path\` once`,
         });
       }
-      paths.add(rootPath);
+      paths.add(key);
     });
   }
 

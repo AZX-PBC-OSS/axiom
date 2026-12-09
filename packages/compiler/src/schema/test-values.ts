@@ -2,6 +2,7 @@ import {
   AxiomError,
   isRecord,
   parsePlainDate,
+  toContextRootKey,
   toWireValue,
   wireDeclarationOf,
 } from '@azx-pbc/axiom-runtime';
@@ -71,10 +72,15 @@ export function testValueDiagnostics(
           const path = `${base}.context.${rootPath}`;
           const root = contextRoots.get(rootPath);
           if (root === undefined) {
+            const stripped = toContextRootKey(rootPath);
+            const prefixHint =
+              stripped !== rootPath && contextRoots.has(stripped)
+                ? `; key \`context\` entries without the leading \`context.\` prefix as \`${boundedDiagnosticLabel(stripped)}\``
+                : '';
             diagnostics.push({
               code: 'INVALID_TEST_VALUE',
               path,
-              detail: `test vector names context \`${boundedDiagnosticLabel(rootPath)}\`, which is not a declared context root`,
+              detail: `test vector names context \`${boundedDiagnosticLabel(rootPath)}\`, which is not a declared context root${prefixHint}`,
             });
             continue;
           }

@@ -42,6 +42,7 @@ import type {
   CoveredValue,
   CompiledSchema,
   EvaluationEnv,
+  EvaluationEnvDocument,
   EvaluationInput,
   FormFieldState,
   LookupTableDocument,
@@ -615,8 +616,9 @@ function readableValues(
  * settles a host table was decided at the server tier — and it is not the device's: the device is
  * always the client, and the server decides a submission at its own tier.
  */
-function envOfPrincipal(fixture: ServedFixture, principal: Principal): EvaluationEnv {
-  return { ...fixture.env, tier: 'client', capabilities: principal.capabilities };
+function envOfPrincipal(fixture: ServedFixture, principal: Principal): EvaluationEnvDocument {
+  const { lookup: _omitted, ...envDoc } = fixture.env;
+  return { ...envDoc, tier: 'client', capabilities: principal.capabilities };
 }
 
 /** The canonical report of a record, evaluated in this process. */
@@ -1401,7 +1403,7 @@ function decideSubmission(
     overlay: principal.overlay(fixture),
     lookup: fixture.store,
   };
-  const doorEnv: EvaluationEnv = {
+  const doorEnv: EvaluationEnvDocument = {
     ...envOfPrincipal(fixture, principal),
     tier: 'server',
   };

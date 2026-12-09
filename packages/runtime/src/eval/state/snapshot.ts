@@ -1,5 +1,5 @@
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
-import type { ReportFacts, EvaluatedSuggestion, WireValue } from '../../model/types.js';
+import type { ReportFacts, EvaluatedSuggestion, RuleResult, WireValue } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import type { AccessWindow } from '../access/window.js';
 import type { ComputedValues } from '../reader.js';
@@ -59,6 +59,11 @@ export interface FormSnapshot {
    * every row states no entry.
    */
   readonly undecided: ReadonlyMap<string, readonly UndecidedBinding[]>;
+  /**
+   * Rule results produced while a `defaultCompute` companion override was active (`RULES-2.1.8`).
+   * Derived from the single `resolveWriter` sideband and kept off sealed `RuleResult`.
+   */
+  readonly overridden?: ReadonlySet<RuleResult> | undefined;
 }
 
 /** The evaluated expected count of one `rowsFrom` array. */
@@ -85,6 +90,11 @@ export type OptionAvailabilityAnswer =
       /** The sentence the declaration states, when it states one; the host writes it otherwise. */
       readonly messageKey?: string;
       readonly params?: Readonly<Record<string, WireValue>>;
+      /**
+       * Present as `true` when `unavailableParams` was omitted because an expression read a
+       * `write_only` or otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+       */
+      readonly paramsWithheld?: true;
       /**
        * The alternatives this option offers for the held code, `RULES-7.1.4`.
        *
@@ -160,5 +170,6 @@ export function evaluateForm(
     // Presentation is the authority for a section predicate; this evaluation owns the reader
     // that answers it, so readiness and the painted page cannot disagree about the same record.
     layoutHidden: evaluation.layoutHidden(),
+    overridden: evaluation.overriddenResults(),
   };
 }

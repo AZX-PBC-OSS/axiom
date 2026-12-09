@@ -18,9 +18,9 @@ import { withDatasetDeclarations } from '../schema/dataset-input.js';
  */
 export interface BuildDocumentOptions {
   /** The tier the artifact is for; a server artifact is the default, as `compile` states it. */
-  readonly target?: Tier;
+  readonly target?: Tier | undefined;
   /** The release to stamp as `producerVersion`; see `CompileOptions`. */
-  readonly producerVersion?: string | null;
+  readonly producerVersion?: string | null | undefined;
   /**
    * The authored tables the host holds, or the dataset stores editing them.
    *
@@ -28,9 +28,9 @@ export interface BuildDocumentOptions {
    * already has. Omitting this leaves a document that reads a table unbuildable; the compiler says
    * which table.
    */
-  readonly tables?: readonly DatasetInput[];
+  readonly tables?: readonly DatasetInput[] | undefined;
   /** Declarations a host already compiled, for a caller that compiled its tables elsewhere. */
-  readonly datasets?: readonly CompiledDatasetDeclaration[];
+  readonly datasets?: readonly CompiledDatasetDeclaration[] | undefined;
 }
 
 /** Compiles one draft strictly, with the declarations of its own pinned tables. */

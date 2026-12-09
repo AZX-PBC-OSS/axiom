@@ -8,13 +8,7 @@
         "test/performance/**/*.bench.ts",
         "test/packed-e2e/playwright.config.ts"
       ],
-      "project": ["tools/**/*.ts", "test/**/*.{ts,tsx}"],
-      // Root `node_modules/@azx-pbc/axiom` is resolved at runtime by the adoption-ladder build
-      // (`test/packaging/ladder.test.ts`, which compiles L4 from `docs/architecture/adoption-ladder.md`),
-      // by `test/docs/prose-claims.test.ts` (which typechecks `docs/architecture/layers.md` blocks),
-      // and by the consumer fixture template in `tools/packed-e2e.ts`. None of those is a static
-      // TypeScript import in root source, so knip cannot observe the consumer link.
-      "ignoreDependencies": ["@azx-pbc/axiom"]
+      "project": ["tools/**/*.ts", "test/**/*.{ts,tsx}"]
     },
     "packages/*": {
       "project": ["src/**/*.{ts,tsx}"]

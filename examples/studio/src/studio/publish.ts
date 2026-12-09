@@ -1,4 +1,4 @@
-import { buildDocument, reviewDocument } from '@azx-pbc/axiom-builder';
+import { buildDocument, partitionDiagnostics, reviewDocument } from '@azx-pbc/axiom-builder';
 import type {
   AuthoredDatasetDocument,
   AuthoringDocument,
@@ -18,7 +18,6 @@ import type {
   SchemaDiagnostic,
 } from '@azx-pbc/axiom-compiler';
 import type { CompiledField, CompiledSchema, LookupTableDocument } from '@azx-pbc/axiom-runtime';
-import { classifyBuildDiagnostics } from './translation-work.js';
 
 /**
  * The publish gate, which is two questions the compiler answers in order.
@@ -174,17 +173,14 @@ export function reviewedDocument(
  * refusal that holds nothing else is the distinct `needs_translation` arm, so no error count
  * includes a sentence nobody has written yet.
  */
-export function refusalAttempt(
-  document: AuthoringDocument,
-  diagnostics: readonly SchemaDiagnostic[],
-): PublishAttempt {
-  const split = classifyBuildDiagnostics(document, diagnostics);
-  if (split.errors.length === 0 && split.notes.length > 0) {
-    return { kind: 'needs_translation', notes: split.notes };
+export function refusalAttempt(diagnostics: readonly SchemaDiagnostic[]): PublishAttempt {
+  const split = partitionDiagnostics(diagnostics);
+  if (split.structural.length === 0 && split.translationGaps.length > 0) {
+    return { kind: 'needs_translation', notes: split.translationGaps };
   }
   return {
     kind: 'refused',
-    diagnostics: split.errors.length > 0 ? split.errors : diagnostics,
+    diagnostics: split.structural.length > 0 ? split.structural : diagnostics,
   };
 }
 
@@ -209,7 +205,7 @@ export function publishDraft(
     ...(options.tables === undefined ? {} : { tables: options.tables }),
     ...(options.target === undefined ? {} : { target: options.target }),
   });
-  if (!built.ok) return refusalAttempt(document, built.diagnostics);
+  if (!built.ok) return refusalAttempt(built.diagnostics);
   const verification = verifyPublishReadiness(built.schema, {
     ...(options.suites === undefined ? {} : { suites: options.suites }),
     ...(options.verifyDatasets === undefined ? {} : { datasets: options.verifyDatasets }),

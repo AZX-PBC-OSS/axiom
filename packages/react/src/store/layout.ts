@@ -1,5 +1,6 @@
 import { assertNever, meetAccess, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type {
+  CompiledField,
   FieldAccess,
   FormFieldState,
   LayoutNodeView,
@@ -10,6 +11,7 @@ import type {
 import type { FieldFacts } from './fields.js';
 import { bindingErrors } from './errors.js';
 import { messageFormatter } from './messages.js';
+import type { MissingMessageArgumentHandler } from './messages.js';
 import type { SessionEngine, SessionFormState } from '../session-engine.js';
 import type { SessionPresentation } from '../session-source.js';
 
@@ -133,6 +135,7 @@ export function layoutSliceOf(
   form: SessionFormState,
   facts: ReadonlyMap<string, FieldFacts>,
   byId: ReadonlyMap<string, FormFieldState> = fieldsByIdOf(form),
+  onMissingArgument?: MissingMessageArgumentHandler,
 ): LayoutSlice {
   const fieldIds = fieldLeavesOf(node);
   let access: FieldAccess = 'read_write';
@@ -186,7 +189,7 @@ export function layoutSliceOf(
       }
     }
   }
-  const message = messageOf(node, presentation);
+  const message = messageOf(node, presentation, onMissingArgument);
   return Object.freeze({
     nodeId: node.nodeId,
     kind: node.kind,
@@ -316,11 +319,15 @@ interface NodeMessage {
 }
 
 /** The message a node states at the artifact's default locale; empty when it states none. */
-function messageOf(node: LayoutNodeView, presentation: SessionPresentation): NodeMessage {
+function messageOf(
+  node: LayoutNodeView,
+  presentation: SessionPresentation,
+  onMissingArgument?: MissingMessageArgumentHandler,
+): NodeMessage {
   const key = primaryKeyOf(node);
   if (key === undefined) return { key: undefined, params: undefined, text: '' };
   const params = 'params' in node ? node.params : undefined;
-  const format = messageFormatter(presentation, undefined);
+  const format = messageFormatter(presentation, undefined, undefined, onMissingArgument);
   return { key, params, text: format(key, params ?? {}) };
 }
 
@@ -348,4 +355,42 @@ function primaryKeyOf(node: LayoutNodeView): string | undefined {
 /** A summary card's readouts, and none for every other node. */
 function readoutsOf(node: LayoutNodeView): readonly LayoutReadoutView[] {
   return node.kind === 'summary_card' ? (node.readouts ?? NO_READOUTS) : NO_READOUTS;
+}
+
+/**
+ * Maps every declared field id (including nested record and array members) placed under a wizard
+ * step to that step's `stepId`.
+ *
+ * Host-neutral and pure: returns an empty map when the layout declares no wizard steps. A member
+ * declared inside a placed record or array container inherits its enclosing container's step so
+ * row-member and nested-member issues resolve to the step that renders their container.
+ */
+export function fieldStepMap(
+  layout: readonly LayoutNodeView[],
+  fields: readonly CompiledField[],
+): ReadonlyMap<string, string> {
+  const steps = wizardSteps(layout);
+  if (steps.length === 0) return new Map();
+  const declarations = new Map<string, CompiledField>();
+  const indexFields = (entries: readonly CompiledField[]): void => {
+    for (const entry of entries) {
+      declarations.set(entry.fieldId, entry);
+      if (entry.fields !== undefined) indexFields(entry.fields);
+    }
+  };
+  indexFields(fields);
+  const byField = new Map<string, string>();
+  const assign = (fieldId: string, stepId: string): void => {
+    if (byField.has(fieldId)) return;
+    byField.set(fieldId, stepId);
+    for (const member of declarations.get(fieldId)?.fields ?? []) {
+      assign(member.fieldId, stepId);
+    }
+  };
+  for (const step of steps) {
+    for (const fieldId of fieldLeavesOf(step)) {
+      assign(fieldId, step.stepId);
+    }
+  }
+  return byField;
 }

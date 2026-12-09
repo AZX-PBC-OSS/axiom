@@ -61,8 +61,17 @@ result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and n
 server render), or `{ kind: 'refused', token, reason }` for an override map it rejected. It
 writes nothing inline unless the call asks it to, so a host's own inline token and a brand
 `applyBrandAccent` wrote both survive it. Shape and focus-ring geometry are tokens rather than
-options: a host restates them through the same validated map. The accent is an explicit option
-owned by a second call:
+options: a host restates them through the same validated map.
+
+Call `clearTheme(root?)` to unwind what `applyTheme` and `applyBrandAccent` wrote on `root` (or on
+`document.documentElement` when omitted). Teardown is ownership-aware and idempotent: every axis
+attribute, controlled token override, and brand accent role returns to what stood there before
+Axiom wrote it (or is removed when none stood there), while any value the host wrote after
+`applyTheme` or `applyBrandAccent` is preserved untouched. `style.cssText` is never overwritten,
+and passing `null`, an element Axiom never wrote to, or calling during SSR with no `document` is
+a safe no-op.
+
+The accent is an explicit option owned by a second call:
 
 ```ts
 import { applyBrandAccent } from '@azx-pbc/axiom-web';

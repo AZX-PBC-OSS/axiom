@@ -40,7 +40,9 @@ export interface LayoutSlotProps {
 export type LayoutComponent = (props: LayoutSlotProps) => ReactElement | null;
 
 /** The slot map a host supplies to `RenderedForm` / `LayoutTree`. */
-export type LayoutComponents = Partial<Record<ContainerKind, LayoutComponent>>;
+export type LayoutComponents = {
+  readonly [K in ContainerKind]?: LayoutComponent | undefined;
+};
 
 /** The map in force for the tree; absent means every container uses the adapter's default. */
 export const LayoutComponentsContext: Context<LayoutComponents | undefined> = createContext<

@@ -17,6 +17,7 @@ import type { WireRecord } from '@azx-pbc/axiom-runtime';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 import { useLocale } from '../host.js';
+import type { PartialUndefined } from '../merge-defined.js';
 import { captureMessages } from './copy.js';
 import type { CaptureMessages } from './copy.js';
 
@@ -28,18 +29,18 @@ export interface SignatureCaptureProps {
   /** The field's label: the group's accessible name. */
   readonly name: string;
   /** A sentence describing what is being signed; it is the group's description. */
-  readonly description?: string;
+  readonly description?: string | undefined;
   /** The canvas width in CSS pixels. */
-  readonly width?: number;
+  readonly width?: number | undefined;
   /** The canvas height in CSS pixels. */
-  readonly height?: number;
+  readonly height?: number | undefined;
   /** The shortest drawn path, in CSS pixels, that counts as a signature. */
-  readonly minimumStrokePixels?: number;
-  readonly required?: boolean;
+  readonly minimumStrokePixels?: number | undefined;
+  readonly required?: boolean | undefined;
   /** A host or declaration refusal to paint beside the pad. */
-  readonly error?: string;
-  readonly disabled?: boolean;
-  readonly messages?: Partial<CaptureMessages>;
+  readonly error?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly messages?: PartialUndefined<CaptureMessages> | undefined;
   /**
    * Writes the PNG and answers the closed `media_ref`; storage is never the panel's.
    *
@@ -48,8 +49,8 @@ export interface SignatureCaptureProps {
    */
   readonly store: (image: Blob, signal: AbortSignal) => Promise<WireRecord | undefined>;
   /** Called after the host stored the image, with the reference it wrote. */
-  readonly onCaptured?: (reference: WireRecord) => void;
-  readonly onCancel?: () => void;
+  readonly onCaptured?: ((reference: WireRecord) => void) | undefined;
+  readonly onCancel?: (() => void) | undefined;
 }
 
 type ContentKind = 'empty' | 'draw' | 'type' | 'upload';

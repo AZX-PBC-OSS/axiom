@@ -528,6 +528,22 @@ export function arrayElementType(field: CompiledField): StaticType | undefined {
   return type.kind === 'list' ? type.element : undefined;
 }
 
+/**
+ * Whether a static type produces a boolean outcome.
+ *
+ * `null` is admitted beside `boolean`: it is the empty value of every domain (`EXPR-5.1.12`)
+ * and evaluates to `UNKNOWN`. Every other type decides nothing and is refused at condition
+ * slots (`requireBooleanCondition`) and at `compileExpr(..., { expectedType: 'boolean' })`.
+ */
+export function isBooleanOutcome(type: StaticType): boolean {
+  return type.kind === 'primitive' && (type.primitive === 'boolean' || type.primitive === 'null');
+}
+
+/** The single structured type-mismatch detail shared by `requireBooleanCondition` and `compileExpr`. */
+export function booleanOutcomeMismatchDetail(label: string, type: StaticType): string {
+  return `${label} must produce a boolean outcome; this expression produces ${typeName(type)}, which decides nothing — an outcome slot with no outcome answers UNKNOWN on every record. Compare the value first, such as \`f_a == 0\`, or ask \`present(f_a)\`.`;
+}
+
 /** The static type one declared field's own value has, as an expression reading it would see it. */
 export function staticTypeOf(field: CompiledField): StaticType {
   return staticTypeOfDomain(valueDomainOf(field), field.fieldId);

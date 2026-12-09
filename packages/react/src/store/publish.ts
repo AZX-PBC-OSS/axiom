@@ -13,6 +13,15 @@ export interface PublishTrace {
   /** The array fields whose structure or mutation permissions this publish delivered. */
   readonly arrays: readonly string[];
   readonly ruleEvaluations: Readonly<Record<string, number>>;
+  /**
+   * Whether committed record values, rows, or a session reset changed since the previous publish.
+   *
+   * Conservative and O(1): `true` after committed value writes, structural array edits, applied
+   * proposals containing record/row operations, or `reset()`; `false` on non-record publishes
+   * (blur, submit bookkeeping, declined proposals, option-page loads, prop/context/env/access
+   * reconfigures, or unchanged publishes).
+   */
+  readonly recordChanged: boolean;
 }
 
 interface Registration {

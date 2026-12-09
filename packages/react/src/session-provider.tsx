@@ -1,5 +1,13 @@
-import { useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useState } from 'react';
-import type { ReactElement, ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 import type {
   AccessSource,
   CancellationPort,
@@ -8,21 +16,27 @@ import type {
   IdFactory,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import type { OptionLoader, QueryDefer } from './store/option-pages.js';
+import { assertValidOptionPageSize } from './store/option-pages.js';
+import type { OptionLoader, OptionPageSize, QueryDefer } from './store/option-pages.js';
 import { FormContext } from './form-context.js';
 import type { FormSession } from './form-context.js';
 import { FormErrorBoundary } from './FormErrorBoundary.js';
 import type { FormRenderError } from './FormErrorBoundary.js';
+import { OptionPageSizeContext } from './option-page-size-context.js';
 import { HostRenderErrorContext } from './render-error-context.js';
 import { FormStore } from './form-store.js';
-import type { PublishTrace, WriteProposal } from './form-store.js';
+import type { FormHandle, PublishTrace, WriteProposal } from './form-store.js';
 import { isPreviewIdentity } from './session-source.js';
+import { createRevealCoordinator } from './store/reveal-coordinator.js';
 import { WizardCursor } from './store/wizard-cursor.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionMountInputs } from './store/inputs.js';
-import type { DisplayOptions } from './store/derive.js';
+import type { DisplayOptions, MaskedDisplay } from './store/derive.js';
+import type { MissingMessageArgumentHandler } from './store/messages.js';
 import type { ShowErrorsPolicy } from './store/visibility.js';
 import { DEFAULT_POLICY } from './store/visibility.js';
 import type { ValueDisplay } from './render/value-text.js';
+import { TimeslotClockProjectorContext } from './timeslot-clock.js';
+import type { TimeslotClockProjector } from './timeslot-clock.js';
 
 /**
  * The one access source a provider may state.
@@ -69,7 +83,7 @@ export interface SessionProps {
    * cannot advance the factory the committed attempt uses. Read once at mount, like
    * `initialValues`.
    */
-  readonly idFactory?: IdFactory;
+  readonly idFactory?: IdFactory | undefined;
   /**
    * The identity manifest a resumed record carries, keyed by array `fieldId`.
    *
@@ -80,7 +94,7 @@ export interface SessionProps {
    * same manifest; an independent record needs distinct ids, or a later merge collides. Read once
    * at mount.
    */
-  readonly rowManifest?: Readonly<Record<string, readonly string[]>>;
+  readonly rowManifest?: Readonly<Record<string, readonly string[]>> | undefined;
   /**
    * The prefix every element id this form emits begins with.
    *
@@ -97,15 +111,15 @@ export interface SessionProps {
    * control's id under a label that still names the old one. Mount a new provider (a new `key`) to
    * start a session under a different prefix.
    */
-  readonly idPrefix?: string;
+  readonly idPrefix?: string | undefined;
   /** Declared context roots keyed without the `context.` prefix. */
-  readonly context?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   /** Values the server withheld from this device. */
-  readonly redacted?: readonly FieldRef[];
+  readonly redacted?: readonly FieldRef[] | undefined;
   /** Values written in this session, which a `write_only` field may still read. */
-  readonly sessionWrites?: readonly FieldRef[];
+  readonly sessionWrites?: readonly FieldRef[] | undefined;
   /** The tier and access-overlay version this session evaluates at. */
-  readonly env?: EvaluationEnv;
+  readonly env?: EvaluationEnv | undefined;
   /**
    * When a control reveals the failures it already evaluated, as one policy for the session.
    *
@@ -118,12 +132,13 @@ export interface SessionProps {
    * Display only: every rule is evaluated on every pass in every policy, and the engine's
    * `verdict` is unchanged: a submission is still refused while a failure is still hidden.
    */
-  readonly showErrors?: ShowErrorsPolicy;
+  readonly showErrors?: ShowErrorsPolicy | undefined;
   /**
-   * The text a host shows in place of a `masked` value, keyed by `fieldId`. It is the host's
-   * answer, never derived from the value or its length, which would disclose both.
+   * The text a host shows in place of a `masked` value: one static string for every masked field,
+   * a record keyed by `fieldId`, or a callback per `fieldId`. Never derived from the value or its
+   * length, which would disclose both.
    */
-  readonly maskedDisplay?: Readonly<Record<string, string>>;
+  readonly maskedDisplay?: MaskedDisplay | undefined;
   /**
    * The text a host shows for a value no control edits: a read-only field, a summary readout.
    *
@@ -134,7 +149,14 @@ export interface SessionProps {
    * Give it a stable identity (a module function or `useCallback`), as with any display input: a
    * new function on every render re-derives each binding.
    */
-  readonly valueDisplay?: ValueDisplay;
+  readonly valueDisplay?: ValueDisplay | undefined;
+  /**
+   * Host fallback invoked when a declared message is missing a placeholder argument (for example
+   * because a parameter was omitted or withheld). Shared by `useFormatMessage`, `useMessage`,
+   * `hostMessageFormatter`, and layout slice messages; a hook-level `onMissingArgument` overrides
+   * this handler, and returning `undefined` falls back to the raw message key.
+   */
+  readonly onMissingArgument?: MissingMessageArgumentHandler | undefined;
   /**
    * The host loaders an `optionSource` names, by `sourceId`. A loader is host code acting for
    * the current principal: the engine keys the request by the source, the declared
@@ -144,12 +166,23 @@ export interface SessionProps {
    * Read when the session opens, like the artifact and the starting record: a page list
    * belongs to the session that started it.
    */
-  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
+  readonly optionSources?: Readonly<Record<string, OptionLoader>> | undefined;
+  /**
+   * Default page size for host-loaded option sources: either one positive safe integer for all
+   * sources or a `sourceId`-keyed map of positive safe integers. Stored outside `DisplayOptions`
+   * so updating it wakes only `useAsyncOptions` consumers; an explicit hook `pageSize` wins.
+   */
+  readonly optionPageSize?: OptionPageSize | undefined;
+  /**
+   * Optional display-clock projector for `timeslot` controls, delivered via a narrow context off
+   * `DisplayOptions` so toggling the display clock wakes only timeslot consumers.
+   */
+  readonly projectTimeslot?: TimeslotClockProjector | undefined;
   /**
    * Creates one cancellation port per option page list. The structural default cancels the
    * previous request when the next begins; a host with its own primitive supplies an adapter.
    */
-  readonly cancellation?: () => CancellationPort;
+  readonly cancellation?: (() => CancellationPort) | undefined;
   /**
    * The host's timer, for a search that waits for the reader to stop typing, `[MODEL-3.1.8]`.
    *
@@ -158,10 +191,16 @@ export interface SessionProps {
    * attempted without one is refused before the pages move or a loader is called; a host whose
    * controls never search needs none. Read when the session opens, like `optionSources`.
    */
-  readonly defer?: QueryDefer;
+  readonly defer?: QueryDefer | undefined;
   /**
-   * Reports what each publish delivered and what the pass behind it evaluated. A development
-   * tool or a test reads this instead of a private counter.
+   * Imperative ref exposing the session's stable `FormHandle` directly to a parent component via
+   * `useImperativeHandle`.
+   */
+  readonly handleRef?: Ref<FormHandle> | undefined;
+  /**
+   * Reports what each publish delivered and what the pass behind it evaluated, alongside the
+   * session's stable `FormHandle`. A development tool, host controller, or test reads this instead
+   * of a private counter.
    *
    * Committed-state publishes from descendant layout effects and later work (passive effects,
    * event handlers, and imperative writes) reach the callback the current render states.
@@ -173,7 +212,7 @@ export interface SessionProps {
    * render's change too and the two are delivered as one; a render that commits nothing publishes
    * nothing.
    */
-  readonly onPublish?: (trace: PublishTrace) => void;
+  readonly onPublish?: ((trace: PublishTrace, handle: FormHandle) => void) | undefined;
   /**
    * Confirms a user write that would add a blocker offering alternatives, `[ENGINE-8.2.1]`.
    *
@@ -191,7 +230,7 @@ export interface SessionProps {
    * is installed on every commit, so replacing or removing this prop changes the policy the next
    * write meets.
    */
-  readonly onWriteProposed?: (proposal: WriteProposal) => void;
+  readonly onWriteProposed?: ((proposal: WriteProposal) => void) | undefined;
   /**
    * The starting step id for a wizard layout.
    *
@@ -213,7 +252,7 @@ export interface SessionProps {
    * second fatal error there. React Native hosts that want a visible fallback pass the themed,
    * localized `renderNativeFormError` from `@azx-pbc/axiom-native` (or a callback of their own).
    */
-  readonly renderError?: FormRenderError;
+  readonly renderError?: FormRenderError | undefined;
   readonly children?: ReactNode;
 }
 
@@ -234,6 +273,7 @@ export type SessionProviderProps = SessionProps &
  * write issued from props captured before that commit is judged by the committed session.
  */
 export function SessionProvider(props: SessionProviderProps): ReactElement {
+  assertValidOptionPageSize(props.optionPageSize);
   // One element-id prefix per mount: the host's when it names one, otherwise the id React mints
   // for this component instance. `useId()` is the measured hydration-safe source (the server HTML
   // and the hydrated client agree byte for byte), and it is unique per provider, which is what
@@ -243,14 +283,23 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
   // The initialiser runs once, so the store keeps the session's values across re-renders of the
   // provider while the controls below it subscribe to that one store.
   const [store] = useState(() => new FormStore(props.config, idPrefix));
+  // Session-scoped reveal coordinator owned beside the wizard cursor so `Wizard` stays host- and
+  // DOM-free; step mismatches inside `WizardCursor.update(...)` clear stale reveals automatically.
+  const [revealControl] = useState(() => createRevealCoordinator());
   // One cursor per session, not per `useWizard` call: a header and a footer that both ask the
   // provider for the wizard are two readers of one step, one history and one answer. Seeding at
   // construction guarantees SSR HTML and client render 0 agree across all sibling `useWizard` calls;
   // an undeclared or stale `initialStepId` is ignored so callers never split-brain or get stuck.
   const [wizard] = useState(
     () =>
-      new WizardCursor(store.declaresStep(props.initialStepId) ? props.initialStepId : undefined),
+      new WizardCursor(
+        store.declaresStep(props.initialStepId) ? props.initialStepId : undefined,
+        (nextStepId) => {
+          revealControl.clearIfStepMismatch(nextStepId);
+        },
+      ),
   );
+  useImperativeHandle(props.handleRef, () => store.handle(), [store]);
   if (!sameMount(store, props.config)) {
     // A different artifact, or a preview draft whose document or datasets moved, has different
     // fields and rules, so the values entered against the old one are not a record of the new
@@ -263,9 +312,10 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
       reveal: props.showErrors ?? DEFAULT_POLICY,
       maskedDisplay: props.maskedDisplay,
       valueDisplay: props.valueDisplay,
+      onMissingArgument: props.onMissingArgument,
       idPrefix,
     }),
-    [props.showErrors, props.maskedDisplay, props.valueDisplay, idPrefix],
+    [props.showErrors, props.maskedDisplay, props.valueDisplay, props.onMissingArgument, idPrefix],
   );
   // Derived during this render, before the controls below read their snapshots: a control that
   // renders with the previous access is a form that only looks locked. No committed state is
@@ -310,25 +360,30 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
     store.mount();
     return (): void => {
       store.unmount();
+      revealControl.reset();
     };
-  }, [store]);
+  }, [store, revealControl]);
   // The session identity is observed: a new object would re-render every context consumer even
   // when neither the store nor the candidate changed.
   const session: FormSession = useMemo(
-    () => ({ store, candidate, wizard }),
-    [store, candidate, wizard],
+    () => ({ store, candidate, wizard, reveal: revealControl.coordinator }),
+    [store, candidate, wizard, revealControl],
   );
   return (
     <FormContext value={session}>
-      {/* Stated above the boundary so a renderer below can tell whether the fallback it paints
-          is its own to choose, without the answer reaching `FormSession`'s observed identity. */}
-      <HostRenderErrorContext value={props.renderError !== undefined}>
-        <FormErrorBoundary
-          {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
-        >
-          {props.children}
-        </FormErrorBoundary>
-      </HostRenderErrorContext>
+      <OptionPageSizeContext value={props.optionPageSize}>
+        <TimeslotClockProjectorContext value={props.projectTimeslot}>
+          {/* Stated above the boundary so a renderer below can tell whether the fallback it paints
+              is its own to choose, without the answer reaching `FormSession`'s observed identity. */}
+          <HostRenderErrorContext value={props.renderError !== undefined}>
+            <FormErrorBoundary
+              {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
+            >
+              {props.children}
+            </FormErrorBoundary>
+          </HostRenderErrorContext>
+        </TimeslotClockProjectorContext>
+      </OptionPageSizeContext>
     </FormContext>
   );
 }

@@ -15,24 +15,24 @@ interface RuleColumn {
   readonly fieldId: string;
   readonly label: string;
   readonly primitive: Primitive;
-  readonly currency?: string;
-  readonly scale?: number;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
 }
 
 /** One field the rule editor offers, with the label and grouping a host has already resolved. */
 export interface RuleField extends ReferableField {
   readonly primitive: Primitive;
   /** A money field's currency and scale, which its literals must match. */
-  readonly currency?: string;
-  readonly scale?: number;
+  readonly currency?: string | undefined;
+  readonly scale?: number | undefined;
   /** A scalar or attachment array's element domain. */
-  readonly itemPrimitive?: ItemPrimitive;
+  readonly itemPrimitive?: ItemPrimitive | undefined;
   /** A record or table field's members. */
-  readonly columns?: readonly RuleColumn[];
+  readonly columns?: readonly RuleColumn[] | undefined;
   /** The declared option codes, when the field closes its own domain. */
-  readonly optionCodes?: readonly string[];
+  readonly optionCodes?: readonly string[] | undefined;
   /** Whether the field is retired and cannot acquire new rules. */
-  readonly deprecated?: boolean;
+  readonly deprecated?: boolean | undefined;
 }
 
 /** One declared table column, with its role in the table's key or output. */
@@ -49,8 +49,8 @@ export interface RuleTable {
   readonly label: string;
   readonly kind: TableKind;
   readonly binding: TableBinding;
-  readonly hitPolicy?: 'UNIQUE' | 'FIRST' | 'COLLECT';
-  readonly columns?: readonly RuleTableColumn[];
+  readonly hitPolicy?: 'UNIQUE' | 'FIRST' | 'COLLECT' | undefined;
+  readonly columns?: readonly RuleTableColumn[] | undefined;
 }
 
 /** A section the rule editor can target and use as a grouping. */
@@ -69,10 +69,10 @@ export interface RuleSection {
  */
 export interface RuleContext {
   readonly fields: readonly RuleField[];
-  readonly tables?: readonly RuleTable[];
-  readonly sections?: readonly RuleSection[];
+  readonly tables?: readonly RuleTable[] | undefined;
+  readonly sections?: readonly RuleSection[] | undefined;
   /** The binder a row condition reads through, such as `r`; absent for a record-level path. */
-  readonly pathPrefix?: string;
+  readonly pathPrefix?: string | undefined;
 }
 
 /** The badge a rule list shows for one evaluated rule. */
@@ -106,7 +106,7 @@ interface ReadableGateItem {
 interface ReadableGate {
   readonly items: readonly ReadableGateItem[];
   readonly hard: boolean;
-  readonly activeWhen?: string;
+  readonly activeWhen?: string | undefined;
 }
 
 /**
@@ -120,11 +120,11 @@ export interface ReadableRule {
   readonly kind: RuleKind;
   readonly scope: RuleScope;
   readonly expr: string;
-  readonly fieldId?: string;
-  readonly fieldIds?: readonly string[];
-  readonly messageKey?: string;
-  readonly severity?: RuleSeverity;
-  readonly gate?: ReadableGate;
+  readonly fieldId?: string | undefined;
+  readonly fieldIds?: readonly string[] | undefined;
+  readonly messageKey?: string | undefined;
+  readonly severity?: RuleSeverity | undefined;
+  readonly gate?: ReadableGate | undefined;
 }
 
 /** Why a draft could not produce the expression the author asked for. */

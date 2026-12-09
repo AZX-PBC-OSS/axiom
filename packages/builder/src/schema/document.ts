@@ -1,5 +1,10 @@
 import { canonicalLocale, isLocaleTag } from '@azx-pbc/axiom-compiler';
-import { canonicalizeRestricted, IDENTIFIER_PATTERN, sha256Hex } from '@azx-pbc/axiom-runtime';
+import {
+  assertNever,
+  canonicalizeRestricted,
+  IDENTIFIER_PATTERN,
+  sha256Hex,
+} from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
   Control,
@@ -356,9 +361,9 @@ export interface CreateSchemaOptions {
   /** The locale an added literal is written in and a renderer shows by default. */
   readonly defaultLocale: string;
   /** Every locale the catalogue must be complete in; defaults to the one locale. */
-  readonly locales?: readonly string[];
+  readonly locales?: readonly string[] | undefined;
   /** The version the document starts at; defaults to 1. */
-  readonly schemaVersion?: number;
+  readonly schemaVersion?: number | undefined;
 }
 
 /**
@@ -650,15 +655,46 @@ export function authoredField(
   document: AuthoringDocument,
   fieldId: string,
 ): AuthoredField | undefined {
-  return authoredFields(document).find((entry) => entry.field.fieldId === fieldId);
+  // Walk with a shared stack so lookup short-circuits on the first match and allocates only the
+  // winning trail instead of materializing every field in the document.
+  const trail: string[] = [];
+  const find = (members: readonly AuthoringField[]): AuthoredField | undefined => {
+    for (const field of members) {
+      trail.push(field.fieldId);
+      if (field.fieldId === fieldId) return { field, trail: [...trail] };
+      if (field.fields !== undefined) {
+        const found = find(field.fields);
+        if (found !== undefined) return found;
+      }
+      trail.pop();
+    }
+    return undefined;
+  };
+  return find(document.fields);
 }
 
 /**
- * The message key a declaration's label is filed under: the declaration's id chain under the
- * `field` namespace, so `field.panel.measure` is the label of `measure` inside `panel`.
+ * The message key a declaration's copy slot is filed under: the declaration's id chain under the
+ * `field` namespace, with `'help'` or `'placeholder'` appended for those slots.
+ *
+ * Omitting `member` or passing `'label'` returns `field.<trail>` (so `field.panel.measure` is the
+ * label of `measure` inside `panel`); `'help'` returns `field.<trail>.help` and `'placeholder'`
+ * returns `field.<trail>.placeholder`.
  */
-export function fieldMessageKey(trail: readonly string[]): string {
-  return ['field', ...trail].join('.');
+export function fieldMessageKey(
+  trail: readonly string[],
+  member?: 'label' | 'help' | 'placeholder',
+): string {
+  switch (member) {
+    case undefined:
+    case 'label':
+      return ['field', ...trail].join('.');
+    case 'help':
+    case 'placeholder':
+      return ['field', ...trail, member].join('.');
+    default:
+      return assertNever(member);
+  }
 }
 
 /**

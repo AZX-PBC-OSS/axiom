@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import { referenceIndex } from './token.js';
 import type { FieldReference, ReferableField } from './types.js';
 
@@ -53,7 +55,7 @@ export interface ReferencePickerProps {
   readonly tokenFields?: readonly ReferableField[] | undefined;
   /** Called with the picked field's token, id and label. */
   readonly onPick: (reference: FieldReference) => void;
-  readonly labels?: Partial<ReferencePickerLabels> | undefined;
+  readonly labels?: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled?: boolean | undefined;
   /** Mark the search control after its owner has validated the selected reference. */
   readonly invalid?: boolean | undefined;
@@ -128,7 +130,7 @@ function matches(reference: FieldReference, query: string): boolean {
  * and choose without a second tab stop per option.
  */
 export function ReferencePicker(props: ReferencePickerProps): ReactElement {
-  const labels: ReferencePickerLabels = { ...DEFAULT_REFERENCE_PICKER_LABELS, ...props.labels };
+  const labels: ReferencePickerLabels = mergeDefined(DEFAULT_REFERENCE_PICKER_LABELS, props.labels);
   const reactId = useId();
   const baseId = props.id ?? `axb-reference-${reactId}`;
   const listId = `${baseId}-list`;

@@ -166,6 +166,7 @@ try {
     entryUrls = [
       ['runtime', '@azx-pbc/axiom-runtime'],
       ['evaluate', '@azx-pbc/axiom-runtime/evaluate'],
+      ['describe', '@azx-pbc/axiom-runtime/describe'],
       ['lookup', '@azx-pbc/axiom-runtime/lookup'],
       ['cache', '@azx-pbc/axiom-runtime/cache'],
       ['messages', '@azx-pbc/axiom-runtime/messages'],

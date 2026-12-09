@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ThemeScope, applyTheme } from '@azx-pbc/axiom-web';
+import { ThemeScope, applyTheme, clearTheme } from '@azx-pbc/axiom-web';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -43,5 +43,12 @@ describe('applyTheme without a document', () => {
       token: '--ax-bg',
       reason: expect.stringContaining('--ax-bg'),
     });
+  });
+});
+
+describe('clearTheme without a document', () => {
+  it('is a no-op rather than throwing when no document exists', () => {
+    expect(() => clearTheme()).not.toThrow();
+    expect(() => clearTheme(null)).not.toThrow();
   });
 });

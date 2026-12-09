@@ -1,6 +1,12 @@
 import { AxiomError } from '../model/errors.js';
 import type { LiteralDomain, WireValue } from '../model/types.js';
-import { isRecord, isSafeInteger, isWireArray, sameWireValue } from '../model/values.js';
+import {
+  isRecord,
+  isSafeInteger,
+  isWireArray,
+  sameWireValue,
+  wireMembers,
+} from '../model/values.js';
 import type { RuntimeValue } from './builtins.js';
 import { asDecimalString, compareDecimalTexts } from './decimal.js';
 import { compareDurations } from '../model/duration.js';
@@ -87,23 +93,32 @@ export const TEXT_ORDERED: ReadonlySet<LiteralDomain> = new Set([
 
 /** Whether a value has the money shape, exactly as the money reader states it. */
 function isMoneyShaped(value: WireValue): boolean {
+  const members = wireMembers(value);
   return (
-    isRecord(value) &&
-    typeof value['minor'] === 'string' &&
-    typeof value['currency'] === 'string' &&
-    typeof value['scale'] === 'number'
+    members !== undefined &&
+    typeof members['minor'] === 'string' &&
+    typeof members['currency'] === 'string' &&
+    typeof members['scale'] === 'number'
   );
 }
 
 /** Whether a value has the quantity shape: a decimal amount and a unit. */
 function isQuantityShaped(value: WireValue): boolean {
-  return isRecord(value) && typeof value['value'] === 'string' && typeof value['unit'] === 'string';
+  const members = wireMembers(value);
+  return (
+    members !== undefined &&
+    typeof members['value'] === 'string' &&
+    typeof members['unit'] === 'string'
+  );
 }
 
 /** Whether a value has the duration shape: a whole amount and a unit. */
 function isDurationShaped(value: WireValue): boolean {
+  const members = wireMembers(value);
   return (
-    isRecord(value) && typeof value['amount'] === 'number' && typeof value['unit'] === 'string'
+    members !== undefined &&
+    typeof members['amount'] === 'number' &&
+    typeof members['unit'] === 'string'
   );
 }
 

@@ -11,6 +11,8 @@ export interface WriterResolution {
   readonly value: ComputedValue;
   /** `true` when the writer owns the target and its result replaces the submitted value. */
   readonly overlay: boolean;
+  /** `true` when a `defaultCompute` companion override was active (`RULES-2.1.8`). */
+  readonly overridden?: true;
 }
 
 /**
@@ -166,20 +168,20 @@ export function resolveWriter(state: EvaluationState, rule: CompiledRule): Write
       // An active override: the stored value is the field's value, and the report records it
       // for the same reason a read delivers it.
       if (targetId === undefined) {
-        return { value: { kind: 'decided', value: null }, overlay: false };
+        return { value: { kind: 'decided', value: null }, overlay: false, overridden: true };
       }
       const current = readWriterField(state, rule, targetId);
       if (current.kind === 'absent') {
-        return { value: { kind: 'decided', value: null }, overlay: false };
+        return { value: { kind: 'decided', value: null }, overlay: false, overridden: true };
       }
       if (isUndetermined(current.value)) {
-        return { value: undeterminedValue(current.value), overlay: false };
+        return { value: undeterminedValue(current.value), overlay: false, overridden: true };
       }
       const value =
         target === undefined
           ? current.value
           : toWireValue(current.value, path, wireDeclarationOf(target));
-      return { value: { kind: 'decided', value }, overlay: false };
+      return { value: { kind: 'decided', value }, overlay: false, overridden: true };
     }
   }
   return {

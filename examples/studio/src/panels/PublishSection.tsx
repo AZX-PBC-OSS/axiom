@@ -1,4 +1,5 @@
 import type {
+  AuthoringCommand,
   AuthoringDocument,
   AuthoringRefusal,
   DispatchOutcome,
@@ -162,7 +163,7 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
   );
 
   const publishAttempt: PublishAttempt = (() => {
-    if (!review.build.ok) return refusalAttempt(document, review.build.diagnostics);
+    if (!review.build.ok) return refusalAttempt(review.build.diagnostics);
     if (readiness === undefined || !readiness.ready) {
       return { kind: 'not_ready', verification: readiness ?? { ready: false, gaps: [] } };
     }
@@ -308,11 +309,12 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
     publishFrom(advanced, reviewOf(advanced));
   };
 
-  /** Writes the embedded cases the evidence walk names, one store command each. */
+  /** Writes the embedded cases the evidence walk names in one atomic batch. */
   const addEvidenceCases = (ruleId: string, cases: readonly SuggestedCase[]): void => {
-    for (const suggested of cases) {
-      input.onApplyOutcome(
-        session.dispatch({
+    if (cases.length === 0) return;
+    input.onApplyOutcome(
+      session.dispatchAll(
+        cases.map((suggested) => ({
           kind: 'addRuleTestCase',
           ruleId,
           testCase: {
@@ -320,14 +322,26 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
             expected: suggested.expected,
             values: suggested.values,
           },
-        }),
-      );
-    }
+        })),
+      ),
+    );
   };
 
-  /** Every suggested case in one action: a new rule set is a set, not N separate repairs. */
+  /** Every suggested case in one atomic action: a new rule set is a set, not N separate repairs. */
   const addAllEvidenceCases = (): void => {
-    for (const repair of evidenceRepairs) addEvidenceCases(repair.ruleId, repair.testCases);
+    const commands: AuthoringCommand[] = evidenceRepairs.flatMap((repair) =>
+      repair.testCases.map((suggested) => ({
+        kind: 'addRuleTestCase',
+        ruleId: repair.ruleId,
+        testCase: {
+          caseId: suggested.caseId,
+          expected: suggested.expected,
+          values: suggested.values,
+        },
+      })),
+    );
+    if (commands.length === 0) return;
+    input.onApplyOutcome(session.dispatchAll(commands));
   };
 
   return {

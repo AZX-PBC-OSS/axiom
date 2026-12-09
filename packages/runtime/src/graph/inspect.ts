@@ -68,7 +68,7 @@ export interface DependencyInspectionOptions {
    * made while it runs sees the value already submitted. Only a cycle between two different
    * fields still has no order under this reading.
    */
-  readonly selfReads?: 'cycle' | 'base-value';
+  readonly selfReads?: 'cycle' | 'base-value' | undefined;
 }
 
 /**

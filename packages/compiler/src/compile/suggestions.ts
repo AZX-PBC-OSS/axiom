@@ -374,8 +374,10 @@ function refuseLiteralArrayIdentity(
   if (naturalKey !== undefined) {
     const seen = new Set<string>();
     for (const item of node.items) {
-      if (item.kind !== 'literal' || !isRecord(item.value)) continue;
-      if (!Object.hasOwn(item.value, naturalKey)) {
+      if (item.kind !== 'literal') continue;
+      const value: unknown = item.value;
+      if (!isRecord(value)) continue;
+      if (!Object.hasOwn(value, naturalKey)) {
         refuse(
           compilation,
           'INVALID_ROW_KEY',
@@ -385,7 +387,7 @@ function refuseLiteralArrayIdentity(
         );
         return true;
       }
-      const key = rowKeyValue(item.value[naturalKey]);
+      const key = rowKeyValue(value[naturalKey]);
       if (key === undefined) {
         refuse(
           compilation,

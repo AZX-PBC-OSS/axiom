@@ -1,4 +1,6 @@
 import {
+  FormErrorBoundary,
+  deriveIssueItems,
   fieldDomId,
   freeNaturalKey,
   renderDisplayText,
@@ -8,15 +10,19 @@ import {
   renderLayout,
   renderRowName,
   renderValueText,
+  useClaimVerdictAnnouncement,
   useField,
   useFieldArray,
+  useFieldStepMap,
   useFieldVisible,
   useFormFields,
   useFormState,
+  useHasHostRenderError,
   useIdPrefix,
   useLayout,
   useLayoutNode,
   useLocaleAttributes,
+  useRevealCoordinator,
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
@@ -30,7 +36,7 @@ import type {
 } from '@azx-pbc/axiom-react';
 import { assertNever, directionOf } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, Direction, FormBlocker, WireRecord } from '@azx-pbc/axiom-runtime';
-import type { ReactElement, ReactNode, RefObject } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import {
   createContext,
   useCallback,
@@ -43,12 +49,11 @@ import {
 } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { PressableInstance, ViewInstance, ViewProps } from 'react-native';
-import { useHostCopy } from '../copy.js';
+import { LocaleContext, useHostCopy, useLocale } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { ControlComponentsContext, useControlComponents } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
 import { useHostValueDisplay } from '../display.js';
-import { labelKeysOf } from '../field-labels.js';
 import { Control } from '../fields.js';
 import {
   InputChainContext,
@@ -59,9 +64,11 @@ import {
 } from '../input-chain.js';
 import { NativeThemeProvider, useNativeTheme } from '../theme.js';
 import type { NativeTheme, NativeThemeOverrides } from '../theme.js';
+import { errorSummaryItemText } from './error-summary-item.js';
 import { announceUpdate, focusTarget, movesAccessibilityFocus } from './focus.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
+import { mergeDefined } from './merge-defined.js';
 import { columnStyle, effectiveColumns, toNativeProps } from './native.js';
 import type { NativeNodeProps, NativeSizeClass } from './native.js';
 import { NativeViewportProvider, useNativeSizeClass } from './viewport.js';
@@ -180,17 +187,53 @@ function summaryTargetsOf(
 }
 
 /**
- * The submit attempt the summary has already handled, shared when a host moves the summary.
- *
- * The summary is painted only while reasons stand, so it leaves when the last one is answered and
- * returns when another is decided. One refusal must not be spoken twice when the summary returns,
- * or when a responsive layout moves it between containers without starting a new attempt.
+ * Resolves a registered binding key in `InputChainRegistry` for one summary `targetId` / `fieldId`.
  */
-const HandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
-// Storage lives above `ErrorSummary`; only that component activates it for the painted view.
-const SharedHandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
-// Distinguishes decided failures (assertive alert) from untouched unanswered requirements (polite status).
-const ErrorSummaryToneContext = createContext<'alert' | 'status'>('alert');
+function resolveChainBinding(
+  focusable: ReadonlySet<string>,
+  idPrefix: string,
+  targetId: string | undefined,
+  fieldId: string | undefined,
+): string | undefined {
+  const targets = summaryTargetsOf(focusable, idPrefix);
+  const direct = targetId === undefined ? undefined : targets.get(targetId);
+  if (direct !== undefined && focusable.has(direct)) return direct;
+  if (fieldId !== undefined && (targetId === undefined || targetId === fieldId)) {
+    const byField = targets.get(fieldDomId(idPrefix, bindingKeyOf(fieldId)));
+    if (byField !== undefined && focusable.has(byField)) return byField;
+  }
+  return undefined;
+}
+
+/** The element target id an issue points at, or `undefined` when it names neither target nor field. */
+function issueTargetId(issue: RenderErrorInput, idPrefix: string): string | undefined {
+  if (issue.targetId !== undefined) return issue.targetId;
+  if (issue.fieldId !== undefined) return fieldDomId(idPrefix, bindingKeyOf(issue.fieldId));
+  return undefined;
+}
+
+/** Whether a wizard step may be navigated to directly from an error summary or focus helper. */
+function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: string): boolean {
+  const target = steps.find((step) => step.stepId === targetStepId);
+  if (target === undefined) return false;
+  if (target.status !== 'unvisited') return true;
+  return steps.slice(0, target.index).every((step) => step.problemCount === 0);
+}
+
+/** Ownership metadata carried from `ErrorSummary` into its painted `ErrorSummaryView`. */
+interface ErrorSummaryOwner {
+  readonly tone: 'alert' | 'status';
+  readonly announceVerdict: boolean;
+}
+
+const DEFAULT_ERROR_SUMMARY_OWNER: ErrorSummaryOwner = Object.freeze({
+  tone: 'alert',
+  announceVerdict: false,
+});
+const OWNER_ALERT: ErrorSummaryOwner = Object.freeze({ tone: 'alert', announceVerdict: true });
+const OWNER_STATUS: ErrorSummaryOwner = Object.freeze({ tone: 'status', announceVerdict: true });
+
+const ErrorSummaryOwnerContext = createContext<ErrorSummaryOwner>(DEFAULT_ERROR_SUMMARY_OWNER);
 
 /**
  * Shares one focus registry between a form and the controls a host paints beside it.
@@ -199,18 +242,12 @@ const ErrorSummaryToneContext = createContext<'alert' | 'status'>('alert');
  * chain inside the form. The announced error summary is usually painted outside that tree (above
  * it on a narrow device, docked beside it on a wide one), and a summary item that moves focus to
  * the field it names needs the same registry. A host that places a summary around its form wraps
- * both in this provider; without one the summary states each reason as plain text rather than
- * offering a control that cannot act. The provider also holds the handled submit attempt, so
- * moving that summary between containers does not replay the refusal or steal focus again.
+ * both in this provider; without one the summary states each mounted-step reason as plain text
+ * rather than offering a control that cannot act.
  */
 export function FormFocusProvider({ children }: { readonly children: ReactNode }): ReactElement {
   const [chain] = useState(createInputChain);
-  const handledSubmitRef = useRef<number | null>(null);
-  return (
-    <SharedHandledSubmitContext.Provider value={handledSubmitRef}>
-      <InputChainContext.Provider value={chain}>{children}</InputChainContext.Provider>
-    </SharedHandledSubmitContext.Provider>
-  );
+  return <InputChainContext.Provider value={chain}>{children}</InputChainContext.Provider>;
 }
 
 /** Props for `LayoutTree`. */
@@ -308,23 +345,10 @@ export function LayoutTree({
   const outerComponents = useControlComponents();
   const outerLayout = useLayoutComponents();
   const mergedComponents = useMemo(
-    () =>
-      components === undefined
-        ? outerComponents
-        : outerComponents === undefined
-          ? components
-          : { ...outerComponents, ...components },
+    () => mergeDefined(outerComponents, components),
     [outerComponents, components],
   );
-  const mergedLayout = useMemo(
-    () =>
-      layout === undefined
-        ? outerLayout
-        : outerLayout === undefined
-          ? layout
-          : { ...outerLayout, ...layout },
-    [outerLayout, layout],
-  );
+  const mergedLayout = useMemo(() => mergeDefined(outerLayout, layout), [outerLayout, layout]);
   let tree: ReactElement = (
     <LayoutTreeBody
       nodes={nodes}
@@ -474,7 +498,7 @@ function defaultNodeView(
         <View
           accessibilityRole={props.accessibilityRole}
           accessibilityLabel={props.accessibilityLabel}
-          style={node.tone === 'danger' ? styles.calloutDanger : styles.callout}
+          style={calloutStyleFor(styles, node.tone)}
         >
           {node.title === undefined ? null : <Text style={styles.subheading}>{node.title}</Text>}
           <Text style={styles.body}>{node.body}</Text>
@@ -858,14 +882,29 @@ function StepView({
   const sizeClass = useNativeSizeClass();
   const columns = effectiveColumns(node.columns, sizeClass);
   const props = toNativeProps(node);
+  const idPrefix = useIdPrefix();
+  const chain = useContext(InputChainContext);
+  const reveal = useRevealCoordinator();
   const headingRef = useRef<ViewInstance | null>(null);
-  // Move focus to the active step heading on step transitions while keeping initial mount polite.
+  // Move focus to the active step heading on step transitions while keeping initial mount polite,
+  // unless a cross-step reveal request claimed this step transition to focus its target control.
   const shownStepIdRef = useRef(node.stepId);
   useEffect(() => {
+    const pending = reveal.claim(node.stepId);
+    if (pending !== undefined) {
+      shownStepIdRef.current = node.stepId;
+      if (chain !== undefined) {
+        const focusable = chain.focusableBindings();
+        const binding = resolveChainBinding(focusable, idPrefix, pending.targetId, undefined);
+        if (binding !== undefined && chain.focusBinding(binding)) return;
+      }
+      focusTarget(headingRef.current, Platform.OS);
+      return;
+    }
     if (shownStepIdRef.current === node.stepId) return;
     shownStepIdRef.current = node.stepId;
     focusTarget(headingRef.current, Platform.OS);
-  }, [node.stepId]);
+  }, [node.stepId, reveal, chain, idPrefix]);
   return (
     <View ref={headingRef} tabIndex={-1} {...headingViewProps(props, `step:${node.stepId}`)}>
       <Text style={styles.subheading}>{node.title}</Text>
@@ -1511,8 +1550,12 @@ function ErrorSummaryView({
   const form = useFormState();
   const idPrefix = useIdPrefix();
   const chain = useContext(InputChainContext);
+  const wizard = useWizard();
+  const reveal = useRevealCoordinator();
+  const claimVerdictAnnouncement = useClaimVerdictAnnouncement();
   // A host that painted this summary outside the form's own tree shares its registry through
-  // `FormFocusProvider`; without one, no reason offers a control that cannot act.
+  // `FormFocusProvider`; without one, mounted-step reasons stay plain text while cross-step
+  // shortcuts can still reveal their target step through the shared session coordinator.
   const focusable = useSyncExternalStore(
     chain?.subscribe ?? subscribeToNothing,
     chain?.focusableBindings ?? emptyFocusableBindings,
@@ -1524,16 +1567,15 @@ function ErrorSummaryView({
   );
   const summaryRef = useRef<ViewInstance | null>(null);
   const firstReasonRef = useRef<PressableInstance | null>(null);
-  const handledSubmitRef = useContext(HandledSubmitContext);
-  const tone = useContext(ErrorSummaryToneContext);
-  const isAlert = tone === 'alert';
+  const owner = useContext(ErrorSummaryOwnerContext);
+  const isAlert = owner.tone === 'alert';
   const previousMessageRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     const liveRegionChanged = previousMessageRef.current !== props.accessibilityLabel;
     previousMessageRef.current = props.accessibilityLabel;
-    if (handledSubmitRef === undefined || form.submitCount === 0) return;
-    if (handledSubmitRef.current === form.submitCount) return;
-    handledSubmitRef.current = form.submitCount;
+    if (!owner.announceVerdict) return;
+    if (!form.verdictStated || form.verdict === 'SUBMIT') return;
+    if (!claimVerdictAnnouncement(form.verdictSequence)) return;
     announceUpdate(props.accessibilityLabel, Platform.OS, liveRegionChanged);
     // A plain native View is not an iOS accessibility element. Focus the first reason there,
     // which is accessible whether it is plain text or a field shortcut, rather than grouping the
@@ -1542,7 +1584,14 @@ function ErrorSummaryView({
       ? (firstReasonRef.current ?? summaryRef.current)
       : summaryRef.current;
     focusTarget(target, Platform.OS);
-  }, [handledSubmitRef, form.submitCount, props.accessibilityLabel]);
+  }, [
+    owner.announceVerdict,
+    form.verdictStated,
+    form.verdict,
+    form.verdictSequence,
+    claimVerdictAnnouncement,
+    props.accessibilityLabel,
+  ]);
   const textStyle = isAlert ? styles.danger : styles.body;
   return (
     <View
@@ -1563,14 +1612,21 @@ function ErrorSummaryView({
     >
       {withKeys(node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
         ({ item, key }, index) => {
-          const sentence =
-            item.label === undefined ? item.message : `${item.label}: ${item.message}`;
+          const sentence = errorSummaryItemText(item);
           const binding =
             summaryTargets.get(item.targetId) ??
             (item.fieldId !== undefined && item.targetId === item.fieldId
               ? summaryTargets.get(fieldDomId(idPrefix, bindingKeyOf(item.fieldId)))
               : undefined);
-          if (binding === undefined || !focusable.has(binding)) {
+          const canFocusMounted = binding !== undefined && focusable.has(binding);
+          const crossStepId =
+            !canFocusMounted &&
+            item.stepId !== undefined &&
+            item.stepId !== wizard.stepId &&
+            isReachableWizardStep(wizard.steps, item.stepId)
+              ? item.stepId
+              : undefined;
+          if (!canFocusMounted && crossStepId === undefined) {
             return (
               <Text key={key} ref={index === 0 ? firstReasonRef : undefined} style={textStyle}>
                 {sentence}
@@ -1583,7 +1639,14 @@ function ErrorSummaryView({
               ref={index === 0 ? firstReasonRef : undefined}
               accessibilityRole="button"
               onPress={() => {
-                chain?.focusBinding(binding);
+                if (canFocusMounted) {
+                  chain?.focusBinding(binding);
+                  return;
+                }
+                if (crossStepId !== undefined) {
+                  reveal.request(crossStepId, item.targetId);
+                  wizard.setStepId(crossStepId);
+                }
               }}
               style={styles.option}
             >
@@ -1623,12 +1686,61 @@ export interface RenderedFormProps {
   readonly locale?: string | undefined;
 }
 
+/** Hands a failure to the provider's own boundary instead of shadowing its stated fallback. */
+function rethrowRenderError(error: unknown): never {
+  throw error;
+}
+
+/** The layout walk and the tree it paints, inside the boundary that catches the walk throwing. */
+function FormTree({
+  fields,
+  translate,
+  components,
+  layout: layoutOverride,
+  viewportWidth,
+  sizeClass,
+  locale,
+  direction,
+}: {
+  readonly fields: readonly CompiledField[];
+  readonly translate: RenderTranslate;
+  readonly components?: ControlComponents | undefined;
+  readonly layout?: LayoutComponents | undefined;
+  readonly viewportWidth?: number | undefined;
+  readonly sizeClass?: NativeSizeClass | undefined;
+  readonly locale?: string | undefined;
+  readonly direction?: Direction | undefined;
+}): ReactElement {
+  const layout = useLayout();
+  const nodes = useMemo(
+    () => renderLayout({ layout, fields, translate }),
+    [layout, fields, translate],
+  );
+  return (
+    <LayoutTree
+      nodes={nodes}
+      translate={translate}
+      {...(locale === undefined ? {} : { locale })}
+      {...(direction === undefined ? {} : { direction })}
+      {...(components === undefined ? {} : { components })}
+      {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
+      {...(viewportWidth === undefined ? {} : { viewportWidth })}
+      {...(sizeClass === undefined ? {} : { sizeClass })}
+    />
+  );
+}
+
 /**
  * The chrome the layout states, and nothing that a value edit moves.
  *
  * The tree is built from the layout and memoised on its identity, so a keystroke that changes no
  * visibility, message or readout does not rebuild it. The announced failures are their own
  * component for the same reason.
+ *
+ * Wraps the layout walk in a React Native-safe `FormErrorBoundary` whenever the enclosing
+ * `FormProvider` stated no `renderError` of its own, keeping `NativeThemeProvider` (when `theme`
+ * is passed) and `LocaleContext.Provider` above the boundary so the fallback renders `<View>` and
+ * `<Text>` in the active theme and locale with zero DOM primitives.
  */
 export function RenderedForm({
   fields,
@@ -1640,26 +1752,127 @@ export function RenderedForm({
   sizeClass,
   locale,
 }: RenderedFormProps): ReactElement {
-  const layout = useLayout();
+  const hasHostRenderError = useHasHostRenderError();
   const sessionFields = useFormFields();
   const sessionLocale = useLocaleAttributes(locale);
   const declarations = fields ?? sessionFields;
-  const nodes = useMemo(
-    () => renderLayout({ layout, fields: declarations, translate }),
-    [layout, declarations, translate],
+  const bounded = (
+    <LocaleContext.Provider value={sessionLocale.lang}>
+      <FormErrorBoundary
+        renderError={hasHostRenderError ? rethrowRenderError : renderNativeFormError}
+      >
+        <FormTree
+          fields={declarations}
+          translate={translate}
+          locale={sessionLocale.lang}
+          direction={sessionLocale.dir}
+          {...(components === undefined ? {} : { components })}
+          {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
+          {...(viewportWidth === undefined ? {} : { viewportWidth })}
+          {...(sizeClass === undefined ? {} : { sizeClass })}
+        />
+      </FormErrorBoundary>
+    </LocaleContext.Provider>
   );
-  return (
-    <LayoutTree
-      nodes={nodes}
-      translate={translate}
-      locale={sessionLocale.lang}
-      direction={sessionLocale.dir}
-      {...(components === undefined ? {} : { components })}
-      {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
-      {...(themeOverride === undefined ? {} : { theme: themeOverride })}
-      {...(viewportWidth === undefined ? {} : { viewportWidth })}
-      {...(sizeClass === undefined ? {} : { sizeClass })}
-    />
+  return themeOverride === undefined ? (
+    bounded
+  ) : (
+    <NativeThemeProvider theme={themeOverride}>{bounded}</NativeThemeProvider>
+  );
+}
+
+/**
+ * The derived issue list for one form session: decided failures, waiting requirements, and
+ * host-supplied `extraItems`, sharing one derivation with `ErrorSummary`.
+ */
+export interface IssueList {
+  /** Decided failures first, then waiting requirements, then host-supplied `extraItems`. */
+  readonly items: readonly RenderErrorInput[];
+  /** Number of decided failures (including host `extraItems`). */
+  readonly failureCount: number;
+  /** Whether any decided failure is present (assertive alert vs polite status). */
+  readonly failed: boolean;
+  /** Total number of entries in `items`. */
+  readonly count: number;
+}
+
+/**
+ * Derives the session's ordered issue list (decided failures, waiting requirements, and host
+ * `extraItems`) with wizard `stepId` attribution and `withheldMessage` fallback.
+ */
+export function useIssueList(
+  fields: readonly CompiledField[] | undefined,
+  translate: RenderTranslate,
+  extraItems?: readonly RenderErrorInput[],
+): IssueList {
+  const summary = useFormState();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
+  const stepByField = useFieldStepMap(declarations);
+  const copy = useHostCopy();
+  const idPrefix = useIdPrefix();
+  return useMemo(
+    () =>
+      deriveIssueItems({
+        summary,
+        fields: declarations,
+        translate,
+        copy: {
+          required: copy.required,
+          cardinality: copy.cardinality,
+          mediaConstraint: copy.mediaConstraint,
+          rowCount: copy.rowCount,
+          invalidValue: copy.invalidValue,
+          unavailableOption: copy.unavailableOption,
+          withheldMessage: copy.withheldMessage,
+          notAnswered: copy.notAnswered,
+        },
+        idPrefix,
+        stepByField,
+        extraItems,
+        formatMediaLabel: mediaLabel,
+      }),
+    [summary, declarations, translate, copy, idPrefix, stepByField, extraItems],
+  );
+}
+
+/**
+ * Returns a callback that focuses one issue's mounted control via `InputChainRegistry` or
+ * navigates and schedules a cross-step focus reveal via `useRevealCoordinator()`.
+ */
+export function useFocusBinding(
+  fields?: readonly CompiledField[],
+): (issue: RenderErrorInput) => boolean {
+  const chain = useContext(InputChainContext);
+  const idPrefix = useIdPrefix();
+  const stepByField = useFieldStepMap(fields);
+  const wizard = useWizard();
+  const reveal = useRevealCoordinator();
+  return useCallback(
+    (issue: RenderErrorInput): boolean => {
+      if (chain !== undefined) {
+        const focusable = chain.focusableBindings();
+        const binding = resolveChainBinding(focusable, idPrefix, issue.targetId, issue.fieldId);
+        if (binding !== undefined) {
+          return chain.focusBinding(binding);
+        }
+      }
+      const targetStepId =
+        issue.stepId ?? (issue.fieldId === undefined ? undefined : stepByField.get(issue.fieldId));
+      const targetId = issueTargetId(issue, idPrefix);
+      if (
+        targetStepId !== undefined &&
+        targetId !== undefined &&
+        targetStepId !== wizard.stepId &&
+        isReachableWizardStep(wizard.steps, targetStepId)
+      ) {
+        reveal.request(targetStepId, targetId);
+        wizard.setStepId(targetStepId);
+        return true;
+      }
+      return false;
+    },
+    [chain, idPrefix, stepByField, wizard, reveal],
   );
 }
 
@@ -1672,58 +1885,41 @@ export interface ErrorSummaryProps {
    */
   readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
+  /**
+   * Host-owned issues the shared adapter cannot derive, appended after the session's own and
+   * counted as decided failures.
+   */
+  readonly extraItems?: readonly RenderErrorInput[] | undefined;
 }
 
 /** The announced failures, painted wherever the host places the summary. */
-export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactElement | null {
-  const summary = useFormState();
+export function ErrorSummary({
+  fields,
+  translate,
+  extraItems,
+}: ErrorSummaryProps): ReactElement | null {
   const sessionFields = useFormFields();
   const declarations = fields ?? sessionFields;
-  const labels = useMemo(() => labelKeysOf(declarations), [declarations]);
-  const copy = useHostCopy();
+  const issues = useIssueList(declarations, translate, extraItems);
   // The session's own prefix, so the announcement names this form's controls rather than the
   // first provider's on a page that renders two.
   const idPrefix = useIdPrefix();
   const node = renderErrorSummary({
-    errors: blockingOf(summary.blockers, labels, translate, copy, idPrefix),
+    errors: issues.items,
     fields: declarations,
     translate,
     idPrefix,
   });
-  // A decided failure (any visible blocker or non-required blocker) is an assertive alert; a
-  // list containing only untouched unanswered required fields is a polite status region.
-  const hasDecidedFailure =
-    summary.visibleBlockers.length > 0 ||
-    summary.unansweredBlockers.some((blocker) => blocker.kind !== 'required');
-  const tone: 'alert' | 'status' = hasDecidedFailure ? 'alert' : 'status';
-  // A surrounding focus session survives responsive moves of the summary. Standalone hosts keep
-  // the same marker here, which still outlives the painted summary as its reasons leave and return.
-  const sharedHandledSubmitRef = useContext(SharedHandledSubmitContext);
-  const localHandledSubmitRef = useRef<number | null>(null);
-  const handledSubmitRef = sharedHandledSubmitRef ?? localHandledSubmitRef;
-  useEffect(() => {
-    // A reset starts the attempt counter over. The next first refusal is a new attempt even when
-    // its number equals the attempt spoken before the reset, including when no summary is painted
-    // while the counter is zero.
-    if (summary.submitCount === 0) {
-      handledSubmitRef.current = null;
-      return;
-    }
-    // An attempt with no summary was not refused. Remember it even though there is no painted
-    // child to do so, or a reason decided by a later edit would steal focus for that old success.
-    if (node === undefined) handledSubmitRef.current = summary.submitCount;
-  }, [handledSubmitRef, node, summary.submitCount]);
   return node === undefined ? null : (
-    <ErrorSummaryToneContext.Provider value={tone}>
-      <HandledSubmitContext.Provider value={handledSubmitRef}>
-        <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
-      </HandledSubmitContext.Provider>
-    </ErrorSummaryToneContext.Provider>
+    <ErrorSummaryOwnerContext.Provider value={issues.failed ? OWNER_ALERT : OWNER_STATUS}>
+      <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
+    </ErrorSummaryOwnerContext.Provider>
   );
 }
 
 /**
- * The fallback a React Native host hands to `FormProvider`'s `renderError`.
+ * The fallback a React Native host hands to `FormProvider`'s `renderError`, and the default
+ * `RenderedForm` installs when the enclosing `FormProvider` stated no `renderError` of its own.
  *
  * `FormProvider`'s own default fallback is built from DOM elements, which React Native refuses;
  * rather than risk a second fatal error it paints nothing on a device. This is the visible
@@ -1733,8 +1929,8 @@ export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactEle
  *
  * It returns an element instead of painting directly because `renderError` is called from a class
  * component's `render()`: a hook read here would be an invalid hook call. React mounts the
- * returned component as an ordinary child, so it reads the theme and copy providers around the
- * form like every other node does.
+ * returned component as an ordinary child, so it reads the theme, locale, and copy providers
+ * around the form like every other node does.
  */
 export function renderNativeFormError(error: unknown): ReactElement {
   return <NativeFormError error={error} />;
@@ -1743,10 +1939,20 @@ export function renderNativeFormError(error: unknown): ReactElement {
 function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
   const activeTheme = useNativeTheme();
   const copy = useHostCopy();
+  const locale = useLocale();
   const styles = treeStylesFor(activeTheme);
+  const resolvedDirection = locale === undefined ? undefined : directionOf(locale);
+  const resolvedLang = locale === undefined ? undefined : locale.replaceAll('_', '-');
   return (
     <View
-      style={styles.calloutDanger}
+      {...(resolvedDirection === undefined ? {} : { dir: resolvedDirection })}
+      {...(resolvedLang === undefined
+        ? {}
+        : { lang: resolvedLang, accessibilityLanguage: resolvedLang })}
+      style={[
+        styles.calloutDanger,
+        resolvedDirection === undefined ? undefined : { direction: resolvedDirection },
+      ]}
       accessibilityRole="alert"
       accessibilityLiveRegion="assertive"
     >
@@ -1754,162 +1960,6 @@ function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
       <Text style={styles.muted}>{renderErrorDetail(error)}</Text>
     </View>
   );
-}
-
-/** The session-scoped element id for one field or repeating-row control. */
-function targetOf(idPrefix: string, fieldId: string, rowKey: string | number | undefined): string {
-  return fieldDomId(idPrefix, bindingKeyOf(fieldId, rowKey));
-}
-
-/**
- * Every blocking reason as the summary states it, resolved to text and its target control.
- *
- * A rule or gate blocker carries a message key and no field name, so the tree is told which field
- * it belongs to and prepends that field's label. A missing required value is a `required` blocker
- * whose binding is named; the host writes the whole sentence in the selected locale when the
- * artifact declared no message of its own, and the artifact's sentence wins when it did. Repeating
- * row blockers carry their `rowKey` into `targetId` so each summary shortcut jumps to its exact
- * row control rather than collapsing onto an unkeyed field target.
- */
-function blockingOf(
-  blockers: readonly FormBlocker[],
-  labels: ReadonlyMap<string, string>,
-  translate: RenderTranslate,
-  copy: HostCopy,
-  idPrefix: string,
-): readonly RenderErrorInput[] {
-  const labelOf = (fieldId: string): string => {
-    const labelKey = labels.get(fieldId);
-    return labelKey === undefined ? fieldId : translate(labelKey);
-  };
-  const items: RenderErrorInput[] = [];
-  const required: RenderErrorInput[] = [];
-  for (const blocker of blockers) {
-    switch (blocker.kind) {
-      case 'required': {
-        // A required blocker states the artifact's own sentence when it declared one, and the
-        // host's generic sentence with the row name the runtime resolved otherwise.
-        required.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          message:
-            blocker.messageKey === undefined
-              ? copy.required(labelOf(blocker.fieldId), blocker.rowName)
-              : translate(blocker.messageKey, blocker.params),
-        });
-        break;
-      }
-      case 'cardinality': {
-        const message = copy.cardinality(
-          labelOf(blocker.fieldId),
-          blocker.bound,
-          blocker.count,
-          blocker.limit,
-        );
-        if (message !== undefined) {
-          items.push({
-            fieldId: blocker.fieldId,
-            targetId: targetOf(idPrefix, blocker.fieldId, undefined),
-            message,
-          });
-        }
-        break;
-      }
-      case 'media': {
-        // The artifact states no message for a capture constraint, so the host writes the sentence
-        // and names the field, the limit and the offending value (`MODEL-2.1.20`).
-        const named = mediaLabel(labelOf(blocker.fieldId), blocker);
-        items.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
-        });
-        break;
-      }
-      case 'rowCount': {
-        // A `rowsFrom` count is host copy for the same reason: the declaration states an
-        // expectation, not a message (`MODEL-2.1.22`).
-        items.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, undefined),
-          message: copy.rowCount(
-            labelOf(blocker.fieldId),
-            blocker.expected,
-            blocker.actual,
-            blocker.source,
-            blocker.reason,
-            blocker.ceiling,
-          ),
-        });
-        break;
-      }
-      case 'invalidOption': {
-        // A held value the offered domain no longer lists carries no artifact message, so the
-        // host writes the sentence and names the control (`[DATA-5.1.3]`).
-        items.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          message: copy.invalidValue(labelOf(blocker.fieldId)),
-        });
-        break;
-      }
-      case 'unavailableOption': {
-        // The domain offers the held code and this record may not choose it, which is a different
-        // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
-        // reason speaks it; otherwise the host writes the sentence.
-        items.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          message:
-            blocker.messageKey === undefined
-              ? copy.unavailableOption(labelOf(blocker.fieldId))
-              : translate(blocker.messageKey, blocker.params),
-        });
-        break;
-      }
-      case 'scale': {
-        // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
-        // hand-built artifact that omitted it names the field rather than inventing host copy.
-        items.push({
-          fieldId: blocker.fieldId,
-          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-          message:
-            blocker.messageKey === undefined
-              ? labelOf(blocker.fieldId)
-              : translate(blocker.messageKey),
-        });
-        break;
-      }
-      case 'screen': {
-        // A screen's decision is form-level; its declared sentence and reasons are the words.
-        items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
-        for (const reason of blocker.reasons) {
-          items.push({ message: translate(reason.messageKey, reason.params) });
-        }
-        break;
-      }
-      case 'gate': {
-        items.push({ message: translate(blocker.messageKey, blocker.params) });
-        break;
-      }
-      case 'rule': {
-        items.push({
-          ...(blocker.fieldId === undefined
-            ? {}
-            : {
-                fieldId: blocker.fieldId,
-                targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
-              }),
-          message: translate(blocker.messageKey, blocker.params),
-        });
-        break;
-      }
-      default:
-        assertNever(blocker);
-    }
-  }
-  items.push(...required);
-  return items;
 }
 
 function createTreeStyles(activeTheme: NativeTheme) {
@@ -1976,6 +2026,38 @@ function createTreeStyles(activeTheme: NativeTheme) {
       backgroundColor: activeTheme.color.surface,
       gap: activeTheme.space.tight,
     },
+    calloutInfo: {
+      padding: activeTheme.space.medium,
+      borderWidth: 1,
+      borderColor: activeTheme.color.info,
+      borderRadius: activeTheme.radius.panel,
+      backgroundColor: activeTheme.color.infoSoft,
+      gap: activeTheme.space.tight,
+    },
+    calloutWarning: {
+      padding: activeTheme.space.medium,
+      borderWidth: 1,
+      borderColor: activeTheme.color.warn,
+      borderRadius: activeTheme.radius.panel,
+      backgroundColor: activeTheme.color.warnSoft,
+      gap: activeTheme.space.tight,
+    },
+    calloutDangerTone: {
+      padding: activeTheme.space.medium,
+      borderWidth: 1,
+      borderColor: activeTheme.color.danger,
+      borderRadius: activeTheme.radius.panel,
+      backgroundColor: activeTheme.color.dangerSoft,
+      gap: activeTheme.space.tight,
+    },
+    calloutSuccess: {
+      padding: activeTheme.space.medium,
+      borderWidth: 1,
+      borderColor: activeTheme.color.ok,
+      borderRadius: activeTheme.radius.panel,
+      backgroundColor: activeTheme.color.okSoft,
+      gap: activeTheme.space.tight,
+    },
     summaryCard: {
       padding: activeTheme.space.medium,
       borderWidth: 1,
@@ -2025,6 +2107,24 @@ function createTreeStyles(activeTheme: NativeTheme) {
 }
 
 type TreeStyles = ReturnType<typeof createTreeStyles>;
+
+function calloutStyleFor(
+  styles: TreeStyles,
+  tone: Extract<RenderNode, { readonly kind: 'callout' }>['tone'],
+) {
+  switch (tone) {
+    case 'info':
+      return styles.calloutInfo;
+    case 'warning':
+      return styles.calloutWarning;
+    case 'danger':
+      return styles.calloutDangerTone;
+    case 'success':
+      return styles.calloutSuccess;
+    default:
+      return assertNever(tone);
+  }
+}
 
 const TREE_STYLES = new WeakMap<NativeTheme, TreeStyles>();
 

@@ -402,3 +402,41 @@ class JsonReader {
 export function parseRestrictedJson(text: string): unknown {
   return new JsonReader(text).parseDocument();
 }
+
+/** Structured refusal returned by {@link tryParseRestrictedJson}. */
+export interface RestrictedJsonRefusal {
+  readonly code: 'ENGINE_ERROR';
+  readonly path: string;
+  readonly detail: string;
+  readonly offset: number;
+  readonly reason: JsonIngestReason;
+}
+
+/** Result of parsing restricted-JSON text without throwing. */
+export type ParseRestrictedJsonResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly refusal: RestrictedJsonRefusal };
+
+/**
+ * Non-throwing restricted-JSON reader. Preserves `JsonIngestError.detail`, `offset`, `path`, and
+ * `reason` on refusal instead of throwing.
+ */
+export function tryParseRestrictedJson(text: string): ParseRestrictedJsonResult {
+  try {
+    return { ok: true, value: parseRestrictedJson(text) };
+  } catch (error) {
+    if (error instanceof JsonIngestError) {
+      return {
+        ok: false,
+        refusal: {
+          code: 'ENGINE_ERROR',
+          path: error.path,
+          detail: error.detail,
+          offset: error.offset,
+          reason: error.reason,
+        },
+      };
+    }
+    throw error;
+  }
+}

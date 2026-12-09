@@ -279,6 +279,7 @@ describe('each shipped entry loads with the floor removed and ambient globals ar
       expect(result.doors?.map((door) => door.split(':')[0])).toEqual([
         'runtime',
         'evaluate',
+        'describe',
         'lookup',
         'cache',
         'messages',

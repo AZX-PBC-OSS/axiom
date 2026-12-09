@@ -24,16 +24,16 @@ import { diffAgainstCompiled } from './diff.js';
  */
 export interface ReviewDocumentOptions extends BuildDocumentOptions {
   /** The artifact the host serves, so the review can say what publishing the draft would change. */
-  readonly published?: CompiledSchema;
+  readonly published?: CompiledSchema | undefined;
   /** The classifier, catalogue and upcasters `diffAgainstPublished` reads. */
-  readonly diff?: DiffAgainstCompiledOptions;
+  readonly diff?: DiffAgainstCompiledOptions | undefined;
   /**
    * The scenario suites the publish verdict executes. Stating a list asks for a verdict even when
    * it is empty; omitting both this and `verify` skips the evidence walk.
    */
-  readonly suites?: readonly ScenarioSuiteDocument[];
+  readonly suites?: readonly ScenarioSuiteDocument[] | undefined;
   /** Ask for the publish verdict over the artifact's own vectors when no suites are supplied. */
-  readonly verify?: boolean;
+  readonly verify?: boolean | undefined;
 }
 
 /** What one compile says about a draft. */

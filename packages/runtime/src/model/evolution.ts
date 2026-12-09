@@ -88,7 +88,7 @@ export interface UpcastContext {
   /** The version the value becomes. */
   readonly to: number;
   /** The conversion input a money upcaster needs, when the host states one. */
-  readonly currency?: CurrencyContext;
+  readonly currency?: CurrencyContext | undefined;
 }
 
 /**
@@ -121,7 +121,7 @@ export interface UpcastRequest {
   /** The transitions the host publishes, keyed by source version. */
   readonly upcasters: Upcasters;
   /** The conversion input a money upcaster needs, when one runs. */
-  readonly currency?: CurrencyContext;
+  readonly currency?: CurrencyContext | undefined;
 }
 
 /** A refusal about the versions themselves: no retained artifact, or no upward path. */

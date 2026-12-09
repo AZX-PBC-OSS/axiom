@@ -26,7 +26,7 @@ export interface PublishedBaseline {
    * published: a rule id the caller did not name is one the store has no evidence about. The
    * publish diff still refuses a revision that would drop behaviour.
    */
-  readonly rules?: readonly string[];
+  readonly rules?: readonly string[] | undefined;
 }
 
 /** What the draft shares with the published baseline, as the store reads it per dispatch. */

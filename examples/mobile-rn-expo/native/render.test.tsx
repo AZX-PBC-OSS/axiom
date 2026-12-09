@@ -583,7 +583,7 @@ describe('the device adapters host capabilities', () => {
 
     // An unlabelled slot paints the service's day and the UTC window it covers, not the wire's
     // ISO pair: the device can state both facts without a zone database.
-    const slots = await screen.findAllByText(/09:00–11:00 UTC$/u);
+    const slots = await screen.findAllByText(/9:00 AM–11:00 AM UTC$/u);
     expect(slots).toHaveLength(2);
     expect(slots[0]?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/u);
     expect(requests[0]?.sourceId).toBe('s_availability');
@@ -1284,7 +1284,8 @@ describe('the summary of a refused submit', () => {
     expect(summary.getAttribute('aria-live')).toBe('assertive');
     // Each reason is its own element, and a reason that names a control is that control.
     await waitFor(() => expect(within(summary).getAllByRole('button').length).toBeGreaterThan(0));
-    expect(summary.textContent).toContain('Full name: Full name is required');
+    expect(summary.textContent).toContain('Full name is required');
+    expect(summary.textContent).not.toContain('Full name: Full name');
     await waitFor(() => expect(document.activeElement).toBe(summary));
   });
 
@@ -1311,7 +1312,7 @@ describe('the summary of a refused submit', () => {
 
     const summary = screen.getByRole('alert');
     expect(getComputedStyle(summary).borderTopColor).toBe('rgb(1, 2, 3)');
-    expect(getComputedStyle(within(summary).getByText('l.only: l.only is required')).color).toBe(
+    expect(getComputedStyle(within(summary).getByText('l.only is required')).color).toBe(
       'rgb(1, 2, 3)',
     );
   });
@@ -1354,7 +1355,7 @@ describe('the summary of a refused submit', () => {
       fireEvent.change(input, { target: { value: '' } });
       fireEvent.click(screen.getByLabelText('Submit'));
       const reason = await screen.findByRole('button', {
-        name: 'Full name: Full name is required',
+        name: 'Full name is required',
       });
 
       await waitFor(() => expect(findHandle).toHaveBeenCalledWith(reason));
@@ -1372,7 +1373,7 @@ describe('the summary of a refused submit', () => {
     fireEvent.click(screen.getByLabelText('Submit'));
 
     const reason = await screen.findByRole('button', {
-      name: 'Full name: Full name is required',
+      name: 'Full name is required',
     });
     fireEvent.click(reason);
 
@@ -1398,7 +1399,7 @@ describe('the summary of a refused submit', () => {
     fireEvent.click(screen.getByLabelText('Submit'));
 
     const reason = await screen.findByRole('button', {
-      name: 'l.home: l.home is required',
+      name: 'l.home is required',
     });
     fireEvent.click(reason);
 
@@ -1615,7 +1616,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
     { 'l.crew': 'Crew' },
     { f_crew: ['Ada'] },
     // `limit` before `count`: the entry the declaration needs, then the entry the record holds.
-    ['Crew: Crew needs at least 2 entries. It has 1 entry.'],
+    ['Crew needs at least 2 entries. It has 1 entry.'],
   ),
   blockerCase(
     'media',
@@ -1636,8 +1637,8 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
     { f_photo: capturedFile('application/zip', 6_000_000) },
     // The admitted types, then the offending type; then the offending size, then the ceiling.
     [
-      'Site photo: Site photo takes JPEG images or PNG images. The file is a ZIP file.',
-      'Site photo: Site photo is 6 MB; the limit is 5 MB.',
+      'Site photo takes JPEG images or PNG images. The file is a ZIP file.',
+      'Site photo is 6 MB; the limit is 5 MB.',
     ],
   ),
   blockerCase(
@@ -1657,7 +1658,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
     },
     { 'l.photo': 'Site photo' },
     { f_photo: capturedFile('image/jpeg', 100) },
-    ['Site photo: Site photo is 100 B; the minimum is 500 B.'],
+    ['Site photo is 100 B; the minimum is 500 B.'],
   ),
   blockerCase(
     'rowCount',
@@ -1695,7 +1696,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
       f_pets: [{ f_pet_name: 'Ada' }, { f_pet_name: 'Bo' }, { f_pet_name: 'Cy' }],
     },
     // The expected count, then the actual, then the authored source it is compared with.
-    ['Pets: Pets: expected 2 rows from f_count; the record has 3 rows.'],
+    ['Pets: expected 2 rows from f_count; the record has 3 rows.'],
   ),
   blockerCase(
     'rowCount-negative',
@@ -1729,7 +1730,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
       'l.pets': 'Pets',
     },
     { f_count: 0, f_pets: [] },
-    ['Pets: Pets: the row count f_count - 5 is not a valid whole number.'],
+    ['Pets: the row count f_count - 5 is not a valid whole number.'],
   ),
   blockerCase(
     'rowCount-ceiling',
@@ -1763,7 +1764,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
       'l.pets': 'Pets',
     },
     { f_count: 2, f_pets: [] },
-    ['Pets: Pets: the row count f_count * 1000 exceeds the limit of 1000.'],
+    ['Pets: the row count f_count * 1000 exceeds the limit of 1000.'],
   ),
   blockerCase(
     'invalidOption',
@@ -1784,7 +1785,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
     },
     { 'l.route': 'Route', 'l.road': 'By road', 'l.rail': 'By rail' },
     { f_route: 'sea' },
-    ['Route: Route no longer has that choice. Pick another one.'],
+    ['Route no longer has that choice. Pick another one.'],
   ),
   blockerCase(
     'scale',
@@ -1804,7 +1805,7 @@ const BLOCKER_CASES: readonly BlockerCase[] = [
     { 'l.amount': 'Amount', 'l.scale': 'Use at most two decimal places.' },
     { f_amount: '1.234' },
     // A scale blocker states the sentence the declaration carries, not one the host invents.
-    ['Amount: Use at most two decimal places.'],
+    ['Use at most two decimal places.'],
   ),
   blockerCase(
     'screen',
@@ -2094,7 +2095,7 @@ describe('a failing check on the device', () => {
 
     expect(summarySentences()).toEqual([
       'Line quantity: Count at least ten of everything.',
-      'Line quantity: Line quantity in Roof is required',
+      'Line quantity in Roof is required',
     ]);
     // The binding identifiers are the runtime's own vocabulary, never a reader's.
     expect(screen.getByRole('alert').textContent).not.toMatch(/f_line/u);
@@ -2134,9 +2135,7 @@ describe('a failing check on the device', () => {
 
     fireEvent.click(screen.getByLabelText('Submit'));
 
-    expect(summarySentences()).toEqual([
-      'Report owner: Name the person who signs this report off.',
-    ]);
+    expect(summarySentences()).toEqual(['Name the person who signs this report off.']);
     expect(paintedControl('f_owner').textContent).toContain(
       'Name the person who signs this report off.',
     );
@@ -2176,7 +2175,7 @@ describe('a failing check on the device', () => {
 
     fireEvent.click(screen.getByLabelText('Submit'));
 
-    expect(summarySentences()).toEqual(['Report owner: Report owner is required']);
+    expect(summarySentences()).toEqual(['Report owner is required']);
     expect(paintedControl('f_owner').textContent).toContain('Report owner is required');
     expect(screen.getByRole('alert').textContent).not.toContain('f_owner');
 
@@ -2232,9 +2231,7 @@ describe('a failing check on the device', () => {
 
     fireEvent.click(screen.getByLabelText('Submit'));
 
-    expect(summarySentences()).toEqual([
-      'Report owner: Name the manager who signs this report off.',
-    ]);
+    expect(summarySentences()).toEqual(['Name the manager who signs this report off.']);
     expect(paintedControl('f_owner').textContent).toContain(
       'Name the manager who signs this report off.',
     );
@@ -2717,10 +2714,12 @@ describe('error summary row targeting, optional fields, and custom focus registr
     fireEvent.click(within(alert).getByRole('button', { name: /Count at least ten/u }));
     expect(document.activeElement).toBe(atticInput);
 
-    fireEvent.click(within(alert).getByRole('button', { name: /in Roof is required/u }));
+    fireEvent.click(within(alert).getByRole('button', { name: /in Roof still needs an answer/u }));
     expect(document.activeElement).toBe(roofInput);
 
-    fireEvent.click(within(alert).getByRole('button', { name: /in Cellar is required/u }));
+    fireEvent.click(
+      within(alert).getByRole('button', { name: /in Cellar still needs an answer/u }),
+    );
     expect(document.activeElement).toBe(cellarInput);
   });
 
@@ -2788,7 +2787,7 @@ describe('error summary row targeting, optional fields, and custom focus registr
 
     expect(screen.getByTestId('custom-has-registry').textContent).toBe('true');
     const shortcut = within(screen.getByRole('status')).getByRole('button', {
-      name: /Asset code is required/u,
+      name: /Asset code still needs an answer/u,
     });
     fireEvent.click(shortcut);
     expect(focusSpy).toHaveBeenCalledTimes(1);

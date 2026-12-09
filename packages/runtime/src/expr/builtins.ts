@@ -11,7 +11,7 @@ import type {
 import { INTEGER_TEXT_PATTERN, isUndetermined, UNKNOWN } from '../model/types.js';
 import { addMinutesToTime, minutesBetweenTimes, TIME_PATTERN } from '../model/time.js';
 import { durationMinutes, durationSeconds, minutesBetweenDurations } from '../model/duration.js';
-import { isRecord, isSafeInteger } from '../model/values.js';
+import { isRecord, isSafeInteger, wireMembers } from '../model/values.js';
 import { compareByDomain, domained, equalByDomain } from './ordering.js';
 import { distinctElements, reverseElements, sliceElements, sortElements } from './sequences.js';
 import type { SequenceAlgebra, SequenceElement } from './sequences.js';
@@ -315,8 +315,13 @@ function integerArgument(value: RuntimeValue, op: ExprOperator, path: string): n
  * length pair, two clock strings are a time pair, and anything else is an instant pair.
  */
 function isDurationShaped(value: RuntimeValue): boolean {
-  if (isUndetermined(value) || !isRecord(value)) return false;
-  return typeof value['amount'] === 'number' && typeof value['unit'] === 'string';
+  if (isUndetermined(value)) return false;
+  const members = wireMembers(value);
+  return (
+    members !== undefined &&
+    typeof members['amount'] === 'number' &&
+    typeof members['unit'] === 'string'
+  );
 }
 
 function stringArgument(value: RuntimeValue, op: ExprOperator, path: string): string {

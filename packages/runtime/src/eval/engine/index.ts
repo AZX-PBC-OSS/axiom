@@ -17,13 +17,14 @@ import type {
   FieldAccess,
   FieldRef,
   LookupPort,
+  WireRecord,
   WireValue,
 } from '../../model/types.js';
 import { isRecord, isWireValue } from '../../model/values.js';
 import { toLookupPort } from '../../model/wire.js';
 import type { FormBlocker } from '../state/readiness.js';
-import { projectSubmission } from '../submission.js';
-import type { SubmissionProjectionOptions } from '../submission.js';
+import { projectSubmission, projectSubmissionWalk, tryProjectSubmission } from '../submission.js';
+import type { SubmissionExportResult, SubmissionProjectionOptions } from '../submission.js';
 import { freezeTree, sealReport } from '../seal.js';
 import { fieldKey, permitsReadOf } from '../access/projection.js';
 import { permitsUserWrite } from '../access/write.js';
@@ -72,7 +73,7 @@ export { SessionRefusedError } from './session.js';
 /** What a host opens a session with, `[ENGINE-1.1.2]`. */
 export interface EngineConfig {
   readonly input: EvaluationInput;
-  readonly env?: EvaluationEnv;
+  readonly env?: EvaluationEnv | undefined;
   /**
    * The identity manifest a resumed payload already carries, keyed by array `fieldId`.
    *
@@ -83,13 +84,13 @@ export interface EngineConfig {
    * `input.sessionWrites` still apply. The host's `idFactory` is still required: a later append
    * mints through it.
    */
-  readonly identity?: Readonly<Record<string, readonly string[]>>;
+  readonly identity?: Readonly<Record<string, readonly string[]>> | undefined;
   /**
    * The host services one session accepts. Every port is a callback the engine calls only when
    * it has something to say, so a session that needs none opens with `createEngine(compiled,
    * { input })` rather than an empty object at every call site.
    */
-  readonly ports?: EnginePorts;
+  readonly ports?: EnginePorts | undefined;
 }
 
 /** What one call changed: the patches that describe the commit, or the refusal that stopped it. */
@@ -174,7 +175,14 @@ export interface Engine {
    * itself and takes the projection's own options alone; a stateless caller supplies its manifest
    * through `exportSubmission`.
    */
-  exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>>;
+  exportSubmission(options?: SubmissionProjectionOptions): WireRecord;
+  /**
+   * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
+   * the aligned assigned-row `rowManifest`, and the deduplicated code-point-sorted `withheld`
+   * references (with `[ACCESS-1.3.4]` natural-key collapse) in a single walk, or `{ ok: false,
+   * refusal }` for any `AxiomError` refusal.
+   */
+  tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult;
   /**
    * The committed record, as the host supplied and wrote it.
    *
@@ -188,11 +196,16 @@ export interface Engine {
   /**
    * The session's assigned-row identity manifest, keyed by array `fieldId`.
    *
-   * This is session bookkeeping for the host that owns the ids, not an access-filtered control
-   * view. An assigned array whose identity is unreconciled is absent. The manifest and every id
-   * list are copied, so editing the answer cannot move the session's identity.
+   * Without `{ writableOnly: true }`, this is host session bookkeeping (unfiltered, so withheld
+   * assigned arrays retain their ids for lossless draft replay). With `{ writableOnly: true }`,
+   * the manifest is projected by the same single walk as `exportSubmission({ writableOnly: true })`
+   * so every entry aligns 1:1 with the exported writable rows. An assigned array whose identity is
+   * unreconciled is absent. The manifest and every id list are copied, so editing the answer
+   * cannot move the session's identity.
    */
-  rowManifest(): Readonly<Record<string, readonly string[]>>;
+  rowManifest(options?: {
+    readonly writableOnly?: boolean | undefined;
+  }): Readonly<Record<string, readonly string[]>>;
   /**
    * The references supplied or written as session writes, which govern `write_only` reads.
    * The frozen view carries identities only, never the values they name.
@@ -1372,13 +1385,27 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       declarationFor(compiled, fieldId);
       return inspectFieldDepsOf(compiled, graph, fieldId);
     },
-    exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>> {
+    exportSubmission(options?: SubmissionProjectionOptions): WireRecord {
       return projectSubmission(
         compiled,
         input(),
         {
           report: state.report,
           access: state.access.snapshotAccess(),
+          window: state.access,
+          assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
+        },
+        options,
+      );
+    },
+    tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult {
+      return tryProjectSubmission(
+        compiled,
+        input(),
+        {
+          report: state.report,
+          access: state.access.snapshotAccess(),
+          window: state.access,
           assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
         },
         options,
@@ -1388,7 +1415,22 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       // A copy, so a host that keeps the answer cannot mutate committed state through it.
       return copyRestricted(state.working.values) as Readonly<Record<string, WireValue>>;
     },
-    rowManifest(): Readonly<Record<string, readonly string[]>> {
+    rowManifest(options?: {
+      readonly writableOnly?: boolean | undefined;
+    }): Readonly<Record<string, readonly string[]>> {
+      if (options?.writableOnly === true) {
+        return projectSubmissionWalk(
+          compiled,
+          input(),
+          {
+            report: state.report,
+            access: state.access.snapshotAccess(),
+            window: state.access,
+            assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
+          },
+          { writableOnly: true },
+        ).rowManifest;
+      }
       return Object.fromEntries(
         [...state.working.identity.manifests].map(([fieldId, ids]) => [fieldId, [...ids]]),
       );

@@ -14,10 +14,10 @@ import { DURATION_UNITS, isDurationUnit } from './types.js';
  */
 
 /** A duration value the engine has read and checked. */
-export interface DurationLike {
+export type DurationLike = {
   readonly amount: number;
   readonly unit: DurationUnit;
-}
+};
 
 /** The canonical duration value, read from a value the engine produced. */
 export function toDurationValue(value: unknown, path = ''): DurationLike {

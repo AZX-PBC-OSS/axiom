@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { renderValueText } from '@azx-pbc/axiom-react';
-import type { Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import {
+  formatTimeslotClockMinutes,
+  renderValueText,
+  usesTimeslotHour12,
+} from '@azx-pbc/axiom-react';
+import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
+import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
-import { FORM_COPY_LOCALES, formCopy } from '@azx-pbc/axiom-web';
+import { FORM_COPY_LOCALES, formCopy, scheduleText } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import type { HostCopy } from '@azx-pbc/axiom-native/copy';
@@ -42,6 +47,7 @@ const COPY_KEYS = [
   'undeterminedOption',
   'invalidSelection',
   'withheldValue',
+  'withheldMessage',
   'deferredValue',
   'notEditable',
   'rowKey',
@@ -158,6 +164,7 @@ const COPY_CASES = {
   freeformTagsCount: (copy) => copy.freeformTagsCount(2),
   invalidSelection: (copy) => copy.invalidSelection(),
   withheldValue: (copy) => copy.withheldValue(),
+  withheldMessage: (copy) => copy.withheldMessage(),
   deferredValue: (copy) => copy.deferredValue(),
   notEditable: (copy) => copy.notEditable('Amount', 'write_only'),
   rowKey: (copy) => copy.rowKey('Amount', 'kitchen'),
@@ -291,8 +298,10 @@ const NATIVE_SHARED = [
   'undeterminedOption',
   'loadMoreOptions',
   'deferredValue',
+  'withheldMessage',
   'notEditable',
   'rowKey',
+  'notAnswered',
   'sectionToggle',
   'stepsLabel',
   'stepAnnouncement',
@@ -412,8 +421,8 @@ const NATIVE_OWNED = [
  * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
  *   tally line of its own for unanswered fields, held values, refused writes, or a row's heading:
  *   a control shows the value it holds, the summary names each failing field, and a row is named
- *   by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`, `notAnswered`,
- *   `unanswered`, `rowHeading`).
+ *   by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`, `unanswered`,
+ *   `rowHeading`).
  * - A captured file or coordinate formats its media type, byte sizes, and recorded accuracy or
  *   capture timestamp through the display port rather than separate web summary chrome
  *   (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`, `positionAccuracyLabel`,
@@ -429,7 +438,6 @@ const NATIVE_OMITS = [
   'invalidSelection',
   'withheldValue',
   'unanswered',
-  'notAnswered',
   'selectPlaceholder',
   'comboboxHint',
   'deprecatedSuffix',
@@ -1557,10 +1565,12 @@ describe('display parity across all primitives and all nine locales', () => {
 
       const dayText = formCopy(locale).display('2026-09-09') ?? '';
       const secondDayText = formCopy(locale).display('2026-09-10') ?? '';
+      const expectedFirstRange = `${formatTimeslotClockMinutes(540, locale)}–${formatTimeslotClockMinutes(600, locale)} UTC`;
+      const expectedSecondRange = `${formatTimeslotClockMinutes(840, locale)}–${formatTimeslotClockMinutes(900, locale)} UTC`;
       const nativeOneSlot = renderValueText(singleTimeslot, native);
       expect(nativeOneSlot, `${locale}:timeslot[1] is a row count`).not.toBe(expectedOneRow);
       expect(nativeOneSlot, `${locale}:timeslot[1] states no service day`).toContain(dayText);
-      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain('09:00–10:00 UTC');
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain(expectedFirstRange);
       expect(nativeOneSlot, `${locale}:timeslot[1] prints the wire window`).not.toMatch(
         /\d{4}-\d{2}-\d{2}T/u,
       );
@@ -1572,8 +1582,122 @@ describe('display parity across all primitives and all nine locales', () => {
       expect(nativeTwoSlots, `${locale}:timeslot[2] is a row count`).not.toBe(expectedTwoRows);
       expect(nativeTwoSlots, `${locale}:timeslot[2] first day`).toContain(dayText);
       expect(nativeTwoSlots, `${locale}:timeslot[2] second day`).toContain(secondDayText);
-      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain('14:00–15:00 UTC');
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain(expectedSecondRange);
     }
+  });
+
+  it('paints identical projected and UTC-fallback timeslot strings on Web and Native across all nine locales', () => {
+    const slot: TimeslotValue = {
+      slotId: 'slot_parity',
+      localDate: '2026-09-01',
+      start: '2026-09-01T09:00:00.000Z',
+      end: '2026-09-01T10:30:00.000Z',
+    };
+    const projectedClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const utcFallback: TimeslotClockProjector = () => undefined;
+
+    for (const locale of FORM_COPY_LOCALES) {
+      const webProjected = formCopy(locale, projectedClock).display(slot, 'timeslot');
+      const nativeProjected = hostCopy(locale, projectedClock).display(slot, 'timeslot');
+      expect(nativeProjected, `${locale}:projected timeslot parity`).toBe(webProjected);
+
+      const webUtc = formCopy(locale, utcFallback).display(slot, 'timeslot');
+      const nativeUtc = hostCopy(locale, utcFallback).display(slot, 'timeslot');
+      expect(nativeUtc, `${locale}:UTC fallback timeslot parity`).toBe(webUtc);
+    }
+
+    // Explicitly pin the 12-hour (`en`, `ar`) vs 24-hour (`de`, `es`, `fr`) conventions.
+    expect(hostCopy('en', utcFallback).display(slot, 'timeslot')).toBe(
+      '1 September 2026, 9:00 AM–10:30 AM UTC',
+    );
+    expect(hostCopy('ar', utcFallback).display(slot, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00 ص–10:30 ص UTC',
+    );
+    expect(hostCopy('de', utcFallback).display(slot, 'timeslot')).toBe(
+      '1. September 2026, 09:00–10:30 UTC',
+    );
+    expect(hostCopy('en', projectedClock).display(slot, 'timeslot')).toBe(
+      '1 September 2026, 9:00 PM–11:00 PM EDT',
+    );
+  });
+
+  it('paints identical projected and UTC-fallback sub-minute timeslots (seconds and milliseconds) across all nine locales', () => {
+    const slotWithSeconds: TimeslotValue = {
+      slotId: 'slot_seconds',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:30.000Z',
+      end: '2026-09-01T23:00:00.000Z',
+    };
+    const slotWithMillis: TimeslotValue = {
+      slotId: 'slot_millis',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:30.250Z',
+      end: '2026-09-01T23:00:00.005Z',
+    };
+    const slotWithMillisOnly: TimeslotValue = {
+      slotId: 'slot_millis_only',
+      localDate: '2026-09-01',
+      start: '2026-09-01T21:00:00.500Z',
+      end: '2026-09-01T23:00:00.000Z',
+    };
+    const projectedClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const utcFallback: TimeslotClockProjector = () => undefined;
+
+    for (const locale of FORM_COPY_LOCALES) {
+      for (const slot of [slotWithSeconds, slotWithMillis, slotWithMillisOnly]) {
+        expect(
+          hostCopy(locale, projectedClock).display(slot, 'timeslot'),
+          `${locale}:${slot.slotId}:projected`,
+        ).toBe(formCopy(locale, projectedClock).display(slot, 'timeslot'));
+
+        expect(
+          hostCopy(locale, utcFallback).display(slot, 'timeslot'),
+          `${locale}:${slot.slotId}:utcFallback`,
+        ).toBe(formCopy(locale, utcFallback).display(slot, 'timeslot'));
+      }
+
+      if (usesTimeslotHour12(locale)) {
+        const text = scheduleText(locale);
+        expect(formatTimeslotClockMinutes(0, locale), `${locale}:am period`).toBe(
+          `12:00 ${text.am}`,
+        );
+        expect(formatTimeslotClockMinutes(720, locale), `${locale}:pm period`).toBe(
+          `12:00 ${text.pm}`,
+        );
+      }
+    }
+
+    expect(hostCopy('en', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1 September 2026, 9:00:30 PM–11:00:00 PM EDT',
+    );
+    expect(hostCopy('ar', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00:30 م–11:00:00 م EDT',
+    );
+    expect(hostCopy('de', projectedClock).display(slotWithSeconds, 'timeslot')).toBe(
+      '1. September 2026, 21:00:30–23:00:00 EDT',
+    );
+    expect(hostCopy('en', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1 September 2026, 9:00:30.250 PM–11:00:00.005 PM EDT',
+    );
+    expect(hostCopy('ar', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1 سبتمبر 2026، 9:00:30.250 م–11:00:00.005 م EDT',
+    );
+    expect(hostCopy('de', projectedClock).display(slotWithMillis, 'timeslot')).toBe(
+      '1. September 2026, 21:00:30.250–23:00:00.005 EDT',
+    );
+    expect(hostCopy('en', projectedClock).display(slotWithMillisOnly, 'timeslot')).toBe(
+      '1 September 2026, 9:00:00.500 PM–11:00:00 PM EDT',
+    );
   });
 });
 

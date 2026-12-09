@@ -1,5 +1,6 @@
 import { AxiomError, assertNever } from '../model/errors.js';
 import { childNodes } from '../model/expr-children.js';
+import { toContextRootKey } from '../model/types.js';
 import type {
   CompiledField,
   CompiledSuggestion,
@@ -172,7 +173,7 @@ export function contextRowCount(
   let rows = 0;
   for (const root of roots ?? []) {
     if (root.primitive !== 'array') continue;
-    const raw = context?.[root.path.replace(/^context\./, '')];
+    const raw = context?.[toContextRootKey(root.path)];
     if (Array.isArray(raw)) rows += raw.length;
   }
   return rows;

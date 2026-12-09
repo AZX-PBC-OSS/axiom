@@ -58,6 +58,7 @@ export interface EngineFieldState {
   /** The sentence the deciding `required` rule declared, when it declared one. */
   readonly requiredMessageKey?: string;
   readonly requiredParams?: Readonly<Record<string, WireValue>>;
+  readonly requiredParamsWithheld?: true;
   readonly computation: FieldComputation;
   readonly messages: readonly FieldMessage[];
   readonly invalidValue?: WireValue;
@@ -225,8 +226,10 @@ export function snapshotOf(
   noteBindingSnapshotBuild();
   const row = rowKey === undefined ? undefined : rowStateOf(field, rowKey);
   if (rowKey !== undefined && row === undefined) return undefined;
-  const requiredMessageKey = row?.requiredMessageKey ?? field.requiredMessageKey;
-  const requiredParams = row?.requiredParams ?? field.requiredParams;
+  const requiredSource = row?.requiredMessageKey !== undefined ? row : field;
+  const requiredMessageKey = requiredSource.requiredMessageKey;
+  const requiredParams = requiredSource.requiredParams;
+  const requiredParamsWithheld = requiredSource.requiredParamsWithheld;
   const unavailableOptions =
     rowKey === undefined ? field.unavailableOptions : row?.unavailableOptions;
   const snapshot: EngineFieldState = {
@@ -252,6 +255,7 @@ export function snapshotOf(
     missingRequired: row?.missingRequired ?? field.missingRequired,
     ...(requiredMessageKey === undefined ? {} : { requiredMessageKey }),
     ...(requiredParams === undefined ? {} : { requiredParams }),
+    ...(requiredParamsWithheld === true ? { requiredParamsWithheld } : {}),
     computation: row?.computation ?? field.computation,
     messages: row?.messages ?? field.messages,
     ...(rowKey === undefined

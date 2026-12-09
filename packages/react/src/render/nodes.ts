@@ -9,6 +9,9 @@ import { assertNever } from '@azx-pbc/axiom-runtime';
 import { getInputHints } from '../hints.js';
 import type { InputHints } from '../hints.js';
 import { fieldDomId } from '../field-props.js';
+import type { RenderTranslate } from '../store/messages.js';
+
+export type { RenderTranslate } from '../store/messages.js';
 
 /**
  * The host-neutral render tree: one layout walked into the nodes a host paints.
@@ -23,9 +26,6 @@ import { fieldDomId } from '../field-props.js';
  * session; the adapter reads that binding with `useField` and never compares the identifier to
  * anything. Everything the tree exposes is derived from the declarations the layout places.
  */
-
-/** Resolves one compiled message key for the locale being rendered. */
-export type RenderTranslate = (key: string, params?: Readonly<Record<string, WireValue>>) => string;
 
 /** One heading level a host may paint; the layout's depth decides it. */
 export type RenderHeadingLevel = 2 | 3 | 4 | 5 | 6;
@@ -228,6 +228,8 @@ export interface RenderErrorItem {
    * field points at the announcement itself, `error_summary`.
    */
   readonly targetId: string;
+  /** The wizard step that places this item's control, when the layout declares one. */
+  readonly stepId?: string | undefined;
 }
 
 /** The announced summary of every blocking reason, painted above the form. */
@@ -255,9 +257,11 @@ export type RenderNode =
 
 /** One blocking reason, already resolved to the text this locale renders. */
 export interface RenderErrorInput {
-  readonly fieldId?: string;
+  readonly fieldId?: string | undefined;
   /** The element id the item is about; defaults to the field's control id under the session prefix. */
-  readonly targetId?: string;
+  readonly targetId?: string | undefined;
+  /** The wizard step that places this item's control, when the layout declares one. */
+  readonly stepId?: string | undefined;
   readonly message: string;
 }
 
@@ -274,7 +278,7 @@ export interface RenderLayoutInput {
    * id the artifact never declared) is ignored rather than emptying the wizard: the caller gets
    * every visible step, which is the safe answer for a cursor that outlived its step.
    */
-  readonly stepId?: string;
+  readonly stepId?: string | undefined;
 }
 
 /** The declaration one identifier names, including a member nested in a record or array. */
@@ -580,7 +584,7 @@ export interface RenderErrorSummaryInput {
    * the item links at `error_summary`, which is the documented default and not an element a host
    * is obliged to create.
    */
-  readonly summaryId?: string;
+  readonly summaryId?: string | undefined;
 }
 
 /**
@@ -607,12 +611,14 @@ export function renderErrorSummary(
         (error.fieldId === undefined
           ? (input.summaryId ?? 'error_summary')
           : fieldDomId(input.idPrefix, error.fieldId));
-      if (error.fieldId === undefined) return { message: error.message, targetId };
+      const step = error.stepId === undefined ? {} : { stepId: error.stepId };
+      if (error.fieldId === undefined) return { message: error.message, targetId, ...step };
       const declaration = declarations.get(error.fieldId);
       return {
         fieldId: error.fieldId,
         message: error.message,
         targetId,
+        ...step,
         ...(declaration === undefined ? {} : { label: labelOf(declaration, input.translate) }),
       };
     }),

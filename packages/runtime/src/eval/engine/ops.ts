@@ -4,7 +4,7 @@ import { parsePlainDate } from '../../expr/plain-date.js';
 import type { CompiledField, FieldAccess, FieldRef, WireValue } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import type { AccessOverlay, EvaluationEnv, EvaluationInput } from '../../model/access.js';
-import { isReservedContextRoot, isTier } from '../../model/types.js';
+import { isReservedContextRoot, isTier, toContextRootKey } from '../../model/types.js';
 import { isRecord, isWireValue, sameWireValue, wireMembers } from '../../model/values.js';
 import {
   rowKeyToken,
@@ -1496,7 +1496,7 @@ export function applyOperation(
     }
     case 'context': {
       const roots = indexContextRoots(compiled.context?.roots);
-      const root = operation.root.replace(/^context\./, '');
+      const root = toContextRootKey(operation.root);
       if (isReservedContextRoot(root)) {
         return { outcome: 'refused', code: 'UNKNOWN_CONTEXT_ROOT', root };
       }

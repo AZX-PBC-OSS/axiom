@@ -93,7 +93,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
     // document already has, or opens one. Every other block lands relative to the selection.
     if (item.kind === 'container' && item.container === 'page') {
       const added = addContainer(props.document, item, undefined);
-      for (const command of added.commands) props.onCommand(command);
+      props.onCommand(added.commands);
       props.onSelect({ kind: 'container', path: added.path });
       return;
     }
@@ -112,13 +112,13 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
     }
     if (item.kind === 'field') {
       const added = addFieldFor(item, props.document, target.parent, target.index);
-      for (const command of added.commands) props.onCommand(command);
+      props.onCommand(added.commands);
       props.onSelect({ kind: 'field', fieldId: added.fieldId });
       if (target.parent !== undefined) openPath(target.parent);
       return;
     }
     const added = addContainer(props.document, item, target.parent);
-    for (const command of added.commands) props.onCommand(command);
+    props.onCommand(added.commands);
     props.onSelect({ kind: 'container', path: added.path });
     if (target.parent !== undefined) openPath(target.parent);
   };
@@ -142,7 +142,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
       return;
     }
     const added = addTableFor(props.document, name, columns, target.parent);
-    for (const command of added.commands) props.onCommand(command);
+    props.onCommand(added.commands);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
     if (target.parent !== undefined) openPath(target.parent);
   };
@@ -155,7 +155,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
     }
     props.onNote(undefined);
     const added = addFieldFor(item, props.document, parent);
-    for (const command of added.commands) props.onCommand(command);
+    props.onCommand(added.commands);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
     openPath(parent);
   };

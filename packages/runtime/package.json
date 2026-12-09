@@ -43,6 +43,12 @@
       "browser": "./dist/evaluate.js",
       "default": "./dist/evaluate.js"
     },
+    "./describe": {
+      "types": "./dist/describe/index.d.ts",
+      "react-native": "./dist/describe/index.js",
+      "browser": "./dist/describe/index.js",
+      "default": "./dist/describe/index.js"
+    },
     "./lookup": {
       "types": "./dist/lookup/index.d.ts",
       "react-native": "./dist/lookup/index.js",

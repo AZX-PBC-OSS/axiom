@@ -276,7 +276,7 @@ export type PasswordPurpose = 'current' | 'new';
  * save a secret the user did not create here.
  */
 export interface InputHintOptions {
-  readonly passwordPurpose?: PasswordPurpose;
+  readonly passwordPurpose?: PasswordPurpose | undefined;
 }
 
 /** The creating-a-credential spelling of the password hints, cached beside the default. */

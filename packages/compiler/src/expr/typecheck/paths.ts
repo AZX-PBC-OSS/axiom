@@ -2,6 +2,7 @@ import {
   isIntrinsicPrimitive,
   intrinsicMembers,
   memberOf,
+  toContextRootKey,
   valueDomainOf,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, PathNode } from '@azx-pbc/axiom-runtime';
@@ -125,6 +126,10 @@ export function pathType(ctx: CheckContext, node: PathNode): StaticType {
   }
   const field = ctx.fields.get(first);
   if (field === undefined) {
+    if (ctx.contextRoots.has(path)) {
+      const { detail, suggestions } = undeclaredContextDetail(ctx, path, 'unprefixed');
+      throw new ExpressionCompileError('UNKNOWN_IDENTIFIER', offset, detail, suggestions);
+    }
     const firstLabel = boundedDiagnosticLabel(first);
     if (ctx.fields.size === 0) {
       throw new ExpressionCompileError(
@@ -147,6 +152,35 @@ export function pathType(ctx: CheckContext, node: PathNode): StaticType {
     );
   }
   return declaredPathType(field, rest, offset, node);
+}
+
+/**
+ * The refusal detail and suggestions for a context-root lookup that missed because the caller
+ * omitted or repeated the leading `context.` prefix, or named an undeclared root.
+ */
+function undeclaredContextDetail(
+  ctx: CheckContext,
+  path: string,
+  form: 'prefixed' | 'unprefixed',
+): { readonly detail: string; readonly suggestions: readonly string[] } {
+  const pathLabel = boundedDiagnosticLabel(path);
+  if (form === 'unprefixed') {
+    return {
+      detail: `\`${pathLabel}\` is not a declared field; read the declared context root as \`context.${pathLabel}\``,
+      suggestions: [`context.${path}`],
+    };
+  }
+  const stripped = toContextRootKey(path);
+  if (stripped !== path && ctx.contextRoots.has(stripped)) {
+    return {
+      detail: `\`context.${pathLabel}\` is not a declared context root; write \`context.${boundedDiagnosticLabel(stripped)}\` with a single \`context.\` prefix`,
+      suggestions: [`context.${stripped}`],
+    };
+  }
+  return {
+    detail: `\`context.${pathLabel}\` is not a declared context root`,
+    suggestions: closestNames(path, [...ctx.contextRoots.keys()]),
+  };
 }
 
 function contextPathType(
@@ -199,12 +233,8 @@ function contextPathType(
         [`context.${recordRoot}`],
       );
     }
-    throw new ExpressionCompileError(
-      'UNKNOWN_IDENTIFIER',
-      offset,
-      `\`context.${pathLabel}\` is not a declared context root`,
-      closestNames(path, [...ctx.contextRoots.keys()]),
-    );
+    const { detail, suggestions } = undeclaredContextDetail(ctx, path, 'prefixed');
+    throw new ExpressionCompileError('UNKNOWN_IDENTIFIER', offset, detail, suggestions);
   }
   if (root.primitive === 'array') {
     return {

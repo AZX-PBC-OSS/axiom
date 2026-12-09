@@ -12,6 +12,7 @@ import type { WireRecord } from '@azx-pbc/axiom-runtime';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
 import { friendlyMediaType, humanSize, mediaDisplayLine } from '../media.js';
+import type { PartialUndefined } from '../merge-defined.js';
 import { useLocale } from '../host.js';
 import { captureMessages } from './copy.js';
 import type { CaptureMessages } from './copy.js';
@@ -42,25 +43,25 @@ export interface CapturedMedia {
   readonly name: string;
   readonly mime: string;
   readonly source: 'camera' | 'files' | 'recorder';
-  readonly durationMs?: number;
+  readonly durationMs?: number | undefined;
 }
 
 /** The props a media capture panel paints from. */
 export interface MediaCaptureProps {
   /** The field's label: the panel's group name and the noun its sentences use. */
   readonly name: string;
-  readonly description?: string;
+  readonly description?: string | undefined;
   /** The declaration's accepted media types and extensions, passed through to the file input. */
-  readonly accept?: readonly string[];
-  readonly minBytes?: number;
-  readonly maxBytes?: number;
-  readonly required?: boolean;
+  readonly accept?: readonly string[] | undefined;
+  readonly minBytes?: number | undefined;
+  readonly maxBytes?: number | undefined;
+  readonly required?: boolean | undefined;
   /** A host or declaration refusal to paint beside the panel. */
-  readonly error?: string;
-  readonly disabled?: boolean;
+  readonly error?: string | undefined;
+  readonly disabled?: boolean | undefined;
   /** The browser facilities; a test or a story may supply a fake at this boundary. */
-  readonly platform?: CapturePlatform;
-  readonly messages?: Partial<CaptureMessages>;
+  readonly platform?: CapturePlatform | undefined;
+  readonly messages?: PartialUndefined<CaptureMessages> | undefined;
   /**
    * Writes the bytes and answers the closed `media_ref`; storage is never the panel's.
    *
@@ -69,8 +70,8 @@ export interface MediaCaptureProps {
    */
   readonly store: (media: CapturedMedia, signal: AbortSignal) => Promise<WireRecord | undefined>;
   /** Called after the host stored the bytes, with the reference it wrote. */
-  readonly onCaptured?: (reference: WireRecord) => void;
-  readonly onCancel?: () => void;
+  readonly onCaptured?: ((reference: WireRecord) => void) | undefined;
+  readonly onCancel?: (() => void) | undefined;
 }
 
 type LiveKind = 'image' | 'audio' | 'video';

@@ -85,7 +85,7 @@ const POSITION: HostPositionResult = {
 
 /** The part of every native capture request this suite reads. */
 interface RecordedRequest {
-  readonly signal?: HostAbortSignal;
+  readonly signal?: HostAbortSignal | undefined;
 }
 
 /**

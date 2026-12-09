@@ -221,6 +221,71 @@ export function openSession(
     notify();
   };
 
+  const dispatchBatch = (
+    commands: readonly AuthoringCommand[],
+    context?: DispatchContext,
+  ): DispatchOutcome => {
+    if (commands.length === 0) {
+      return {
+        ok: true,
+        state: snapshot(),
+        effects: { coalesced: false, clamped: [], truncated: false },
+      };
+    }
+    const dispatchContext = context ?? { actor, at: now() };
+    if (!sameBaseline(baselines.get(active), currentPublished)) {
+      const currentDoc = active.getState().document;
+      if (
+        currentPublished !== undefined &&
+        currentPublished.schemaVersion > currentDoc.schemaVersion
+      ) {
+        const refusal = editionRefusal(currentPublished, currentDoc);
+        lastRefusal = refusal;
+        notify();
+        return { ok: false, refusal };
+      }
+      const candidate = openWith(currentDoc, currentPublished);
+      const before = candidate.getState();
+      const outcome = candidate.dispatchAll(commands, dispatchContext);
+      if (!outcome.ok) {
+        lastRefusal = outcome.refusal;
+        notify();
+        return outcome;
+      }
+      const hadRefusal = lastRefusal !== undefined;
+      lastRefusal = undefined;
+      const moved = outcome.state !== before;
+      if (!moved) {
+        if (hadRefusal) notify();
+        return { ok: true, state: snapshot(), effects: outcome.effects };
+      }
+      if (active.canUndo()) behind.push({ store: active, seam: true });
+      ahead.length = 0;
+      swap(candidate);
+      return { ok: true, state: snapshot(), effects: outcome.effects };
+    }
+    const before = active.getState();
+    const outcome = active.dispatchAll(commands, dispatchContext);
+    if (!outcome.ok) {
+      // The store refused without touching its own state, so its own notification never
+      // fires: this separate one is what re-renders a banner subscribed to the session.
+      lastRefusal = outcome.refusal;
+      notify();
+      return outcome;
+    }
+    const hadRefusal = lastRefusal !== undefined;
+    lastRefusal = undefined;
+    // A dispatch that moves the cursor is the end of the redo tail, exactly as it is inside one
+    // store. A content-neutral command leaves both tails alone. A store boundary the author
+    // undid past is part of that tail, so dropping it is a second snapshot change the store's
+    // own notification did not carry.
+    const moved = outcome.state !== before;
+    const hadTail = moved && ahead.length > 0;
+    if (moved) ahead.length = 0;
+    if (hadTail || hadRefusal) notify();
+    return { ok: true, state: snapshot(), effects: outcome.effects };
+  };
+
   return {
     getState: snapshot,
     history(): readonly HistoryStep[] {
@@ -240,58 +305,10 @@ export function openSession(
       currentPublished = next;
     },
     dispatch(command: AuthoringCommand, context?: DispatchContext): DispatchOutcome {
-      const dispatchContext = context ?? { actor, at: now() };
-      if (!sameBaseline(baselines.get(active), currentPublished)) {
-        const currentDoc = active.getState().document;
-        if (
-          currentPublished !== undefined &&
-          currentPublished.schemaVersion > currentDoc.schemaVersion
-        ) {
-          const refusal = editionRefusal(currentPublished, currentDoc);
-          lastRefusal = refusal;
-          notify();
-          return { ok: false, refusal };
-        }
-        const candidate = openWith(currentDoc, currentPublished);
-        const before = candidate.getState();
-        const outcome = candidate.dispatch(command, dispatchContext);
-        if (!outcome.ok) {
-          lastRefusal = outcome.refusal;
-          notify();
-          return outcome;
-        }
-        const hadRefusal = lastRefusal !== undefined;
-        lastRefusal = undefined;
-        const moved = outcome.state !== before;
-        if (!moved) {
-          if (hadRefusal) notify();
-          return outcome;
-        }
-        if (active.canUndo()) behind.push({ store: active, seam: true });
-        ahead.length = 0;
-        swap(candidate);
-        return { ok: true, state: snapshot(), effects: outcome.effects };
-      }
-      const before = active.getState();
-      const outcome = active.dispatch(command, dispatchContext);
-      if (!outcome.ok) {
-        // The store refused without touching its own state, so its own notification never
-        // fires: this separate one is what re-renders a banner subscribed to the session.
-        lastRefusal = outcome.refusal;
-        notify();
-        return outcome;
-      }
-      const hadRefusal = lastRefusal !== undefined;
-      lastRefusal = undefined;
-      // A dispatch that moves the cursor is the end of the redo tail, exactly as it is inside one
-      // store. A content-neutral command leaves both tails alone. A store boundary the author
-      // undid past is part of that tail, so dropping it is a second snapshot change the store's
-      // own notification did not carry.
-      const moved = outcome.state !== before;
-      const hadTail = moved && ahead.length > 0;
-      if (moved) ahead.length = 0;
-      if (hadTail || hadRefusal) notify();
-      return outcome;
+      return dispatchBatch([command], context);
+    },
+    dispatchAll(commands: readonly AuthoringCommand[], context?: DispatchContext): DispatchOutcome {
+      return dispatchBatch(commands, context);
     },
     undo(): HistoryOutcome {
       if (active.canUndo()) {

@@ -6,7 +6,12 @@ import {
   exportSubmission,
   submissionVerdict,
 } from '@azx-pbc/axiom-runtime';
-import type { EvaluationEnv, EvaluationInput, SubmissionAuthority } from '@azx-pbc/axiom-runtime';
+import type {
+  EvaluationEnv,
+  EvaluationEnvDocument,
+  EvaluationInput,
+  SubmissionAuthority,
+} from '@azx-pbc/axiom-runtime';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import {
   EXCLUDED_SENTINEL,
@@ -32,7 +37,7 @@ function deployment() {
   // The submission door separates the wire facts (its `env`) from the host's behaviour (its
   // `authority`), because a forwarded body cannot carry a live port. `evaluate` and
   // `exportSubmission` take the assembled environment directly.
-  const environment: EvaluationEnv = { tier: 'client', recordDate: RECORD_DATE };
+  const environment: EvaluationEnvDocument = { tier: 'client', recordDate: RECORD_DATE };
   const authority: SubmissionAuthority = { lookup };
   const runtimeEnvironment: EvaluationEnv = { ...environment, lookup };
   return { flow, artifact, environment, authority, runtimeEnvironment };

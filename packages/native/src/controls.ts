@@ -66,7 +66,9 @@ export interface ControlComponentProps {
 export type ControlComponent = (props: ControlComponentProps) => ReactElement | null;
 
 /** The slot map a host supplies to `RenderedForm`, `LayoutTree`, or `ControlComponentsContext`. */
-export type ControlComponents = Partial<Record<Control | 'signature' | 'media', ControlComponent>>;
+export type ControlComponents = {
+  readonly [K in Control | 'signature' | 'media']?: ControlComponent | undefined;
+};
 
 /** The map in force for the tree; absent means every control uses the adapter's default. */
 export const ControlComponentsContext: Context<ControlComponents | undefined> = createContext<

@@ -16,11 +16,11 @@ export interface WireRecord {
 }
 
 /** A money amount in minor units, per `spec/semantics/model-v1.md`. */
-export interface MoneyValue {
+export type MoneyValue = {
   readonly minor: string;
   readonly currency: string;
   readonly scale: number;
-}
+};
 
 /**
  * A measured quantity, `spec/semantics/model-v1.md` `MODEL-2.1.21`.
@@ -29,10 +29,10 @@ export interface MoneyValue {
  * codes the field declares. Carrying the unit in the value is what makes a mixed-unit sum a
  * refusal rather than a silent conversion: v1 defines no unit conversion.
  */
-export interface QuantityValue {
+export type QuantityValue = {
   readonly value: string;
   readonly unit: string;
-}
+};
 
 /**
  * A bookable slot, `spec/semantics/model-v1.md`.
@@ -42,12 +42,12 @@ export interface QuantityValue {
  * verify; `start < end` it does verify. `slotId` is the option identity, so two resources may
  * share one range.
  */
-export interface TimeslotValue {
+export type TimeslotValue = {
   readonly slotId: string;
   readonly localDate: string;
   readonly start: string;
   readonly end: string;
-}
+};
 
 /** The three units a duration may state, `spec/semantics/model-v1.md` `MODEL-2.1.24`. */
 export const DURATION_UNITS = ['minutes', 'hours', 'seconds'] as const;
@@ -65,10 +65,10 @@ export function isDurationUnit(value: unknown): value is DurationUnit {
  * rather than a silent conversion. v1 defines no unit conversion between minutes, hours and
  * seconds; `duration_minutes` and `duration_seconds` are the explicit conversions.
  */
-export interface DurationValue {
+export type DurationValue = {
   readonly amount: number;
   readonly unit: DurationUnit;
-}
+};
 
 /**
  * A postal address, `spec/semantics/model-v1.md` `MODEL-2.1.25`.
@@ -78,14 +78,14 @@ export interface DurationValue {
  * validates no world postal format, so a country that issues no postal code states an address
  * without one.
  */
-export interface AddressValue {
+export type AddressValue = {
   readonly line1: string;
   readonly line2?: string;
   readonly city: string;
   readonly region?: string;
   readonly postalCode?: string;
   readonly country: string;
-}
+};
 
 /**
  * A geographic position, `spec/semantics/model-v1.md` `MODEL-2.1.26`.
@@ -93,29 +93,23 @@ export interface AddressValue {
  * Latitude and longitude are canonical decimal text so no JSON float enters a canonical hash;
  * `accuracy` is the optional radius in metres. v1 offers no distance and no geocoding.
  */
-export interface CoordinateValue {
+export type CoordinateValue = {
   readonly latitude: string;
   readonly longitude: string;
   readonly accuracy?: string;
-}
+};
 
 /**
  * A canonical wire value. Floats, `NaN`, `Infinity`, `BigInt` and boxed primitives
  * are not part of this union: a value outside it is invalid input, never coerced.
+ *
+ * The six closed wire object shapes (`MoneyValue`, `QuantityValue`, `DurationValue`,
+ * `AddressValue`, `CoordinateValue`, `TimeslotValue`) are structural type aliases whose members
+ * are wire values, so every one of them is assignable to `WireRecord` (and therefore to both
+ * `WireValue` and `JsonValue`) while keeping `isRecord(value)` narrowing to the indexable
+ * `WireRecord` arm.
  */
-export type WireValue =
-  | string
-  | boolean
-  | number
-  | null
-  | MoneyValue
-  | QuantityValue
-  | DurationValue
-  | AddressValue
-  | CoordinateValue
-  | TimeslotValue
-  | readonly WireValue[]
-  | WireRecord;
+export type WireValue = string | boolean | number | null | readonly WireValue[] | WireRecord;
 
 /**
  * A dataset scalar, `spec/metaschema/dataset.v1.json` `$defs/scalar`.
@@ -780,6 +774,20 @@ export function isReservedContextRoot(path: string): path is ReservedContextRoot
   return RESERVED_CONTEXT_ROOTS.some((root) => root.path === path);
 }
 
+const CONTEXT_ROOT_PREFIX = 'context.';
+
+/**
+ * The key a declared context root is supplied under in `input.context`, stripping a single
+ * leading `context.` prefix when present.
+ *
+ * An authored artifact may spell a `ContextRoot.path` with or without its leading `context.`
+ * segment, while `input.context` keys roots without it. This helper strips at most one leading
+ * `context.` prefix and never mutates the authored artifact path.
+ */
+export function toContextRootKey(path: string): string {
+  return path.startsWith(CONTEXT_ROOT_PREFIX) ? path.slice(CONTEXT_ROOT_PREFIX.length) : path;
+}
+
 /**
  * What a hidden field's captured value does in the submission projection,
  * `spec/semantics/rules-v1.md`: `preserve` keeps it and `exclude` drops
@@ -1127,7 +1135,7 @@ export type CompiledMessageEntry = string | CompiledMessage;
  */
 export interface FieldRef {
   readonly fieldId: string;
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
 }
 
 /** How a decimal is rounded when it must lose digits. */
@@ -1204,6 +1212,10 @@ export const RUNTIME_DIAGNOSTIC_CODES = [
   // repair is a missing retained artifact, not a corrupt blob or a changed record
   // (`spec/semantics/expr-v1.md` `EXPR-18.1.1`).
   'UNKNOWN_SCHEMA_VERSION',
+  // A client-tier compiled artifact was passed to a server-tier evaluation. A client artifact
+  // carries deferred stubs for server-tier rules, so evaluating it at the server tier would
+  // credit stubs as checks that ran (`spec/semantics/expr-v1.md` `EXPR-18.1.1`).
+  'CLIENT_ARTIFACT_AT_SERVER_TIER',
 ] as const;
 
 export type RuntimeDiagnosticCode = (typeof RUNTIME_DIAGNOSTIC_CODES)[number];
@@ -1571,6 +1583,12 @@ export interface RuleResult {
   readonly status: Outcome;
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  /**
+   * Present as `true` when at least one declared message parameter was omitted because its
+   * expression read a `write_only` or otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+   * Absent when all parameters resolved or omission was not caused by withholding.
+   */
+  readonly paramsWithheld?: true;
   readonly fields?: readonly FieldRef[];
   /**
    * The row an item-scoped rule produced this result for, keyed by the
@@ -1631,6 +1649,11 @@ export interface GateItemResult {
   readonly status: Outcome;
   readonly messageKey: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  /**
+   * Present as `true` when at least one declared item parameter was omitted because its
+   * expression read a `write_only` or otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+   */
+  readonly paramsWithheld?: true;
   readonly fields?: readonly FieldRef[];
 }
 
@@ -1702,6 +1725,11 @@ export interface ScreenReason {
   readonly code: string;
   readonly messageKey: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  /**
+   * Present as `true` when at least one declared reason parameter was omitted because its
+   * expression read a `write_only` or otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+   */
+  readonly paramsWithheld?: true;
 }
 
 /**

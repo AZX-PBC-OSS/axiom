@@ -1,4 +1,5 @@
 import type { Control, FieldItem, Primitive } from '@azx-pbc/axiom-runtime';
+import type { AllowUndefinedOptionals } from '../input-types.js';
 
 /**
  * The control matrix, `spec/semantics/model-v1.md`.
@@ -47,7 +48,7 @@ export const CONTROLS_BY_PRIMITIVE: Readonly<Record<Primitive, readonly Control[
 /** The hints one field admits, given its primitive and, for an array, its item declaration. */
 export function controlsFor(field: {
   readonly primitive: Primitive;
-  readonly items?: FieldItem;
+  readonly items?: AllowUndefinedOptionals<FieldItem> | undefined;
 }): readonly Control[] {
   if (field.primitive !== 'array') return CONTROLS_BY_PRIMITIVE[field.primitive];
   // A record array's items declare their own controls; the container renders no single one.
@@ -57,7 +58,7 @@ export function controlsFor(field: {
 /** Whether a field of this shape must declare a `control`. */
 export function requiresControl(field: {
   readonly primitive: Primitive;
-  readonly items?: FieldItem;
+  readonly items?: AllowUndefinedOptionals<FieldItem> | undefined;
 }): boolean {
   return field.primitive !== 'record' && controlsFor(field).length > 0;
 }

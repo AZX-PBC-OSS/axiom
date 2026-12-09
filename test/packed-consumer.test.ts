@@ -823,7 +823,12 @@ export function consume(fieldId: string, rowKey: string): {
   const a11y: FieldA11y = props.a11y;
   const computation: FieldComputation = props.computation;
   const messages: readonly FieldMessage[] = props.messages;
-  const trace: PublishTrace = { bindings: [], arrays: [], ruleEvaluations: {} };
+  const trace: PublishTrace = {
+    bindings: [],
+    arrays: [],
+    ruleEvaluations: {},
+    recordChanged: false,
+  };
   const source: AccessSourceError = new AccessSourceError();
   const declared: DeclaredMessageValue = { value: 'x', descriptor: 'text' };
   const argument: MessageArgument = declared;

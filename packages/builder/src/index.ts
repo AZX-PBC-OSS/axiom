@@ -23,6 +23,8 @@
 export {
   AuthoringError,
   admitsLocale,
+  authoredField,
+  authoredFields,
   createEmptySchema,
   duplicateDocument,
   serializeDocument,
@@ -45,6 +47,7 @@ export type {
   DatasetDocumentRead,
 } from './schema/dataset.js';
 export type {
+  AuthoredField,
   AuthoringAnnotations,
   AuthoringCatalogue,
   AuthoringContext,
@@ -106,6 +109,7 @@ export {
   MAX_MEMBER_NESTING,
 } from './store/commands.js';
 export type {
+  AccessOverlaySpec,
   AddDatasetRowCommand,
   AddFieldSpec,
   AddOptionSpec,
@@ -118,6 +122,7 @@ export type {
   CommandParse,
   ContextRootSpec,
   DatasetCellInput,
+  DatasetColumnSpec,
   DatasetCommand,
   DatasetCommandParse,
   DatasetPinSpec,
@@ -130,14 +135,17 @@ export type {
   EditRuleSpec,
   FieldDeclarationSpec,
   FieldPrimitiveSpec,
+  FieldRefSpec,
   GateEditSpec,
   GateItemSpec,
   GateSpec,
+  ItemDeclarationSpec,
   LayoutPath,
   MemberFieldSpec,
   MemberSpec,
   MoveLayoutNodeCommand,
   OptionAvailabilitySpec,
+  OptionSourceSpec,
   PinDatasetCommand,
   PlaceFieldCommand,
   RemoveContextRootCommand,
@@ -146,6 +154,7 @@ export type {
   RemoveLayoutNodeCommand,
   RemoveRuleCommand,
   ReplaceDatasetRowCommand,
+  RowKeySpec,
   ScreenReasonSpec,
   SetContextRootCommand,
   SetDatasetCellCommand,
@@ -163,6 +172,7 @@ export type {
   SetRuleExprCommand,
   SetRuleSuggestsCommand,
   SetSignatureCoversCommand,
+  SuggestedRefSpec,
   SuggestionOperationSpec,
   SuggestionSpec,
   TestCaseSpec,
@@ -217,8 +227,12 @@ export type {
 } from './evidence/repairs.js';
 export { evidenceSummary } from './evidence/summary.js';
 export type { EvidenceSummary } from './evidence/summary.js';
-export { translationGaps } from './i18n/gaps.js';
-export type { TranslationGap } from './i18n/gaps.js';
+export {
+  isTranslationGapDiagnostic,
+  partitionDiagnostics,
+  translationGaps,
+} from './i18n/gaps.js';
+export type { DiagnosticPartition, TranslationGap } from './i18n/gaps.js';
 export {
   exportMissingTranslations,
   importTranslations,

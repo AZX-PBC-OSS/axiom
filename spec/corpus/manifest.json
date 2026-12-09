@@ -3754,7 +3754,7 @@
     },
     {
       "item": "disclosure tainting of message payloads",
-      "reason": "`params_of` evaluates a parameter and states the value its expression read. The oracle models the access answer and this session's writes for reads, but no disclosure taint for payloads: neither an `allowMaskedRead` lift nor a `write_only` value the session wrote is refused, so a payload the runtime withholds from a vector cannot be reproduced here. The runtime suite owns the withholding on every quoting surface — message parameters, suggestion values, presentation readouts and dataset lookup keys — for both answers.",
+      "reason": "`params_of` models direct/scalar withheld bindings (`paramsWithheld: true`) for flat access (`write_only` including session-written values, `masked`, `hidden`), `redacted` reads, and fields hidden by a `visible` rule under `onHide: \"exclude\"`. Array-container reads with withheld row members remain runtime-only: the runtime strips withheld cells per `[EXPR-10.2.12]` while the oracle's simplified `read_path` refuses the whole array. The oracle also models no overlay `allowMaskedRead` lifts, row-scoped binder taint, suggestion values, presentation readouts, or dataset lookup keys; the runtime suite owns withholding across every quoting surface.",
       "test": "packages/runtime/src/__tests__/no-disclosure.test.ts",
       "clauses": [],
       "diagnostics": []
@@ -3814,6 +3814,13 @@
       "test": "test/runtime/signature.test.ts",
       "clauses": [],
       "diagnostics": ["UNKNOWN_SCHEMA_VERSION"]
+    },
+    {
+      "item": "CLIENT_ARTIFACT_AT_SERVER_TIER from evaluating a client artifact at server tier",
+      "reason": "A client-tier artifact paired with a server-tier evaluation is refused before any rule runs, so no evaluation report is produced for a corpus vector to compare. The artifact-receipt and result-door runtime suites own the refusal across throwing and Result doors.",
+      "test": "packages/runtime/src/__tests__/artifact-receipt.test.ts",
+      "clauses": [],
+      "diagnostics": ["CLIENT_ARTIFACT_AT_SERVER_TIER"]
     }
   ]
 }

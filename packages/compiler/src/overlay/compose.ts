@@ -4,6 +4,7 @@ import {
   canonicalizeRestricted,
   isRecord,
   mediaAcceptEntryMatches,
+  toContextRootKey,
 } from '@azx-pbc/axiom-runtime';
 import type { CompositionReport } from '@azx-pbc/axiom-runtime';
 import { listAt, textAt } from '../compile/document.js';
@@ -567,7 +568,19 @@ function composeMessages(
   return { messages, diagnostics };
 }
 
-/** The context roots by `path`; a conflicting declaration is refused. */
+/** Whether two context root declarations state the same root domain, ignoring an optional `context.` prefix. */
+function sameContextRoot(existing: unknown, incoming: Record<string, unknown>): boolean {
+  if (!isRecord(existing)) return false;
+  const existingPath = textAt(existing, 'path');
+  const incomingPath = textAt(incoming, 'path');
+  if (existingPath === undefined || incomingPath === undefined) return false;
+  return sameValue(
+    { ...existing, path: toContextRootKey(existingPath) },
+    { ...incoming, path: toContextRootKey(incomingPath) },
+  );
+}
+
+/** The context roots by normalized root key; a conflicting declaration is refused. */
 function composeContext(
   existing: unknown,
   incoming: unknown,
@@ -593,7 +606,7 @@ function composeContext(
   for (const [index, root] of roots.entries()) {
     if (!isRecord(root)) continue;
     const rootPath = textAt(root, 'path');
-    if (rootPath !== undefined) byPath.set(rootPath, index);
+    if (rootPath !== undefined) byPath.set(toContextRootKey(rootPath), index);
   }
   for (const [position, root] of incomingRoots.entries()) {
     const at = `${path}.roots[${String(position)}]`;
@@ -606,13 +619,14 @@ function composeContext(
       diagnostics.push(refuse(layer, at, 'states a context root with no `path`'));
       continue;
     }
-    const existingIndex = byPath.get(rootPath);
+    const key = toContextRootKey(rootPath);
+    const existingIndex = byPath.get(key);
     if (existingIndex === undefined) {
-      byPath.set(rootPath, roots.length);
+      byPath.set(key, roots.length);
       roots.push(root);
       continue;
     }
-    if (sameValue(roots[existingIndex], root)) continue;
+    if (sameContextRoot(roots[existingIndex], root)) continue;
     diagnostics.push(
       refuse(
         layer,

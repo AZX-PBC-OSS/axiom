@@ -359,9 +359,9 @@ describe('the BYO control slot map', () => {
     expect(Object.keys(AS_SLOTS).sort()).toEqual([...CONTROLS].sort());
 
     const source = readFileSync(join(ROOT, EXAMPLE_CONTROLS), 'utf8');
-    // The example's one-line contract, pinned so the mirror above is not a second opinion.
+    // The example's contract, pinned so the mirror above is not a second opinion.
     expect(source).toContain(
-      "export type ControlComponents = Partial<Record<Control | 'signature' | 'media', ControlComponent>>;",
+      "export type ControlComponents = {\n  readonly [K in Control | 'signature' | 'media']?: ControlComponent | undefined;\n};",
     );
     expect(source).toContain('export interface ControlComponentProps');
     expect(source).toContain('export type ControlComponent =');

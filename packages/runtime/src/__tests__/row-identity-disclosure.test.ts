@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   canonicalizeRestricted,
+  createAccessWindow,
   createEngine,
   describeFormState,
+  evaluate,
+  fieldKey,
   SessionRefusedError,
+  tryExportSubmission,
+  tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -1016,4 +1021,241 @@ describe('the engine states the same answer', () => {
     expect(engine.getField('f_rows').rows).toEqual([]);
     expect(canonicalizeRestricted(engine.getFormState())).not.toContain('visible-key');
   });
+});
+
+describe('submission withheld output collapses unquotable natural row keys', () => {
+  const NATURAL_EXPORT_SCHEMA: CompiledSchema = {
+    schemaId: 'row_identity_export_withheld',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_z_masked', primitive: 'string', control: 'text' },
+      { fieldId: 'f_a_masked', primitive: 'string', control: 'text' },
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_key' },
+        fields: [
+          { fieldId: 'f_key', primitive: 'string', control: 'text' },
+          { fieldId: 'f_note', primitive: 'string', control: 'text' },
+        ],
+      },
+      {
+        fieldId: 'f_int_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_code' },
+        fields: [
+          { fieldId: 'f_code', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_label', primitive: 'string', control: 'text' },
+        ],
+      },
+    ],
+  };
+
+  it('collapses natural keys in withheld under [ACCESS-1.3.4], deduplicating and code-point sorting', () => {
+    const secretA = 'SSN-ALPHA';
+    const secretB = 'SSN-BETA';
+    const input: EvaluationInput = {
+      values: {
+        f_z_masked: 'z',
+        f_a_masked: 'a',
+        f_rows: [
+          { f_key: secretA, f_note: 'n1' },
+          { f_key: secretB, f_note: 'n2' },
+        ],
+        f_int_rows: [{ f_code: 9001, f_label: 'secret-int' }],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_z_masked', access: 'masked' },
+          { kind: 'exact', match: 'f_a_masked', access: 'hidden' },
+          {
+            kind: 'exact',
+            match: fieldKey({ fieldId: 'f_rows', rowKey: secretA }),
+            access: 'hidden',
+          },
+          {
+            kind: 'exact',
+            match: fieldKey({ fieldId: 'f_rows', rowKey: secretB }),
+            access: 'masked',
+          },
+          { kind: 'exact', match: 'f_code', access: 'masked' },
+          { kind: 'exact', match: 'f_label', access: 'masked' },
+        ],
+      },
+    };
+
+    const result = tryExportSubmission(NATURAL_EXPORT_SCHEMA, input);
+    expect(result).toEqual({
+      ok: true,
+      values: { f_int_rows: [{}] },
+      rowManifest: {},
+      withheld: ['f_a_masked', 'f_code', 'f_label', 'f_rows', 'f_z_masked'],
+    });
+    const serialized = canonicalizeRestricted(result);
+    expect(serialized).not.toContain(secretA);
+    expect(serialized).not.toContain(secretB);
+    expect(serialized).not.toContain('9001');
+  });
+
+  it('collapses a dropped natural-key row inside the array row loop to the container fieldId', () => {
+    // A write_only natural array with a matching write_only row template and a container-level
+    // session write passes the container gate and enters the row loop, where each row without
+    // its own row-level session write is dropped and must collapse to `f_rows` rather than
+    // spelling the row's natural key.
+    const secretRowA = 'MARKER-dropped-natural-row-a';
+    const secretRowB = 'MARKER-dropped-natural-row-b';
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: secretRowA, f_cell: 'c1' },
+          { f_key: secretRowB, f_cell: 'c2' },
+        ],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_rows', access: 'write_only' },
+          { kind: 'template', match: 'f_rows@*', access: 'write_only' },
+        ],
+      },
+      sessionWrites: [{ fieldId: 'f_rows' }],
+    };
+
+    const result = tryExportSubmission(schema(NATURAL_FIELDS), input);
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [] },
+      rowManifest: {},
+      withheld: ['f_rows'],
+    });
+    const serialized = canonicalizeRestricted(result);
+    expect(serialized).not.toContain(secretRowA);
+    expect(serialized).not.toContain(secretRowB);
+  });
+
+  it('collapses session-written write_only natural keys in withheld because write_only is unquotable', () => {
+    const secretKey = 'SECRET-KEY-42';
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [{ f_key: secretKey, f_note: 'hidden-note' }],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_key', access: 'write_only' },
+          { kind: 'exact', match: 'f_note', access: 'masked' },
+        ],
+      },
+      sessionWrites: [{ fieldId: 'f_key' }, { fieldId: 'f_key', rowKey: secretKey }],
+    };
+
+    const result = tryExportSubmission(NATURAL_EXPORT_SCHEMA, input);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.values).toEqual({ f_rows: [{ f_key: secretKey }] });
+      expect(result.withheld).toEqual(['f_note']);
+      expect(result.withheld.join(',')).not.toContain(secretKey);
+    }
+  });
+
+  it('keeps row-qualified withheld keys for quotable natural keys when the row itself is exported', () => {
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: 'public-b', f_note: 'n1' },
+          { f_key: 'public-a', f_note: 'n2' },
+        ],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_note', access: 'masked' }],
+      },
+    };
+
+    const result = tryExportSubmission(NATURAL_EXPORT_SCHEMA, input);
+    expect(result).toEqual({
+      ok: true,
+      values: {
+        f_rows: [{ f_key: 'public-b' }, { f_key: 'public-a' }],
+      },
+      rowManifest: {},
+      withheld: [
+        fieldKey({ fieldId: 'f_note', rowKey: 'public-a' }),
+        fieldKey({ fieldId: 'f_note', rowKey: 'public-b' }),
+      ],
+    });
+  });
+
+  it.each([
+    {
+      label: 'read_write natural key',
+      keyAccess: 'read_write' as const,
+      sessionWrites: [] as readonly { readonly fieldId: string; readonly rowKey?: string }[],
+      redacted: [] as readonly { readonly fieldId: string }[],
+    },
+    {
+      label: 'session-written write_only natural key',
+      keyAccess: 'write_only' as const,
+      sessionWrites: [{ fieldId: 'f_key' }, { fieldId: 'f_key', rowKey: 'k-check' }],
+      redacted: [] as readonly { readonly fieldId: string }[],
+    },
+    {
+      label: 'masked natural key',
+      keyAccess: 'masked' as const,
+      sessionWrites: [] as readonly { readonly fieldId: string }[],
+      redacted: [] as readonly { readonly fieldId: string }[],
+    },
+    {
+      label: 'redacted natural key',
+      keyAccess: 'read_write' as const,
+      sessionWrites: [] as readonly { readonly fieldId: string }[],
+      redacted: [{ fieldId: 'f_key' }],
+    },
+  ])(
+    'agrees with AccessWindow.mayQuote for $label whether snapshot.window is supplied or omitted',
+    ({ keyAccess, sessionWrites, redacted }) => {
+      const compiled = schema(NATURAL_FIELDS);
+      const input: EvaluationInput = {
+        values: { f_rows: [{ f_key: 'k-check', f_cell: 'secret' }] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            { kind: 'exact', match: 'f_key', access: keyAccess },
+            { kind: 'exact', match: 'f_cell', access: 'masked' },
+          ],
+        },
+        ...(sessionWrites.length > 0 ? { sessionWrites } : {}),
+        ...(redacted.length > 0 ? { redacted } : {}),
+      };
+      const report = evaluate(compiled, input, {});
+      const window = createAccessWindow(compiled.fields, input, {});
+      const withWindow = tryProjectSubmission(compiled, input, {
+        report,
+        access: window.snapshotAccess(),
+        window,
+      });
+      const withoutWindow = tryProjectSubmission(compiled, input, {
+        report,
+        access: window.snapshotAccess(),
+      });
+      expect(withWindow).toEqual(withoutWindow);
+      const quotable =
+        window.mayQuote({ fieldId: 'f_key' }) &&
+        window.mayQuote({ fieldId: 'f_key', rowKey: 'k-check' });
+      expect(withWindow.ok).toBe(true);
+      if (withWindow.ok) {
+        expect(
+          withWindow.withheld.includes(fieldKey({ fieldId: 'f_cell', rowKey: 'k-check' })),
+        ).toBe(quotable);
+        expect(withWindow.withheld.includes('f_cell')).toBe(!quotable);
+      }
+    },
+  );
 });

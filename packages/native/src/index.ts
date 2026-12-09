@@ -7,7 +7,14 @@ export type {
   ControlComponents,
   ControlConstraints,
 } from './controls.js';
-export { HOST_COPY_LOCALES, HostCopyContext, hostCopy, useHostCopy } from './copy.js';
+export {
+  HOST_COPY_LOCALES,
+  HostCopyContext,
+  LocaleContext,
+  hostCopy,
+  useHostCopy,
+  useLocale,
+} from './copy.js';
 export type { BufferParams, ExtraBufferReason, HostCopy, HostCopyLocale } from './copy.js';
 export { nativeDefer } from './defer.js';
 export { Control } from './fields.js';
@@ -61,8 +68,15 @@ export {
   LayoutTree,
   RenderedForm,
   renderNativeFormError,
+  useFocusBinding,
+  useIssueList,
 } from './render/tree.js';
-export type { ErrorSummaryProps, LayoutTreeProps, RenderedFormProps } from './render/tree.js';
+export type {
+  ErrorSummaryProps,
+  IssueList,
+  LayoutTreeProps,
+  RenderedFormProps,
+} from './render/tree.js';
 export {
   NativeThemeContext,
   NativeThemeProvider,
@@ -77,6 +91,7 @@ export type {
   NativeTheme,
   NativeThemeColors,
   NativeThemeOverrides,
+  NativeThemePair,
   NativeThemeProviderProps,
   NativeThemeRadius,
   NativeThemeScheme,

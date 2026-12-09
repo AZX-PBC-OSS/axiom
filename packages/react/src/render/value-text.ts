@@ -146,8 +146,8 @@ export function renderValueText(
   if (typeof value === 'boolean') return '';
   if (Array.isArray(value)) return '';
   if (!isRecord(value)) return '';
-  const minor = value['minor'];
-  const scale = value['scale'];
+  const minor = ownMember(value, 'minor');
+  const scale = ownMember(value, 'scale');
   if (typeof minor === 'string' && typeof scale === 'number') {
     const text = moneyAmountText(minor, scale);
     if (text !== undefined) return text;
@@ -157,13 +157,13 @@ export function renderValueText(
   // A quantity carries its own unit, `MODEL-2.1.21`. The unit code is the declaration's
   // vocabulary, not display prose, but stating it beside the amount is the canonical spelling a
   // reader can act on: `24 sqm` is the measurement, where `24` alone names no measure.
-  const amount = value['value'];
-  const unit = value['unit'];
+  const amount = ownMember(value, 'value');
+  const unit = ownMember(value, 'unit');
   if (typeof amount === 'string' && typeof unit === 'string') return `${amount} ${unit}`;
   // A duration carries a whole amount and a declared unit, `MODEL-2.1.24`. Returning the canonical
   // pair when no host display formatter answered keeps a decided duration from painting as the
   // undecided dash.
-  const durationAmount = value['amount'];
+  const durationAmount = ownMember(value, 'amount');
   if (
     typeof durationAmount === 'number' &&
     Number.isFinite(durationAmount) &&

@@ -77,6 +77,7 @@ function Tree({ log, showFields, showList }: TreeProps): ReactElement {
           bindings: trace.bindings,
           arrays: trace.arrays,
           ruleEvaluations: trace.ruleEvaluations,
+          recordChanged: trace.recordChanged,
         });
       }}
     >
@@ -124,6 +125,7 @@ describe('unmounting a field consumer', () => {
             bindings: trace.bindings,
             arrays: trace.arrays,
             ruleEvaluations: trace.ruleEvaluations,
+            recordChanged: trace.recordChanged,
           });
         }}
       >

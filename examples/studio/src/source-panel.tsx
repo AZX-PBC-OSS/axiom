@@ -1,3 +1,4 @@
+import { partitionDiagnostics } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import type { CompileResult } from '@azx-pbc/axiom-compiler';
 import { assertNever } from '@azx-pbc/axiom-runtime';
@@ -13,7 +14,6 @@ import { copyText } from './studio/clipboard.js';
 import { applySource, readSource, sourceText } from './studio/source.js';
 import type { SourceFormat, SourceProblem } from './studio/source.js';
 import { saveSourceFile, sourceDataHref, sourceFileName } from './studio/source-transfer.js';
-import { classifyBuildDiagnostics } from './studio/translation-work.js';
 import { Button } from './ui/Button.js';
 import { Field } from './ui/Field.js';
 
@@ -117,11 +117,8 @@ export function SourcePanel(props: {
   // panel, so only the first is reported beside the text; counting both would tell an author who
   // added a language that their document is broken.
   const buildProblems = useMemo(
-    () =>
-      props.build.ok
-        ? []
-        : classifyBuildDiagnostics(props.document, props.build.diagnostics).errors,
-    [props.build, props.document],
+    () => (props.build.ok ? [] : partitionDiagnostics(props.build.diagnostics).structural),
+    [props.build],
   );
 
   useEffect(() => {

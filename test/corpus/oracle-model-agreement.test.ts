@@ -534,6 +534,7 @@ function engineAndOracle(
   document: unknown,
   values: Readonly<Record<string, unknown>>,
   vectorId: string,
+  extraInput: Readonly<Record<string, unknown>> = {},
 ): { readonly engine: unknown; readonly oracle: unknown } {
   const scratchRoot = mkdtempSync(path.join(tmpdir(), 'axiom-oracle-shapes-'));
   try {
@@ -546,7 +547,7 @@ function engineAndOracle(
         `the test document does not compile: ${JSON.stringify(compiled.diagnostics)}`,
       );
     }
-    const input = { values };
+    const input = { ...extraInput, values };
     const report = evaluate(compiled.schema, input, {});
     writeFileSync(
       path.join(vectorDir, 'artifact.json'),
@@ -1327,6 +1328,204 @@ describe('the arithmetic shapes two clauses define', () => {
     });
     // The whole report, so the scaled money and the shifted clock value the rules produced are
     // compared too: a status-only comparison would not see a different amount.
+    expectOracleMatchesEngine(derived);
+  });
+});
+
+describe('payload withholding (paramsWithheld) agreement between runtime and oracle', () => {
+  it('withholds session-written write_only parameters identically in both implementations', () => {
+    const document = {
+      schemaId: 'oracle_params_withheld_write_only',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_pin', primitive: 'string', control: 'password' }],
+      rules: [
+        {
+          ruleId: 'r_pin',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.pin',
+          params: { entered: 'f_pin' },
+          expr: 'f_pin == "expected"',
+        },
+      ],
+      messages: { 'm.pin': { en: 'Entered {entered}.' } },
+    };
+    const derived = engineAndOracle(
+      document,
+      { f_pin: 'SECRET-PIN-99' },
+      'params-withheld-write-only',
+      {
+        access: [{ fieldId: 'f_pin', access: 'write_only' }],
+        sessionWrites: [{ fieldId: 'f_pin' }],
+      },
+    );
+    expect(canonicalizeRestricted(derived.engine)).not.toContain('SECRET-PIN-99');
+    expect(canonicalizeRestricted(derived.oracle)).not.toContain('SECRET-PIN-99');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('"paramsWithheld":true');
+    expectOracleMatchesEngine(derived);
+  });
+
+  it('withholds parameters hidden by a visible rule under onHide: exclude and quotes under preserve', () => {
+    const document = {
+      schemaId: 'oracle_params_withheld_visible_exclude',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' },
+        { fieldId: 'f_excluded', primitive: 'string', control: 'text', onHide: 'exclude' },
+        { fieldId: 'f_preserved', primitive: 'string', control: 'text', onHide: 'preserve' },
+      ],
+      rules: [
+        // Declare the validate rules BEFORE the visible rules so order-independence is exercised too.
+        {
+          ruleId: 'r_check_excluded',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_excluded' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_check_preserved',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_preserved' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_vis_excluded',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_excluded',
+          evaluateOn: 'client',
+          expr: 'f_show',
+        },
+        {
+          ruleId: 'r_vis_preserved',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_preserved',
+          evaluateOn: 'client',
+          expr: 'f_show',
+        },
+      ],
+      messages: { 'm.check': { en: 'Value {secret}.' } },
+    };
+    const derived = engineAndOracle(
+      document,
+      {
+        f_show: false,
+        f_excluded: 'SECRET-DO-NOT-LEAK',
+        f_preserved: 'KEPT-WHEN-HIDDEN',
+      },
+      'params-withheld-visible-exclude',
+    );
+    expect(canonicalizeRestricted(derived.engine)).not.toContain('SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.oracle)).not.toContain('SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('"paramsWithheld":true');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('KEPT-WHEN-HIDDEN');
+    expectOracleMatchesEngine(derived);
+  });
+
+  it('withholds descendant parameters when a record container is hidden under onHide: exclude', () => {
+    const document = {
+      schemaId: 'oracle_params_withheld_container_visible_exclude',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' },
+        {
+          fieldId: 'f_section',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_nested',
+              primitive: 'record',
+              fields: [
+                {
+                  fieldId: 'f_descendant_secret',
+                  primitive: 'string',
+                  control: 'text',
+                  onHide: 'exclude',
+                },
+                {
+                  fieldId: 'f_descendant_kept',
+                  primitive: 'string',
+                  control: 'text',
+                  onHide: 'preserve',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        // Declare validate rules before the container-targeted visible rule so order-independence
+        // and nested descendant indexing (`add_descendants`) are exercised together.
+        {
+          ruleId: 'r_check_descendant_excluded',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_section.f_nested.f_descendant_secret' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_check_descendant_preserved',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.check',
+          params: { secret: 'f_section.f_nested.f_descendant_kept' },
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_vis_section',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_section',
+          evaluateOn: 'client',
+          expr: 'f_show',
+        },
+      ],
+      messages: { 'm.check': { en: 'Value {secret}.' } },
+    };
+    const derived = engineAndOracle(
+      document,
+      {
+        f_show: false,
+        f_section: {
+          f_nested: {
+            f_descendant_secret: 'NESTED-SECRET-DO-NOT-LEAK',
+            f_descendant_kept: 'NESTED-KEPT-WHEN-HIDDEN',
+          },
+        },
+      },
+      'params-withheld-container-visible-exclude',
+    );
+    expect(canonicalizeRestricted(derived.engine)).not.toContain('NESTED-SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.oracle)).not.toContain('NESTED-SECRET-DO-NOT-LEAK');
+    expect(canonicalizeRestricted(derived.engine)).toContain('"paramsWithheld":true');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('"paramsWithheld":true');
+    expect(canonicalizeRestricted(derived.oracle)).toContain('NESTED-KEPT-WHEN-HIDDEN');
     expectOracleMatchesEngine(derived);
   });
 });

@@ -22,6 +22,7 @@ import { publishedDeclarations } from './published.js';
 import { notifyAll } from './notify.js';
 import type { AuthoringRefusal } from './refusals.js';
 import { describeCommand } from './steps.js';
+import { unchanged } from './unchanged.js';
 
 /**
  * The headless authoring store.
@@ -49,7 +50,7 @@ export interface AuthoringStoreOptions {
    * The draft must state that edition or a later one: an older draft is a host handing the store
    * the wrong document, and `setSchemaVersion` is the command that advances the edition.
    */
-  readonly published?: PublishedBaseline;
+  readonly published?: PublishedBaseline | undefined;
 }
 /** What a committed dispatch did beyond the command's own intent. */
 export interface DispatchEffects {
@@ -85,9 +86,9 @@ export type DispatchOutcome =
  */
 export interface DispatchContext {
   /** The identity the host attributes the change to. */
-  readonly actor?: string;
+  readonly actor?: string | undefined;
   /** The host's clock reading for the change, in the host's own spelling. */
-  readonly at?: string;
+  readonly at?: string | undefined;
 }
 
 /** Why an undo or redo moved nothing. */
@@ -119,6 +120,17 @@ export interface AuthoringStore {
    * supplies neither a clock nor an identity of its own.
    */
   dispatch(command: AuthoringCommand, context?: DispatchContext): DispatchOutcome;
+  /**
+   * Applies a sequence of commands atomically, or refuses without touching the document, history,
+   * or subscribers.
+   *
+   * An empty list is a no-op that returns the current state without pushing a history step or
+   * firing listeners. Otherwise every command is parsed and applied in order against the working
+   * document; any parse, apply, or candidate-check refusal rolls the entire batch back. When all
+   * commands succeed, the final document is checked and compiled once, committed as one undo/redo
+   * step, and subscribers are notified once.
+   */
+  dispatchAll(commands: readonly AuthoringCommand[], context?: DispatchContext): DispatchOutcome;
   /**
    * The commands that produced the state at the cursor, oldest first, with the actor and time the
    * host supplied. A coalesced run of keystrokes is one entry.
@@ -186,64 +198,110 @@ export function createAuthoringStore(
   const publishedOf = (candidate: AuthoringDocument): PublishedDeclarations =>
     publishedDeclarations(candidate, published);
 
+  const dispatchBatch = (
+    commands: readonly AuthoringCommand[],
+    context: DispatchContext = {},
+  ): DispatchOutcome => {
+    const previous = state;
+    if (commands.length === 0) {
+      return {
+        ok: true,
+        state: previous,
+        effects: {
+          coalesced: false,
+          clamped: [],
+          truncated: false,
+        },
+      };
+    }
+    let working = previous.document;
+    const parsedCommands: AuthoringCommand[] = [];
+    const clamped: ClampedField[] = [];
+    for (const command of commands) {
+      const parsed = parseCommand(command);
+      if (!parsed.ok) return { ok: false, refusal: parsed.refusal };
+      parsedCommands.push(parsed.command);
+      const applied = applyCommand(working, parsed.command, publishedOf(working));
+      if (!applied.ok) return { ok: false, refusal: applied.refusal };
+      working = applied.applied.document;
+      if (applied.applied.clamped.length > 0) {
+        clamped.push(...applied.applied.clamped);
+      }
+    }
+    // A command or batch that leaves the document unchanged states no edit: retain the cursor,
+    // history and subscribers rather than adding an undo step that cannot change the document.
+    if (
+      working === previous.document ||
+      (parsedCommands.length > 1 && unchanged(previous.document, working))
+    ) {
+      return {
+        ok: true,
+        state: previous,
+        effects: {
+          coalesced: false,
+          clamped,
+          truncated: false,
+        },
+      };
+    }
+    const checked = checkCandidate(working);
+    if (!checked.ok) return { ok: false, refusal: checked.refusal };
+    const single = parsedCommands.length === 1 ? parsedCommands[0] : undefined;
+    const step: HistoryStep =
+      single !== undefined
+        ? {
+            kind: single.kind,
+            summary: describeCommand(single),
+            ...(context.actor === undefined ? {} : { actor: context.actor }),
+            ...(context.at === undefined ? {} : { at: context.at }),
+          }
+        : {
+            kind: 'batch',
+            summary: parsedCommands.map(describeCommand).join('; '),
+            ...(context.actor === undefined ? {} : { actor: context.actor }),
+            ...(context.at === undefined ? {} : { at: context.at }),
+          };
+    const committed = commitHistory(
+      history,
+      {
+        document: working,
+        // The reasons this step did not change are the objects the previous step already holds,
+        // so a retained chain costs the document's delta rather than a compile's whole verdict
+        // per step.
+        diagnostics: shareDiagnostics(previous.diagnostics, checked.diagnostics),
+      },
+      single !== undefined ? coalesceKeyOf(single) : undefined,
+      step,
+    );
+    if (checked.artifact !== undefined) {
+      holdPreviewArtifact(working, checked.artifact);
+    }
+    history = committed.history;
+    state = historyState(history);
+    notify();
+    return {
+      ok: true,
+      state,
+      effects: {
+        coalesced: committed.coalesced,
+        clamped,
+        truncated: committed.truncated,
+      },
+    };
+  };
+
   return {
     getState(): AuthoringState {
       return state;
     },
     dispatch(command: AuthoringCommand, context: DispatchContext = {}): DispatchOutcome {
-      const parsed = parseCommand(command);
-      if (!parsed.ok) return { ok: false, refusal: parsed.refusal };
-      const previous = state;
-      const current = previous.document;
-      const applied = applyCommand(current, parsed.command, publishedOf(current));
-      if (!applied.ok) return { ok: false, refusal: applied.refusal };
-      // A command that returns the current snapshot states no edit: retain the cursor, history and
-      // subscribers rather than adding an undo step that cannot change the document.
-      if (applied.applied.document === current) {
-        return {
-          ok: true,
-          state: previous,
-          effects: {
-            coalesced: false,
-            clamped: applied.applied.clamped,
-            truncated: false,
-          },
-        };
-      }
-      const checked = checkCandidate(applied.applied.document);
-      if (!checked.ok) return { ok: false, refusal: checked.refusal };
-      const committed = commitHistory(
-        history,
-        {
-          document: applied.applied.document,
-          // The reasons this step did not change are the objects the previous step already holds,
-          // so a retained chain costs the document's delta rather than a compile's whole verdict
-          // per step.
-          diagnostics: shareDiagnostics(previous.diagnostics, checked.diagnostics),
-        },
-        coalesceKeyOf(parsed.command),
-        {
-          kind: parsed.command.kind,
-          summary: describeCommand(parsed.command),
-          ...(context.actor === undefined ? {} : { actor: context.actor }),
-          ...(context.at === undefined ? {} : { at: context.at }),
-        },
-      );
-      if (checked.artifact !== undefined) {
-        holdPreviewArtifact(applied.applied.document, checked.artifact);
-      }
-      history = committed.history;
-      state = historyState(history);
-      notify();
-      return {
-        ok: true,
-        state,
-        effects: {
-          coalesced: committed.coalesced,
-          clamped: applied.applied.clamped,
-          truncated: committed.truncated,
-        },
-      };
+      return dispatchBatch([command], context);
+    },
+    dispatchAll(
+      commands: readonly AuthoringCommand[],
+      context: DispatchContext = {},
+    ): DispatchOutcome {
+      return dispatchBatch(commands, context);
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

@@ -1,10 +1,14 @@
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
-import { renderValueText } from '@azx-pbc/axiom-react';
+import { renderValueText, useTimeslotClockProjector } from '@azx-pbc/axiom-react';
 import { assertNever, isDurationUnit, isRecord } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
-import type { BufferRefusalReason, ValueDisplay } from '@azx-pbc/axiom-react';
+import type {
+  BufferRefusalReason,
+  TimeslotClockProjector,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
 import type { DurationUnit, FieldAccess, Primitive } from '@azx-pbc/axiom-runtime';
 import { COUNTRY_NAMES } from './format/country-names.js';
 import type { CountryLocale } from './format/country-names.js';
@@ -26,6 +30,12 @@ import {
 } from './format/media-type.js';
 import { isCanonicalMoneyText } from './format/money.js';
 import { formatDecimal, groupCanonicalNumericText, isDecimalString } from './format/number.js';
+import {
+  projectTimeslotSlot,
+  projectedWindowLabel,
+  slotOf,
+  utcWindowLabel,
+} from './schedule/clock.js';
 
 /**
  * The host's copy for the failures an artifact states no message key for.
@@ -82,6 +92,11 @@ export interface FormCopy {
   readonly invalidSelection: () => string;
   /** The withheld value itself, announced beside the host's visible stand-in. */
   readonly withheldValue: () => string;
+  /**
+   * Non-disclosing fallback sentence for a rule, gate, screen, or option-availability message whose
+   * parameters were withheld and had no host `onMissingArgument` override.
+   */
+  readonly withheldMessage: () => string;
   /**
    * A value the server withheld, stated where a control would otherwise look empty.
    *
@@ -1368,17 +1383,34 @@ function structuredRecordText(
 }
 
 const SHIPPED_FORM_DISPLAYS: WeakSet<ValueDisplay> = new WeakSet();
+const SHIPPED_DISPLAY_PROJECTORS: WeakMap<ValueDisplay, TimeslotClockProjector> = new WeakMap();
 
 /** Whether a display callback is one of this module's shipped `formCopy(locale).display` ports. */
 export function isShippedFormDisplay(display: ValueDisplay): boolean {
   return SHIPPED_FORM_DISPLAYS.has(display);
 }
 
-function displayFor(locale: CountryLocale): ValueDisplay {
+/** The `TimeslotClockProjector` bound to a shipped `formCopy(locale, projector).display`, if any. */
+export function projectorOfFormDisplay(
+  display: ValueDisplay | undefined,
+): TimeslotClockProjector | undefined {
+  return display === undefined ? undefined : SHIPPED_DISPLAY_PROJECTORS.get(display);
+}
+
+function displayFor(locale: CountryLocale, projectTimeslot?: TimeslotClockProjector): ValueDisplay {
   const words = YES_NO[locale];
   const nouns = ROW_NOUNS[locale];
   const display: ValueDisplay = (value, primitive, itemPrimitive) => {
     if (isRecord(value) && primitive !== 'record') {
+      if (projectTimeslot !== undefined && (primitive === undefined || primitive === 'timeslot')) {
+        const slot = slotOf(value);
+        if (slot !== undefined) {
+          const projected = projectTimeslotSlot(slot, projectTimeslot);
+          return projected === undefined
+            ? utcWindowLabel(slot, locale)
+            : projectedWindowLabel(projected, locale);
+        }
+      }
       const structured = structuredRecordText(value, locale, primitive);
       if (structured !== undefined) return structured;
     }
@@ -1443,6 +1475,9 @@ function displayFor(locale: CountryLocale): ValueDisplay {
     return undefined;
   };
   SHIPPED_FORM_DISPLAYS.add(display);
+  if (projectTimeslot !== undefined) {
+    SHIPPED_DISPLAY_PROJECTORS.set(display, projectTimeslot);
+  }
   return display;
 }
 
@@ -1536,6 +1571,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     invalidSelection: () => 'One of your answers is no longer available. Pick another.',
     withheldValue: () => 'The server did not send this value.',
+    withheldMessage: () => 'This entry does not meet a restricted requirement.',
     deferredValue: () => 'The server did not send this value. You can still answer the field.',
     notEditable: (label, access) => {
       // Three different withholdings, and only one of them means "you cannot change this". A
@@ -1736,6 +1772,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `No se pudo comprobar si ${optionLabel} está disponible para ${label}. La comprobación no se pudo resolver aquí.`,
     invalidSelection: () => 'Ya no se ofrece un valor seleccionado',
     withheldValue: () => 'El valor está oculto.',
+    withheldMessage: () => 'Esta entrada no cumple con un requisito restringido.',
     deferredValue: () =>
       'Pendiente: el servidor retuvo este valor, así que aquí no se ha respondido.',
     notEditable: (label, access) => {
@@ -1932,6 +1969,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `Não foi possível verificar se ${optionLabel} está disponível para ${label}. A verificação não pôde ser resolvida aqui.`,
     invalidSelection: () => 'Um valor selecionado já não é oferecido',
     withheldValue: () => 'O valor está oculto.',
+    withheldMessage: () => 'Esta entrada não cumpre um requisito restrito.',
     deferredValue: () =>
       'Pendente: o servidor retirou este valor, por isso não foi respondido aqui.',
     notEditable: (label, access) => {
@@ -2157,6 +2195,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `تعذّر التحقق من توفر ${optionLabel} في ${label}. لم يُحسم الفحص هنا.`,
     invalidSelection: () => 'لم تعد القيمة المحددة معروضة',
     withheldValue: () => 'القيمة محجوبة.',
+    withheldMessage: () => 'لا يستوفي هذا الإدخال متطلبًا مقيدًا.',
     deferredValue: () => 'مؤجّل — حجب الخادم هذه القيمة، لذلك لم تُجب هنا.',
     notEditable: (label, access) => {
       switch (access) {
@@ -2372,6 +2411,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `Impossible de vérifier si ${optionLabel} est disponible pour ${label}. La vérification n'a pas pu être tranchée ici.`,
     invalidSelection: () => "Une valeur sélectionnée n'est plus proposée",
     withheldValue: () => 'La valeur est masquée.',
+    withheldMessage: () => 'Cette saisie ne satisfait pas une exigence restreinte.',
     deferredValue: () =>
       "En attente : le serveur a retenu cette valeur, elle n'a donc pas été renseignée ici.",
     notEditable: (label, access) => {
@@ -2581,6 +2621,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `${optionLabel} konnte für ${label} nicht geprüft werden. Die Prüfung ließ sich hier nicht entscheiden.`,
     invalidSelection: () => 'Ein ausgewählter Wert wird nicht mehr angeboten',
     withheldValue: () => 'Der Wert wird zurückgehalten.',
+    withheldMessage: () => 'Diese Eingabe erfüllt eine eingeschränkte Anforderung nicht.',
     deferredValue: () =>
       'Aufgeschoben: Der Server hat diesen Wert zurückgehalten, deshalb steht hier keine Antwort.',
     notEditable: (label, access) => {
@@ -2796,6 +2837,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `Non è stato possibile verificare se ${optionLabel} è disponibile per ${label}. Il controllo non è stato risolto qui.`,
     invalidSelection: () => 'Un valore selezionato non è più tra le opzioni',
     withheldValue: () => 'Il valore è trattenuto.',
+    withheldMessage: () => 'Questa voce non soddisfa un requisito riservato.',
     deferredValue: () =>
       "Rinviato: il server ha trattenuto questo valore, quindi qui non c'è una risposta.",
     notEditable: (label, access) => {
@@ -3035,6 +3077,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `Не удалось проверить, доступен ли ${optionLabel} для ${label}. Здесь проверку выполнить нельзя.`,
     invalidSelection: () => 'Выбранное значение больше не предлагается',
     withheldValue: () => 'Значение не передано.',
+    withheldMessage: () => 'Это значение не соответствует ограниченному требованию.',
     deferredValue: () => 'Отложено: сервер не передал это значение, поэтому здесь ответа нет.',
     notEditable: (label, access) => {
       switch (access) {
@@ -3248,6 +3291,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
         : `无法确认${optionLabel}是否可用于${label}。此处无法完成这项检查。`,
     invalidSelection: () => '已选的值不再提供',
     withheldValue: () => '该值未提供。',
+    withheldMessage: () => '此输入不符合受限要求。',
     deferredValue: () => '已延后：服务器未提供该值，因此此处尚无答复。',
     notEditable: (label, access) => {
       switch (access) {
@@ -3387,10 +3431,49 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
   },
 };
 
-/** The published spelling of the host copy for one locale, falling back to English for a locale it does not carry. */
-export function formCopy(locale: string | undefined): FormCopy {
-  const base = shippedLocale(locale);
-  return base === undefined ? CATALOGUE.en : CATALOGUE[base];
+const SHIPPED_UNPROJECTED_COPIES: WeakMap<FormCopy, Locale> = new WeakMap(
+  LOCALES.map((locale) => [CATALOGUE[locale], locale] as const),
+);
+
+const PROJECTED_FORM_COPY: WeakMap<TimeslotClockProjector, Map<Locale, FormCopy>> = new WeakMap();
+const SHIPPED_COPY_PROJECTORS: WeakMap<FormCopy, TimeslotClockProjector> = new WeakMap();
+
+/** The shipped locale of an unprojected `formCopy(locale)` singleton, or `undefined`. */
+export function shippedLocaleOfFormCopy(copy: FormCopy): Locale | undefined {
+  return SHIPPED_UNPROJECTED_COPIES.get(copy);
+}
+
+/** The `TimeslotClockProjector` bound to a shipped `formCopy(locale, projector)` instance, if any. */
+export function projectorOfFormCopy(copy: FormCopy): TimeslotClockProjector | undefined {
+  return SHIPPED_COPY_PROJECTORS.get(copy);
+}
+
+/**
+ * The published spelling of the host copy for one locale, falling back to English for a locale it
+ * does not carry.
+ *
+ * When `projectTimeslot` is absent, returns the module-static locale singleton with zero
+ * allocation. When `projectTimeslot` is provided, caches at most one projected `FormCopy` per
+ * shipped locale per live projector in a `WeakMap` and never caches individual slot results.
+ */
+export function formCopy(locale?: string, projectTimeslot?: TimeslotClockProjector): FormCopy {
+  const baseLocale: Locale = shippedLocale(locale) ?? 'en';
+  const base = CATALOGUE[baseLocale];
+  if (projectTimeslot === undefined) return base;
+  let byLocale = PROJECTED_FORM_COPY.get(projectTimeslot);
+  if (byLocale === undefined) {
+    byLocale = new Map();
+    PROJECTED_FORM_COPY.set(projectTimeslot, byLocale);
+  }
+  const cached = byLocale.get(baseLocale);
+  if (cached !== undefined) return cached;
+  const projected: FormCopy = {
+    ...base,
+    display: displayFor(baseLocale, projectTimeslot),
+  };
+  byLocale.set(baseLocale, projected);
+  SHIPPED_COPY_PROJECTORS.set(projected, projectTimeslot);
+  return projected;
 }
 
 /** The name the earlier reference adapter used; `FormCopy` is the published spelling. */
@@ -3399,12 +3482,22 @@ export type HostCopy = FormCopy;
 /** The copy the rendered tree reads; the page supplies the provider for the selected locale. */
 export const FormCopyContext: Context<FormCopy> = createContext<FormCopy>(formCopy(undefined));
 
-/** The copy in force for the tree, under the published name. */
+/**
+ * The copy in force for the tree, under the published name.
+ *
+ * When the enclosing provider supplies `projectTimeslot` and the active `FormCopyContext` is an
+ * unprojected shipped catalogue singleton, upgrades it to the WeakMap-cached projected copy so
+ * `copy.display` honours the session's display clock without clobbering custom host catalogues.
+ */
 export function useFormCopy(): FormCopy {
-  return useContext(FormCopyContext);
+  const copy = useContext(FormCopyContext);
+  const projectTimeslot = useTimeslotClockProjector();
+  if (projectTimeslot === undefined) return copy;
+  const baseLocale = SHIPPED_UNPROJECTED_COPIES.get(copy);
+  return baseLocale === undefined ? copy : formCopy(baseLocale, projectTimeslot);
 }
 
 /** The host copy in force for the tree being rendered. */
 export function useHostCopy(): FormCopy {
-  return useContext(FormCopyContext);
+  return useFormCopy();
 }

@@ -5,7 +5,14 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { WriteRefusedError } from '@azx-pbc/axiom-runtime';
-import { FormProvider, PreviewFormProvider, useField, useForm } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  PreviewFormProvider,
+  useAsyncOptions,
+  useField,
+  useFieldArray,
+  useForm,
+} from '@azx-pbc/axiom-react';
 import type {
   FormHandle,
   PreviewFormSource,
@@ -215,6 +222,7 @@ describe.each(MOUNTS)('a write from a descendant layout effect under $name', ({ 
             r_flag_visible: 1,
             r_hidden_compute: 1,
           },
+          recordChanged: true,
         },
       ],
     });
@@ -339,6 +347,7 @@ describe('a commit that changes the session', () => {
           r_total: 1,
           r_flag_enabled: 1,
         },
+        recordChanged: true,
       },
     ]);
     expect(handleOf(log).getField('f_b').value).toEqual({ kind: 'value', value: '7' });
@@ -432,7 +441,7 @@ describe('a commit that changes the session', () => {
     }).toEqual({
       writes: ['returned'],
       proposals: 1,
-      traces: [{ bindings: [], arrays: [], ruleEvaluations: {} }],
+      traces: [{ bindings: [], arrays: [], ruleEvaluations: {}, recordChanged: false }],
       plan: { kind: 'value', value: 'bronze' },
       visibleError: 'validate:m.secret',
     });
@@ -487,6 +496,7 @@ describe('a write from a descendant layout-effect cleanup', () => {
             r_flag_visible: 1,
             r_hidden_compute: 1,
           },
+          recordChanged: true,
         },
       ],
       current: [],
@@ -594,5 +604,215 @@ describe('a session that unmounts', () => {
       traces: 1,
       value: { kind: 'value', value: '9' },
     });
+  });
+});
+
+describe('PublishTrace.recordChanged', () => {
+  const ARRAY_AND_OPTIONS_SCHEMA: CompiledSchema = {
+    schemaId: 'publish_trace_record_changed',
+    schemaVersion: 1,
+    exprVersion: 1,
+    context: { roots: [{ path: 'context.region', primitive: 'string' }] },
+    fields: [
+      { fieldId: 'f_name', primitive: 'string', control: 'text' },
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'select',
+        optionSource: { kind: 'host', sourceId: 's_pick' },
+      },
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_row_id' },
+        fields: [{ fieldId: 'f_row_id', primitive: 'string', control: 'text' }],
+      },
+    ],
+  };
+
+  const ARRAY_AND_OPTIONS_ACCESS: readonly AccessEntry[] = [
+    { fieldId: 'f_name', access: 'read_write' },
+    { fieldId: 'f_pick', access: 'read_write' },
+    { fieldId: 'f_rows', access: 'read_write' },
+    { fieldId: 'f_row_id', access: 'read_write' },
+  ];
+
+  it('is true on value writes, structural array ops, and reset, and false on blur, session inputs, submit, and option-page loads', async () => {
+    const traces: PublishTrace[] = [];
+    const controls: {
+      handle?: FormHandle;
+      blurName?: () => void;
+      appendRow?: (value: WireValue) => void;
+    } = {};
+    let resolvePage:
+      | ((page: {
+          readonly items: readonly { readonly value: WireValue; readonly labelKey: string }[];
+          readonly nextCursor: string | null;
+        }) => void)
+      | undefined;
+
+    function Controls(): ReactElement {
+      const form = useForm();
+      const nameField = useField('f_name');
+      const rows = useFieldArray('f_rows');
+      useAsyncOptions('f_pick');
+      useEffect(() => {
+        controls.handle = form;
+        controls.blurName = nameField.onBlur;
+        controls.appendRow = rows.append;
+      }, [form, nameField.onBlur, rows.append]);
+      return <div data-testid="mounted" />;
+    }
+
+    const view = render(
+      <FormProvider
+        compiled={ARRAY_AND_OPTIONS_SCHEMA}
+        initialValues={{ f_name: 'Alice', f_pick: 'opt_a', f_rows: [{ f_row_id: 'r1' }] }}
+        access={ARRAY_AND_OPTIONS_ACCESS}
+        optionSources={{
+          s_pick: () =>
+            new Promise((resolve) => {
+              resolvePage = resolve;
+            }),
+        }}
+        onPublish={(trace) => traces.push(trace)}
+      >
+        <Controls />
+      </FormProvider>,
+    );
+    traces.length = 0;
+
+    // 1. Value write -> recordChanged: true
+    act(() => {
+      controls.handle?.setValue('f_name', 'Bob');
+    });
+    expect(traces.at(-1)?.recordChanged).toBe(true);
+
+    // 2. Blur -> recordChanged: false
+    traces.length = 0;
+    act(() => {
+      controls.blurName?.();
+    });
+    expect(traces).toHaveLength(1);
+    expect(traces[0]?.recordChanged).toBe(false);
+
+    // 3. Structural row append -> recordChanged: true
+    traces.length = 0;
+    act(() => {
+      controls.appendRow?.({ f_row_id: 'r2' });
+    });
+    expect(traces.at(-1)?.recordChanged).toBe(true);
+
+    // 4. Context / env / batch(env) / display reconfigure -> recordChanged: false
+    traces.length = 0;
+    act(() => {
+      controls.handle?.setContext('region', 'us');
+      controls.handle?.setEnv({ tier: 'client', recordDate: '2026-03-01' });
+      controls.handle?.batch([{ kind: 'env', env: { tier: 'client', recordDate: '2026-03-02' } }]);
+    });
+    expect(traces.length).toBeGreaterThanOrEqual(3);
+    expect(traces.every((trace) => trace.recordChanged === false)).toBe(true);
+
+    // 5. Async option-page load (`optionDomainChanged`) -> recordChanged: false, no fake write pass
+    await act(async () => {
+      for (let hop = 0; hop < 4; hop += 1) await Promise.resolve();
+    });
+    traces.length = 0;
+    expect(resolvePage).toBeDefined();
+    await act(async () => {
+      resolvePage?.({
+        items: [{ value: 'opt_a', labelKey: 'option.a' }],
+        nextCursor: null,
+      });
+      for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+    });
+    expect(traces.length).toBeGreaterThanOrEqual(1);
+    expect(traces.every((trace) => trace.recordChanged === false)).toBe(true);
+    expect(traces.every((trace) => Object.keys(trace.ruleEvaluations).length === 0)).toBe(true);
+
+    // 6. Submit bookkeeping -> recordChanged: false
+    traces.length = 0;
+    await act(async () => {
+      await controls.handle?.handleSubmit(() => {});
+    });
+    expect(traces.length).toBeGreaterThanOrEqual(1);
+    expect(traces.every((trace) => trace.recordChanged === false)).toBe(true);
+
+    // 7. Reset -> recordChanged: true
+    traces.length = 0;
+    act(() => {
+      controls.handle?.reset();
+    });
+    expect(traces).toHaveLength(1);
+    expect(traces[0]?.recordChanged).toBe(true);
+
+    // 8. Re-render with showErrors change -> recordChanged: false
+    traces.length = 0;
+    view.rerender(
+      <FormProvider
+        compiled={ARRAY_AND_OPTIONS_SCHEMA}
+        initialValues={{ f_name: 'Alice', f_pick: 'opt_a', f_rows: [{ f_row_id: 'r1' }] }}
+        access={ARRAY_AND_OPTIONS_ACCESS}
+        showErrors="always"
+        optionSources={{
+          s_pick: () => Promise.resolve({ items: [], nextCursor: null }),
+        }}
+        onPublish={(trace) => traces.push(trace)}
+      >
+        <Controls />
+      </FormProvider>,
+    );
+    expect(traces.every((trace) => trace.recordChanged === false)).toBe(true);
+  });
+
+  it('distinguishes applied vs declined staged proposals on recordChanged', () => {
+    const traces: PublishTrace[] = [];
+    const proposals: WriteProposal[] = [];
+    const box: { handle?: FormHandle } = {};
+
+    function Reader(): ReactElement {
+      const form = useForm();
+      useEffect(() => {
+        box.handle = form;
+      }, [form]);
+      return <div />;
+    }
+
+    render(
+      <FormProvider
+        compiled={PENDING_SCHEMA}
+        initialValues={{ ...PENDING_VALUES, f_secret: 'too-long-value' }}
+        access={PENDING_ACCESS}
+        onWriteProposed={(proposal) => proposals.push(proposal)}
+        onPublish={(trace) => traces.push(trace)}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    // Staging a write commits nothing; declining it publishes with recordChanged: false.
+    traces.length = 0;
+    act(() => {
+      box.handle?.setValue('f_plan', 'gold');
+    });
+    expect(proposals).toHaveLength(1);
+    const firstProposal = proposals[0];
+    if (firstProposal === undefined) throw new Error('expected staged proposal');
+    act(() => {
+      box.handle?.discardProposal(firstProposal);
+    });
+    expect(traces.at(-1)?.recordChanged).toBe(false);
+
+    // Applying a staged record write publishes with recordChanged: true.
+    traces.length = 0;
+    act(() => {
+      box.handle?.setValue('f_plan', 'gold');
+    });
+    const secondProposal = proposals[1];
+    if (secondProposal === undefined) throw new Error('expected second staged proposal');
+    act(() => {
+      box.handle?.applyProposal(secondProposal);
+    });
+    expect(traces.at(-1)?.recordChanged).toBe(true);
   });
 });

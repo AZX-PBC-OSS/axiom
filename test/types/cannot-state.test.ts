@@ -12,11 +12,14 @@ import {
   submissionVerdict,
   tryDecimalString,
 } from '@azx-pbc/axiom-runtime';
+import type { AuthoredMessage } from '@azx-pbc/axiom-builder';
 import type {
   AccessOverlay,
   AccessSource,
+  AddressValue,
   CompiledExpression,
   CompiledSchema,
+  CoordinateValue,
   DecimalString,
   EvaluationEnv,
   EvaluationInput,
@@ -29,7 +32,13 @@ import type {
   WriteRefusal,
   WriteRefusalCode,
 } from '@azx-pbc/axiom-runtime';
-import type { FieldProps, FormProviderProps } from '@azx-pbc/axiom-react';
+import type {
+  FieldProps,
+  FormProviderProps,
+  PreviewCandidateDelta,
+  PreviewFieldExplanation,
+  PreviewReportFacts,
+} from '@azx-pbc/axiom-react';
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 
 /**
@@ -538,5 +547,69 @@ describe('the public types refuse the combinations the API exists to refuse', ()
     // with its original shape.
     const untyped: (fieldId: string, rowKey?: string | number) => FieldProps = useField;
     expect(untyped).toBe(useField);
+  });
+
+  it('still rejects explicit undefined on never guards and canonical wire/artifact shapes', () => {
+    // @ts-expect-error `SubmissionAuthority.values` is `never`: even explicit `undefined` is rejected
+    const authorityWithUndefinedValues: SubmissionAuthority = { values: undefined };
+
+    // @ts-expect-error `AuthoredMessage` forbids `key` on the `{ text }` arm even when `undefined`
+    const textMessageWithUndefinedKey: AuthoredMessage = { text: 'a', key: undefined };
+    // @ts-expect-error `AuthoredMessage` forbids `text` on the `{ key }` arm even when `undefined`
+    const keyMessageWithUndefinedText: AuthoredMessage = { key: 'k', text: undefined };
+
+    // @ts-expect-error `evaluateSubmission` refuses `{ lookup }` on `env`; lookup belongs on `authority`
+    const evalWithEnvLookup = evaluateSubmission(artifact, { values: {} }, { lookup });
+    // @ts-expect-error `submissionVerdict` refuses `{ lookup }` on `env`; lookup belongs on `authority`
+    const verdictWithEnvLookup = submissionVerdict(artifact, { values: {} }, { lookup });
+
+    // @ts-expect-error canonical `AddressValue` optional members reject explicit `undefined`
+    const badAddress: AddressValue = {
+      line1: '12 Main St',
+      line2: undefined,
+      city: 'Austin',
+      country: 'US',
+    };
+    // @ts-expect-error canonical `CoordinateValue` optional members reject explicit `undefined`
+    const badCoordinate: CoordinateValue = {
+      latitude: '51.5',
+      longitude: '-0.12',
+      accuracy: undefined,
+    };
+    // @ts-expect-error canonical `CompiledSchema` optional members reject explicit `undefined`
+    const badSchema: CompiledSchema = {
+      ...artifact,
+      producerVersion: undefined,
+    };
+
+    // @ts-expect-error `DraftSessionReport` `never` guards reject explicit `undefined`
+    const badDraftReport: Partial<PreviewReportFacts> = {
+      behaviorHash: undefined,
+      reportHash: undefined,
+    };
+    // @ts-expect-error `DraftSessionCandidateDelta` `never` guards reject explicit `undefined`
+    const badDraftDelta: Partial<PreviewCandidateDelta> = {
+      baseReportHash: undefined,
+      candidateReportHash: undefined,
+    };
+    // @ts-expect-error `DraftSessionExplanation` `never` guards reject explicit `undefined`
+    const badDraftExplanation: Partial<PreviewFieldExplanation> = {
+      reportHash: undefined,
+      behaviorHash: undefined,
+    };
+
+    expect(evalWithEnvLookup.outcome).toBe('refused');
+    expect(verdictWithEnvLookup.outcome).toBe('REFUSED');
+    expect([
+      authorityWithUndefinedValues,
+      textMessageWithUndefinedKey,
+      keyMessageWithUndefinedText,
+      badAddress,
+      badCoordinate,
+      badSchema,
+      badDraftReport,
+      badDraftDelta,
+      badDraftExplanation,
+    ]).toHaveLength(9);
   });
 });

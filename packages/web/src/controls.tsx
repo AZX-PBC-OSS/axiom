@@ -3,6 +3,7 @@ import {
   renderDisplayText,
   renderFieldText,
   renderValueText,
+  translateMessage,
   useAsyncOptions,
   useBindingAttempt,
   useBufferedInput,
@@ -42,7 +43,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { formCopy, useHostCopy } from './copy.js';
+import { formCopy, useFormCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
 import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';
@@ -106,6 +107,8 @@ export interface ControlComponentProps {
   readonly controlId: string;
   readonly descriptionId: string | undefined;
   readonly errorId: string;
+  /** The translated field label, matching the `<label>` or `<legend>` rendered for this binding. */
+  readonly label: string;
   readonly field: FieldProps;
   readonly value: WireValue | undefined;
   readonly setValue: (value: WireValue) => void;
@@ -128,7 +131,9 @@ export interface ControlComponentProps {
 export type ControlComponent = (props: ControlComponentProps) => ReactElement | null;
 
 /** The slot map a host supplies to `RenderedForm` / `LayoutTree`. */
-export type ControlComponents = Partial<Record<Control | 'signature' | 'media', ControlComponent>>;
+export type ControlComponents = {
+  readonly [K in Control | 'signature' | 'media']?: ControlComponent | undefined;
+};
 
 /** The map in force for the tree; absent means every control uses the adapter's default. */
 export const ControlComponentsContext: Context<ControlComponents | undefined> = createContext<
@@ -380,18 +385,36 @@ function errorTextOf(
   translate: RenderTranslate,
   copy: HostCopy,
 ): string {
-  const label = translate(field.descriptor.labelKey ?? field.fieldId);
+  const label = translateMessage(
+    translate,
+    field.descriptor.labelKey ?? field.fieldId,
+    undefined,
+    undefined,
+    copy.withheldMessage,
+  );
   switch (error.kind) {
     case 'validate':
     case 'deferred':
     case 'gate':
-      return translate(error.messageKey, error.params);
+      return translateMessage(
+        translate,
+        error.messageKey,
+        error.params,
+        error.paramsWithheld,
+        copy.withheldMessage,
+      );
     case 'required':
       // The artifact's own sentence wins when it declared one; the host's generic sentence
       // exists for a requirement the artifact states no message for.
       return error.messageKey === undefined
         ? copy.required(label, error.rowName)
-        : translate(error.messageKey, error.params);
+        : translateMessage(
+            translate,
+            error.messageKey,
+            error.params,
+            error.paramsWithheld,
+            copy.withheldMessage,
+          );
     case 'cardinality':
       // A minimum of zero cannot fail, so the catalogue states no sentence and the control
       // paints none rather than an empty paragraph.
@@ -401,8 +424,22 @@ function errorTextOf(
     case 'access':
       return copy.notEditable(label, error.access);
     case 'screen': {
-      const sentence = translate(error.messageKey);
-      const reasons = error.reasons.map((reason) => translate(reason.messageKey, reason.params));
+      const sentence = translateMessage(
+        translate,
+        error.messageKey,
+        undefined,
+        undefined,
+        copy.withheldMessage,
+      );
+      const reasons = error.reasons.map((reason) =>
+        translateMessage(
+          translate,
+          reason.messageKey,
+          reason.params,
+          reason.paramsWithheld,
+          copy.withheldMessage,
+        ),
+      );
       return reasons.length === 0 ? sentence : `${sentence} ${reasons.join('; ')}`;
     }
     case 'row-key':
@@ -423,28 +460,31 @@ function controlClassName(control: Control): string {
   return `ax-control ax-control--${control}`;
 }
 
+/** Props for `ControlLabel`, pairing a control's visible name with its required indicator. */
+export interface ControlLabelProps {
+  readonly label: ReactNode;
+  readonly required: boolean;
+}
+
 /**
- * A field's visible name, wherever the family paints it.
+ * A field's visible name and required indicator, wherever the control paints it.
  *
- * A single control takes it as its `<label>`; a radio group takes it as its `<legend>`. The
- * words and the required marker are the same either way, so a group cannot drift into a caption
- * that says less than the control above it would.
+ * A single control places it inside `<label>`, a radio or checkbox group places it inside
+ * `<legend>`, and a standalone checkbox or switch places it beside the toggle. Reading
+ * `useFormCopy()` keeps the visually hidden required marker localized across every site,
+ * including custom controls built through `ControlComponents`.
  */
-function ControlLabel({
-  node,
-  field,
-  copy,
-}: {
-  readonly node: RenderControlNode;
-  readonly field: FieldProps;
-  readonly copy: HostCopy;
-}): ReactElement {
+export function ControlLabel({ label, required }: ControlLabelProps): ReactElement {
+  const copy = useFormCopy();
   return (
     <>
-      {node.label}
-      {field.a11y.required ? (
+      {label}
+      {required ? (
         <>
-          <span aria-hidden="true"> *</span>
+          <span className="ax-required" aria-hidden="true">
+            {' '}
+            *
+          </span>
           <span className="ax-visually-hidden axiom-visually-hidden"> {copy.requiredMarker()}</span>
         </>
       ) : null}
@@ -594,7 +634,7 @@ function ControlBinding({
       {(labelBeside && !customPaint) ||
       (labelInGroup && (!customPaint || (node.control === 'address' && field.mayWrite))) ? null : (
         <label className="ax-label" htmlFor={id} id={`${id}-label`}>
-          <ControlLabel node={node} field={field} copy={copy} />
+          <ControlLabel label={node.label} required={field.a11y.required} />
         </label>
       )}
       {customPaint && Custom !== undefined ? (
@@ -602,6 +642,7 @@ function ControlBinding({
           controlId={id}
           descriptionId={descriptionId}
           errorId={errorId}
+          label={node.label}
           field={field}
           value={field.value}
           setValue={field.setValue}
@@ -995,19 +1036,7 @@ function Entry({
             onChange={(event: ChangeEvent<HTMLInputElement>) => write(event.target.checked)}
           />
           <span>
-            {node.label}
-            {field.a11y.required ? (
-              <>
-                <span className="ax-required" aria-hidden="true">
-                  {' '}
-                  *
-                </span>
-                <span className="ax-visually-hidden axiom-visually-hidden">
-                  {' '}
-                  {copy.requiredMarker()}
-                </span>
-              </>
-            ) : null}
+            <ControlLabel label={node.label} required={field.a11y.required} />
           </span>
         </label>
       );
@@ -1271,7 +1300,7 @@ function Entry({
       return (
         <AddressEditor
           controlId={id}
-          legend={<ControlLabel node={node} field={field} copy={copy} />}
+          legend={<ControlLabel label={node.label} required={field.a11y.required} />}
           label={node.label}
           value={field.value}
           setValue={(value) => write(value)}
@@ -1289,7 +1318,7 @@ function Entry({
           controlId={id}
           fieldId={node.fieldId}
           {...(field.rowKey === undefined ? {} : { rowKey: field.rowKey })}
-          legend={<ControlLabel node={node} field={field} copy={copy} />}
+          legend={<ControlLabel label={node.label} required={field.a11y.required} />}
           label={node.label}
           value={field.value}
           setValue={(value) => write(value).kind === 'accepted'}
@@ -1411,11 +1440,16 @@ function SignatureEntry({
     setPending(false);
     setFailure(undefined);
   });
-  // A read-only viewer must not be offered the signer: `enabled` is the access answer plus every
-  // `enabled` rule, and a signature is only ever signed over a record the page may write.
-  if (!field.enabled || field.access !== 'read_write')
-    return <SignatureValue field={field} id={id} control={control} />;
-  const label = translate(field.descriptor.labelKey ?? field.fieldId);
+  // `maySign` is the runtime's one gate for whether this binding may capture a signature: visible,
+  // enabled, `read_write` access, `signature_ref` declaration, and no writer owning the value.
+  if (!field.maySign) return <SignatureValue field={field} id={id} control={control} />;
+  const label = translateMessage(
+    translate,
+    field.descriptor.labelKey ?? field.fieldId,
+    undefined,
+    undefined,
+    copy.withheldMessage,
+  );
   if (captureSignature === undefined) {
     const unavailableId = `${id}-signature-unavailable`;
     return (
@@ -1537,7 +1571,7 @@ function BooleanChoice({
         }}
       >
         <legend className="ax-label">
-          <ControlLabel node={node} field={field} copy={copy} />
+          <ControlLabel label={node.label} required={field.a11y.required} />
         </legend>
         {options.map((option, index) => {
           const code = String(option.code);
@@ -1649,7 +1683,7 @@ function ChoiceRadioGroup({
       }}
     >
       <legend className="ax-label">
-        <ControlLabel node={node} field={field} copy={copy} />
+        <ControlLabel label={node.label} required={field.a11y.required} />
       </legend>
       {bodyFallback !== undefined
         ? bodyFallback
@@ -1726,7 +1760,16 @@ function availabilityWords(
   copy: HostCopy,
 ): Pick<ChoiceEntry, 'state' | 'reason'> {
   if (answer.messageKey !== undefined) {
-    return { state: answer.state, reason: translate(answer.messageKey, answer.params) };
+    return {
+      state: answer.state,
+      reason: translateMessage(
+        translate,
+        answer.messageKey,
+        answer.params,
+        answer.paramsWithheld,
+        copy.withheldMessage,
+      ),
+    };
   }
   return {
     state: answer.state,
@@ -2033,7 +2076,7 @@ function ChoiceList({
       }}
     >
       <legend className="ax-label" id={labelId}>
-        <ControlLabel node={node} field={field} copy={copy} />
+        <ControlLabel label={node.label} required={field.a11y.required} />
       </legend>
       <ul
         ref={list}
@@ -3801,7 +3844,7 @@ function CheckboxGroup({
       }}
     >
       <legend className="ax-label" id={labelId}>
-        <ControlLabel node={node} field={field} copy={copy} />
+        <ControlLabel label={node.label} required={field.a11y.required} />
       </legend>
       {choices.map((choice, index) => (
         <label key={choice.key} className="ax-check">
@@ -3958,7 +4001,7 @@ function ListEntry({
       }}
     >
       <legend className="ax-label">
-        <ControlLabel node={node} field={field} copy={copy} />
+        <ControlLabel label={node.label} required={field.a11y.required} />
       </legend>
       <select
         {...shared}
@@ -4255,7 +4298,7 @@ function FieldListEntry({
       }}
     >
       <legend className="ax-label">
-        <ControlLabel node={node} field={field} copy={copy} />
+        <ControlLabel label={node.label} required={field.a11y.required} />
       </legend>
       <select
         {...shared}

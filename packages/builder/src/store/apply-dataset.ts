@@ -20,6 +20,7 @@ import { isDatasetScalar } from '../schema/dataset.js';
 import type {
   AddDatasetRowCommand,
   DatasetCellInput,
+  DatasetColumnSpec,
   DatasetCommand,
   DatasetRowSpec,
   RemoveDatasetRowCommand,
@@ -646,27 +647,38 @@ function sameColumns(left: readonly DatasetColumn[], right: readonly DatasetColu
   );
 }
 
+function toDatasetColumn(spec: DatasetColumnSpec): DatasetColumn {
+  return {
+    columnId: spec.columnId,
+    primitive: spec.primitive,
+    role: spec.role,
+    ...(spec.units === undefined ? {} : { units: spec.units }),
+    ...(spec.scale === undefined ? {} : { scale: spec.scale }),
+  };
+}
+
 function setColumns(
   document: AuthoredDatasetDocument,
   command: SetDatasetColumnsCommand,
 ): DatasetApplyResult {
   if (document.kind === 'set') return notKeyed(document, command.kind);
-  if (!command.columns.some((column) => column.role === 'key')) {
+  const columns = command.columns.map(toDatasetColumn);
+  if (!columns.some((column) => column.role === 'key')) {
     return refuse(
       'INVALID_COLUMNS',
       '$.columns',
       `table \`${document.tableId}\` is a \`${document.kind}\` and declares no \`key\` column; a keyed table declares at least one, because its rows are addressed by a composite key`,
     );
   }
-  if (document.rows.length > 0 && !sameColumns(document.columns, command.columns)) {
+  if (document.rows.length > 0 && !sameColumns(document.columns, columns)) {
     return refuse(
       'INVALID_COLUMNS',
       '$.columns',
       `table \`${document.tableId}\` holds ${String(document.rows.length)} rows addressed by its declared columns; remove them with \`removeDatasetRow\` before changing a column id, primitive, role or order`,
     );
   }
-  if (document.kind === 'lookup') return applied({ ...document, columns: command.columns });
-  return applied({ ...document, columns: command.columns });
+  if (document.kind === 'lookup') return applied({ ...document, columns });
+  return applied({ ...document, columns });
 }
 
 function setValues(

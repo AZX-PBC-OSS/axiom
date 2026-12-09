@@ -30,12 +30,14 @@ export function visitedWith(
 export class WizardCursor {
   private state: WizardCursorState;
   private readonly listeners = new Set<() => void>();
+  private readonly onStepChange: ((nextStepId: string | undefined) => void) | undefined;
 
-  constructor(initialStepId?: string) {
+  constructor(initialStepId?: string, onStepChange?: (nextStepId: string | undefined) => void) {
     this.state = Object.freeze({
       chosen: initialStepId,
       visited: EMPTY_VISITED,
     });
+    this.onStepChange = onStepChange;
   }
 
   /** The published state; the same object until a move changes the cursor or its history. */
@@ -73,6 +75,7 @@ export class WizardCursor {
     const next = updater(this.state);
     if (next === this.state) return;
     this.state = next;
+    this.onStepChange?.(next.chosen);
     for (const listener of this.listeners) listener();
   }
 }

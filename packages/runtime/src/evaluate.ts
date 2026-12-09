@@ -22,21 +22,36 @@ export {
   evaluationBudget,
   explain,
   exportSubmission,
+  findUnattestedWriteOnly,
   isArtifactBehaviourOf,
+  tryEvaluateGate,
+  tryExportSubmission,
 } from './eval/evaluate.js';
 export type {
   ArtifactBehaviour,
   EvaluationBudget,
   EvaluationExplanation,
   GateEvaluation,
+  GateEvaluationResult,
   RuleBehaviour,
   RuleExplanation,
   SubmissionEvaluation,
+  UnattestedWriteOnlyRefusal,
 } from './eval/evaluate.js';
 // The shapes a caller names at the call: the artifact, the record and environment it evaluates,
 // the host facts a submission crosses with, the report that comes back, and a refusal's structure.
-export type { EvaluationEnv, EvaluationInput, SubmissionAuthority } from './model/access.js';
+export type {
+  EvaluationEnv,
+  EvaluationEnvDocument,
+  EvaluationInput,
+  SubmissionAuthority,
+} from './model/access.js';
 export type { CompiledSchema } from './model/schema.js';
 export type { EvaluationReport } from './model/types.js';
 export type { BoundaryRefusal } from './model/wire.js';
-export type { SubmissionExportOptions, SubmissionProjectionOptions } from './eval/submission.js';
+export type {
+  SubmissionExportOptions,
+  SubmissionExportResult,
+  SubmissionProjectionOptions,
+} from './eval/submission.js';
+export type { HostAbortSignal } from './eval/engine/ports.js';

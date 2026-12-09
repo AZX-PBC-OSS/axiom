@@ -71,23 +71,45 @@ export const THEME_ATTRIBUTES = {
   densityMirror: 'data-density',
 } as const;
 
-/**
- * The inline custom properties each target's last `applyTheme` call wrote, and what stood there
- * before it.
- *
- * A token override is not a one-way write. When a host stops restating `--ax-surface`, the value
- * that has to come back is whatever was there first — the host's own inline override, or an
- * `applyBrandAccent` brand — and a `Set` of owned names cannot carry that. The map records the
- * prior value (`null` when the property was absent), so removing an override restores rather than
- * erases.
- */
-const OWNED_OVERRIDES = new WeakMap<HTMLElement, Map<string, string | null>>();
+type ThemeAttributeName = (typeof THEME_ATTRIBUTES)[keyof typeof THEME_ATTRIBUTES];
 
-function ownedOverridesOf(target: HTMLElement): Map<string, string | null> {
+/** One value Axiom wrote to an element alongside what stood there before it. */
+interface OwnedWrite {
+  readonly prior: string | null;
+  readonly written: string;
+}
+
+/**
+ * The inline custom properties each target's last `applyTheme` call wrote, what stood there
+ * before it, and the value it wrote.
+ *
+ * A token override is not a one-way write. When a host stops restating `--ax-surface`, or calls
+ * `clearTheme`, the value that has to come back is whatever was there first — the host's own
+ * inline override, or an `applyBrandAccent` brand — unless the host has since overwritten it.
+ * Recording both `prior` (`null` when absent) and `written` lets withdrawal restore without
+ * clobbering post-apply host writes.
+ */
+const OWNED_OVERRIDES = new WeakMap<HTMLElement, Map<string, OwnedWrite>>();
+
+function ownedOverridesOf(target: HTMLElement): Map<string, OwnedWrite> {
   const existing = OWNED_OVERRIDES.get(target);
   if (existing !== undefined) return existing;
-  const created = new Map<string, string | null>();
+  const created = new Map<string, OwnedWrite>();
   OWNED_OVERRIDES.set(target, created);
+  return created;
+}
+
+/**
+ * The theme axis attributes each target's `applyTheme` calls wrote, what stood there before, and
+ * the value written.
+ */
+const OWNED_ATTRIBUTES = new WeakMap<HTMLElement, Map<ThemeAttributeName, OwnedWrite>>();
+
+function ownedAttributesOf(target: HTMLElement): Map<ThemeAttributeName, OwnedWrite> {
+  const existing = OWNED_ATTRIBUTES.get(target);
+  if (existing !== undefined) return existing;
+  const created = new Map<ThemeAttributeName, OwnedWrite>();
+  OWNED_ATTRIBUTES.set(target, created);
   return created;
 }
 
@@ -97,12 +119,19 @@ function previousInline(target: HTMLElement, property: string): string | null {
   return existing === '' ? null : existing;
 }
 
+/** Resolve `root` to an element, treating an explicit `null` or missing `document` as absent. */
+function resolveThemeTarget(root: HTMLElement | null | undefined): HTMLElement | undefined {
+  if (root === null) return undefined;
+  if (root !== undefined) return root;
+  return typeof document === 'undefined' ? undefined : (document.documentElement ?? undefined);
+}
+
 /**
  * Select the scheme, density and controlled token overrides a subtree paints with.
  *
  * `root` is the element that owns the form — usually `document.documentElement`, but a scoped
- * panel may pass its own container. Omitted, it is the document root; during SSR there is none
- * and the call reports `skipped` without touching a global.
+ * panel may pass its own container. Omitted, it is the document root; when `root` is `null` or
+ * during SSR when there is no `document`, the call reports `skipped` without touching a global.
  *
  * The override map is validated as a whole before the first write, so a refused map leaves the
  * target untouched — attributes included. Surface overrides are written for you; a brand is not,
@@ -121,31 +150,46 @@ export function applyTheme(
     const { token, reason } = validation.refusal;
     return { kind: 'refused', reason, token };
   }
-  const target = root ?? (typeof document === 'undefined' ? undefined : document.documentElement);
-  if (target === undefined || target === null) return { kind: 'skipped' };
+  const target = resolveThemeTarget(root);
+  if (target === undefined) return { kind: 'skipped' };
   const scheme = options.scheme ?? 'auto';
   const density = options.density ?? 'comfortable';
-  target.setAttribute(THEME_ATTRIBUTES.scheme, scheme);
-  target.setAttribute(THEME_ATTRIBUTES.density, density);
-  target.setAttribute(THEME_ATTRIBUTES.densityMirror, density);
+  const ownedAttrs = ownedAttributesOf(target);
+  const attributeWrites: readonly (readonly [ThemeAttributeName, string])[] = [
+    [THEME_ATTRIBUTES.scheme, scheme],
+    [THEME_ATTRIBUTES.density, density],
+    [THEME_ATTRIBUTES.densityMirror, density],
+  ];
+  for (const [attribute, value] of attributeWrites) {
+    const existing = ownedAttrs.get(attribute);
+    const current = target.getAttribute(attribute);
+    const prior = existing !== undefined && current === existing.written ? existing.prior : current;
+    ownedAttrs.set(attribute, { prior, written: value });
+    target.setAttribute(attribute, value);
+  }
   if (options.tokens === undefined) return { kind: 'applied' };
   const owned = ownedOverridesOf(target);
   const { properties } = validation;
   for (const [property, value] of Object.entries(properties)) {
-    if (!owned.has(property)) owned.set(property, previousInline(target, property));
+    const existing = owned.get(property);
+    const current = previousInline(target, property);
+    const prior = existing !== undefined && current === existing.written ? existing.prior : current;
+    owned.set(property, { prior, written: value });
     target.style.setProperty(property, value);
   }
-  // A key this call no longer restates returns to what it held before this module wrote it.
-  for (const [property, prior] of [...owned]) {
+  // A key this call no longer restates returns to what it held before this module wrote it,
+  // unless the host manually overwrote it since.
+  for (const [property, entry] of [...owned]) {
     if (property in properties) continue;
     owned.delete(property);
-    if (prior === null) target.style.removeProperty(property);
-    else target.style.setProperty(property, prior);
+    if (previousInline(target, property) !== entry.written) continue;
+    if (entry.prior === null) target.style.removeProperty(property);
+    else target.style.setProperty(property, entry.prior);
   }
   const branded = BRAND_OVERRIDES.get(target);
   if (branded !== undefined) {
     for (const [property, write] of branded) {
-      if (property in properties || owned.has(property) || write.themePrior === undefined) continue;
+      if (property in properties || write.themePrior === undefined) continue;
       // Withdrawing a controlled value hidden by a brand must survive the brand's retirement.
       // Rebase the brand to what preceded that controlled value, not to the withdrawn value.
       branded.set(property, {
@@ -156,6 +200,44 @@ export function applyTheme(
     }
   }
   return { kind: 'applied' };
+}
+
+/**
+ * Undo the attributes, controlled token overrides and brand accent roles Axiom wrote on `root`.
+ *
+ * Unwinding is ownership-aware and idempotent: every custom property and axis attribute is
+ * restored to what stood there before Axiom wrote it (or removed when none stood there), provided
+ * the element still holds the value Axiom wrote. Values a host wrote after `applyTheme` or
+ * `applyBrandAccent` are preserved, `style.cssText` is never overwritten, and a target Axiom
+ * never wrote to — or `null`, or a server render with no `document` — is a no-op.
+ */
+export function clearTheme(root?: HTMLElement | null): void {
+  const target = resolveThemeTarget(root);
+  if (target === undefined) return;
+  // Retire brand roles first so `brand -> theme` rebases `OWNED_OVERRIDES.prior` past the retired
+  // brand value and `theme -> brand` restores `OWNED_OVERRIDES` from `themePrior`.
+  if (BRAND_OVERRIDES.has(target)) {
+    writeBrandRoles(target, {});
+    BRAND_OVERRIDES.delete(target);
+  }
+  const owned = OWNED_OVERRIDES.get(target);
+  if (owned !== undefined) {
+    for (const [name, entry] of owned) {
+      if (previousInline(target, name) !== entry.written) continue;
+      if (entry.prior === null) target.style.removeProperty(name);
+      else target.style.setProperty(name, entry.prior);
+    }
+    OWNED_OVERRIDES.delete(target);
+  }
+  const ownedAttrs = OWNED_ATTRIBUTES.get(target);
+  if (ownedAttrs !== undefined) {
+    for (const [attr, entry] of ownedAttrs) {
+      if (target.getAttribute(attr) !== entry.written) continue;
+      if (entry.prior === null) target.removeAttribute(attr);
+      else target.setAttribute(attr, entry.prior);
+    }
+    OWNED_ATTRIBUTES.delete(target);
+  }
 }
 
 /**
@@ -181,7 +263,7 @@ export interface AccentBrand {
   /** Text on a filled accent. */
   readonly onAccent: string;
   /** The focus outline; defaults to the accent. */
-  readonly focusRing?: string;
+  readonly focusRing?: string | undefined;
 }
 
 /**
@@ -617,7 +699,7 @@ interface BrandWrite {
   readonly prior: string | null;
   readonly written: string;
   /** The controlled-theme write the brand superseded, including what that write must restore. */
-  readonly themePrior: { readonly prior: string | null } | undefined;
+  readonly themePrior: OwnedWrite | undefined;
 }
 
 const BRAND_OVERRIDES = new WeakMap<HTMLElement, Map<string, BrandWrite>>();
@@ -643,16 +725,33 @@ function writeBrandRoles(root: HTMLElement, properties: Readonly<Record<string, 
   const owned = brandOverridesOf(root);
   for (const [name, written] of Object.entries(properties)) {
     const existing = owned.get(name);
+    const current = previousInline(root, name);
+    const theme = OWNED_OVERRIDES.get(root);
+    const themeEntry = theme?.get(name);
     if (existing === undefined) {
-      const theme = OWNED_OVERRIDES.get(root);
-      const themePrior = theme?.has(name) === true ? { prior: theme.get(name) ?? null } : undefined;
-      owned.set(name, { prior: previousInline(root, name), written, themePrior });
-    } else {
+      const themePrior =
+        themeEntry !== undefined && current === themeEntry.written ? themeEntry : undefined;
+      owned.set(name, { prior: current, written, themePrior });
+    } else if (current === existing.written) {
       owned.set(name, {
         prior: existing.prior,
         written,
         themePrior: existing.themePrior,
       });
+    } else if (themeEntry !== undefined && current === themeEntry.written) {
+      const rebasedPrior =
+        themeEntry.prior === existing.written
+          ? existing.themePrior === undefined
+            ? existing.prior
+            : existing.themePrior.prior
+          : themeEntry.prior;
+      owned.set(name, {
+        prior: current,
+        written,
+        themePrior: { prior: rebasedPrior, written: themeEntry.written },
+      });
+    } else {
+      owned.set(name, { prior: current, written, themePrior: undefined });
     }
     root.style.setProperty(name, written);
   }
@@ -661,22 +760,23 @@ function writeBrandRoles(root: HTMLElement, properties: Readonly<Record<string, 
     owned.delete(name);
     const current = previousInline(root, name);
     const theme = OWNED_OVERRIDES.get(root);
-    if (theme?.has(name) === true) {
+    const themeEntry = theme?.get(name);
+    if (theme !== undefined && themeEntry !== undefined) {
       // A controlled value written after the brand survives. Withdrawal returns to the host value
       // that controlled write found. If it found the brand now being retired, skip back to what
       // preceded the brand instead of resurrecting the retired value.
-      let restoration = theme.get(name) ?? null;
+      let restoration = themeEntry.prior;
       if (restoration === write.written) {
         restoration = write.themePrior === undefined ? write.prior : write.themePrior.prior;
       }
-      theme.set(name, restoration);
+      theme.set(name, { prior: restoration, written: themeEntry.written });
       continue;
     }
     if (current !== write.written) continue;
     if (write.themePrior !== undefined) {
       // The brand displaced a controlled value. Handing the role back restores both that value
-      // and its ownership record, so a later empty token map can still withdraw it.
-      ownedOverridesOf(root).set(name, write.themePrior.prior);
+      // and its ownership record, so a later empty token map or `clearTheme` can still withdraw it.
+      ownedOverridesOf(root).set(name, write.themePrior);
     }
     if (write.prior === null) root.style.removeProperty(name);
     else root.style.setProperty(name, write.prior);

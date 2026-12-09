@@ -16,6 +16,7 @@ import { App } from '../App.js';
 import { documentNames, studioCopy } from '../copy.js';
 import { QuestionsPage } from '../editor/QuestionsPage.js';
 import { resolveCanvasDrop } from '../editor/commands.js';
+import { toCommandBatch } from '../studio/authoring.js';
 import { DRAFT_STORAGE_PREFIX } from '../studio/draft-storage.js';
 import { sourceEditorText } from './support/source-editor.js';
 
@@ -354,7 +355,7 @@ describe('placing a question beside a selected row', () => {
         note={undefined}
         onSelect={() => undefined}
         onCommand={(command) => {
-          dispatched.push(command);
+          dispatched.push(...toCommandBatch(command));
           return { accepted: true };
         }}
         onInspectorChange={() => undefined}

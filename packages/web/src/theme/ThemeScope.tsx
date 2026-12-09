@@ -27,7 +27,7 @@ export interface ThemeScopeProps {
    */
   readonly style?: CSSProperties | undefined;
   /** The subtree that reads the tokens. */
-  readonly children?: ReactNode;
+  readonly children?: ReactNode | undefined;
 }
 
 /**

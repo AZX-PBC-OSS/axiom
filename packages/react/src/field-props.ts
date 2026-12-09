@@ -206,6 +206,15 @@ export interface FieldProps {
    */
   readonly mayWrite: boolean;
   /**
+   * Whether the host's signature-capture affordance may capture and commit a signature for this
+   * binding.
+   *
+   * `mayWrite` is always `false` for a `signature_ref` because no user write may fill one directly;
+   * `maySign` is the companion gate: `true` exactly when the declaration is `signature_ref`, the
+   * binding is visible and enabled, access is `read_write`, and no writer owns the value.
+   */
+  readonly maySign: boolean;
+  /**
    * Whether a host sets `disabled` on the control.
    *
    * Not `!enabled`: a `read_only` binding is `!enabled` but stays focusable and copyable, so it

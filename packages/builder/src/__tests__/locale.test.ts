@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
+import type { MessageLocaleReason, SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import {
   AUTHORING_REFUSAL_REPAIRS,
   compilePreview,
@@ -7,10 +8,12 @@ import {
   createEmptySchema,
   exportMissingTranslations,
   importTranslations,
+  isTranslationGapDiagnostic,
+  partitionDiagnostics,
   serializeDocument,
   translationGaps,
 } from '@azx-pbc/axiom-builder';
-import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, DiagnosticPartition } from '@azx-pbc/axiom-builder';
 import { FOUR_LOCALES, commitTranslations, emptyFourLocale } from './fixtures.js';
 
 /**
@@ -321,5 +324,93 @@ describe('the locale a preview shows', () => {
     expect(preview.ok ? [] : preview.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
       'MESSAGE_COMPILE_ERROR',
     ]);
+  });
+});
+
+describe('structural diagnostic partitioning via localeReason', () => {
+  const ALL_LOCALE_REASONS: readonly (readonly [MessageLocaleReason, boolean])[] = [
+    ['missing_translation', true],
+    ['undeclared_locale', false],
+    ['undeclared_multi_locale', false],
+    ['default_not_declared', false],
+    ['invalid_tag', false],
+    ['non_canonical_tag', false],
+    ['carried_locale_mismatch', false],
+  ];
+
+  it.each(ALL_LOCALE_REASONS)(
+    'isTranslationGapDiagnostic classifies MESSAGE_LOCALE with localeReason %j as %s regardless of prose',
+    (localeReason, expected) => {
+      // Adversarial detail text: non-missing reasons mimic missing-translation prose and vice versa
+      // so any English-string heuristic would fail.
+      const diagnostic: SchemaDiagnostic = {
+        code: 'MESSAGE_LOCALE',
+        localeReason,
+        path: '$.messages["field.f_a"]',
+        messageKey: 'field.f_a',
+        detail:
+          localeReason === 'missing_translation'
+            ? 'arbitrary non-English or opaque diagnostic text'
+            : 'message `field.f_a` has no `es` entry',
+      };
+      expect(isTranslationGapDiagnostic(diagnostic)).toBe(expected);
+    },
+  );
+
+  it('treats MESSAGE_LOCALE without localeReason and non-MESSAGE_LOCALE codes as structural', () => {
+    const noReason: SchemaDiagnostic = {
+      code: 'MESSAGE_LOCALE',
+      path: '$.locales',
+      detail: 'message `field.f_a` has no `es` entry',
+    };
+    const otherCode: SchemaDiagnostic = {
+      code: 'UNRESOLVED_MESSAGE_KEY',
+      path: '$.fields[0].labelKey',
+      detail: 'message key `missing` is not declared',
+    };
+    expect(isTranslationGapDiagnostic(noReason)).toBe(false);
+    expect(isTranslationGapDiagnostic(otherCode)).toBe(false);
+  });
+
+  it('partitions diagnostics in a single O(D) pass preserving order and matching live compiler diagnostics', () => {
+    const store = measureStoreWithGaps();
+    const draft = store.getState().document;
+    // Introduce a structural locale defect (undeclared `ja`) alongside genuine missing translations
+    // (`es`, `pt`, `fr`) and an unresolved title key.
+    const mixed: AuthoringDocument = {
+      ...draft,
+      titleKey: 'form.missing_title',
+      messages: {
+        ...draft.messages,
+        'field.f_measure': { ...draft.messages['field.f_measure'], ja: '測定' },
+      },
+    };
+    const compiled = compile(serializeDocument(mixed));
+    expect(compiled.ok).toBe(false);
+    if (compiled.ok) return;
+
+    const partition: DiagnosticPartition = partitionDiagnostics(compiled.diagnostics);
+    expect(partition.translationGaps.length).toBeGreaterThan(0);
+    expect(
+      partition.translationGaps.every(
+        (entry) => entry.code === 'MESSAGE_LOCALE' && entry.localeReason === 'missing_translation',
+      ),
+    ).toBe(true);
+    expect(partition.structural).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'MESSAGE_LOCALE',
+          localeReason: 'undeclared_locale',
+          locale: 'ja',
+        }),
+        expect.objectContaining({
+          code: 'UNRESOLVED_MESSAGE_KEY',
+          path: '$.titleKey',
+        }),
+      ]),
+    );
+    expect(partition.structural.length + partition.translationGaps.length).toBe(
+      compiled.diagnostics.length,
+    );
   });
 });

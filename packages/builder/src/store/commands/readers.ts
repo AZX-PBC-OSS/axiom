@@ -87,6 +87,17 @@ export function readRecord(
   return record;
 }
 
+/**
+ * Whether `record` declares `key` as an own property whose value is defined.
+ *
+ * Under `exactOptionalPropertyTypes`, callers may pass optional command members explicitly as
+ * `undefined`; treating an own `undefined` as absent lets every reader strip it into a clean
+ * normalized command spec before it can reach a document or history step.
+ */
+export function hasDefinedOwn(record: Readonly<Record<string, unknown>>, key: string): boolean {
+  return Object.hasOwn(record, key) && record[key] !== undefined;
+}
+
 /** Refuses the first member the contract does not list, so an unknown member cannot ride along. */
 export function onlyMembers(
   draftIn: ParseDraft,
@@ -152,7 +163,7 @@ export function readMessageKey(
   key: string,
   path: string,
 ): string | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   const value = record[key];
   if (typeof value !== 'string') {
     return fail(
@@ -175,7 +186,7 @@ export function readOptionalText(
   key: string,
   path: string,
 ): string | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readText(draftIn, record, key, path);
 }
 
@@ -239,7 +250,7 @@ export function readOptionalIdentifier(
   key: string,
   path: string,
 ): string | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readIdentifier(draftIn, record, key, path);
 }
 
@@ -249,7 +260,7 @@ export function readOptionalLiteral(
   key: string,
   path: string,
 ): string | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readLiteral(draftIn, record, key, path);
 }
 
@@ -362,7 +373,7 @@ export function readOptionalInteger(
   key: string,
   path: string,
 ): number | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readInteger(draftIn, record, key, path);
 }
 
@@ -417,7 +428,7 @@ export function readOptionalDurationUnit(
   key: string,
   path: string,
 ): DurationUnit | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   const value = readText(draftIn, record, key, path);
   if (value === undefined) return undefined;
   if (value === 'minutes' || value === 'hours' || value === 'seconds') return value;
@@ -556,7 +567,7 @@ export function readOptionalChoice<T extends string>(
   path: string,
   choices: readonly T[],
 ): T | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readChoice(draftIn, record, key, path, choices);
 }
 
@@ -572,7 +583,7 @@ export function readEditable<T>(
   key: string,
   read: () => T | undefined,
 ): T | null | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   if (record[key] === null) return null;
   return read();
 }
@@ -583,7 +594,7 @@ export function readPath(
   key: string,
   path: string,
 ): LayoutPath | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   const value = record[key];
   if (!Array.isArray(value)) {
     return fail(draftIn, `${path}.${key}`, `\`${key}\` is a list of child indexes`);
@@ -635,7 +646,7 @@ export function readAnnotations(
   record: Readonly<Record<string, unknown>>,
   path: string,
 ): AuthoringAnnotations | undefined {
-  if (!Object.hasOwn(record, 'annotations')) return undefined;
+  if (!hasDefinedOwn(record, 'annotations')) return undefined;
   const value = record['annotations'];
   const annotations = readRecord(draftIn, value, `${path}.annotations`, '`annotations`');
   if (annotations === undefined) return undefined;
@@ -659,7 +670,7 @@ export function readRowKey(
   record: Readonly<Record<string, unknown>>,
   path: string,
 ): AuthoringRowKey | undefined {
-  if (!Object.hasOwn(record, 'rowKey')) return undefined;
+  if (!hasDefinedOwn(record, 'rowKey')) return undefined;
   const value = record['rowKey'];
   const rowKey = readRecord(draftIn, value, `${path}.rowKey`, '`rowKey`');
   if (rowKey === undefined) return undefined;
@@ -741,7 +752,7 @@ export function readOptionalRuleExpression(
   key: string,
   path: string,
 ): RuleExpression | undefined {
-  if (!Object.hasOwn(record, key)) return undefined;
+  if (!hasDefinedOwn(record, key)) return undefined;
   return readRuleExpression(draftIn, record[key], `${path}.${key}`);
 }
 
@@ -751,7 +762,7 @@ export function readParams(
   record: Readonly<Record<string, unknown>>,
   path: string,
 ): Readonly<Record<string, string>> | undefined {
-  if (!Object.hasOwn(record, 'params')) return undefined;
+  if (!hasDefinedOwn(record, 'params')) return undefined;
   const value = record['params'];
   const params = readRecord(draftIn, value, `${path}.params`, '`params`');
   if (params === undefined) return undefined;
@@ -825,8 +836,9 @@ function readFieldRef(draftIn: ParseDraft, value: unknown, path: string): FieldR
   if (record === undefined) return undefined;
   onlyMembers(draftIn, record, ['fieldId', 'rowKey'], path);
   const fieldId = readIdentifier(draftIn, record, 'fieldId', path);
-  const rowKey = record['rowKey'];
-  const key = rowKey === undefined ? undefined : readRowKeyValue(draftIn, rowKey, `${path}.rowKey`);
+  const key = hasDefinedOwn(record, 'rowKey')
+    ? readRowKeyValue(draftIn, record['rowKey'], `${path}.rowKey`)
+    : undefined;
   if (fieldId === undefined || draftIn.refusal !== undefined) return undefined;
   return key === undefined ? { fieldId } : { fieldId, rowKey: key };
 }
@@ -864,7 +876,7 @@ export function readAccessOverlay(
 ): AuthoringTestCase['accessOverlay'] | undefined {
   try {
     const overlay: AccessOverlay = toAccessOverlay(value, path);
-    const stated = isRecord(value) && value['defaultAccess'] !== undefined;
+    const stated = isRecord(value) && hasDefinedOwn(value, 'defaultAccess');
     return {
       accessVersion: overlay.accessVersion,
       ...(stated ? { defaultAccess: overlay.defaultAccess } : {}),
@@ -989,7 +1001,7 @@ export function readDeclarationDomain(
   | undefined {
   const currency = readOptionalText(draftIn, record, 'currency', path);
   const scale = readOptionalInteger(draftIn, record, 'scale', path);
-  const units = Object.hasOwn(record, 'units')
+  const units = hasDefinedOwn(record, 'units')
     ? readIdentifierList(draftIn, record['units'], `${path}.units`, '`units`')
     : undefined;
   const unitText = readOptionalText(draftIn, record, 'unit', path);

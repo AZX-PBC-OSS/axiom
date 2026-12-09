@@ -192,6 +192,7 @@ describe('a display-only change', () => {
         reveal: 'always',
         maskedDisplay: undefined,
         valueDisplay: undefined,
+        onMissingArgument: undefined,
         idPrefix: 'test',
       },
     );

@@ -43,6 +43,7 @@ export function bindingErrors(state: EngineFieldState): BindingErrors {
         messageKey: message.messageKey,
         ruleId: message.ruleId,
         ...(message.params === undefined ? {} : { params: message.params }),
+        ...(message.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
     );
   }
@@ -67,6 +68,7 @@ export function bindingErrors(state: EngineFieldState): BindingErrors {
         ...(rowName === undefined ? {} : { rowName }),
         ...(state.requiredMessageKey === undefined ? {} : { messageKey: state.requiredMessageKey }),
         ...(state.requiredParams === undefined ? {} : { params: state.requiredParams }),
+        ...(state.requiredParamsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
     );
   }

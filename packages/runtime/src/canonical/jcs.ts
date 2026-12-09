@@ -3,6 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { Decimal } from 'decimal.js';
 import { AxiomError } from '../model/errors.js';
 import { isSafeInteger } from '../model/integer.js';
+import type { DiagnosticCode } from '../model/types.js';
 import {
   MAX_NESTING_DEPTH,
   closeList,
@@ -422,6 +423,40 @@ export function canonicalizeRestricted(value: unknown): string {
   return text;
 }
 
+/** Structured refusal returned by {@link tryCanonicalizeRestricted}. */
+export interface CanonicalizeRestrictedRefusal {
+  readonly code: DiagnosticCode;
+  readonly path: string;
+  readonly detail: string;
+}
+
+/** Result of canonicalising a value under the restricted profile without throwing. */
+export type CanonicalizeRestrictedResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly refusal: CanonicalizeRestrictedRefusal };
+
+/**
+ * Non-throwing restricted RFC 8785 canonicaliser. Returns `{ ok: true, text }` on success or
+ * `{ ok: false, refusal }` preserving `AxiomError.detail` (including the profile remedy).
+ */
+export function tryCanonicalizeRestricted(value: unknown): CanonicalizeRestrictedResult {
+  try {
+    return { ok: true, text: canonicalizeRestricted(value) };
+  } catch (error) {
+    if (error instanceof AxiomError) {
+      return {
+        ok: false,
+        refusal: {
+          code: error.code,
+          path: error.path,
+          detail: error.detail,
+        },
+      };
+    }
+    throw error;
+  }
+}
+
 /**
  * RFC 8785 text for a value the engine itself built.
  *
@@ -636,5 +671,6 @@ export function canonicalHashOwned(value: unknown): string {
   return sha256HexOfBytes(encodeUtf8(canonicalizeOwned(value)));
 }
 
-export { parseRestrictedJson } from './restricted-json.js';
+export { parseRestrictedJson, tryParseRestrictedJson } from './restricted-json.js';
+export type { ParseRestrictedJsonResult, RestrictedJsonRefusal } from './restricted-json.js';
 export * from './restricted-value.js';

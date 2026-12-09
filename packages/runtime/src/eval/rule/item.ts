@@ -16,8 +16,19 @@ import { valueOf } from '../expr/value.js';
 import { bindRow, clearRow, statedRowKey } from './current-row.js';
 import { recordDiagnostic, recordEngineError } from './diagnostics.js';
 import { markComputedUndetermined } from './compute.js';
-import { baseResult, failedResult, outcomeResult, rowIdentityStateable } from './result.js';
+import {
+  baseResult,
+  failedResult,
+  NO_PARAMS,
+  outcomeResult,
+  rowIdentityStateable,
+} from './result.js';
 import type { EvaluationState } from './state.js';
+
+export interface ItemRuleOutcome {
+  readonly results: readonly RuleResult[];
+  readonly overridden?: ReadonlySet<RuleResult>;
+}
 
 /**
  * One `item`-scoped rule evaluated once per row of the array it addresses,
@@ -27,8 +38,8 @@ import type { EvaluationState } from './state.js';
 export function evaluateItemRule(
   state: EvaluationState,
   rule: CompiledRule,
-  evaluateBody: (rule: CompiledRule) => { readonly result: RuleResult },
-): readonly RuleResult[] {
+  evaluateBody: (rule: CompiledRule) => { readonly result: RuleResult; readonly overridden?: true },
+): ItemRuleOutcome {
   if (rule.kind === 'gate' || rule.kind === 'screen') {
     throw new AxiomError(
       'ENGINE_ERROR',
@@ -55,11 +66,11 @@ export function evaluateItemRule(
   // rule reports once against its array instead of inventing rows.
   if (array.kind === 'absent' || (array.kind === 'value' && array.value === null)) {
     reportRequiredUnknown(state, rule);
-    return [outcomeResult(state, rule, 'UNKNOWN')];
+    return { results: [outcomeResult(state, rule, 'UNKNOWN')] };
   }
   if (array.kind === 'value' && isUndetermined(array.value)) {
     reportRequiredUnknown(state, rule);
-    return [outcomeResult(state, rule, array.value.undetermined)];
+    return { results: [outcomeResult(state, rule, array.value.undetermined)] };
   }
   if (array.kind !== 'value' || !isWireArray(array.value)) {
     throw new AxiomError('ENGINE_ERROR', `${fieldId} is not a list`, arrayPath);
@@ -83,10 +94,19 @@ export function evaluateItemRule(
   // answered per row with the key the record states. A duplicate is never collapsed into one
   // undifferentiated engine error, and it is never refused at open (`IDENT-2.1.9`).
   if (addressing.outcome === 'duplicate') {
-    return duplicateRowResults(state, rule, field, array.value, addressing.rowKey, keyStateable);
+    return {
+      results: duplicateRowResults(
+        state,
+        rule,
+        field,
+        array.value,
+        addressing.rowKey,
+        keyStateable,
+      ),
+    };
   }
   if (addressing.outcome !== 'addressed') {
-    return [identityRefusalResult(state, rule, field, addressing)];
+    return { results: [identityRefusalResult(state, rule, field, addressing)] };
   }
   // An item rule answers once per row, so its row count is the block of report entries it is
   // about to allocate. Checking before mapping keys or row wrappers refuses an over-ceiling
@@ -117,6 +137,7 @@ export function evaluateItemRule(
   // `DEFERRED` member never becomes another row's `UNKNOWN` or the array's undecided state.
   const undetermined = array.undeterminedRows;
   const results: RuleResult[] = [];
+  let overridden: Set<RuleResult> | undefined;
   for (let index = 0; index < elements.length; index += 1) {
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
@@ -140,16 +161,19 @@ export function evaluateItemRule(
       continue;
     }
     try {
-      results.push(
-        state.evaluator.withItemScope(
-          arrayPath,
-          elements,
-          index,
-          () => evaluateBody(rule).result,
-          withheld,
-          undetermined,
-        ),
+      const body = state.evaluator.withItemScope(
+        arrayPath,
+        elements,
+        index,
+        () => evaluateBody(rule),
+        withheld,
+        undetermined,
       );
+      results.push(body.result);
+      if (body.overridden === true) {
+        overridden ??= new Set();
+        overridden.add(body.result);
+      }
     } catch (error) {
       if (!(error instanceof AxiomError)) throw error;
       // A budget refusal belongs to the rule's evaluation, not to the row that happened to cross
@@ -167,7 +191,7 @@ export function evaluateItemRule(
       clearRow(state);
     }
   }
-  return results;
+  return overridden === undefined ? { results } : { results, overridden };
 }
 
 /** A `required` rule that could not read its rows is unsatisfied and says why (). */
@@ -242,8 +266,8 @@ function duplicateRowResults(
       if (rule.kind === 'compute') markComputedUndetermined(state, rule, UNKNOWN);
       results.push(
         rule.kind === 'compute'
-          ? { ...baseResult(state, rule, status, rule.severity ?? 'block', undefined), value: null }
-          : baseResult(state, rule, status, rule.severity ?? 'block', undefined),
+          ? { ...baseResult(state, rule, status, rule.severity ?? 'block', NO_PARAMS), value: null }
+          : baseResult(state, rule, status, rule.severity ?? 'block', NO_PARAMS),
       );
     } finally {
       clearRow(state);

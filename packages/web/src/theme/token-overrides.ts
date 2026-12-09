@@ -135,7 +135,7 @@ export type ThemeTokenName =
  * A key that is not in the map is a token the host leaves to the sheet; removing a key on a later
  * call returns that token to what the sheet — or a brand, or the host's own inline style — said.
  */
-export type ThemeTokens = Readonly<Partial<Record<ThemeTokenName, string>>>;
+export type ThemeTokens = Readonly<Partial<Record<ThemeTokenName, string | undefined>>>;
 
 /** Why one entry was refused, named by the token and the value as it was passed. */
 export interface TokenOverrideRefusal {

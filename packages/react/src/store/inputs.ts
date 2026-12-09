@@ -36,13 +36,13 @@ export interface SessionInputs {
  * session was opened with except the artifact and the starting record.
  */
 export interface FormStoreOverrides {
-  readonly context?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   /** The host's 4-level overlay; a session that supplies it must not also supply `access`. */
-  readonly overlay?: AccessOverlay;
-  readonly access?: readonly AccessEntry[];
-  readonly redacted?: readonly FieldRef[];
-  readonly sessionWrites?: readonly FieldRef[];
-  readonly env?: EvaluationEnv;
+  readonly overlay?: AccessOverlay | undefined;
+  readonly access?: readonly AccessEntry[] | undefined;
+  readonly redacted?: readonly FieldRef[] | undefined;
+  readonly sessionWrites?: readonly FieldRef[] | undefined;
+  readonly env?: EvaluationEnv | undefined;
 }
 
 /**
@@ -62,7 +62,7 @@ export interface SessionMountInputs {
    * would make two renders of one record disagree. Every call must return an id that has not
    * named a row before; the engine refuses a session whose rows share one.
    */
-  readonly idFactory?: IdFactory;
+  readonly idFactory?: IdFactory | undefined;
   /**
    * The identity manifest a resumed record carries, keyed by array `fieldId`.
    *
@@ -71,15 +71,15 @@ export interface SessionMountInputs {
    * ones. Read once at mount, with `initialValues`, and checked against them: the engine refuses
    * a manifest that names an id twice or a count the record does not hold, `[IDENT-2.1.7]`.
    */
-  readonly rowManifest?: Readonly<Record<string, readonly string[]>>;
-  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
+  readonly rowManifest?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly optionSources?: Readonly<Record<string, OptionLoader>> | undefined;
   /** Creates one cancellation port per option page list; a host may supply its own. */
-  readonly cancellation?: () => CancellationPort;
+  readonly cancellation?: (() => CancellationPort) | undefined;
   /**
    * The host's timer for a search that waits for the reader to stop typing, `[MODEL-3.1.8]`.
    * A search attempted without one is refused before a loader is called.
    */
-  readonly defer?: QueryDefer;
+  readonly defer?: QueryDefer | undefined;
 }
 
 /**

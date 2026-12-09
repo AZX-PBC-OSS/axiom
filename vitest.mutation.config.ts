@@ -44,6 +44,7 @@ export default defineConfig({
       { find: /^@azx-pbc\/axiom-runtime\/messages$/, replacement: runtime('expr/messages.ts') },
       { find: /^@azx-pbc\/axiom-runtime\/docs$/, replacement: runtime('expr/builtin-docs.ts') },
       { find: /^@azx-pbc\/axiom-runtime\/evaluate$/, replacement: runtime('evaluate.ts') },
+      { find: /^@azx-pbc\/axiom-runtime\/describe$/, replacement: runtime('describe/index.ts') },
       { find: /^@azx-pbc\/axiom-runtime\/testing$/, replacement: runtime('testing.ts') },
       { find: /^@azx-pbc\/axiom-runtime\/lookup$/, replacement: runtime('lookup/index.ts') },
       { find: /^@azx-pbc\/axiom-runtime\/cache$/, replacement: runtime('cache/index.ts') },

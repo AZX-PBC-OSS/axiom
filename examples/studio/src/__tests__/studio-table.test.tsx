@@ -4,14 +4,15 @@ import { useReducer, useState } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';
-import type { AuthoringCommand, AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
 import { compilePreview, readDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
 import { documentNames, studioCopy } from '../copy.js';
 import { newColumn } from '../editor/table-columns.js';
 import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 import { Rail } from '../editor/Rail.js';
-import type { CommandOutcome } from '../studio/authoring.js';
+import { toCommandBatch } from '../studio/authoring.js';
+import type { CommandHandler } from '../studio/authoring.js';
 import { addTableFor, fieldTypeLabel } from '../editor/commands.js';
 import { StudioPreview } from '../preview-pane.js';
 import { timeWindowBooking } from '../fixtures/time-window-booking.js';
@@ -90,8 +91,8 @@ function RailHarness(props: {
 }): ReactElement {
   const [, bump] = useReducer((count: number) => count + 1, 0);
   const [outcome, setOutcome] = useState<string>('none');
-  const command = (intent: AuthoringCommand): CommandOutcome => {
-    const result = props.store.dispatch(intent);
+  const command: CommandHandler = (intent) => {
+    const result = props.store.dispatchAll(toCommandBatch(intent));
     setOutcome(result.ok ? 'ok' : result.refusal.detail);
     bump();
     return result.ok ? { accepted: true } : { accepted: false };

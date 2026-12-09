@@ -1,6 +1,7 @@
 import { canonicalHash, canonicalHashOwned, copyRestricted } from '../canonical/jcs.js';
 import { objectShapeViolation, prototypeOf, setOwn } from '../canonical/restricted.js';
 import { AxiomError } from '../model/errors.js';
+import { normalizeSealedReportFieldRefs } from '../model/normalize-report.js';
 import type { DatasetDigestMismatch } from '../lookup/digest.js';
 import type { CompiledSchema } from '../model/schema.js';
 import type { EvaluationReport, LookupTableDocument } from '../model/types.js';
@@ -118,7 +119,7 @@ export interface SubmissionEnvelope {
    * Omitted only for legacy rows migrated before schema v2 recorded authority; a host flushing a
    * row whose `principal` is absent or blank must refuse to adopt the ambient session.
    */
-  readonly principal?: string;
+  readonly principal?: string | undefined;
 }
 
 /** Where one submission sits in the device's queue. */
@@ -158,7 +159,7 @@ export interface ReclaimStaleRequest {
   /** Cutoff timestamp; only claims with `claimedAt < staleBefore` are reopened. */
   readonly staleBefore: string;
   /** When provided, only this submission is eligible; when omitted, all stale claims reopen. */
-  readonly submissionId?: string;
+  readonly submissionId?: string | undefined;
 }
 
 /**
@@ -197,7 +198,7 @@ export interface PublishRequest {
    * missing when a caller admits the artifact, which keeps reachability a property of the
    * artifact's rules rather than a second copy of that walk in the store.
    */
-  readonly datasets?: readonly LookupTableDocument[];
+  readonly datasets?: readonly LookupTableDocument[] | undefined;
 }
 
 /** A dataset a publication offered that the artifact does not pin. */
@@ -461,10 +462,12 @@ export function readSealedReport(value: unknown): SealedReportAdmission {
   }
   // Copy and validate every nested member through the restricted profile before sealing so the
   // admitted report is a clean plain tree detached from caller mutations, getters, symbols, or
-  // non-plain prototypes.
+  // non-plain prototypes. Normalize only explicit `FieldRef.rowKey: undefined` slots before
+  // copying so callers constructing typed `FieldRef` values under `exactOptionalPropertyTypes`
+  // round-trip without weakening `copyRestricted` for any other `undefined` property.
   let copied: unknown;
   try {
-    copied = copyRestricted(value);
+    copied = copyRestricted(normalizeSealedReportFieldRefs(value));
   } catch (error) {
     if (!(error instanceof AxiomError)) throw error;
     return { ok: false, refusal: refusalOf(error) };
@@ -685,7 +688,7 @@ export class MemoryOfflineStore implements OfflineStore {
     if (!admission.ok || admission.report.reportHash !== report.reportHash) return false;
     const held = this.reports.get(report.reportId);
     if (held !== undefined) return held.reportHash === report.reportHash;
-    this.reports.set(report.reportId, report);
+    this.reports.set(report.reportId, { ...report, report: admission.report });
     return true;
   }
 
@@ -704,7 +707,20 @@ export class MemoryOfflineStore implements OfflineStore {
 
   async enqueue(submission: SubmissionEnvelope): Promise<EnqueueOutcome> {
     if (this.submissions.has(submission.submissionId)) return 'existing';
-    this.submissions.set(submission.submissionId, submission);
+    const normalized: SubmissionEnvelope =
+      submission.principal === undefined
+        ? {
+            submissionId: submission.submissionId,
+            schemaId: submission.schemaId,
+            schemaVersion: submission.schemaVersion,
+            artifactSha256: submission.artifactSha256,
+            reportId: submission.reportId,
+            reportHash: submission.reportHash,
+            payload: submission.payload,
+            queuedAt: submission.queuedAt,
+          }
+        : submission;
+    this.submissions.set(submission.submissionId, normalized);
     return 'queued';
   }
 

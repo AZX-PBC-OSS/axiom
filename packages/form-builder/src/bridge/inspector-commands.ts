@@ -5,9 +5,25 @@ import type {
   AuthoringOption,
   FieldDeclarationSpec,
 } from '@azx-pbc/axiom-builder';
-import { assertNever } from '@azx-pbc/axiom-runtime';
-import { documentTextLocale, optionMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
+import {
+  authoredField,
+  documentTextLocale,
+  optionMessageKey,
+  ruleMessageKey,
+} from '@azx-pbc/axiom-builder';
+import { VALUE_BOUND_KIND_BY_PRIMITIVE } from '@azx-pbc/axiom-compiler';
+import type { ValueBoundKind } from '@azx-pbc/axiom-compiler';
+import {
+  INSTANT_PATTERN,
+  INTEGER_TEXT_PATTERN,
+  PLAIN_DATE_PATTERN,
+  TIME_PATTERN,
+  assertNever,
+  tryDecimalString,
+} from '@azx-pbc/axiom-runtime';
 import type { InspectorChange, PaletteValidationDraft } from '../inspector.js';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import type { ExpressionProblem, ValidationDraft, ValidationOperator } from '../rules/types.js';
 import { validationExpression } from '../rules/validation.js';
 import { catalogueEntry, textInLocale } from './catalogue.js';
@@ -55,9 +71,9 @@ export interface InspectorCommandNotes {
 /** Optional localisation overrides for `commandsForInspectorChange`. */
 export interface InspectorCommandOptions {
   /** Default sentences minted for newly declared `required`, length, or value bounds. */
-  readonly generatedText?: Partial<GeneratedDeclarationMessages> | undefined;
+  readonly generatedText?: DefinedPartial<GeneratedDeclarationMessages> | undefined;
   /** Sentences returned in `outcome.note` when a change produces no commands. */
-  readonly notes?: Partial<InspectorCommandNotes> | undefined;
+  readonly notes?: DefinedPartial<InspectorCommandNotes> | undefined;
 }
 
 const DEFAULT_GENERATED_TEXT: GeneratedDeclarationMessages = {
@@ -131,25 +147,67 @@ function setGeneratedMessage(
   };
 }
 
-/** Every declared field, at any depth, with its ancestor trail for minted message keys. */
-function findFieldWithTrail(
-  fields: readonly AuthoringField[],
-  fieldId: string,
-  prefix: readonly string[] = [],
-): { readonly field: AuthoringField; readonly trail: readonly string[] } | undefined {
-  for (const field of fields) {
-    const trail = [...prefix, field.fieldId];
-    if (field.fieldId === fieldId) return { field, trail };
-    const nested =
-      field.fields === undefined ? undefined : findFieldWithTrail(field.fields, fieldId, trail);
-    if (nested !== undefined) return nested;
-  }
-  return undefined;
-}
+type ValueBoundResolution =
+  | { readonly ok: true; readonly value: number | string }
+  | { readonly ok: false };
 
-/** Every declared field, at any depth. */
-function findField(fields: readonly AuthoringField[], fieldId: string): AuthoringField | undefined {
-  return findFieldWithTrail(fields, fieldId)?.field;
+/**
+ * Validates and normalises one `minimum` or `maximum` bound against the compiler-owned
+ * `VALUE_BOUND_KIND_BY_PRIMITIVE` registry, refusing spellings the field's primitive cannot hold.
+ */
+function resolveValueBound(
+  field: AuthoringField | undefined,
+  raw: number | string,
+): ValueBoundResolution {
+  if (field === undefined) return { ok: true, value: raw };
+  const kind: ValueBoundKind = VALUE_BOUND_KIND_BY_PRIMITIVE[field.primitive];
+  switch (kind) {
+    case 'none':
+      return { ok: false };
+    case 'integer': {
+      if (typeof raw === 'number') {
+        if (!Number.isSafeInteger(raw)) return { ok: false };
+        return { ok: true, value: raw === 0 ? 0 : raw };
+      }
+      const trimmed = raw.trim();
+      if (!INTEGER_TEXT_PATTERN.test(trimmed)) return { ok: false };
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed)) return { ok: false };
+      return { ok: true, value: parsed === 0 ? 0 : parsed };
+    }
+    case 'decimal': {
+      if (typeof raw === 'number') {
+        if (!Number.isFinite(raw)) return { ok: false };
+        if (Number.isSafeInteger(raw)) return { ok: true, value: raw === 0 ? 0 : raw };
+        // Restricted JSON rejects non-integer numbers; convert a finite JS float into canonical
+        // decimal text when it stays within the decimal budget.
+        const text = tryDecimalString(String(raw));
+        return text === undefined ? { ok: false } : { ok: true, value: text };
+      }
+      const canonical = tryDecimalString(raw.trim());
+      return canonical === undefined ? { ok: false } : { ok: true, value: canonical };
+    }
+    case 'date': {
+      if (typeof raw !== 'string') return { ok: false };
+      const trimmed = raw.trim();
+      return PLAIN_DATE_PATTERN.test(trimmed) ? { ok: true, value: trimmed } : { ok: false };
+    }
+    case 'instant': {
+      if (typeof raw !== 'string') return { ok: false };
+      const trimmed = raw.trim();
+      return INSTANT_PATTERN.test(trimmed) ? { ok: true, value: trimmed } : { ok: false };
+    }
+    case 'time': {
+      if (typeof raw !== 'string') return { ok: false };
+      const trimmed = raw.trim();
+      // Canonical local time omits `:00` seconds (`HH:MM` when seconds are zero, `HH:MM:SS` otherwise).
+      return TIME_PATTERN.test(trimmed) && (trimmed.length === 5 || !trimmed.endsWith(':00'))
+        ? { ok: true, value: trimmed }
+        : { ok: false };
+    }
+    default:
+      return assertNever(kind);
+  }
 }
 
 /** The rule editor's draft for one inspector validation. */
@@ -251,7 +309,19 @@ function boundCommands(
   notes: InspectorCommandNotes,
 ): InspectorOutcome {
   const { fieldId, bounds } = change;
-  const field = findField(document.fields, fieldId);
+  const field = authoredField(document, fieldId)?.field;
+  let resolvedMinimum: number | string | null | undefined = bounds.minimum;
+  if (bounds.minimum !== undefined && bounds.minimum !== null) {
+    const resolved = resolveValueBound(field, bounds.minimum);
+    if (!resolved.ok) return { commands: [], note: notes.unsupportedBound };
+    resolvedMinimum = resolved.value;
+  }
+  let resolvedMaximum: number | string | null | undefined = bounds.maximum;
+  if (bounds.maximum !== undefined && bounds.maximum !== null) {
+    const resolved = resolveValueBound(field, bounds.maximum);
+    if (!resolved.ok) return { commands: [], note: notes.unsupportedBound };
+    resolvedMaximum = resolved.value;
+  }
   const minLengthKey = field?.minLengthMessageKey || generatedKey(fieldId, 'minLength');
   const maxLengthKey = field?.maxLengthMessageKey || generatedKey(fieldId, 'maxLength');
   const minimumKey = field?.minimumMessageKey || generatedKey(fieldId, 'minimum');
@@ -277,20 +347,20 @@ function boundCommands(
           }),
     ...(bounds.minItems === undefined ? {} : { minItems: bounds.minItems }),
     ...(bounds.maxItems === undefined ? {} : { maxItems: bounds.maxItems }),
-    ...(bounds.minimum === undefined
+    ...(resolvedMinimum === undefined
       ? {}
-      : bounds.minimum === null
+      : resolvedMinimum === null
         ? { minimum: null, minimumMessageKey: null }
         : {
-            minimum: bounds.minimum,
+            minimum: resolvedMinimum,
             minimumMessageKey: minimumKey,
           }),
-    ...(bounds.maximum === undefined
+    ...(resolvedMaximum === undefined
       ? {}
-      : bounds.maximum === null
+      : resolvedMaximum === null
         ? { maximum: null, maximumMessageKey: null }
         : {
-            maximum: bounds.maximum,
+            maximum: resolvedMaximum,
             maximumMessageKey: maximumKey,
           }),
   };
@@ -311,15 +381,15 @@ function boundCommands(
     messages.push(setGeneratedMessage(maxLengthKey, 'maxLength', locale, generatedText));
   }
   if (
-    bounds.minimum !== undefined &&
-    bounds.minimum !== null &&
+    resolvedMinimum !== undefined &&
+    resolvedMinimum !== null &&
     !hasMessageInLocale(document, minimumKey, locale)
   ) {
     messages.push(setGeneratedMessage(minimumKey, 'minimum', locale, generatedText));
   }
   if (
-    bounds.maximum !== undefined &&
-    bounds.maximum !== null &&
+    resolvedMaximum !== undefined &&
+    resolvedMaximum !== null &&
     !hasMessageInLocale(document, maximumKey, locale)
   ) {
     messages.push(setGeneratedMessage(maximumKey, 'maximum', locale, generatedText));
@@ -330,8 +400,8 @@ function boundCommands(
     bounds.maxLength !== undefined ||
     bounds.minItems !== undefined ||
     bounds.maxItems !== undefined ||
-    bounds.minimum !== undefined ||
-    bounds.maximum !== undefined;
+    resolvedMinimum !== undefined ||
+    resolvedMaximum !== undefined;
 
   if (!applied) {
     return { commands: [], note: notes.unsupportedBound };
@@ -357,18 +427,15 @@ export function commandsForInspectorChange(
   locale: string,
   options?: InspectorCommandOptions,
 ): InspectorOutcome {
-  const generatedText: GeneratedDeclarationMessages = {
-    ...DEFAULT_GENERATED_TEXT,
-    ...options?.generatedText,
-  };
-  const notes: InspectorCommandNotes = {
-    ...DEFAULT_NOTES,
-    ...options?.notes,
-  };
+  const generatedText: GeneratedDeclarationMessages = mergeDefined(
+    DEFAULT_GENERATED_TEXT,
+    options?.generatedText,
+  );
+  const notes: InspectorCommandNotes = mergeDefined(DEFAULT_NOTES, options?.notes);
 
   switch (change.kind) {
     case 'text': {
-      const field = findField(document.fields, change.fieldId);
+      const field = authoredField(document, change.fieldId)?.field;
       const commands: AuthoringCommand[] = [];
       if (field !== undefined) {
         if (change.member === 'help' && field.descriptionKey !== change.messageKey) {
@@ -394,7 +461,7 @@ export function commandsForInspectorChange(
       return { commands };
     }
     case 'translations': {
-      const field = findField(document.fields, change.fieldId);
+      const field = authoredField(document, change.fieldId)?.field;
       const commands: AuthoringCommand[] = [];
       let descriptionKey = field?.descriptionKey;
       let placeholderKey = field?.placeholderKey;
@@ -475,7 +542,7 @@ export function commandsForInspectorChange(
           ],
         };
       }
-      const field = findField(document.fields, change.fieldId);
+      const field = authoredField(document, change.fieldId)?.field;
       const key =
         change.messageKey || field?.requiredMessageKey || generatedKey(change.fieldId, 'required');
       const commands: AuthoringCommand[] = [
@@ -491,7 +558,7 @@ export function commandsForInspectorChange(
       return { commands };
     }
     case 'options': {
-      const found = findFieldWithTrail(document.fields, change.fieldId);
+      const found = authoredField(document, change.fieldId);
       if (found === undefined) {
         return { commands: [], note: notes.missingField };
       }
@@ -550,7 +617,7 @@ export function commandsForInspectorChange(
       return { commands };
     }
     case 'optionMove': {
-      const field = findField(document.fields, change.fieldId);
+      const field = authoredField(document, change.fieldId)?.field;
       if (field === undefined) {
         return { commands: [], note: notes.missingField };
       }
@@ -579,7 +646,7 @@ export function commandsForInspectorChange(
         commands: [{ kind: 'setSignatureCovers', fieldId: change.fieldId, covers: change.covers }],
       };
     case 'money': {
-      const field = findField(document.fields, change.fieldId);
+      const field = authoredField(document, change.fieldId)?.field;
       if (field === undefined) return { commands: [], note: notes.missingField };
       return {
         commands: [

@@ -21,6 +21,11 @@ export interface RuleEvaluation {
   readonly results: readonly RuleResult[];
   readonly gate?: { readonly gateId: string; readonly report: GateReport };
   readonly screen?: { readonly screenId: string; readonly report: ScreenReport };
+  /**
+   * Sideband tracking the rule results produced while a `defaultCompute` companion override was
+   * active (`RULES-2.1.8`). Stays off sealed `RuleResult` to preserve `reportHash` stability.
+   */
+  readonly overridden?: ReadonlySet<RuleResult>;
 }
 
 /**

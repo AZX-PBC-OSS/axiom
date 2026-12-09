@@ -13,6 +13,7 @@ export {
   THEME_SCHEMES,
   applyBrandAccent,
   applyTheme,
+  clearTheme,
 } from './presets.js';
 export type {
   AccentBrand,

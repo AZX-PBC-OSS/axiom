@@ -85,6 +85,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
     if (stated.length > 1) {
       diagnostics.push({
         code: 'MESSAGE_LOCALE',
+        localeReason: 'undeclared_multi_locale',
         path: '$.locales',
         detail: `the catalogue states ${quotedList(stated)}, but the document declares no \`locales\` and no \`defaultLocale\`; declare both: \`locales\` is the set every entry is complete in, and \`defaultLocale\` is the one a renderer shows`,
       });
@@ -111,6 +112,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
     if (!isLocaleTag(locale)) {
       diagnostics.push({
         code: 'MESSAGE_LOCALE',
+        localeReason: 'invalid_tag',
         path: at,
         locale,
         detail: `\`${locale}\` is not a locale tag; write a language, an optional script and an optional region, as \`pt-BR\` or \`es-419\``,
@@ -121,6 +123,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
     if (canonical === locale) return;
     diagnostics.push({
       code: 'MESSAGE_LOCALE',
+      localeReason: 'non_canonical_tag',
       path: at,
       locale,
       expected: canonical,
@@ -131,6 +134,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
   if (defaultLocale !== undefined && !locales.has(defaultLocale)) {
     diagnostics.push({
       code: 'MESSAGE_LOCALE',
+      localeReason: 'default_not_declared',
       path: '$.defaultLocale',
       locale: defaultLocale,
       detail: `default locale \`${defaultLocale}\` is not one of the declared locales (${list}); write \`defaultLocale\` as one of them`,
@@ -145,6 +149,7 @@ export function localeDiagnostics(document: Record<string, unknown>): readonly S
       // repeat the same location and code, leaving a repair loop with four identical findings.
       diagnostics.push({
         code: 'MESSAGE_LOCALE',
+        localeReason: 'missing_translation',
         path: catalogueLocation(document, key),
         messageKey: key,
         detail: `message \`${boundedDiagnosticLabel(key)}\` has no ${quotedList(missing)} ${
@@ -207,6 +212,7 @@ function catalogueKeyDiagnostics(
       if (typeof carried === 'string' && carried !== locale) {
         diagnostics.push({
           code: 'MESSAGE_LOCALE',
+          localeReason: 'carried_locale_mismatch',
           path: at,
           messageKey: key,
           locale: carried,
@@ -215,10 +221,22 @@ function catalogueKeyDiagnostics(
         });
       }
     }
+    if (!isLocaleTag(locale)) {
+      diagnostics.push({
+        code: 'MESSAGE_LOCALE',
+        localeReason: 'invalid_tag',
+        path: at,
+        messageKey: key,
+        locale,
+        detail: `locale key \`${boundedDiagnosticLabel(locale)}\` is not a locale tag; write a language, an optional script and an optional region, as \`pt-BR\` or \`es-419\``,
+      });
+      continue;
+    }
     const canonical = canonicalLocale(locale);
     if (locale !== canonical) {
       diagnostics.push({
         code: 'MESSAGE_LOCALE',
+        localeReason: 'non_canonical_tag',
         path: at,
         messageKey: key,
         locale,
@@ -232,6 +250,7 @@ function catalogueKeyDiagnostics(
     if (declared === undefined || declared.locales.has(locale)) continue;
     diagnostics.push({
       code: 'MESSAGE_LOCALE',
+      localeReason: 'undeclared_locale',
       path: at,
       messageKey: key,
       locale,

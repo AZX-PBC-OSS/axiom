@@ -4,6 +4,7 @@ import type { ParseDraft } from './readers.js';
 import {
   draft,
   fail,
+  hasDefinedOwn,
   narrowLocale,
   onlyMembers,
   readIdentifier,
@@ -12,7 +13,6 @@ import {
   readLiteral,
   readMessageKeyValue,
   readNodePath,
-  readOptionalInteger,
   readOptionCode,
   readPath,
   readRecord,
@@ -119,7 +119,7 @@ export function parseCommand(value: unknown): CommandParse {
       const code = readOptionCode(draftIn, command['code'], '#.code');
       // The three-state edit every spec states: absent is a refused command, `null` clears the
       // availability, and an object replaces it.
-      const availability = Object.hasOwn(command, 'availability')
+      const availability = hasDefinedOwn(command, 'availability')
         ? command['availability'] === null
           ? null
           : readOptionAvailability(draftIn, command['availability'], '#.availability')
@@ -137,7 +137,7 @@ export function parseCommand(value: unknown): CommandParse {
       onlyMembers(draftIn, command, ['kind', 'fieldId', 'code', 'index'], '#');
       const fieldId = readIdentifier(draftIn, command, 'fieldId', '#');
       const code = readOptionCode(draftIn, command['code'], '#.code');
-      const index = readOptionalInteger(draftIn, command, 'index', '#');
+      const index = readInteger(draftIn, command, 'index', '#');
       if (fieldId === undefined || code === undefined || index === undefined) {
         return finish(draftIn, undefined);
       }
@@ -176,7 +176,7 @@ export function parseCommand(value: unknown): CommandParse {
     case 'setRuleSuggests': {
       onlyMembers(draftIn, command, ['kind', 'ruleId', 'suggests'], '#');
       const ruleId = readIdentifier(draftIn, command, 'ruleId', '#');
-      const suggests = Object.hasOwn(command, 'suggests')
+      const suggests = hasDefinedOwn(command, 'suggests')
         ? command['suggests'] === null
           ? null
           : readSuggestionList(draftIn, command, 'suggests', '#')

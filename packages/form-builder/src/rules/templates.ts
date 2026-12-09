@@ -1,4 +1,5 @@
 import type { ExprDiagnostic } from '@azx-pbc/axiom-compiler';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type {
   CallNode,
   CompareNode,
@@ -8,6 +9,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { conditionExpression } from './condition.js';
 import {
+  compileGuardSource,
   compileSource,
   fieldById,
   fieldPath,
@@ -119,14 +121,14 @@ type RuleTarget =
   | { readonly kind: 'section'; readonly sectionId: string };
 
 interface BaseRuleDraft {
-  readonly ruleId?: string;
-  readonly messageKey?: string;
+  readonly ruleId?: string | undefined;
+  readonly messageKey?: string | undefined;
 }
 
 interface RequireRuleDraft extends BaseRuleDraft {
   readonly template: 'require';
   readonly fieldId: string;
-  readonly condition?: ConditionDraft;
+  readonly condition?: ConditionDraft | undefined;
 }
 
 interface ShowHideRuleDraft extends BaseRuleDraft {
@@ -156,14 +158,14 @@ interface CalculateFormulaRuleDraft extends BaseRuleDraft {
   readonly fieldId: string;
   readonly source: string;
   /** Companion override field; when set, emits a `defaultCompute` rule instead of `compute`. */
-  readonly overrideFieldId?: string;
+  readonly overrideFieldId?: string | undefined;
 }
 
 interface CheckRuleDraft extends BaseRuleDraft {
   readonly template: 'check';
   readonly validation: ValidationDraft;
   /** Verdict severity when the check fails; defaults to `'block'`. */
-  readonly severity?: RuleSeverity;
+  readonly severity?: RuleSeverity | undefined;
 }
 
 interface NoDuplicateRuleDraft extends BaseRuleDraft {
@@ -171,7 +173,7 @@ interface NoDuplicateRuleDraft extends BaseRuleDraft {
   readonly tableFieldId: string;
   readonly columnFieldId: string;
   /** Verdict severity when a duplicate is found; defaults to `'block'`. */
-  readonly severity?: RuleSeverity;
+  readonly severity?: RuleSeverity | undefined;
 }
 
 interface BlockSubmissionRuleDraft extends BaseRuleDraft {
@@ -185,9 +187,9 @@ interface ChooseFromTableRuleDraft extends BaseRuleDraft {
   readonly fieldId: string;
   readonly tableId: string;
   readonly keyFieldIds: readonly string[];
-  readonly outputColumnId?: string;
+  readonly outputColumnId?: string | undefined;
   /** Verdict severity when no row matches; defaults to `'block'`. */
-  readonly severity?: RuleSeverity;
+  readonly severity?: RuleSeverity | undefined;
 }
 
 /** Every draft the rule builder edits. */
@@ -213,23 +215,23 @@ interface EmittedGateItem {
 interface EmittedGate {
   readonly items: readonly EmittedGateItem[];
   readonly hard: boolean;
-  readonly activeWhen?: string;
+  readonly activeWhen?: string | undefined;
 }
 
 /** A rule ready for the host's add-rule command. */
 export interface EmittedRule {
-  readonly ruleId?: string;
+  readonly ruleId?: string | undefined;
   readonly kind: RuleKind;
   readonly scope: RuleScope;
   readonly evaluateOn: 'client';
   readonly expr: string;
-  readonly exprNode?: ExprNode;
-  readonly fieldId?: string;
-  readonly fieldIds?: readonly string[];
-  readonly overrideFieldId?: string;
-  readonly messageKey?: string;
-  readonly severity?: RuleSeverity;
-  readonly gate?: EmittedGate;
+  readonly exprNode?: ExprNode | undefined;
+  readonly fieldId?: string | undefined;
+  readonly fieldIds?: readonly string[] | undefined;
+  readonly overrideFieldId?: string | undefined;
+  readonly messageKey?: string | undefined;
+  readonly severity?: RuleSeverity | undefined;
+  readonly gate?: EmittedGate | undefined;
 }
 
 /** Why a draft is not ready to commit. */
@@ -256,11 +258,29 @@ export interface RuleBuild {
 interface RuleShape {
   readonly kind: RuleKind;
   readonly scope: RuleScope;
-  readonly fieldId?: string;
-  readonly fieldIds?: readonly string[];
-  readonly overrideFieldId?: string;
-  readonly severity?: RuleSeverity;
-  readonly gate?: EmittedGate;
+  readonly fieldId?: string | undefined;
+  readonly fieldIds?: readonly string[] | undefined;
+  readonly overrideFieldId?: string | undefined;
+  readonly severity?: RuleSeverity | undefined;
+  readonly gate?: EmittedGate | undefined;
+}
+
+/** Whether a rule kind's `expr` is a boolean guard rather than an arbitrary value expression. */
+function isGuardRuleKind(kind: RuleKind): boolean {
+  switch (kind) {
+    case 'validate':
+    case 'visible':
+    case 'required':
+    case 'enabled':
+    case 'gate':
+    case 'screen':
+      return true;
+    case 'compute':
+    case 'defaultCompute':
+      return false;
+    default:
+      return assertNever(kind);
+  }
 }
 
 /**
@@ -536,7 +556,7 @@ function buildGate(draft: BlockSubmissionRuleDraft, context: RuleContext): RuleB
     hard: draft.hard,
     items: [{ itemId: 'i_1', expr: printed.source, messageKey }],
   };
-  const itemCheck = compileSource(printed.source, context);
+  const itemCheck = compileGuardSource(printed.source, context);
   const ruleTrue = literalTrue();
   const built = finish(
     {
@@ -682,7 +702,7 @@ function notBuilt(problems: readonly RuleProblem[]): RuleBuild {
 }
 
 function finish(
-  shape: RuleShape & { readonly messageKey?: string },
+  shape: RuleShape & { readonly messageKey?: string | undefined },
   node: ExprNode | undefined,
   context: RuleContext,
   problems: readonly RuleProblem[],
@@ -699,7 +719,9 @@ function finish(
       ready: false,
     };
   }
-  const check = compileSource(printed.source, context);
+  const check = isGuardRuleKind(shape.kind)
+    ? compileGuardSource(printed.source, context)
+    : compileSource(printed.source, context);
   const rule: EmittedRule = {
     ...(ruleId === undefined || ruleId.length === 0 ? {} : { ruleId }),
     kind: shape.kind,

@@ -1,4 +1,4 @@
-import { moneyAmountText } from '@azx-pbc/axiom-runtime';
+import { isRecord, moneyAmountText } from '@azx-pbc/axiom-runtime';
 import type { ExprNode } from '@azx-pbc/axiom-runtime';
 import { parseSource, sourceOf } from './expression.js';
 import type { ReadableRule, RuleContext } from './types.js';
@@ -238,20 +238,20 @@ function literalText(node: Extract<ExprNode, { kind: 'literal' }>): string {
     case 'string':
       return typeof node.value === 'string' ? JSON.stringify(node.value) : String(node.value);
     case 'money':
-      if (
-        typeof node.value === 'object' &&
-        node.value !== null &&
-        'currency' in node.value &&
-        'minor' in node.value &&
-        'scale' in node.value &&
-        typeof node.value.currency === 'string' &&
-        typeof node.value.minor === 'string' &&
-        typeof node.value.scale === 'number'
-      ) {
-        // Money carries minor units and the scale they are read at, so the sentence states the
-        // amount the author typed (`10.50`), never the raw integer (`1050`).
-        const amount = moneyAmountText(node.value.minor, node.value.scale);
-        return `${node.value.currency} ${amount ?? node.value.minor}`;
+      if (isRecord(node.value)) {
+        const currency = node.value['currency'];
+        const minor = node.value['minor'];
+        const scale = node.value['scale'];
+        if (
+          typeof currency === 'string' &&
+          typeof minor === 'string' &&
+          typeof scale === 'number'
+        ) {
+          // Money carries minor units and the scale they are read at, so the sentence states the
+          // amount the author typed (`10.50`), never the raw integer (`1050`).
+          const amount = moneyAmountText(minor, scale);
+          return `${currency} ${amount ?? minor}`;
+        }
       }
       return 'money';
     case 'null':

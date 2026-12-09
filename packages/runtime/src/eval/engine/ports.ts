@@ -20,6 +20,28 @@ import type { OptionDomains } from '../options.js';
 export type IdFactory = () => string;
 
 /**
+ * Structural cancellation signal backed by the host platform's real `AbortSignal`, ES2022 and
+ * Hermes-safe with zero DOM globals.
+ *
+ * When a host provides `globalThis.AbortController` (browsers, Node, React Native), the runtime's
+ * cancellation port attaches that controller's own `AbortSignal` so callers can forward it
+ * directly to `fetch(url, { signal })` or native cancellation hooks. On a bare Hermes runtime
+ * without `AbortController`, the optional `abortSignal` member is omitted (`undefined`) rather
+ * than replaced by a fake wrapper object.
+ */
+export interface HostAbortSignal {
+  readonly aborted: boolean;
+  /** The reason the platform records for the abort, when it reports one. */
+  readonly reason?: unknown;
+  addEventListener(
+    type: 'abort',
+    listener: () => void,
+    options?: boolean | { readonly once?: boolean },
+  ): void;
+  removeEventListener(type: 'abort', listener: () => void, options?: boolean): void;
+}
+
+/**
  * One cancellable request's abort state, `[DATA-5.1.2]`.
  *
  * The shape is structural on purpose: a browser host may wrap an `AbortController`, a React
@@ -28,6 +50,11 @@ export type IdFactory = () => string;
  */
 export interface CancellationSignal {
   readonly aborted: boolean;
+  /**
+   * The host platform's real `AbortSignal` backing this cancellation signal when
+   * `globalThis.AbortController` is available; `undefined` on a bare Hermes host without one.
+   */
+  readonly abortSignal?: HostAbortSignal | undefined;
   /** Registers a listener for the abort; returns its release, and runs it at once if aborted. */
   onAbort(listener: () => void): () => void;
   /** Aborts this signal. The port that handed it out forgets it. */
@@ -54,8 +81,8 @@ export interface EvaluationObserver {
 
 /** The ports one session accepts, `[ENGINE-1.1.2]`. */
 export interface EnginePorts {
-  readonly idFactory?: IdFactory;
-  readonly observer?: EvaluationObserver;
+  readonly idFactory?: IdFactory | undefined;
+  readonly observer?: EvaluationObserver | undefined;
   /**
    * Reports a listener that threw while being notified. The commit is not rolled back — the
    * listener is the host's code — so this is where a host logs or counts the failure. Without
@@ -63,7 +90,7 @@ export interface EnginePorts {
    * the first failure is thrown, and the writes that aborted emission had queued are abandoned
    * with it rather than adopted by a later call.
    */
-  readonly onListenerError?: (error: unknown, bindingKey: string) => void;
+  readonly onListenerError?: ((error: unknown, bindingKey: string) => void) | undefined;
   /**
    * The option domain a host has loaded for each binding, `[MODEL-3.1.8]`.
    *
@@ -72,5 +99,5 @@ export interface EnginePorts {
    * state: the engine keeps no page, cursor or error of its own, and a host that has loaded a
    * page opens the session with the map that includes it.
    */
-  readonly optionDomains?: OptionDomains;
+  readonly optionDomains?: OptionDomains | undefined;
 }

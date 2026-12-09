@@ -7,7 +7,7 @@ import type {
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
 import { commandsForRule } from '@azx-pbc/axiom-form-builder';
-import type { EmittedRule } from '@azx-pbc/axiom-form-builder';
+import type { EmittedRule, RuleCommandOptions } from '@azx-pbc/axiom-form-builder';
 import { documentLocales } from './translations.js';
 
 /**
@@ -29,8 +29,12 @@ export {
 } from '@azx-pbc/axiom-form-builder';
 
 /** Single-command convenience wrapper over `commandsForRule` for Studio's rule commit handler. */
-export function commandForEmittedRule(rule: EmittedRule, message: string): AuthoringCommand {
-  return commandsForRule(rule, message)[0];
+export function commandForEmittedRule(
+  rule: EmittedRule,
+  message: string,
+  options?: RuleCommandOptions,
+): AuthoringCommand {
+  return commandsForRule(rule, message, options)[0];
 }
 
 /** The text of one message key in `locale`, falling back to the document's default. */

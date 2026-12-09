@@ -39,9 +39,9 @@ import { translationGaps } from '../i18n/gaps.js';
 /** What a caller may supply that the document does not derive. */
 export interface CardContext {
   /** The published baseline, so a card states whether its declaration is immutable. */
-  readonly published?: PublishedBaseline;
+  readonly published?: PublishedBaseline | undefined;
   /** The diagnostics to distribute; the store's `getState().diagnostics` is the source. */
-  readonly diagnostics?: readonly SchemaDiagnostic[];
+  readonly diagnostics?: readonly SchemaDiagnostic[] | undefined;
 }
 
 /** One declaration as a card. */

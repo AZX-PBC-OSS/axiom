@@ -156,8 +156,9 @@ function fieldValueOf(source: ValueSource): FieldValue {
     }
     case 'media_ref':
     case 'signature_ref': {
-      if (!isRecord(resolved)) return { kind: 'opaque', value: resolved };
-      const id = resolved['id'];
+      const raw: unknown = resolved;
+      if (!isRecord(raw)) return { kind: 'opaque', value: resolved };
+      const id = raw['id'];
       return typeof id === 'string'
         ? { kind: 'reference', id }
         : { kind: 'opaque', value: resolved };

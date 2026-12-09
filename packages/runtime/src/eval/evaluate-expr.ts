@@ -113,81 +113,76 @@ export function evaluateExpr(
   env: EvaluationEnv = {},
 ): ExprEvaluation {
   assertExpressionReceipt(compiled);
-  // A guard reads declared datasets through the same port a schema evaluation does, and this
-  // door does not construct `Evaluation` (which is where the other doors read it), so the port
-  // is checked here: a partial one would otherwise fail inside the first `in_set` or `lookup`
-  // call rather than at the call that supplied it.
-  if (env.lookup !== undefined) toLookupPort(env.lookup, '$.lookup');
-  const declarations: ExpressionDeclarations = compiled.declarations;
-  // A guard reads its context through the same door a schema evaluation does: the record is
-  // closed by the declared roots, so a root nested under its first segment is refused at
-  // `$.context.<key>` rather than read as absent and reported `UNKNOWN` with no cause. The
-  // check throws here, as `evaluate()` does for the same malformed input.
-  const context = toEvaluationContext(
-    declarations.context === undefined ? {} : { context: declarations.context },
-    input.context,
-  );
-  const checkedInput: EvaluationInput = {
-    ...input,
-    ...(context === undefined ? {} : { context }),
-    // A guard reads the same session value a form reads: the reference this session wrote is no
-    // longer the server's redaction, while every sibling and enclosing payload stays withheld.
-    ...(input.redacted === undefined
-      ? {}
-      : {
-          redacted: stillRedacted(declarations.fields ?? [], input.redacted, input.sessionWrites),
-        }),
-  };
-  const index = declarationIndex(declarations);
   const diagnostics: Diagnostic[] = [];
-  const columnsOf = declaredColumnsOf(env.lookup);
-  const reader = new RecordReader(
-    {
-      fieldsByPath: index.fieldsByPath,
-      contextRoots: index.contextRoots,
-      // A guard reads the reserved roots from the environment and the declarations it was
-      // compiled against, exactly as a rule inside a schema does.
-      reservedRoots: reservedContextValues(env.recordDate, declarations.schemaVersion),
-    },
-    checkedInput,
-    createAccessWindow(declarations.fields ?? [], checkedInput, env),
-    new Set(env.capabilities ?? []),
-    (code, fieldId) => {
-      const doc = diagnosticDoc(code);
-      diagnostics.push({ code, severity: doc.severity, messageKey: doc.messageKey, fieldId });
-    },
-    // A guard is evaluated outside any schema's rules, so no `visible` rule can hide a
-    // field from it.
-    NO_VISIBLE_RULES,
-  );
-  const evaluator = new ExpressionEvaluator(
-    reader,
-    {
-      port: env.lookup,
-      ...(columnsOf === undefined ? {} : { columnsOf }),
-      recordDate: env.recordDate,
-      // A guard result is not an evaluation report, so a resolved hit's provenance has no
-      // destination here; the caller that needs seven-year provenance evaluates the rule in
-      // a report. A table the call could not resolve is still reported.
-      recordProvenance: () => undefined,
-      recordStaleData: (tableId, reason) => {
-        const doc = diagnosticDoc('STALE_DATA');
-        diagnostics.push({
-          code: 'STALE_DATA',
-          severity: doc.severity,
-          messageKey: doc.messageKey,
-          params: { tableId, reason },
-        });
-      },
-    },
-    undefined,
-    evaluationBudget(
-      declaredRowCount(declarations.fields, checkedInput.values) +
-        contextRowCount(declarations.context?.roots, checkedInput.context),
-      1,
-    ),
-  );
   try {
+    // Boundary validation (lookup port, closed context roots, access window) runs inside the same
+    // catch as expression execution so expected boundary refusals fold into `{ kind: 'failed' }`
+    // while a corrupt expression artifact still throws `TypeError` above.
+    if (env.lookup !== undefined) toLookupPort(env.lookup, '$.lookup');
+    const declarations: ExpressionDeclarations = compiled.declarations;
+    const context = toEvaluationContext(
+      declarations.context === undefined ? {} : { context: declarations.context },
+      input.context,
+    );
+    const checkedInput: EvaluationInput = {
+      ...input,
+      ...(context === undefined ? {} : { context }),
+      // A guard reads the same session value a form reads: the reference this session wrote is no
+      // longer the server's redaction, while every sibling and enclosing payload stays withheld.
+      ...(input.redacted === undefined
+        ? {}
+        : {
+            redacted: stillRedacted(declarations.fields ?? [], input.redacted, input.sessionWrites),
+          }),
+    };
+    const index = declarationIndex(declarations);
+    const columnsOf = declaredColumnsOf(env.lookup);
+    const reader = new RecordReader(
+      {
+        fieldsByPath: index.fieldsByPath,
+        contextRoots: index.contextRoots,
+        // A guard reads the reserved roots from the environment and the declarations it was
+        // compiled against, exactly as a rule inside a schema does.
+        reservedRoots: reservedContextValues(env.recordDate, declarations.schemaVersion),
+      },
+      checkedInput,
+      createAccessWindow(declarations.fields ?? [], checkedInput, env),
+      new Set(env.capabilities ?? []),
+      (code, fieldId) => {
+        const doc = diagnosticDoc(code);
+        diagnostics.push({ code, severity: doc.severity, messageKey: doc.messageKey, fieldId });
+      },
+      // A guard is evaluated outside any schema's rules, so no `visible` rule can hide a
+      // field from it.
+      NO_VISIBLE_RULES,
+    );
+    const evaluator = new ExpressionEvaluator(
+      reader,
+      {
+        port: env.lookup,
+        ...(columnsOf === undefined ? {} : { columnsOf }),
+        recordDate: env.recordDate,
+        // A guard result is not an evaluation report, so a resolved hit's provenance has no
+        // destination here; the caller that needs seven-year provenance evaluates the rule in
+        // a report. A table the call could not resolve is still reported.
+        recordProvenance: () => undefined,
+        recordStaleData: (tableId, reason) => {
+          const doc = diagnosticDoc('STALE_DATA');
+          diagnostics.push({
+            code: 'STALE_DATA',
+            severity: doc.severity,
+            messageKey: doc.messageKey,
+            params: { tableId, reason },
+          });
+        },
+      },
+      undefined,
+      evaluationBudget(
+        declaredRowCount(declarations.fields, checkedInput.values) +
+          contextRowCount(declarations.context?.roots, checkedInput.context),
+        1,
+      ),
+    );
     // One standalone expression is one rule's worth of work, so its allowance is the
     // per-rule allowance and the pass ceiling is not separately reachable here.
     evaluator.beginRule();

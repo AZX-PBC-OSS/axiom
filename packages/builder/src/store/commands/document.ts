@@ -1,3 +1,4 @@
+import { isReservedContextRoot, toContextRootKey } from '@azx-pbc/axiom-runtime';
 import type { OnHidePolicy } from '@azx-pbc/axiom-runtime';
 import type { TranslationEntry } from '../../i18n/translations.js';
 import type {
@@ -10,6 +11,7 @@ import type { ParseDraft } from './readers.js';
 import {
   ON_HIDE_POLICIES,
   fail,
+  hasDefinedOwn,
   narrowLocale,
   onlyMembers,
   readChoice,
@@ -20,19 +22,11 @@ import {
   readItemDeclaration,
   readLiteral,
   readLocale,
-  readMessageKey,
+  readMessageKeyValue,
   readOptionalChoice,
   readRecord,
 } from './readers.js';
 import { FIELD_PRIMITIVES } from './field.js';
-
-/** The reserved context roots `CTX-1.2.1` forbids declaring. */
-const RESERVED_CONTEXT_ROOTS: ReadonlySet<string> = new Set([
-  'record_date',
-  'schema_version',
-  'context.record_date',
-  'context.schema_version',
-]);
 
 const DOTTED_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/u;
 
@@ -53,7 +47,7 @@ export function readContextRootPath(
     );
     return undefined;
   }
-  if (RESERVED_CONTEXT_ROOTS.has(value)) {
+  if (isReservedContextRoot(toContextRootKey(value))) {
     fail(
       draftIn,
       path,
@@ -84,7 +78,7 @@ export function readContextRootSpec(
     'required',
     'optional',
   ] as const);
-  const items = Object.hasOwn(root, 'items')
+  const items = hasDefinedOwn(root, 'items')
     ? readItemDeclaration(draftIn, root['items'], `${path}.items`)
     : undefined;
   // A host fact is read against its declared domain, so a `money`, `quantity` or `duration` root
@@ -232,7 +226,7 @@ export function readTranslations(
     const record = readRecord(draftIn, entry, at, 'a translation entry');
     if (record === undefined) return;
     onlyMembers(draftIn, record, ['messageKey', 'locale', 'text'], at);
-    const messageKey = readMessageKey(draftIn, record, 'messageKey', at);
+    const messageKey = readMessageKeyValue(draftIn, record['messageKey'], `${at}.messageKey`);
     const locale = readLocale(draftIn, record, 'locale', at);
     const text = readLiteral(draftIn, record, 'text', at);
     if (messageKey === undefined || locale === undefined || text === undefined) return;

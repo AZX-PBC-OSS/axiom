@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type { Context } from 'react';
 import type { FormCandidate, FormStore } from './form-store.js';
+import type { RevealCoordinator } from './store/reveal-coordinator.js';
 import type { WizardCursor } from './store/wizard-cursor.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } } | undefined;
@@ -33,6 +34,7 @@ export interface FormSession {
   readonly store: FormStore;
   readonly candidate: FormCandidate;
   readonly wizard: WizardCursor;
+  readonly reveal: RevealCoordinator;
 }
 
 export const FormContext: Context<FormSession | null> = createContext<FormSession | null>(null);

@@ -1,7 +1,7 @@
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { createEmptySchema } from '@azx-pbc/axiom-builder';
 import { assertNever, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
-import { applyTheme } from '@azx-pbc/axiom-web';
+import { applyTheme, clearTheme } from '@azx-pbc/axiom-web';
 import type { ThemeDensity, ThemeScheme } from '@azx-pbc/axiom-web';
 import { useEffect, useMemo, useState } from 'react';
 import { studioCopy } from '../copy.js';
@@ -115,24 +115,15 @@ export function useStudioSurface(): StudioSurfaceState {
   const [recoverySaveFailed, setRecoverySaveFailed] = useState(false);
 
   useEffect(() => {
-    const root = globalThis.document.documentElement;
-    const previousScheme = root.getAttribute('data-ax-scheme');
-    const previousDensity = root.getAttribute('data-ax-density');
-    const previousDensityMirror = root.getAttribute('data-density');
-    // Restoring the host's own axes on unmount keeps this page a guest on the document root.
-    return () => {
-      if (previousScheme === null) root.removeAttribute('data-ax-scheme');
-      else root.setAttribute('data-ax-scheme', previousScheme);
-      if (previousDensity === null) root.removeAttribute('data-ax-density');
-      else root.setAttribute('data-ax-density', previousDensity);
-      if (previousDensityMirror === null) root.removeAttribute('data-density');
-      else root.setAttribute('data-density', previousDensityMirror);
-    };
-  }, []);
-
-  useEffect(() => {
     applyTheme(globalThis.document.documentElement, { scheme, density });
   }, [scheme, density]);
+
+  useEffect(() => {
+    // Releasing theme ownership on unmount restores prior host axes while preserving any later host writes.
+    return () => {
+      clearTheme(globalThis.document.documentElement);
+    };
+  }, []);
 
   // The page's language and direction state the resolved chrome catalogue, not an untranslated
   // preview language: a Spanish administrator is voiced as Spanish in the tabs, panels and

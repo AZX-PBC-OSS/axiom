@@ -14,8 +14,8 @@ import type { OptionDomains } from '../options.js';
  * from, so no caller recomputes it and the engine stores no page or cursor of its own.
  */
 export interface FormStateOptions {
-  readonly identity?: ReadonlyMap<string, readonly (string | number)[]>;
-  readonly optionDomains?: OptionDomains;
+  readonly identity?: ReadonlyMap<string, readonly (string | number)[]> | undefined;
+  readonly optionDomains?: OptionDomains | undefined;
 }
 
 /** The derivation options a caller that states none reads. */

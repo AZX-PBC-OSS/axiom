@@ -144,18 +144,19 @@ may name it in `rule_ok(...)`, and a document that states the same requirement a
 states it as a declaration produce the same report. A conditional requirement is also expressible as
 `requiredWhen` (`MODEL-2.1.18`).
 
-A field whose primitive is `integer`, `decimal`, `money`, `date` or `instant` MAY declare `minimum`
-and `maximum` (inclusive), with `minimumMessageKey`/`maximumMessageKey` naming the sentence each bound
-raises. `money` bounds are minor units in the field's declared currency and scale, and a `decimal`
-bound is canonical decimal text, because restricted JSON carries no non-integer number. The bound
-compiles to the `validate` rule an author writes by hand, with the deterministic id
+A field whose primitive is `integer`, `decimal`, `money`, `quantity`, `date`, `instant` or `time` MAY
+declare `minimum` and `maximum` (inclusive), with `minimumMessageKey`/`maximumMessageKey` naming the
+sentence each bound raises. `money` bounds are minor units in the field's declared currency and scale,
+and a `decimal` or `quantity` bound is canonical decimal text, because restricted JSON carries no
+non-integer number (`quantity` bounds the amount across the field's unit domain). The bound compiles
+to the `validate` rule an author writes by hand, with the deterministic id
 `r_<fieldId>_minimum`/`r_<fieldId>_maximum`; `minimum > maximum`, a non-integer bound on an integer
 or money field, and a bound on another primitive are `SCHEMA_INVALID` at the member. Each bound is
 **guarded**: `empty(f) or f >= minimum` and `empty(f) or f <= maximum`. An absent or explicitly
 cleared value passes the bound, because presence is `required`'s question (`RULES-2.1.5`); an
 unguarded compare would answer `UNKNOWN` on absence and make an optional validated field
-unsubmittable. A numeric, money, date or instant value has content whenever it exists, so `empty`
-there is absence or `null`; a zero is not empty (`EXPR-7.2.3`).
+unsubmittable. A numeric, money, quantity, date, instant or time value has content whenever it exists,
+so `empty` there is absence or `null`; a zero is not empty (`EXPR-7.2.3`).
 
 The bounds a field declares also **travel on the compiled field** as `minimum` and `maximum`, so a
 renderer can set a native input's range without re-parsing the declaration. They are presentation
@@ -527,11 +528,12 @@ value is the same `integer` or `decimal` the plain number controls hold.
 
 [MODEL-3.1.5] `options` declares a closed domain of `{ code, labelKey, deprecated? }` and is permitted
 only where a primitive's values are codes: `string`, `integer`, `boolean` (whose codes are `true` and
-`false` with localised labels) and a scalar array whose `items` are `string` or `integer`. An option
+`false` with localised labels), `duration` (whose codes are positive whole amounts in the field's
+declared unit) and a scalar array whose `items` are `string`, `integer` or `duration`. An option
 `code` MUST be unique within the field, and its wire type MUST match the field's primitive (or the
-array's item primitive): a `string` domain has string codes and an `integer` domain has safe-integer
-codes. A boolean's codes are the strings `true` and `false`, which its control maps to the boolean
-values.
+array's item primitive): a `string` domain has string codes, an `integer` domain has safe-integer
+codes, and a `duration` domain has positive safe-integer amount codes. A boolean's codes are the
+strings `true` and `false`, which its control maps to the boolean values.
 
 An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams` and `suggests`
 (`MODEL-3.1.12`, `RULES-7.1.1`, `RULES-7.1.4`). An option that states no `availableWhen` is

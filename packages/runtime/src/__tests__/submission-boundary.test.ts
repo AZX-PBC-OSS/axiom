@@ -9,7 +9,7 @@ import type {
   AccessEntry,
   AccessOverlay,
   CompiledSchema,
-  EvaluationEnv,
+  EvaluationEnvDocument,
   FieldRef,
   LookupPort,
   SubmissionAuthority,
@@ -126,7 +126,7 @@ const OVERLAY: AccessOverlay = {
 function judge(
   compiled: CompiledSchema,
   body: unknown,
-  env: EvaluationEnv,
+  env: EvaluationEnvDocument,
   authority: SubmissionAuthority,
 ):
   | { readonly ok: true; readonly status: string; readonly verdict: string }

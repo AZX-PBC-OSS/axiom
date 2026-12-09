@@ -19,7 +19,7 @@ export interface DatePickerProps {
   readonly value: string | undefined;
   readonly setValue: (value: string) => void;
   /** Clears a committed date back to empty when the input is cleared. */
-  readonly onClear?: () => void;
+  readonly onClear?: (() => void) | undefined;
   readonly required: boolean;
   readonly invalid: boolean;
   readonly disabled: boolean;

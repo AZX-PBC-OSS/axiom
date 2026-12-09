@@ -8,7 +8,8 @@ import {
 import type { LocaleCatalogue } from '@azx-pbc/axiom-runtime/messages';
 import type { CompiledMessage } from '@azx-pbc/axiom-runtime';
 import { canonicalLocale, compile, isLocaleTag } from '@azx-pbc/axiom-compiler';
-import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
+import type { MessageLocaleReason, SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
+import { localeDiagnostics } from '../schema/catalogue.js';
 
 /**
  * The multi-locale contract: `locales` is the author's commitment, every message entry states
@@ -922,6 +923,96 @@ describe('the locale tag grammar', () => {
       ok: true,
       locale: 'en-US',
       match: 'exact',
+    });
+  });
+});
+
+describe('SchemaDiagnostic.localeReason structured classification', () => {
+  it('tags every MESSAGE_LOCALE diagnostic with its exact MessageLocaleReason', () => {
+    const missingDoc = baseDocument();
+    delete missingDoc.messages['option.a']?.['fr'];
+    expect(
+      diagnosticsOf(missingDoc).find((entry) => entry.messageKey === 'option.a'),
+    ).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'missing_translation' satisfies MessageLocaleReason,
+    });
+
+    const extraDoc = baseDocument();
+    extraDoc.messages['option.a'] = { ...extraDoc.messages['option.a'], de: 'Auswahl' };
+    expect(diagnosticsOf(extraDoc).find((entry) => entry.locale === 'de')).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'undeclared_locale' satisfies MessageLocaleReason,
+    });
+
+    const splitDoc = baseDocument();
+    delete splitDoc.locales;
+    delete splitDoc.defaultLocale;
+    splitDoc.messages = {
+      'field.choice': { en: 'Choice' },
+      'option.a': { fr: 'Option' },
+      'schema.title': { en: 'Title' },
+    };
+    expect(diagnosticsOf(splitDoc)).toContainEqual(
+      expect.objectContaining({
+        code: 'MESSAGE_LOCALE',
+        path: '$.locales',
+        localeReason: 'undeclared_multi_locale' satisfies MessageLocaleReason,
+      }),
+    );
+
+    const badDefaultDoc = baseDocument();
+    badDefaultDoc.defaultLocale = 'de';
+    expect(
+      diagnosticsOf(badDefaultDoc).find((entry) => entry.path === '$.defaultLocale'),
+    ).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'default_not_declared' satisfies MessageLocaleReason,
+    });
+
+    const nonCanonical = diagnosticsOf(baseDocument(['en', 'pt-br']));
+    expect(nonCanonical.find((entry) => entry.path === '$.locales[1]')).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'non_canonical_tag' satisfies MessageLocaleReason,
+    });
+    expect(
+      nonCanonical.find((entry) => entry.path === '$.messages["option.a"]["pt-br"]'),
+    ).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'non_canonical_tag' satisfies MessageLocaleReason,
+    });
+
+    const mismatchDoc = baseDocument(['en']);
+    mismatchDoc.messages['field.choice'] = {
+      en: {
+        source: 'Choice',
+        nodes: [{ kind: 'content', value: 'Choice' }],
+        locale: 'pt-PT',
+      },
+    };
+    const mismatchResult = compile(source(mismatchDoc));
+    expect(mismatchResult.ok).toBe(false);
+    if (!mismatchResult.ok) {
+      expect(mismatchResult.diagnostics[0]).toMatchObject({
+        code: 'MESSAGE_LOCALE',
+        localeReason: 'carried_locale_mismatch' satisfies MessageLocaleReason,
+      });
+    }
+
+    const invalidTagDiagnostics = localeDiagnostics({
+      locales: ['en_US'],
+      defaultLocale: 'en_US',
+      messages: { 'field.choice': { bad_tag: 'Choice' } },
+    });
+    expect(invalidTagDiagnostics.find((entry) => entry.path === '$.locales[0]')).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'invalid_tag' satisfies MessageLocaleReason,
+    });
+    expect(
+      invalidTagDiagnostics.find((entry) => entry.path === '$.messages["field.choice"].bad_tag'),
+    ).toMatchObject({
+      code: 'MESSAGE_LOCALE',
+      localeReason: 'invalid_tag' satisfies MessageLocaleReason,
     });
   });
 });

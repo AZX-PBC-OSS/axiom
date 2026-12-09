@@ -47,6 +47,7 @@ export function projectScenarioSubmission(evidence: ScenarioEvidence): Submissio
   const snapshot: SubmissionSnapshot = {
     report: evidence.snapshot.report,
     access: evidence.snapshot.access.snapshotAccess(),
+    window: evidence.snapshot.access,
   };
   try {
     return {

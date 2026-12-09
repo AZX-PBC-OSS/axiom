@@ -9,6 +9,7 @@ import type {
   ExprNode,
   FieldRef,
   Outcome,
+  RuleResult,
   WireValue,
 } from '../../model/types.js';
 import { effectiveTier } from '../../model/access.js';
@@ -65,7 +66,7 @@ export function assertTierPairing(
 ): void {
   if (compiled.target === 'client' && effectiveTier(env) === 'server') {
     throw new AxiomError(
-      'ENGINE_ERROR',
+      'CLIENT_ARTIFACT_AT_SERVER_TIER',
       'a client artifact cannot be evaluated at the server tier: its server-tier rules are ' +
         'deferred stubs, so a verdict would answer a check that never ran; ' +
         'evaluate the server artifact',
@@ -299,6 +300,19 @@ export class Evaluation {
   /** The writer entries that actually own values after the pass, including per-row entries. */
   computedValues(): ComputedValues {
     return this.state.computed;
+  }
+
+  /**
+   * Rule results produced while a `defaultCompute` companion override was active (`RULES-2.1.8`).
+   * Derived from the single `resolveWriter` sideband and never placed on sealed `RuleResult`.
+   */
+  overriddenResults(): ReadonlySet<RuleResult> {
+    const overridden = new Set<RuleResult>();
+    for (const outcome of this.state.ruleOutcomes.values()) {
+      if (outcome.overridden === undefined) continue;
+      for (const result of outcome.overridden) overridden.add(result);
+    }
+    return overridden;
   }
 
   /** The fields a gate rule's own reads were refused, in read order. */

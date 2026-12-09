@@ -18,12 +18,13 @@
  *   import '@azx-pbc/axiom-web/tokens.css';
  *   import '@azx-pbc/axiom-web/styles.css';
  */
-export { Control, ControlComponentsContext } from './controls.js';
+export { Control, ControlComponentsContext, ControlLabel } from './controls.js';
 export type {
   ControlComponent,
   ControlComponentProps,
   ControlComponents,
   ControlConstraints,
+  ControlLabelProps,
 } from './controls.js';
 
 export { LayoutComponentsContext } from './render/layout.js';
@@ -41,9 +42,10 @@ export {
   RenderedForm,
   renderWebFormError,
   useIssueList,
+  useRevealTarget,
 } from './render/dom.js';
 export { WizardCheckpoints } from './wizard-checkpoints.js';
-export type { IssueList } from './render/dom.js';
+export type { IssueList, RevealTarget } from './render/dom.js';
 export type { FormWidth } from './render/dom.js';
 
 export {
@@ -147,6 +149,7 @@ export {
   ThemeScope,
   applyBrandAccent,
   applyTheme,
+  clearTheme,
 } from './theme/index.js';
 export type {
   AccentBrand,

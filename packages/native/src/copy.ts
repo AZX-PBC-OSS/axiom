@@ -1,7 +1,16 @@
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
-import { renderValueText } from '@azx-pbc/axiom-react';
-import type { BufferRefusalReason, ValueDisplay } from '@azx-pbc/axiom-react';
+import {
+  formatTimeslotClockMinutes,
+  renderValueText,
+  useTimeslotClockProjector,
+  validateTimeslotClockProjection,
+} from '@azx-pbc/axiom-react';
+import type {
+  BufferRefusalReason,
+  TimeslotClockProjector,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
 import {
   DECIMAL_TEXT_PATTERN,
   INSTANT_PATTERN,
@@ -142,6 +151,14 @@ export interface HostCopy {
   readonly loadMoreOptions: () => string;
   /** The visible handoff beside a value this device did not receive. */
   readonly deferredValue: () => string;
+  /**
+   * Fallback sentence when a compiled message could not be interpolated because one or more of its
+   * parameters read a withheld binding (`RULES-1.1.8`) and no host missing-argument handler
+   * supplied replacement prose.
+   */
+  readonly withheldMessage: () => string;
+  /** A required field the reader has not yet visited or answered. */
+  readonly notAnswered: (label: string, rowName?: string) => string;
   /** A binding whose resolved access withholds the write, in the words of the withholding. */
   readonly notEditable: (label: string, access: FieldAccess) => string;
   /** A reserved row key another row already holds, naming the field it belongs to. */
@@ -1264,22 +1281,53 @@ function mediaRefTextFor(
   return line === '' ? MEDIA_NOUNS[locale].file : line;
 }
 
+/** Formats one canonical timeslot instant's clock using the shared locale clock convention. */
+function timeslotInstantClock(
+  iso: string,
+  minutes: number,
+  locale: HostCopyLocale,
+  showSeconds: boolean,
+): string {
+  if (!showSeconds) return formatTimeslotClockMinutes(minutes, locale);
+  return formatTimeslotClockMinutes(
+    minutes,
+    locale,
+    Number(iso.slice(17, 19)),
+    Number(iso.slice(20, 23)),
+  );
+}
+
 /**
- * A timeslot as a self-consistent UTC label: the start instant's UTC date, then its UTC clock
- * range.
+ * A timeslot as a projected clock label (when the host installed a `TimeslotClockProjector` that
+ * answers for this slot) or a self-consistent UTC label otherwise.
  *
- * `localDate` is the service-local civil date, so pairing it with digits marked `UTC` could shift
- * a cross-midnight slot to a different day. Deriving both the date words and the clock digits from
- * the UTC instants keeps the fallback honest without a timezone database; a host that knows its
- * service's zone answers with its own `display` port or an option `labelKey`.
+ * Without a projector, `localDate` is the service-local civil date, so pairing it with digits
+ * marked `UTC` could shift a cross-midnight slot to a different day. Deriving both the date words
+ * and the clock digits from the UTC instants keeps the fallback honest without a timezone
+ * database; a host projector supplies its own civil date, minute range, and optional zone label.
  */
 function timeslotTextFor(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
+  projectTimeslot?: TimeslotClockProjector,
 ): string | undefined {
   if (!isValidTimeslotRecord(value)) return undefined;
   const { start, end } = value;
-  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
+  const showSeconds = start.slice(17, 23) !== '00.000' || end.slice(17, 23) !== '00.000';
+  if (projectTimeslot !== undefined) {
+    const raw = projectTimeslot(value);
+    if (raw !== undefined) {
+      const projected = validateTimeslotClockProjection(raw);
+      const dateText = formatCivilDate(projected.localDate, locale);
+      const startText = timeslotInstantClock(start, projected.startMinutes, locale, showSeconds);
+      const endText = timeslotInstantClock(end, projected.endMinutes, locale, showSeconds);
+      const suffix = projected.zoneLabel === undefined ? '' : ` ${projected.zoneLabel}`;
+      return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${startText}–${endText}${suffix}`;
+    }
+  }
+  const startMinutes = Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16));
+  const endMinutes = Number(end.slice(11, 13)) * 60 + Number(end.slice(14, 16));
+  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${timeslotInstantClock(start, startMinutes, locale, showSeconds)}–${timeslotInstantClock(end, endMinutes, locale, showSeconds)} UTC`;
 }
 
 /** The order a locale writes the three date parts in a numeric signature line. */
@@ -1489,6 +1537,7 @@ function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
   primitive?: Primitive,
+  projectTimeslot?: TimeslotClockProjector,
 ): string | undefined {
   return (
     moneyText(value, locale) ??
@@ -1498,7 +1547,7 @@ function structuredRecordText(
     durationTextFor(value, locale) ??
     mediaRefTextFor(value, locale, primitive) ??
     signatureRefTextFor(value, SIGNED_COPY[locale], primitive) ??
-    timeslotTextFor(value, locale)
+    timeslotTextFor(value, locale, projectTimeslot)
   );
 }
 
@@ -1509,13 +1558,16 @@ function structuredRecordText(
  *
  * Plain string primitives (such as a year `"2026"` or reference `"1234567"`) are never re-grouped.
  */
-function displayFor(locale: HostCopyLocale): ValueDisplay {
+function displayFor(
+  locale: HostCopyLocale,
+  projectTimeslot?: TimeslotClockProjector,
+): ValueDisplay {
   const words = YES_NO[locale];
   const separator = LIST_SEPARATOR[locale];
   const nouns = ROW_NOUNS[locale];
   const display: ValueDisplay = (value, primitive, itemPrimitive) => {
     if (isRecord(value) && primitive !== 'record') {
-      const structured = structuredRecordText(value, locale, primitive);
+      const structured = structuredRecordText(value, locale, primitive, projectTimeslot);
       if (structured !== undefined) return structured;
     }
     if (typeof value === 'string') {
@@ -2043,6 +2095,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     optionsFailed: () => 'The options did not load.',
     loadMoreOptions: () => 'Load more options',
     deferredValue: () => 'The server did not send this value. You can still answer the field.',
+    withheldMessage: () => 'This entry does not meet a restricted requirement.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} still needs an answer.`
+        : `${label} in ${rowName} still needs an answer.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -2255,6 +2312,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     loadMoreOptions: () => 'Cargar más opciones',
     deferredValue: () =>
       'Pendiente: el servidor retuvo este valor, así que aquí no se ha respondido.',
+    withheldMessage: () => 'Esta entrada no cumple con un requisito restringido.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} aún necesita una respuesta.`
+        : `${label} en ${rowName} aún necesita una respuesta.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -2465,6 +2527,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     loadMoreOptions: () => 'Carregar mais opções',
     deferredValue: () =>
       'Pendente: o servidor retirou este valor, por isso não foi respondido aqui.',
+    withheldMessage: () => 'Esta entrada não cumpre um requisito restrito.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} ainda precisa de uma resposta.`
+        : `${label} em ${rowName} ainda precisa de uma resposta.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -2703,6 +2770,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     optionsFailed: () => 'لم تُحمَّل الخيارات.',
     loadMoreOptions: () => 'تحميل المزيد من الخيارات',
     deferredValue: () => 'مؤجّل — حجب الخادم هذه القيمة، لذلك لم تُجب هنا.',
+    withheldMessage: () => 'لا يستوفي هذا الإدخال متطلبًا مقيدًا.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} لا يزال بحاجة إلى إجابة.`
+        : `${label} في ${rowName} لا يزال بحاجة إلى إجابة.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -2916,6 +2988,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     loadMoreOptions: () => 'Charger plus d’options',
     deferredValue: () =>
       "En attente : le serveur a retenu cette valeur, elle n'a donc pas été renseignée ici.",
+    withheldMessage: () => 'Cette saisie ne satisfait pas une exigence restreinte.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} attend encore une réponse.`
+        : `${label} dans ${rowName} attend encore une réponse.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -3136,6 +3213,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     loadMoreOptions: () => 'Weitere Optionen laden',
     deferredValue: () =>
       'Aufgeschoben: Der Server hat diesen Wert zurückgehalten, deshalb steht hier keine Antwort.',
+    withheldMessage: () => 'Diese Eingabe erfüllt eine eingeschränkte Anforderung nicht.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} braucht noch eine Antwort.`
+        : `${label} in ${rowName} braucht noch eine Antwort.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -3364,6 +3446,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     loadMoreOptions: () => 'Carica altre opzioni',
     deferredValue: () =>
       "Rinviato: il server ha trattenuto questo valore, quindi qui non c'è una risposta.",
+    withheldMessage: () => 'Questa voce non soddisfa un requisito riservato.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label} aspetta ancora una risposta.`
+        : `${label} in ${rowName} aspetta ancora una risposta.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -3610,6 +3697,11 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     optionsFailed: () => 'Варианты не загрузились.',
     loadMoreOptions: () => 'Загрузить ещё варианты',
     deferredValue: () => 'Отложено: сервер не передал это значение, поэтому здесь ответа нет.',
+    withheldMessage: () => 'Это значение не соответствует ограниченному требованию.',
+    notAnswered: (label, rowName) =>
+      rowName === undefined
+        ? `${label}: ответа пока нет.`
+        : `${label} в строке ${rowName}: ответа пока нет.`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -3826,6 +3918,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     optionsFailed: () => '选项未加载。',
     loadMoreOptions: () => '加载更多选项',
     deferredValue: () => '已延后：服务器未提供该值，因此此处尚无答复。',
+    withheldMessage: () => '此输入不符合受限要求。',
+    notAnswered: (label, rowName) =>
+      rowName === undefined ? `${label}尚未回答。` : `${rowName}中的${label}尚未回答。`,
     notEditable: (label, access) => {
       switch (access) {
         case 'masked':
@@ -3974,16 +4069,63 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
   },
 };
 
-/** The host copy for one locale, falling back to English for a locale it does not carry. */
-export function hostCopy(locale: string | undefined): HostCopy {
-  if (locale === undefined) return CATALOGUE.en;
-  return CATALOGUE[hostCopyLocale(locale) ?? 'en'];
+/**
+ * Per-projector cache of localized `HostCopy` instances (at most nine locale entries per live
+ * projector). Slot projection results themselves are never cached here.
+ */
+const PROJECTED_CATALOGUES = new WeakMap<TimeslotClockProjector, Map<HostCopyLocale, HostCopy>>();
+
+/**
+ * The host copy for one locale, falling back to English for a locale it does not carry.
+ *
+ * Without a `projectTimeslot` projector, returns the module-static singleton for that locale with
+ * zero allocation. With a projector, caches the derived `HostCopy` per `(projector, locale)` pair
+ * in a `WeakMap` so live projectors allocate at most nine wrappers and are collected when released.
+ */
+export function hostCopy(locale?: string, projectTimeslot?: TimeslotClockProjector): HostCopy {
+  const resolved: HostCopyLocale = locale === undefined ? 'en' : (hostCopyLocale(locale) ?? 'en');
+  if (projectTimeslot === undefined) return CATALOGUE[resolved];
+  let byLocale = PROJECTED_CATALOGUES.get(projectTimeslot);
+  if (byLocale === undefined) {
+    byLocale = new Map<HostCopyLocale, HostCopy>();
+    PROJECTED_CATALOGUES.set(projectTimeslot, byLocale);
+  }
+  const cached = byLocale.get(resolved);
+  if (cached !== undefined) return cached;
+  const projected: HostCopy = Object.freeze({
+    ...CATALOGUE[resolved],
+    display: displayFor(resolved, projectTimeslot),
+  });
+  byLocale.set(resolved, projected);
+  return projected;
 }
 
-/** The copy the rendered tree reads; the page supplies the provider for the selected locale. */
-export const HostCopyContext: Context<HostCopy> = createContext<HostCopy>(hostCopy(undefined));
+/** Active locale tag for copy auto-localization; `undefined` defaults to English. */
+export const LocaleContext: Context<string | undefined> = createContext<string | undefined>(
+  undefined,
+);
+
+/** The active locale tag from the nearest `LocaleContext.Provider`, or `undefined`. */
+export function useLocale(): string | undefined {
+  return useContext(LocaleContext);
+}
+
+/**
+ * Module-private frozen sentinel distinct by identity from `CATALOGUE.en` (`hostCopy('en')`).
+ *
+ * Keeps `HostCopyContext` backwards-compatible (`Context<HostCopy>`) while letting `useHostCopy()`
+ * distinguish an omitted provider (auto-localize via `LocaleContext` + auto-project timeslots via
+ * `useTimeslotClockProjector()`) from an explicit `<HostCopyContext.Provider value={hostCopy('en')}>`.
+ */
+const DEFAULT_HOST_COPY: HostCopy = Object.freeze({ ...CATALOGUE.en });
+
+/** The copy the rendered tree reads; omit a provider to auto-localize from `LocaleContext`. */
+export const HostCopyContext: Context<HostCopy> = createContext<HostCopy>(DEFAULT_HOST_COPY);
 
 /** The host copy in force for the tree being rendered. */
 export function useHostCopy(): HostCopy {
-  return useContext(HostCopyContext);
+  const provided = useContext(HostCopyContext);
+  const locale = useLocale();
+  const projectTimeslot = useTimeslotClockProjector();
+  return provided === DEFAULT_HOST_COPY ? hostCopy(locale, projectTimeslot) : provided;
 }

@@ -1,5 +1,5 @@
 import { diagnosticDoc } from '../../expr/diagnostics.js';
-import { AxiomError } from '../../model/errors.js';
+import { AxiomError, assertNever } from '../../model/errors.js';
 import type {
   CompiledField,
   CompiledRule,
@@ -43,6 +43,8 @@ export interface RuleBody {
    * value the server holds (`RULES-2.1.1`).
    */
   readonly undecided?: true;
+  /** `true` when this body resolved a `defaultCompute` rule with an active companion override. */
+  readonly overridden?: true;
 }
 
 /**
@@ -87,13 +89,47 @@ export function recordAlternativeBudget(
   if (!recorded) recordEngineError(state, rule.ruleId, error);
 }
 
+/**
+ * Outcome of evaluating one message's `params` expressions (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
+ *
+ * - `none`: the owner declared no parameters, or an argument was absent/undetermined or refused
+ *   without reading a withheld binding; both `params` and `paramsWithheld` stay absent.
+ * - `values`: every argument resolved to a quotable wire value; `params` is stated.
+ * - `withheld`: at least one argument was omitted because its expression read a `write_only` or
+ *   otherwise withheld binding; `params` is omitted and `paramsWithheld: true` marks the omission.
+ */
+export type ParamsEvaluation =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'values'; readonly params: Readonly<Record<string, WireValue>> }
+  | { readonly kind: 'withheld' };
+
+/** Shared empty outcome for results whose owner evaluated no message parameters. */
+export const NO_PARAMS: ParamsEvaluation = { kind: 'none' };
+
+/** The optional `params` / `paramsWithheld` members one evaluated parameter list states. */
+export function paramsMembers(evaluated: ParamsEvaluation): {
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
+} {
+  switch (evaluated.kind) {
+    case 'none':
+      return {};
+    case 'values':
+      return { params: evaluated.params };
+    case 'withheld':
+      return { paramsWithheld: true };
+    default:
+      return assertNever(evaluated);
+  }
+}
+
 /** The result fields every rule outcome carries. */
 export function baseResult(
   state: EvaluationState,
   rule: CompiledRule,
   status: Outcome,
   severity: Severity,
-  params: Readonly<Record<string, WireValue>> | undefined,
+  params: ParamsEvaluation,
 ): RuleResult {
   const rowKey = statedRowKey(state);
   return {
@@ -105,14 +141,14 @@ export function baseResult(
     evaluateOn: rule.evaluateOn,
     status,
     ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
-    ...(params === undefined ? {} : { params }),
+    ...paramsMembers(params),
     ...(rowKey === undefined ? {} : { rowKey }),
   };
 }
 
 /** A rule the engine could not evaluate: `UNKNOWN` plus an `ENGINE_ERROR` diagnostic. */
 export function failedResult(state: EvaluationState, rule: CompiledRule): RuleResult {
-  const result = baseResult(state, rule, 'UNKNOWN', rule.severity ?? 'block', undefined);
+  const result = baseResult(state, rule, 'UNKNOWN', rule.severity ?? 'block', NO_PARAMS);
   // A computed field the engine could not produce is undetermined, not absent: the host
   // must not treat its current value as computed.
   if (rule.kind === 'compute' || rule.kind === 'defaultCompute') {
@@ -134,7 +170,7 @@ export function outcomeResult(
 ): RuleResult {
   const fields = fieldRefsOf(state, state.prepared.ruleFields.get(rule) ?? []);
   return {
-    ...baseResult(state, rule, status, rule.severity ?? 'block', undefined),
+    ...baseResult(state, rule, status, rule.severity ?? 'block', NO_PARAMS),
     ...(fields.length === 0 ? {} : { fields }),
   };
 }
@@ -449,22 +485,24 @@ function withheldDescendants(
   return paths;
 }
 
-/** One message parameter list, or `undefined` when the payload cannot be stated. */
+/** One message parameter list, tagged with whether a withheld binding caused its omission. */
 export function paramsOf(
   state: EvaluationState,
   nodes: Readonly<Record<string, ExprNode>> | undefined,
   owner: PayloadOwner,
-): Readonly<Record<string, WireValue>> | undefined {
-  if (nodes === undefined) return undefined;
+): ParamsEvaluation {
+  if (nodes === undefined) return NO_PARAMS;
   // Payload is not the rule's decision. Its reads still record diagnostics and disclosure taint,
   // but must not become the missing or refused input that readiness attributes to the outcome.
   state.reader.enterPayload();
   try {
     return withScopedQuote(state, () => {
-      const mark = state.reader.taintMark();
-      const binderMark = state.evaluator.binderQuoteMark();
       const params: Record<string, WireValue> = {};
+      let withheld = false;
       for (const [name, node] of Object.entries(nodes)) {
+        const taintMark = state.reader.taintMark();
+        const binderMark = state.evaluator.binderQuoteMark();
+        const deferredMark = state.reader.deferredMark();
         let evaluated: Evaluated;
         try {
           evaluated = state.evaluator.evaluate(node);
@@ -475,11 +513,24 @@ export function paramsOf(
           // expression already reached is not replaced by "the engine could not decide".
           if (!(error instanceof AxiomError)) throw error;
           recordPayloadCause(state, owner, error);
-          return undefined;
+          return NO_PARAMS;
         }
+        const quoteWithheld =
+          state.reader.taintedSince(taintMark).length > 0 ||
+          state.evaluator.touchedBinderQuote(binderMark);
         // A value this device does not hold makes the message unrenderable for the same
-        // reason, without turning a decided rule undecided.
-        if (evaluated.kind === 'absent' || isUndetermined(evaluated.value)) return undefined;
+        // reason, without turning a decided rule undecided. Distinguish an omission caused by a
+        // withheld or server-redacted binding from a genuinely absent input so hosts know why
+        // the arguments were omitted (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
+        if (evaluated.kind === 'absent' || isUndetermined(evaluated.value)) {
+          return withheld || quoteWithheld || state.reader.deferredSince(deferredMark)
+            ? { kind: 'withheld' }
+            : NO_PARAMS;
+        }
+        if (quoteWithheld) {
+          withheld = true;
+          continue;
+        }
         try {
           params[name] = toWireValue(
             evaluated.value,
@@ -492,21 +543,15 @@ export function paramsOf(
           // payload plus the cause, never a coerced value and never the rule's verdict.
           if (!(error instanceof AxiomError)) throw error;
           recordPayloadCause(state, owner, error);
-          return undefined;
+          return NO_PARAMS;
         }
       }
       // A parameter that read a value the report must withhold — a hidden, excluded field, a
       // field whose access withholds delivery, or a `write_only` value this session wrote — is the
       // one place a report would quote it. A binder read is the same fact for a row scope built
       // before this window; the parameter list is message payload, so the provenance-free answer
-      // is to state no payload rather than a partially redacted one.
-      if (
-        state.reader.taintedSince(mark).length > 0 ||
-        state.evaluator.touchedBinderQuote(binderMark)
-      ) {
-        return undefined;
-      }
-      return params;
+      // is to state no payload rather than a partially redacted one, and mark the omission.
+      return withheld ? { kind: 'withheld' } : { kind: 'values', params };
     });
   } finally {
     state.reader.exitPayload();

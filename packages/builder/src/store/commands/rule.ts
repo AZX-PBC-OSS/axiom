@@ -15,6 +15,7 @@ import {
   RULE_SEVERITIES,
   describe,
   fail,
+  hasDefinedOwn,
   onlyMembers,
   readAccessOverlay,
   readBoolean,
@@ -47,7 +48,7 @@ function readGateItem(draftIn: ParseDraft, value: unknown, path: string): GateIt
   onlyMembers(draftIn, item, ['itemId', 'expression', 'message', 'messageKey', 'params'], path);
   const itemId = readIdentifier(draftIn, item, 'itemId', path);
   const expression = readRuleExpression(draftIn, item['expression'], `${path}.expression`);
-  const message = Object.hasOwn(item, 'message')
+  const message = hasDefinedOwn(item, 'message')
     ? readLiteral(draftIn, item, 'message', path)
     : undefined;
   const messageKey = readMessageKey(draftIn, item, 'messageKey', path);
@@ -187,22 +188,22 @@ export function readTestCase(
   const expected = readWireValue(draftIn, testCase['expected'], `${path}.expected`);
   // The metaschema requires `values` on every case: a case with no input decides nothing.
   const values = readWireRecord(draftIn, testCase['values'], `${path}.values`, '`values`');
-  const context = Object.hasOwn(testCase, 'context')
+  const context = hasDefinedOwn(testCase, 'context')
     ? readWireRecord(draftIn, testCase['context'], `${path}.context`, '`context`')
     : undefined;
-  const redacted = Object.hasOwn(testCase, 'redacted')
+  const redacted = hasDefinedOwn(testCase, 'redacted')
     ? readFieldRefs(draftIn, testCase['redacted'], `${path}.redacted`, '`redacted`')
     : undefined;
-  const sessionWrites = Object.hasOwn(testCase, 'sessionWrites')
+  const sessionWrites = hasDefinedOwn(testCase, 'sessionWrites')
     ? readFieldRefs(draftIn, testCase['sessionWrites'], `${path}.sessionWrites`, '`sessionWrites`')
     : undefined;
-  const accessOverlay = Object.hasOwn(testCase, 'accessOverlay')
+  const accessOverlay = hasDefinedOwn(testCase, 'accessOverlay')
     ? readAccessOverlay(draftIn, testCase['accessOverlay'], `${path}.accessOverlay`)
     : undefined;
-  const recordDate = Object.hasOwn(testCase, 'recordDate')
+  const recordDate = hasDefinedOwn(testCase, 'recordDate')
     ? readPlainDate(draftIn, testCase['recordDate'], `${path}.recordDate`)
     : undefined;
-  const capabilities = Object.hasOwn(testCase, 'capabilities')
+  const capabilities = hasDefinedOwn(testCase, 'capabilities')
     ? readCapabilities(draftIn, testCase['capabilities'], `${path}.capabilities`)
     : undefined;
   const tier = readOptionalChoice(draftIn, testCase, 'tier', path, ['client', 'server'] as const);
@@ -246,7 +247,7 @@ export function readTestCaseList(
   path: string,
   member: string,
 ): readonly TestCaseSpec[] | undefined {
-  if (!Object.hasOwn(record, member)) return undefined;
+  if (!hasDefinedOwn(record, member)) return undefined;
   const value = record[member];
   if (!Array.isArray(value)) {
     return fail(
@@ -318,11 +319,11 @@ export function readRule(
   const evaluateOn = readOptionalChoice(draftIn, spec, 'evaluateOn', path, EVALUATE_ON);
   const severity = readOptionalChoice(draftIn, spec, 'severity', path, RULE_SEVERITIES);
   const expression = readRuleExpression(draftIn, spec['expression'], `${path}.expression`);
-  const note = Object.hasOwn(spec, 'note')
+  const note = hasDefinedOwn(spec, 'note')
     ? readRuleNote(draftIn, spec['note'], `${path}.note`)
     : undefined;
   const fieldId = readOptionalIdentifier(draftIn, spec, 'fieldId', path);
-  const fieldIds = Object.hasOwn(spec, 'fieldIds')
+  const fieldIds = hasDefinedOwn(spec, 'fieldIds')
     ? readIdentifierList(draftIn, spec['fieldIds'], `${path}.fieldIds`, '`fieldIds`')
     : undefined;
   const targetFieldId = readOptionalIdentifier(draftIn, spec, 'targetFieldId', path);
@@ -331,17 +332,15 @@ export function readRule(
   const params = readParams(draftIn, spec, path);
   const referWhen = readOptionalRuleExpression(draftIn, spec, 'referWhen', path);
   const overrideFieldId = readOptionalIdentifier(draftIn, spec, 'overrideFieldId', path);
-  const gate = Object.hasOwn(spec, 'gate')
+  const gate = hasDefinedOwn(spec, 'gate')
     ? readGate(draftIn, spec['gate'], `${path}.gate`)
     : undefined;
   const testCases = readTestCases(draftIn, spec, path);
   const suggests = readSuggestionList(draftIn, spec, 'suggests', path);
 
-  const reasonsValue = spec['reasons'];
-  const reasons =
-    reasonsValue === undefined
-      ? undefined
-      : readScreenReasons(draftIn, reasonsValue, `${path}.reasons`);
+  const reasons = hasDefinedOwn(spec, 'reasons')
+    ? readScreenReasons(draftIn, spec['reasons'], `${path}.reasons`)
+    : undefined;
 
   // The metaschema's `rule.allOf` and the validate-only `suggests` clause are the authorities for
   // which kind carries which members; stating them here refuses the command at the member an
@@ -367,7 +366,7 @@ export function readRule(
         'a `gate` rule states its items and policy in `gate`; the metaschema requires it there',
       );
     }
-    if (kind !== 'gate' && Object.hasOwn(spec, 'gate')) {
+    if (kind !== 'gate' && hasDefinedOwn(spec, 'gate')) {
       fail(draftIn, `${path}.gate`, 'only a `gate` rule states `gate`');
     }
     if (
@@ -381,27 +380,27 @@ export function readRule(
         'a `defaultCompute` rule names the companion field that stores a user override in `overrideFieldId`; the metaschema requires it',
       );
     }
-    if (kind !== 'defaultCompute' && Object.hasOwn(spec, 'overrideFieldId')) {
+    if (kind !== 'defaultCompute' && hasDefinedOwn(spec, 'overrideFieldId')) {
       fail(
         draftIn,
         `${path}.overrideFieldId`,
         'only a `defaultCompute` rule states `overrideFieldId`',
       );
     }
-    if (kind !== 'screen' && Object.hasOwn(spec, 'referWhen')) {
+    if (kind !== 'screen' && hasDefinedOwn(spec, 'referWhen')) {
       fail(draftIn, `${path}.referWhen`, 'only a `screen` rule states `referWhen`');
     }
-    if (kind !== 'screen' && Object.hasOwn(spec, 'reasons')) {
+    if (kind !== 'screen' && hasDefinedOwn(spec, 'reasons')) {
       fail(draftIn, `${path}.reasons`, 'only a `screen` rule states `reasons`');
     }
-    if (kind !== 'validate' && Object.hasOwn(spec, 'suggests')) {
+    if (kind !== 'validate' && hasDefinedOwn(spec, 'suggests')) {
       fail(
         draftIn,
         `${path}.suggests`,
         `a \`${kind}\` rule states a branch rather than a verdict, so it offers no alternative; \`suggests\` is stated on a \`validate\` rule`,
       );
     }
-    if (kind !== 'visible' && kind !== 'enabled' && Object.hasOwn(spec, 'fieldIds')) {
+    if (kind !== 'visible' && kind !== 'enabled' && hasDefinedOwn(spec, 'fieldIds')) {
       fail(
         draftIn,
         `${path}.fieldIds`,
@@ -511,7 +510,7 @@ export function readEditRule(
     ],
     path,
   );
-  const expression = Object.hasOwn(spec, 'expression')
+  const expression = hasDefinedOwn(spec, 'expression')
     ? readRuleExpression(draftIn, spec['expression'], `${path}.expression`)
     : undefined;
   const evaluateOn = readOptionalChoice(draftIn, spec, 'evaluateOn', path, EVALUATE_ON);

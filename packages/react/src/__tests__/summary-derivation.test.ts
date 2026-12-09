@@ -7,11 +7,19 @@ import type {
   Engine,
   EngineFieldState,
   ExprNode,
+  FormBlocker,
   FormState,
+  GateItemResult,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { buildFormSummary } from '../store/form-channel.js';
+import type { FieldError, GateFieldError } from '../field-error.js';
+import type { FieldProps } from '../field-props.js';
+import { FormStore } from '../form-store.js';
+import { sameFieldErrors, sameFieldProps } from '../store/derive.js';
+import { buildFormSummary, sameFormSummary } from '../store/form-channel.js';
 import type { FormSummary } from '../store/form-channel.js';
+import { sameGateView } from '../store/gates.js';
+import type { GateView } from '../store/gates.js';
 import { fieldFacts } from '../store/fields.js';
 import { NO_VISIBILITY } from '../store/visibility.js';
 import { SessionView } from '../store/view.js';
@@ -332,5 +340,256 @@ describe('the form summary is one derivation with named views', () => {
     // the hidden field is named nowhere.
     expect(summary.dirtyFields).toEqual(['f_b']);
     expect(summary.touchedFields).toEqual([]);
+  });
+});
+
+describe('sameComputation overridden propagation and gate fields comparators', () => {
+  it('replaces FieldProps when a defaultCompute field flips overridden even for the same value', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'react_overridden_default_compute',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_rate', primitive: 'string', control: 'text' },
+        { fieldId: 'f_override', primitive: 'boolean', control: 'checkbox' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_default_rate',
+          kind: 'defaultCompute',
+          scope: 'field',
+          fieldId: 'f_rate',
+          overrideFieldId: 'f_override',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'string', value: 'standard' },
+        },
+      ],
+    };
+    const store = new FormStore(
+      {
+        compiled: schema,
+        initialValues: { f_rate: 'standard' },
+        access: [
+          { fieldId: 'f_rate', access: 'read_write' },
+          { fieldId: 'f_override', access: 'read_write' },
+        ],
+      },
+      'test',
+    );
+    const initial = store.getFieldProps('f_rate');
+    expect(initial.computation).toEqual({ kind: 'value', value: 'standard' });
+
+    // Setting the companion override record flips `computation.overridden` while the value stays `'standard'`.
+    store.setValueFor('f_override')(true);
+    const overridden = store.getFieldProps('f_rate');
+    expect(overridden.computation).toEqual({
+      kind: 'value',
+      value: 'standard',
+      overridden: true,
+    });
+    expect(overridden).not.toBe(initial);
+
+    // Clearing the override record restores the un-overridden default computation.
+    store.handle().setNull('f_override');
+    const restored = store.getFieldProps('f_rate');
+    expect(restored.computation).toEqual({ kind: 'value', value: 'standard' });
+    expect(restored).not.toBe(overridden);
+  });
+
+  it('distinguishes overridden across value, undetermined, and withheld computation arms in sameFieldProps', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'react_same_computation_arms',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_a', primitive: 'string', control: 'text' }],
+    };
+    const store = new FormStore(
+      {
+        compiled: schema,
+        initialValues: { f_a: 'x' },
+        access: [{ fieldId: 'f_a', access: 'read_write' }],
+      },
+      'test',
+    );
+    const base: FieldProps = store.getFieldProps('f_a');
+
+    const cases: readonly (readonly [FieldProps['computation'], FieldProps['computation']])[] = [
+      [
+        { kind: 'value', value: 'x' },
+        { kind: 'value', value: 'x', overridden: true },
+      ],
+      [
+        { kind: 'undetermined', status: 'UNKNOWN' },
+        { kind: 'undetermined', status: 'UNKNOWN', overridden: true },
+      ],
+      [{ kind: 'withheld' }, { kind: 'withheld', overridden: true }],
+    ];
+
+    for (const [plain, overridden] of cases) {
+      expect(sameFieldProps({ ...base, computation: plain }, { ...base, computation: plain })).toBe(
+        true,
+      );
+      expect(
+        sameFieldProps({ ...base, computation: overridden }, { ...base, computation: overridden }),
+      ).toBe(true);
+      expect(
+        sameFieldProps({ ...base, computation: plain }, { ...base, computation: overridden }),
+      ).toBe(false);
+    }
+  });
+
+  it('propagates gate blocker fields and compares fields in sameBlocker, sameItems, and sameError', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'react_gate_fields_fixture',
+      schemaVersion: 1,
+      exprVersion: 1,
+      primaryGateId: 'g_ready',
+      fields: [
+        { fieldId: 'f_a', primitive: 'string', control: 'text' },
+        { fieldId: 'f_b', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'g_ready',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: TRUE,
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'item_a',
+                messageKey: 'gate.item_a',
+                expr: {
+                  kind: 'compare',
+                  op: '==',
+                  args: [
+                    { kind: 'path', path: 'f_a' },
+                    { kind: 'literal', domain: 'string', value: 'ok' },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const store = new FormStore(
+      {
+        compiled: schema,
+        initialValues: { f_a: 'bad', f_b: 'x' },
+        access: [
+          { fieldId: 'f_a', access: 'read_write' },
+          { fieldId: 'f_b', access: 'read_write' },
+        ],
+      },
+      'test',
+    );
+    const summary = store.getFormSummary();
+    const gateBlocker = summary.blockers.find((blocker) => blocker.kind === 'gate');
+    expect(gateBlocker).toEqual({
+      kind: 'gate',
+      gateId: 'g_ready',
+      itemId: 'item_a',
+      messageKey: 'gate.item_a',
+      fields: [{ fieldId: 'f_a' }],
+    });
+
+    // `sameFormSummary` / `sameBlocker` distinguishes gate `fields`.
+    const blockerNoFields: FormBlocker = {
+      kind: 'gate',
+      gateId: 'g_ready',
+      itemId: 'item_a',
+      messageKey: 'gate.item_a',
+    };
+    const blockerFieldA: FormBlocker = { ...blockerNoFields, fields: [{ fieldId: 'f_a' }] };
+    const blockerFieldARow: FormBlocker = {
+      ...blockerNoFields,
+      fields: [{ fieldId: 'f_a', rowKey: 'r1' }],
+    };
+    const blockerFieldB: FormBlocker = { ...blockerNoFields, fields: [{ fieldId: 'f_b' }] };
+
+    expect(
+      sameFormSummary(
+        { ...summary, blockers: [blockerFieldA] },
+        { ...summary, blockers: [{ ...blockerFieldA, fields: [{ fieldId: 'f_a' }] }] },
+      ),
+    ).toBe(true);
+    expect(
+      sameFormSummary(
+        { ...summary, blockers: [blockerNoFields] },
+        { ...summary, blockers: [blockerFieldA] },
+      ),
+    ).toBe(false);
+    expect(
+      sameFormSummary(
+        { ...summary, blockers: [blockerFieldA] },
+        { ...summary, blockers: [blockerFieldB] },
+      ),
+    ).toBe(false);
+    expect(
+      sameFormSummary(
+        { ...summary, blockers: [blockerFieldA] },
+        { ...summary, blockers: [blockerFieldARow] },
+      ),
+    ).toBe(false);
+
+    // `sameGateView` / `sameItems` distinguishes gate item `fields`.
+    const baseItem: GateItemResult = {
+      itemId: 'item_a',
+      status: 'FAIL',
+      messageKey: 'gate.item_a',
+    };
+    const viewOf = (item: GateItemResult): GateView => ({
+      gateId: 'g_ready',
+      hard: true,
+      status: 'FAIL',
+      outcome: 'BLOCKED',
+      items: [item],
+      open: false,
+    });
+    expect(
+      sameGateView(
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_a' }] }),
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_a' }] }),
+      ),
+    ).toBe(true);
+    expect(
+      sameGateView(viewOf(baseItem), viewOf({ ...baseItem, fields: [{ fieldId: 'f_a' }] })),
+    ).toBe(false);
+    expect(
+      sameGateView(
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_a' }] }),
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_b' }] }),
+      ),
+    ).toBe(false);
+    expect(
+      sameGateView(
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_a', rowKey: 1 }] }),
+        viewOf({ ...baseItem, fields: [{ fieldId: 'f_a', rowKey: '1' }] }),
+      ),
+    ).toBe(false);
+
+    // `sameFieldErrors` / `sameError` distinguishes `GateFieldError.fields`.
+    const errNoFields: GateFieldError = {
+      kind: 'gate',
+      blocking: true,
+      gateId: 'g_ready',
+      itemId: 'item_a',
+      messageKey: 'gate.item_a',
+    };
+    const errFieldA: FieldError = { ...errNoFields, fields: [{ fieldId: 'f_a' }] };
+    const errFieldB: FieldError = { ...errNoFields, fields: [{ fieldId: 'f_b' }] };
+    const errFieldRow: FieldError = { ...errNoFields, fields: [{ fieldId: 'f_a', rowKey: 'r1' }] };
+
+    expect(sameFieldErrors([errFieldA], [{ ...errNoFields, fields: [{ fieldId: 'f_a' }] }])).toBe(
+      true,
+    );
+    expect(sameFieldErrors([errNoFields], [errFieldA])).toBe(false);
+    expect(sameFieldErrors([errFieldA], [errFieldB])).toBe(false);
+    expect(sameFieldErrors([errFieldA], [errFieldRow])).toBe(false);
   });
 });

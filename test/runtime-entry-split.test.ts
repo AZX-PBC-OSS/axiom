@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'tsdown';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
 import * as runtimeCache from '@azx-pbc/axiom-runtime/cache';
+import * as runtimeDescribe from '@azx-pbc/axiom-runtime/describe';
 import * as runtimeDocs from '@azx-pbc/axiom-runtime/docs';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeLookup from '@azx-pbc/axiom-runtime/lookup';
@@ -43,6 +44,7 @@ const LOOKUP_DOCUMENT_MODULE = path.join(SOURCE_ROOT, 'lookup/document.ts');
 const LOOKUP_INSTALL_MODULE = path.join(SOURCE_ROOT, 'lookup/install.ts');
 const LOOKUP_STORE_MODULE = path.join(SOURCE_ROOT, 'lookup/store.ts');
 const RULES_MODULE = path.join(SOURCE_ROOT, 'expr/plural.ts');
+const DESCRIBE_MODULE = path.join(SOURCE_ROOT, 'describe/index.ts');
 const MESSAGES_MODULE = ENTRIES.messages;
 const BUNDLED_DEPENDENCIES = ['decimal.js', '@noble/hashes', 'make-plural'] as const;
 
@@ -125,6 +127,7 @@ describe('runtime entry split', () => {
     expect(includesModule(root, SELECT_MODULE)).toBe(true);
     expect(includesModule(root, MESSAGES_MODULE)).toBe(false);
     expect(includesModule(root, RULES_MODULE)).toBe(false);
+    expect(includesModule(root, DESCRIBE_MODULE)).toBe(false);
     expect(pluralRegistryModules(root)).toEqual([]);
   });
 
@@ -162,6 +165,7 @@ describe('runtime entry split', () => {
       SELECT_MODULE,
       PRESENTATION_MODULE,
       FORM_STATE_MODULE,
+      DESCRIBE_MODULE,
       MESSAGES_MODULE,
       RULES_MODULE,
     ]) {
@@ -211,6 +215,7 @@ describe('runtime entry split', () => {
 const EXPORT_DOORS = {
   root: runtimeRoot,
   evaluate: runtimeEvaluate,
+  describe: runtimeDescribe,
   messages: runtimeMessages,
   categories: runtimeCategories,
   lookup: runtimeLookup,
@@ -222,6 +227,7 @@ const EXPORT_DOORS = {
 const DOOR_NAMES = [
   'root',
   'evaluate',
+  'describe',
   'messages',
   'categories',
   'lookup',
@@ -237,6 +243,7 @@ const DOOR_NAMES = [
  */
 const NARROW_DOORS = [
   'evaluate',
+  'describe',
   'messages',
   'categories',
   'lookup',
@@ -387,6 +394,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'explain',
     'exportSubmission',
     'fieldKey',
+    'findUnattestedWriteOnly',
     'firingBranch',
     'firstValue',
     'floorDecimal',
@@ -453,6 +461,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'monthsBetween',
     'multiplyDecimalTexts',
     'negateDecimalText',
+    'normalizeDecimalString',
     'not4',
     'numericPower',
     'optionCodeValue',
@@ -510,6 +519,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'sumDecimals',
     'toAccessEntry',
     'toAccessOverlay',
+    'toContextRootKey',
     'toCoordinateValue',
     'toDurationValue',
     'toEngineOperations',
@@ -527,8 +537,15 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'toSubmissionInput',
     'toWireQuantityValue',
     'toWireValue',
+    'tryCanonicalizeRestricted',
     'tryDecimalString',
+    'tryDescribeFormState',
+    'tryEvaluateGate',
+    'tryExportSubmission',
+    'tryFieldRef',
     'tryParsePlainDate',
+    'tryParseRestrictedJson',
+    'tryProjectSubmission',
     'unpairableRows',
     'unreachableBranchOf',
     'unresolvedUpcasters',
@@ -550,12 +567,17 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'evaluationBudget',
     'explain',
     'exportSubmission',
+    'findUnattestedWriteOnly',
     'isArtifactBehaviourOf',
+    'tryEvaluateGate',
+    'tryExportSubmission',
   ],
+  describe: ['describeArtifact'],
   messages: ['cardinalCategory', 'formatCatalogueMessage', 'formatMessage'],
   categories: ['cardinalCategories'],
   lookup: [
     'MemoryLookupStore',
+    'createMemoryLookupStore',
     'datasetInstallationProblems',
     'isLookupTableDocument',
     'parseLookupTableDocument',

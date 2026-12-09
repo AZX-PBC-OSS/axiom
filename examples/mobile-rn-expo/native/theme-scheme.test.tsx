@@ -1,8 +1,15 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RenderNode } from '@azx-pbc/axiom-react';
 import { Appearance, Text } from 'react-native';
-import { NativeThemeProvider, darkTheme, theme, useNativeTheme } from '@azx-pbc/axiom-native';
-import type { NativeTheme, NativeThemeScheme } from '@azx-pbc/axiom-native';
+import {
+  LayoutTree,
+  NativeThemeProvider,
+  darkTheme,
+  theme,
+  useNativeTheme,
+} from '@azx-pbc/axiom-native';
+import type { NativeTheme, NativeThemePair, NativeThemeScheme } from '@azx-pbc/axiom-native';
 
 /**
  * The native palette, its contrast, and the controlled scheme.
@@ -112,6 +119,21 @@ describe('the shipped dark palette', () => {
         contrast(palette.color.danger, palette.color.surface),
         `${name} danger on surface`,
       ).toBeGreaterThanOrEqual(4.5);
+      for (const [fgRole, softRole] of [
+        ['ok', 'okSoft'],
+        ['warn', 'warnSoft'],
+        ['danger', 'dangerSoft'],
+        ['info', 'infoSoft'],
+      ] as const) {
+        expect(
+          contrast(palette.color[fgRole], palette.color[softRole]),
+          `${name} ${fgRole} on ${softRole}`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrast(palette.color.ink, palette.color[softRole]),
+          `${name} ink on ${softRole}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
@@ -194,4 +216,112 @@ describe('NativeThemeProvider scheme', () => {
     );
     expect(readPalette(container).background).toBe(rgb(darkTheme.color.surface));
   });
+
+  it('defaults themes pair to auto, follows Appearance changes, and composes over built-in palettes', () => {
+    let system: 'light' | 'dark' = 'light';
+    let listener: Parameters<typeof Appearance.addChangeListener>[0] | undefined;
+    vi.spyOn(Appearance, 'getColorScheme').mockImplementation(() => system);
+    vi.spyOn(Appearance, 'addChangeListener').mockImplementation((next) => {
+      listener = next;
+      return {
+        remove: () => {
+          listener = undefined;
+        },
+      };
+    });
+
+    const pair: NativeThemePair = {
+      light: { color: { surface: '#f0f5ff' } },
+      dark: { color: { surface: '#141824' } },
+    };
+
+    const { container, rerender } = render(
+      <NativeThemeProvider themes={pair}>
+        <PaletteSwatch />
+      </NativeThemeProvider>,
+    );
+    expect(readPalette(container)).toEqual({
+      color: rgb(theme.color.background),
+      background: rgb('#f0f5ff'),
+      text: theme.color.ink,
+    });
+
+    act(() => {
+      system = 'dark';
+      listener?.({ colorScheme: 'dark' });
+    });
+    expect(readPalette(container)).toEqual({
+      color: rgb(darkTheme.color.background),
+      background: rgb('#141824'),
+      text: darkTheme.color.ink,
+    });
+
+    rerender(
+      <NativeThemeProvider themes={pair} scheme="light">
+        <PaletteSwatch />
+      </NativeThemeProvider>,
+    );
+    expect(readPalette(container).background).toBe(rgb('#f0f5ff'));
+    expect(readPalette(container).color).toBe(rgb(theme.color.background));
+  });
+});
+
+describe('callout semantic tone wiring', () => {
+  it.each([
+    { scheme: 'light' as const, palette: theme },
+    { scheme: 'dark' as const, palette: darkTheme },
+  ])(
+    'paints all four callout tones with semantic border and soft surface in $scheme mode',
+    ({ scheme, palette }) => {
+      const cases = [
+        {
+          tone: 'info' as const,
+          label: 'Info notice',
+          border: palette.color.info,
+          background: palette.color.infoSoft,
+        },
+        {
+          tone: 'warning' as const,
+          label: 'Warning notice',
+          border: palette.color.warn,
+          background: palette.color.warnSoft,
+        },
+        {
+          tone: 'danger' as const,
+          label: 'Danger notice',
+          border: palette.color.danger,
+          background: palette.color.dangerSoft,
+        },
+        {
+          tone: 'success' as const,
+          label: 'Success notice',
+          border: palette.color.ok,
+          background: palette.color.okSoft,
+        },
+      ];
+      const nodes: readonly RenderNode[] = cases.map((item) => ({
+        kind: 'callout',
+        nodeId: `callout_${item.tone}`,
+        tone: item.tone,
+        title: item.label,
+        body: `${item.label} body`,
+      }));
+
+      const { container } = render(
+        <NativeThemeProvider scheme={scheme}>
+          <LayoutTree nodes={nodes} translate={(key) => key} />
+        </NativeThemeProvider>,
+      );
+
+      for (const item of cases) {
+        const node = container.querySelector<HTMLElement>(`[aria-label="${item.label}"]`);
+        if (node === null) throw new Error(`missing callout for tone ${item.tone}`);
+        const style = getComputedStyle(node);
+        expect(style.borderTopColor, `${scheme} ${item.tone} border`).toBe(rgb(item.border));
+        expect(style.backgroundColor, `${scheme} ${item.tone} background`).toBe(
+          rgb(item.background),
+        );
+      }
+    },
+  );
 });

@@ -54,6 +54,30 @@ export type LayoutShapeReason =
   | 'summary_field'
   | 'c11';
 
+/**
+ * The structural rule a `MESSAGE_LOCALE` diagnostic enforces, stated as structure so a caller
+ * (such as an authoring store or translation-gap selector) can classify locale defects in O(1)
+ * without parsing English prose.
+ *
+ * - `'missing_translation'`: a catalogue entry omits one or more declared locales.
+ * - `'undeclared_locale'`: a catalogue entry states a locale not listed in `locales`.
+ * - `'undeclared_multi_locale'`: the catalogue states multiple locales without declaring `locales`
+ *   and `defaultLocale`.
+ * - `'default_not_declared'`: `defaultLocale` is not a member of `locales`.
+ * - `'invalid_tag'`: a locale string does not match the BCP-47 locale tag grammar.
+ * - `'non_canonical_tag'`: a locale tag is valid but not in canonical BCP-47 case.
+ * - `'carried_locale_mismatch'`: a compiled message entry carries a `locale` different from the
+ *   catalogue key it is filed under.
+ */
+export type MessageLocaleReason =
+  | 'missing_translation'
+  | 'undeclared_locale'
+  | 'undeclared_multi_locale'
+  | 'default_not_declared'
+  | 'invalid_tag'
+  | 'non_canonical_tag'
+  | 'carried_locale_mismatch';
+
 /** One reason a document did not pass, with the location and the cause that produced it. */
 export interface SchemaDiagnostic {
   readonly code: SchemaDiagnosticCode;
@@ -97,6 +121,8 @@ export interface SchemaDiagnostic {
   readonly locale?: string;
   /** The structural rule a `LAYOUT_STRUCTURE` diagnostic enforces, when this is one. */
   readonly layoutReason?: LayoutShapeReason;
+  /** The structural rule a `MESSAGE_LOCALE` diagnostic enforces, when this is one. */
+  readonly localeReason?: MessageLocaleReason;
   /**
    * Whether `detail` already ends with the action that removes the refusal.
    *

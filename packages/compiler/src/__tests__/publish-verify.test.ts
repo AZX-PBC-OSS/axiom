@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   compile,
   compileDataset,
@@ -7,18 +7,25 @@ import {
   verifyPublishReadiness,
 } from '@azx-pbc/axiom-compiler';
 import type {
+  BoundDatasetPin,
   BranchRefusal,
   DeclaredEvidence,
   DeclaredGap,
   DeclaredGapKind,
   PublishGapKind,
   PublishReadiness,
+  PublishReport,
   PublishVerification,
   ScenarioSuiteDocument,
+  ScenarioSuiteReport,
 } from '@azx-pbc/axiom-compiler';
 import { artifactBehaviour, canonicalHash } from '@azx-pbc/axiom-runtime';
 import type { CompiledRule, CompiledSchema } from '@azx-pbc/axiom-runtime';
 import type { LookupTableDocument } from '@azx-pbc/axiom-runtime';
+import type {
+  BoundDatasetPin as RuntimeBoundDatasetPin,
+  ResolvedDatasetPin,
+} from '@azx-pbc/axiom-runtime/lookup';
 import { clientStub, isDeferredStub } from '../compile/rules.js';
 import { embeddedEvidence, readinessGaps } from '../publish/readiness.js';
 import { compareObservation } from '../scenarios/expectations.js';
@@ -2165,5 +2172,83 @@ describe('a report commits the environment it judged', () => {
       detail: 'expected PASS, observed UNKNOWN',
     });
     expect(absent.environment).toEqual({ tier: 'server' });
+  });
+});
+
+describe('PublishReport and PublishVerification datasetHashes narrowing', () => {
+  it('narrows ready: true datasetHashes to BoundDatasetPin at compile time while keeping ScenarioSuiteReport un-narrowed', () => {
+    expectTypeOf<BoundDatasetPin>().toEqualTypeOf<RuntimeBoundDatasetPin>();
+    expectTypeOf<Extract<PublishReport, { readonly ready: true }>['datasetHashes']>().toEqualTypeOf<
+      readonly BoundDatasetPin[]
+    >();
+    expectTypeOf<
+      Extract<PublishVerification, { readonly ready: true }>['datasetHashes']
+    >().toEqualTypeOf<readonly BoundDatasetPin[]>();
+    expectTypeOf<
+      Extract<PublishReport, { readonly ready: false }>['datasetHashes']
+    >().toEqualTypeOf<readonly ResolvedDatasetPin[]>();
+    expectTypeOf<
+      Extract<ScenarioSuiteReport, { readonly status: 'passed' | 'failed' }>['datasetHashes']
+    >().toEqualTypeOf<readonly ResolvedDatasetPin[]>();
+  });
+
+  it('exposes BoundDatasetPin fields cast-free on ready: true and preserves misses on ready: false', () => {
+    const table: LookupTableDocument = {
+      tableId: 't_region',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'set',
+      values: ['AU', 'NZ'],
+    };
+    const dataset = compileDataset({ format: 'json', text: JSON.stringify(table) });
+    if (!dataset.ok) throw new Error(JSON.stringify(dataset.diagnostics));
+    const document: Record<string, unknown> = {
+      schemaId: 'demo_pin_narrowing',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_region', primitive: 'string', control: 'text' }],
+      datasets: [{ tableId: 't_region', tableVersion: 1 }],
+      messages: { 'validate.region': { en: 'Unsupported region.' } },
+      rules: [
+        {
+          ruleId: 'r_region',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_region',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.region',
+          expr: 'in_set(t_region, f_region)',
+        },
+      ],
+    };
+    const schema = compiled(document, { datasets: [dataset.dataset.declaration] });
+    const suite = suiteOf([
+      ruleScenario('s_au', 'r_region', { f_region: 'AU' }, 'PASS', ['t_region']),
+      ruleScenario('s_us', 'r_region', { f_region: 'US' }, 'FAIL', ['t_region']),
+    ]);
+    const ready = verifyPublishReadiness(schema, { suites: [suite], datasets: [table] });
+    expect(ready.ready).toBe(true);
+    if (!ready.ready) return;
+    // Narrowed to `readonly BoundDatasetPin[]` without any cast.
+    const hashes: readonly BoundDatasetPin[] = ready.datasetHashes;
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]?.tableSha256).toMatch(/^[0-9a-f]{64}$/u);
+    expect(hashes[0]?.tableVersion).toBe(1);
+
+    const report = publishReport(ready);
+    expect(report.ready).toBe(true);
+    if (!report.ready) return;
+    const reportHashes: readonly BoundDatasetPin[] = report.datasetHashes;
+    expect(reportHashes).toEqual(hashes);
+
+    const missing = verifyPublishReadiness(schema, { suites: [suite], datasets: [] });
+    expect(missing.ready).toBe(false);
+    if (missing.ready) return;
+    expect(missing.datasetHashes).toEqual([{ tableId: 't_region', reason: 'missing_table' }]);
+    const missingReport = publishReport(missing);
+    expect(missingReport.ready).toBe(false);
+    if (missingReport.ready) return;
+    expect(missingReport.datasetHashes).toEqual([{ tableId: 't_region', reason: 'missing_table' }]);
   });
 });

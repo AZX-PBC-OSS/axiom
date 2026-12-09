@@ -1,8 +1,7 @@
-import { isRecord } from '../../model/guards.js';
 import { isSafeInteger } from '../../model/integer.js';
 import type { DurationValue, WireValue } from '../../model/types.js';
 import { isDurationUnit } from '../../model/types.js';
-import { isWireArray, sameWireValue } from '../../model/values.js';
+import { isWireArray, sameWireValue, wireMembers } from '../../model/values.js';
 import type { OptionItem } from '../options.js';
 import type { OptionAvailabilityAnswer } from './snapshot.js';
 import type { ValueState } from './value-state.js';
@@ -21,6 +20,11 @@ export interface UnavailableOption {
   /** The sentence the declaration or the host page states, when it states one. */
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, WireValue>>;
+  /**
+   * Present as `true` when `params` was omitted because an expression read a `write_only` or
+   * otherwise withheld binding (`RULES-1.1.8`, `ACCESS-1.3.4`).
+   */
+  readonly paramsWithheld?: true;
   /** Why an undetermined code is undetermined: a server handoff, or an unanswered read. */
   readonly cause?: 'deferred' | 'unknown';
 }
@@ -36,6 +40,7 @@ export function declaredUnavailableOptions(
           state: 'unavailable',
           ...(answer.messageKey === undefined ? {} : { messageKey: answer.messageKey }),
           ...(answer.params === undefined ? {} : { params: answer.params }),
+          ...(answer.paramsWithheld === true ? { paramsWithheld: answer.paramsWithheld } : {}),
         }
       : { code: answer.code, state: 'undetermined', cause: answer.cause },
   );
@@ -80,9 +85,10 @@ export function hostOptionCode(item: OptionItem): string | number | undefined {
 
 /** Whether a wire value is the duration shape an option amount names, `MODEL-2.1.24`. */
 function isDurationAmount(value: WireValue): value is DurationValue {
-  if (!isRecord(value)) return false;
-  const amount = value['amount'];
-  return typeof amount === 'number' && isSafeInteger(amount) && isDurationUnit(value['unit']);
+  const members = wireMembers(value);
+  if (members === undefined) return false;
+  const amount = members['amount'];
+  return typeof amount === 'number' && isSafeInteger(amount) && isDurationUnit(members['unit']);
 }
 
 /** One host page item as the derived state states it, or `undefined` when no code names it. */

@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compileExpr } from '@azx-pbc/axiom-compiler';
-import { AxiomError, evaluateExpr } from '@azx-pbc/axiom-runtime';
+import { evaluateExpr } from '@azx-pbc/axiom-runtime';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type { LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';
 import type {
@@ -75,24 +75,21 @@ function value(source: string, input: EvaluationInput = { values: {} }, env: Eva
 }
 
 describe('the guard door', () => {
-  it('refuses a partial lookup port at the call, naming the member', () => {
+  it('folds a partial lookup port refusal into failed, naming the member', () => {
     // `evaluateExpr` takes the environment directly and does not construct the schema
-    // evaluator, so it reads the port itself. A missing method must not survive to the first
-    // dataset call inside the expression.
+    // evaluator, so it reads the port itself. A missing method folds into `failed` instead of
+    // throwing or surviving to the first dataset call inside the expression.
     const lookup = {
       contains: () => ({ outcome: 'STALE', reason: 'missing_table', tableId: 't_any' }),
     } as unknown as LookupPort;
-    let refusal: unknown;
-    try {
-      evaluate('1 > 0', { values: {} }, { lookup });
-    } catch (error) {
-      refusal = error;
-    }
-    expect(refusal).toBeInstanceOf(AxiomError);
-    if (!(refusal instanceof AxiomError)) throw new Error('expected an AxiomError refusal');
-    expect(refusal.code).toBe('ENGINE_ERROR');
-    expect(refusal.path).toBe('$.lookup.resolve');
-    expect(refusal.message).toContain('must implement resolve()');
+    const result = evaluate('1 > 0', { values: {} }, { lookup });
+    expect(result.kind).toBe('failed');
+    if (result.kind !== 'failed') throw new Error('expected a failed evaluation');
+    expect(result.outcome).toBe('UNKNOWN');
+    expect(result.diagnostic.code).toBe('ENGINE_ERROR');
+    expect(result.diagnostic.params?.['path']).toBe('$.lookup.resolve');
+    expect(String(result.diagnostic.params?.['detail'])).toContain('must implement resolve()');
+    expect(result.diagnostics).toEqual([result.diagnostic]);
 
     // A complete port leaves the guard's answer untouched.
     expect(value('1 > 0', { values: {} }, { lookup: new MemoryLookupStore([]) })).toBe(true);

@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import type { ReactElement } from 'react';
+import { mergeDefined } from '../merge-defined.js';
+import type { DefinedPartial } from '../merge-defined.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
 import { defaultConditionDraft } from './condition.js';
 import type { ConditionDraft, RuleContext, ValidationDraft } from './types.js';
@@ -37,9 +39,9 @@ export interface ConditionEditorProps {
   readonly value: ConditionDraft;
   readonly context: RuleContext;
   readonly onChange: (draft: ConditionDraft) => void;
-  readonly labels?: Partial<ConditionEditorLabels> | undefined;
-  readonly validationLabels?: Partial<ValidationEditorLabels> | undefined;
-  readonly referencePickerLabels?: Partial<ReferencePickerLabels> | undefined;
+  readonly labels?: DefinedPartial<ConditionEditorLabels> | undefined;
+  readonly validationLabels?: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly referencePickerLabels?: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
@@ -56,7 +58,7 @@ export interface ConditionEditorProps {
  * serve both the validation editor and every condition in a rule.
  */
 export function ConditionEditor(props: ConditionEditorProps): ReactElement {
-  const labels: ConditionEditorLabels = { ...DEFAULT_CONDITION_EDITOR_LABELS, ...props.labels };
+  const labels: ConditionEditorLabels = mergeDefined(DEFAULT_CONDITION_EDITOR_LABELS, props.labels);
   const reactId = useId();
   const baseId = props.id ?? `axb-condition-${reactId}`;
   const mode = props.value.kind;
@@ -187,9 +189,9 @@ function ConditionChild(props: {
   readonly legend: string;
   readonly value: ConditionDraft;
   readonly context: RuleContext;
-  readonly labels: Partial<ConditionEditorLabels> | undefined;
-  readonly validationLabels: Partial<ValidationEditorLabels> | undefined;
-  readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
+  readonly labels: DefinedPartial<ConditionEditorLabels> | undefined;
+  readonly validationLabels: DefinedPartial<ValidationEditorLabels> | undefined;
+  readonly referencePickerLabels: DefinedPartial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean | undefined;
   readonly onChange: (draft: ConditionDraft) => void;
 }): ReactElement {

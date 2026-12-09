@@ -12,6 +12,7 @@ import { bindingKey } from './bindings.js';
 import {
   dirtyOf,
   sameFieldErrors,
+  sameFieldRefs,
   sameMediaLimit,
   sameScreenReasons,
   sameSuggestions,
@@ -561,6 +562,7 @@ function sameUndeterminedChecks(
             check.fieldId === other.fieldId &&
             check.rowKey === other.rowKey &&
             check.messageKey === other.messageKey &&
+            check.paramsWithheld === other.paramsWithheld &&
             sameWireParams(check.params, other.params)
           );
         case 'required':
@@ -569,6 +571,7 @@ function sameUndeterminedChecks(
             check.fieldId === other.fieldId &&
             check.rowKey === other.rowKey &&
             check.messageKey === other.messageKey &&
+            check.paramsWithheld === other.paramsWithheld &&
             sameWireParams(check.params, other.params)
           );
         case 'screen':
@@ -631,7 +634,9 @@ function sameBlocker(left: FormBlocker, right: FormBlocker): boolean {
         left.gateId === right.gateId &&
         left.itemId === right.itemId &&
         left.messageKey === right.messageKey &&
-        sameWireParams(left.params, right.params)
+        left.paramsWithheld === right.paramsWithheld &&
+        sameWireParams(left.params, right.params) &&
+        sameFieldRefs(left.fields, right.fields)
       );
     case 'required':
       return (
@@ -639,6 +644,7 @@ function sameBlocker(left: FormBlocker, right: FormBlocker): boolean {
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
     case 'cardinality':
@@ -693,6 +699,7 @@ function sameBlocker(left: FormBlocker, right: FormBlocker): boolean {
         left.rowKey === right.rowKey &&
         left.code === right.code &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params) &&
         sameSuggestions(left.suggestions, right.suggestions)
       );
@@ -711,6 +718,7 @@ function sameBlocker(left: FormBlocker, right: FormBlocker): boolean {
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params) &&
         sameSuggestions(left.suggestions, right.suggestions)
       );

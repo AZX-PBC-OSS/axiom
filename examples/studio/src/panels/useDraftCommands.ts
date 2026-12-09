@@ -1,8 +1,9 @@
-import type { AuthoringCommand, AuthoringDocument, DispatchOutcome } from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, DispatchOutcome } from '@azx-pbc/axiom-builder';
 import type { InspectorChange } from '@azx-pbc/axiom-form-builder';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { studioCopy, useStudioCopy } from '../copy.js';
-import type { CommandOutcome } from '../studio/authoring.js';
+import { toCommandBatch } from '../studio/authoring.js';
+import type { CommandHandler, CommandOutcome } from '../studio/authoring.js';
 import { commandsForInspectorChange } from '../studio/inspector-commands.js';
 import {
   inspectorCopiedRecords,
@@ -47,7 +48,7 @@ export interface DraftCommandsState {
   readonly announceAction: (text: string) => void;
   readonly clearAnnouncement: () => void;
   readonly apply: (outcome: DispatchOutcome, announcementText?: string) => CommandOutcome;
-  readonly applyPalette: (command: AuthoringCommand, announcementText?: string) => CommandOutcome;
+  readonly applyPalette: CommandHandler;
   readonly applyInspectorChange: (change: InspectorChange) => void;
   readonly rememberMachine: (records: readonly MachineTextRecord[]) => void;
   readonly forgetMachine: (messageKey: string, locale: string) => void;
@@ -79,10 +80,6 @@ export function useDraftCommands(input: DraftCommandsInput): DraftCommandsState 
   // The ledger as a stable list for the snapshot: a new array every render would reset the
   // autosave debounce on every render instead of on every change.
   const machineLedger = useMemo(() => [...machineRecords.values()], [machineRecords]);
-  // How many palette title texts belong to a node this host answered instead of dispatching.
-  // A palette composition is one synchronous run of commands, so a count is the whole state it
-  // needs; it is a ref because it never affects a render.
-  const skippedTexts = useRef(0);
 
   const machineText = useMemo(
     () => machineTextEvidence(document, machineRecords.values(), NO_HOST_WAIVERS),
@@ -141,30 +138,27 @@ export function useDraftCommands(input: DraftCommandsInput): DraftCommandsState 
   };
 
   /**
-   * One command the editor sent: dispatched, except a page the draft cannot hold yet.
+   * One command or an atomic batch the editor sent: dispatched together, except a page the draft
+   * cannot hold yet.
    *
    * A form with no questions cannot be built at all (the metaschema asks for at least one
    * declaration), so a page pressed first is answered with its prerequisite instead of the store's
-   * `$.fields` refusal. The title text the palette sends next belongs to the node that did not
-   * land, so it is dropped.
+   * `$.fields` refusal. Because the page and its title arrive as one batch, refusing the batch
+   * rejects both without leaving an orphaned title write behind.
    */
-  const applyPalette = (command: AuthoringCommand, announcementText?: string): CommandOutcome => {
-    if (skippedTexts.current > 0) {
-      skippedTexts.current -= 1;
-      if (command.kind === 'setMessageText') return { accepted: true };
-    }
+  const applyPalette: CommandHandler = (commandOrBatch, announcementText) => {
+    const batch = toCommandBatch(commandOrBatch);
+    if (batch.length === 0) return { accepted: true };
     if (
-      command.kind === 'addLayoutNode' &&
-      command.node['kind'] === 'wizard' &&
-      document.fields.length === 0
+      document.fields.length === 0 &&
+      batch.some((command) => command.kind === 'addLayoutNode' && command.node['kind'] === 'wizard')
     ) {
-      skippedTexts.current = 1;
       const note = copy.editor.addQuestionBeforePage;
       setInspectorNote(note);
       announce(note);
       return { accepted: false };
     }
-    const accepted = apply(session.dispatch(command), announcementText);
+    const accepted = apply(session.dispatchAll(batch), announcementText);
     // The note states a prerequisite the *previous* draft did not meet; the edit that meets it
     // must not leave the sentence standing over a document that no longer has that problem.
     setInspectorNote(undefined);
@@ -197,7 +191,7 @@ export function useDraftCommands(input: DraftCommandsInput): DraftCommandsState 
       return;
     }
     setInspectorNote(undefined);
-    for (const command of outcome.commands) apply(session.dispatch(command));
+    apply(session.dispatchAll(outcome.commands));
     // The control the author used commits on blur or Enter, so this is the end of the sentence,
     // not a keystroke inside it: the next visit to the same field is its own undo step.
     session.seal();

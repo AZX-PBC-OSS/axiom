@@ -1,5 +1,5 @@
 import type { StaticType } from '../expr/typecheck.js';
-import { typeName } from '../expr/typecheck/types.js';
+import { booleanOutcomeMismatchDetail, isBooleanOutcome } from '../expr/typecheck/types.js';
 import type { Compilation } from './compilation.js';
 import { refuse } from './compilation.js';
 
@@ -22,14 +22,8 @@ export function requireBooleanCondition(
   label: string,
 ): void {
   const type = slot.type;
-  if (type.kind === 'primitive' && (type.primitive === 'boolean' || type.primitive === 'null')) {
-    return;
-  }
-  refuse(
-    compilation,
-    'TYPE_MISMATCH',
-    path,
-    `${label} must produce a boolean outcome; this expression produces ${typeName(type)}, which decides nothing — an outcome slot with no outcome answers UNKNOWN on every record. Compare the value first, such as \`f_a == 0\`, or ask \`present(f_a)\`.`,
-    { expected: 'boolean' },
-  );
+  if (isBooleanOutcome(type)) return;
+  refuse(compilation, 'TYPE_MISMATCH', path, booleanOutcomeMismatchDetail(label, type), {
+    expected: 'boolean',
+  });
 }

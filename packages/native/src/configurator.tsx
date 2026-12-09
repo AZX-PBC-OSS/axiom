@@ -1,5 +1,11 @@
-import { renderValueText, useForm, useFormState, useFormatMessage } from '@azx-pbc/axiom-react';
-import type { Proposal, ValueDisplay, WriteProposal } from '@azx-pbc/axiom-react';
+import {
+  renderValueText,
+  translateMessage,
+  useForm,
+  useFormState,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
+import type { Proposal, RenderTranslate, ValueDisplay, WriteProposal } from '@azx-pbc/axiom-react';
 import { assertNever, canonicalizeRestricted, toEngineOperations } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -7,13 +13,13 @@ import type {
   EngineOperation,
   EvaluatedSuggestion,
   FormBlocker,
-  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { configuratorCopy } from './configurator-copy.js';
 import type { NativeConfiguratorCopy } from './configurator-copy.js';
+import { LocaleContext, useHostCopy } from './copy.js';
 import { labelKeysOf } from './field-labels.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
@@ -132,7 +138,21 @@ function operationTarget(operation: EngineOperation): string {
  * It must be mounted inside the form's provider: it reads the session, stages the alternative the
  * reader presses, and commits or declines the change set through the handle.
  */
-export function NativeConfigurator({
+export function NativeConfigurator(props: {
+  readonly stage: ConfirmationStage;
+  readonly fields: readonly CompiledField[];
+  readonly locale: string | undefined;
+  readonly display: ValueDisplay | undefined;
+}): ReactElement {
+  const body = <NativeConfiguratorBody {...props} />;
+  return props.locale === undefined ? (
+    body
+  ) : (
+    <LocaleContext.Provider value={props.locale}>{body}</LocaleContext.Provider>
+  );
+}
+
+function NativeConfiguratorBody({
   stage,
   fields,
   locale,
@@ -149,6 +169,7 @@ export function NativeConfigurator({
   const activeTheme = useNativeTheme();
   const styles = configuratorStylesFor(activeTheme);
   const copy = configuratorCopy(locale);
+  const activeHostCopy = useHostCopy();
   const labels = useMemo(() => labelKeysOf(fields), [fields]);
   const label = useCallback(
     (fieldId: string) => {
@@ -245,7 +266,9 @@ export function NativeConfigurator({
           <Text style={styles.section}>{copy.whyBlocked}</Text>
           {summary.blockers.map((blocker, index) => (
             <View key={`${blocker.kind}:${String(index)}`} testID={`blocker:${blocker.kind}`}>
-              <Text style={styles.body}>{blockerSentence(blocker, copy, translate)}</Text>
+              <Text style={styles.body}>
+                {blockerSentence(blocker, copy, translate, activeHostCopy.withheldMessage)}
+              </Text>
               {staged === undefined
                 ? alternativesOf(blocker).map((suggestion) => (
                     <Pressable
@@ -278,6 +301,7 @@ export function NativeConfigurator({
             proposal={choice?.proposal ?? staged}
             from={choice === undefined ? staged : choice.from}
             copy={copy}
+            withheldMessage={activeHostCopy.withheldMessage}
             label={label}
             display={display}
             translate={translate}
@@ -349,6 +373,7 @@ function PendingChange({
   proposal,
   from,
   copy,
+  withheldMessage,
   label,
   display,
   translate,
@@ -358,9 +383,10 @@ function PendingChange({
   readonly proposal: Proposal | undefined;
   readonly from: WriteProposal | undefined;
   readonly copy: NativeConfiguratorCopy;
+  readonly withheldMessage: () => string;
   readonly label: (fieldId: string) => string;
   readonly display: ValueDisplay | undefined;
-  readonly translate: (key: string, params?: Readonly<Record<string, WireValue>>) => string;
+  readonly translate: RenderTranslate;
   readonly styles: ConfiguratorStyles;
   readonly onChoose: (suggestion: EvaluatedSuggestion, from: WriteProposal | undefined) => void;
 }): ReactElement | null {
@@ -379,7 +405,7 @@ function PendingChange({
         <>
           <Text style={styles.section}>{copy.reason}</Text>
           <Text style={styles.body} testID="configurator-reason">
-            {blockerSentence(trigger, copy, translate)}
+            {blockerSentence(trigger, copy, translate, withheldMessage)}
           </Text>
           <Text style={styles.section}>{copy.alternatives}</Text>
           {alternativesOf(trigger).map((suggestion) => (
@@ -424,12 +450,12 @@ function PendingChange({
       ))}
       {delta.clearedBlockers.map((blocker, index) => (
         <Text key={`cleared:${String(index)}`} style={styles.body}>
-          {`${copy.clears} ${blockerSentence(blocker, copy, translate)}`}
+          {`${copy.clears} ${blockerSentence(blocker, copy, translate, withheldMessage)}`}
         </Text>
       ))}
       {delta.addedBlockers.map((blocker, index) => (
         <Text key={`added:${String(index)}`} style={styles.body}>
-          {`${copy.adds} ${blockerSentence(blocker, copy, translate)}`}
+          {`${copy.adds} ${blockerSentence(blocker, copy, translate, withheldMessage)}`}
         </Text>
       ))}
       {pending.map((check, index) => (
@@ -437,7 +463,13 @@ function PendingChange({
           {`${
             check.messageKey === undefined
               ? check.ruleId
-              : translate(check.messageKey, check.params)
+              : translateMessage(
+                  translate,
+                  check.messageKey,
+                  check.params,
+                  check.paramsWithheld,
+                  withheldMessage,
+                )
           } — ${check.status === 'DEFERRED' ? copy.pendingServer : copy.pendingDevice}`}
         </Text>
       ))}
@@ -531,7 +563,8 @@ function verdictWord(
 function blockerSentence(
   blocker: FormBlocker,
   copy: NativeConfiguratorCopy,
-  translate: (key: string, params?: Readonly<Record<string, WireValue>>) => string,
+  translate: RenderTranslate,
+  withheldMessage: () => string,
 ): string {
   switch (blocker.kind) {
     case 'rule':
@@ -539,13 +572,27 @@ function blockerSentence(
     case 'gate':
       return blocker.messageKey === undefined
         ? copy.blocker[blocker.kind]
-        : translate(blocker.messageKey, blocker.params);
+        : translateMessage(
+            translate,
+            blocker.messageKey,
+            blocker.params,
+            blocker.paramsWithheld,
+            withheldMessage,
+          );
     case 'unavailableOption':
       return blocker.messageKey === undefined
         ? copy.blocker.unavailableOption
-        : translate(blocker.messageKey, blocker.params);
+        : translateMessage(
+            translate,
+            blocker.messageKey,
+            blocker.params,
+            blocker.paramsWithheld,
+            withheldMessage,
+          );
     case 'screen':
-      return blocker.messageKey === undefined ? copy.blocker.screen : translate(blocker.messageKey);
+      return blocker.messageKey === undefined
+        ? copy.blocker.screen
+        : translateMessage(translate, blocker.messageKey, undefined, undefined, withheldMessage);
     case 'scale':
     case 'cardinality':
     case 'rowCount':

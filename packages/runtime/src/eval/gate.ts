@@ -183,9 +183,11 @@ export function gateInputHash(
 ): string {
   // The projection reads the access answer the evaluation resolved; resolving the same
   // window keeps one answer rather than a second overlay.
+  const window = createAccessWindow(compiled.fields, input, env);
   const snapshot: SubmissionSnapshot = {
     report,
-    access: createAccessWindow(compiled.fields, input, env).snapshotAccess(),
+    access: window.snapshotAccess(),
+    window,
   };
   if (env.recordDate !== undefined) parsePlainDate(env.recordDate, '$.recordDate');
   const gateStatus = decidedGateStatus(report, gateId);
@@ -232,6 +234,8 @@ export function gateInputHashOrNone(
 export interface GateDecision {
   /** The verdict of the gate this call decides — the artifact's primary gate. */
   readonly outcome: GateVerdict;
+  /** The canonical rule hash of the primary gate rule, matching `report.rules[].ruleHash`. */
+  readonly ruleHash: string;
   readonly report: EvaluationReport;
   readonly gate: GateReport;
   readonly overrides: GateOverrideOutcome;
@@ -366,6 +370,7 @@ export function decideGate(request: {
     outcome: acceptedByGate.has(request.primaryGateId)
       ? 'OVERRIDDEN'
       : gateOutcome(primaryResult.status),
+    ruleHash: primaryResult.ruleHash,
     report: satisfied,
     gate: primary,
     overrides,

@@ -160,7 +160,7 @@ and non-restricted numbers before evaluation begins.
 import { evaluateGate, evaluateSubmission, exportSubmission } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledSchema,
-  EvaluationEnv,
+  EvaluationEnvDocument,
   FormStateOptions,
   SubmissionAuthority,
   SubmissionTrust,
@@ -198,7 +198,7 @@ export type SubmissionOutcome =
 export function judge(
   compiled: CompiledSchema,
   body: unknown,
-  env: EvaluationEnv,
+  env: EvaluationEnvDocument,
   authority: SubmissionAuthority,
   trust: SubmissionTrust,
   options: FormStateOptions = {},

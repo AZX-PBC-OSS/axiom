@@ -70,7 +70,7 @@ export interface OptionItem<V extends WireValue = WireValue> extends OptionValue
   /** The message key naming this option's label, resolved through the artifact's catalogue. */
   readonly labelKey: string;
   /** Whether the domain still offers the option but no new selection may choose it. */
-  readonly deprecated?: boolean;
+  readonly deprecated?: boolean | undefined;
   /**
    * Whether the host's own answer says this option may be chosen, `RULES-7.1.5`.
    *
@@ -78,11 +78,11 @@ export interface OptionItem<V extends WireValue = WireValue> extends OptionValue
    * host's data rather than in the document. Absent means available; `false` is taken as given
    * and never re-decided, so the engine states the host's answer rather than a second opinion.
    */
-  readonly available?: boolean;
+  readonly available?: boolean | undefined;
   /** The message key of the sentence an item the host marks unavailable states. */
-  readonly unavailableMessageKey?: string;
+  readonly unavailableMessageKey?: string | undefined;
   /** The message arguments of `unavailableMessageKey`, as the host states them. */
-  readonly unavailableParams?: Readonly<Record<string, WireValue>>;
+  readonly unavailableParams?: Readonly<Record<string, WireValue>> | undefined;
 }
 
 /**
@@ -102,7 +102,7 @@ export interface OptionPage<V extends WireValue = WireValue> {
    * it whole, and a consumer without a page answers nothing. Absent means the host states
    * nothing, which is indistinguishable from a page that states it as no metadata.
    */
-  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
 }
 
 /**

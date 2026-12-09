@@ -424,6 +424,7 @@ describe('the read-only gate policy', () => {
         itemId: 'g_ok',
         status: 'PASS',
         messageKey: 'gate.g_ok',
+        paramsWithheld: true,
         fields: [{ fieldId: 'f_secret' }],
       },
     ]);

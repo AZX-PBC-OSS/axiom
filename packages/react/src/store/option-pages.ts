@@ -1,6 +1,7 @@
 import type {
   CancellationPort,
   CancellationSignal,
+  HostAbortSignal,
   OptionDomains,
   OptionItem,
   OptionPage,
@@ -10,7 +11,61 @@ import { canonicalizeRestricted, isRecord, isWireValue } from '@azx-pbc/axiom-ru
 import { bindingKey } from './bindings.js';
 
 /**
- * What a host's option loader is asked for: one bounded page for one binding,
+ * Provider-level page size for host-loaded option sources.
+ *
+ * A number sets the default page size for every host option source; a record maps `sourceId` to
+ * its page size (omitted sources fall back to `DEFAULT_OPTION_PAGE_SIZE`). Every configured size
+ * must be a positive safe integer.
+ */
+export type OptionPageSize = number | Readonly<Record<string, number>>;
+
+/** Validates one option page size, throwing `RangeError` unless it is a positive safe integer. */
+function assertValidPageSize(pageSize: number, label = 'option page size'): number {
+  if (typeof pageSize !== 'number' || !Number.isSafeInteger(pageSize) || pageSize <= 0) {
+    throw new RangeError(
+      `@azx-pbc/axiom-react: ${label} must be a positive safe integer, received ${String(pageSize)}`,
+    );
+  }
+  return pageSize;
+}
+
+/** Validates a provider `optionPageSize` prop at the boundary before any option source loads. */
+export function assertValidOptionPageSize(optionPageSize: OptionPageSize | undefined): void {
+  if (optionPageSize === undefined) return;
+  if (typeof optionPageSize === 'number') {
+    assertValidPageSize(optionPageSize, 'optionPageSize');
+    return;
+  }
+  if (!isRecord(optionPageSize)) {
+    throw new RangeError(
+      '@azx-pbc/axiom-react: optionPageSize must be a positive safe integer or a record of positive safe integers',
+    );
+  }
+  for (const [sourceId, size] of Object.entries(optionPageSize)) {
+    assertValidPageSize(size, `optionPageSize[${JSON.stringify(sourceId)}]`);
+  }
+}
+
+/** Resolves the effective page size for one option source with explicit hook/control override. */
+export function resolveOptionPageSize(
+  explicit: number | undefined,
+  provider: OptionPageSize | undefined,
+  sourceId: string,
+  fallback: number,
+): number {
+  if (explicit !== undefined) return assertValidPageSize(explicit, 'pageSize');
+  if (provider === undefined) return fallback;
+  if (typeof provider === 'number') return assertValidPageSize(provider, 'optionPageSize');
+  if (Object.hasOwn(provider, sourceId)) {
+    const configured = provider[sourceId];
+    if (configured !== undefined) {
+      return assertValidPageSize(configured, `optionPageSize[${JSON.stringify(sourceId)}]`);
+    }
+  }
+  return fallback;
+}
+
+/** What a host's option loader is asked for: one bounded page for one binding,
  * `[MODEL-3.1.8]`.
  *
  * The row key is addressing metadata, not an undeclared dependency: a source declared inside
@@ -25,12 +80,17 @@ import { bindingKey } from './bindings.js';
 export interface OptionRequest {
   readonly sourceId: string;
   readonly fieldId: string;
-  readonly rowKey?: string | number;
+  readonly rowKey?: string | number | undefined;
   readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
   readonly query: string;
   readonly cursor: string | null;
   readonly pageSize: number;
   readonly signal: CancellationSignal;
+  /**
+   * The host platform's real `AbortSignal` backing `signal` when available; omitted on bare hosts
+   * without `AbortController` or custom cancellation ports that provide none.
+   */
+  readonly abortSignal?: HostAbortSignal | undefined;
 }
 
 /**
@@ -120,8 +180,9 @@ export interface OptionPageState {
   /**
    * The metadata the resolved page stated, or `undefined` while no page answers.
    *
-   * It is per-response metadata, not a fact about the domain, so it clears whenever the pages
-   * clear and an appended page replaces it whole, `undefined` included.
+   * Clears whenever the pages clear (basis move, search reset, reload, release). Across
+   * `loadMore()`, an omitted `meta` keeps the prior page's metadata, a non-empty `meta` replaces
+   * it, and an empty `{}` explicitly clears it to `undefined`.
    */
   readonly meta?: Readonly<Record<string, unknown>>;
 }
@@ -271,6 +332,7 @@ export class OptionPages {
    * load at once.
    */
   ensure(key: string, basis: OptionBasis, pageSize: number): void {
+    assertValidPageSize(pageSize, 'pageSize');
     const entry = this.entryFor(key, basis.fieldId, basis.rowKey);
     if (
       entry.basis?.signature === basis.signature &&
@@ -509,6 +571,7 @@ export class OptionPages {
       cursor,
       pageSize: entry.pageSize,
       signal,
+      ...(signal.abortSignal === undefined ? {} : { abortSignal: signal.abortSignal }),
     };
     // A loader that throws synchronously is a failure too, so it is started through the promise
     // chain rather than beside it.
@@ -536,9 +599,19 @@ export class OptionPages {
           entry.loaded = true;
           entry.answered = true;
           entry.nextCursor = checked.page.nextCursor;
-          // Metadata is per response, so an appended page replaces it whole, an omitted one
-          // included; the pages it drops were cleared before the request was made.
-          entry.meta = checked.page.meta;
+          // Metadata is sticky across `loadMore()` within one basis/query: an omitted `meta` on
+          // an appended page preserves the prior response's metadata, a non-empty `meta` replaces
+          // it, and `{}` clears it. On an initial page (`cursor === null`), absent or `{}` means
+          // no metadata.
+          if (cursor === null) {
+            entry.meta =
+              checked.page.meta === undefined || Object.keys(checked.page.meta).length === 0
+                ? undefined
+                : checked.page.meta;
+          } else if (checked.page.meta !== undefined) {
+            entry.meta =
+              Object.keys(checked.page.meta).length === 0 ? undefined : checked.page.meta;
+          }
           entry.signal = undefined;
           this.offer(entry, checked.page.items);
           // A page answers for the domain even when it offers nothing, and a resolved empty page
@@ -836,25 +909,58 @@ export interface AsyncOptionList extends OptionPageState, OptionControls {
    * record date or the access version moving re-renders the picker even before a page arrives.
    */
   readonly basisSignature: string;
+  /**
+   * Frozen map of every declared `dependsOn` field's current value for this basis.
+   *
+   * Preserves referential identity for as long as `basisSignature` holds, even as pages load or
+   * append, so a picker effect or memoised child keying on it does not churn.
+   */
+  readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
 }
 
+const EMPTY_DEPENDS_ON: Readonly<Record<string, WireValue | undefined>> = Object.freeze({});
+
 const COMPOSITE = new WeakMap<OptionPageState, WeakMap<OptionControls, AsyncOptionList>>();
+const DEPENDS_ON_BY_CONTROLS = new WeakMap<
+  OptionControls,
+  {
+    readonly basisSignature: string;
+    readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
+  }
+>();
 
 export function asyncOptionListOf(
   state: OptionPageState,
   controls: OptionControls,
   basisSignature: string,
   readable: boolean,
+  dependsOn: Readonly<Record<string, WireValue | undefined>> = EMPTY_DEPENDS_ON,
 ): AsyncOptionList {
+  const prevDeps = DEPENDS_ON_BY_CONTROLS.get(controls);
+  let stableDependsOn: Readonly<Record<string, WireValue | undefined>>;
+  if (prevDeps !== undefined && prevDeps.basisSignature === basisSignature) {
+    stableDependsOn = prevDeps.dependsOn;
+  } else {
+    stableDependsOn = Object.isFrozen(dependsOn) ? dependsOn : Object.freeze({ ...dependsOn });
+    DEPENDS_ON_BY_CONTROLS.set(controls, { basisSignature, dependsOn: stableDependsOn });
+  }
   const byControls = COMPOSITE.get(state) ?? new WeakMap<OptionControls, AsyncOptionList>();
   const cached = byControls.get(controls);
   if (
     cached !== undefined &&
     cached.basisSignature === basisSignature &&
-    cached.readable === readable
-  )
+    cached.readable === readable &&
+    cached.dependsOn === stableDependsOn
+  ) {
     return cached;
-  const list: AsyncOptionList = Object.freeze({ ...state, ...controls, basisSignature, readable });
+  }
+  const list: AsyncOptionList = Object.freeze({
+    ...state,
+    ...controls,
+    basisSignature,
+    readable,
+    dependsOn: stableDependsOn,
+  });
   byControls.set(controls, list);
   COMPOSITE.set(state, byControls);
   return list;
