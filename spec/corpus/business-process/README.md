@@ -109,9 +109,11 @@ test holds that the tree depends on the closed layout and control unions, never 
 
 Every control `$defs.field` names in `spec/metaschema/schema.v1.json` and every layout kind
 `$defs.layoutNode` names has a committed fixture somewhere under `spec/corpus`, and
-`test/form-coverage.test.ts` holds that claim: it reads the closed vocabularies from the
+`pnpm corpus:manifest:check` holds that claim: it reads the closed vocabularies from the
 metaschema and the witness from each committed `schema.json`, so a control or layout kind added to
-the format without a form that exercises it fails the gate.
+the format without a form that exercises it fails the gate. The same check holds every directory
+here to a complete fixture — the authored source, the compiled artifact, the pins and the vector,
+with `dataset.json` exactly where the pin declares a compiled dataset.
 Fixture directory names describe the shape they exercise — `row-totals`, `slider-range`,
 `photo-constraints` — rather than a consumer's process: the corpus is a proof set for a general form
 engine, not a catalogue of one customer's work.
@@ -189,8 +191,9 @@ The nine capability and coverage fixtures are compiled by the same CLI and re-an
 runtime, but no `examples/engine-node` harness names them. `test/corpus/authored-source.test.ts`
 recompiles every `schema.json` against its committed `artifact.json`,
 `test/corpus/vector-parity.test.ts` re-answers every vector through the runtime and replays every
-`hand` derivation, and `test/form-coverage.test.ts` holds this table. The compile step
-for one fixture is:
+`hand` derivation, `test/form-coverage.test.ts` holds the shapes four of those rows describe
+(`request-info`, `scheduling`, `home-inspection`, `signup`), and `pnpm corpus:manifest:check` holds
+the fixture set and the vocabulary it witnesses. The compile step for one fixture is:
 
 ```sh
 cd spec/corpus/business-process/quote-lines

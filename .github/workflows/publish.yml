@@ -248,6 +248,11 @@ jobs:
         run: |
           pnpm docs:check
           pnpm docs:snippets:check
+      # The corpus is the proof set the documentation and the release both cite: every vector
+      # registered with its provenance, every closed vocabulary member witnessed by a fixture,
+      # and every fixture directory structurally complete.
+      - name: corpus manifest, vocabulary and fixtures
+        run: pnpm corpus:manifest:check
       # The licence-policy tests execute Trivy itself and fail closed when the binary is absent,
       # so the release lane installs the pinned scanner before pnpm test.
       - name: install Trivy for the licence-policy tests

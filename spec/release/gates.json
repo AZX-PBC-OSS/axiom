@@ -65,6 +65,10 @@
       "escrow": false
     },
     {
+      "command": "pnpm corpus:manifest:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm coverage",
       "escrow": false
     },

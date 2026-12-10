@@ -76,10 +76,11 @@ jobs:
         run: pnpm metaschema:check
       - name: generated docs and documentation examples
         run: pnpm docs:check
-      - name: sealed expression answers and corpus vectors
+      - name: sealed expression answers and the corpus
         run: |
           pnpm expr-lock:check
           pnpm corpus:answers --check
+          pnpm corpus:manifest:check
       - name: shipped-bytes budget
         # One `size-limit` entry per published door, measured from the built `dist`.
         run: pnpm size:check

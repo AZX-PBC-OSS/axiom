@@ -24,37 +24,38 @@ build could have diverged from. That is the rule every other package already fol
 
 ## Gates
 
-| Command                                                | Exit | Result                                                                                            |
-| ------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------- |
-| `pnpm typecheck`                                       | 0    | `tsc -b`, every package and example                                                               |
-| `pnpm lint`                                            | 0    | oxlint, `--deny-warnings`, type-aware                                                             |
-| `pnpm format:check`                                    | 0    | biome, whole repository                                                                           |
-| `pnpm dist:check`                                      | 0    | 8 built packages match their sources                                                              |
-| `pnpm test`                                            | 0    | root Vitest suite plus mounted native lane                                                        |
-| `pnpm coverage`                                        | 0    | see the coverage block below                                                                      |
-| `pnpm mutation`                                        | 0    | 149 mutants across 3 expression modules, 143 killed (95.97% total, break 95.9)                    |
-| `pnpm deadcode:check`                                  | 0    | knip reports nothing                                                                              |
-| `pnpm metaschema:check`                                | 0    | generated schema and members modules match the spec byte for byte                                 |
-| `pnpm docs:check`                                      | 0    | generated pages, 223 expression and 90 schema examples, 72 snippets, 203 pages of links           |
-| `pnpm docs:snippets:check`                             | 0    | 72 documented snippets compiled against 8 packed tarballs; quickstart printed `PASS PASS section` |
-| `pnpm expr-lock:check`                                 | 0    | all 266 sealed v1 answers unchanged                                                               |
-| `pnpm corpus:answers --check`                          | 0    | 267 artifacts and 266 vectors match this build                                                    |
-| `python3 spec/corpus/tools/compute_golden_hash.py`     | 0    | 195 of 266 manifest vectors reproduced independently                                              |
-| `pnpm fuzz`                                            | 0    | 7 expression cases at 100,000 runs, 27 systematic cases at 10,000 runs                            |
-| `pnpm size:check`                                      | 0    | all 26 shipped-bytes doors inside their +3% seeds                                                 |
-| `pnpm packages:check`                                  | 0    | publint and attw green on all eight packages                                                      |
-| `pnpm --dir examples/studio build`                     | 0    | the Studio bundle builds                                                                          |
-| `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`      | 0    | the Web bundle with external maps                                                                 |
-| `pnpm --dir examples/web run verify-bundle`            | 0    | maps checked, packages allowed, no forbidden marker, eight screens carried                        |
-| `pnpm --dir examples/web build`                        | 0    | the shipping bundle, map-free (`find dist -name '*.map'` prints nothing)                          |
-| `pnpm --dir examples/mobile-rn-expo run export`        | 0    | iOS and Android Hermes bundles exported                                                           |
-| `pnpm --dir examples/mobile-rn-expo run export:verify` | 0    | the same export with `--source-maps external`                                                     |
-| `pnpm --dir examples/mobile-rn-expo run verify-bundle` | 0    | maps checked, packages allowed, eight screens carried on both platforms                           |
-| `pnpm run storybook:build`                             | 0    | the built storybook                                                                               |
-| `pnpm run storybook:a11y`                              | 0    | 2 Playwright cases over every built story                                                         |
-| `pnpm personas`                                        | 0    | 53 Playwright cases across the two served applications                                            |
-| `pnpm e2e`                                             | 0    | 137 Playwright cases over the built Web client and its API                                        |
-| `pnpm e2e:packed`                                      | 0    | the packed consumer installs all eight tarballs, typechecks, builds, drives one journey           |
+| Command                                                | Exit | Result                                                                                                             |
+| ------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| `pnpm typecheck`                                       | 0    | `tsc -b`, every package and example                                                                                |
+| `pnpm lint`                                            | 0    | oxlint, `--deny-warnings`, type-aware                                                                              |
+| `pnpm format:check`                                    | 0    | biome, whole repository                                                                                            |
+| `pnpm dist:check`                                      | 0    | 8 built packages match their sources                                                                               |
+| `pnpm test`                                            | 0    | root Vitest suite plus mounted native lane                                                                         |
+| `pnpm coverage`                                        | 0    | see the coverage block below                                                                                       |
+| `pnpm mutation`                                        | 0    | 149 mutants across 3 expression modules, 143 killed (95.97% total, break 95.9)                                     |
+| `pnpm deadcode:check`                                  | 0    | knip reports nothing                                                                                               |
+| `pnpm metaschema:check`                                | 0    | generated schema and members modules match the spec byte for byte                                                  |
+| `pnpm docs:check`                                      | 0    | generated pages, 223 expression and 90 schema examples, 72 snippets, 203 pages of links                            |
+| `pnpm docs:snippets:check`                             | 0    | 72 documented snippets compiled against 8 packed tarballs; quickstart printed `PASS PASS section`                  |
+| `pnpm expr-lock:check`                                 | 0    | all 266 sealed v1 answers unchanged                                                                                |
+| `pnpm corpus:answers --check`                          | 0    | 267 artifacts and 266 vectors match this build                                                                     |
+| `pnpm corpus:manifest:check`                           | 0    | every vector registered with its provenance and witness, every vocabulary member witnessed, every fixture complete |
+| `python3 spec/corpus/tools/compute_golden_hash.py`     | 0    | 195 of 266 manifest vectors reproduced independently                                                               |
+| `pnpm fuzz`                                            | 0    | 7 expression cases at 100,000 runs, 27 systematic cases at 10,000 runs                                             |
+| `pnpm size:check`                                      | 0    | all 26 shipped-bytes doors inside their +3% seeds                                                                  |
+| `pnpm packages:check`                                  | 0    | publint and attw green on all eight packages                                                                       |
+| `pnpm --dir examples/studio build`                     | 0    | the Studio bundle builds                                                                                           |
+| `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`      | 0    | the Web bundle with external maps                                                                                  |
+| `pnpm --dir examples/web run verify-bundle`            | 0    | maps checked, packages allowed, no forbidden marker, eight screens carried                                         |
+| `pnpm --dir examples/web build`                        | 0    | the shipping bundle, map-free (`find dist -name '*.map'` prints nothing)                                           |
+| `pnpm --dir examples/mobile-rn-expo run export`        | 0    | iOS and Android Hermes bundles exported                                                                            |
+| `pnpm --dir examples/mobile-rn-expo run export:verify` | 0    | the same export with `--source-maps external`                                                                      |
+| `pnpm --dir examples/mobile-rn-expo run verify-bundle` | 0    | maps checked, packages allowed, eight screens carried on both platforms                                            |
+| `pnpm run storybook:build`                             | 0    | the built storybook                                                                                                |
+| `pnpm run storybook:a11y`                              | 0    | 2 Playwright cases over every built story                                                                          |
+| `pnpm personas`                                        | 0    | 53 Playwright cases across the two served applications                                                             |
+| `pnpm e2e`                                             | 0    | 137 Playwright cases over the built Web client and its API                                                         |
+| `pnpm e2e:packed`                                      | 0    | the packed consumer installs all eight tarballs, typechecks, builds, drives one journey                            |
 
 The order matters for two of them, and both were run as the workflow runs them. The Web
 verification reads source maps, and `examples/web/vite.config.ts` emits them only when
@@ -118,9 +119,10 @@ no-coverage for 95.97% total / 96.62% covered against `thresholds.break: 95.9`.
   lock does not hold.
 - **Independent oracle.** The Python implementation shares no code with the engine. 195 of 266
   vectors are derived from their clauses alone; the other 71 are recorded with another provenance
-  and their reason, so the count is a floor rather than a claim about all 266. The vectors whose
-  report resolves a host table are `hand` derivations listed in `HOST_STORE_VECTORS`, and the
-  runtime reproduces all 266 through each fixture's own `dataset.json`.
+  and their reason, so the count is a floor rather than a claim about all 266. A vector whose
+  report resolves a host table is a `hand` derivation — `pnpm corpus:manifest:check` refuses any
+  other provenance for one, because the oracle models no store — and the runtime reproduces all 266
+  through each fixture's own `dataset.json`.
 - **Determinism.** The same artifact, record and environment produce a byte-identical report and
   `reportHash` in a second process (`test/robustness/evaluation-metamorphic.test.ts`), which is
   what lets a server re-evaluate a body instead of trusting it.

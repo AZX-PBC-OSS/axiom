@@ -31,6 +31,8 @@
     "docs:snippets:check": "tsx tools/check-doc-snippets.ts",
     "predocs:snippets:check": "pnpm packages:styles && tsc -b",
     "corpus:answers": "tsx tools/corpus-answers.ts",
+    "corpus:manifest:check": "tsx tools/corpus-manifest.ts --check",
+    "precorpus:manifest:check": "tsc -b packages/compiler/tsconfig.browser.json",
     "expr-lock:check": "tsx tools/expr-lock.ts --check",
     "expr-lock:seal": "tsx tools/expr-lock.ts --write",
     "format": "biome format --write .",
