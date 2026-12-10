@@ -403,6 +403,127 @@ describe('a module that runs at import fails the claim', () => {
     ]);
   });
 
+  it('rejects host work in a local class constructor when constructed at module scope', () => {
+    for (const source of [
+      [
+        'class Registry { constructor() { globalThis.__axiom = this; } }',
+        'export const registry = new Registry();',
+      ].join('\n'),
+      [
+        'const Registry = class { constructor() { globalThis.__axiom = this; } };',
+        'export const registry = new Registry();',
+      ].join('\n'),
+      'export const registry = new (class { constructor() { globalThis.__axiom = this; } })();\n',
+    ]) {
+      expect(importTimeEffects('dist/index.js', source), source).toMatchObject([
+        { statement: 'ExportNamedDeclaration', reaches: ['globalThis'] },
+      ]);
+    }
+  });
+
+  it('rejects host work in instance-field initializers of a constructed local class', () => {
+    for (const field of ['startedAt = performance.now();', '#startedAt = performance.now();']) {
+      const effects = importTimeEffects(
+        'dist/index.js',
+        [`class Table { ${field} }`, 'export const table = new Table();'].join('\n'),
+      );
+
+      expect(effects, field).toMatchObject([
+        { statement: 'ExportNamedDeclaration', reaches: ['performance'] },
+      ]);
+    }
+  });
+
+  it('follows instance methods and getters called during local class construction', () => {
+    for (const source of [
+      [
+        'class Registry {',
+        '  constructor() { this.init(); }',
+        '  init() { globalThis.__axiom = this; }',
+        '}',
+        'export const registry = new Registry();',
+      ].join('\n'),
+      [
+        'class Registry {',
+        '  ready = this.#init();',
+        '  #init() { globalThis.__axiom = this; return true; }',
+        '}',
+        'export const registry = new Registry();',
+      ].join('\n'),
+      [
+        'class Registry {',
+        '  constructor() { void this.token; }',
+        '  get token() { return globalThis.__axiom; }',
+        '}',
+        'export const registry = new Registry();',
+      ].join('\n'),
+    ]) {
+      expect(importTimeEffects('dist/index.js', source), source).toMatchObject([
+        { statement: 'ExportNamedDeclaration', reaches: ['globalThis'] },
+      ]);
+    }
+  });
+
+  it('follows superclass construction and static blocks constructing a local class', () => {
+    const inherited = importTimeEffects(
+      'dist/index.js',
+      [
+        'class Base { constructor() { console.log("base"); } }',
+        'class Child extends Base {}',
+        'export const child = new Child();',
+      ].join('\n'),
+    );
+    expect(inherited).toMatchObject([
+      { statement: 'ExportNamedDeclaration', reaches: ['console'] },
+    ]);
+
+    const fromStaticBlock = importTimeEffects(
+      'dist/index.js',
+      [
+        'class Registry {',
+        '  constructor() { globalThis.__axiom = this; }',
+        '  static { new Registry(); }',
+        '}',
+      ].join('\n'),
+    );
+    expect(fromStaticBlock).toMatchObject([
+      { statement: 'ClassDeclaration', reaches: ['globalThis'] },
+    ]);
+  });
+
+  it('accepts constructing a pure local class whose uncalled methods touch the host', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      [
+        'class Store {',
+        '  items = new Map();',
+        '  constructor(seed) { this.seed = seed; }',
+        '  logLater() { console.log(this.items); }',
+        '  static make(seed) { return new Store(seed); }',
+        '}',
+        'export const store = new Store(1);',
+      ].join('\n'),
+    );
+
+    expect(effects).toEqual([]);
+  });
+
+  it('terminates on self-constructing local classes without overflowing the walk', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      [
+        'class Node {',
+        '  constructor(depth) {',
+        '    this.child = depth > 0 ? new Node(depth - 1) : null;',
+        '  }',
+        '}',
+        'export const root = new Node(1);',
+      ].join('\n'),
+    );
+
+    expect(effects).toEqual([]);
+  });
+
   it('rejects a host read in a computed class member key, which runs when the class is made', () => {
     for (const prefix of ['static ', '']) {
       const effects = importTimeEffects(

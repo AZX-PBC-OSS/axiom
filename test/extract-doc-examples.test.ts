@@ -596,8 +596,8 @@ describe('composed corpus gate', () => {
 
 describe('the cases a documentation page states', () => {
   /** The authored document a page shows, with the outcome its single case claims. */
-  function page(expected: string): string {
-    const document = {
+  function authoredDocument(expected: string): Readonly<Record<string, unknown>> {
+    return {
       schemaId: 'page_case',
       schemaVersion: 1,
       exprVersion: 1,
@@ -617,9 +617,33 @@ describe('the cases a documentation page states', () => {
         },
       ],
     };
-    return ['# Embedded case', '', '```json', JSON.stringify(document, null, 2), '```', ''].join(
-      '\n',
-    );
+  }
+
+  function page(expected: string): string {
+    return [
+      '# Embedded case',
+      '',
+      '```json',
+      JSON.stringify(authoredDocument(expected), null, 2),
+      '```',
+      '',
+    ].join('\n');
+  }
+
+  function schemaPage(expected: string): string {
+    const vector = {
+      schema: authoredDocument(expected),
+      input: { f_n: 1 },
+      expect: { status: 'PASS' },
+    };
+    return [
+      '# Embedded schema case',
+      '',
+      '```axiom-schema',
+      JSON.stringify(vector, null, 2),
+      '```',
+      '',
+    ].join('\n');
   }
 
   it('accepts a page whose stated case holds', () => {
@@ -630,6 +654,40 @@ describe('the cases a documentation page states', () => {
     expect(documentedCaseProblems('docs/embedded.md', page('FAIL'))).toEqual([
       'docs/embedded.md:3: rule `r_pos` case `c_one`: expected FAIL, observed PASS',
     ]);
+  });
+
+  it('accepts an axiom-schema fence whose embedded case holds', () => {
+    expect(documentedCaseProblems('docs/embedded-schema.md', schemaPage('PASS'))).toEqual([]);
+  });
+
+  it('refuses an axiom-schema fence whose embedded case does not hold', () => {
+    expect(documentedCaseProblems('docs/embedded-schema.md', schemaPage('FAIL'))).toEqual([
+      'docs/embedded-schema.md:3: rule `r_pos` case `c_one`: expected FAIL, observed PASS',
+    ]);
+  });
+
+  it('leaves an axiom-schema fence with no embedded cases alone', () => {
+    const vector = {
+      schema: {
+        schemaId: 'no_cases',
+        schemaVersion: 1,
+        exprVersion: 1,
+        messages: {},
+        fields: [{ fieldId: 'f_n', primitive: 'integer', control: 'integer' }],
+        rules: [],
+      },
+      input: { f_n: 1 },
+      expect: { status: 'PASS' },
+    };
+    const text = [
+      '# No cases',
+      '',
+      '```axiom-schema',
+      JSON.stringify(vector, null, 2),
+      '```',
+      '',
+    ].join('\n');
+    expect(documentedCaseProblems('docs/no-cases.md', text)).toEqual([]);
   });
 
   it('leaves a json block that states no cases alone, so a sketch is not compiled', () => {

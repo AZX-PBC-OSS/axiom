@@ -62,7 +62,7 @@ jobs:
         run: pnpm lint
       - name: format
         run: pnpm format:check
-      - name: architecture, dead code and declarations
+      - name: architecture, side effects, dead code, dependencies and declarations
         # Oxlint owns source boundaries, cycles, casts and focused/skipped tests; the layer gate
         # owns the manifest edges, the sideEffects shape and the default-component peers in the same
         # policy; the side-effects gate proves those claims against the emitted modules; knip owns
@@ -89,8 +89,9 @@ jobs:
 
   # The documentation's code, compiled and run against the tarballs a host installs: packs all eight
   # packages once, typechecks every extracted snippet against the packed declarations, and runs the
-  # README quickstart. A parallel lane of its own because it packs and builds a consumer (minutes,
-  # not seconds), and `check-node` fails closed if it does not pass.
+  # README quickstart. Kept as a separate parallel lane so cold runner setup, build, and packing
+  # stay off static-checks's critical path and failures are legible separately; `check-node` fails
+  # closed if it does not pass.
   docs-snippets:
     name: docs snippets (Node 26)
     needs: static-checks

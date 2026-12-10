@@ -54,8 +54,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
  * Every package this repository publishes, in dependency order.
  *
  * The list is the publish set, not a sample: a package added to the release and left out of this
- * lane would be the one whose tarball nobody installed, and `test/packaging/release-lane.test.ts`
- * fails when this list and the published manifests disagree.
+ * lane would be the one whose tarball nobody installed, and `test/packaging/package-surface.test.ts`
+ * pins the published package set and its export doors.
  */
 const PACKAGES = [
   'runtime',

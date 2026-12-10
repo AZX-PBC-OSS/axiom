@@ -3,9 +3,9 @@
  * `spec/corpus/expr/doc-examples.json` and executes each vector. Two fences are extracted:
  * ```` ```axiom ```` states one expression, which this module parses into the runtime's example
  * expression tree, and ```` ```axiom-schema ```` states one whole document, which
- * `tools/schema-examples.ts` compiles and evaluates. A plain ```` ```json ```` or ```` ```yaml ````
- * fence that states an authored document with `testCases` is executed too: the page claims those
- * cases hold, so the gate that reads every page runs them.
+ * `tools/schema-examples.ts` compiles and evaluates. Any ```` ```axiom-schema ````, ```` ```json ````
+ * or ```` ```yaml ```` fence whose authored document carries `testCases` also has those embedded
+ * cases executed: the page claims those cases hold, so the gate that reads every page runs them.
  *
  * The notation and the walking-skeleton vocabulary are defined in `docs/expr/README.md`.
  * A block that breaks either one fails extraction rather than being skipped, because a
@@ -888,10 +888,10 @@ function embeddedDocument(payload: string): Readonly<Record<string, unknown>> | 
 export function documentedCaseProblems(file: string, text: string): readonly string[] {
   const problems: string[] = [];
   for (const block of scanBlocks(file, text)) {
-    if (block.kind !== 'document') continue;
+    if (block.kind === 'example') continue;
     const payload = block.content.join('\n');
     let compiled: ReturnType<typeof compile>;
-    if (block.format === 'yaml') {
+    if (block.kind === 'document' && block.format === 'yaml') {
       // A YAML fence may hold a fragment or a sketch, so only one that states cases is evidence.
       // The compiler's own front door parses the document; no second YAML reader lives here.
       if (!/^\s*testCases\s*:/m.test(payload)) continue;

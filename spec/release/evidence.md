@@ -93,14 +93,13 @@ security and robustness suites and the example applications.
 
 The coverage measurement of record, printed by `pnpm coverage` on this tree, which
 `vitest.config.ts` and `examples/mobile-rn-expo/vitest.config.mts` enforce. Every row is that run:
-the root pass measured 925 files / 20,495 cases in 971.5 s and the device lane 20 files / 466 cases
-in 154.3 s, both exited 0, and each row below is that run's own report — the two lanes' summaries
-as printed, the three per-package rows from the root pass's `coverage/lcov.info`. The lane runs a
-bounded worker count (6 in the root pass, 4 in the device lane, stated in `package.json`'s
-`coverage` script), so a per-case hang guard is a property of the case's own cost rather than of
-how many files this machine ran at once: the same tree measured 419.6 s and 55.4 s with the host
-near idle, with these same percentages, and both runs stay well inside the 1800 s the release gate
-allows:
+the root pass measured 925 files / 20,495 cases and the device lane 20 files / 466 cases, both
+exited 0, and each row below is that run's own report (the two lanes' summaries as printed, and the
+three per-package rows from the root pass's `coverage/lcov.info`). `package.json`'s `coverage`
+script invokes Vitest with default worker parallelism (matching CI's coverage lanes; the device
+lane runs serially via `fileParallelism: false`). Wall-clock duration still varies with host load
+(419.6 s / 55.4 s near idle vs. 971.5 s / 154.3 s under load on the same tree with identical
+percentages), and both stay well inside the 1800 s the release gate allows:
 
 | Scope                      | Statements | Branches | Functions | Lines  | Enforced floor (L / F / B / S) |
 | -------------------------- | ---------- | -------- | --------- | ------ | ------------------------------ |

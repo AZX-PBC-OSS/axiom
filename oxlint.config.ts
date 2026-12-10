@@ -1,10 +1,22 @@
 import { defineConfig } from 'oxlint';
 import type { OxlintConfig, OxlintOverride } from 'oxlint';
 import rawLayerPolicy from './tools/layer-policy.json' with { type: 'json' };
-// Oxlint loads this file through Node's type stripping, so the sibling helper is named with the
+// Oxlint loads this file through Node's type stripping, so sibling helpers are named with the
 // exact `.ts` specifier Node resolves; the tools themselves import the built `.js` spelling.
+import {
+  buildWorkspaceOverrides,
+  hostRenderers,
+  layerPattern,
+  noRestrictedGlobals,
+  noRestrictedImports,
+  nodeBuiltins,
+  packageNameByRung,
+  relativePackagesPattern,
+  rungRule,
+} from './tools/layer-lint.ts';
+import type { RestrictedGlobal, RestrictedProperty, Rules } from './tools/layer-lint.ts';
 import { parseLayerPolicy, readWorkspace } from './tools/layer-policy.ts';
-import type { LayerRule, WorkspaceEntry } from './tools/layer-policy.ts';
+import type { WorkspaceEntry } from './tools/layer-policy.ts';
 
 /**
  * The repository's lint gate.
@@ -25,28 +37,6 @@ import type { LayerRule, WorkspaceEntry } from './tools/layer-policy.ts';
  * Every baseline rule, severity, plugin, ignore pattern and narrowed override is preserved; the
  * derived layer restrictions are added beside them.
  */
-
-type Rules = NonNullable<OxlintOverride['rules']>;
-
-/** One `no-restricted-properties` entry, structurally the rule's own `PropertyDetails`. */
-interface RestrictedProperty {
-  readonly object?: string;
-  readonly property: string;
-  readonly message: string;
-}
-
-/** One name banned by `no-restricted-globals`, with the reason the refusal prints. */
-interface RestrictedGlobal {
-  readonly name: string;
-  readonly message: string;
-}
-
-/** One `no-restricted-imports` pattern. */
-interface RestrictedPattern {
-  readonly regex?: string;
-  readonly group?: readonly string[];
-  readonly message: string;
-}
 
 /** A DOM API that interprets its argument as markup. */
 const HTML_SINK_PROPERTIES: readonly RestrictedProperty[] = [
@@ -304,55 +294,10 @@ const NATIVE_GLOBALS: readonly RestrictedGlobal[] = [
   { name: 'Function', message: 'Dynamic code evaluation is unavailable.' },
 ];
 
-/** The CLI's globals: it may read `process` and otherwise stays target-neutral. */
-const CLI_GLOBALS: readonly RestrictedGlobal[] = [
-  {
-    name: 'Intl',
-    message: 'The runtime carries its own CLDR data; the host locale database is not consulted.',
-  },
-  {
-    name: 'Date',
-    message:
-      'Clocks are not available and Date is not part of the data model; pass instants in. This also rejects new Date().',
-  },
-  { name: 'window', message: 'DOM globals are unavailable on every target this source ships to.' },
-  {
-    name: 'document',
-    message: 'DOM globals are unavailable on every target this source ships to.',
-  },
-  {
-    name: 'Buffer',
-    message: 'Node globals are unavailable; use TextEncoder/TextDecoder, which Hermes provides.',
-  },
-  {
-    name: 'crypto',
-    message:
-      'Identifiers are minted by the host’s idFactory and the device may have no crypto global; the engine never calls a random source.',
-  },
-  {
-    name: 'localStorage',
-    message: 'Storage belongs to the host; this source ships to Node, browsers and Hermes alike.',
-  },
-  {
-    name: 'navigator',
-    message: 'The runtime and the bindings are target-neutral; a host capability is passed in.',
-  },
-  {
-    name: 'globalThis',
-    message:
-      "globalThis would reach a banned global indirectly (globalThis.process, globalThis['Intl']); name the value you need instead.",
-  },
-  {
-    name: 'global',
-    message:
-      "Node's alias for the universal object is unavailable in browsers and reaches every banned global indirectly (`global.process`); name the value you need instead.",
-  },
-  {
-    name: 'Function',
-    message:
-      'Dynamic code evaluation is unavailable; expressions are interpreted over the closed AST.',
-  },
-];
+/** The CLI's globals: it may read `process`, and every other banned browser global stays banned. */
+const CLI_GLOBALS: readonly RestrictedGlobal[] = BROWSER_GLOBALS.filter(
+  (entry) => entry.name !== 'process',
+);
 
 /** The package sources whose only execution targets are browsers and Hermes. */
 const BROWSER_SAFE_PACKAGES: ReadonlySet<string> = new Set([
@@ -388,122 +333,6 @@ const EXTRA_SOURCE_GLOBS: Readonly<Record<string, readonly string[]>> = {
   'examples/storybook': ['examples/storybook/.storybook/**/*.{ts,tsx}'],
 };
 
-/** The source globs one workspace's rule governs; tests have their own terminal override. */
-function sourceGlobs(entry: WorkspaceEntry): readonly string[] {
-  const extensions = '{ts,tsx,mts,cts,mjs,cjs,js,jsx}';
-  const extra = EXTRA_SOURCE_GLOBS[entry.directory] ?? [];
-  return [`${entry.directory}/src/**/*.${extensions}`, ...extra];
-}
-
-/** The short rung name a workspace directory is registered under. */
-function rungKeyOf(directory: string): string {
-  return directory.slice(directory.indexOf('/') + 1);
-}
-
-/** A node-built-in ban, with the message the refusal prints. */
-function nodeBuiltins(message: string): RestrictedPattern {
-  return { regex: '^node:', group: NODE_BUILTIN_NAMES, message };
-}
-
-/** A ban on any relative path that reaches into a workspace package's shipped sources. */
-function relativePackages(message: string): RestrictedPattern {
-  const names = workspace.entries
-    .filter((entry) => entry.kind === 'package')
-    .map((entry) => rungKeyOf(entry.directory).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|');
-  return {
-    // Examples spell the root `packages/` segment. A sibling package reached from another package
-    // does not, so also refuse parent traversal into its `src` or `dist`; requiring one of those
-    // directories keeps an ordinary parent import of a same-named local module legal.
-    regex: `(?:^|/)\\.\\./(?:.*/)?packages(?:/|$)|(?:^|/)(?:\\.\\./){2,}(?:${names})/(?:src|dist)(?:/|$)`,
-    message,
-  };
-}
-
-/** A ban on a host renderer, with the message the refusal prints. */
-function hostRenderers(names: readonly string[], message: string): RestrictedPattern {
-  return { group: names.flatMap((name) => [name, `${name}/*`]), message };
-}
-
-/**
- * The layer pattern for one rung.
- *
- * The wildcard bans every workspace specifier, including subpaths; the negations restore the
- * siblings the rung allows. A sibling not yet in the policy is banned by the wildcard, so a new
- * package cannot be imported by accident before its rung is decided.
- */
-function layerPattern(rule: LayerRule, allowedNames: readonly string[]): RestrictedPattern {
-  return {
-    group: ['@azx-pbc/**', ...allowedNames.flatMap((name) => [`!${name}`, `!${name}/**`])],
-    message: `${rule.label} may import ${allowedNames.length === 0 ? 'no workspace package' : allowedNames.join(', ')}; this import crosses a layer stated in tools/layer-policy.json.`,
-  };
-}
-
-/** One pattern as the mutable shape `no-restricted-imports` declares. */
-function mutablePattern(pattern: RestrictedPattern): {
-  regex?: string;
-  group?: string[];
-  message: string;
-} {
-  if (pattern.group === undefined) {
-    return pattern.regex === undefined
-      ? { message: pattern.message }
-      : { regex: pattern.regex, message: pattern.message };
-  }
-  return pattern.regex === undefined
-    ? { group: [...pattern.group], message: pattern.message }
-    : { regex: pattern.regex, group: [...pattern.group], message: pattern.message };
-}
-
-function noRestrictedImports(patterns: readonly RestrictedPattern[]): Rules {
-  return {
-    'no-restricted-imports': ['error', { patterns: patterns.map(mutablePattern) }],
-  };
-}
-
-function noRestrictedGlobals(globals: readonly RestrictedGlobal[]): Rules {
-  return { 'no-restricted-globals': ['error', ...globals] };
-}
-
-/** The layer rule for one workspace, or a refusal when its directory is not registered. */
-function rungNames(policy: ReturnType<typeof parseLayerPolicy>, entry: WorkspaceEntry): LayerRule {
-  const rule =
-    entry.kind === 'package'
-      ? policy.packages.get(rungKeyOf(entry.directory))
-      : policy.examples.get(rungKeyOf(entry.directory));
-  if (rule === undefined) {
-    throw new Error(
-      `${entry.directory} has no layer rule; register it in tools/layer-policy.json before linting`,
-    );
-  }
-  return rule;
-}
-
-/** The workspace's published name, by rung key. A package wins over an example of the same name. */
-function packageNameByRung(
-  policy: ReturnType<typeof parseLayerPolicy>,
-  entries: readonly WorkspaceEntry[],
-): ReadonlyMap<string, string> {
-  const names = new Map<string, string>();
-  for (const entry of entries) {
-    if (entry.kind !== 'package') continue;
-    const name = entry.manifest['name'];
-    if (typeof name === 'string') names.set(rungKeyOf(entry.directory), name);
-  }
-  for (const entry of entries) {
-    if (entry.kind !== 'example') continue;
-    const key = rungKeyOf(entry.directory);
-    const name = entry.manifest['name'];
-    if (typeof name === 'string' && !names.has(key)) names.set(key, name);
-  }
-  // The map's keys are what the rule's `allows` list names, and every allow entry was validated
-  // against a registered rung, so a missing name is a policy bug rather than a case to skip.
-  for (const [key] of [...policy.packages, ...policy.examples]) {
-    if (!names.has(key)) throw new Error(`tools/layer-policy.json: ${key} has no package name`);
-  }
-  return names;
-}
-
 const layerPolicy = parseLayerPolicy(rawLayerPolicy);
 const workspace = readWorkspace(import.meta.dirname);
 const workspaceNames = packageNameByRung(layerPolicy, workspace.entries);
@@ -528,74 +357,21 @@ function workspaceNameOf(key: string): string {
   return name;
 }
 
-/** The derived override for one workspace: its layer rule, plus the floor its target needs. */
-function workspaceOverride(entry: WorkspaceEntry): OxlintOverride {
-  const rule = rungNames(layerPolicy, entry);
-  const allowed = rule.allows.map((key) => {
-    const name = workspaceNames.get(key);
-    if (name === undefined) {
-      throw new Error(
-        `tools/layer-policy.json: ${entry.directory} allows ${key}, which is unknown`,
-      );
-    }
-    return name;
-  });
-  const key = rungKeyOf(entry.directory);
-  const patterns: RestrictedPattern[] = [];
-  const rules: Rules = {};
-  if (BROWSER_SAFE_PACKAGES.has(key)) {
-    patterns.push(
-      nodeBuiltins(
-        'This source runs unmodified in browsers and on Hermes, so Node built-ins are unavailable. Only packages/compiler/src/cli.ts may touch Node.',
-      ),
-    );
-    // A host renderer would make one build Web-only or native-only. The bindings may import
-    // React itself but render nothing; every other browser-safe package may not reach React at all,
-    // because that would make the runtime or the compiler a React consumer.
-    patterns.push(
-      hostRenderers(
-        key === 'react' ? ['react-dom', 'react-native'] : ['react', 'react-dom', 'react-native'],
-        key === 'react'
-          ? 'The bindings render no DOM and no native component, so the Web renderer and React Native are not dependencies; the host renders what useField returns.'
-          : 'The runtime, the compiler and the authoring store are target-neutral; a host renderer would make one build Web-only or native-only.',
-      ),
-    );
-    Object.assign(rules, noRestrictedGlobals(BROWSER_GLOBALS));
-    Object.assign(rules, withHtmlSinks(CLOCK_PROPERTIES));
-  } else if (key === 'native') {
-    patterns.push(
-      nodeBuiltins('@azx-pbc/axiom-native runs on Hermes and must not import Node built-ins.'),
-    );
-    patterns.push(
-      hostRenderers(
-        ['react-dom'],
-        '@azx-pbc/axiom-native renders React Native components and must not import react-dom.',
-      ),
-    );
-    Object.assign(rules, noRestrictedGlobals(NATIVE_GLOBALS));
-    Object.assign(rules, withHtmlSinks());
-  } else {
-    Object.assign(rules, withHtmlSinks());
-  }
-  patterns.push(layerPattern(rule, allowed));
-  patterns.push(
-    relativePackages(
-      `${rule.label} imports workspace packages through their published entries, not relative paths into packages/.`,
-    ),
-  );
-  Object.assign(rules, noRestrictedImports(patterns));
-  return {
-    files: [...sourceGlobs(entry)],
-    // Studio's existing public-entry contract covers its tests too: a test that reaches into a
-    // package's internals proves nothing about the surface the application consumes. Other package
-    // and example tests may deliberately exercise internal modules.
-    excludeFiles: entry.directory === 'examples/studio' ? [] : [...TEST_FILES],
-    rules,
-  };
-}
-
 /** The overrides the policy derives, in a stable order so the config loads identically. */
-const workspaceOverrides: OxlintOverride[] = workspace.entries.map(workspaceOverride);
+const workspaceOverrides: OxlintOverride[] = buildWorkspaceOverrides(
+  layerPolicy,
+  workspace.entries,
+  {
+    browserSafePackages: BROWSER_SAFE_PACKAGES,
+    browserGlobals: BROWSER_GLOBALS,
+    nativeGlobals: NATIVE_GLOBALS,
+    clockProperties: CLOCK_PROPERTIES,
+    extraSourceGlobs: EXTRA_SOURCE_GLOBS,
+    testFiles: TEST_FILES,
+    nodeBuiltinNames: NODE_BUILTIN_NAMES,
+    withHtmlSinks,
+  },
+);
 
 const config: OxlintConfig = {
   categories: {
@@ -712,9 +488,10 @@ const config: OxlintConfig = {
       rules: { 'no-console': 'off' },
     },
     {
-      // The two Hermes-inlined tool modules are part of the bundle, so the browser-safe floor
-      // applies to them as to package sources. The native example's mounted-device lane runs in
-      // Node, so it may use Node built-ins but still not a DOM sink that would interpret a value.
+      // The two Hermes-inlined tool modules and the native example's Hermes client replay
+      // (`examples/mobile-rn-expo/e2e/replay.ts`) are bundled for Hermes V1 and Node parity, so
+      // the full browser-safe floor applies to them as to package sources: no Node built-ins, no
+      // compiler/builder, no host renderers, no host globals, no clocks, and no DOM sinks.
       files: [
         'tools/hermes-corpus.ts',
         'tools/doc-examples.ts',
@@ -723,6 +500,7 @@ const config: OxlintConfig = {
       rules: {
         ...noRestrictedImports([
           nodeBuiltins(
+            NODE_BUILTIN_NAMES,
             'This source runs unmodified in browsers and on Hermes, so Node built-ins are unavailable. Only packages/compiler/src/cli.ts may touch Node.',
           ),
           {
@@ -756,14 +534,15 @@ const config: OxlintConfig = {
       rules: {
         ...noRestrictedImports([
           layerPattern(
-            rungNames(layerPolicy, workspaceEntry('packages/compiler')),
-            rungNames(layerPolicy, workspaceEntry('packages/compiler')).allows.map(workspaceNameOf),
+            rungRule(layerPolicy, workspaceEntry('packages/compiler')),
+            rungRule(layerPolicy, workspaceEntry('packages/compiler')).allows.map(workspaceNameOf),
           ),
           hostRenderers(
             ['react', 'react-dom', 'react-native'],
             'The CLI renders nothing and depends on neither React nor its bindings.',
           ),
-          relativePackages(
+          relativePackagesPattern(
+            workspace.entries,
             'The CLI imports workspace packages through their published entries, not relative paths into packages/.',
           ),
         ]),
@@ -777,8 +556,8 @@ const config: OxlintConfig = {
       files: ['examples/storybook/src/**/*.stories.{ts,tsx,mts,cts,mjs,cjs,js,jsx}'],
       rules: noRestrictedImports([
         layerPattern(
-          rungNames(layerPolicy, workspaceEntry('examples/storybook')),
-          rungNames(layerPolicy, workspaceEntry('examples/storybook')).allows.map(workspaceNameOf),
+          rungRule(layerPolicy, workspaceEntry('examples/storybook')),
+          rungRule(layerPolicy, workspaceEntry('examples/storybook')).allows.map(workspaceNameOf),
         ),
         {
           group: [
@@ -790,7 +569,8 @@ const config: OxlintConfig = {
           message:
             'A story renders the published surface a host receives; the compiler and the authoring store are build-time dependencies, so their fixtures live outside the stories.',
         },
-        relativePackages(
+        relativePackagesPattern(
+          workspace.entries,
           'A story imports workspace packages through their published entries, not relative paths into packages/.',
         ),
       ]),

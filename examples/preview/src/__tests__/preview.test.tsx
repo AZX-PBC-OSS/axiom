@@ -25,14 +25,6 @@ import { terminalText } from '../terminal';
 afterEach(cleanup);
 
 /**
- * A hang guard for the two suites that spawn a preview process, not a latency budget.
- *
- * Each child carries its own 30-second budget, so the suite's default guard would kill the case
- * before the child's own bound could ever be reached.
- */
-const CHILD_PROCESS_HANG_GUARD_MS = 60_000;
-
-/**
  * One document with a field of every family a text-first author uses, plus a repeating record.
  *
  * The labels are the words an author would write; the test asserts those words reach the page.
@@ -236,7 +228,7 @@ describe('the preview page', () => {
   });
 });
 
-describe('a document that does not compile', { timeout: CHILD_PROCESS_HANG_GUARD_MS }, () => {
+describe('a document that does not compile', () => {
   it('stops the server and names the diagnostic', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
     try {
@@ -362,7 +354,7 @@ describe('a document that does not compile', { timeout: CHILD_PROCESS_HANG_GUARD
   }, 65_000);
 });
 
-describe('terminal output escaping', { timeout: CHILD_PROCESS_HANG_GUARD_MS }, () => {
+describe('terminal output escaping', () => {
   it('escapes bidi control sequences in the preview startup banner', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'axiom-preview-'));
     let preview: PreviewServer | undefined;

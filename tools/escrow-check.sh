@@ -13,9 +13,9 @@
 #      built `dist` trees and the packed tarballs are equal. This is a claim about
 #      normalised content, not byte-identical archives: tar and install metadata are
 #      deliberately outside the digest.
-#   3. Gates — every gate of quality-bar §10 items 1 and 2 runs in the first extraction. The list
-#      is `spec/release/gates.json`'s `escrow: true` gates, read here rather than restated, and
-#      the script prints what it read so the lane and the spec cannot drift.
+#   3. Gates: every gate marked `escrow: true` in `spec/release/gates.json` runs in the first
+#      extraction. The list is read from that file rather than restated, and the script prints
+#      what it read so the lane and the spec cannot drift.
 #
 # Usage: bash tools/escrow-check.sh [--list] [<commit-ish>]   (default: HEAD)
 #        --list prints the gates the spec requires of this proof and exits without running them.

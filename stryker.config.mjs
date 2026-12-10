@@ -95,6 +95,9 @@ export default {
     // Test artefacts written while a run is in flight: Stryker copies the tree before the tests
     // start, and a scratch directory that is being rewritten or removed makes that copy race.
     '.ladder-*',
+    '.packed-consumer-*',
+    'examples/*/.packed-consumer-*',
+    '.optional-peers-*',
     'examples/*/test-results',
     'examples/*/playwright-report',
     '**/test-results',

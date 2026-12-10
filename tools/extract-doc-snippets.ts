@@ -203,8 +203,12 @@ export function fenceInfoOf(trimmedLine: string): FenceInfo | undefined {
  * directory alphabetically, then the pages named beside it and the standalone pages.
  */
 async function snippetPages(root: string): Promise<readonly string[]> {
-  const entries = await readdir(path.join(root, GUIDES_DIR));
+  const entries = await readdir(path.join(root, GUIDES_DIR), {
+    recursive: true,
+    encoding: 'utf8',
+  });
   const guides = entries
+    .map((entry) => entry.split(path.sep).join('/'))
     .filter((entry) => entry.endsWith('.md'))
     .toSorted()
     .map((entry) => path.posix.join(GUIDES_DIR, entry));

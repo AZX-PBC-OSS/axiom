@@ -35,13 +35,15 @@ statement may not run, and a module-scope declaration may not reach the host —
 intrinsics.
 
 The `typescript` plugin must be named explicitly: listing `plugins` replaces oxlint's default set,
-of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all. Twenty
-TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`, `no-explicit-any`,
-`no-this-alias`, `no-duplicate-type-constituents`, `no-redundant-type-constituents`,
-`no-useless-default-assignment`, `await-thenable`, `no-floating-promises`, `no-misused-promises`,
-`only-throw-error`, `restrict-plus-operands`) and the nine type-aware families (`no-unsafe-*`,
-`no-deprecated`, `no-base-to-string`, `require-array-sort-compare`, `unbound-method`), which resolve
-types — `typeAware` is part of the gate, not an optimisation.
+of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all.
+Twenty-one TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`,
+`no-explicit-any`, `no-this-alias`, `no-duplicate-type-constituents`,
+`no-redundant-type-constituents`, `no-useless-default-assignment`, `await-thenable`,
+`no-floating-promises`, `no-misused-promises`, `only-throw-error`, `restrict-plus-operands`), the
+nine type-aware families (`no-unsafe-*`, `no-deprecated`, `no-base-to-string`,
+`require-array-sort-compare`, `unbound-method`) which resolve types (`typeAware` is part of the
+gate, not an optimisation), and `consistent-type-imports` (with `disallowTypeAnnotations: true`)
+on production sources.
 
 Two deliberate relaxations narrow that gate, each scoped to files where the production floor is
 deliberately not applied. Test and spec files (`**/__tests__/**`, `*.test.*`, `*.spec.*`) and the

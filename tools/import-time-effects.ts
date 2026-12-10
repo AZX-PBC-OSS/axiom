@@ -22,10 +22,11 @@ import { discoverBuildSurfaces } from './dist-freshness.js';
  * names any binding it reaches that the module neither declares nor imports and that is not an
  * ECMAScript intrinsic.
  *
- * Function bodies are read only where the statement itself may run them: an immediately-invoked
- * function, a named local function called directly, or a callback handed to a call at module scope.
- * A function the module merely stores runs later, when a caller invokes it, so its body is the
- * module's API rather than its import cost.
+ * Function bodies and class constructors are read only where the statement itself may run them: an
+ * immediately-invoked function, a named local function called directly, a local class constructed
+ * with `new` (its instance fields, constructor body, and any `this` methods they invoke), or a
+ * callback handed to a call at module scope. A function or method the module merely stores runs
+ * later, when a caller invokes it, so its body is the module's API rather than its import cost.
  *
  * Scope is every workspace package whose manifest points an `exports`/`main` target at `dist` —
  * `discoverBuildSurfaces`, the same set the freshness gate holds, so a package that starts
@@ -300,67 +301,99 @@ function executesAtImport(statement: SyntaxNode): boolean {
   }
 }
 
-/** Records a function declaration or a variable that directly holds a function. */
-function noteFunction(node: SyntaxNode, into: Map<string, SyntaxNode>): void {
+/** Whether a node is a class declaration or class expression. */
+function isClass(node: SyntaxNode): boolean {
+  return node['type'] === 'ClassDeclaration' || node['type'] === 'ClassExpression';
+}
+
+/** Records a function/class declaration or a variable directly holding a function or class. */
+function noteCallable(
+  node: SyntaxNode,
+  functions: Map<string, SyntaxNode>,
+  classes: Map<string, SyntaxNode>,
+): void {
   if (node['type'] === 'FunctionDeclaration') {
     const id = node['id'];
-    if (isSyntaxNode(id) && typeof id['name'] === 'string') into.set(id['name'], node);
+    if (isSyntaxNode(id) && typeof id['name'] === 'string') {
+      functions.set(id['name'], node);
+      classes.delete(id['name']);
+    }
+    return;
+  }
+  if (node['type'] === 'ClassDeclaration') {
+    const id = node['id'];
+    if (isSyntaxNode(id) && typeof id['name'] === 'string') {
+      classes.set(id['name'], node);
+      functions.delete(id['name']);
+    }
     return;
   }
   if (node['type'] !== 'VariableDeclaration') return;
   const declared = new Set<string>();
   boundNames(node['declarations'], declared);
-  // A local value hides an outer function even when the local value is not itself callable.
-  for (const name of declared) into.delete(name);
+  // A local value hides an outer function or class even when the local value is not callable.
+  for (const name of declared) {
+    functions.delete(name);
+    classes.delete(name);
+  }
   for (const declarator of nodes(node['declarations'])) {
     const id = declarator['id'];
     const init = declarator['init'];
-    if (
-      isSyntaxNode(id) &&
-      typeof id['name'] === 'string' &&
-      isSyntaxNode(init) &&
-      isFunction(init)
-    ) {
-      into.set(id['name'], init);
+    if (isSyntaxNode(id) && typeof id['name'] === 'string' && isSyntaxNode(init)) {
+      if (isFunction(init)) functions.set(id['name'], init);
+      else if (isClass(init)) classes.set(id['name'], init);
     }
   }
 }
 
-/** The functions a module binds at its top level, including a function held in a variable. */
-function moduleFunctions(body: readonly SyntaxNode[]): ReadonlyMap<string, SyntaxNode> {
+/** The functions and classes a module binds at its top level, including values held in variables. */
+function moduleCallables(body: readonly SyntaxNode[]): {
+  readonly functions: ReadonlyMap<string, SyntaxNode>;
+  readonly classes: ReadonlyMap<string, SyntaxNode>;
+} {
   const functions = new Map<string, SyntaxNode>();
+  const classes = new Map<string, SyntaxNode>();
   for (const statement of body) {
     const declaration =
       statement['type'] === 'ExportNamedDeclaration' ||
       statement['type'] === 'ExportDefaultDeclaration'
         ? statement['declaration']
         : statement;
-    if (isSyntaxNode(declaration)) noteFunction(declaration, functions);
+    if (isSyntaxNode(declaration)) noteCallable(declaration, functions, classes);
   }
-  varFunctionsInside(body, functions);
-  return functions;
+  varCallablesInside(body, functions, classes);
+  return { functions, classes };
 }
 
-/** The names and function values visible to one expression. */
+const EMPTY_METHODS: ReadonlyMap<string, SyntaxNode> = new Map();
+
+/** The names, callable bindings, and active `this` methods visible to one expression. */
 interface WalkScope {
   readonly names: ReadonlySet<string>;
   readonly functions: ReadonlyMap<string, SyntaxNode>;
+  readonly classes: ReadonlyMap<string, SyntaxNode>;
+  readonly thisMethods: ReadonlyMap<string, SyntaxNode>;
 }
 
 /**
- * Adds the functions a running body declares, without crossing into a nested function that waits
- * for its own caller or a nested block whose bindings end with that block.
+ * Adds the functions and classes a running body declares, without crossing into a nested function
+ * that waits for its own caller or a nested block whose bindings end with that block.
  */
-function functionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
+function callablesInside(
+  value: unknown,
+  functions: Map<string, SyntaxNode>,
+  classes: Map<string, SyntaxNode>,
+): void {
   if (Array.isArray(value)) {
-    for (const item of value) functionsInside(item, into);
+    for (const item of value) callablesInside(item, functions, classes);
     return;
   }
   if (!isSyntaxNode(value)) return;
   switch (value['type']) {
     case 'FunctionDeclaration':
+    case 'ClassDeclaration':
     case 'VariableDeclaration':
-      noteFunction(value, into);
+      noteCallable(value, functions, classes);
       return;
     case 'BlockStatement':
     case 'ForStatement':
@@ -374,14 +407,9 @@ function functionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
     case 'ClassPrivateMethod':
     case 'ClassExpression':
       return;
-    case 'ClassDeclaration': {
-      const id = value['id'];
-      if (isSyntaxNode(id) && typeof id['name'] === 'string') into.delete(id['name']);
-      return;
-    }
     default: {
       for (const [field, child] of Object.entries(value)) {
-        if (!NOT_SYNTAX.has(field)) functionsInside(child, into);
+        if (!NOT_SYNTAX.has(field)) callablesInside(child, functions, classes);
       }
     }
   }
@@ -389,18 +417,22 @@ function functionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
 
 /**
  * Adds `var` bindings, which remain visible after a nested block or loop. Lexical declarations
- * stay with `functionsInside` at the block that owns them; nested functions and classes are new
+ * stay with `callablesInside` at the block that owns them; nested functions and classes are new
  * scopes and must not contribute their `var` bindings to the caller.
  */
-function varFunctionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
+function varCallablesInside(
+  value: unknown,
+  functions: Map<string, SyntaxNode>,
+  classes: Map<string, SyntaxNode>,
+): void {
   if (Array.isArray(value)) {
-    for (const item of value) varFunctionsInside(item, into);
+    for (const item of value) varCallablesInside(item, functions, classes);
     return;
   }
   if (!isSyntaxNode(value)) return;
   switch (value['type']) {
     case 'VariableDeclaration':
-      if (value['kind'] === 'var') noteFunction(value, into);
+      if (value['kind'] === 'var') noteCallable(value, functions, classes);
       return;
     case 'FunctionDeclaration':
     case 'FunctionExpression':
@@ -413,30 +445,124 @@ function varFunctionsInside(value: unknown, into: Map<string, SyntaxNode>): void
       return;
     default:
       for (const [field, child] of Object.entries(value)) {
-        if (!NOT_SYNTAX.has(field)) varFunctionsInside(child, into);
+        if (!NOT_SYNTAX.has(field)) varCallablesInside(child, functions, classes);
       }
   }
+}
+
+/** Resolves a `new` callee or `extends` target to a local class AST node when available. */
+function resolveLocalClass(node: unknown, scope: WalkScope): SyntaxNode | undefined {
+  if (!isSyntaxNode(node)) return undefined;
+  if (isClass(node)) return node;
+  if (node['type'] === 'Identifier' && typeof node['name'] === 'string') {
+    return scope.classes.get(node['name']);
+  }
+  return undefined;
+}
+
+/** The lookup key for a non-computed member property (`name` for public, `#name` for private). */
+function memberKeyOf(property: unknown): string | undefined {
+  if (!isSyntaxNode(property)) return undefined;
+  if (property['type'] === 'Identifier' && typeof property['name'] === 'string') {
+    return property['name'];
+  }
+  if (property['type'] === 'PrivateName') {
+    const id = property['id'];
+    if (isSyntaxNode(id) && typeof id['name'] === 'string') return `#${id['name']}`;
+  }
+  return undefined;
+}
+
+/** Collects a class's own and inherited methods (instance or static) keyed by member name. */
+function classMethodsOf(
+  classNode: SyntaxNode,
+  scope: WalkScope,
+  staticOnly: boolean,
+  seen: Set<SyntaxNode> = new Set(),
+): ReadonlyMap<string, SyntaxNode> {
+  if (seen.has(classNode)) return EMPTY_METHODS;
+  seen.add(classNode);
+  const methods = new Map<string, SyntaxNode>();
+  const superClass = resolveLocalClass(classNode['superClass'], scope);
+  if (superClass !== undefined) {
+    for (const [key, method] of classMethodsOf(superClass, scope, staticOnly, seen)) {
+      methods.set(key, method);
+    }
+  }
+  const classBody = classNode['body'];
+  if (!isSyntaxNode(classBody)) return methods;
+  for (const member of nodes(classBody['body'])) {
+    if (member['type'] !== 'ClassMethod' && member['type'] !== 'ClassPrivateMethod') continue;
+    if (Boolean(member['static']) !== staticOnly) continue;
+    if (member['kind'] === 'constructor' || member['computed'] === true) continue;
+    const key = memberKeyOf(member['key']);
+    if (key !== undefined) methods.set(key, member);
+  }
+  return methods;
 }
 
 /**
  * The host bindings one statement reaches while the module loads.
  *
- * The walk follows the expression a declaration evaluates — an initializer, an exported expression
- * — and reads every identifier in it that the module neither declares nor imports and that is not
- * an ECMAScript intrinsic. A function body is read only where the statement may run it: an
- * immediately-invoked function, a named local call, or a callback handed to a call at module scope,
- * whether that callback is inline or a function the module declares by name. A stored function runs
- * later, when a caller invokes it, so its body is the module's API, not its import cost. An object or class
- * method is read the same way: its body waits for a caller, but a computed key is evaluated when
- * the literal or the class is made, and a class's `extends` expression is too.
+ * The walk follows the expression a declaration evaluates (an initializer, an exported expression)
+ * and reads every identifier in it that the module neither declares nor imports and that is not
+ * an ECMAScript intrinsic. A function body or class constructor is read only where the statement
+ * may run it: an immediately-invoked function, a named local call, a `new` expression targeting a
+ * local class (including its instance fields, constructor, and `this` methods they invoke), or a
+ * callback handed to a call at module scope, whether that callback is inline or a function the
+ * module declares by name. A stored function runs later, when a caller invokes it, so its body is
+ * the module's API, not its import cost. An object or class method is read the same way: its body
+ * waits for a caller, but a computed key is evaluated when the literal or the class is made, and a
+ * class's `extends` expression is too.
  */
 function reachedHostBindings(
   statement: SyntaxNode,
   bound: ReadonlySet<string>,
   functions: ReadonlyMap<string, SyntaxNode>,
+  classes: ReadonlyMap<string, SyntaxNode>,
 ): readonly string[] {
   const reached = new Set<string>();
-  const runningFunctions = new Set<SyntaxNode>();
+  const runningCallables = new Set<SyntaxNode>();
+  const visitClassConstruction = (classNode: SyntaxNode, scope: WalkScope): void => {
+    if (runningCallables.has(classNode)) return;
+    runningCallables.add(classNode);
+    const names = new Set(scope.names);
+    const innerFunctions = new Map(scope.functions);
+    const innerClasses = new Map(scope.classes);
+    const id = classNode['id'];
+    boundNames(id, names);
+    if (isSyntaxNode(id) && typeof id['name'] === 'string') {
+      innerClasses.set(id['name'], classNode);
+      innerFunctions.delete(id['name']);
+    }
+    const baseScope: WalkScope = {
+      names,
+      functions: innerFunctions,
+      classes: innerClasses,
+      thisMethods: EMPTY_METHODS,
+    };
+    const instanceMethods = classMethodsOf(classNode, baseScope, false);
+    const constructionScope: WalkScope = {
+      ...baseScope,
+      thisMethods: instanceMethods,
+    };
+    const superClass = resolveLocalClass(classNode['superClass'], constructionScope);
+    if (superClass !== undefined) visitClassConstruction(superClass, constructionScope);
+    const classBody = classNode['body'];
+    if (isSyntaxNode(classBody)) {
+      for (const member of nodes(classBody['body'])) {
+        if (
+          (member['type'] === 'ClassProperty' || member['type'] === 'ClassPrivateProperty') &&
+          member['static'] !== true
+        ) {
+          visit(member['value'], constructionScope);
+        } else if (member['type'] === 'ClassMethod' && member['kind'] === 'constructor') {
+          visitFunction(member, constructionScope, visit);
+        }
+      }
+    }
+    runningCallables.delete(classNode);
+  };
   const visit = (value: unknown, scope: WalkScope): void => {
     if (Array.isArray(value)) {
       for (const item of value) visit(item, scope);
@@ -488,11 +614,22 @@ function reachedHostBindings(
       case 'ClassExpression': {
         // A class's own name is local to its heritage and body, including a named expression's.
         const names = new Set(scope.names);
-        const functions = new Map(scope.functions);
+        const innerFunctions = new Map(scope.functions);
+        const innerClasses = new Map(scope.classes);
         const id = value['id'];
         boundNames(id, names);
-        if (isSyntaxNode(id) && typeof id['name'] === 'string') functions.delete(id['name']);
-        const inner: WalkScope = { names, functions };
+        if (isSyntaxNode(id) && typeof id['name'] === 'string') {
+          innerClasses.set(id['name'], value);
+          innerFunctions.delete(id['name']);
+        }
+        const baseInner: WalkScope = {
+          names,
+          functions: innerFunctions,
+          classes: innerClasses,
+          thisMethods: EMPTY_METHODS,
+        };
+        const staticMethods = classMethodsOf(value, baseInner, true);
+        const inner: WalkScope = { ...baseInner, thisMethods: staticMethods };
         visit(value['superClass'], inner);
         const classBody = value['body'];
         if (!isSyntaxNode(classBody)) return;
@@ -505,9 +642,15 @@ function reachedHostBindings(
       case 'ForStatement':
       case 'ForInStatement':
       case 'ForOfStatement': {
-        const functions = new Map(scope.functions);
-        functionsInside(value['init'] ?? value['left'], functions);
-        const inner: WalkScope = { names: scope.names, functions };
+        const innerFunctions = new Map(scope.functions);
+        const innerClasses = new Map(scope.classes);
+        callablesInside(value['init'] ?? value['left'], innerFunctions, innerClasses);
+        const inner: WalkScope = {
+          names: scope.names,
+          functions: innerFunctions,
+          classes: innerClasses,
+          thisMethods: scope.thisMethods,
+        };
         visit(value['init'], inner);
         visit(value['left'], inner);
         visit(value['right'], inner);
@@ -517,18 +660,30 @@ function reachedHostBindings(
         return;
       }
       case 'BlockStatement': {
-        const functions = new Map(scope.functions);
-        functionsInside(value['body'], functions);
-        visit(value['body'], { names: scope.names, functions });
+        const innerFunctions = new Map(scope.functions);
+        const innerClasses = new Map(scope.classes);
+        callablesInside(value['body'], innerFunctions, innerClasses);
+        visit(value['body'], {
+          names: scope.names,
+          functions: innerFunctions,
+          classes: innerClasses,
+          thisMethods: scope.thisMethods,
+        });
         return;
       }
       case 'StaticBlock': {
         const names = new Set(scope.names);
-        const functions = new Map(scope.functions);
+        const innerFunctions = new Map(scope.functions);
+        const innerClasses = new Map(scope.classes);
         declareInside(value['body'], names);
-        functionsInside(value['body'], functions);
-        varFunctionsInside(value['body'], functions);
-        visit(value['body'], { names, functions });
+        callablesInside(value['body'], innerFunctions, innerClasses);
+        varCallablesInside(value['body'], innerFunctions, innerClasses);
+        visit(value['body'], {
+          names,
+          functions: innerFunctions,
+          classes: innerClasses,
+          thisMethods: scope.thisMethods,
+        });
         return;
       }
       case 'ClassProperty':
@@ -536,26 +691,50 @@ function reachedHostBindings(
         if (value['computed'] === true) visit(value['key'], scope);
         visit(value['value'], scope);
         return;
-      // Only a computed member or key is evaluated; the name it selects is not a binding.
+      // Only a computed member or key is evaluated; the name it selects is not a binding, except
+      // when reading a getter on `this` during construction or static initialization.
       case 'MemberExpression':
-      case 'OptionalMemberExpression':
-        visit(value['object'], scope);
+      case 'OptionalMemberExpression': {
+        const object = value['object'];
+        if (
+          isSyntaxNode(object) &&
+          object['type'] === 'ThisExpression' &&
+          value['computed'] !== true
+        ) {
+          const key = memberKeyOf(value['property']);
+          const getter = key === undefined ? undefined : scope.thisMethods.get(key);
+          if (getter !== undefined && getter['kind'] === 'get' && !runningCallables.has(getter)) {
+            runningCallables.add(getter);
+            visitFunction(getter, scope, visit);
+            runningCallables.delete(getter);
+          }
+          return;
+        }
+        visit(object, scope);
         if (value['computed'] === true) visit(value['property'], scope);
         return;
+      }
       case 'ObjectProperty':
         if (value['computed'] === true) visit(value['key'], scope);
         visit(value['value'], scope);
         return;
       case 'CatchClause': {
         const names = new Set(scope.names);
-        const functions = new Map(scope.functions);
+        const innerFunctions = new Map(scope.functions);
+        const innerClasses = new Map(scope.classes);
         const parameter = new Set<string>();
         boundNames(value['param'], parameter);
         for (const name of parameter) {
           names.add(name);
-          functions.delete(name);
+          innerFunctions.delete(name);
+          innerClasses.delete(name);
         }
-        const inner: WalkScope = { names, functions };
+        const inner: WalkScope = {
+          names,
+          functions: innerFunctions,
+          classes: innerClasses,
+          thisMethods: scope.thisMethods,
+        };
         visit(value['param'], inner);
         visit(value['body'], inner);
         return;
@@ -573,20 +752,41 @@ function reachedHostBindings(
       case 'OptionalCallExpression':
       case 'NewExpression': {
         const callee = value['callee'];
+        const localClass =
+          value['type'] === 'NewExpression' ? resolveLocalClass(callee, scope) : undefined;
+        const thisMethod =
+          value['type'] !== 'NewExpression' &&
+          isSyntaxNode(callee) &&
+          (callee['type'] === 'MemberExpression' ||
+            callee['type'] === 'OptionalMemberExpression') &&
+          isSyntaxNode(callee['object']) &&
+          callee['object']['type'] === 'ThisExpression' &&
+          callee['computed'] !== true
+            ? (() => {
+                const key = memberKeyOf(callee['property']);
+                return key === undefined ? undefined : scope.thisMethods.get(key);
+              })()
+            : undefined;
         const called =
           isSyntaxNode(callee) &&
           callee['type'] === 'Identifier' &&
           typeof callee['name'] === 'string'
             ? scope.functions.get(callee['name'])
             : undefined;
-        if (isSyntaxNode(callee) && isFunction(callee)) {
+        if (localClass !== undefined) {
+          visitClassConstruction(localClass, scope);
+        } else if (thisMethod !== undefined && !runningCallables.has(thisMethod)) {
+          runningCallables.add(thisMethod);
+          visitFunction(thisMethod, scope, visit);
+          runningCallables.delete(thisMethod);
+        } else if (isSyntaxNode(callee) && isFunction(callee)) {
           visitFunction(callee, scope, visit);
-        } else if (called !== undefined && !runningFunctions.has(called)) {
+        } else if (called !== undefined && !runningCallables.has(called)) {
           // A named local call runs now just as an IIFE does; its declaration being in scope is
           // not evidence that its body is pure.
-          runningFunctions.add(called);
+          runningCallables.add(called);
           visitFunction(called, scope, visit);
-          runningFunctions.delete(called);
+          runningCallables.delete(called);
         } else {
           visit(callee, scope);
         }
@@ -596,13 +796,13 @@ function reachedHostBindings(
           const name = argument['name'];
           const named = typeof name === 'string' ? scope.functions.get(name) : undefined;
           const callback = isFunction(argument) ? argument : named;
-          if (callback === undefined || runningFunctions.has(callback)) {
+          if (callback === undefined || runningCallables.has(callback)) {
             visit(argument, scope);
             continue;
           }
-          runningFunctions.add(callback);
+          runningCallables.add(callback);
           visitFunction(callback, scope, visit);
-          runningFunctions.delete(callback);
+          runningCallables.delete(callback);
         }
         return;
       }
@@ -613,7 +813,7 @@ function reachedHostBindings(
       }
     }
   };
-  visit(statement, { names: bound, functions });
+  visit(statement, { names: bound, functions, classes, thisMethods: EMPTY_METHODS });
   return [...reached];
 }
 
@@ -630,9 +830,13 @@ function visitFunction(
 ): void {
   const names = new Set(scope.names);
   const functions = new Map(scope.functions);
+  const classes = new Map(scope.classes);
   const id = node['id'];
   boundNames(id, names);
-  if (isSyntaxNode(id) && typeof id['name'] === 'string') functions.set(id['name'], node);
+  if (isSyntaxNode(id) && typeof id['name'] === 'string') {
+    functions.set(id['name'], node);
+    classes.delete(id['name']);
+  }
   // Every non-arrow function receives `arguments` even when its parameter list is empty.
   if (node['type'] !== 'ArrowFunctionExpression') names.add('arguments');
   const params = node['params'];
@@ -641,11 +845,21 @@ function visitFunction(
   for (const name of parameters) {
     names.add(name);
     functions.delete(name);
+    classes.delete(name);
   }
   const body = node['body'];
   declareInside(body, names);
-  varFunctionsInside(body, functions);
-  const inner: WalkScope = { names, functions };
+  varCallablesInside(body, functions, classes);
+  const preservesThis =
+    node['type'] === 'ArrowFunctionExpression' ||
+    node['type'] === 'ClassMethod' ||
+    node['type'] === 'ClassPrivateMethod';
+  const inner: WalkScope = {
+    names,
+    functions,
+    classes,
+    thisMethods: preservesThis ? scope.thisMethods : EMPTY_METHODS,
+  };
   // A parameter default is evaluated when the function is called, so it runs with the body.
   visit(params, inner);
   visit(body, inner);
@@ -710,10 +924,10 @@ export function importTimeEffects(module: string, text: string): readonly Import
   }
   const body = nodes(program.program.body);
   const bound = moduleBindings(body);
-  const functions = moduleFunctions(body);
+  const { functions, classes } = moduleCallables(body);
   const effects: ImportTimeEffect[] = [];
   for (const statement of body) {
-    const reaches = reachedHostBindings(statement, bound, functions);
+    const reaches = reachedHostBindings(statement, bound, functions, classes);
     if (!executesAtImport(statement) && reaches.length === 0) continue;
     effects.push({
       module,
