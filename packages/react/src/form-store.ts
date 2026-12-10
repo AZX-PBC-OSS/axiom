@@ -17,6 +17,7 @@ import type {
   EngineOperation,
   EngineOutcome,
   EvaluationEnv,
+  ExplainFieldOptions,
   FieldRef,
   FormBlocker,
   FormFieldState,
@@ -316,7 +317,11 @@ export interface FormHandle {
   setContext(root: string, value: WireValue): EngineOutcome;
   setEnv(env: EvaluationEnv): EngineOutcome;
   setAccess(overlay: AccessOverlay): void;
-  explainField(fieldId: string, rowKey?: string | number): SessionExplanation;
+  explainField(
+    fieldId: string,
+    rowKey?: string | number,
+    options?: ExplainFieldOptions,
+  ): SessionExplanation;
   inspectFieldDeps(fieldId: string): EngineFieldDeps;
 }
 
@@ -1718,7 +1723,8 @@ export class FormStore {
       setContext: (root, value) => this.applyContext(root, value),
       setEnv: (env) => this.applyEnv(env),
       setAccess: (overlay) => this.applyAccess(overlay),
-      explainField: (fieldId, rowKey) => this.session.engine.explainField(fieldId, rowKey),
+      explainField: (fieldId, rowKey, options) =>
+        this.session.engine.explainField(fieldId, rowKey, options),
       inspectFieldDeps: (fieldId) => this.session.engine.inspectFieldDeps(fieldId),
     };
     this.formHandle = handle;

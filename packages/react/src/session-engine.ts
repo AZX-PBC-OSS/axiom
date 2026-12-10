@@ -8,6 +8,7 @@ import type {
   EnginePorts,
   EvaluationEnv,
   EvaluationInput,
+  ExplainFieldOptions,
   FormBlocker,
   FormState,
   ReportFacts,
@@ -118,7 +119,11 @@ export interface SessionEngine
   preview(operations: readonly EngineOperation[]): SessionCandidate | SessionRefusal;
   propose(operations: readonly EngineOperation[]): SessionProposed | SessionRefusal;
   commit(candidate: SessionCandidate): EngineOutcome;
-  explainField(fieldId: string, rowKey?: string | number): SessionExplanation;
+  explainField(
+    fieldId: string,
+    rowKey?: string | number,
+    options?: ExplainFieldOptions,
+  ): SessionExplanation;
 }
 
 /** What a session opens one engine with: the record, the environment and the host's services. */

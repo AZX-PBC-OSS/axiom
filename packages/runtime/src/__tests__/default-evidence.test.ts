@@ -12,12 +12,12 @@ import type {
   CompiledField,
   CompiledRule,
   CompiledSchema,
-  EvaluationExplanation,
   EvaluationInput,
   EvaluationReport,
   ExprNode,
   LookupPort,
   PreOverrideDefaultEvidence,
+  RuleExplanation,
 } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -155,7 +155,7 @@ function secretArtifact(expr: ExprNode): CompiledSchema {
 }
 
 function explanationOfRule(
-  explanation: EvaluationExplanation,
+  explanation: { readonly rules: readonly RuleExplanation[] },
   ruleId: string,
   rowKey?: string | number,
 ): PreOverrideDefaultEvidence | undefined {
@@ -1736,7 +1736,7 @@ describe('on-demand evidence from a committed session', () => {
     expect(formNotifications).toBe(0);
   });
 
-  it('keeps evidence and its report hash on one snapshot across a reentrant host write', () => {
+  it('keeps every explanation fact on one snapshot across a reentrant host write', () => {
     const schema: CompiledSchema = {
       ...artifact(BASE_FIELDS, [
         defaultRule('r_total', 'f_total', 'f_override', {
@@ -1751,7 +1751,7 @@ describe('on-demand evidence from a committed session', () => {
           ruleId: 'r_base',
           kind: 'validate',
           scope: 'field',
-          fieldId: 'f_base',
+          fieldId: 'f_total',
           severity: 'block',
           evaluateOn: 'client',
           messageKey: 'validate.base',
@@ -1775,10 +1775,13 @@ describe('on-demand evidence from a committed session', () => {
       includePreOverrideDefaults: true,
     });
 
-    expect(explanation.rules[0]?.preOverrideDefault).toMatchObject({
+    expect(explanationOfRule(explanation, 'r_total')).toMatchObject({
       outcome: 'value',
       value: 20,
     });
+    // The callback committed `f_base = -1`, but this explanation opened while it was positive.
+    // Its sibling rule and digest therefore both belong to that opening snapshot too.
+    expect(explanation.rules.find((rule) => rule.ruleId === 'r_base')?.status).toBe('PASS');
     expect(explanation.reportHash).toBe(reportHash);
     expect(session.report().reportHash).not.toBe(reportHash);
     expect(session.getField('f_base').value).toEqual({ kind: 'value', value: -1 });

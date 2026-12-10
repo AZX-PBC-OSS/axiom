@@ -99,7 +99,7 @@ export function collectReadRefs(
 }
 
 /** The same walk, retaining terminal reads for the evidence derivation's container question. */
-export function collectReadDetails(
+function collectReadDetails(
   nodes: readonly ExprNode[],
   index: RecordIndex,
   itemFieldId: string | undefined,

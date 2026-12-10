@@ -1,11 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { canonicalizeRestricted, fieldKey } from '@azx-pbc/axiom-runtime';
+import {
+  canonicalHashOwned,
+  canonicalizeRestricted,
+  createEngine,
+  explain,
+  fieldKey,
+} from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   AccessOverlay,
   ArtifactShape,
   CompiledRule,
   CompiledSchema,
+  EvaluationInput,
   SubmissionExportResult,
   SubmissionRowIdentity,
   WireRecord,
@@ -17,6 +24,12 @@ import type { FormHandle, FormSummary, PublishTrace } from '../form-store.js';
 import { seededIdFactory } from '../store/ids.js';
 import type { TypedFormHandle } from '../typed.js';
 import { HOOKS_ACCESS, HOOKS_SCHEMA, HOOKS_VALUES, WITHHELD_SIGNATURE } from './hooks-fixture.js';
+import {
+  evidenceOf,
+  PRE_OVERRIDE_ACCESS,
+  PRE_OVERRIDE_SCHEMA,
+  PRE_OVERRIDE_VALUES,
+} from './pre-override-fixture.js';
 
 function open(): FormStore {
   return new FormStore(
@@ -154,6 +167,93 @@ describe('the handle’s session operations', () => {
     // The missing visible note blocks; the hidden name does not. A later reveal must not show
     // a touch fact for a binding that never stopped this submit.
     expect(store.getFormSummary().touchedFields).toEqual(['f_note']);
+  });
+});
+
+const PRE_OVERRIDE_INPUT: EvaluationInput = {
+  values: PRE_OVERRIDE_VALUES,
+  access: PRE_OVERRIDE_ACCESS,
+};
+
+function openPreOverride(): FormStore {
+  return new FormStore(
+    {
+      compiled: PRE_OVERRIDE_SCHEMA,
+      initialValues: PRE_OVERRIDE_VALUES,
+      access: PRE_OVERRIDE_ACCESS,
+    },
+    'test',
+  );
+}
+
+describe('the handle’s pre-override explanation option', () => {
+  it('forwards the opt-in and states the same evidence as explain() and the engine', () => {
+    const session = createEngine(PRE_OVERRIDE_SCHEMA, { input: PRE_OVERRIDE_INPUT });
+    const handle = openPreOverride().handle();
+    const reportHash = handle.getReport().reportHash;
+    const options = { includePreOverrideDefaults: true };
+    const expected = {
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 20,
+      canonicalDigest: canonicalHashOwned(20),
+    } as const;
+
+    expect(
+      evidenceOf(explain(PRE_OVERRIDE_SCHEMA, PRE_OVERRIDE_INPUT, {}, options), 'r_total'),
+    ).toEqual(expected);
+    expect(evidenceOf(session.explainField('f_total', undefined, options), 'r_total')).toEqual(
+      expected,
+    );
+    expect(evidenceOf(handle.explainField('f_total', undefined, options), 'r_total')).toEqual(
+      expected,
+    );
+    // The evidence is explanation-only: the committed report is the one the session already held.
+    expect(handle.getReport().reportHash).toBe(reportHash);
+  });
+
+  it('omits the evidence unless the caller opts in', () => {
+    const handle = openPreOverride().handle();
+
+    expect(evidenceOf(handle.explainField('f_total'), 'r_total')).toBeUndefined();
+    expect(evidenceOf(handle.explainField('f_total', undefined, {}), 'r_total')).toBeUndefined();
+    expect(
+      evidenceOf(
+        handle.explainField('f_total', undefined, { includePreOverrideDefaults: false }),
+        'r_total',
+      ),
+    ).toBeUndefined();
+    // The override still kept the stored value a commit states.
+    expect(handle.getField('f_total').value).toEqual({ kind: 'value', value: 77 });
+  });
+
+  it('selects the explained row’s evidence rather than a sibling’s', () => {
+    const handle = openPreOverride().handle();
+    const options = { includePreOverrideDefaults: true };
+    const expected = {
+      ruleId: 'r_line',
+      targetFieldId: 'f_line_value',
+      overrideFieldId: 'f_line_override',
+      rowKey: 'a',
+      overridden: true,
+      outcome: 'value',
+      value: 20,
+      canonicalDigest: canonicalHashOwned(20),
+    } as const;
+
+    expect(evidenceOf(handle.explainField('f_line_value', 'a', options), 'r_line', 'a')).toEqual(
+      expected,
+    );
+    expect(
+      evidenceOf(explain(PRE_OVERRIDE_SCHEMA, PRE_OVERRIDE_INPUT, {}, options), 'r_line', 'a'),
+    ).toEqual(expected);
+    // The sibling row was never overridden, so its default applied and displaced nothing.
+    expect(
+      evidenceOf(handle.explainField('f_line_value', 'b', options), 'r_line', 'b'),
+    ).toBeUndefined();
   });
 });
 

@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { canonicalHashOwned } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   ArtifactShape,
@@ -22,6 +23,12 @@ import type { FieldProps, FormHandle, FormSummary, WriteProposal } from '@azx-pb
 import { previewSource } from '../../../../test/support/preview-source.js';
 import { describePreviewContract } from '../../../../test/support/preview-contract.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
+import {
+  evidenceOf,
+  PRE_OVERRIDE_ACCESS,
+  PRE_OVERRIDE_SCHEMA,
+  PRE_OVERRIDE_VALUES,
+} from './pre-override-fixture.js';
 
 afterEach(cleanup);
 
@@ -136,6 +143,20 @@ function handleOf(record: Recorder): FormHandle {
   return handle;
 }
 
+/** A draft whose one default is displaced by an active companion override. */
+function EvidenceMount({ record }: { readonly record: Recorder }): ReactElement {
+  return (
+    <PreviewFormProvider
+      preview={previewSource(PRE_OVERRIDE_SCHEMA)}
+      initialValues={PRE_OVERRIDE_VALUES}
+      access={PRE_OVERRIDE_ACCESS}
+      idPrefix="draft-evidence"
+    >
+      <FieldObserver record={record} fieldId="f_total" />
+    </PreviewFormProvider>
+  );
+}
+
 function summaryOf(record: Recorder): FormSummary {
   const summary = record.summaries.get('current');
   if (summary === undefined) throw new Error('the summary never rendered');
@@ -220,6 +241,28 @@ describe('a preview session withholds the deployment', () => {
     expect(carries(explanation, 'reportHash')).toBe(false);
     expect(carries(explanation, 'behaviorHash')).toBe(false);
     expect(explanation.fieldId).toBe('f_line');
+  });
+
+  it('forwards the pre-override option while still withholding both digests', () => {
+    const record = createRecorder();
+    render(<EvidenceMount record={record} />);
+
+    const explanation = handleOf(record).explainField('f_total', undefined, {
+      includePreOverrideDefaults: true,
+    });
+    expect(carries(explanation, 'reportHash')).toBe(false);
+    expect(carries(explanation, 'behaviorHash')).toBe(false);
+    expect(evidenceOf(explanation, 'r_total')).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 20,
+      canonicalDigest: canonicalHashOwned(20),
+    });
+    // The option is what asks for evidence; the commit runs neither overridden expression.
+    expect(evidenceOf(handleOf(record).explainField('f_total'), 'r_total')).toBeUndefined();
   });
 
   it('states a proposal without either report digest and commits the derived change set', () => {
