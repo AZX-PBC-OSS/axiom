@@ -1231,6 +1231,100 @@ describe('paramsWithheld separates access redaction from server-tier DEFERRED co
     expect(itemById.get('g_fold_redacted_array')?.paramsWithheld).toBe(true);
   });
 
+  it('sets paramsWithheld consistently for 0, 1, and 2-row container-redacted arrays when required_in reads a cached item rule', () => {
+    const requiredIn = (stepId: string): ExprNode => ({
+      kind: 'call',
+      op: 'required_in',
+      args: [str(stepId)],
+    });
+    const compiled: CompiledSchema = {
+      schemaId: 'params_cached_container_redacted_rows',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_id' },
+          fields: [
+            { fieldId: 'f_id', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'step',
+          stepId: 's_rows',
+          titleKey: 'step.rows',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+        },
+      ],
+      rules: [
+        // Server-tier rule short-circuits to a single whole-array DEFERRED on the client without
+        // reading the array; required_in must still treat a 1-row container-redacted array as a
+        // whole-array redaction (matching 0-row and 2-row arrays) rather than tagging it with a
+        // synthetic row key.
+        {
+          ruleId: 'r_req_note',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'server',
+          messageKey: 'm.req',
+          expr: bool(true),
+        },
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'gate.blocked',
+          expr: bool(true),
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'g_rows',
+                messageKey: 'gate.item.rows',
+                expr: bool(false),
+                params: { pending: requiredIn('s_rows') },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    for (const rows of [
+      [],
+      [{ f_id: 'r1', f_note: 'one' }],
+      [
+        { f_id: 'r1', f_note: 'one' },
+        { f_id: 'r2', f_note: 'two' },
+      ],
+    ]) {
+      const report = evaluate(
+        compiled,
+        {
+          values: { f_rows: rows },
+          redacted: [{ fieldId: 'f_rows' }],
+        },
+        { tier: 'client' },
+      );
+      const gateReport = report.gates?.['r_gate'];
+      if (gateReport === undefined || !('items' in gateReport)) {
+        throw new Error('expected active gate report');
+      }
+      const item = gateReport.items.find((entry) => entry.itemId === 'g_rows');
+      expect(item?.params, `rowCount=${String(rows.length)}`).toBeUndefined();
+      expect(item?.paramsWithheld, `rowCount=${String(rows.length)}`).toBe(true);
+    }
+  });
+
   it('keeps paramsWithheld invariant to rule declaration order for cached required_in and rule_ok folds while omitting it for server-tier compute folds', () => {
     const foldFields = [
       { fieldId: 'f_redacted', primitive: 'string', control: 'text' },

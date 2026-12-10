@@ -415,6 +415,31 @@ describe('required_in agrees with the requirement the derivation states', () => 
     expect(state.blockers.filter((blocker) => blocker.kind === 'gate')).toEqual([]);
   });
 
+  it('still checks a required cell when the natural key is withheld from every result', () => {
+    const { artifact, values } = rowTotalsFixture();
+    const stripped = {
+      ...values,
+      f_rows: rowRecordsOf(values).map((row, index) => {
+        if (index !== 0) return row;
+        const { f_amount: _absent, ...rest } = row;
+        return rest;
+      }),
+    };
+    const overlay: AccessOverlay = {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      rules: [{ kind: 'exact', match: 'f_row_code', access: 'masked' }],
+    };
+    const report = evaluate(artifact, evaluationInputOf(stripped, { overlay }));
+    const required = report.rules.filter((rule) => rule.ruleId === 'r_f_amount_required');
+    expect(required.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'PASS'],
+      [undefined, 'PASS'],
+      [undefined, 'PASS'],
+    ]);
+    expect(rowTotalsItemStatus(artifact, stripped, { overlay })).toBe('FAIL');
+  });
+
   it('answers UNKNOWN when an item-scoped computed target is undetermined', () => {
     const compiled: CompiledSchema = {
       schemaId: 'required_in_undetermined_item',

@@ -560,9 +560,9 @@ describe('useWarnings() channel', () => {
     expect(latest.map((warning) => Object.hasOwn(warning, 'fields'))).toEqual([false]);
   });
 
-  it('omits item warnings when a masked natural key makes their rows undetermined', () => {
-    // A masked natural key makes the row's identity unstateable (`ACCESS-1.3.4`); the runtime
-    // answers the row rule UNKNOWN, so no warning may surface a key it collapsed.
+  it('surfaces an item warning without naming a masked natural key', () => {
+    // A masked natural key is a value the warning may not spell (`ACCESS-1.3.4`); the row rule
+    // still answers the row, so the warning it raises travels with no `rowKey`.
     let latest: readonly FormWarning[] = [];
     function WarningReader(): ReactElement {
       latest = useWarnings();
@@ -582,7 +582,18 @@ describe('useWarnings() channel', () => {
       </FormProvider>,
     );
 
-    expect(latest).toEqual([]);
+    expect(latest).toEqual([
+      {
+        kind: 'validate',
+        ruleId: 'r_item_warn',
+        scope: 'item',
+        severity: 'warn',
+        messageKey: 'warn.item',
+        fieldId: 'f_qty',
+        fields: [{ fieldId: 'f_qty' }, { fieldId: 'f_rows' }],
+      },
+    ]);
+    expect(JSON.stringify(latest)).not.toContain('r2');
   });
 
   it('preserves collapsed operand refs for a session-written write-only natural key', () => {

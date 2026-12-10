@@ -9,7 +9,7 @@ import type {
 import { isUndetermined, UNKNOWN } from '../../model/types.js';
 import { isWireArray } from '../../model/values.js';
 import { rowKeyToken } from '../../model/wire.js';
-import { addressingOfItems, rowKeyOfItem } from '../addressing.js';
+import { addressingOfItems, addressingOfReadRows, rowKeyOfItem } from '../addressing.js';
 import type { ArrayAddressing } from '../addressing.js';
 import { BudgetExceededError } from '../budget.js';
 import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
@@ -67,9 +67,10 @@ export function evaluateItemRule(
   const arrayPath = state.reader.declarationPathOf(fieldId);
   // An item rule answers one row at a time, so it reads the rows rather than the container value:
   // a row-exact restriction is that row's answer and leaves its siblings decided
-  // (`[ACCESS-1.3.1]`). A redacted array, or one whose rows cannot be named, is still refused or
-  // deferred whole by that read.
-  const array = state.reader.readRows(arrayPath);
+  // (`[ACCESS-1.3.1]`). A redacted array, or one whose rows the record cannot name, is still
+  // refused or deferred whole by that read.
+  const read = state.reader.readRows(arrayPath);
+  const array = read.evaluated;
   // an absent or `null` list is undetermined, never an empty one, and a
   // redacted one is computed elsewhere. No row exists to carry such a result, so the
   // rule reports once against its array instead of inventing rows.
@@ -91,14 +92,13 @@ export function evaluateItemRule(
   if (field === undefined || field.primitive !== 'array') {
     throw new AxiomError('ENGINE_ERROR', `${fieldId} is not a declared array`, arrayPath);
   }
-  // Whether every row this rule names may be named: one answer for the array, so the per-row
-  // binding below costs nothing and no row can be stated by one surface and withheld by another.
-  const keyStateable = rowIdentityStateable(state, field);
-  const addressing = addressingOfItems(
-    field,
-    array.value,
-    state.reader.index.assignedRowKeys?.(field.fieldId),
-  );
+  // A row-exact read states the key of each row whose key it had to remove to deliver the row
+  // (`ACCESS-1.3.4`). Without that identity a withheld natural key would leave the whole array
+  // unaddressable and no rule about it could decide.
+  const addressing =
+    read.rowKeys === undefined
+      ? addressingOfItems(field, array.value, state.reader.index.assignedRowKeys?.(field.fieldId))
+      : addressingOfReadRows(field, array.value, read.rowKeys);
   // The one row-identity contract: a duplicate key is data the record carries, so it is
   // answered per row with the key the record states. A duplicate is never collapsed into one
   // undifferentiated engine error, and it is never refused at open (`IDENT-2.1.9`).
@@ -109,8 +109,8 @@ export function evaluateItemRule(
         rule,
         field,
         array.value,
+        read.rowKeys,
         addressing.rowKey,
-        keyStateable,
       ),
     };
   }
@@ -163,8 +163,9 @@ export function evaluateItemRule(
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
     // The rule decides for this row whatever its key's access says; only the key's spelling is
-    // the access answer's to refuse (`ACCESS-1.3.4`).
-    bindRow(state, rowKey, keyStateable);
+    // the access answer's to refuse (`ACCESS-1.3.4`). Row-scoped redaction withholds this key
+    // without withholding a sibling's identity.
+    bindRow(state, rowKey, rowIdentityStateable(state, field, rowKey));
     const ref = { fieldId, rowKey };
     // A scalar element has no member walk to strip it. Answer the row itself before its raw value
     // reaches an expression; a record row's own restriction is already carried by its cell walk.
@@ -248,22 +249,38 @@ function duplicateRowResults(
   rule: CompiledRule,
   field: CompiledField,
   items: readonly WireValue[],
+  readRowKeys: readonly (string | number)[] | undefined,
   rowKey: string | number,
-  keyStateable: boolean,
 ): readonly RuleResult[] {
   const manifest = state.reader.index.assignedRowKeys?.(field.fieldId);
+  const resolvedKeys: (string | number | undefined)[] = [];
   const counts = new Map<string, number>();
   for (let index = 0; index < items.length; index += 1) {
-    const key = rowKeyOfItem(field, items, index, manifest);
+    const key = readRowKeys?.[index] ?? rowKeyOfItem(field, items, index, manifest);
+    resolvedKeys.push(key);
     if (key === undefined) continue;
     const token = rowKeyToken(key);
     counts.set(token, (counts.get(token) ?? 0) + 1);
   }
-  // A key the device may not state must not be spelled by the result or its diagnostic
-  // (`ACCESS-7.1.6`): a masked, hidden, redacted or `write_only` natural key would otherwise leak
-  // through the row the rule names. The duplicate is still reported — once against the array,
-  // with no key.
-  if (!keyStateable) {
+  // A key the device may not state must not be spelled by any result or diagnostic
+  // (`ACCESS-1.3.4`, `ACCESS-7.1.6`). Check every offending duplicate key rather than only the
+  // first: a visible duplicate ahead of a session-written `write_only` or lifted `masked`
+  // duplicate must never leak the later key.
+  let allStateable = rowIdentityStateable(state, field, rowKey);
+  if (allStateable) {
+    const checked = new Set<string>();
+    for (const key of resolvedKeys) {
+      if (key === undefined) continue;
+      const token = rowKeyToken(key);
+      if ((counts.get(token) ?? 0) < 2 || checked.has(token)) continue;
+      checked.add(token);
+      if (!rowIdentityStateable(state, field, key)) {
+        allStateable = false;
+        break;
+      }
+    }
+  }
+  if (!allStateable) {
     recordDiagnostic(state, 'ROW_IDENTITY', {
       ruleId: rule.ruleId,
       fieldId: field.fieldId,
@@ -282,10 +299,10 @@ function duplicateRowResults(
   }
   state.evaluator.ensureDecisionRoom(Math.max(1, duplicateCount), 'item rule');
   const results: RuleResult[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const key = rowKeyOfItem(field, items, index, manifest);
+  for (let index = 0; index < resolvedKeys.length; index += 1) {
+    const key = resolvedKeys[index];
     if (key === undefined || (counts.get(rowKeyToken(key)) ?? 0) < 2) continue;
-    bindRow(state, key, keyStateable);
+    bindRow(state, key, true);
     try {
       recordDiagnostic(state, 'ROW_IDENTITY', {
         ruleId: rule.ruleId,
@@ -307,7 +324,7 @@ function duplicateRowResults(
   // one from the same items. If they ever disagree the loop is the answer, so this member is
   // only asserted against the authority by the contract test.
   if (results.length === 0 && rowKey !== undefined) {
-    bindRow(state, rowKey, keyStateable);
+    bindRow(state, rowKey, true);
     try {
       recordDiagnostic(state, 'ROW_IDENTITY', {
         ruleId: rule.ruleId,

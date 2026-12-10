@@ -287,9 +287,14 @@ class RowScopes {
     const withheld =
       read.withheldRows ?? rowKeys.map((rowKey) => state.reader.withheldAt(arrayPath, rowKey));
     // A row identity the access answer refuses must not name a row: keying the binding by it
-    // would put the key in the snapshot and a readiness blocker. The row keeps its position so
-    // the other rows, and a condition reading a neighbour, still address the record it states.
-    if (!rowIdentityStateable(state, array)) return [];
+    // would put the key in the snapshot and a readiness blocker. Check every row's key as well as
+    // the column answer, matching `addressRows`.
+    if (
+      !rowIdentityStateable(state, array) ||
+      addressing.rows.some((row) => !rowIdentityStateable(state, array, row.rowKey))
+    ) {
+      return [];
+    }
     return addressing.rows.map((row, index) => ({
       arrayFieldId: array.fieldId,
       rowKey: row.rowKey,
@@ -426,9 +431,11 @@ function rowsBesideRefusal(
       isRedacted: (ref) => state.reader.isRedacted(ref),
       recordDenied: (fieldId, rowKey) => state.reader.recordDenied(fieldId, rowKey),
     });
-    // A row whose natural key this device may not read has no identity to state: that is the
-    // withheld-key answer, deliberately no row and no row-less question either.
-    if (readable === undefined) return { scopes: [], unaddressable: false };
+    // A row whose natural key this device may not read or that the host redacted has no identity
+    // to state: that is the withheld-key answer, deliberately no row and no row-less question.
+    if (readable === undefined || readable.naturalKeyRemoval !== 'none') {
+      return { scopes: [], unaddressable: false };
+    }
     withheld.push([...computedWithheld, ...(readable.withheld[0] ?? [])]);
     undetermined.push(rowUndetermined);
     const element = item === undefined ? valueOf(UNKNOWN) : valueOf(readable.rows[0] ?? values);
@@ -438,7 +445,12 @@ function rowsBesideRefusal(
   const pending = undetermined.some((row) => row.length > 0) ? undetermined : undefined;
   // A row identity the access answer refuses names no row, exactly as `RowScopes.build` decides
   // it for the list it managed to read.
-  if (!rowIdentityStateable(state, array)) return { scopes: [], unaddressable: false };
+  if (
+    !rowIdentityStateable(state, array) ||
+    addressing.rows.some((row) => !rowIdentityStateable(state, array, row.rowKey))
+  ) {
+    return { scopes: [], unaddressable: false };
+  }
   return {
     scopes: addressing.rows.map((row, index) => ({
       arrayFieldId: array.fieldId,
@@ -549,7 +561,7 @@ function evaluateBinding(
   const array = state.prepared.fieldById.get(row.scope.arrayFieldId);
   if (array === undefined) return evaluate();
   const previousRow = saveRow(state);
-  bindRow(state, row.scope.rowKey, rowIdentityStateable(state, array));
+  bindRow(state, row.scope.rowKey, rowIdentityStateable(state, array, row.scope.rowKey));
   try {
     return state.evaluator.withItemScope(
       state.reader.declarationPathOf(row.scope.arrayFieldId),

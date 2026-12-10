@@ -139,4 +139,46 @@ describe('the row count fact', () => {
       },
     ]);
   });
+
+  it('counts the rows a container with one withheld member still addresses', () => {
+    // A row whose key this device may state already names itself, so the number of rows is a
+    // fact the identity surfaces state and one held cell cannot make the count undetermined.
+    const schema = schemaOf([
+      COUNT,
+      {
+        fieldId: 'f_pets',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_name' },
+        rowsFrom: 'f_count',
+        fields: [
+          { fieldId: 'f_name', primitive: 'string', control: 'text' },
+          { fieldId: 'f_note', primitive: 'string', control: 'text' },
+        ],
+      },
+    ]);
+    const state = describeFormState(schema, {
+      values: {
+        f_count: 2,
+        f_pets: [
+          { f_name: 'Ada', f_note: 'one' },
+          { f_name: 'Bo', f_note: 'two' },
+          { f_name: 'Cy', f_note: 'three' },
+        ],
+      },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_note', access: 'write_only' }],
+      },
+    });
+    expect(state.fields.find((field) => field.fieldId === 'f_pets')?.rowCount).toEqual({
+      kind: 'mismatch',
+      expected: 2,
+      actual: 3,
+      source: 'f_count',
+    });
+    expect(state.blockers).toEqual([
+      { kind: 'rowCount', fieldId: 'f_pets', expected: 2, actual: 3, source: 'f_count' },
+    ]);
+  });
 });

@@ -235,19 +235,24 @@ export interface PayloadOwner {
  *
  * A natural key is the record's own data, so a key the access answer refuses to quote is one no
  * report, diagnostic or derived row entry may spell (`[ACCESS-1.3.4]`, `[ACCESS-7.1.6]`): a
- * `write_only` member — stored, or written in this session — is delivered to the rule and never
- * stated. The rule still decides for each row; only which row it decided stays unstated. A
+ * `write_only` key this session wrote is delivered to the rule and never stated; a stored,
+ * masked, hidden or redacted key is removed before the row reaches an expression. The rule still
+ * decides for each row; only which row it decided stays unstated. A
  * host-assigned key is the manifest's rather than the record's, and a value-mode array's element is
  * its own identity, so only a natural key member is asked here.
  */
-export function rowIdentityStateable(state: EvaluationState, arrayField: CompiledField): boolean {
+export function rowIdentityStateable(
+  state: EvaluationState,
+  arrayField: CompiledField,
+  rowKey?: string | number,
+): boolean {
   if (arrayField.rowKey?.mode !== 'natural') return true;
   const identityFieldId = arrayField.rowKey.fieldId;
   if (identityFieldId === undefined) return false;
   // The key member's own answer, exactly as the derivation asks it: a row's key is the value of
   // that declaration, so a container answer folded over its rows says nothing about the one
-  // member this identity *is* (`[ACCESS-1.3.1]`).
-  return !withheldField(state, 'quote', identityFieldId, undefined);
+  // member this identity *is* (`[ACCESS-1.3.1]`). A row-scoped answer names only its own row.
+  return !withheldField(state, 'quote', identityFieldId, rowKey);
 }
 
 /** Whether one declared field's value is withheld, optionally for one row. */

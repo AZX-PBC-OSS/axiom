@@ -1271,6 +1271,279 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     expect(state.verdict).toBe('SUBMIT');
   });
 
+  it.each([
+    { label: 'masked key', overlay: overlayOf({ f_row_key: 'masked' }) },
+    { label: 'write_only key', overlay: overlayOf({ f_row_key: 'write_only' }) },
+    { label: 'hidden key', overlay: overlayOf({ f_row_key: 'hidden' }) },
+    {
+      label: 'redacted key',
+      overlay: overlayOf({}),
+      redacted: [{ fieldId: 'f_row_key', rowKey: 'SECRET-KEY-441' }],
+    },
+  ] as const)(
+    'blocks missing or null required cells in an unquotable natural-key array without disclosing the key: $label',
+    ({ overlay, ...rest }) => {
+      const secretKey = 'SECRET-KEY-441';
+      const compiled = schema(ROW_FIELDS, [itemRule('r_row_required', 'required', 'f_qty', TRUE)]);
+      for (const row of [{ f_row_key: secretKey }, { f_row_key: secretKey, f_qty: null }]) {
+        const state = describeFormState(compiled, {
+          values: { f_rows: [row] },
+          overlay,
+          ...('redacted' in rest ? { redacted: rest.redacted } : {}),
+        });
+        expect(state.verdict).toBe('BLOCKED');
+        expect(state.blockers).toEqual([
+          {
+            kind: 'required',
+            fieldId: 'f_qty',
+            messageKey: 'm.r_row_required',
+          },
+        ]);
+        expect(state.undeterminedChecks).toEqual([]);
+        expect(JSON.stringify(state)).not.toContain(secretKey);
+      }
+    },
+  );
+
+  it('folds deferred, undetermined, and hidden rows for an unquotable natural-key required rule without disclosing keys', () => {
+    const secretKey = 'SECRET-KEY-882';
+    const compiled = schema(ROW_FIELDS, [itemRule('r_row_required', 'required', 'f_qty', TRUE)]);
+
+    // A non-fillable read_only missing cell is a server handoff, not a blocker.
+    const deferred = describeFormState(compiled, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      overlay: overlayOf({ f_row_key: 'write_only', f_qty: 'read_only' }),
+    });
+    expect(deferred.verdict).toBe('SUBMIT');
+    expect(deferred.hasDeferredChecks).toBe(true);
+    expect(deferred.blockers).toEqual([]);
+    expect(deferred.undeterminedChecks).toEqual([]);
+    expect(JSON.stringify(deferred)).not.toContain(secretKey);
+
+    // An undecided computed target leaves the required presence undetermined without disclosing the key.
+    const computedSchema = schema(ROW_FIELDS, [
+      {
+        ruleId: 'r_compute_note',
+        kind: 'compute',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_note',
+        evaluateOn: 'client',
+        expr: path('$it.f_qty'),
+      },
+      itemRule('r_row_required', 'required', 'f_note', TRUE),
+    ]);
+    const undecided = describeFormState(computedSchema, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      overlay: overlayOf({ f_row_key: 'write_only' }),
+    });
+    expect(undecided.verdict).toBe('UNDETERMINED');
+    expect(undecided.blockers).toEqual([]);
+    expect(undecided.undeterminedChecks).toEqual([
+      { kind: 'required', fieldId: 'f_note', messageKey: 'm.r_row_required' },
+    ]);
+    expect(JSON.stringify(undecided)).not.toContain(secretKey);
+
+    // A hidden row is excluded from the requirement fold.
+    const hiddenRow = describeFormState(compiled, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_row_key', access: 'write_only' },
+        { fieldId: 'f_qty', access: 'read_write' },
+        { fieldId: 'f_qty', rowKey: secretKey, access: 'hidden' },
+      ],
+    });
+    expect(hiddenRow.verdict).toBe('SUBMIT');
+    expect(hiddenRow.blockers).toEqual([]);
+    expect(hiddenRow.undeterminedChecks).toEqual([]);
+    expect(JSON.stringify(hiddenRow)).not.toContain(secretKey);
+  });
+
+  it.each([
+    {
+      label: 'server-owned DEFERRED computed cell',
+      rules: [
+        {
+          ruleId: 'r_compute_note',
+          kind: 'compute' as const,
+          scope: 'item' as const,
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'server' as const,
+          expr: string('computed'),
+        },
+        itemRule('r_row_required', 'required', 'f_note', TRUE),
+      ],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 1 },
+      targetFieldId: 'f_note',
+      expectedVerdict: 'UNDETERMINED' as const,
+      expectedDeferred: true,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 1,
+    },
+    {
+      label: 'UNKNOWN client computed cell',
+      rules: [
+        {
+          ruleId: 'r_compute_note',
+          kind: 'compute' as const,
+          scope: 'item' as const,
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'client' as const,
+          expr: path('$it.f_qty'),
+        },
+        itemRule('r_row_required', 'required', 'f_note', TRUE),
+      ],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      targetFieldId: 'f_note',
+      expectedVerdict: 'UNDETERMINED' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 1,
+    },
+    {
+      label: 'row-redacted required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      redacted: [{ fieldId: 'f_qty', rowKey: 'SECRET-PARITY-991' }],
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: true,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'missing required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'BLOCKED' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 1,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'present required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 3 },
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'unreadable write_only populated cell (presence metadata)',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 3 },
+      memberAccess: 'write_only' as const,
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+  ])(
+    'matches addressed and unaddressed readiness for $label without disclosing unquotable keys',
+    ({
+      rules,
+      row,
+      redacted,
+      memberAccess,
+      targetFieldId,
+      expectedVerdict,
+      expectedDeferred,
+      expectedBlockerCount,
+      expectedUndeterminedCount,
+    }) => {
+      const secretKey = row.f_row_key;
+      const compiled = schema(ROW_FIELDS, rules);
+      const addressedOverlay = overlayOf(
+        memberAccess === undefined ? {} : { [targetFieldId]: memberAccess },
+      );
+      const unaddressedOverlay = overlayOf({
+        f_row_key: 'masked',
+        ...(memberAccess === undefined ? {} : { [targetFieldId]: memberAccess }),
+      });
+
+      const addressed = describeFormState(compiled, {
+        values: { f_rows: [row] },
+        overlay: addressedOverlay,
+        ...(redacted === undefined ? {} : { redacted }),
+      });
+      const unaddressed = describeFormState(compiled, {
+        values: { f_rows: [row] },
+        overlay: unaddressedOverlay,
+        ...(redacted === undefined ? {} : { redacted }),
+      });
+
+      expect(addressed.verdict).toBe(expectedVerdict);
+      expect(addressed.hasDeferredChecks).toBe(expectedDeferred);
+      expect(addressed.blockers).toHaveLength(expectedBlockerCount);
+      expect(addressed.undeterminedChecks).toHaveLength(expectedUndeterminedCount);
+
+      expect(unaddressed.verdict).toBe(addressed.verdict);
+      expect(unaddressed.hasDeferredChecks).toBe(addressed.hasDeferredChecks);
+      expect(unaddressed.blockers).toHaveLength(addressed.blockers.length);
+      expect(unaddressed.undeterminedChecks).toHaveLength(addressed.undeterminedChecks.length);
+      expect(JSON.stringify(unaddressed)).not.toContain(secretKey);
+    },
+  );
+
+  it('blocks on a later row failure when no natural key may be stated', () => {
+    const compiled = schema(ROW_FIELDS, [
+      itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
+    ]);
+    const state = describeFormState(compiled, {
+      values: {
+        f_rows: [
+          { f_row_key: 'r1', f_qty: 1 },
+          { f_row_key: 'r2', f_qty: -1 },
+        ],
+      },
+      overlay: overlayOf({ f_row_key: 'masked' }),
+    });
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'PASS'],
+      [undefined, 'FAIL'],
+    ]);
+    expect(state.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_row_check',
+        fieldId: 'f_qty',
+        messageKey: 'm.r_row_check',
+      },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('keeps an undecided requirement open beside a row where it does not apply', () => {
+    const compiled = schema(ROW_FIELDS, [
+      itemRule('r_row_required', 'required', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
+    ]);
+    const state = describeFormState(compiled, {
+      values: {
+        f_rows: [{ f_row_key: 'r1', f_qty: 0 }, { f_row_key: 'r2' }],
+      },
+      overlay: overlayOf({ f_row_key: 'masked' }),
+    });
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'FAIL'],
+      [undefined, 'UNKNOWN'],
+    ]);
+    expect(state.undeterminedChecks).toEqual([
+      {
+        kind: 'required',
+        fieldId: 'f_qty',
+        messageKey: 'm.r_row_required',
+      },
+    ]);
+    expect(state.verdict).toBe('UNDETERMINED');
+  });
+
   it('keeps a readable sibling row decided beside a redacted row member', () => {
     const compiled = schema(ROW_FIELDS, [
       itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
@@ -1544,6 +1817,88 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     ]);
     expect(state.hasDeferredChecks).toBe(false);
     expect(state.verdict).toBe('BLOCKED');
+  });
+});
+
+/**
+ * A declared entry count is a fact about the rows, not about their cells.
+ *
+ * A row whose key this device may state already names itself, so a payload that withholds one
+ * member cannot hide how many rows it delivered: the count is the same fact the identity
+ * surfaces state (`[ACCESS-1.3.4]`). A row whose key the device may not state names nothing, so
+ * the length stays withheld with the rows and the bound decides nothing.
+ */
+describe('a partially withheld container counts the rows it addresses', () => {
+  const boundedRows = (): readonly CompiledField[] => [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      minItems: 2,
+      maxItems: 2,
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      ],
+    },
+  ];
+  const values = {
+    f_rows: [
+      { f_row_key: 'row-key-1', f_qty: 1, f_note: 'one' },
+      { f_row_key: 'row-key-2', f_qty: 2, f_note: 'two' },
+      { f_row_key: 'row-key-3', f_qty: 3, f_note: 'three' },
+    ],
+  };
+
+  it('counts the rows of a container that withholds a member', () => {
+    const state = describeFormState(schema(boundedRows(), []), {
+      values,
+      overlay: overlayOf({ f_note: 'write_only' }),
+    });
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.value).toEqual({ kind: 'withheld', reason: 'hidden' });
+    expect(rows?.addressableRows).toEqual(['row-key-1', 'row-key-2', 'row-key-3']);
+    expect(rows?.cardinality).toEqual({ kind: 'aboveMax', count: 3, maxItems: 2 });
+    expect(state.blockers).toEqual([
+      { kind: 'cardinality', fieldId: 'f_rows', bound: 'maxItems', count: 3, limit: 2 },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('states no count when the key of every row is unstateable', () => {
+    const state = describeFormState(schema(boundedRows(), []), {
+      values,
+      overlay: overlayOf({ f_row_key: 'write_only' }),
+    });
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.addressableRows).toEqual([]);
+    expect(rows?.cardinality).toEqual({ kind: 'undetermined', minItems: 2, maxItems: 2 });
+    expect(state.blockers).toEqual([]);
+    expect(state.verdict).toBe('SUBMIT');
+    expect(JSON.stringify(state)).not.toContain('row-key-1');
+  });
+
+  it('states no count when a computed container’s own access withholds it', () => {
+    const state = describeFormState(
+      schema(boundedRows(), [
+        {
+          ruleId: 'r_rows',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_rows',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'array', value: values['f_rows'] },
+        },
+      ]),
+      { values: {}, overlay: overlayOf({ f_rows: 'hidden' }) },
+    );
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.value).toEqual({ kind: 'withheld', reason: 'hidden' });
+    expect(rows?.addressableRows).toEqual([]);
+    expect(rows?.cardinality).toEqual({ kind: 'undetermined', minItems: 2, maxItems: 2 });
+    expect(state.blockers).toEqual([]);
+    expect(JSON.stringify(state)).not.toContain('row-key-1');
   });
 });
 

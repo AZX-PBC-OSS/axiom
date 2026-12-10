@@ -102,9 +102,27 @@ export interface RowMemberRead {
   readonly recordDenied: (fieldId: string, rowKey?: string | number) => void;
 }
 
+/**
+ * What a row walk did to the natural key member its rows hold.
+ *
+ * `withheld` is a key this device may not read and `redacted` one the host holds; both are removed
+ * from the delivered row, and the row is still named by the key the record holds.
+ */
+type NaturalKeyRemoval = 'none' | 'withheld' | 'redacted';
+
 /** One array read with the members a row's access withholds removed. */
 export interface RowMembersRead {
   readonly rows: readonly WireValue[];
+  /** The key of each row, in array order, as the record's own identity states it. */
+  readonly keys: readonly (string | number)[];
+  /**
+   * What the walk did to each row's natural key member, strongest refusal first.
+   *
+   * A removed key leaves the row named by the key the record holds, so a row-exact read states
+   * the keys it derived (`ACCESS-1.3.4`). A whole-container read has no identity to report
+   * against and is refused when the key is one this device may not read (`ACCESS-1.3.5`).
+   */
+  readonly naturalKeyRemoval: NaturalKeyRemoval;
   /** The references the read refused, in declaration order, so replay keeps their rows. */
   readonly denied: readonly FieldRef[];
   /**
@@ -141,19 +159,24 @@ export function withoutUnreadableMembers(read: RowMemberRead): RowMembersRead | 
   const denied: FieldRef[] = [];
   const withheld: (readonly string[])[] = [];
   const deferred: (readonly string[])[] = [];
+  const keys: (string | number)[] = [];
   const rows: WireValue[] = [];
   let moved = false;
+  let naturalKeyRemoval: NaturalKeyRemoval = 'none';
   for (const [index, item] of read.rows.entries()) {
     const record = wireMembers(item);
     if (record === undefined) return undefined;
     const rowKey = read.rowKeyOf(item, index);
     if (rowKey === undefined) return undefined;
-    // The key names the row in every result and patch about it, so a key this device may not
-    // read is a row the engine cannot report against. Refusing the read says so; removing the
-    // key would leave the row unaddressable, and keeping it would feed a masked value to an
-    // expression.
-    if (keyMember !== undefined && !read.isReadable({ fieldId: keyMember, rowKey })) {
-      return undefined;
+    // The key names the row in every result and patch about it. A key this device may not read
+    // or the host redacted is removed with the other withheld members; its own answer decides
+    // whether it may be stated, and the row stays addressable from the identity this walk holds.
+    if (keyMember !== undefined) {
+      const keyRef: FieldRef = { fieldId: keyMember, rowKey };
+      if (!read.isReadable(keyRef)) naturalKeyRemoval = 'withheld';
+      else if (read.isRedacted(keyRef) && naturalKeyRemoval === 'none') {
+        naturalKeyRemoval = 'redacted';
+      }
     }
     const rowDenied: FieldRef[] = [];
     const rowWithheld: string[] = [];
@@ -169,6 +192,7 @@ export function withoutUnreadableMembers(read: RowMemberRead): RowMembersRead | 
       read.isRowReadable(rowKey),
     );
     if (stripped === undefined) return undefined;
+    keys.push(rowKey);
     withheld.push(rowWithheld);
     deferred.push(rowDeferred);
     denied.push(...rowDenied);
@@ -177,6 +201,8 @@ export function withoutUnreadableMembers(read: RowMemberRead): RowMembersRead | 
   }
   return {
     rows: moved ? rows : read.rows,
+    keys,
+    naturalKeyRemoval,
     denied,
     withheld,
     deferred,

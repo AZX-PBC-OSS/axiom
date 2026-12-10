@@ -68,8 +68,9 @@ export type RowAddressing = RowKeyMode | 'unsupported';
  *
  * A count is a fact about the record, not a rule result: `belowMin` and `aboveMax` are decided
  * and block, and an absent array counts as zero entries. `undetermined` is the one case where
- * the device cannot count — a value it may not read, or a writer that has not decided — and it
- * never blocks, exactly as an undecided required answer never accuses the user.
+ * the device cannot count (a value it may not read whose rows it cannot name, or a writer that
+ * has not decided), and it never blocks, exactly as an undecided required answer never accuses
+ * the user.
  */
 export type ArrayCardinality =
   | {
@@ -385,8 +386,8 @@ export interface FormFieldState {
    * The declared entry count of an array, and whether it is inside the declared range.
    *
    * Present exactly on an `array` that declares `minItems` or `maxItems`. A count outside the
-   * range is a decided blocker; an array the device may not read states `undetermined` and
-   * never exposes a count it does not have.
+   * range is a decided blocker. An array whose own access withholds it, or whose rows cannot be
+   * named, states `undetermined`; a partially withheld array counts the rows it addresses.
    */
   readonly cardinality?: ArrayCardinality;
   /**
@@ -443,8 +444,11 @@ export interface DerivedRules {
    * rather than a scan of every result the rule reported.
    */
   readonly rowResults: ReadonlyMap<string, ReadonlyMap<string, RuleResult>>;
-  /** The row-less result a rule states when it could not address its rows at all. */
-  readonly rowlessResults: ReadonlyMap<string, RuleResult>;
+  /**
+   * Every row-less result one rule stated. An identity refusal states one; an item rule whose rows
+   * may not be named states one per row, and readiness must not discard a later row's outcome.
+   */
+  readonly rowlessResults: ReadonlyMap<string, readonly RuleResult[]>;
   /**
    * The first `block`-severity `UNKNOWN` result a rule stated.
    *
@@ -544,7 +548,7 @@ export function indexDerivedRules(
   const ruleById = new Map<string, CompiledRule>();
   const firstResult = new Map<string, RuleResult>();
   const rowResults = new Map<string, Map<string, RuleResult>>();
-  const rowlessResults = new Map<string, RuleResult>();
+  const rowlessResults = new Map<string, RuleResult[]>();
   const firstUndecided = new Map<string, RuleResult>();
   const undecidedCauses = indexUndecidedCauses(undecided);
   let hasDeferred = false;
@@ -582,9 +586,12 @@ export function indexDerivedRules(
       firstUndecided.set(result.ruleId, result);
     }
     if (result.rowKey === undefined) {
-      // The first row-less result is the whole-rule answer a row falls back to, which is what
-      // the former scan selected.
-      if (!rowlessResults.has(result.ruleId)) rowlessResults.set(result.ruleId, result);
+      // Withholding a natural key makes every per-row result row-less. Keep them all: a validate
+      // failure and a required condition's UNKNOWN have different readiness meanings, so no single
+      // outcome can represent the set.
+      const rowless = rowlessResults.get(result.ruleId);
+      if (rowless === undefined) rowlessResults.set(result.ruleId, [result]);
+      else rowless.push(result);
       continue;
     }
     let byRow = rowResults.get(result.ruleId);
@@ -1161,7 +1168,7 @@ function deriveField(
     declared.array === undefined ? context.snapshot.computed.get(field.fieldId) : undefined;
   // Only an actual overlay entry owns the value. A default whose override is unreadable, or
   // whose evaluation is server-deferred, has no entry and leaves the submitted value in force.
-  const presence = presenceOfField(context, raw, field, wire, computed);
+  const presence = presenceOfBinding(context.snapshot, field, raw, wire, computed);
   const effectiveAccess = classifyAccess(access, deliverable);
   // A writer is the sole authority for the value it owns, so its decided result is the wire
   // value the control reads. Passing the submitted value here reported a computed field as
@@ -1237,13 +1244,25 @@ function deriveField(
     if (row.required) requiredSeverity = strongestSeverity(requiredSeverity, row.requiredSeverity);
   }
   const invalidValue = invalidValueOf(context, field, value, ref);
+  // A field-level list's entries are the rows its addressing names when the payload itself is
+  // withheld: every row's key is already stated, so the count discloses nothing new and a
+  // declared bound stays enforceable (`[ACCESS-1.3.4]`, `MODEL-2.1.17`). A list whose rows the
+  // device cannot name keeps no count, because the length itself is then the withheld fact.
+  const addressedCount =
+    addressing === undefined || addressing.rowAddressing === 'unsupported'
+      ? undefined
+      : addressing.rows.length;
+  const entryCount =
+    field.primitive === 'array' && declared.array === undefined
+      ? arrayCountOf(value, computed, wire, raw, addressedCount)
+      : undefined;
   // A member of an array has no field-level list: its entries live once per row, and a nested
   // array states no row of its own. Counting the absent field-level value read as a decided
   // zero, which turned a nested `minItems` into a blocker on every record. The same guard the
   // field-level `media` and `decimalScale` take leaves the count to the rows that hold it.
   const cardinality =
     field.primitive === 'array' && declared.array === undefined
-      ? cardinalityOf(field, value, computed, wire, raw)
+      ? cardinalityOf(field, entryCount)
       : undefined;
   // A member of an array has no field-level capture: its value lives once per row, and each row
   // states its own media answer below. Reading the absent field-level value here reported
@@ -1261,7 +1280,7 @@ function deriveField(
     field.primitive === 'array' &&
     declared.array === undefined &&
     field.rowsFromSource !== undefined
-      ? rowCountOf(field, context, value, computed, wire, raw)
+      ? rowCountOf(field, context, entryCount)
       : undefined;
   // A member of an array holds one option domain per row, so its availability is stated on each
   // row below; the field-level answer would describe no row in particular. An array that
@@ -1339,14 +1358,10 @@ function deriveField(
 function rowCountOf(
   field: CompiledField,
   context: FieldContext,
-  value: ValueState,
-  computed: ComputedValue | undefined,
-  wire: WireValue | undefined,
-  raw: unknown,
+  actual: number | undefined,
 ): RowCountState {
   const source = field.rowsFromSource ?? '';
   const expected = context.snapshot.rowCounts.get(field.fieldId);
-  const actual = arrayCountOf(value, computed, wire, raw);
   if (expected === undefined || expected.kind === 'undetermined') {
     return { kind: 'undetermined', source };
   }
@@ -1374,7 +1389,7 @@ function rowCountOf(
 }
 
 /** The raw value the record holds at one field's value path. */
-function rawAt(values: unknown, path: readonly string[]): unknown {
+export function rawAt(values: unknown, path: readonly string[]): unknown {
   let current: unknown = values;
   for (const segment of path) {
     if (!isRecord(current)) return undefined;
@@ -1392,7 +1407,7 @@ function rawAt(values: unknown, path: readonly string[]): unknown {
  * to paint the field and its reason, so the tolerant derivation carries the refusal upward instead
  * of throwing. The doors that decide a submission state the same value at the record boundary.
  */
-type ValueRead =
+export type ValueRead =
   | { readonly kind: 'absent' }
   | { readonly kind: 'value'; readonly value: WireValue }
   | { readonly kind: 'refused'; readonly error: AxiomError };
@@ -1404,7 +1419,11 @@ type ValueRead =
  * evaluated value agree. A value the declaration refuses returns the refusal, never `absent`: the
  * caller states it as a decided failure instead of reporting the value as missing.
  */
-function readValueAt(values: unknown, path: readonly string[], field: CompiledField): ValueRead {
+export function readValueAt(
+  values: unknown,
+  path: readonly string[],
+  field: CompiledField,
+): ValueRead {
   const raw = rawAt(values, path);
   if (raw === undefined) return { kind: 'absent' };
   try {
@@ -1458,56 +1477,38 @@ function presenceOf(raw: unknown, redacted: ReadonlySet<string>, fieldId: string
 }
 
 /**
- * Presence for a field's own value, where the declaration decides whether the record holds
- * one.
+ * Presence for one field or row cell, honouring redaction, computed ownership, and wire validation.
  *
- * A value the record holds but its declaration refuses is a question `empty()` answers
- * `UNKNOWN` — the reader reports `ENGINE_ERROR` rather than calling the path populated — so
- * presence is undetermined there. Counting it as present would report a required field as
- * satisfied on a value nothing can read, and readiness would submit it.
+ * A host may hold one row of a member rather than the whole declaration, so redaction is checked
+ * through `access.isRedacted` (which covers both declaration-wide and row-scoped redactions,
+ * `[ACCESS-3.1.2]`). A writer owns its target's value, and the reader answers the writer's value
+ * rather than the submitted one, so a submitted value the declaration refuses says nothing about
+ * a field a writer decided. Every other binding's value is the record's, where the declaration
+ * decides whether a value is there at all: a stored value the declaration refuses is
+ * `undetermined`, never present.
  */
-function presenceOfDeclared(
-  raw: unknown,
-  redacted: ReadonlySet<string>,
-  fieldId: string,
-  wire: WireValue | undefined,
-): Presence {
-  const presence = presenceOf(raw, redacted, fieldId);
-  return presence === 'present' && wire === undefined ? 'undetermined' : presence;
-}
-
-/**
- * Presence for one field, honouring which value the field actually has.
- *
- * A writer owns its target's value, and the reader answers the writer's value rather than the
- * submitted one, so a submitted value the declaration refuses says nothing about a field a
- * writer decided. Every other field's value is the record's, where the declaration decides
- * whether a value is there at all.
- */
-function presenceOfField(
-  context: FieldContext,
-  raw: unknown,
+export function presenceOfBinding(
+  snapshot: FormSnapshot,
   field: CompiledField,
+  raw: unknown,
   wire: WireValue | undefined,
   computed: ComputedValue | undefined,
   rowKey?: string | number,
 ): Presence {
-  // A host may hold one row of a member rather than the whole declaration, so the question is asked
-  // per reference: the row it names states `redacted` and its siblings answer for themselves
-  // (`[ACCESS-3.1.2]`).
   if (
-    rowKey !== undefined &&
-    context.snapshot.access.isRedacted({ fieldId: field.fieldId, rowKey })
+    snapshot.access.isRedacted(
+      rowKey === undefined ? { fieldId: field.fieldId } : { fieldId: field.fieldId, rowKey },
+    )
   ) {
     return 'redacted';
   }
-  const metadata = presenceOf(raw, context.redacted, field.fieldId);
-  if (metadata === 'redacted') return metadata;
   if (computed !== undefined) {
     if (computed.kind === 'undetermined') return 'undetermined';
     return computed.value === null ? 'null' : 'present';
   }
-  return presenceOfDeclared(raw, context.redacted, field.fieldId, wire);
+  if (raw === undefined) return 'absent';
+  if (raw === null) return 'null';
+  return wire === undefined ? 'undetermined' : 'present';
 }
 
 /**
@@ -1618,23 +1619,19 @@ function requirementByRules(context: FieldContext, fieldId: string): Requirement
 /**
  * The declared entry-count state of one array, `MODEL-2.1.17`.
  *
- * The count is the number of entries the record holds, independent of row addressing: an array
- * whose identity is withheld still has a length, and stating it here would disclose the length
- * of a value this device may not read. So the one withheld case answers `undetermined`, while
- * an absent array answers a decided zero — that is the fact the old `len(...) > 0` rule could
- * not state, because `len(absent)` is itself undecided.
+ * The count is the number of entries the record holds, independent of row addressing. Stating a
+ * length is stating a fact about a value, so a payload this device may not read answers
+ * `undetermined` unless its rows are addressed: those keys are already stated, and a count that
+ * equals their number is the same fact. An absent array answers a decided zero, while a
+ * malformed one answers no count at all.
  */
 function cardinalityOf(
   field: CompiledField,
-  value: ValueState,
-  computed: ComputedValue | undefined,
-  wire: WireValue | undefined,
-  raw: unknown,
+  count: number | undefined,
 ): ArrayCardinality | undefined {
   const minItems = field.minItems;
   const maxItems = field.maxItems;
   if (minItems === undefined && maxItems === undefined) return undefined;
-  const count = arrayCountOf(value, computed, wire, raw);
   if (count === undefined) {
     return {
       kind: 'undetermined',
@@ -1658,13 +1655,16 @@ function arrayCountOf(
   computed: ComputedValue | undefined,
   wire: WireValue | undefined,
   raw: unknown,
+  addressedCount: number | undefined,
 ): number | undefined {
+  // Access decides before the writer's value: a hidden computed list has no count merely because
+  // its value exists in the overlay. A partially withheld list counts only the rows whose keys the
+  // same derived state already states.
+  if (value.kind === 'withheld') return addressedCount;
   if (computed !== undefined) {
     if (computed.kind === 'undetermined') return undefined;
     return listLength(computed.value);
   }
-  // A value this device may not read has no length it may state.
-  if (value.kind === 'withheld') return undefined;
   // An absent array is zero entries; a record that holds a malformed array is not a count.
   if (value.kind === 'absent') return raw === undefined ? 0 : undefined;
   if (wire === undefined) return undefined;
@@ -1799,7 +1799,7 @@ function decimalScaleOf(
  * handoff a redaction is (`ACCESS-3.1.2`): a `read_only` control with no value is not an
  * unfixable gap, and a `masked` or `hidden` one is not the respondent's question at all.
  */
-function requiredStatus(
+export function requiredStatus(
   requirement: Requirement,
   presence: Presence,
   fillable: boolean,
@@ -2245,7 +2245,7 @@ function memberRowStates(
     const computed =
       context.snapshot.computed.getRow(field.fieldId, row.rowKey) ??
       context.snapshot.computed.get(field.fieldId);
-    const presence = presenceOfField(context, raw, field, wire, computed, row.rowKey);
+    const presence = presenceOfBinding(context.snapshot, field, raw, wire, computed, row.rowKey);
     // The writer is the sole authority for the cell it owns, exactly as it is for a field-level
     // target: passing the submitted cell here reported a computed member as the value it
     // replaced, so the row binding and the patch list disagreed with the writer's own result
@@ -2395,7 +2395,7 @@ function rowRuleFacts(
           // row-less answer decides: it leaves the row open only when the device could decide it
           // and did not (`RULES-2.1.1`). Only a block-severity requirement can do that.
           if ((rule.severity ?? 'block') !== 'block') break;
-          const rowless = context.rules.rowlessResults.get(rule.ruleId);
+          const rowless = context.rules.rowlessResults.get(rule.ruleId)?.[0];
           if (
             rowless === undefined ||
             context.rules.undecided.dispositionOf(rule.ruleId, rowless) === 'undetermined'
@@ -2523,5 +2523,5 @@ function resultForRowOrRule(
   ruleId: string,
   token: string,
 ): RuleResult | undefined {
-  return resultForRow(context, ruleId, token) ?? context.rules.rowlessResults.get(ruleId);
+  return resultForRow(context, ruleId, token) ?? context.rules.rowlessResults.get(ruleId)?.[0];
 }

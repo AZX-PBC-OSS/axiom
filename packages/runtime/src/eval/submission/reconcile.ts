@@ -2,7 +2,7 @@ import { copyRestricted } from '../../canonical/jcs.js';
 import { setOwn } from '../../canonical/restricted.js';
 import { AxiomError, assertNever } from '../../model/errors.js';
 import { isRecord } from '../../model/guards.js';
-import { isWireValueArray, wireMembers } from '../../model/values.js';
+import { isWireArray, isWireValueArray, wireMembers } from '../../model/values.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import type {
   CompiledField,
@@ -12,10 +12,12 @@ import type {
   WireValue,
 } from '../../model/types.js';
 import { rowKeyToken, rowKeyValue } from '../../model/wire.js';
-import { mayRead, resolveProjectedAccess } from '../access/projection.js';
+import { fieldKey, permitsReadOf, resolveProjectedAccess } from '../access/projection.js';
 import type { AccessWindow } from '../access/window.js';
-import { permitsUserWrite, writeRefusalRepair } from '../access/write.js';
+import { writeRefusalRepair } from '../access/write.js';
 import { arrayDeclarations, assignedRowKeyOf, declarationOf, rowKeyOfItem } from '../addressing.js';
+import { accessLockReason, protectedMemberReason } from './protected.js';
+import type { ProtectedLockReason } from './protected.js';
 import { bindingOf, statedRowRef, writeCause } from './refusals.js';
 import type { SubmissionRefusal } from './refusals.js';
 import { heldRowEntryScope, heldRowFieldScope } from './writes.js';
@@ -30,9 +32,10 @@ import type { WriteAuthority } from './writes.js';
  *    computes `bodyIdentity` (explicit manifest or narrow legacy sparse-overlay fallback), and
  *    collects `existingHeldRows` so `auditClaims` audits `bodyValues + bodyIdentity` before any
  *    merge or rule runs.
- * 2. `mergeSubmissionValues` recursively merges `heldValues` beneath `bodyValues`, enforcing
- *    `ops.ts`-aligned container-clear and row-deletion protection, and computes `resolvedIdentity`
- *    and `rowManifest` for the merged record.
+ * 2. `mergeSubmissionValues` recursively merges `heldValues` beneath `bodyValues`, refusing a
+ *    container clear, a row deletion, or a nested-list replacement that would destroy a binding
+ *    this session cannot deliver, and computes `resolvedIdentity` and `rowManifest` for the
+ *    merged record.
  */
 
 /** Pre-audit identity plan produced before `auditClaims` runs. */
@@ -153,26 +156,6 @@ export function parseBodyRowManifest(
   return manifest;
 }
 
-/** Why a held binding cannot be modified, cleared, or dropped by a user submission. */
-type ProtectedLockReason = 'redacted' | 'signature' | 'write_only_held' | 'access';
-
-/** Why a held member is protected from user modification or destruction (`ops.ts` parity), or `undefined`. */
-function protectedMemberReason(
-  field: CompiledField,
-  ref: FieldRef,
-  accessWindow: AccessWindow,
-  writeAuthority: WriteAuthority,
-): ProtectedLockReason | undefined {
-  if (field.primitive === 'signature_ref') return 'signature';
-  if (accessWindow.isRedacted(ref)) return 'redacted';
-  const access = resolveProjectedAccess(
-    writeAuthority.projection,
-    ref,
-    writeAuthority.sessionWrites,
-  );
-  return permitsUserWrite(access) ? undefined : 'access';
-}
-
 /**
  * Why a held row is non-writable or withheld from the principal's `writableOnly` body, or `undefined`.
  *
@@ -186,27 +169,77 @@ function lockedHeldRowReason(
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
 ): ProtectedLockReason | undefined {
-  const ref: FieldRef = { fieldId, rowKey };
-  if (accessWindow.isRedacted(ref)) return 'redacted';
+  return accessLockReason(
+    { fieldId, rowKey },
+    writeAuthority.projection,
+    (target) => accessWindow.isRedacted(target),
+    writeAuthority.sessionWrites,
+  );
+}
+
+/**
+ * Whether the delivery answer withholds one binding from this session, resolved once.
+ *
+ * Redaction is the host's statement about the record it delivered, and a `write_only` binding
+ * delivers nothing until this session writes its exact reference. Both make a value the client
+ * never received, so a row whose every populated member is one of them is a row the client
+ * cannot have proposed deleting.
+ */
+function isBindingNonReadable(
+  ref: FieldRef,
+  accessWindow: AccessWindow,
+  writeAuthority: WriteAuthority,
+): boolean {
+  if (accessWindow.isRedacted(ref)) return true;
   const access = resolveProjectedAccess(
     writeAuthority.projection,
     ref,
     writeAuthority.sessionWrites,
   );
-  if (!permitsUserWrite(access)) return 'access';
-  return mayRead(writeAuthority.projection, ref, writeAuthority.sessionWrites)
-    ? undefined
-    : 'write_only_held';
+  return !permitsReadOf(access, fieldKey(ref), writeAuthority.sessionWrites);
 }
 
-/** Whether a held row is locked or withheld from the principal's `writableOnly` body. */
-function isLockedHeldRow(
-  fieldId: string,
+/**
+ * Whether an omitted held row is the client's deletion proposal or a row it never saw.
+ *
+ * Strict precedence, first match wins: a row-level lock, then a natural key this session cannot
+ * read (the client cannot name the row even if another member is readable), then the row's own
+ * direct members. A row the client never received is preserved rather than read as a proposal;
+ * any present deliverable member makes it a row the client saw, so its omission stays a
+ * deletion proposal for the caller's protected-descendant check. Empty and fully `undefined`
+ * rows stay deletable. Cost is one access resolution per direct member, and the scan stops at
+ * the first deliverable one.
+ */
+function shouldPreserveOmittedHeldRow(
+  field: CompiledField,
+  itemFields: readonly CompiledField[],
+  heldRow: WireValue,
   rowKey: string | number,
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
 ): boolean {
-  return lockedHeldRowReason(fieldId, rowKey, accessWindow, writeAuthority) !== undefined;
+  if (lockedHeldRowReason(field.fieldId, rowKey, accessWindow, writeAuthority) !== undefined) {
+    return true;
+  }
+  if (
+    field.rowKey?.mode === 'natural' &&
+    field.rowKey.fieldId !== undefined &&
+    isBindingNonReadable({ fieldId: field.rowKey.fieldId, rowKey }, accessWindow, writeAuthority)
+  ) {
+    return true;
+  }
+  const members = wireMembers(heldRow);
+  if (members === undefined) return false;
+  let hasWithheldMember = false;
+  for (const member of itemFields) {
+    if (!Object.hasOwn(members, member.fieldId)) continue;
+    if (members[member.fieldId] === undefined) continue;
+    if (!isBindingNonReadable({ fieldId: member.fieldId, rowKey }, accessWindow, writeAuthority)) {
+      return false;
+    }
+    hasWithheldMember = true;
+  }
+  return hasWithheldMember;
 }
 
 /** Human-readable lock cause for each `ProtectedLockReason` variant. */
@@ -217,7 +250,7 @@ function protectedLockCauseText(reason: ProtectedLockReason, access: FieldAccess
     case 'signature':
       return 'binding is a system-captured signature_ref';
     case 'write_only_held':
-      return 'held write_only row is withheld from this session';
+      return 'held write_only binding is withheld from this session';
     case 'access':
       return `access is ${access}, enabled is true`;
     default:
@@ -266,8 +299,8 @@ function accessDeniedRefusal(
 
 /**
  * Checks whether clearing or deleting a held record/row would destroy any protected
- * (non-writable, redacted, or `signature_ref`) descendant at any depth, conservatively including
- * explicit `null` values to match `ops.ts`.
+ * (non-writable, un-written `write_only`, redacted, or `signature_ref`) descendant at any depth,
+ * conservatively including explicit `null` values to match `ops.ts`.
  */
 function findProtectedDescendant(
   members: readonly CompiledField[],
@@ -285,7 +318,13 @@ function findProtectedDescendant(
     if (heldValue === undefined) continue;
     const memberRef = refFor(member.fieldId, rowKey);
     const memberPath = `${path}.${member.fieldId}`;
-    const lockReason = protectedMemberReason(member, memberRef, accessWindow, writeAuthority);
+    const lockReason = protectedMemberReason(
+      member,
+      memberRef,
+      writeAuthority.projection,
+      (target) => accessWindow.isRedacted(target),
+      writeAuthority.sessionWrites,
+    );
     if (lockReason !== undefined) {
       return accessDeniedRefusal(
         memberRef,
@@ -329,8 +368,9 @@ function findProtectedDescendant(
 }
 
 /**
- * Checks whether clearing or replacing a held array would destroy any non-writable/redacted
- * row or any row containing a protected descendant (including explicit `null` values).
+ * Checks whether clearing or replacing a held array would destroy any non-writable, un-written
+ * `write_only`, or redacted row, or any row containing a protected descendant (including explicit
+ * `null` values).
  */
 function findProtectedArrayClear(
   field: CompiledField,
@@ -507,7 +547,9 @@ export function prepareSubmissionReconciliation(
     const rawHeldIds = optionsIdentity?.get(fieldId);
     const explicitBodyIds = bodyManifest?.get(fieldId);
 
-    if (Array.isArray(heldVal)) {
+    // A held value is already wire data, so the list arm is exactly the element list: reading it
+    // through `isWireArray` narrows without walking an array the boundary validated.
+    if (heldVal !== undefined && isWireArray(heldVal)) {
       let heldIds: readonly string[] | undefined;
       if (rawHeldIds !== undefined) {
         heldIds = validateAssignedIds(
@@ -550,36 +592,51 @@ export function prepareSubmissionReconciliation(
       if (!Array.isArray(bodyVal)) continue;
 
       if (heldIds !== undefined) {
-        const writableHeldIds = heldIds.filter(
-          (id) => !isLockedHeldRow(fieldId, id, accessWindow, writeAuthority),
-        );
         if (bodyVal.length === 0) {
           bodyIdentity.set(fieldId, []);
         } else if (bodyVal.length === heldIds.length) {
           // Same length as full held manifest: align 1:1 with held ids so included locked rows are
           // audited and refused rather than reinterpreted as new rows.
           bodyIdentity.set(fieldId, heldIds);
-        } else if (bodyVal.length === writableHeldIds.length) {
-          // Narrow legacy sparse-overlay rule for `exportSubmission({ writableOnly: true })`
-          // bodies sent without `body.rowManifest`.
-          bodyIdentity.set(fieldId, writableHeldIds);
-        } else if (
-          findProtectedArrayClear(
-            decl.field,
-            heldVal,
-            heldIds,
-            `$.values.${decl.path.join('.')}`,
-            accessWindow,
-            writeAuthority,
-            heldIdentity,
-            undefined,
-          ) !== undefined
-        ) {
-          throw new AxiomError(
-            'ENGINE_ERROR',
-            `body array ${JSON.stringify(fieldId)} has ${String(bodyVal.length)} rows against ${String(heldVal.length)} held rows (${String(writableHeldIds.length)} writable); supply body.rowManifest to identify assigned rows`,
-            `$.values.${decl.path.join('.')}`,
-          );
+        } else {
+          // Only a length that matches neither the empty nor the full held list needs the writable
+          // rows, so they are classified here and nowhere else.
+          const writableHeldIds = heldIds.filter((id, index) => {
+            const row = heldVal[index];
+            return (
+              row === undefined ||
+              !shouldPreserveOmittedHeldRow(
+                decl.field,
+                decl.field.fields ?? [],
+                row,
+                id,
+                accessWindow,
+                writeAuthority,
+              )
+            );
+          });
+          if (bodyVal.length === writableHeldIds.length) {
+            // Narrow legacy sparse-overlay rule for `exportSubmission({ writableOnly: true })`
+            // bodies sent without `body.rowManifest`: preserved rows are not the body's to name.
+            bodyIdentity.set(fieldId, writableHeldIds);
+          } else if (
+            findProtectedArrayClear(
+              decl.field,
+              heldVal,
+              heldIds,
+              `$.values.${decl.path.join('.')}`,
+              accessWindow,
+              writeAuthority,
+              heldIdentity,
+              undefined,
+            ) !== undefined
+          ) {
+            throw new AxiomError(
+              'ENGINE_ERROR',
+              `body array ${JSON.stringify(fieldId)} cannot be reconciled by length alone; supply body.rowManifest to identify assigned rows`,
+              `$.values.${decl.path.join('.')}`,
+            );
+          }
         }
       } else if (
         findProtectedArrayClear(
@@ -820,8 +877,20 @@ export function mergeSubmissionValues(
     | { readonly ok: false; readonly refusal: SubmissionRefusal } => {
     const insideArray = enclosingArray !== undefined;
     const itemFields = field.fields;
-    // Scalar/value arrays remain atomic; preserve assigned ids if top-level and aligned.
+    // Scalar/value arrays remain atomic, but clearing or replacing them must still respect any
+    // locked or unattested held element, keeping `[]` consistent with `null`.
     if (itemFields === undefined || itemFields.length === 0) {
+      const protectedRefusal = findProtectedArrayClear(
+        field,
+        heldRows,
+        insideArray ? undefined : plan.heldIdentity?.get(field.fieldId),
+        path,
+        accessWindow,
+        writeAuthority,
+        plan.heldIdentity,
+        enclosingArray,
+      );
+      if (protectedRefusal !== undefined) return { ok: false, refusal: protectedRefusal };
       if (!insideArray && field.rowKey?.mode === 'assigned') {
         const nextIds = plan.bodyIdentity?.get(field.fieldId);
         if (nextIds !== undefined && nextIds.length === bodyRows.length) {
@@ -902,7 +971,8 @@ export function mergeSubmissionValues(
 
   /**
    * Reconciles keyed record-array rows (assigned or natural) with member-wise row merge,
-   * deletion protection, and predecessor-anchored deterministic ordering for preserved locked rows.
+   * deletion protection, and predecessor-anchored deterministic ordering for the rows the client
+   * never received.
    */
   const reconcileKeyedRows = (
     field: CompiledField,
@@ -935,8 +1005,9 @@ export function mergeSubmissionValues(
 
     const bodyTokens = new Set<string>(bodyKeys.map((key) => rowKeyToken(key)));
 
-    // Predecessor-anchored buckets for preserved non-writable held rows: each preserved row
-    // attaches to its nearest preceding surviving held row, or HEAD if none survives before it.
+    // Predecessor-anchored buckets for the held rows the client never received (`[ACCESS-1.3.4]`):
+    // each preserved row attaches to its nearest preceding surviving held row, or HEAD if none
+    // survives before it.
     const headPreserved: KeyedRow[] = [];
     const afterAnchor = new Map<string, KeyedRow[]>();
     let lastSurvivingToken: string | undefined;
@@ -946,7 +1017,16 @@ export function mergeSubmissionValues(
         lastSurvivingToken = entry.token;
         continue;
       }
-      if (isLockedHeldRow(field.fieldId, entry.key, accessWindow, writeAuthority)) {
+      if (
+        shouldPreserveOmittedHeldRow(
+          field,
+          itemFields,
+          entry.row,
+          entry.key,
+          accessWindow,
+          writeAuthority,
+        )
+      ) {
         if (lastSurvivingToken === undefined) {
           headPreserved.push(entry);
         } else {
@@ -956,8 +1036,9 @@ export function mergeSubmissionValues(
         }
         continue;
       }
-      // Omitting a writable held row deletes it; match `Engine.removeRow` (`ops.ts`) by refusing
-      // whenever the dropped row holds a protected (non-writable, redacted, or `signature_ref`) member.
+      // Omitting a row the client did receive is a deletion proposal: refuse it whenever the
+      // dropped row holds a protected (non-writable, un-written `write_only`, redacted, or
+      // `signature_ref`) member, rather than silently destroying server state.
       const heldRowMembers = wireMembers(entry.row);
       if (heldRowMembers !== undefined) {
         const refusal = findProtectedDescendant(

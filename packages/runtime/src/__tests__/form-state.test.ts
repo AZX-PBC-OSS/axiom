@@ -1056,9 +1056,11 @@ describe('row addressing and per-row facts', () => {
     expect(engine.getField('f_inner_note', 'r2').value).toEqual({ kind: 'absent' });
   });
 
-  it('answers undetermined for a requirement it never got to decide', () => {
-    // The natural key is withheld, so the rows are unaddressable: a required rule that could
-    // never run over a row is not a satisfied requirement, and the report says the same.
+  it('decides a per-row rule whose rows it may not name, and states no row entry', () => {
+    // The natural key is withheld, so no row entry may name one. That is the identity's refusal
+    // alone: the required rule still answers the row the record holds, and the member's own
+    // per-row requirement stays unstated because stating it would name the key
+    // (`[ACCESS-1.3.4]`).
     const compiled = schema(ROW_FIELDS, [itemRule('r_qty_required', 'required', 'f_qty', TRUE)]);
     const state = describeFormState(compiled, {
       values: { f_rows: [{ f_row_key: 'r1', f_qty: 1 }] },
@@ -1075,7 +1077,10 @@ describe('row addressing and per-row facts', () => {
     const qty = fieldOf(state.fields, 'f_qty');
     expect(qty.rows).toEqual([]);
     expect(qty.missingRequired).toBe('undetermined');
-    expect(state.report.status).toBe('UNKNOWN');
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'PASS'],
+    ]);
+    expect(state.report.status).toBe('PASS');
   });
 
   it('still satisfies an empty addressed array vacuously', () => {

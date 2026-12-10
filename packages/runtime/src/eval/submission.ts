@@ -38,6 +38,7 @@ import type { AccessWindow, DeclarationTree } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
 import { assertArtifactReceipt } from './receipt.js';
+import { accessLockReason, protectedMemberReason } from './submission/protected.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
 /**
@@ -294,6 +295,10 @@ interface ProjectionState {
   readonly withheld: Map<string, FieldRef>;
   /** Public withheld keys with `[ACCESS-1.3.4]` natural-key collapse applied during the walk. */
   readonly publicWithheld: Set<string>;
+  /** Append-only undo log of `withheld` keys added during a `writableOnly` walk for rollback. */
+  readonly withheldLog: string[] | undefined;
+  /** Append-only undo log of `publicWithheld` keys added during a `writableOnly` walk for rollback. */
+  readonly publicWithheldLog: string[] | undefined;
   /** Assigned-row manifests aligned 1:1 with the exported rows of each assigned array. */
   readonly rowManifest: Record<string, readonly string[]>;
   /** Export-aligned row identity when requested by the caller, or `undefined` when discarded. */
@@ -320,6 +325,8 @@ interface RowContext {
   readonly naturalKeyStateable: boolean;
   /** Whether the walk is currently inside an enclosing array row. */
   readonly insideArray: boolean;
+  /** Notifies the enclosing natural-key array walk when policy/projection withheld its key member. */
+  readonly onNaturalKeyWithheld?: () => void;
 }
 
 const TOP_LEVEL_ROW: RowContext = {
@@ -750,19 +757,21 @@ function recordWithheld(
   collapseRowKey = false,
 ): void {
   const key = fieldKey(ref);
-  state.withheld.set(key, ref);
-  if (ref.rowKey === undefined || collapseRowKey) {
-    state.publicWithheld.add(ref.fieldId);
-    return;
+  if (!state.withheld.has(key)) {
+    state.withheld.set(key, ref);
+    state.withheldLog?.push(key);
   }
-  if (
-    rowContext.naturalKeyFieldId !== undefined &&
-    (ref.fieldId === rowContext.naturalKeyFieldId || !rowContext.naturalKeyStateable)
-  ) {
-    state.publicWithheld.add(ref.fieldId);
-    return;
+  const publicKey =
+    ref.rowKey === undefined ||
+    collapseRowKey ||
+    (rowContext.naturalKeyFieldId !== undefined &&
+      (ref.fieldId === rowContext.naturalKeyFieldId || !rowContext.naturalKeyStateable))
+      ? ref.fieldId
+      : key;
+  if (!state.publicWithheld.has(publicKey)) {
+    state.publicWithheld.add(publicKey);
+    state.publicWithheldLog?.push(publicKey);
   }
-  state.publicWithheld.add(key);
 }
 
 /** One reference an absent redaction resolves to: the field unit that is withheld, and how its public key is stated. */
@@ -1026,16 +1035,34 @@ function absentRedactionsOf(
   };
 }
 
+/**
+ * Whether one held binding is closed to this submission: redacted, outside the access answer's
+ * grant, or a `write_only` value this session never wrote.
+ *
+ * Delegates to the single authoritative lockstep predicate shared with submission reconciliation.
+ */
+function isProtectedBinding(ref: FieldRef, policies: Policies): boolean {
+  return (
+    accessLockReason(
+      ref,
+      policies.snapshot.access.access,
+      policies.isRedacted,
+      policies.snapshot.access.sessionWrites,
+    ) !== undefined
+  );
+}
+
 /** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
 function isProtectedMember(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
-  if (field.primitive === 'signature_ref') return true;
-  if (policies.isRedacted(ref)) return true;
-  const access = resolveProjectedAccess(
-    policies.snapshot.access.access,
-    ref,
-    policies.snapshot.access.sessionWrites,
+  return (
+    protectedMemberReason(
+      field,
+      ref,
+      policies.snapshot.access.access,
+      policies.isRedacted,
+      policies.snapshot.access.sessionWrites,
+    ) !== undefined
   );
-  return !permitsUserWrite(access);
 }
 
 /** Whether a record inside a nested assigned/unkeyed array row carries any protected descendant. */
@@ -1062,8 +1089,8 @@ function hasProtectedRecordContent(
 
 /**
  * Whether a nested assigned or unkeyed record array carries any protected row or member
- * (`read_only`, `masked`, `hidden`, redacted, or `signature_ref`) that admission would refuse to
- * replace wholesale under v1's no-nested-composite-identity boundary.
+ * (`read_only`, an un-written `write_only`, `masked`, `hidden`, redacted, or `signature_ref`) that
+ * admission would refuse to replace wholesale under v1's no-nested-composite-identity boundary.
  */
 function hasProtectedArrayContent(
   field: CompiledField,
@@ -1076,19 +1103,7 @@ function hasProtectedArrayContent(
     const rowKey =
       field.rowKey?.mode === 'natural' ? rowKeyOfItem(field, rows, index, undefined) : undefined;
     if (rowKey !== undefined) {
-      const rowRef: FieldRef = { fieldId: field.fieldId, rowKey };
-      if (policies.isRedacted(rowRef)) return true;
-      const access = resolveProjectedAccess(
-        policies.snapshot.access.access,
-        rowRef,
-        policies.snapshot.access.sessionWrites,
-      );
-      if (!permitsUserWrite(access)) return true;
-      if (
-        !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
-      ) {
-        return true;
-      }
+      if (isProtectedBinding({ fieldId: field.fieldId, rowKey }, policies)) return true;
     }
     if (itemFields.length > 0 && isRecord(item)) {
       if (hasProtectedRecordContent(itemFields, item, rowKey, policies)) return true;
@@ -1126,6 +1141,7 @@ function projectValue(
         : isWithheld(field, ref, policies);
   if (withheld) {
     recordWithheld(state, ref, rowContext);
+    if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
     return OMITTED;
   }
   // A writable submission carries only the principal's answers. A non-writable value is the
@@ -1142,6 +1158,7 @@ function projectValue(
     if (target.entry.kind === 'decided') source = target.entry.value;
     else if (target.sole) {
       recordWithheld(state, ref, rowContext);
+      if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
       return OMITTED;
     }
   }
@@ -1156,6 +1173,7 @@ function projectValue(
       // No decided entry for this row: the sole writer produced nothing here, so the
       // submitted member is not the field's value and must not travel.
       recordWithheld(state, ref, rowContext);
+      if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
       return OMITTED;
     }
   }
@@ -1167,6 +1185,7 @@ function projectValue(
       const effectiveRef: FieldRef = { fieldId: field.fieldId, rowKey: effectiveKey };
       if (isWithheld(field, effectiveRef, policies)) {
         recordWithheld(state, effectiveRef, rowContext);
+        rowContext.onNaturalKeyWithheld?.();
         return OMITTED;
       }
     }
@@ -1272,6 +1291,29 @@ function projectValue(
       state.addressedRows === undefined
         ? undefined
         : addressedRowsOf(state.addressedRows, field.fieldId);
+    // If a writable natural-key array is withheld whole after its row walk, roll back signatures
+    // and inner withheld entries registered during that walk so only the array itself is recorded.
+    const trackNaturalWithholding = policies.writableOnly && field.rowKey?.mode === 'natural';
+    const signatureCount = state.signatures.length;
+    const withheldMark = state.withheldLog?.length ?? 0;
+    const publicWithheldMark = state.publicWithheldLog?.length ?? 0;
+    const naturalKeyField =
+      naturalKeyFieldId === undefined
+        ? undefined
+        : policies.structure.naturalKeyFields.get(field.fieldId);
+    const keyColumnWithheldByPolicy =
+      trackNaturalWithholding &&
+      naturalKeyFieldId !== undefined &&
+      naturalKeyField !== undefined &&
+      (policies.isFieldWithheld(naturalKeyField) ||
+        (policies.computed.get(naturalKeyFieldId)?.sole === true &&
+          policies.computed.get(naturalKeyFieldId)?.entry.kind !== 'decided'));
+    let hadPolicyWithheldKey = false;
+    const markNaturalKeyWithheld = trackNaturalWithholding
+      ? (): void => {
+          hadPolicyWithheldKey = true;
+        }
+      : undefined;
     // Indexed loop avoids allocating `[index, item]` tuples across large record arrays.
     for (let index = 0; index < source.length; index += 1) {
       const item: unknown = source[index];
@@ -1314,6 +1356,9 @@ function projectValue(
         naturalKeyFieldId,
         naturalKeyStateable: keyStateable,
         insideArray: true,
+        ...(markNaturalKeyWithheld === undefined
+          ? {}
+          : { onNaturalKeyWithheld: markNaturalKeyWithheld }),
       };
       const projectedRow = projectMembers(
         field,
@@ -1323,6 +1368,14 @@ function projectValue(
         policies,
         state,
       );
+      if (
+        !hadPolicyWithheldKey &&
+        keyColumnWithheldByPolicy &&
+        naturalKeyFieldId !== undefined &&
+        !Object.hasOwn(projectedRow, naturalKeyFieldId)
+      ) {
+        hadPolicyWithheldKey = true;
+      }
       items.push(projectedRow);
       if (naturalRows?.exportedRows !== undefined) {
         naturalRows.exportedRows.push(
@@ -1333,6 +1386,28 @@ function projectValue(
         const id = reconciled?.[index];
         if (id !== undefined) exportedIds.push(id);
       }
+    }
+    // A natural array is reconciled row by key, so when policy or projection withholding removes
+    // a row's key (an unreadable column, a hidden `exclude` key, a redacted key, or an undecided
+    // key writer), withhold the whole array and roll back inner withheld entries so admission
+    // preserves the held rows. Genuine user-entered duplicate or blank writable keys stay in
+    // `items` so `rowIdentity` reports `unresolved` and validation blocks.
+    if (trackNaturalWithholding && hadPolicyWithheldKey) {
+      state.signatures.length = signatureCount;
+      if (state.withheldLog !== undefined) {
+        while (state.withheldLog.length > withheldMark) {
+          const removed = state.withheldLog.pop();
+          if (removed !== undefined) state.withheld.delete(removed);
+        }
+      }
+      if (state.publicWithheldLog !== undefined) {
+        while (state.publicWithheldLog.length > publicWithheldMark) {
+          const removed = state.publicWithheldLog.pop();
+          if (removed !== undefined) state.publicWithheld.delete(removed);
+        }
+      }
+      recordWithheld(state, ref, rowContext);
+      return OMITTED;
     }
     if (exportedIds !== undefined) recordAssignedRows(state, field.fieldId, exportedIds);
     if (naturalRows?.exportedRows !== undefined && state.rowIdentity !== undefined) {
@@ -1764,6 +1839,8 @@ export function projectSubmissionWalk(
   const state: ProjectionState = {
     withheld: new Map(),
     publicWithheld: new Set(),
+    withheldLog: options.writableOnly === true ? [] : undefined,
+    publicWithheldLog: options.writableOnly === true ? [] : undefined,
     rowManifest: {},
     rowIdentity: intent.includeRowIdentity ? {} : undefined,
     signatures: [],

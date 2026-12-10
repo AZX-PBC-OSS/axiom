@@ -103,6 +103,16 @@ export type Resolved =
       readonly withheldRows?: readonly (readonly string[])[];
       /** The members a writer could not produce, per row, with the sentinel each read states. */
       readonly undeterminedRows?: UndeterminedRows;
+      /**
+       * The key of each element of a record list, in array order, when the read removed the key
+       * from the rows it delivered.
+       *
+       * A row-exact read removes a member its access withholds, and a natural key is one: the
+       * record still names the row through it, so the identity travels beside the delivered rows
+       * rather than being re-derived from a list that no longer carries it. A read that left the
+       * keys in place states nothing here, and its caller re-derives the identity it holds.
+       */
+      readonly rowKeys?: readonly (string | number)[];
     }
   | { readonly kind: 'absent'; readonly primitive: Primitive }
   | { readonly kind: 'unreadable'; readonly primitive: Primitive }

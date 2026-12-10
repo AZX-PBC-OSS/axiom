@@ -11,11 +11,15 @@ import type {
   Outcome,
 } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
+import { isWireArray } from '../../model/values.js';
 import { rowKeyToken } from '../../model/wire.js';
 import { diagnosticDoc } from '../../expr/diagnostics.js';
+import { meetAccess } from '../access/overlay.js';
 import { fieldKey } from '../access/projection.js';
+import { declarationOf, rowKeyOfItem } from '../addressing.js';
 import { gateOutcome } from '../gate.js';
 import type { GateVerdict } from '../gate.js';
+import { presenceOfBinding, rawAt, readValueAt, requiredStatus } from './field-state.js';
 import type {
   DecimalScale,
   DerivedRules,
@@ -537,18 +541,18 @@ function engineErrorFailed(
 }
 
 /**
- * Every result one rule stated, in report order: one per addressed row plus a row-less answer
- * when the rule could not address its rows at all.
+ * Every result readiness folds for one rule: one per addressed row and every row-less result
+ * produced when identity withholding collapsed the public keys.
  *
  * A rule's report is per row, so a question about "the rule" has one answer per row. Reading
  * `firstResult`/`firstUndecided` for an item rule collapsed every row after the first into it: a
  * host painting one line per blocker then left the report's other diagnostics unattached.
  */
 function resultsOf(rules: DerivedRules, ruleId: string): readonly RuleResult[] {
-  const results = [...(rules.rowResults.get(ruleId)?.values() ?? [])];
-  const rowless = rules.rowlessResults.get(ruleId);
-  if (rowless !== undefined) results.push(rowless);
-  return results;
+  return [
+    ...(rules.rowResults.get(ruleId)?.values() ?? []),
+    ...(rules.rowlessResults.get(ruleId) ?? []),
+  ];
 }
 
 /**
@@ -575,6 +579,16 @@ export function deriveReadiness(
   // undetermined one is an open question. Both are read in one pass so the two lists cannot
   // disagree about what the record holds.
   const availability = heldAvailability(fields, snapshot, options);
+  // Item-scoped `required` rules whose rows could not be stated publicly (for example an
+  // unquotable natural key) still fired against internal rows: evaluate their target presence
+  // internally without disclosing any key.
+  const unaddressedRequired = unaddressedItemRequirements(
+    compiled,
+    snapshot,
+    fieldsById,
+    rules,
+    options,
+  );
   const blockers = deriveBlockers(
     compiled,
     fields,
@@ -586,10 +600,12 @@ export function deriveReadiness(
     diagnostics,
     addressing,
     availability.blockers,
+    unaddressedRequired.blockers,
   );
   const hasDeferredChecks =
     rules.hasDeferred ||
     hasDeferredRequirement(fields) ||
+    unaddressedRequired.hasDeferred ||
     gates.some(
       (gate) =>
         // A settled gate (switched off or approved) contributes nothing. Any `DEFERRED` item on
@@ -610,6 +626,7 @@ export function deriveReadiness(
     rules,
     diagnostics,
     availability.checks,
+    unaddressedRequired.checks,
   );
   const undeterminedComputations = deriveUndeterminedComputations(fields);
   // Every cause that makes the verdict `BLOCKED` names itself in `blockers`: a rule failure, a
@@ -690,6 +707,7 @@ function deriveUndeterminedChecks(
   rules: DerivedRules,
   diagnostics: DiagnosticIndex,
   availability: readonly FormUndeterminedCheck[],
+  unaddressedRequiredChecks: readonly FormUndeterminedCheck[],
 ): {
   readonly checks: readonly FormUndeterminedCheck[];
   readonly skipped: readonly FormSkippedCheck[];
@@ -724,10 +742,16 @@ function deriveUndeterminedChecks(
     if (rule.scope === 'item') {
       // One open question per row the rule could not decide. A row whose own engine error
       // already makes it a blocker is not also an undetermined check.
+      let rowlessStated = false;
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
         if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (engineFailed(diagnostics, rule.ruleId, result.rowKey)) continue;
+        // Multiple unnameable rows state the same keyless check; one is the complete answer.
+        if (result.rowKey === undefined) {
+          if (rowlessStated) continue;
+          rowlessStated = true;
+        }
         if (rules.undecided.dispositionOf(rule.ruleId, result) === 'skipped') {
           skipped.push({
             kind: 'rule',
@@ -786,6 +810,16 @@ function deriveUndeterminedChecks(
   checks.push(...requirementRules.checks);
   skipped.push(...requirementRules.skipped);
   checks.push(...undeterminedRequirements(fields));
+  // Avoid repeating a keyless required open question already stated by an undecided rule condition.
+  const statedKeylessRequired = new Set(
+    checks.flatMap((check) =>
+      check.kind === 'required' && check.rowKey === undefined ? [check.fieldId] : [],
+    ),
+  );
+  for (const check of unaddressedRequiredChecks) {
+    if (check.kind === 'required' && statedKeylessRequired.has(check.fieldId)) continue;
+    checks.push(check);
+  }
   const gateChecks = undeterminedGates(gates, rules.undecided);
   checks.push(...gateChecks.checks);
   skipped.push(...gateChecks.skipped);
@@ -1029,9 +1063,7 @@ function undeterminedRequirementRules(
     if (fieldId === undefined) continue;
     if (hiddenField(fieldsById, fieldId)) continue;
     const stated = new Set<string>();
-    const results = [...(rules.rowResults.get(rule.ruleId)?.values() ?? [])];
-    const rowless = rules.rowlessResults.get(rule.ruleId);
-    if (rowless !== undefined) results.push(rowless);
+    const results = resultsOf(rules, rule.ruleId);
     for (const result of results) {
       // Only a block-severity check refuses a submission; an author who declared a requirement
       // `warn` opted out of that, exactly as `undecidedBlockers` reads a validate (`RULES-1.1.5`).
@@ -1044,6 +1076,11 @@ function undeterminedRequirementRules(
       // A condition whose only undecided cause is a refused read cannot be settled by any
       // respondent action, so it holds nobody to the requirement (`RULES-2.1.1`). It is still a
       // declared check a result panel must omit, so the readiness projection names it here.
+      // A row key carries its wire type: the integer `1` and the text `"1"` name two rows, and
+      // `String` folded them into one. A row-less result keeps a token no row key can produce.
+      const token = result.rowKey === undefined ? '' : rowKeyToken(result.rowKey);
+      if (stated.has(token)) continue;
+      stated.add(token);
       if (rules.undecided.dispositionOf(rule.ruleId, result) === 'skipped') {
         skipped.push({
           kind: 'rule',
@@ -1053,11 +1090,6 @@ function undeterminedRequirementRules(
         });
         continue;
       }
-      // A row key carries its wire type: the integer `1` and the text `"1"` name two rows, and
-      // `String` folded them into one. A row-less result keeps a token no row key can produce.
-      const token = result.rowKey === undefined ? '' : rowKeyToken(result.rowKey);
-      if (stated.has(token)) continue;
-      stated.add(token);
       checks.push({
         kind: 'required',
         fieldId,
@@ -1205,10 +1237,12 @@ function deriveBlockers(
   diagnostics: DiagnosticIndex,
   addressing: ReadonlyMap<string, RowAddressing>,
   availability: readonly FormBlocker[],
+  unaddressedRequiredBlockers: readonly FormBlocker[],
 ): readonly FormBlocker[] {
   const blockers: FormBlocker[] = [
     ...undecidedBlockers(compiled, fieldsById, rowLookup, rules, diagnostics),
     ...availability,
+    ...unaddressedRequiredBlockers,
   ];
   // A field-, record- or array-scope failure is read from the rule that decided it, so a
   // record-scope `validate` that names no field still blocks a submission.
@@ -1429,6 +1463,167 @@ function bindingToken(rowKey: string | number | undefined): string {
   return rowKey === undefined ? '' : rowKeyToken(rowKey);
 }
 
+/** Locates a target member inside an array's row declaration, descending into nested records. */
+function findRowMember(
+  members: readonly CompiledField[],
+  targetId: string,
+  prefix: readonly string[] = [],
+): { readonly field: CompiledField; readonly path: readonly string[] } | undefined {
+  for (const candidate of members) {
+    const nextPath = [...prefix, candidate.fieldId];
+    if (candidate.fieldId === targetId) return { field: candidate, path: nextPath };
+    if (candidate.primitive === 'record' && candidate.fields !== undefined) {
+      const nested = findRowMember(candidate.fields, targetId, nextPath);
+      if (nested !== undefined) return nested;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Evaluates target presence internally for item-scoped `required` rules whose rows could not be
+ * addressed publicly (such as an unquotable natural key), folding into keyless blockers, keyless
+ * open questions, and deferred handoffs without ever disclosing a row key (`[ACCESS-1.3.4]`,
+ * `[ACCESS-3.1.1]`).
+ */
+function unaddressedItemRequirements(
+  compiled: CompiledSchema,
+  snapshot: FormSnapshot,
+  fieldsById: ReadonlyMap<string, FormFieldState>,
+  rules: DerivedRules,
+  options: FormStateOptions,
+): {
+  readonly blockers: readonly FormBlocker[];
+  readonly checks: readonly FormUndeterminedCheck[];
+  readonly hasDeferred: boolean;
+} {
+  const missingByField = new Map<string, FormBlocker>();
+  const undeterminedByField = new Map<string, FormUndeterminedCheck>();
+  let hasDeferred = false;
+
+  const recordMissing = (fieldId: string, result: RuleResult, ruleMessageKey?: string): void => {
+    if (missingByField.has(fieldId)) return;
+    missingByField.set(fieldId, {
+      kind: 'required',
+      fieldId,
+      ...requiredMessage(result.messageKey ?? ruleMessageKey, result.params, result.paramsWithheld),
+    });
+  };
+  const recordUndetermined = (
+    fieldId: string,
+    result: RuleResult,
+    ruleMessageKey?: string,
+  ): void => {
+    if (undeterminedByField.has(fieldId)) return;
+    undeterminedByField.set(fieldId, {
+      kind: 'required',
+      fieldId,
+      ...requiredMessage(result.messageKey ?? ruleMessageKey, result.params, result.paramsWithheld),
+    });
+  };
+
+  for (const rule of compiled.rules ?? []) {
+    if (rule.kind !== 'required' || rule.scope !== 'item') continue;
+    const arrayId = rule.fieldId;
+    const targetId = rule.targetFieldId;
+    if (arrayId === undefined || targetId === undefined) continue;
+    const field = fieldsById.get(targetId);
+    if (field === undefined || !field.visible) continue;
+    if ((field.rows ?? []).length > 0) continue;
+    if (!resultsOf(rules, rule.ruleId).some((result) => result.status === 'PASS')) continue;
+
+    const ordered = snapshot.report.rules.filter((result) => result.ruleId === rule.ruleId);
+    const firstBlockingPass = ordered.find(
+      (result) => result.status === 'PASS' && result.severity === 'block',
+    );
+    const arrayDecl = declarationOf(compiled, arrayId);
+    const located =
+      arrayDecl !== undefined && arrayDecl.topLevel
+        ? findRowMember(arrayDecl.field.fields ?? [], targetId)
+        : undefined;
+    if (arrayDecl === undefined || !arrayDecl.topLevel || located === undefined) {
+      if (firstBlockingPass !== undefined) {
+        recordUndetermined(targetId, firstBlockingPass, rule.messageKey);
+      }
+      continue;
+    }
+
+    const ownComputed = snapshot.computed.get(arrayId);
+    let rows: readonly unknown[] | undefined;
+    if (ownComputed !== undefined) {
+      if (ownComputed.kind === 'undetermined') {
+        if (firstBlockingPass !== undefined) {
+          recordUndetermined(targetId, firstBlockingPass, rule.messageKey);
+        }
+        continue;
+      }
+      if (isWireArray(ownComputed.value)) rows = ownComputed.value;
+    } else {
+      const rawArray = rawAt(snapshot.input.values, arrayDecl.path);
+      if (Array.isArray(rawArray)) rows = rawArray;
+    }
+
+    if (rows === undefined || ordered.length !== rows.length) {
+      if (firstBlockingPass !== undefined) {
+        recordUndetermined(targetId, firstBlockingPass, rule.messageKey);
+      }
+      continue;
+    }
+
+    const manifest = options.identity?.get(arrayId);
+    for (let index = 0; index < rows.length; index += 1) {
+      const result = ordered[index];
+      if (result === undefined || result.status !== 'PASS') continue;
+      const rowKey = result.rowKey ?? rowKeyOfItem(arrayDecl.field, rows, index, manifest);
+      if (rowKey === undefined) {
+        if (result.severity === 'block') recordUndetermined(targetId, result, rule.messageKey);
+        continue;
+      }
+      let access = snapshot.access.accessFor({ fieldId: arrayId, rowKey });
+      for (const segment of located.path) {
+        access = meetAccess(access, snapshot.access.accessFor({ fieldId: segment, rowKey }));
+      }
+      if (access === 'hidden') continue;
+
+      const cellComputed =
+        snapshot.computed.getRow(located.field.fieldId, rowKey) ??
+        snapshot.computed.get(located.field.fieldId);
+      const cellRaw = rawAt(rows[index], located.path);
+      const cellRead =
+        cellComputed === undefined && cellRaw !== undefined && cellRaw !== null
+          ? readValueAt(rows[index], located.path, located.field)
+          : undefined;
+      const presence = presenceOfBinding(
+        snapshot,
+        located.field,
+        cellRaw,
+        cellRead?.kind === 'value' ? cellRead.value : undefined,
+        cellComputed,
+        rowKey,
+      );
+
+      const status = requiredStatus(
+        { required: true, undetermined: false },
+        presence,
+        snapshot.access.mayFill({ fieldId: located.field.fieldId, rowKey }),
+      );
+      if (status === 'missing') {
+        if (result.severity === 'block') recordMissing(targetId, result, rule.messageKey);
+      } else if (status === 'undetermined') {
+        if (result.severity === 'block') recordUndetermined(targetId, result, rule.messageKey);
+      } else if (status === 'deferred') {
+        hasDeferred = true;
+      }
+    }
+  }
+
+  return {
+    blockers: [...missingByField.values()],
+    checks: [...undeterminedByField.values()],
+    hasDeferred,
+  };
+}
+
 /**
  * Item failures whose rows the derivation could not key, so no row entry could carry them.
  *
@@ -1464,12 +1659,14 @@ function unaddressedItemFailures(
         ),
     );
     if (carried) continue;
-    const results = [...(rules.rowResults.get(rule.ruleId)?.values() ?? [])];
-    const rowless = rules.rowlessResults.get(rule.ruleId);
-    if (rowless !== undefined) results.push(rowless);
-    for (const result of results) {
+    let rowlessStated = false;
+    for (const result of resultsOf(rules, rule.ruleId)) {
       if (result.severity !== 'block' || result.status !== 'FAIL') continue;
       if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
+      if (result.rowKey === undefined) {
+        if (rowlessStated) continue;
+        rowlessStated = true;
+      }
       blockers.push({
         kind: 'rule',
         ruleId: result.ruleId,
@@ -1668,10 +1865,15 @@ function undecidedBlockers(
       // Every row the engine could not decide is its own blocker, as every row the report
       // states is its own diagnostic. Reading one result per rule attached row `a` and left
       // row `b`'s failure stated only in the report.
+      let rowlessStated = false;
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
         if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (!failed(diagnostics, rule.ruleId, result.rowKey)) continue;
+        if (result.rowKey === undefined) {
+          if (rowlessStated) continue;
+          rowlessStated = true;
+        }
         blockers.push({
           kind: 'rule',
           ruleId: result.ruleId,

@@ -27,6 +27,11 @@ import type {
  * access-filtered surface the engine emits (report, diagnostics, explanation, presentation,
  * submission projection, and derived state, excluding unfiltered host persistence doors) with one
  * sentinel per position, so a surface that spells one fails here.
+ *
+ * A container whose only withheld value is its natural key is not a withheld container: every
+ * rule about a row still decides, and only the identity that row would be named by is
+ * unstateable (`ACCESS-1.3.4`). The key-member cases state exactly that: no key travels and no
+ * result names a row, while the rule answers the row it was given.
  */
 
 const KEY = 'MARKER-row-key-4c1a';
@@ -404,7 +409,9 @@ describe('no surface spells a withheld container', () => {
         },
       };
       const state = describeFormState(compiled, input, {});
-      expectNoSentinel('key-member state', canonicalizeRestricted(state));
+      const bytes = canonicalizeRestricted(state);
+      expect(bytes, 'key-member state spells the first key').not.toContain(KEY);
+      expect(bytes, 'key-member state spells the second key').not.toContain(SECOND_KEY);
       const container = state.fields.find((field) => field.fieldId === 'f_rows');
       expect(container?.rowAddressing).toBe('unsupported');
       expect(container?.addressableRows).toEqual([]);
@@ -412,21 +419,44 @@ describe('no surface spells a withheld container', () => {
       // The cell is readable, so its own value travels; only the identity is withheld.
       const cell = state.fields.find((field) => field.fieldId === 'f_cell');
       expect(cell?.rows).toEqual([]);
+      // The key is a value, not a verdict: the rules answer both rows and name neither.
+      const decided = state.report.rules.filter((rule) => rule.ruleId === 'r_cell_validate');
+      expect(decided.map((rule) => [rule.rowKey, rule.status])).toEqual([
+        [undefined, 'PASS'],
+        [undefined, 'PASS'],
+      ]);
     },
   );
 
-  it('states no identity for a redacted container or a redacted key member', () => {
-    const compiled = schema();
-    for (const redacted of ['f_rows', 'f_key'] as const) {
-      const state = describeFormState(
-        compiled,
-        { values: VALUES, redacted: [{ fieldId: redacted }] },
-        {},
-      );
-      expectNoSentinel(`redacted ${redacted}`, canonicalizeRestricted(state));
-      expect(state.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows).toEqual([]);
-      expect(spellingRows(state)).toEqual([]);
-    }
+  it('states no identity or cell for a redacted container', () => {
+    const state = describeFormState(
+      schema(),
+      { values: VALUES, redacted: [{ fieldId: 'f_rows' }] },
+      {},
+    );
+    expectNoSentinel('redacted container', canonicalizeRestricted(state));
+    const item = state.report.rules.filter((rule) => rule.ruleId === 'r_cell_validate');
+    expect(item.map((rule) => [rule.rowKey, rule.status])).toEqual([[undefined, 'DEFERRED']]);
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows).toEqual([]);
+    expect(spellingRows(state)).toEqual([]);
+  });
+
+  it('states no identity for a redacted key member', () => {
+    const state = describeFormState(
+      schema(),
+      { values: VALUES, redacted: [{ fieldId: 'f_key' }] },
+      {},
+    );
+    const bytes = canonicalizeRestricted(state);
+    expect(bytes, 'redacted key state spells the first key').not.toContain(KEY);
+    expect(bytes, 'redacted key state spells the second key').not.toContain(SECOND_KEY);
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows).toEqual([]);
+    expect(spellingRows(state)).toEqual([]);
+    const decided = state.report.rules.filter((rule) => rule.ruleId === 'r_cell_validate');
+    expect(decided.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'PASS'],
+      [undefined, 'PASS'],
+    ]);
   });
 
   it('states no inner key when the enclosing container withholds its rows', () => {

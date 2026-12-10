@@ -3,6 +3,7 @@ import { compile } from '@azx-pbc/axiom-compiler';
 import {
   AxiomError,
   evaluate,
+  evaluateSubmission,
   exportSubmission,
   signatureBinding,
   tryExportSubmission,
@@ -30,6 +31,8 @@ interface Declaration {
     | { readonly mode: 'assigned' };
   readonly onHide?: string;
   readonly covers?: readonly string[];
+  readonly minItems?: number;
+  readonly maxItems?: number;
 }
 
 const FIELDS: readonly Declaration[] = [
@@ -101,6 +104,7 @@ function compileDocument(authored: {
   readonly fields?: readonly Declaration[];
   readonly rules?: readonly unknown[];
   readonly onHide?: string;
+  readonly messages?: Readonly<Record<string, unknown>>;
 }): CompiledSchema {
   const result = compile(
     JSON.stringify({
@@ -110,6 +114,7 @@ function compileDocument(authored: {
       ...(authored.onHide === undefined ? {} : { onHide: authored.onHide }),
       fields: authored.fields ?? FIELDS,
       rules: authored.rules ?? [],
+      ...(authored.messages === undefined ? {} : { messages: authored.messages }),
     }),
   );
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics, null, 2));
@@ -949,5 +954,355 @@ describe('projecting a host-assigned array', () => {
         { assignedRowKeys },
       ),
     ).toEqual(rowsWithTotals);
+  });
+});
+
+describe('admission of rows the submission projection never delivered', () => {
+  /** A top-level assigned list whose rows each hold a nested assigned list with a masked member. */
+  const maskedNestedSchema = () =>
+    compileDocument({
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_sub',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [
+                { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_sub_secret', primitive: 'string', control: 'password' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+  /** `f_sub_secret` is masked to delivery but lifted for rule reads. */
+  const maskedOverlay = {
+    accessVersion: 1,
+    defaultAccess: 'read_write' as const,
+    rules: [{ kind: 'exact' as const, match: 'f_sub_secret', access: 'masked' as const }],
+    allowMaskedRead: ['f_sub_secret'],
+  };
+
+  const maskedHeldValues = {
+    f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: 'stored-secret' }] }],
+  };
+
+  const maskedAccessEntries = [
+    { fieldId: 'f_rows', access: 'read_write' },
+    { fieldId: 'f_item', access: 'read_write' },
+    { fieldId: 'f_sub', access: 'read_write' },
+    { fieldId: 'f_sub_note', access: 'read_write' },
+    { fieldId: 'f_sub_secret', access: 'masked' },
+  ] as const;
+
+  it('keeps a nested assigned list with a masked member withheld when masked reads are lifted and preserves it at admission', () => {
+    const schema = maskedNestedSchema();
+    const exported = tryExportSubmission(
+      schema,
+      { values: maskedHeldValues, overlay: maskedOverlay },
+      {},
+      { writableOnly: true, assignedRowKeys: () => ['row-1'] },
+    );
+
+    // The lifted mask decides rule reads, never delivery: the masked value does not travel and
+    // the nested list that holds it is not replaceable by the writable body that omits it.
+    expect(exported).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_item: 'A' }] },
+      rowManifest: { f_rows: ['row-1'] },
+      rowIdentity: { f_rows: { mode: 'assigned', keys: ['row-1'] } },
+      withheld: ['f_sub@string:row-1'],
+    });
+    expect(JSON.stringify(exported)).not.toContain('stored-secret');
+
+    if (!exported.ok) throw new Error('expected writable export to succeed');
+    const admitted = evaluateSubmission(
+      schema,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: maskedHeldValues },
+      { kind: 'access', entries: maskedAccessEntries },
+      { identity: new Map([['f_rows', ['row-1']]]) },
+    );
+
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_rows']).toEqual(maskedHeldValues.f_rows);
+    expect(admitted.rowManifest).toEqual({ f_rows: ['row-1'] });
+    expect(JSON.stringify(admitted.report)).not.toContain('stored-secret');
+
+    const forgedReplace = evaluateSubmission(
+      schema,
+      { values: { f_rows: [{ f_item: 'A', f_sub: [] }] }, rowManifest: { f_rows: ['row-1'] } },
+      { tier: 'server' },
+      { heldValues: maskedHeldValues },
+      { kind: 'access', entries: maskedAccessEntries },
+      { identity: new Map([['f_rows', ['row-1']]]) },
+    );
+    expect(forgedReplace.outcome).toBe('refused');
+    if (forgedReplace.outcome !== 'refused') throw new Error('expected refusal');
+    expect(forgedReplace.refusal.code).toBe('ACCESS_DENIED');
+    expect(JSON.stringify(forgedReplace.refusal)).not.toContain('stored-secret');
+  });
+
+  function assignedRowAdmissionFixture() {
+    const schema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          minItems: 2,
+          maxItems: 2,
+          fields: [
+            { fieldId: 'f_label', primitive: 'string', control: 'text' },
+            { fieldId: 'f_secret', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      messages: { m_secret: { en: 'A secret is required.' } },
+      rules: [
+        {
+          ruleId: 'r_secret_required',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_secret',
+          evaluateOn: 'server',
+          messageKey: 'm_secret',
+          expr: 'true',
+        },
+      ],
+    });
+    const entries = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_label', access: 'read_write' },
+      { fieldId: 'f_secret', access: 'write_only' },
+    ] as const;
+    const heldValues = {
+      f_rows: [{ f_secret: 'held-one' }, { f_label: 'visible', f_secret: 'held-two' }],
+    };
+    const identity = new Map([['f_rows', ['row-1', 'row-2']]]);
+    return { schema, entries, heldValues, identity };
+  }
+
+  it('evaluates a server item rule over preserved and visible assigned rows', () => {
+    const { schema, entries, heldValues, identity } = assignedRowAdmissionFixture();
+    const admitted = evaluateSubmission(
+      schema,
+      { values: { f_rows: [{ f_label: 'edited' }] }, rowManifest: { f_rows: ['row-2'] } },
+      { tier: 'server' },
+      { heldValues },
+      { kind: 'access', entries },
+      { identity },
+    );
+
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_rows']).toEqual([
+      { f_secret: 'held-one' },
+      { f_label: 'edited', f_secret: 'held-two' },
+    ]);
+    expect(admitted.rowManifest).toEqual({ f_rows: ['row-1', 'row-2'] });
+    expect(admitted.report.rules).toMatchObject([
+      { ruleId: 'r_secret_required', status: 'PASS', rowKey: 'row-1' },
+      { ruleId: 'r_secret_required', status: 'PASS', rowKey: 'row-2' },
+    ]);
+    expect(admitted.readiness.verdict).toBe('SUBMIT');
+    expect(JSON.stringify(admitted.report)).not.toContain('held-one');
+    expect(JSON.stringify(admitted.report)).not.toContain('held-two');
+  });
+
+  it('blocks an added row beyond maxItems after preserving an unseen assigned row', () => {
+    const { schema, entries, heldValues, identity } = assignedRowAdmissionFixture();
+    const overLimit = evaluateSubmission(
+      schema,
+      {
+        values: {
+          f_rows: [{ f_label: 'edited' }, { f_label: 'new', f_secret: 'client-written' }],
+        },
+        rowManifest: { f_rows: ['row-2', 'row-3'] },
+      },
+      { tier: 'server' },
+      {
+        heldValues,
+        sessionWrites: [{ fieldId: 'f_secret', rowKey: 'row-3' }],
+      },
+      { kind: 'access', entries },
+      { identity },
+    );
+
+    if (overLimit.outcome !== 'evaluated') throw new Error(JSON.stringify(overLimit.refusal));
+    expect(overLimit.input.values['f_rows']).toHaveLength(3);
+    expect(overLimit.rowManifest).toEqual({ f_rows: ['row-1', 'row-2', 'row-3'] });
+    expect(overLimit.readiness.verdict).toBe('BLOCKED');
+    expect(overLimit.readiness.blockers).toContainEqual({
+      kind: 'cardinality',
+      fieldId: 'f_rows',
+      bound: 'maxItems',
+      count: 3,
+      limit: 2,
+    });
+  });
+
+  it('evaluates a server item rule over a wholly withheld natural-keyed row without disclosing its key or secret in reports or refusals', () => {
+    const secretKey = 'stored-natural-key';
+    const secretValue = 'stored-natural-secret';
+    const schema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_secret', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      messages: { m_secret: { en: 'A secret is required.' } },
+      rules: [
+        {
+          ruleId: 'r_secret_required',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_lines',
+          targetFieldId: 'f_secret',
+          evaluateOn: 'server',
+          messageKey: 'm_secret',
+          expr: 'true',
+        },
+      ],
+    });
+    const entries = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_code', access: 'write_only' },
+      { fieldId: 'f_secret', access: 'write_only' },
+    ] as const;
+    const heldValues = { f_lines: [{ f_code: secretKey, f_secret: secretValue }] };
+
+    const outcome = evaluateSubmission(
+      schema,
+      { values: { f_lines: [] } },
+      { tier: 'server' },
+      { heldValues },
+      { kind: 'access', entries },
+    );
+
+    if (outcome.outcome !== 'evaluated') throw new Error(JSON.stringify(outcome.refusal));
+    expect(outcome.input.values['f_lines']).toEqual([{ f_code: secretKey, f_secret: secretValue }]);
+    expect(outcome.rowManifest).toEqual({});
+    expect(outcome.report.rules[0]?.rowKey).toBeUndefined();
+    expect(JSON.stringify(outcome.report)).not.toContain(secretKey);
+    expect(JSON.stringify(outcome.report)).not.toContain(secretValue);
+    expect(JSON.stringify(outcome.readiness)).not.toContain(secretKey);
+    expect(JSON.stringify(outcome.readiness)).not.toContain(secretValue);
+    expect(outcome.readiness.verdict).toBe('SUBMIT');
+    expect(outcome.report.rules).toMatchObject([{ ruleId: 'r_secret_required', status: 'PASS' }]);
+
+    const cleared = evaluateSubmission(
+      schema,
+      { values: { f_lines: null } },
+      { tier: 'server' },
+      { heldValues },
+      { kind: 'access', entries },
+    );
+    expect(cleared.outcome).toBe('refused');
+    if (cleared.outcome !== 'refused') throw new Error('expected refusal');
+    expect(cleared.refusal.code).toBe('ACCESS_DENIED');
+    expect(cleared.refusal.cause?.kind).toBe('write');
+    if (cleared.refusal.cause?.kind === 'write') {
+      expect(cleared.refusal.cause.write.rowKey).toBeUndefined();
+    }
+    expect(JSON.stringify(cleared.refusal)).not.toContain(secretKey);
+    expect(JSON.stringify(cleared.refusal)).not.toContain(secretValue);
+
+    // When the required secret is absent on the preserved withheld row, readiness must block with
+    // a keyless required blocker rather than failing open to SUBMIT.
+    const missingSecret = evaluateSubmission(
+      schema,
+      { values: { f_lines: [] } },
+      { tier: 'server' },
+      { heldValues: { f_lines: [{ f_code: secretKey }] } },
+      { kind: 'access', entries },
+    );
+    if (missingSecret.outcome !== 'evaluated') {
+      throw new Error(JSON.stringify(missingSecret.refusal));
+    }
+    expect(missingSecret.readiness.verdict).toBe('BLOCKED');
+    expect(missingSecret.readiness.blockers).toEqual([
+      { kind: 'required', fieldId: 'f_secret', messageKey: 'm_secret' },
+    ]);
+    expect(JSON.stringify(missingSecret.report)).not.toContain(secretKey);
+    expect(JSON.stringify(missingSecret.readiness)).not.toContain(secretKey);
+
+    // A failing server validate rule on a preserved withheld natural-key row blocks with a keyless
+    // rule blocker and discloses neither the key nor the secret.
+    const validatedSchema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+            { fieldId: 'f_secret', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      messages: { m_note_min: { en: 'Note is too short.' } },
+      rules: [
+        {
+          ruleId: 'r_note_min',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_lines',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'server',
+          messageKey: 'm_note_min',
+          expr: 'len($it.f_note) >= 5',
+        },
+      ],
+    });
+    const failedValidate = evaluateSubmission(
+      validatedSchema,
+      { values: { f_lines: [] } },
+      { tier: 'server' },
+      {
+        heldValues: { f_lines: [{ f_code: secretKey, f_note: 'no', f_secret: secretValue }] },
+      },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_lines', access: 'read_write' },
+          { fieldId: 'f_code', access: 'write_only' },
+          { fieldId: 'f_note', access: 'read_write' },
+          { fieldId: 'f_secret', access: 'write_only' },
+        ],
+      },
+    );
+    if (failedValidate.outcome !== 'evaluated') {
+      throw new Error(JSON.stringify(failedValidate.refusal));
+    }
+    expect(failedValidate.readiness.verdict).toBe('BLOCKED');
+    expect(failedValidate.readiness.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_note_min',
+        fieldId: 'f_note',
+        messageKey: 'm_note_min',
+      },
+    ]);
+    expect(JSON.stringify(failedValidate.report)).not.toContain(secretKey);
+    expect(JSON.stringify(failedValidate.report)).not.toContain(secretValue);
+    expect(JSON.stringify(failedValidate.readiness)).not.toContain(secretKey);
+    expect(JSON.stringify(failedValidate.readiness)).not.toContain(secretValue);
   });
 });

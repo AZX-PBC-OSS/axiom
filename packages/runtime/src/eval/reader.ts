@@ -10,6 +10,7 @@ import { AxiomError } from '../model/errors.js';
 import { rowKeyToken } from '../model/wire.js';
 import { fieldKey, fieldRefFields, permitsReadOf } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
+import { windowRowRedactedArrays } from './access/window.js';
 import type { AccessWindow } from './access/window.js';
 import type { Evaluated, Presence } from './expr/value.js';
 import { createDenialLog } from './denials.js';
@@ -91,6 +92,19 @@ function recordMembers(fields: readonly CompiledField[]): Readonly<Record<string
   for (const field of fields) members[field.fieldId] = field.primitive;
   DECLARED_MEMBERS.set(fields, members);
   return members;
+}
+
+/**
+ * One array read for a rule that answers per row, `ACCESS-1.3.5`.
+ *
+ * `evaluated` holds the rows with the members this device may not read removed. `rowKeys` names
+ * those rows, one key per element, when the read removed a natural key the record still holds: the
+ * row is answerable even though the report may spell no key (`ACCESS-1.3.4`). A read whose rows
+ * kept their keys states none, so its caller derives the identity it already has.
+ */
+export interface RowsRead {
+  readonly evaluated: Evaluated;
+  readonly rowKeys: readonly (string | number)[] | undefined;
 }
 
 /**
@@ -447,14 +461,17 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
    * than the list's. The path is not cached: the row walk is the answer, and a cached container
    * value would be the stricter expression contract.
    */
-  readRows(path: string): Evaluated {
+  readRows(path: string): RowsRead {
     const walked = this.walked(path);
     if (walked === undefined) {
       throw new AxiomError('ENGINE_ERROR', `undeclared field: ${path}`, path);
     }
     const resolved = resolveRows(this, walked, path.split('.'));
     if (resolved.kind === 'redacted') this.noteRedactedInput();
-    return evaluatedOf(this, path, resolved);
+    return {
+      evaluated: evaluatedOf(this, path, resolved),
+      rowKeys: resolved.kind === 'value' ? resolved.rowKeys : undefined,
+    };
   }
 
   /** Matches the `ExpressionHost` seam. */
@@ -594,6 +611,12 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
   /** Whether any declared member of the value is redacted for this device. */
   hasRedactedMember(field: CompiledField): boolean {
     return hasRedactedMember(this, field);
+  }
+
+  /** Whether an array declaration directly encloses any row-scoped redaction. */
+  hasRowRedactions(fieldId: string): boolean {
+    const arrays = windowRowRedactedArrays(this.access);
+    return arrays === undefined ? true : arrays.has(fieldId);
   }
 
   recordDenied(fieldId: string, rowKey?: string | number): void {
