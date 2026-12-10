@@ -1389,7 +1389,7 @@ function rowCountOf(
 }
 
 /** The raw value the record holds at one field's value path. */
-function rawAt(values: unknown, path: readonly string[]): unknown {
+export function rawAt(values: unknown, path: readonly string[]): unknown {
   let current: unknown = values;
   for (const segment of path) {
     if (!isRecord(current)) return undefined;
@@ -1407,7 +1407,7 @@ function rawAt(values: unknown, path: readonly string[]): unknown {
  * to paint the field and its reason, so the tolerant derivation carries the refusal upward instead
  * of throwing. The doors that decide a submission state the same value at the record boundary.
  */
-type ValueRead =
+export type ValueRead =
   | { readonly kind: 'absent' }
   | { readonly kind: 'value'; readonly value: WireValue }
   | { readonly kind: 'refused'; readonly error: AxiomError };
@@ -1419,7 +1419,11 @@ type ValueRead =
  * evaluated value agree. A value the declaration refuses returns the refusal, never `absent`: the
  * caller states it as a decided failure instead of reporting the value as missing.
  */
-function readValueAt(values: unknown, path: readonly string[], field: CompiledField): ValueRead {
+export function readValueAt(
+  values: unknown,
+  path: readonly string[],
+  field: CompiledField,
+): ValueRead {
   const raw = rawAt(values, path);
   if (raw === undefined) return { kind: 'absent' };
   try {
@@ -1813,7 +1817,7 @@ function decimalScaleOf(
  * handoff a redaction is (`ACCESS-3.1.2`): a `read_only` control with no value is not an
  * unfixable gap, and a `masked` or `hidden` one is not the respondent's question at all.
  */
-function requiredStatus(
+export function requiredStatus(
   requirement: Requirement,
   presence: Presence,
   fillable: boolean,

@@ -661,7 +661,7 @@ export function prepareSubmissionReconciliation(
           ) {
             throw new AxiomError(
               'ENGINE_ERROR',
-              `body array ${JSON.stringify(fieldId)} has ${String(bodyVal.length)} rows against ${String(heldVal.length)} held rows (${String(writableHeldIds.length)} writable); supply body.rowManifest to identify assigned rows`,
+              `body array ${JSON.stringify(fieldId)} cannot be reconciled by length alone; supply body.rowManifest to identify assigned rows`,
               `$.values.${decl.path.join('.')}`,
             );
           }
@@ -905,8 +905,20 @@ export function mergeSubmissionValues(
     | { readonly ok: false; readonly refusal: SubmissionRefusal } => {
     const insideArray = enclosingArray !== undefined;
     const itemFields = field.fields;
-    // Scalar/value arrays remain atomic; preserve assigned ids if top-level and aligned.
+    // Scalar/value arrays remain atomic, but clearing or replacing them must still respect any
+    // locked or unattested held element, keeping `[]` consistent with `null`.
     if (itemFields === undefined || itemFields.length === 0) {
+      const protectedRefusal = findProtectedArrayClear(
+        field,
+        heldRows,
+        insideArray ? undefined : plan.heldIdentity?.get(field.fieldId),
+        path,
+        accessWindow,
+        writeAuthority,
+        plan.heldIdentity,
+        enclosingArray,
+      );
+      if (protectedRefusal !== undefined) return { ok: false, refusal: protectedRefusal };
       if (!insideArray && field.rowKey?.mode === 'assigned') {
         const nextIds = plan.bodyIdentity?.get(field.fieldId);
         if (nextIds !== undefined && nextIds.length === bodyRows.length) {

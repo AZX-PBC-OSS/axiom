@@ -1424,3 +1424,123 @@ describe('a record a row carries', () => {
     ]);
   });
 });
+
+describe('duplicate natural keys respect per-row stateability and stripped read keys', () => {
+  const FIELDS: readonly CompiledField[] = [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+      ],
+    },
+  ];
+  const VALIDATE: CompiledRule = {
+    ruleId: 'r_qty_positive',
+    kind: 'validate',
+    scope: 'item',
+    fieldId: 'f_rows',
+    targetFieldId: 'f_qty',
+    severity: 'block',
+    evaluateOn: 'client',
+    messageKey: 'm.qty',
+    expr: {
+      kind: 'compare',
+      op: '>',
+      args: [fieldPath('$it.f_qty'), { kind: 'literal', domain: 'integer', value: 0 }],
+    },
+  };
+
+  it('collapses duplicate results without disclosing a later session-written write_only or lifted masked duplicate key', () => {
+    const compiled = schema(FIELDS, [VALIDATE]);
+    const values = {
+      f_rows: [
+        { f_row_key: 'dup-visible', f_qty: 1 },
+        { f_row_key: 'dup-visible', f_qty: 2 },
+        { f_row_key: 'secret-dup', f_qty: 3 },
+        { f_row_key: 'secret-dup', f_qty: 4 },
+      ],
+    };
+
+    // Case 1: session-written write_only key on the second duplicate pair.
+    const writeOnlyState = describeFormState(compiled, {
+      values,
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_row_key', access: 'read_write' },
+        { fieldId: 'f_row_key', rowKey: 'secret-dup', access: 'write_only' },
+        { fieldId: 'f_qty', access: 'read_write' },
+      ],
+      sessionWrites: [{ fieldId: 'f_row_key', rowKey: 'secret-dup' }],
+    });
+    expect(writeOnlyState.verdict).toBe('BLOCKED');
+    expect(writeOnlyState.report.rules).toMatchObject([
+      { ruleId: 'r_qty_positive', status: 'UNKNOWN' },
+    ]);
+    expect(writeOnlyState.report.rules[0]?.rowKey).toBeUndefined();
+    expect(JSON.stringify(writeOnlyState.report)).not.toContain('secret-dup');
+    expect(JSON.stringify(writeOnlyState.blockers)).not.toContain('secret-dup');
+
+    // Case 2: masked key lifted for rule reads via allowMaskedRead.
+    const liftedMaskedState = describeFormState(compiled, {
+      values,
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        allowMaskedRead: ['f_row_key'],
+        rules: [{ kind: 'exact', match: 'f_row_key', access: 'masked' }],
+      },
+    });
+    expect(liftedMaskedState.verdict).toBe('BLOCKED');
+    expect(liftedMaskedState.report.rules).toMatchObject([
+      { ruleId: 'r_qty_positive', status: 'UNKNOWN' },
+    ]);
+    expect(liftedMaskedState.report.rules[0]?.rowKey).toBeUndefined();
+    expect(JSON.stringify(liftedMaskedState.report)).not.toContain('secret-dup');
+    expect(JSON.stringify(liftedMaskedState.blockers)).not.toContain('secret-dup');
+  });
+
+  it('reads stripped masked and redacted duplicate keys from read.rowKeys without silently dropping them or disclosing keys', () => {
+    const compiled = schema(FIELDS, [VALIDATE]);
+    const values = {
+      f_rows: [
+        { f_row_key: 'dup-visible', f_qty: 1 },
+        { f_row_key: 'dup-visible', f_qty: 2 },
+        { f_row_key: 'masked-dup', f_qty: 3 },
+        { f_row_key: 'masked-dup', f_qty: 4 },
+      ],
+    };
+
+    const maskedState = describeFormState(compiled, {
+      values,
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_row_key', access: 'read_write' },
+        { fieldId: 'f_row_key', rowKey: 'masked-dup', access: 'masked' },
+        { fieldId: 'f_qty', access: 'read_write' },
+      ],
+    });
+    expect(maskedState.verdict).toBe('BLOCKED');
+    expect(maskedState.report.rules).toMatchObject([
+      { ruleId: 'r_qty_positive', status: 'UNKNOWN' },
+    ]);
+    expect(maskedState.report.rules[0]?.rowKey).toBeUndefined();
+    expect(JSON.stringify(maskedState.report)).not.toContain('masked-dup');
+    expect(JSON.stringify(maskedState.blockers)).not.toContain('masked-dup');
+
+    const redactedState = describeFormState(compiled, {
+      values,
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      redacted: [{ fieldId: 'f_row_key', rowKey: 'masked-dup' }],
+    });
+    expect(redactedState.verdict).toBe('BLOCKED');
+    expect(redactedState.report.rules).toMatchObject([
+      { ruleId: 'r_qty_positive', status: 'UNKNOWN' },
+    ]);
+    expect(redactedState.report.rules[0]?.rowKey).toBeUndefined();
+    expect(JSON.stringify(redactedState.report)).not.toContain('masked-dup');
+    expect(JSON.stringify(redactedState.blockers)).not.toContain('masked-dup');
+  });
+});

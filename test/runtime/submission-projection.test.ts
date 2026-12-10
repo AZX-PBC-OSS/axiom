@@ -1221,5 +1221,88 @@ describe('admission of rows the submission projection never delivered', () => {
     }
     expect(JSON.stringify(cleared.refusal)).not.toContain(secretKey);
     expect(JSON.stringify(cleared.refusal)).not.toContain(secretValue);
+
+    // When the required secret is absent on the preserved withheld row, readiness must block with
+    // a keyless required blocker rather than failing open to SUBMIT.
+    const missingSecret = evaluateSubmission(
+      schema,
+      { values: { f_lines: [] } },
+      { tier: 'server' },
+      { heldValues: { f_lines: [{ f_code: secretKey }] } },
+      { kind: 'access', entries },
+    );
+    if (missingSecret.outcome !== 'evaluated') {
+      throw new Error(JSON.stringify(missingSecret.refusal));
+    }
+    expect(missingSecret.readiness.verdict).toBe('BLOCKED');
+    expect(missingSecret.readiness.blockers).toEqual([
+      { kind: 'required', fieldId: 'f_secret', messageKey: 'm_secret' },
+    ]);
+    expect(JSON.stringify(missingSecret.report)).not.toContain(secretKey);
+    expect(JSON.stringify(missingSecret.readiness)).not.toContain(secretKey);
+
+    // A failing server validate rule on a preserved withheld natural-key row blocks with a keyless
+    // rule blocker and discloses neither the key nor the secret.
+    const validatedSchema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+            { fieldId: 'f_secret', primitive: 'string', control: 'password' },
+          ],
+        },
+      ],
+      messages: { m_note_min: { en: 'Note is too short.' } },
+      rules: [
+        {
+          ruleId: 'r_note_min',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'f_lines',
+          targetFieldId: 'f_note',
+          severity: 'block',
+          evaluateOn: 'server',
+          messageKey: 'm_note_min',
+          expr: 'len($it.f_note) >= 5',
+        },
+      ],
+    });
+    const failedValidate = evaluateSubmission(
+      validatedSchema,
+      { values: { f_lines: [] } },
+      { tier: 'server' },
+      {
+        heldValues: { f_lines: [{ f_code: secretKey, f_note: 'no', f_secret: secretValue }] },
+      },
+      {
+        kind: 'access',
+        entries: [
+          { fieldId: 'f_lines', access: 'read_write' },
+          { fieldId: 'f_code', access: 'write_only' },
+          { fieldId: 'f_note', access: 'read_write' },
+          { fieldId: 'f_secret', access: 'write_only' },
+        ],
+      },
+    );
+    if (failedValidate.outcome !== 'evaluated') {
+      throw new Error(JSON.stringify(failedValidate.refusal));
+    }
+    expect(failedValidate.readiness.verdict).toBe('BLOCKED');
+    expect(failedValidate.readiness.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_note_min',
+        fieldId: 'f_note',
+        messageKey: 'm_note_min',
+      },
+    ]);
+    expect(JSON.stringify(failedValidate.report)).not.toContain(secretKey);
+    expect(JSON.stringify(failedValidate.report)).not.toContain(secretValue);
+    expect(JSON.stringify(failedValidate.readiness)).not.toContain(secretKey);
+    expect(JSON.stringify(failedValidate.readiness)).not.toContain(secretValue);
   });
 });

@@ -10,6 +10,7 @@ import { AxiomError } from '../model/errors.js';
 import { rowKeyToken } from '../model/wire.js';
 import { fieldKey, fieldRefFields, permitsReadOf } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
+import { windowRowRedactedArrays } from './access/window.js';
 import type { AccessWindow } from './access/window.js';
 import type { Evaluated, Presence } from './expr/value.js';
 import { createDenialLog } from './denials.js';
@@ -610,6 +611,11 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
   /** Whether any declared member of the value is redacted for this device. */
   hasRedactedMember(field: CompiledField): boolean {
     return hasRedactedMember(this, field);
+  }
+
+  /** Whether an array declaration directly encloses any row-scoped redaction. */
+  hasRowRedactions(fieldId: string): boolean {
+    return windowRowRedactedArrays(this.access)?.has(fieldId) === true;
   }
 
   recordDenied(fieldId: string, rowKey?: string | number): void {

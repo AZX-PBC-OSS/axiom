@@ -50,6 +50,8 @@ export interface PathResolution {
   noteDeferredRows(path: string, rows: readonly (readonly string[])[]): void;
   denyUnreadableMember(field: CompiledField): string | undefined;
   hasRedactedMember(field: CompiledField): boolean;
+  /** Whether an array declaration directly encloses any row-scoped redaction. */
+  hasRowRedactions(fieldId: string): boolean;
   overlayAt(walked: DeclaredPath, segments: readonly string[]): Resolved | undefined;
   mergeRecord(field: CompiledField, raw: WireValue | undefined): Resolved | undefined;
   mergeRows(field: CompiledField, raw: WireValue | undefined): Resolved | undefined;
@@ -346,11 +348,11 @@ export function resolveRows(
  * The slow path asks the question for each `(member, rowKey)` reference, so a member readable in
  * one row is delivered in that row and withheld in another: one `masked` member no longer makes
  * the whole array undecidable, and a `write_only` value this session wrote is readable in the
- * row it wrote (`ACCESS-1.3.1`, `ACCESS-1.3.3`). A container whose rows the record cannot name —
- * no natural key or an assigned manifest that does not reconcile — is refused, because matching a
+ * row it wrote (`ACCESS-1.3.1`, `ACCESS-1.3.3`). A container whose rows the record cannot name
+ * (no natural key or an assigned manifest that does not reconcile) is refused, because matching a
  * member to a row this engine cannot name is exactly the positional reconciliation
- * `IDENT-3.1.2` forbids. A whole-container read also refuses a withheld key; a row-exact read
- * carries that identity beside the stripped rows.
+ * `IDENT-3.1.2` forbids. A whole-container read also refuses a withheld key and defers a redacted
+ * key; a row-exact read carries that identity beside the stripped rows.
  */
 function withheldRowMembers(
   resolver: PathResolution,
@@ -364,8 +366,16 @@ function withheldRowMembers(
     return refuseUnnameableRows(resolver, field, path, resolved);
   }
   // A per-row read walks the rows even when every member's own answer would deliver: one row may
-  // narrow or redact a cell, and a row-exact restriction is that row's answer.
-  if (!rowsOnly && membersAreFullyReadable(resolver, field)) return resolved;
+  // narrow or redact a cell, and a row-exact restriction is that row's answer. A whole-container
+  // read also walks the rows whenever the array has row-scoped redactions.
+  if (
+    !rowsOnly &&
+    membersAreFullyReadable(resolver, field) &&
+    !resolver.hasRedactedMember(field) &&
+    !resolver.hasRowRedactions(field.fieldId)
+  ) {
+    return resolved;
+  }
   const manifest =
     field.rowKey?.mode === 'assigned' ? resolver.index.assignedRowKeys?.(field.fieldId) : undefined;
   const rows = resolved.value;
@@ -383,11 +393,16 @@ function withheldRowMembers(
     },
   });
   if (withheld === undefined) return refuseUnnameableRows(resolver, field, path, resolved);
-  // A whole-container read that cannot state a row's key is refused as it always was: the list
-  // an expression would receive holds a row nothing can name (`ACCESS-1.3.5`). A row-exact read
+  // A whole-container read that cannot state a row's key is refused or deferred: the list an
+  // expression would receive holds a row nothing can name (`ACCESS-1.3.5`). A row-exact read
   // keeps the rows, because the identity travels with them and only its spelling is refused.
-  if (!rowsOnly && withheld.naturalKeyRemoval === 'withheld') {
-    return refuseUnnameableRows(resolver, field, path, resolved);
+  if (!rowsOnly) {
+    if (withheld.naturalKeyRemoval === 'withheld') {
+      return refuseUnnameableRows(resolver, field, path, resolved);
+    }
+    if (withheld.naturalKeyRemoval === 'redacted') {
+      return { kind: 'redacted', primitive: field.primitive };
+    }
   }
   if (withheld.denied.length > 0) resolver.noteUnreadable(path, withheld.denied);
   if (withheld.withheld.some((members) => members.length > 0)) {

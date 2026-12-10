@@ -5,7 +5,7 @@ import type { LayoutNode, LayoutStep } from '../../model/layout.js';
 import { AxiomError, assertNever } from '../../model/errors.js';
 import { andAll } from '../../expr/logic.js';
 import { isRecord, isWireArray } from '../../model/values.js';
-import { rowKeyToken, toWireValue, wireDeclarationOf } from '../../model/wire.js';
+import { rowKeyToken, rowKeyValue, toWireValue, wireDeclarationOf } from '../../model/wire.js';
 import { rowKeyOfItem } from '../addressing.js';
 import type { Presence } from '../expr/value.js';
 import { admissionOutcome, isBlocking } from '../seal.js';
@@ -297,7 +297,19 @@ function internalItemRowKeys(
 ): readonly (string | number)[] | undefined {
   const arrayId = rule.fieldId;
   if (arrayId === undefined) return undefined;
+  // A container the host redacted or that this tier cannot read answers whole-array DEFERRED or
+  // UNKNOWN rather than per-row results; never rewrite that whole-array outcome with a synthetic
+  // row key on a 1-row list.
+  if (state.accessWindow.isRedacted({ fieldId: arrayId })) return undefined;
+  if (!state.accessWindow.mayReadOwn(arrayId)) return undefined;
   const arrayPath = state.reader.declarationPathOf(arrayId);
+  const walked = state.reader.walked(arrayPath);
+  if (
+    walked !== undefined &&
+    walked.declared.some((id) => id !== arrayId && !state.reader.isReadable({ fieldId: id }))
+  ) {
+    return undefined;
+  }
   const field = state.reader.index.fieldsByPath.get(arrayPath);
   if (field === undefined || field.primitive !== 'array') return undefined;
   const computed = state.computed.get(arrayId);
@@ -311,10 +323,26 @@ function internalItemRowKeys(
     rows = computed.value;
   }
   const manifest = state.reader.index.assignedRowKeys?.(field.fieldId);
+  const naturalKeyId = field.rowKey?.mode === 'natural' ? field.rowKey.fieldId : undefined;
+  const fieldKeyComputed =
+    naturalKeyId === undefined ? undefined : state.computed.get(naturalKeyId);
   const keys: (string | number)[] = [];
+  const seen = new Set<string>();
   for (let index = 0; index < rows.length; index += 1) {
-    const key = rowKeyOfItem(field, rows, index, manifest);
+    let key = rowKeyOfItem(field, rows, index, manifest);
+    if (naturalKeyId !== undefined) {
+      const rowKeyComputed =
+        key === undefined ? undefined : state.computed.getRow(naturalKeyId, key);
+      const effectiveComputed = rowKeyComputed ?? fieldKeyComputed;
+      if (effectiveComputed !== undefined) {
+        if (effectiveComputed.kind === 'undetermined') return undefined;
+        key = rowKeyValue(effectiveComputed.value);
+      }
+    }
     if (key === undefined) return undefined;
+    const token = rowKeyToken(key);
+    if (seen.has(token)) return undefined;
+    seen.add(token);
     keys.push(key);
   }
   return keys;

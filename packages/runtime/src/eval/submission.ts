@@ -36,7 +36,7 @@ import {
 } from './access/window.js';
 import type { AccessWindow, DeclarationTree } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
-import { addressingOfItems, assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
+import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
 import { assertArtifactReceipt } from './receipt.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
@@ -320,6 +320,8 @@ interface RowContext {
   readonly naturalKeyStateable: boolean;
   /** Whether the walk is currently inside an enclosing array row. */
   readonly insideArray: boolean;
+  /** Notifies the enclosing natural-key array walk when policy/projection withheld its key member. */
+  readonly onNaturalKeyWithheld?: () => void;
 }
 
 const TOP_LEVEL_ROW: RowContext = {
@@ -1129,6 +1131,7 @@ function projectValue(
         : isWithheld(field, ref, policies);
   if (withheld) {
     recordWithheld(state, ref, rowContext);
+    if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
     return OMITTED;
   }
   // A writable submission carries only the principal's answers. A non-writable value is the
@@ -1145,6 +1148,7 @@ function projectValue(
     if (target.entry.kind === 'decided') source = target.entry.value;
     else if (target.sole) {
       recordWithheld(state, ref, rowContext);
+      if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
       return OMITTED;
     }
   }
@@ -1159,6 +1163,7 @@ function projectValue(
       // No decided entry for this row: the sole writer produced nothing here, so the
       // submitted member is not the field's value and must not travel.
       recordWithheld(state, ref, rowContext);
+      if (rowContext.naturalKeyFieldId === field.fieldId) rowContext.onNaturalKeyWithheld?.();
       return OMITTED;
     }
   }
@@ -1170,6 +1175,7 @@ function projectValue(
       const effectiveRef: FieldRef = { fieldId: field.fieldId, rowKey: effectiveKey };
       if (isWithheld(field, effectiveRef, policies)) {
         recordWithheld(state, effectiveRef, rowContext);
+        rowContext.onNaturalKeyWithheld?.();
         return OMITTED;
       }
     }
@@ -1275,9 +1281,31 @@ function projectValue(
       state.addressedRows === undefined
         ? undefined
         : addressedRowsOf(state.addressedRows, field.fieldId);
-    // If this natural array is withheld after its row walk, only signatures registered before it
-    // remain carried. The count marks the boundary for that rollback.
+    // If a writable natural-key array is withheld whole after its row walk, roll back signatures
+    // and inner withheld entries registered during that walk so only the array itself is recorded.
+    const trackNaturalWithholding = policies.writableOnly && field.rowKey?.mode === 'natural';
     const signatureCount = state.signatures.length;
+    const withheldSnapshot = trackNaturalWithholding ? new Map(state.withheld) : undefined;
+    const publicWithheldSnapshot = trackNaturalWithholding
+      ? new Set(state.publicWithheld)
+      : undefined;
+    const naturalKeyField =
+      naturalKeyFieldId === undefined
+        ? undefined
+        : policies.structure.naturalKeyFields.get(field.fieldId);
+    const keyColumnWithheldByPolicy =
+      trackNaturalWithholding &&
+      naturalKeyFieldId !== undefined &&
+      naturalKeyField !== undefined &&
+      (policies.isFieldWithheld(naturalKeyField) ||
+        (policies.computed.get(naturalKeyFieldId)?.sole === true &&
+          policies.computed.get(naturalKeyFieldId)?.entry.kind !== 'decided'));
+    let hadPolicyWithheldKey = false;
+    const markNaturalKeyWithheld = trackNaturalWithholding
+      ? (): void => {
+          hadPolicyWithheldKey = true;
+        }
+      : undefined;
     // Indexed loop avoids allocating `[index, item]` tuples across large record arrays.
     for (let index = 0; index < source.length; index += 1) {
       const item: unknown = source[index];
@@ -1320,6 +1348,9 @@ function projectValue(
         naturalKeyFieldId,
         naturalKeyStateable: keyStateable,
         insideArray: true,
+        ...(markNaturalKeyWithheld === undefined
+          ? {}
+          : { onNaturalKeyWithheld: markNaturalKeyWithheld }),
       };
       const projectedRow = projectMembers(
         field,
@@ -1329,6 +1360,14 @@ function projectValue(
         policies,
         state,
       );
+      if (
+        !hadPolicyWithheldKey &&
+        keyColumnWithheldByPolicy &&
+        naturalKeyFieldId !== undefined &&
+        !Object.hasOwn(projectedRow, naturalKeyFieldId)
+      ) {
+        hadPolicyWithheldKey = true;
+      }
       items.push(projectedRow);
       if (naturalRows?.exportedRows !== undefined) {
         naturalRows.exportedRows.push(
@@ -1340,20 +1379,19 @@ function projectValue(
         if (id !== undefined) exportedIds.push(id);
       }
     }
-    // A natural array is reconciled row by key, so a body whose rows carry no unique key names no
-    // held row: admission would either replace the server's rows or refuse the body. A row loses
-    // the key here when the projection may not carry it (an unreadable column, a hidden `exclude`
-    // key, a redacted key, an undetermined writer), and omitting just that member is what makes
-    // the list unaddressable. Withhold the whole array and record it, exactly as a nested
-    // assigned replacement is withheld, so the writable body stays one admission can merge. The
-    // answer is read from the rows this walk actually built, through the addressing authority
-    // admission reconciles by, so the two doors cannot disagree about which list names its rows.
-    if (
-      policies.writableOnly &&
-      field.rowKey?.mode === 'natural' &&
-      addressingOfItems(field, items, undefined).outcome !== 'addressed'
-    ) {
+    // A natural array is reconciled row by key, so when policy or projection withholding removes
+    // a row's key (an unreadable column, a hidden `exclude` key, a redacted key, or an undecided
+    // key writer), withhold the whole array and roll back inner withheld entries so admission
+    // preserves the held rows. Genuine user-entered duplicate or blank writable keys stay in
+    // `items` so `rowIdentity` reports `unresolved` and admission/validation refuses them.
+    if (trackNaturalWithholding && hadPolicyWithheldKey) {
       state.signatures.length = signatureCount;
+      if (withheldSnapshot !== undefined && publicWithheldSnapshot !== undefined) {
+        state.withheld.clear();
+        for (const [key, entry] of withheldSnapshot) state.withheld.set(key, entry);
+        state.publicWithheld.clear();
+        for (const key of publicWithheldSnapshot) state.publicWithheld.add(key);
+      }
       recordWithheld(state, ref, rowContext);
       return OMITTED;
     }

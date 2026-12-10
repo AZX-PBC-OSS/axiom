@@ -109,8 +109,8 @@ export function evaluateItemRule(
         rule,
         field,
         array.value,
+        read.rowKeys,
         addressing.rowKey,
-        rowIdentityStateable(state, field, addressing.rowKey),
       ),
     };
   }
@@ -249,22 +249,38 @@ function duplicateRowResults(
   rule: CompiledRule,
   field: CompiledField,
   items: readonly WireValue[],
+  readRowKeys: readonly (string | number)[] | undefined,
   rowKey: string | number,
-  keyStateable: boolean,
 ): readonly RuleResult[] {
   const manifest = state.reader.index.assignedRowKeys?.(field.fieldId);
+  const resolvedKeys: (string | number | undefined)[] = [];
   const counts = new Map<string, number>();
   for (let index = 0; index < items.length; index += 1) {
-    const key = rowKeyOfItem(field, items, index, manifest);
+    const key = readRowKeys?.[index] ?? rowKeyOfItem(field, items, index, manifest);
+    resolvedKeys.push(key);
     if (key === undefined) continue;
     const token = rowKeyToken(key);
     counts.set(token, (counts.get(token) ?? 0) + 1);
   }
-  // A key the device may not state must not be spelled by the result or its diagnostic
-  // (`ACCESS-7.1.6`): a masked, hidden, redacted or `write_only` natural key would otherwise leak
-  // through the row the rule names. The duplicate is still reported — once against the array,
-  // with no key.
-  if (!keyStateable) {
+  // A key the device may not state must not be spelled by any result or diagnostic
+  // (`ACCESS-1.3.4`, `ACCESS-7.1.6`). Check every offending duplicate key rather than only the
+  // first: a visible duplicate ahead of a session-written `write_only` or lifted `masked`
+  // duplicate must never leak the later key.
+  let allStateable = rowIdentityStateable(state, field, rowKey);
+  if (allStateable) {
+    const checked = new Set<string>();
+    for (const key of resolvedKeys) {
+      if (key === undefined) continue;
+      const token = rowKeyToken(key);
+      if ((counts.get(token) ?? 0) < 2 || checked.has(token)) continue;
+      checked.add(token);
+      if (!rowIdentityStateable(state, field, key)) {
+        allStateable = false;
+        break;
+      }
+    }
+  }
+  if (!allStateable) {
     recordDiagnostic(state, 'ROW_IDENTITY', {
       ruleId: rule.ruleId,
       fieldId: field.fieldId,
@@ -283,10 +299,10 @@ function duplicateRowResults(
   }
   state.evaluator.ensureDecisionRoom(Math.max(1, duplicateCount), 'item rule');
   const results: RuleResult[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const key = rowKeyOfItem(field, items, index, manifest);
+  for (let index = 0; index < resolvedKeys.length; index += 1) {
+    const key = resolvedKeys[index];
     if (key === undefined || (counts.get(rowKeyToken(key)) ?? 0) < 2) continue;
-    bindRow(state, key, keyStateable);
+    bindRow(state, key, true);
     try {
       recordDiagnostic(state, 'ROW_IDENTITY', {
         ruleId: rule.ruleId,
@@ -308,7 +324,7 @@ function duplicateRowResults(
   // one from the same items. If they ever disagree the loop is the answer, so this member is
   // only asserted against the authority by the contract test.
   if (results.length === 0 && rowKey !== undefined) {
-    bindRow(state, rowKey, keyStateable);
+    bindRow(state, rowKey, true);
     try {
       recordDiagnostic(state, 'ROW_IDENTITY', {
         ruleId: rule.ruleId,

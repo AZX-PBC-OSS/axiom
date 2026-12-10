@@ -2889,4 +2889,76 @@ describe('a visibility exclusion withholds delivery', () => {
     ]);
     expect(state.verdict).toBe('UNDETERMINED');
   });
+
+  it('never discloses a row-redacted natural key through optionAvailability or readiness', () => {
+    const secretKey = 'SECRET-OPT-KEY-7b2';
+    const rowsField: CompiledField = {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_key' },
+      fields: [
+        { fieldId: 'f_key', primitive: 'string', control: 'text' },
+        {
+          fieldId: 'f_choice',
+          primitive: 'string',
+          control: 'select',
+          options: [
+            { code: 'a', labelKey: 'msg.a', availableWhen: boolean(false) },
+            { code: 'b', labelKey: 'msg.b' },
+          ],
+        },
+      ],
+    };
+    const snapshot = evaluateForm(schema([rowsField], []), {
+      values: {
+        f_rows: [
+          { f_key: secretKey, f_choice: 'a' },
+          { f_key: 'visible-row', f_choice: 'a' },
+        ],
+      },
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      redacted: [{ fieldId: 'f_key', rowKey: secretKey }],
+    });
+    expect([...snapshot.optionAvailability.keys()].join(',')).not.toContain(secretKey);
+
+    const state = describeFormState(schema([rowsField], []), {
+      values: {
+        f_rows: [
+          { f_key: secretKey, f_choice: 'a' },
+          { f_key: 'visible-row', f_choice: 'a' },
+        ],
+      },
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      redacted: [{ fieldId: 'f_key', rowKey: secretKey }],
+    });
+    expect(JSON.stringify(state)).not.toContain(secretKey);
+
+    // Row-scoped session-written write_only natural key passes the list read and must still be
+    // withheld by per-row stateability in RowScopes.build without disclosing the key.
+    const rowWriteOnlyInput = {
+      values: {
+        f_rows: [
+          { f_key: secretKey, f_choice: 'a' },
+          { f_key: 'visible-row', f_choice: 'a' },
+        ],
+      },
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' as const },
+        { fieldId: 'f_key', access: 'read_write' as const },
+        { fieldId: 'f_key', rowKey: secretKey, access: 'write_only' as const },
+        { fieldId: 'f_choice', access: 'read_write' as const },
+      ],
+      sessionWrites: [{ fieldId: 'f_key', rowKey: secretKey }],
+    };
+    const writeOnlySnapshot = evaluateForm(schema([rowsField], []), rowWriteOnlyInput);
+    expect([...writeOnlySnapshot.optionAvailability.keys()].join(',')).not.toContain(secretKey);
+    const writeOnlyState = describeFormState(schema([rowsField], []), rowWriteOnlyInput);
+    expect(
+      writeOnlyState.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows,
+    ).toEqual([]);
+    expect(writeOnlyState.fields.find((field) => field.fieldId === 'f_choice')?.rows).toEqual([]);
+    expect(JSON.stringify(writeOnlyState.report)).not.toContain(secretKey);
+    expect(JSON.stringify(writeOnlyState.blockers)).not.toContain(secretKey);
+    expect(JSON.stringify(writeOnlyState.undeterminedChecks)).not.toContain(secretKey);
+  });
 });

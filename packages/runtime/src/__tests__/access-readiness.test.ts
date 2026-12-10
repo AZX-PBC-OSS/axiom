@@ -1271,6 +1271,95 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     expect(state.verdict).toBe('SUBMIT');
   });
 
+  it.each([
+    { label: 'masked key', overlay: overlayOf({ f_row_key: 'masked' }) },
+    { label: 'write_only key', overlay: overlayOf({ f_row_key: 'write_only' }) },
+    { label: 'hidden key', overlay: overlayOf({ f_row_key: 'hidden' }) },
+    {
+      label: 'redacted key',
+      overlay: overlayOf({}),
+      redacted: [{ fieldId: 'f_row_key', rowKey: 'SECRET-KEY-441' }],
+    },
+  ] as const)(
+    'blocks missing or null required cells in an unquotable natural-key array without disclosing the key: $label',
+    ({ overlay, ...rest }) => {
+      const secretKey = 'SECRET-KEY-441';
+      const compiled = schema(ROW_FIELDS, [itemRule('r_row_required', 'required', 'f_qty', TRUE)]);
+      for (const row of [{ f_row_key: secretKey }, { f_row_key: secretKey, f_qty: null }]) {
+        const state = describeFormState(compiled, {
+          values: { f_rows: [row] },
+          overlay,
+          ...('redacted' in rest ? { redacted: rest.redacted } : {}),
+        });
+        expect(state.verdict).toBe('BLOCKED');
+        expect(state.blockers).toEqual([
+          {
+            kind: 'required',
+            fieldId: 'f_qty',
+            messageKey: 'm.r_row_required',
+          },
+        ]);
+        expect(state.undeterminedChecks).toEqual([]);
+        expect(JSON.stringify(state)).not.toContain(secretKey);
+      }
+    },
+  );
+
+  it('folds deferred, undetermined, and hidden rows for an unquotable natural-key required rule without disclosing keys', () => {
+    const secretKey = 'SECRET-KEY-882';
+    const compiled = schema(ROW_FIELDS, [itemRule('r_row_required', 'required', 'f_qty', TRUE)]);
+
+    // A non-fillable read_only missing cell is a server handoff, not a blocker.
+    const deferred = describeFormState(compiled, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      overlay: overlayOf({ f_row_key: 'write_only', f_qty: 'read_only' }),
+    });
+    expect(deferred.verdict).toBe('SUBMIT');
+    expect(deferred.hasDeferredChecks).toBe(true);
+    expect(deferred.blockers).toEqual([]);
+    expect(deferred.undeterminedChecks).toEqual([]);
+    expect(JSON.stringify(deferred)).not.toContain(secretKey);
+
+    // An undecided computed target leaves the required presence undetermined without disclosing the key.
+    const computedSchema = schema(ROW_FIELDS, [
+      {
+        ruleId: 'r_compute_note',
+        kind: 'compute',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_note',
+        evaluateOn: 'client',
+        expr: path('$it.f_qty'),
+      },
+      itemRule('r_row_required', 'required', 'f_note', TRUE),
+    ]);
+    const undecided = describeFormState(computedSchema, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      overlay: overlayOf({ f_row_key: 'write_only' }),
+    });
+    expect(undecided.verdict).toBe('UNDETERMINED');
+    expect(undecided.blockers).toEqual([]);
+    expect(undecided.undeterminedChecks).toEqual([
+      { kind: 'required', fieldId: 'f_note', messageKey: 'm.r_row_required' },
+    ]);
+    expect(JSON.stringify(undecided)).not.toContain(secretKey);
+
+    // A hidden row is excluded from the requirement fold.
+    const hiddenRow = describeFormState(compiled, {
+      values: { f_rows: [{ f_row_key: secretKey }] },
+      access: [
+        { fieldId: 'f_rows', access: 'read_write' },
+        { fieldId: 'f_row_key', access: 'write_only' },
+        { fieldId: 'f_qty', access: 'read_write' },
+        { fieldId: 'f_qty', rowKey: secretKey, access: 'hidden' },
+      ],
+    });
+    expect(hiddenRow.verdict).toBe('SUBMIT');
+    expect(hiddenRow.blockers).toEqual([]);
+    expect(hiddenRow.undeterminedChecks).toEqual([]);
+    expect(JSON.stringify(hiddenRow)).not.toContain(secretKey);
+  });
+
   it('blocks on a later row failure when no natural key may be stated', () => {
     const compiled = schema(ROW_FIELDS, [
       itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),

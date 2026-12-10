@@ -364,7 +364,9 @@ export function addressingOfReadRows(
 ): ArrayAddressing {
   const identity = rowIdentityOf(field);
   if (identity === undefined) return { outcome: 'unsupported', reason: 'unkeyed' };
-  return rowsOfKeys(items, identity, (position) => rowKeys[position]).answer;
+  const { answer, positions } = rowsOfKeys(items, identity, (position) => rowKeys[position]);
+  POSITIONS.set(answer, positions);
+  return answer;
 }
 
 /**

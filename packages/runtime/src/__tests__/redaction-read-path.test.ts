@@ -191,4 +191,58 @@ describe('a redacted value on the read path', () => {
     const readable = submissionVerdict(compiled, { values: { ...INPUT.values } });
     expect(readable.outcome).toBe('SUBMIT');
   });
+
+  it('defers a whole-container array read when a row-scoped natural key is redacted and never discloses the key', () => {
+    const secretKey = 'SECRET-WHOLE-READ-KEY-9e1';
+    const arraySchema: CompiledSchema = {
+      schemaId: 'row_redacted_natural_key_whole_read',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_count',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.count',
+          expr: {
+            kind: 'compare',
+            op: '>',
+            args: [
+              { kind: 'call', op: 'len', args: [path('f_rows')] },
+              { kind: 'literal', domain: 'integer', value: 0 },
+            ],
+          },
+        },
+      ],
+    };
+    const report = evaluate(
+      arraySchema,
+      {
+        values: {
+          f_rows: [
+            { f_key: secretKey, f_qty: 1 },
+            { f_key: 'visible', f_qty: 2 },
+          ],
+        },
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+        redacted: [{ fieldId: 'f_key', rowKey: secretKey }],
+      },
+      { tier: 'client' },
+    );
+    expect(report.rules[0]?.status).toBe('DEFERRED');
+    expect(JSON.stringify(report)).not.toContain(secretKey);
+  });
 });
