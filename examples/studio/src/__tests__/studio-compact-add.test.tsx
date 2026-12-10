@@ -104,9 +104,10 @@ describe('the compact shell', () => {
     expect(added?.getAttribute('data-path')?.startsWith(`${lastPagePath}.`)).toBe(true);
   });
 
-  // One whole-app journey per shape, and each insert recompiles the draft: the default five
-  // seconds is a limit on the editor's speed rather than on the contract this case states.
-  const everyShape = 30_000;
+  // One whole-app journey per shape, each recompiling the draft: a hang guard, not a latency
+  // budget. The journeys take about 16 s under V8 coverage on an idle host, so the bound sits
+  // well above any observed run and a loaded runner reports a real hang instead of a timeout.
+  const everyShape = 180_000;
 
   it(
     'offers and inserts every question shape the tray declares',

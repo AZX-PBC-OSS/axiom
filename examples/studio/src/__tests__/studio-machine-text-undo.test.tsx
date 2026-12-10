@@ -47,6 +47,10 @@ function translateFirstRow(text: string): void {
 }
 
 describe('the copied-text ledger', () => {
+  // A hang guard, not a latency budget: the 28 translation + blur + compile cycles take about 9 s
+  // under V8 coverage on an idle host, and a shared runner overshot 30 s while the same case
+  // finished in 9 s alone. Well above any observed run, so a loaded runner reports a real hang
+  // instead of a timeout.
   it('keeps the copied row a translator’s undo puts back, so the gate still refuses it', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /^Intake request/u }));
@@ -84,5 +88,5 @@ describe('the copied-text ledger', () => {
     expect(document.querySelector('[data-check="machine"]')?.getAttribute('data-state')).toBe(
       'pass',
     );
-  }, 30_000); // Hang guard for 28 full Studio translation + blur + compile cycles under V8 coverage.
+  }, 180_000);
 });

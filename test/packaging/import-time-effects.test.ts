@@ -158,6 +158,17 @@ describe('a module that runs at import fails the claim', () => {
     expect(effects).toMatchObject([{ statement: 'VariableDeclaration', reaches: ['process'] }]);
   });
 
+  it('rejects host work in a named function the initializer calls directly', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      ['function register() { globalThis.__axiom = {}; }', 'const registered = register();'].join(
+        '\n',
+      ),
+    );
+
+    expect(effects).toMatchObject([{ statement: 'VariableDeclaration', reaches: ['globalThis'] }]);
+  });
+
   it('accepts a named function expression’s own binding when it is invoked', () => {
     const effects = importTimeEffects(
       'dist/index.js',

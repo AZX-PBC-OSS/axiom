@@ -23,8 +23,9 @@ import { discoverBuildSurfaces } from './dist-freshness.js';
  * ECMAScript intrinsic.
  *
  * Function bodies are read only where the statement itself may run them: an immediately-invoked
- * function, or a callback handed to a call at module scope. A function the module merely stores runs
- * later, when a caller invokes it, so its body is the module's API rather than its import cost.
+ * function, a named local function called directly, or a callback handed to a call at module scope.
+ * A function the module merely stores runs later, when a caller invokes it, so its body is the
+ * module's API rather than its import cost.
  *
  * Scope is every workspace package whose manifest points an `exports`/`main` target at `dist` —
  * `discoverBuildSurfaces`, the same set the freshness gate holds, so a package that starts
@@ -76,6 +77,10 @@ const INTRINSIC_BINDINGS: ReadonlySet<string> = new Set([
   'BigInt',
   'Boolean',
   'DataView',
+  'decodeURI',
+  'decodeURIComponent',
+  'encodeURI',
+  'encodeURIComponent',
   'Error',
   'EvalError',
   'Float32Array',
@@ -84,12 +89,16 @@ const INTRINSIC_BINDINGS: ReadonlySet<string> = new Set([
   'Int16Array',
   'Int32Array',
   'Int8Array',
+  'isFinite',
+  'isNaN',
   'JSON',
   'Map',
   'Math',
   'NaN',
   'Number',
   'Object',
+  'parseFloat',
+  'parseInt',
   'Promise',
   'Proxy',
   'RangeError',
@@ -415,9 +424,9 @@ function varFunctionsInside(value: unknown, into: Map<string, SyntaxNode>): void
  * The walk follows the expression a declaration evaluates — an initializer, an exported expression
  * — and reads every identifier in it that the module neither declares nor imports and that is not
  * an ECMAScript intrinsic. A function body is read only where the statement may run it: an
- * immediately-invoked function, or a callback handed to a call at module scope, whether that
- * callback is inline or a function the module declares by name. A stored function runs later, when
- * a caller invokes it, so its body is the module's API, not its import cost. An object or class
+ * immediately-invoked function, a named local call, or a callback handed to a call at module scope,
+ * whether that callback is inline or a function the module declares by name. A stored function runs
+ * later, when a caller invokes it, so its body is the module's API, not its import cost. An object or class
  * method is read the same way: its body waits for a caller, but a computed key is evaluated when
  * the literal or the class is made, and a class's `extends` expression is too.
  */
@@ -564,8 +573,23 @@ function reachedHostBindings(
       case 'OptionalCallExpression':
       case 'NewExpression': {
         const callee = value['callee'];
-        if (isSyntaxNode(callee) && isFunction(callee)) visitFunction(callee, scope, visit);
-        else visit(callee, scope);
+        const called =
+          isSyntaxNode(callee) &&
+          callee['type'] === 'Identifier' &&
+          typeof callee['name'] === 'string'
+            ? scope.functions.get(callee['name'])
+            : undefined;
+        if (isSyntaxNode(callee) && isFunction(callee)) {
+          visitFunction(callee, scope, visit);
+        } else if (called !== undefined && !runningFunctions.has(called)) {
+          // A named local call runs now just as an IIFE does; its declaration being in scope is
+          // not evidence that its body is pure.
+          runningFunctions.add(called);
+          visitFunction(called, scope, visit);
+          runningFunctions.delete(called);
+        } else {
+          visit(callee, scope);
+        }
         for (const argument of nodes(value['arguments'])) {
           // A callback may be invoked while the module loads; anything else is only read. A named
           // callback is the same code as an inline one, and the active set makes recursion finite.

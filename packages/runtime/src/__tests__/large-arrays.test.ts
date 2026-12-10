@@ -52,7 +52,9 @@ const SCHEMA: CompiledSchema = {
 };
 
 describe('a legal row count above the argument limit', () => {
-  it('reports one result per row instead of overflowing the stack', { timeout: 60_000 }, () => {
+  // A hang guard, not a latency budget: 140,000 rows take about 23 s and 42 s under V8 coverage on
+  // an idle host, so a 60 s bound reported a loaded runner as a hang.
+  it('reports one result per row instead of overflowing the stack', { timeout: 180_000 }, () => {
     const rows = 140_000;
     const values = {
       f_rows: Array.from({ length: rows }, (_, index) => ({
@@ -67,7 +69,7 @@ describe('a legal row count above the argument limit', () => {
     expect(report.diagnostics).toEqual([]);
   });
 
-  it('reflects a failing row at the same size', { timeout: 60_000 }, () => {
+  it('reflects a failing row at the same size', { timeout: 180_000 }, () => {
     const rows = 140_000;
     const values = {
       f_rows: Array.from({ length: rows }, (_, index) => ({

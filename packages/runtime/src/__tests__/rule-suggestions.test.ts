@@ -920,7 +920,9 @@ describe('a rule whose alternatives do not survive', () => {
 });
 
 describe('alternatives at a declared row scale', () => {
-  it.each([40, 67])('retains alternatives at %i conjuncts', { timeout: 30_000 }, (conjuncts) => {
+  // A hang guard, not a latency budget: 67 conjuncts over the declared row scale take about 27 s
+  // under V8 coverage on an idle host, so a 30 s bound reported a loaded runner as a hang.
+  it.each([40, 67])('retains alternatives at %i conjuncts', { timeout: 180_000 }, (conjuncts) => {
     const atLeastZero: ExprNode = {
       kind: 'compare',
       op: '>=',
@@ -989,8 +991,10 @@ describe('alternatives at a declared row scale', () => {
     }
   });
 
+  // The same hang guard as the case above: 200 conjuncts over the declared row scale take about
+  // 24 s under V8 coverage on an idle host.
   it('reports a budget refusal instead of silently dropping an alternative', {
-    timeout: 30_000,
+    timeout: 180_000,
   }, () => {
     const predicate: ExprNode = {
       kind: 'and',

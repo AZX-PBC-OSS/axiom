@@ -117,15 +117,30 @@ function storedDraft(): Readonly<Record<string, unknown>> | undefined {
     : undefined;
 }
 
+/**
+ * Waits for the write that carries an edit, not merely for an entry.
+ *
+ * The mount autosave writes the freshly opened template 400 ms after the page appears, so on a
+ * loaded host that write can land before the author's first edit is applied. Waiting only for "a
+ * draft exists" is then satisfied by the pre-edit entry, and the reload asserts against a draft
+ * the edit never reached. Waiting for the edit's own bytes and dirty bit is the durability the
+ * reload cases actually need.
+ */
+async function waitForDurableEdit(text: string): Promise<void> {
+  await waitFor(() => {
+    const stored = storedDraft();
+    expect(stored?.['dirty']).toBe(true);
+    expect(JSON.stringify(stored?.['document'])).toContain(text);
+  });
+}
+
 describe('the unsaved draft', () => {
   it('restores the document, the template and the editor tab after a reload', async () => {
     const first = render(<App />);
     openTemplate();
     await editSourceText('Reviewer note');
 
-    await waitFor(() => {
-      expect(hasDraft()).toBe(true);
-    });
+    await waitForDurableEdit('Reviewer note');
     first.unmount();
     cleanup();
 
@@ -148,9 +163,7 @@ describe('the unsaved draft', () => {
     const first = render(<App />);
     openTemplate();
     await editSourceText('Reviewer note');
-    await waitFor(() => {
-      expect(hasDraft()).toBe(true);
-    });
+    await waitForDurableEdit('Reviewer note');
     first.unmount();
     cleanup();
 
@@ -173,9 +186,7 @@ describe('the unsaved draft', () => {
     const first = render(<App />);
     openTemplate();
     await editSourceText('My work');
-    await waitFor(() => {
-      expect(hasDraft()).toBe(true);
-    });
+    await waitForDurableEdit('My work');
     first.unmount();
     cleanup();
 
@@ -197,9 +208,7 @@ describe('the unsaved draft', () => {
     render(<App />);
     openTemplate();
     await editSourceText('Reviewer note');
-    await waitFor(() => {
-      expect(hasDraft()).toBe(true);
-    });
+    await waitForDurableEdit('Reviewer note');
 
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Settings' }), {
       pointerType: 'mouse',
@@ -318,11 +327,7 @@ describe('the unsaved draft', () => {
       expect(document.querySelector('[data-dirty]')?.getAttribute('data-dirty')).toBe('true');
     });
     // The debounce is the durability: wait for the write that carries the edit and the dirty bit.
-    await waitFor(() => {
-      const stored = storedDraft();
-      expect(stored?.['dirty']).toBe(true);
-      expect(JSON.stringify(stored?.['document'])).toContain('A later correction');
-    });
+    await waitForDurableEdit('A later correction');
     first.unmount();
     cleanup();
 

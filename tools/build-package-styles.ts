@@ -34,6 +34,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse as parseCss } from 'postcss';
 import { isEntryPoint, repoRootFrom } from './cli.js';
 
 /** The one file that owns the `--ax-*` token contract. */
@@ -46,10 +47,19 @@ const FORBIDDEN_TOKEN_COPY = 'packages/form-builder/src/styles/tokens.css';
 export type SheetInvariant =
   /** Every `--ax-*` custom property the named file declares must appear in the sheet. */
   | { readonly kind: 'carries-tokens'; readonly source: string }
-  /** The sheet must match this selector or declaration pattern. */
-  | { readonly kind: 'states'; readonly pattern: RegExp }
+  /** The sheet must match this selector or declaration-property pattern. */
+  | {
+      readonly kind: 'states';
+      readonly subject: 'selector' | 'declaration';
+      readonly pattern: RegExp;
+    }
   /** The sheet must not match this pattern, and `because` says why the door refuses it. */
-  | { readonly kind: 'refuses'; readonly pattern: RegExp; readonly because: string };
+  | {
+      readonly kind: 'refuses';
+      readonly subject: 'selector' | 'declaration';
+      readonly pattern: RegExp;
+      readonly because: string;
+    };
 
 /** One published stylesheet: the file that owns it and the file the manifest names. */
 export interface SheetBuild {
@@ -80,15 +90,17 @@ export const SHEETS: readonly SheetBuild[] = [
     // The token-free door: it ships component rules only, so a host that owns its own `:root`
     // cannot receive a second cascade root or a duplicate token declaration from it.
     invariants: [
-      { kind: 'states', pattern: /\.axb-rule-builder(?![\w-])/u },
+      { kind: 'states', subject: 'selector', pattern: /\.axb-rule-builder(?![\w-])/u },
       {
         kind: 'refuses',
+        subject: 'selector',
         pattern: /:root\b/u,
         because: 'this door is token-free: the host owns the cascade root',
       },
       {
         kind: 'refuses',
-        pattern: /--ax-[a-z0-9-]+\s*:/u,
+        subject: 'declaration',
+        pattern: /^--ax-[a-z0-9-]+$/u,
         because: 'this door is token-free: the host owns every token declaration',
       },
     ],
@@ -100,9 +112,9 @@ export const SHEETS: readonly SheetBuild[] = [
     // The contract's spine: a host styles a dark scheme and a keyboard focus ring, so a token
     // file that lost either block would still be one file and still be the wrong one.
     invariants: [
-      { kind: 'states', pattern: /\[data-ax-scheme="dark"\]/u },
-      { kind: 'states', pattern: /--ax-focus-ring\s*:/u },
-      { kind: 'states', pattern: /--ax-fg-on-accent\s*:/u },
+      { kind: 'states', subject: 'selector', pattern: /\[data-ax-scheme="dark"\]/u },
+      { kind: 'states', subject: 'declaration', pattern: /^--ax-focus-ring$/u },
+      { kind: 'states', subject: 'declaration', pattern: /^--ax-fg-on-accent$/u },
     ],
   },
   {
@@ -115,44 +127,52 @@ export const SHEETS: readonly SheetBuild[] = [
 
 /** Every `--ax-*` custom property one stylesheet declares, in file order. */
 function tokenDeclarationsOf(text: string): readonly string[] {
-  return [...text.matchAll(/^\s*(--ax-[a-z0-9-]+)\s*:/gmu)].flatMap((match) =>
-    match[1] === undefined ? [] : [match[1]],
-  );
+  const tokens: string[] = [];
+  parseCss(text).walkDecls(/^--ax-[a-z0-9-]+$/u, (declaration) => {
+    tokens.push(declaration.prop);
+  });
+  return tokens;
 }
 
 function assertNever(value: never): never {
   throw new Error(`unhandled stylesheet invariant: ${JSON.stringify(value)}`);
 }
 
-/** Whether the sheet declares this already-narrowed `--ax-*` token name. */
-function declaresToken(text: string, token: string): boolean {
-  return new RegExp(`^\\s*${token}\\s*:`, 'mu').test(text);
-}
-
 /** The promises one built sheet breaks, empty when its door's contract holds. */
 export function sheetProblems(root: string, sheet: SheetBuild, text: string): readonly string[] {
   const where = `${sheet.package}/${sheet.output}`;
   const problems: string[] = [];
+  // PostCSS supplies real selector and declaration nodes. A comment or a string value cannot
+  // impersonate either one and satisfy a door's contract.
+  const syntax = parseCss(text);
+  const selectors: string[] = [];
+  syntax.walkRules((rule) => {
+    selectors.push(rule.selector);
+  });
+  const declarations = new Set<string>();
+  syntax.walkDecls((declaration) => {
+    declarations.add(declaration.prop);
+  });
   for (const invariant of sheet.invariants) {
     switch (invariant.kind) {
       case 'carries-tokens': {
         const tokens = readFileSync(path.join(root, invariant.source), 'utf8');
         for (const token of tokenDeclarationsOf(tokens)) {
-          if (declaresToken(text, token)) continue;
+          if (declarations.has(token)) continue;
           problems.push(
             `${where} does not carry ${token}, which ${invariant.source} declares; the published stylesheet has lost part of the canonical token contract`,
           );
         }
         break;
       }
-      case 'states': {
-        if (!invariant.pattern.test(text)) {
+      case 'states':
+      case 'refuses': {
+        const candidates = invariant.subject === 'selector' ? selectors : [...declarations];
+        const present = candidates.some((candidate) => invariant.pattern.test(candidate));
+        if (invariant.kind === 'states' && !present) {
           problems.push(`${where} does not state ${String(invariant.pattern)}`);
         }
-        break;
-      }
-      case 'refuses': {
-        if (invariant.pattern.test(text)) {
+        if (invariant.kind === 'refuses' && present) {
           problems.push(`${where} matches ${String(invariant.pattern)}: ${invariant.because}`);
         }
         break;

@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
  * A hang guard for the licence scanner child, never a latency budget.
  *
  * The assertions here read what the child printed or the exit code it returned; none
- * compares elapsed time. The default 5 s per-test budget is a machine-speed claim this
- * file does not mean to make.
+ * compares elapsed time. A short per-test budget is a machine-speed claim this file does
+ * not mean to make.
  */
 vi.setConfig({ testTimeout: 120_000 });
 

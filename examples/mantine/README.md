@@ -49,13 +49,12 @@ into a scratch directory outside the repository, removes it on every exit path, 
 1. **The module graph.** Rollup's `chunk.modules` — the bundler's own list of every module it
    read, which a minifier cannot drop — carries only `@azx-pbc/axiom-react` and
    `@azx-pbc/axiom-runtime` among the Axiom packages.
-2. **The bytes.** The emitted JavaScript and CSS name no `radix`, no `lucide`, no
-   `axiom-form-builder`, no `@azx-pbc/axiom-web` and no `--ax-` theme token, and the build emitted
-   both JavaScript and CSS.
+2. **The bytes.** The emitted JavaScript and CSS name no `axiom-form-builder`, no
+   `@azx-pbc/axiom-web` and no `--ax-` theme token, and the build emitted both JavaScript and CSS.
 
 `examples/mantine/package.json` declares the two headless packages and nothing from Axiom's UI
 layer; `pnpm architecture:check` holds those Axiom edges to the layer policy, and the bundle proof
-refuses Radix or Lucide markers in the emitted bytes.
+refuses Radix or Lucide modules in the module graph even when the minified bytes never name them.
 
 ## The app on one screen
 

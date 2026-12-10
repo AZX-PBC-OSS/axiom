@@ -1021,6 +1021,8 @@ describe('JSON dataset bounds', () => {
     );
   }
 
+  // A hang guard, not a latency budget: the JSON 16 MiB round trip takes about 15 s under V8
+  // coverage on an idle host, so a 30 s bound reported a loaded runner as a hang.
   it('refuses JSON text over 16 MiB with DATASET_BOUNDS before parsing JSON', () => {
     // Deliberately malformed JSON text past 16 MiB proves the byte ceiling fires before the JSON
     // parser runs (emitting DATASET_BOUNDS rather than JSON_INGEST_ERROR).
@@ -1062,7 +1064,7 @@ describe('JSON dataset bounds', () => {
         detail: detailContaining('at byte 16777217'),
       }),
     ]);
-  }, 30_000);
+  }, 180_000);
 
   it('accepts 30,000 and 50,000 JSON lookup rows and refuses row 50,001 with DATASET_BOUNDS', () => {
     expect(

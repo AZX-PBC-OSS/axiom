@@ -35,7 +35,7 @@ build could have diverged from. That is the rule every other package already fol
 | `pnpm format:check`                                    | 0    | biome, whole repository                                                                                                                                                                 |
 | `pnpm dist:check`                                      | 0    | 8 built packages match their sources                                                                                                                                                    |
 | `pnpm test`                                            | 0    | root Vitest suite plus mounted native lane                                                                                                                                              |
-| `pnpm coverage`                                        | —    | the current root run has not completed; the native lane returned 0; see the coverage block below                                                                                        |
+| `pnpm coverage`                                        | 0    | both passes: root 87.99 / 81.63 / 94.86 / 90.72 % and native 92.43 / 85.50 / 95.95 / 93.72 %, every floor met                                                                           |
 | `pnpm mutation`                                        | 0    | 149 mutants across 3 expression modules, 143 killed (95.97% total, break 95.9)                                                                                                          |
 | `pnpm deadcode:check`                                  | 0    | knip reports nothing                                                                                                                                                                    |
 | `pnpm dependencies:check`                              | 0    | 7 pinned dependencies resolve as verified and 1 forbidden name exists nowhere                                                                                                           |
@@ -77,7 +77,7 @@ suites are added or retired; the exit code is the claim):
 
 ```
  Test Files  925 passed (925)
-      Tests  20499 passed (20499)
+      Tests  20495 passed (20495)
 ```
 
 The native lane runs after it, as `pnpm test` does:
@@ -91,18 +91,24 @@ Exit 0. The suite covers the runtime, compiler, React bindings, web renderer, na
 builder, form-builder, umbrella composition, all eight packages' packaging gates, the corpus, the
 security and robustness suites and the example applications.
 
-The coverage baseline measured on the 2026-12-09 change tree and enforced by
-`vitest.config.ts` and `examples/mobile-rn-expo/vitest.config.mts`. The native row was re-measured
-after the suite retirements and is unchanged. The root row is the last complete coverage run, not
-a measurement of the current tree; a current `pnpm coverage` run remains required:
+The coverage measurement of record, printed by `pnpm coverage` on this tree, which
+`vitest.config.ts` and `examples/mobile-rn-expo/vitest.config.mts` enforce. Every row is that run:
+the root pass measured 925 files / 20,495 cases in 971.5 s and the device lane 20 files / 466 cases
+in 154.3 s, both exited 0, and each row below is that run's own report — the two lanes' summaries
+as printed, the three per-package rows from the root pass's `coverage/lcov.info`. The lane runs a
+bounded worker count (6 in the root pass, 4 in the device lane, stated in `package.json`'s
+`coverage` script), so a per-case hang guard is a property of the case's own cost rather than of
+how many files this machine ran at once: the same tree measured 419.6 s and 55.4 s with the host
+near idle, with these same percentages, and both runs stay well inside the 1800 s the release gate
+allows:
 
 | Scope                      | Statements | Branches | Functions | Lines  | Enforced floor (L / F / B / S) |
 | -------------------------- | ---------- | -------- | --------- | ------ | ------------------------------ |
-| Global (root pass)         | 87.99%     | 81.62%   | 94.86%    | 90.72% | 88.5 / 92.8 / 80.3 / 85.8      |
+| Global (root pass)         | 87.99%     | 81.63%   | 94.86%    | 90.72% | 88.5 / 92.8 / 80.3 / 85.8      |
 | Native component lane      | 92.43%     | 85.50%   | 95.95%    | 93.72% | 92.2 / 94.4 / 83.6 / 91.0      |
-| `packages/runtime/src/**`  |            | 85.15%   | 98.08%    | 93.63% | 93.0 / 97.0 / 84.0             |
-| `packages/compiler/src/**` |            | 76.30%   | 89.36%    | 85.25% | 83.7 / 87.8 / 74.8             |
-| `packages/builder/src/**`  |            | 84.61%   | 96.71%    | 93.33% | 91.8 / 95.2 / 83.1             |
+| `packages/runtime/src/**`  |            | 85.18%   | 98.29%    | 93.77% | 93.0 / 97.0 / 84.0             |
+| `packages/compiler/src/**` |            | 75.03%   | 87.95%    | 84.19% | 83.7 / 87.8 / 74.8             |
+| `packages/builder/src/**`  |            | 86.43%   | 97.33%    | 94.36% | 91.8 / 95.2 / 83.1             |
 
 `pnpm coverage` runs a second pass immediately after the root pass (`examples/mobile-rn-expo/vitest.config.mts`)
 to measure the React Native component modules of `@azx-pbc/axiom-native` (`capture.js`,
@@ -110,9 +116,11 @@ to measure the React Native component modules of `@azx-pbc/axiom-native` (`captu
 `theme.js`, `render/layout.js`, `render/tree.js`, and `render/viewport.js`), while pure native
 modules (`copy.js`, `timeslot.js`, `render/native.js`) are measured in the root pass. The module
 set is `tools/native-coverage.ts`, which both configurations read, so the root lane's exclusions
-and the device lane's inclusions cannot drift apart. The counters move by a few units between runs because the suite shuffles cases and the
-property tests draw fresh values; floors sit at least 1.5 points below the measured baseline
-(never lowered where an earlier floor was tighter).
+and the device lane's inclusions cannot drift apart. The counters move by a few units between runs
+because the suite shuffles cases and the property tests draw fresh values; every floor sits where
+`vitest.config.ts` states it — at least 1.5 points under the 0.0.1 release baseline it was derived
+from, never lowered where an earlier floor was tighter — and every row above clears it. The
+tightest is the compiler's functions floor, 0.15 points below this run's measurement.
 
 Bounded mutation testing (`pnpm mutation`, `stryker.config.mjs`) measures 149 mutants across
 `packages/runtime/src/expr/direction.ts` (90.91% total / 95.24% covered),

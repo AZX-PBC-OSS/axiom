@@ -41,6 +41,32 @@ describe('the published stylesheet invariants', () => {
     expect(problems.join('\n')).toContain('does not carry');
   });
 
+  it('refuses a canonical token that survives only in a comment', () => {
+    const problems = sheetProblems(
+      ROOT,
+      builderStyles,
+      ':root { --ax-color-fg: black; }\n/*\n--ax-focus-ring: 0 0 0 2px;\n*/',
+    );
+
+    expect(problems.join('\n')).toContain('does not carry --ax-focus-ring,');
+  });
+
+  it('does not let string values impersonate required selectors or declarations', () => {
+    const selectorProblems = sheetProblems(
+      ROOT,
+      builderRules,
+      '.host { content: ".axb-rule-builder"; }',
+    );
+    const declarationProblems = sheetProblems(
+      ROOT,
+      builderStyles,
+      ':root { --ax-color-fg: black; content: "--ax-focus-ring:"; }',
+    );
+
+    expect(selectorProblems.join('\n')).toContain('does not state');
+    expect(declarationProblems.join('\n')).toContain('does not carry --ax-focus-ring,');
+  });
+
   it('refuses a token-free door that opens a cascade root or declares a token', () => {
     const problems = sheetProblems(
       ROOT,
