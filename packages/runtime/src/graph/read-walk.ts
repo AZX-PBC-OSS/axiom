@@ -68,6 +68,12 @@ export interface CollectedReads {
   readonly contextReads: readonly string[];
 }
 
+/** The read facts rule preparation needs, including which paths ended at each declaration. */
+export interface CollectedReadDetails extends CollectedReads {
+  /** Terminal declarations expressions read as values, excluding ancestors that only carry a path. */
+  readonly quotedFields: ReadonlySet<string>;
+}
+
 /**
  * Every record field and context root a set of expressions reads, in sorted order.
  *
@@ -88,15 +94,33 @@ export function collectReadRefs(
   index: RecordIndex,
   itemFieldId: string | undefined,
 ): CollectedReads {
+  const { reads, contextReads } = collectReadDetails(nodes, index, itemFieldId);
+  return { reads, contextReads };
+}
+
+/** The same walk, retaining terminal reads for the evidence derivation's container question. */
+export function collectReadDetails(
+  nodes: readonly ExprNode[],
+  index: RecordIndex,
+  itemFieldId: string | undefined,
+): CollectedReadDetails {
   const refs = new Map<string, ReadRef>();
   const contextRefs = new Set<string>();
-  const addSegments = (path: string, rowScoped: boolean): void => {
-    for (const segment of path.split('.')) {
-      if (segment === '') continue;
+  const quotedFields = new Set<string>();
+  const addSegments = (path: string, rowScoped: boolean, quotesValue = true): void => {
+    const segments = path.split('.').filter((segment) => segment !== '');
+    const terminal = segments.at(-1);
+    if (quotesValue && terminal !== undefined) quotedFields.add(terminal);
+    for (const segment of segments) {
       refs.set(`${rowScoped ? 'row:' : 'field:'}${segment}`, { fieldId: segment, rowScoped });
     }
   };
-  const visitPath = (path: string, binders: BinderOrigins, itemRowInScope: boolean): void => {
+  const visitPath = (
+    path: string,
+    binders: BinderOrigins,
+    itemRowInScope: boolean,
+    quotesValue = true,
+  ): void => {
     const segments = path.split('.');
     const head = segments[0] ?? '';
     const rest = segments.slice(1);
@@ -113,7 +137,9 @@ export function collectReadRefs(
       // the binder's own segments carry the row a row-scoped read belongs to. A neighbour binder
       // (`$prev`/`$next`) reads another row's member, and that row's key is not knowable
       // statically, so the read is reported unkeyed rather than against the wrong row.
-      addSegments(origin, false);
+      // The array a binder iterates is the source of the member reads, not necessarily a value
+      // the expression quotes whole. A direct read of that array elsewhere still marks it below.
+      addSegments(origin, false, false);
       const rowScoped = itemRowInScope && head === '$it' && origin === itemFieldId;
       if (rest.length === 0) {
         // A bare row binder reads every member the row carries, including computed members.
@@ -136,7 +162,7 @@ export function collectReadRefs(
       contextRefs.add(path);
       return;
     }
-    addSegments(path, false);
+    addSegments(path, false, quotesValue);
   };
   const visit = (node: ExprNode, binders: BinderOrigins, itemRowInScope: boolean): void => {
     if (typeof node !== 'object' || node === null) {
@@ -152,7 +178,13 @@ export function collectReadRefs(
         for (const item of node.items) visit(item, binders, itemRowInScope);
         return;
       case 'comprehension': {
-        visit(node.source, binders, itemRowInScope);
+        // A bare source path is iterated, not quoted as a whole row payload. Any other source
+        // expression (for example `slice(f_rows, ...)`) consumes its own value reads normally.
+        if (node.source.kind === 'path') {
+          visitPath(node.source.path, binders, itemRowInScope, false);
+        } else {
+          visit(node.source, binders, itemRowInScope);
+        }
         const origin = sourceOrigin(node.source, binders, index);
         const inner = new Map(binders);
         for (const name of [node.binder.name, ...IMPLICIT_BINDERS]) inner.set(name, origin);
@@ -193,6 +225,7 @@ export function collectReadRefs(
         (a.rowScoped === b.rowScoped ? 0 : a.rowScoped ? -1 : 1),
     ),
     contextReads: [...contextRefs].sort(compareCodePoints),
+    quotedFields,
   };
 }
 
@@ -410,9 +443,17 @@ export function ruleExpressions(rule: CompiledRule): readonly ExprNode[] {
   return ruleExpressionSlots(rule).map((slot) => slot.node);
 }
 
+/** Every record and context read one rule's expressions make. */
+export function ruleReadDetails(
+  compiled: CompiledSchema,
+  rule: CompiledRule,
+): CollectedReadDetails {
+  return collectReadDetails(ruleExpressions(rule), schemaIndex(compiled), itemScopeOf(rule));
+}
+
 /** The record fields one rule's expressions read. */
 export function ruleReads(compiled: CompiledSchema, rule: CompiledRule): readonly ReadRef[] {
-  return collectReadRefs(ruleExpressions(rule), schemaIndex(compiled), itemScopeOf(rule)).reads;
+  return ruleReadDetails(compiled, rule).reads;
 }
 
 /** The declared context roots one rule's expressions read, in code-point order. */

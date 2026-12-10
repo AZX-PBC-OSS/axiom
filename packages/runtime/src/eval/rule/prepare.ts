@@ -1,4 +1,5 @@
-import { gateItemReads, inspectDeps, ruleReads } from '../../graph/index.js';
+import { gateItemReads, inspectDeps } from '../../graph/index.js';
+import { ruleReadDetails } from '../../graph/read-walk.js';
 import type { ReadRef } from '../../graph/index.js';
 import { pinLookup } from '../../lookup/pass.js';
 import type {
@@ -30,6 +31,8 @@ export interface PreparedSchema {
   readonly behaviorHash: string;
   readonly ruleHashes: ReadonlyMap<CompiledRule, string>;
   readonly ruleFields: ReadonlyMap<CompiledRule, readonly ReadRef[]>;
+  /** The declarations each rule reads as values, not merely as ancestors of a member path. */
+  readonly ruleQuotedFields: ReadonlyMap<CompiledRule, ReadonlySet<string>>;
   readonly gateItemFields: ReadonlyMap<GateItemDeclaration, readonly ReadRef[]>;
   readonly fieldsByPath: ReadonlyMap<string, CompiledField>;
   readonly fieldById: ReadonlyMap<string, CompiledField>;
@@ -124,9 +127,12 @@ export function prepareSchema(compiled: CompiledSchema): PreparedSchema {
   const ruleHashes = ruleHashesOf(compiled);
   const ruleById = new Map(rules.map((rule) => [rule.ruleId, rule]));
   const ruleFields = new Map<CompiledRule, readonly ReadRef[]>();
+  const ruleQuotedFields = new Map<CompiledRule, ReadonlySet<string>>();
   const gateItemFields = new Map<GateItemDeclaration, readonly ReadRef[]>();
   for (const rule of rules) {
-    ruleFields.set(rule, ruleReads(compiled, rule));
+    const details = ruleReadDetails(compiled, rule);
+    ruleFields.set(rule, details.reads);
+    ruleQuotedFields.set(rule, details.quotedFields);
     for (const item of rule.gate?.items ?? []) {
       gateItemFields.set(item, gateItemReads(compiled, rule, item));
     }
@@ -135,6 +141,7 @@ export function prepareSchema(compiled: CompiledSchema): PreparedSchema {
     behaviorHash: behaviourOf(compiled, ruleHashes).behaviorHash,
     ruleHashes,
     ruleFields,
+    ruleQuotedFields,
     gateItemFields,
     fieldsByPath,
     fieldById: fieldsById(compiled.fields),

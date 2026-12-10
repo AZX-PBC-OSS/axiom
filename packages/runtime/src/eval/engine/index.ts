@@ -31,11 +31,13 @@ import type {
   SubmissionSnapshot,
 } from '../submission.js';
 import { freezeTree, sealReport } from '../seal.js';
+import type { ExplainFieldOptions } from '../default-evidence.js';
 import { fieldKey, permitsReadOf } from '../access/projection.js';
 import { permitsUserWrite } from '../access/write.js';
 import type { FormState } from '../state/derive.js';
 import type { FormFieldState } from '../state/field-state.js';
 import { engineGraph } from './deps.js';
+import { contributionsWithPreOverrideDefaults } from './explain.js';
 import { candidateDelta, identifyBlockers } from './delta.js';
 import type { CandidateDelta } from './delta.js';
 import { rowKeysOf } from './identity.js';
@@ -169,8 +171,20 @@ export interface Engine {
   report(): EvaluationReport;
   /** The counted facts of the last committed pass, `[ENGINE-7.1.1]`. */
   lastPass(): LastPass;
-  /** The rules, hashes, provenance and witnesses behind one binding, `[ENGINE-7.1.3]`. */
-  explainField(fieldId: string, rowKey?: string | number): EngineFieldExplanation;
+  /**
+   * The rules, hashes, provenance and witnesses behind one binding, `[ENGINE-7.1.3]`.
+   *
+   * Committed contributions state the evidence the pass produced. `includePreOverrideDefaults`
+   * asks additionally for what each overridden `defaultCompute` stated by this explanation would
+   * have written before its companion override applied (`RULES-2.1.8`): those rules are evaluated
+   * once, on demand, over a fork of committed state, so a pass and its `lastPass()` pay nothing
+   * for evidence nobody read.
+   */
+  explainField(
+    fieldId: string,
+    rowKey?: string | number,
+    options?: ExplainFieldOptions,
+  ): EngineFieldExplanation;
   /** The closure a change to one field reaches, `[ENGINE-7.1.3]`. */
   inspectFieldDeps(fieldId: string): EngineFieldDeps;
   /**
@@ -1395,7 +1409,11 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
     lastPass(): LastPass {
       return state.trace;
     },
-    explainField(fieldId: string, rowKey?: string | number): EngineFieldExplanation {
+    explainField(
+      fieldId: string,
+      rowKey?: string | number,
+      options?: ExplainFieldOptions,
+    ): EngineFieldExplanation {
       const field = fieldOf(state, fieldId);
       if (rowKey !== undefined && snapshotOf(field, rowKey) === undefined) {
         // A row key that names no row of committed state is not another row's answer: the
@@ -1406,7 +1424,15 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
           fieldId,
         );
       }
-      return explainFieldOf(graph, state.contributions, sealedReport(), field, rowKey);
+      // Capture the report before evidence can call a host lookup port. Such a port may commit
+      // reentrantly; the field, contributions and hash must all describe the snapshot this call
+      // opened with rather than pairing old evidence with the newly committed report.
+      const report = sealedReport();
+      const contributions =
+        options?.includePreOverrideDefaults === true
+          ? contributionsWithPreOverrideDefaults(compiled, graph, state, input(), fieldId)
+          : state.contributions;
+      return explainFieldOf(graph, contributions, report, field, rowKey);
     },
     inspectFieldDeps(fieldId: string): EngineFieldDeps {
       declarationFor(compiled, fieldId);

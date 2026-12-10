@@ -7,7 +7,8 @@ import type { PreOverrideDefaultBase, PreOverrideDefaultEvidence } from '../defa
 import type { ReadMark } from '../denials.js';
 import { statedRowKey } from './current-row.js';
 import { writtenDeliverable } from './delivery.js';
-import { withScopedQuote } from './result.js';
+import { derivesFromWithheld } from './derivation.js';
+import { withheldReference, withScopedQuote } from './result.js';
 import type { EvaluationState } from './state.js';
 
 /**
@@ -23,9 +24,10 @@ import type { EvaluationState } from './state.js';
  *
  * Only an entry whose target is deliverable and whose expression touched nothing the report
  * must withhold states a value. The answer is conservative by construction: a default computed
- * from a masked, redacted or `write_only` binding is withheld, and that answer outranks an
- * undetermined result or a refusal, because a value derived from a value the report may not
- * quote is itself one it may not quote.
+ * from a masked, redacted or `write_only` binding — directly, or through a computed field it
+ * reads (`derivation.ts`) — is withheld, and that answer outranks an undetermined result or a
+ * refusal, because a value derived from a value the report may not quote is itself one it may
+ * not quote.
  */
 export function preOverrideDefaultOf(
   state: EvaluationState,
@@ -64,7 +66,18 @@ export function preOverrideDefaultOf(
       prepareVisibility(visibility);
       state.preOverrideVisibility = visibility;
     }
-    if (visibility.isWithheld(targetFieldId)) return { ...base, outcome: 'withheld' };
+  }
+  // The target's whole declaration path decides disclosure: a visible rule on an excluded
+  // container withholds every member it carries, even when the member states no policy of its
+  // own. Ask from the completed visibility view when one exists; with no visibility candidates,
+  // the main state's predicate is provably false and this same walk still covers access ancestors.
+  if (withheldReference(visibility ?? state, 'quote', targetFieldId, state.currentRowKey)) {
+    return { ...base, outcome: 'withheld' };
+  }
+  // A computed operand's own reads happened before any evidence window opened, so they are not on
+  // the isolate's streams. Ask the artifact's read graph before spending the expression.
+  if (derivesFromWithheld(state, visibility ?? state, rule)) {
+    return { ...base, outcome: 'withheld' };
   }
   // The expression still runs at its own writer point: preparing this fork would change an
   // indirect `rule_ok` read of a later writer. Only its disclosure questions delegate to the
@@ -98,8 +111,9 @@ function isolateFor(
 }
 
 /**
- * Whether access alone lets the report state one writer's target. This check runs before writer
- * preparation so a masked or otherwise undeliverable target spends neither reads nor lookups.
+ * Whether access alone lets the report state one writer's target. This check runs before evidence
+ * visibility preparation so a masked or otherwise undeliverable target spends neither reads nor
+ * lookups.
  */
 function targetAccessDeliverable(
   state: EvaluationState,

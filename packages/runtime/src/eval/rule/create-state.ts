@@ -48,9 +48,9 @@ export interface EvaluationOptions {
    * Evaluate an overridden `defaultCompute`'s own expression on an isolate and report what the
    * default would have produced (`RULES-2.1.8`).
    *
-   * Explanation-only and off by default, so a sealed report pays nothing for it. It reaches the
-   * evaluation from `explain()`; the writer overlay it reads is forked, so the isolate's reads
-   * never write back into the pass the report is assembled from.
+   * Explanation-only and off by default, so a sealed report pays nothing for it. The explanation
+   * doors reach it here; the writer overlay it reads is forked, so the isolate's reads never
+   * write back into the pass the report is assembled from.
    */
   readonly includePreOverrideDefaults?: boolean | undefined;
   /**

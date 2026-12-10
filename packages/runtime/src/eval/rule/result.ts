@@ -251,7 +251,7 @@ export function rowIdentityStateable(state: EvaluationState, arrayField: Compile
 }
 
 /** Whether one declared field's value is withheld, optionally for one row. */
-function withheldReference(
+export function withheldReference(
   state: EvaluationState,
   withholding: ScopedWithholding,
   fieldId: string,

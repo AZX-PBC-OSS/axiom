@@ -313,9 +313,9 @@ export interface RuleExplanation {
   readonly overridden?: true;
   /**
    * What this rule's `defaultCompute` would have produced before its companion override applied
-   * (`RULES-2.1.8`). Present only on `explain(..., { includePreOverrideDefaults: true })` and
-   * only for an overridden `defaultCompute` rule; absent everywhere else, including on the
-   * sealed report the explanation is built beside.
+   * (`RULES-2.1.8`). Present only when `explain` or `Engine.explainField` opts into
+   * `includePreOverrideDefaults`, and only for an overridden `defaultCompute` rule; absent
+   * everywhere else, including on the sealed report the explanation is built beside.
    */
   readonly preOverrideDefault?: PreOverrideDefaultEvidence;
   readonly rowKey?: string | number;

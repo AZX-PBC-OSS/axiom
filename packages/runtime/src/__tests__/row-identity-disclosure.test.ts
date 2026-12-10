@@ -173,6 +173,11 @@ describe('a withheld container supplies no row identity', () => {
       expect(engine.getField('f_cell').rows).toEqual([]);
       // A key the client guessed names no row, so a per-row read cannot resolve one value.
       expect(() => engine.getField('f_rows', CONTAINER_KEY)).toThrow(/no row/);
+      // The on-demand evidence door is unreachable for a row whose identity may not be stated:
+      // it refuses the key before evaluating anything, so no evidence can name the row either.
+      expect(() =>
+        engine.explainField('f_cell', CONTAINER_KEY, { includePreOverrideDefaults: true }),
+      ).toThrow(/no row/);
       for (const bytes of [
         canonicalizeRestricted(engine.getFormState()),
         canonicalizeRestricted(engine.lastPass()),
