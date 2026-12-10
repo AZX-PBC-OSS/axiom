@@ -132,7 +132,11 @@ describe('the export-aligned row identity never states a key policy forbids', ()
     });
   });
 
-  it.each<{ readonly label: string; readonly input: EvaluationInput }>([
+  it.each<{
+    readonly label: string;
+    readonly input: EvaluationInput;
+    readonly writableOnly?: boolean;
+  }>([
     { label: 'absent from the payload', input: { values: {} } },
     { label: 'cleared to null', input: { values: { f_rows: null } } },
     {
@@ -146,11 +150,29 @@ describe('the export-aligned row identity never states a key policy forbids', ()
         },
       },
     },
-  ])('states no identity for an array the export does not carry: $label', ({ input }) => {
-    const result = tryExportSubmission(NATURAL, input);
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.rowIdentity).toEqual({});
-  });
+    {
+      // A writable body is the body admission reconciles by row key, so a list one row cannot name
+      // is withheld whole rather than exported as a replacement that names no held row.
+      label: 'withheld because a writable row cannot state its key',
+      input: {
+        values: { f_rows: [{ f_key: 'k1', f_cell: 'one' }] },
+        redacted: [{ fieldId: 'f_key' }],
+      },
+      writableOnly: true,
+    },
+  ])(
+    'states no identity for an array the export does not carry: $label',
+    ({ input, writableOnly }) => {
+      const result = tryExportSubmission(
+        NATURAL,
+        input,
+        {},
+        writableOnly === undefined ? {} : { writableOnly },
+      );
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.rowIdentity).toEqual({});
+    },
+  );
 });
 
 describe('a natural key a writer owns is stated only as the export carries it', () => {
@@ -279,18 +301,16 @@ describe('a natural key a writer owns is stated only as the export carries it', 
     });
   });
 
-  it('does not count dropped or key-withheld rows against a visible computed key', () => {
+  it('does not count a dropped row against a visible computed key', () => {
     const result = tryExportSubmission(
       schema(NATURAL_FIELDS, [FIELD_COMPUTED_KEY]),
       {
         values: {
           f_rows: [
             { f_key: 'in-drop', f_cell: 'shared' },
-            { f_key: 'in-withheld', f_cell: 'shared' },
             { f_key: 'in-visible', f_cell: 'shared' },
           ],
         },
-        redacted: [{ fieldId: 'f_key', rowKey: 'in-withheld' }],
         overlay: {
           accessVersion: 1,
           defaultAccess: 'read_write',
@@ -306,11 +326,31 @@ describe('a natural key a writer owns is stated only as the export carries it', 
       {},
       { writableOnly: true },
     );
+    // The row the body drops names no exported row, so the one key it shared stays addressable.
     expect(result).toEqual({
       ok: true,
+      values: { f_rows: [{ f_key: 'shared', f_cell: 'shared' }] },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('shared')) },
+      withheld: [],
+    });
+  });
+
+  it('does not count a key-withheld row against a visible computed key', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS, [FIELD_COMPUTED_KEY]), {
       values: {
-        f_rows: [{ f_cell: 'shared' }, { f_key: 'shared', f_cell: 'shared' }],
+        f_rows: [
+          { f_key: 'in-1', f_cell: 'shared' },
+          { f_key: 'in-2', f_cell: 'shared' },
+        ],
       },
+      redacted: [{ fieldId: 'f_key', rowKey: 'in-1' }],
+    });
+    // The withheld row states `withheld` rather than its key, so the key it shares with the visible
+    // row never counts twice.
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_cell: 'shared' }, { f_key: 'shared', f_cell: 'shared' }] },
       rowManifest: {},
       rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }, keyedRow('shared')) },
       withheld: ['f_key'],

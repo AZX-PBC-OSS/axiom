@@ -26,7 +26,7 @@ import type {
 import type { EvaluationInput } from '../model/access.js';
 import type { CompiledSchema } from '../model/schema.js';
 import { DEFERRED, UNKNOWN } from '../model/types.js';
-import { fieldKey, mayRead, resolveProjectedAccess } from './access/projection.js';
+import { fieldKey, mayRead, permitsReadOf, resolveProjectedAccess } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
 import {
   createRedactionAuthority,
@@ -36,7 +36,7 @@ import {
 } from './access/window.js';
 import type { AccessWindow, DeclarationTree } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
-import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
+import { addressingOfItems, assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
 import { assertArtifactReceipt } from './receipt.js';
 import { artifactVisibility, isHiddenBy } from './visibility.js';
 
@@ -1026,16 +1026,31 @@ function absentRedactionsOf(
   };
 }
 
-/** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
-function isProtectedMember(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
-  if (field.primitive === 'signature_ref') return true;
+/**
+ * Whether one held binding is closed to this submission: redacted, outside the access answer's
+ * grant, or a `write_only` value this session never wrote.
+ *
+ * Access is resolved once and read for both answers. A `write_only` binding permits a user write
+ * (`[ACCESS-1.2.1]`) but delivers nothing until this session writes it, so replacing or dropping
+ * it would destroy the server's value for a claim the client cannot see. `masked` and `hidden`
+ * were already closed here through `permitsUserWrite`; `write_only` is the state the two answers
+ * disagree on, which is why the write answer alone is not enough.
+ */
+function isProtectedBinding(ref: FieldRef, policies: Policies): boolean {
   if (policies.isRedacted(ref)) return true;
   const access = resolveProjectedAccess(
     policies.snapshot.access.access,
     ref,
     policies.snapshot.access.sessionWrites,
   );
-  return !permitsUserWrite(access);
+  if (!permitsUserWrite(access)) return true;
+  return !permitsReadOf(access, fieldKey(ref), policies.snapshot.access.sessionWrites);
+}
+
+/** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
+function isProtectedMember(field: CompiledField, ref: FieldRef, policies: Policies): boolean {
+  if (field.primitive === 'signature_ref') return true;
+  return isProtectedBinding(ref, policies);
 }
 
 /** Whether a record inside a nested assigned/unkeyed array row carries any protected descendant. */
@@ -1062,8 +1077,8 @@ function hasProtectedRecordContent(
 
 /**
  * Whether a nested assigned or unkeyed record array carries any protected row or member
- * (`read_only`, `masked`, `hidden`, redacted, or `signature_ref`) that admission would refuse to
- * replace wholesale under v1's no-nested-composite-identity boundary.
+ * (`read_only`, an un-written `write_only`, `masked`, `hidden`, redacted, or `signature_ref`) that
+ * admission would refuse to replace wholesale under v1's no-nested-composite-identity boundary.
  */
 function hasProtectedArrayContent(
   field: CompiledField,
@@ -1076,19 +1091,7 @@ function hasProtectedArrayContent(
     const rowKey =
       field.rowKey?.mode === 'natural' ? rowKeyOfItem(field, rows, index, undefined) : undefined;
     if (rowKey !== undefined) {
-      const rowRef: FieldRef = { fieldId: field.fieldId, rowKey };
-      if (policies.isRedacted(rowRef)) return true;
-      const access = resolveProjectedAccess(
-        policies.snapshot.access.access,
-        rowRef,
-        policies.snapshot.access.sessionWrites,
-      );
-      if (!permitsUserWrite(access)) return true;
-      if (
-        !mayRead(policies.snapshot.access.access, rowRef, policies.snapshot.access.sessionWrites)
-      ) {
-        return true;
-      }
+      if (isProtectedBinding({ fieldId: field.fieldId, rowKey }, policies)) return true;
     }
     if (itemFields.length > 0 && isRecord(item)) {
       if (hasProtectedRecordContent(itemFields, item, rowKey, policies)) return true;
@@ -1272,6 +1275,9 @@ function projectValue(
       state.addressedRows === undefined
         ? undefined
         : addressedRowsOf(state.addressedRows, field.fieldId);
+    // If this natural array is withheld after its row walk, only signatures registered before it
+    // remain carried. The count marks the boundary for that rollback.
+    const signatureCount = state.signatures.length;
     // Indexed loop avoids allocating `[index, item]` tuples across large record arrays.
     for (let index = 0; index < source.length; index += 1) {
       const item: unknown = source[index];
@@ -1333,6 +1339,23 @@ function projectValue(
         const id = reconciled?.[index];
         if (id !== undefined) exportedIds.push(id);
       }
+    }
+    // A natural array is reconciled row by key, so a body whose rows carry no unique key names no
+    // held row: admission would either replace the server's rows or refuse the body. A row loses
+    // the key here when the projection may not carry it (an unreadable column, a hidden `exclude`
+    // key, a redacted key, an undetermined writer), and omitting just that member is what makes
+    // the list unaddressable. Withhold the whole array and record it, exactly as a nested
+    // assigned replacement is withheld, so the writable body stays one admission can merge. The
+    // answer is read from the rows this walk actually built, through the addressing authority
+    // admission reconciles by, so the two doors cannot disagree about which list names its rows.
+    if (
+      policies.writableOnly &&
+      field.rowKey?.mode === 'natural' &&
+      addressingOfItems(field, items, undefined).outcome !== 'addressed'
+    ) {
+      state.signatures.length = signatureCount;
+      recordWithheld(state, ref, rowContext);
+      return OMITTED;
     }
     if (exportedIds !== undefined) recordAssignedRows(state, field.fieldId, exportedIds);
     if (naturalRows?.exportedRows !== undefined && state.rowIdentity !== undefined) {
