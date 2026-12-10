@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { input, openFixture, openSettings, readiness, submitControl } from './journeys.js';
+import {
+  input,
+  openFixture,
+  openSettings,
+  openStandaloneFixture,
+  readiness,
+  submitControl,
+} from './journeys.js';
 
 /**
  * **Measured layout, not a screenshot.**
@@ -125,12 +132,6 @@ async function expectProseReflows(page: Page, label: string): Promise<void> {
 
 /** A 44-byte PCM WAV header: enough for the server's content sniffer to confirm `audio/wav`. */
 const WAV = Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64');
-
-/** The capture fixture: the served page whose host ports answer scan and capture. */
-async function openCaptureFixture(page: Page): Promise<void> {
-  await page.goto('/?fixture=capture');
-  await expect(page.locator('[data-render-tree]')).toBeVisible();
-}
 
 /** Attaches a WAV through the host's media panel and waits for the inline player. */
 async function attachRecording(page: Page): Promise<void> {
@@ -493,7 +494,7 @@ test.describe('small screens and reflow', () => {
     // The capture fixture is the one served page that paints a barcode row and an inline player,
     // and the fixtures above paint neither, so this asks the same measured questions of it.
     await page.setViewportSize(REFLOW);
-    await openCaptureFixture(page);
+    await openStandaloneFixture(page, 'capture');
 
     const trigger = page
       .locator('[data-binding="f_asset_code"]')
@@ -549,7 +550,7 @@ test.describe('small screens and reflow', () => {
 
   test('keeps a stored recording inside the row it belongs to', async ({ page }) => {
     await page.setViewportSize(PHONE);
-    await openCaptureFixture(page);
+    await openStandaloneFixture(page, 'capture');
     await attachRecording(page);
 
     const player = page.locator('[data-binding="f_voice_note"] audio.ax-media-audio');

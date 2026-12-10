@@ -68,12 +68,14 @@ const ALLOWED_PACKAGES: ReadonlySet<string> = new Set([
   '@azx-pbc/axiom-react',
   '@azx-pbc/axiom-native',
   'decimal.js',
-  // The reference renderer's own declared dependencies: the month grid and its date maths, and
-  // the signature pad. `AGENTS.md` names each with its licence; the allowlist lagged behind.
+  // The reference renderer's own declared dependencies: the month grid and its date maths, the
+  // signature pad, and the focusable/tabbable discovery the reveal resolver reads. `AGENTS.md`
+  // names each with its licence; the allowlist lagged behind.
   'react-day-picker',
   'date-fns',
   '@date-fns/tz',
   'signature_pad',
+  'tabbable',
   '@noble/hashes',
   'make-plural',
   'react',

@@ -17,6 +17,17 @@ export async function openFixture(page: Page, name: string, principal?: string):
 }
 
 /**
+ * Opens a standalone fixture page by URL, then waits for the renderer to paint.
+ *
+ * The fixtures that are not product screens are mounted straight from `main.tsx`'s `?fixture=`
+ * switch and are absent from the landing menu `openFixture` clicks, so the URL is the only way in.
+ */
+export async function openStandaloneFixture(page: Page, name: string): Promise<void> {
+  await page.goto(`/?fixture=${encodeURIComponent(name)}`);
+  await expect(page.locator('[data-render-tree]')).toBeVisible();
+}
+
+/**
  * Establishes the server-issued demo session for one principal.
  *
  * A record request carries no principal: the server decides who is asking from the signed

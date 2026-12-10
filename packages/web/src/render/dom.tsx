@@ -1597,15 +1597,19 @@ export function ErrorSummary({
     if (!claimVerdictAnnouncement(summary.verdictSequence)) return;
     // A refused submit moves the reader to the first control that needs them once that pass has
     // committed, and the summary states the rest through its live region. A refusal with nothing
-    // to move to (a record blocker, a gate, or a marked element holding no focusable content)
+    // to move to (a record blocker, a gate, or a named element holding no focusable content)
     // still lands on the announcement rather than on the submit button.
-    const firstInvalid = firstInvalidTarget(idPrefix);
+    const firstInvalid =
+      rendered === undefined
+        ? undefined
+        : firstInvalidTarget(rendered.items, idPrefix, issues.summaryId);
     if (firstInvalid !== undefined && revealAndFocusTarget(firstInvalid.id)) return;
     document.getElementById(issues.summaryId)?.focus();
   }, [
     summary.verdictStated,
     summary.verdictSequence,
     summary.verdict,
+    rendered,
     issues.summaryId,
     idPrefix,
     claimVerdictAnnouncement,
@@ -1621,13 +1625,25 @@ export function ErrorSummary({
   );
 }
 
-/** The first invalid control or host wrapper of one session, in document order. */
-function firstInvalidTarget(idPrefix: string): HTMLElement | undefined {
-  for (const element of document.querySelectorAll<HTMLElement>('[aria-invalid="true"]')) {
-    // A plain host wrapper owns the reveal id while the summary marks the control inside it.
-    for (let target: HTMLElement | null = element; target !== null; target = target.parentElement) {
-      if (target.id.startsWith(`${idPrefix}-`)) return target;
+/** The first target named by one session's issue list, in document order. */
+function firstInvalidTarget(
+  items: readonly RenderErrorItem[],
+  idPrefix: string,
+  summaryId: string,
+): HTMLElement | undefined {
+  let first: HTMLElement | undefined;
+  for (const item of items) {
+    if (item.targetId === summaryId || !item.targetId.startsWith(`${idPrefix}-`)) continue;
+    const target = document.getElementById(item.targetId);
+    if (target === null) continue;
+    // Issue order is not necessarily paint order. Compare the resolved elements so a record
+    // blocker or host item cannot move a later control ahead of the first one on the page.
+    if (
+      first === undefined ||
+      (first.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+    ) {
+      first = target;
     }
   }
-  return undefined;
+  return first;
 }

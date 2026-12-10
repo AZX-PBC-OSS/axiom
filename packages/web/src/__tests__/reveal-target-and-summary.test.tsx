@@ -826,6 +826,50 @@ const COLLAPSED_FOCUS_SCHEMA: CompiledSchema = {
   ],
 };
 
+const TWO_FOCUS_ACCESS: readonly AccessEntry[] = [
+  ...FOCUS_ACCESS,
+  { fieldId: 'f_second', access: 'read_write' },
+];
+
+/** Two required fields for refusal ordering and empty-target fallback cases. */
+function twoFieldFocusSchema(schemaId: string): CompiledSchema {
+  return {
+    ...FOCUS_SCHEMA,
+    schemaId,
+    fields: [
+      ...FOCUS_SCHEMA.fields,
+      { fieldId: 'f_second', primitive: 'string', control: 'text', labelKey: 'l.second' },
+    ],
+    rules: [
+      ...(FOCUS_SCHEMA.rules ?? []),
+      {
+        ruleId: 'r_second',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_second',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.sec',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_target', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_second', colSpan: 1 },
+        ],
+      },
+    ],
+    messages: messagesOf({
+      'l.sec': 'Details',
+      'l.target': 'Target field',
+      'l.second': 'Second',
+    }),
+  };
+}
+
 /** A host control slot that paints the binding's id on a wrapper and renders `content` inside it. */
 function wrapperPainting(content: ReactNode): ControlComponent {
   return function PaintedWrapper(props: ControlComponentProps): ReactElement {
@@ -1046,18 +1090,22 @@ describe('reveal focus resolution', () => {
     prefix,
     component,
     schema = FOCUS_SCHEMA,
+    access = FOCUS_ACCESS,
+    extraItems,
     extra,
   }: {
     readonly prefix: string;
     readonly component: ControlComponent;
     readonly schema?: CompiledSchema;
+    readonly access?: readonly AccessEntry[];
+    readonly extraItems?: readonly RenderErrorInput[];
     readonly extra?: ReactNode;
   }): void {
     function Page(): ReactElement {
       const translate = useFormatMessage('en');
       return (
         <>
-          <ErrorSummary translate={translate} />
+          <ErrorSummary translate={translate} extraItems={extraItems} />
           <RenderedForm translate={translate} components={{ text: component }} />
           {extra}
         </>
@@ -1067,7 +1115,7 @@ describe('reveal focus resolution', () => {
       <FormProvider
         compiled={schema}
         initialValues={{}}
-        access={FOCUS_ACCESS}
+        access={access}
         showErrors="always"
         idPrefix={prefix}
       >
@@ -1185,6 +1233,60 @@ describe('reveal focus resolution', () => {
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
     });
     expect(document.activeElement).toBe(document.querySelector('[data-error-summary]'));
+  });
+
+  it('focuses the first painted target when a host issue is listed after another failure', async () => {
+    const schema = twoFieldFocusSchema('web_reveal_focus_issue_order');
+    mountFocusForm({
+      prefix: 'ordered-refuse',
+      schema: {
+        ...schema,
+        rules: (schema.rules ?? []).filter((rule) => rule.ruleId === 'r_second'),
+      },
+      access: TWO_FOCUS_ACCESS,
+      component: wrapperPainting(<input />),
+      // Host issues follow session issues, but this one names the first control on the page.
+      extraItems: [
+        { targetId: 'ordered-refuse-f_target', message: 'The first field needs attention.' },
+      ],
+      extra: <SubmitTrigger />,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('#ordered-refuse-f_target input'));
+    });
+  });
+
+  it('falls back to the announcement when an unmarkable empty wrapper precedes another failure', async () => {
+    mountFocusForm({
+      prefix: 'unmarkable-refuse',
+      schema: twoFieldFocusSchema('web_reveal_focus_unmarkable'),
+      access: TWO_FOCUS_ACCESS,
+      component: function EmptyThenNative(props: ControlComponentProps): ReactElement {
+        if (props.field.fieldId === 'f_target') {
+          return (
+            <div id={props.controlId}>
+              <span>No control is available for this answer.</span>
+            </div>
+          );
+        }
+        return <input id={props.controlId} data-focus-target="" />;
+      },
+      extra: <SubmitTrigger />,
+    });
+    const second = document.getElementById('unmarkable-refuse-f_second');
+    expect(
+      document.getElementById('unmarkable-refuse-f_target')?.getAttribute('aria-invalid'),
+    ).toBeNull();
+    expect(second?.getAttribute('aria-invalid')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('[data-error-summary]'));
+    });
   });
 
   it('falls back to the announcement when the first invalid target holds nothing to focus', async () => {

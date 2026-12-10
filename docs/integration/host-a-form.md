@@ -997,12 +997,12 @@ Mount the adapter's `ErrorSummary` above the form, with the same `translate` the
 `useFormFields()` when the prop is omitted, and an explicit `fields` array still wins. `ErrorSummary`
 derives the same blocking list the session uses, paints it as `role="alert"` once a failure is
 decided, links each entry to the control it names, accepts host-stated `extraItems`, and after a
-refused submit moves focus to the first control marked `aria-invalid="true"`. A marked element that
+refused submit moves focus to the first target named by its list in document order. A target that
 cannot take focus itself, such as a container your own `ControlComponents` slot painted or a
 disabled group, hands focus to the first control inside it. The summary itself is the fallback when
-no marked target exists or nothing in that target can take focus. A summary link resolves the same
-way, so a wrapper you paint without `tabIndex` sends the reader to the control inside it instead of
-leaving focus where it was.
+no target exists or nothing in that target can take focus. A summary link resolves the same way, so
+a wrapper you paint without `tabIndex` sends the reader to the control inside it instead of leaving
+focus where it was.
 
 A host constructing `RenderNode[]` itself may include an `error_summary` node in a custom
 `LayoutTree`. That node renders the presentation tree's list but does not perform the refused-submit
