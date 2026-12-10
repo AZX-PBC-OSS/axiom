@@ -39,7 +39,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 
 ### 2.1 Web renderer (`@azx-pbc/axiom-web`)
 
-`packages/web` publishes `"."`, `./format`, `./styles.css`, `./tokens.css`, and `./package.json` (`publishConfig.access: "public"`, `files: ["dist", "LICENSE"]`). Peers: `react`, `react-dom`. Dependencies: `@azx-pbc/axiom-react`, `@azx-pbc/axiom-runtime`, `date-fns`, `react-day-picker`, `signature_pad`.
+`packages/web` publishes `"."`, `./format`, `./styles.css`, `./tokens.css`, and `./package.json` (`publishConfig.access: "public"`, `files: ["dist", "LICENSE"]`). Peers: `react`, `react-dom`. Dependencies: `@azx-pbc/axiom-react`, `@azx-pbc/axiom-runtime`, `date-fns`, `react-day-picker`, `signature_pad`, `tabbable`.
 
 - `src/controls.tsx`: `Control`, `ControlComponentProps`, `ControlComponents`.
 - `src/render/`: layout walk, containers, `RenderedForm`, `LayoutTree`, `ErrorSummary`.
@@ -151,7 +151,7 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 @azx-pbc/axiom-runtime            (level 0, 2)   no workspace dependency
 @azx-pbc/axiom-compiler           (level 1)      -> runtime
 @azx-pbc/axiom-react              (level 3)      -> runtime                    peer: react
-@azx-pbc/axiom-web                (level 4)      -> runtime, react             peer: react, react-dom; dep date-fns, react-day-picker, signature_pad
+@azx-pbc/axiom-web                (level 4)      -> runtime, react             peer: react, react-dom; dep date-fns, react-day-picker, signature_pad, tabbable
 @azx-pbc/axiom-native             (level 5)      -> runtime, react             peer: react, react-native >=0.78.0 (optional: expo >=53.0.0)
 @azx-pbc/axiom-builder            (level 6)      -> runtime, compiler
 @azx-pbc/axiom-form-builder       (level 7)      -> runtime, compiler, builder  peer: react
@@ -711,7 +711,7 @@ Run `pnpm exec vitest run test/packaging` to execute both `lowest-level.test.ts`
 
 Although `npx shadcn init` switched its default template to Base UI in July 2026 ([changelog](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default)), Radix remains actively supported and `@azx-pbc/axiom-web` core (`.`) intentionally ships **neither** Radix nor Base UI:
 
-1. **Zero primitive coupling in core:** `@azx-pbc/axiom-web` core uses native HTML controls plus `react-day-picker`, `date-fns`, and `signature_pad`. Apps bring their own design system via `ControlComponents` or drop down to `@azx-pbc/axiom-react` (like `examples/mantine`).
+1. **Zero primitive coupling in core:** `@azx-pbc/axiom-web` core uses native HTML controls plus `react-day-picker`, `date-fns`, `signature_pad`, and `tabbable`. Apps bring their own design system via `ControlComponents` or drop down to `@azx-pbc/axiom-react` (like `examples/mantine`).
 2. **Optional preset path:** Any future enhanced primitive preset (such as a `./radix` subpath) stays opt-in behind a separate subpath export so core bundle size and peer requirements remain unaffected.
 3. **API stability for library peers:** Choosing one stable primitive layer (Radix + `cmdk` + `react-number-format` + `react-day-picker`) avoids imposing breaking peer migrations (such as `asChild` -> `render` or nullable `Select` changes) on downstream library consumers.
 4. **Locale authority stays in Axiom:** Libraries like `@react-aria/datepicker` are avoided for date formatting because Axiom's runtime and `date-fns` tables own deterministic locale formatting across Node, browsers, and Hermes.

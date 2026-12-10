@@ -469,6 +469,72 @@ describe('useRevealTarget across sibling mount orders, collapsed sections, custo
     },
   );
 
+  it.each([{ order: 'summary-before-form' as const }, { order: 'form-before-summary' as const }])(
+    'falls back to the step heading and clears coordinator state when cross-step reveal targets a non-focusable wrapper ($order)',
+    async ({ order }) => {
+      const user = userEvent.setup();
+      let coordinator: RevealCoordinator | undefined;
+
+      function TargetControl(props: ControlComponentProps): ReactElement {
+        if (props.field.fieldId === 'f_third') {
+          return (
+            <div id={props.controlId} role="group" aria-labelledby={`${props.controlId}-label`} />
+          );
+        }
+        return (
+          <input
+            id={props.controlId}
+            value={typeof props.value === 'string' ? props.value : ''}
+            onChange={(event) => props.setValue(event.target.value)}
+          />
+        );
+      }
+
+      function Page(): ReactElement {
+        const translate = useFormatMessage('en');
+        coordinator = useRevealCoordinator();
+        const summary = <ErrorSummary translate={translate} />;
+        const form = <RenderedForm translate={translate} components={{ text: TargetControl }} />;
+        return order === 'summary-before-form' ? (
+          <>
+            {summary}
+            {form}
+          </>
+        ) : (
+          <>
+            {form}
+            {summary}
+          </>
+        );
+      }
+
+      // `step_one` and `step_two` have zero problems so `step_three` is reachable from `step_one`.
+      render(
+        <FormProvider
+          compiled={WIZARD_SCHEMA}
+          initialValues={{ f_first: 'Alice', f_second: 'Bob', f_items: ['a', 'b'] }}
+          access={WIZARD_ACCESS}
+          showErrors="always"
+          idPrefix={`step-nofocus-${order}`}
+        >
+          <Page />
+        </FormProvider>,
+      );
+
+      expect(document.querySelector('[data-step="step_one"]')).not.toBeNull();
+      const link = screen.getByRole('link', { name: /Third field/ });
+
+      await user.click(link);
+
+      expect(document.querySelector('[data-step="step_three"]')).not.toBeNull();
+      expect(document.getElementById(`step-nofocus-${order}-f_third`)).not.toBeNull();
+      // Neither `useRevealTarget` nor `StepView` could focus the wrapper, so `StepView` claimed
+      // the pending coordinator entry and moved focus to the step heading instead.
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Step Three' }));
+      expect(coordinator?.peek('step_three')).toBeUndefined();
+    },
+  );
+
   it('focuses the target when a custom LayoutComponents.step replaces StepView', () => {
     const customLayout: LayoutComponents = {
       step: ({ node }) => {
@@ -956,6 +1022,17 @@ const REVEAL_FOCUS_CASES: readonly RevealFocusCase[] = [
     ),
   },
   {
+    name: 'a control outside a [hidden] branch whose author style overrides display',
+    component: wrapperPainting(
+      <>
+        <div hidden style={{ display: 'grid' }}>
+          <input />
+        </div>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
     name: 'a control outside a display: none branch',
     component: wrapperPainting(
       <>
@@ -1187,6 +1264,36 @@ describe('reveal focus resolution', () => {
 
     expect(reveal?.('empty-target-f_target')).toBe(false);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('preserves default fragment navigation without moving focus when a summary link targets a non-focusable container', async () => {
+    const user = userEvent.setup();
+    mountFocusForm({
+      prefix: 'link-no-focus',
+      component: groupOnlyWrapper,
+    });
+
+    const link = screen.getByRole('link', { name: /Target field/ });
+    const summary = document.querySelector('[data-error-summary]');
+    const container = document.getElementById('link-no-focus-f_target');
+    expect(summary).not.toBeNull();
+    expect(container).not.toBeNull();
+
+    let defaultPrevented: boolean | undefined;
+    const observeClick = (event: MouseEvent): void => {
+      if (event.target === link) defaultPrevented = event.defaultPrevented;
+    };
+    document.addEventListener('click', observeClick);
+    try {
+      await user.click(link);
+    } finally {
+      document.removeEventListener('click', observeClick);
+    }
+
+    expect(defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(link);
+    expect(document.activeElement).not.toBe(summary);
+    expect(document.activeElement).not.toBe(container);
   });
 
   it('focuses a programmatic-only descendant without adding a tab stop to its wrapper', () => {

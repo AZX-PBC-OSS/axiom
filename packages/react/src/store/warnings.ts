@@ -24,7 +24,13 @@ export interface ValidateFormWarning {
   readonly messageKey: string;
   readonly fieldId?: string;
   readonly rowKey?: string | number;
-  /** The operand bindings the rule read, in `RuleResult.fields` order, when the runtime stated any. */
+  /**
+   * The runtime's static read set (`RuleResult.fields`, using `@azx-pbc/axiom-runtime`'s
+   * `FieldRef`), in report order, when the runtime stated any.
+   *
+   * Because this is the static read set, it can include hidden or short-circuited reads and is not
+   * necessarily a reveal-target list.
+   */
   readonly fields?: readonly FieldRef[];
   readonly params?: Readonly<Record<string, WireValue>>;
   readonly paramsWithheld?: true;
@@ -62,25 +68,6 @@ export type FormWarning = ValidateFormWarning | ScreenFormWarning | GateFormWarn
 const EMPTY_WARNINGS: readonly FormWarning[] = Object.freeze([]);
 
 /**
- * Deeply frozen copies of the runtime's operand bindings, absent when the rule stated none.
- *
- * Each reference is rebuilt conditionally so no own `rowKey: undefined` key is materialised,
- * matching the runtime's `FieldRef` spelling under `exactOptionalPropertyTypes`.
- */
-function frozenFieldRefs(fields: readonly FieldRef[] | undefined): readonly FieldRef[] | undefined {
-  if (fields === undefined || fields.length === 0) return undefined;
-  return Object.freeze(
-    fields.map((ref) =>
-      Object.freeze(
-        ref.rowKey === undefined
-          ? { fieldId: ref.fieldId }
-          : { fieldId: ref.fieldId, rowKey: ref.rowKey },
-      ),
-    ),
-  );
-}
-
-/**
  * Derives every visible non-blocking warning from unsealed `SessionFormState`.
  *
  * Field- and item-scoped `validate` warnings whose target field or row is hidden are filtered out
@@ -107,7 +94,8 @@ export function deriveFormWarnings(
     ) {
       continue;
     }
-    const fields = frozenFieldRefs(result.fields);
+    // `result.fields` is already recursively frozen by runtime report assembly and omits own
+    // `rowKey: undefined` keys, so publish the runtime's static read set directly when non-empty.
     warnings.push(
       Object.freeze({
         kind: 'validate' as const,
@@ -117,7 +105,9 @@ export function deriveFormWarnings(
         messageKey: result.messageKey ?? result.ruleId,
         ...(targetFieldId === undefined ? {} : { fieldId: targetFieldId }),
         ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
-        ...(fields === undefined ? {} : { fields }),
+        ...(result.fields !== undefined && result.fields.length > 0
+          ? { fields: result.fields }
+          : {}),
         ...(result.params === undefined ? {} : { params: result.params }),
         ...(result.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
