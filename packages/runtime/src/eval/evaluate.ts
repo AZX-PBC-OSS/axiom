@@ -11,6 +11,7 @@ import type { FormState } from './state/derive.js';
 import { describeFormState } from './state/describe.js';
 import { NO_FORM_STATE_OPTIONS } from './state/options.js';
 import type { FormStateOptions } from './state/options.js';
+import type { ExplainOptions } from './default-evidence.js';
 import type { FormBlocker, Readiness } from './state/readiness.js';
 import type { FormSnapshot } from './state/snapshot.js';
 import { sealReport } from './seal.js';
@@ -54,6 +55,15 @@ export type { ArtifactBehaviour, RuleBehaviour } from './rule/behaviour.js';
 export { submissionVerdict };
 export type { SubmissionDecision } from './verdict.js';
 export type { EvaluationExplanation, RuleExplanation } from './report/assemble.js';
+// The explanation-only contract for opt-in pre-override `defaultCompute` evidence, and the
+// derivation options `explain` shares with every other door. Types only: the evidence is
+// produced inside the writer resolution, so no host imports a value for it.
+export type {
+  ExplainFieldOptions,
+  ExplainOptions,
+  PreOverrideDefaultBase,
+  PreOverrideDefaultEvidence,
+} from './default-evidence.js';
 // What a caller states it trusts about a body, and the structured refusal each check returns.
 export type {
   CapturedSignature,
@@ -188,14 +198,25 @@ export function evaluateReadiness(
  * about that rule, and the seven-year provenance of every lookup *that rule* resolved
  * A support engineer tracing an old decision reads this instead of
  * replaying each rule by hand.
+ *
+ * `options` is the same derivation seam `evaluate()` takes, so an assigned array's host-owned
+ * row identity names the same rows here as in every other door. `includePreOverrideDefaults`
+ * asks for explanation-only evidence: what each overridden `defaultCompute` would have produced
+ * before its companion override applied (`RULES-2.1.8`). It performs isolated work per overridden
+ * writer and is off by default, so a report and its hash never observe it.
  */
 export function explain(
   compiled: CompiledSchema,
   input: EvaluationInput,
   env: EvaluationEnv = {},
+  options: ExplainOptions = {},
 ): EvaluationExplanation {
   assertArtifactReceipt(compiled);
-  return new Evaluation(compiled, toEvaluationInput(input), env).explanation();
+  const identity = evaluationOptions(options);
+  return new Evaluation(compiled, toEvaluationInput(input), env, {
+    ...identity,
+    includePreOverrideDefaults: options.includePreOverrideDefaults === true,
+  }).explanation();
 }
 
 /**

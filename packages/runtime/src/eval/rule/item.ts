@@ -12,6 +12,7 @@ import { rowKeyToken } from '../../model/wire.js';
 import { addressingOfItems, rowKeyOfItem } from '../addressing.js';
 import type { ArrayAddressing } from '../addressing.js';
 import { BudgetExceededError } from '../budget.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 import { valueOf } from '../expr/value.js';
 import { bindRow, clearRow, statedRowKey } from './current-row.js';
 import { recordDiagnostic, recordEngineError } from './diagnostics.js';
@@ -28,6 +29,14 @@ import type { EvaluationState } from './state.js';
 export interface ItemRuleOutcome {
   readonly results: readonly RuleResult[];
   readonly overridden?: ReadonlySet<RuleResult>;
+  readonly preOverrideDefaults?: ReadonlyMap<RuleResult, PreOverrideDefaultEvidence>;
+}
+
+/** What one row's body produced, beyond its report result. */
+export interface ItemRowBody {
+  readonly result: RuleResult;
+  readonly overridden?: true;
+  readonly preOverrideDefault?: PreOverrideDefaultEvidence;
 }
 
 /**
@@ -38,7 +47,7 @@ export interface ItemRuleOutcome {
 export function evaluateItemRule(
   state: EvaluationState,
   rule: CompiledRule,
-  evaluateBody: (rule: CompiledRule) => { readonly result: RuleResult; readonly overridden?: true },
+  evaluateBody: (rule: CompiledRule) => ItemRowBody,
 ): ItemRuleOutcome {
   if (rule.kind === 'gate' || rule.kind === 'screen') {
     throw new AxiomError(
@@ -138,6 +147,7 @@ export function evaluateItemRule(
   const undetermined = array.undeterminedRows;
   const results: RuleResult[] = [];
   let overridden: Set<RuleResult> | undefined;
+  let preOverrideDefaults: Map<RuleResult, PreOverrideDefaultEvidence> | undefined;
   for (let index = 0; index < elements.length; index += 1) {
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
@@ -175,6 +185,10 @@ export function evaluateItemRule(
         overridden ??= new Set();
         overridden.add(body.result);
       }
+      if (body.preOverrideDefault !== undefined) {
+        preOverrideDefaults ??= new Map();
+        preOverrideDefaults.set(body.result, body.preOverrideDefault);
+      }
     } catch (error) {
       if (!(error instanceof AxiomError)) throw error;
       // A budget refusal belongs to the rule's evaluation, not to the row that happened to cross
@@ -192,7 +206,11 @@ export function evaluateItemRule(
       clearRow(state);
     }
   }
-  return overridden === undefined ? { results } : { results, overridden };
+  return {
+    results,
+    ...(overridden === undefined ? {} : { overridden }),
+    ...(preOverrideDefaults === undefined ? {} : { preOverrideDefaults }),
+  };
 }
 
 /** A `required` rule that could not read its rows is unsatisfied and says why (). */

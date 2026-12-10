@@ -1,11 +1,11 @@
 import { andAll } from '../../expr/logic.js';
+import { compareCodePoints } from '../../expr/strings.js';
 import { effectiveTier } from '../../model/access.js';
 import { AxiomError, assertNever } from '../../model/errors.js';
 import type {
   CompiledRule,
   Diagnostic,
   ExprNode,
-  FieldRef,
   Outcome,
   RuleResult,
   ScreenReason,
@@ -18,8 +18,9 @@ import { gateStatusUnderPolicy } from '../gate.js';
 import type { Evaluated } from '../expr/value.js';
 import { foldScreen, screenStatus } from '../report/fold.js';
 import { isBlocking } from '../seal.js';
-import { markComputedUndetermined, resolveWriter } from './compute.js';
+import { markComputedUndetermined, prepareWriters, resolveWriter } from './compute.js';
 import { clearRow, restoreRow, saveRow } from './current-row.js';
+import { writtenDeliverable } from './delivery.js';
 import { recordDiagnostic, recordEngineError } from './diagnostics.js';
 import { ruleAlternatives } from './alternatives.js';
 import { deferredGate, gateItem } from './gate.js';
@@ -188,6 +189,9 @@ function evaluateRule(state: EvaluationState, rule: CompiledRule): RuleEvaluatio
     ...(body.gate === undefined ? {} : { gate: body.gate }),
     ...(body.screen === undefined ? {} : { screen: body.screen }),
     ...(body.overridden === true ? { overridden: new Set([body.result]) } : {}),
+    ...(body.preOverrideDefault === undefined
+      ? {}
+      : { preOverrideDefaults: new Map([[body.result, body.preOverrideDefault]]) }),
   };
 }
 
@@ -211,6 +215,25 @@ function evaluateBody(state: EvaluationState, rule: CompiledRule): RuleBody {
     state.reader.noteHandoff(rule.ruleId, state.currentRowKey);
   }
   return body;
+}
+
+/** Enters visible rules in the canonical order that makes circular relevance deterministic. */
+export function evaluateVisibilityRules(
+  state: EvaluationState,
+  rules: readonly CompiledRule[],
+): void {
+  const visibilityRules = rules
+    .filter((rule) => rule.kind === 'visible')
+    .sort((left, right) => compareCodePoints(left.ruleId, right.ruleId));
+  for (const rule of visibilityRules) evaluateRuleOnce(state, rule);
+}
+
+/** Completes the writers and canonical visible-rule order an evidence visibility view reads. */
+function prepareEvidenceVisibility(isolated: EvaluationState): void {
+  const order = isolated.prepared.computedOrder;
+  if (order === undefined) return;
+  prepareWriters(isolated, order, (writer) => evaluateRuleOnce(isolated, writer));
+  evaluateVisibilityRules(isolated, isolated.compiled.rules ?? []);
 }
 
 /**
@@ -272,7 +295,7 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
       if (written !== undefined) state.reader.markConsidered(written);
       let resolved: ReturnType<typeof resolveWriter>;
       try {
-        resolved = resolveWriter(state, rule);
+        resolved = resolveWriter(state, rule, prepareEvidenceVisibility);
       } catch (error) {
         if (!(error instanceof AxiomError)) throw error;
         // The writer's expression or its target declaration refused the value. It produced
@@ -298,12 +321,18 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
           state.computed.set(written, resolved.value);
         }
       }
+      // The explanation-only members the writer resolution carried: the override sideband a
+      // derivation reads and the pre-override evidence an audit reader asked for. Neither is
+      // part of the sealed result, so both travel beside it.
+      const sideband = {
+        ...(resolved.overridden === true ? { overridden: true as const } : {}),
+        ...(resolved.preOverrideDefault === undefined
+          ? {}
+          : { preOverrideDefault: resolved.preOverrideDefault }),
+      };
       if (resolved.value.kind === 'undetermined') {
         const { status, extra } = computedUndetermined(resolved.value.sentinel);
-        return {
-          result: result(status, extra),
-          ...(resolved.overridden === true ? { overridden: true as const } : {}),
-        };
+        return { result: result(status, extra), ...sideband };
       }
       // A written value is still a value this device was given: the report may state it only
       // where delivery would state the field, `[ACCESS-7.1.6]`. `allowMaskedRead` widens
@@ -313,7 +342,7 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
       const deliverable = written === undefined || writtenDeliverable(state, written, rowKey);
       return {
         result: result('PASS', deliverable ? { value: resolved.value.value } : {}),
-        ...(resolved.overridden === true ? { overridden: true as const } : {}),
+        ...sideband,
       };
     }
     case 'gate': {
@@ -446,25 +475,6 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
     default:
       return assertNever(rule);
   }
-}
-
-/**
- * Whether the report may state the value a writer produced for one reference,
- * `[ACCESS-7.1.6]`.
- *
- * A writer's result is engine output, but it is not confidential on its own: the report states
- * it exactly where the control would show the field. The window's delivery answer is that
- * question, resolved once for this evaluation; it weighs every declaration the target sits
- * under and a host redaction the same way it weighs delivery.
- */
-function writtenDeliverable(
-  state: EvaluationState,
-  fieldId: string,
-  rowKey: string | number | undefined,
-): boolean {
-  if (!state.prepared.fieldById.has(fieldId)) return true;
-  const ref: FieldRef = rowKey === undefined ? { fieldId } : { fieldId, rowKey };
-  return state.accessWindow.enclosingDelivers(ref);
 }
 
 /**

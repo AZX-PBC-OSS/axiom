@@ -12,6 +12,7 @@ import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import type { AccessWindow } from '../access/window.js';
 import type { ComputedOverlay } from '../computed.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 import type { ExpressionEvaluator } from '../expression.js';
 import type { RecordReader } from '../reader.js';
 import type { PreparedSchema } from './prepare.js';
@@ -26,6 +27,12 @@ export interface RuleEvaluation {
    * active (`RULES-2.1.8`). Stays off sealed `RuleResult` to preserve `reportHash` stability.
    */
   readonly overridden?: ReadonlySet<RuleResult>;
+  /**
+   * Pre-override evidence per overridden result, produced only when a caller opted in.
+   * Strictly explanation-only: `assembleBody` and `sealReport` never read it, so a sealed report
+   * and its hash cannot observe that the evidence was evaluated.
+   */
+  readonly preOverrideDefaults?: ReadonlyMap<RuleResult, PreOverrideDefaultEvidence>;
   /**
    * Whether evaluating this rule observed a host-redacted binding (`[ACCESS-3.1.2]`), distinct
    * from a server-tier compute deferral. Re-stated when a cached outcome is consumed by a rule
@@ -149,6 +156,19 @@ export interface EvaluationState {
   /** Whether the artifact's graph has no writer order, so every writer fails closed. */
   computedUnorderable: boolean;
   /**
+   * Whether an overridden `defaultCompute` evaluates its own expression on an isolate and
+   * reports what the default would have produced (`RULES-2.1.8`).
+   *
+   * Off unless a caller opted in, and never carried onto an isolate: the isolate *is* the
+   * pre-override evaluation, and evaluating its evidence would recurse.
+   */
+  readonly includePreOverrideDefaults: boolean;
+  /**
+   * The completed writer overlay and visibility answers shared by every pre-override expression
+   * in this evaluation. Built on first use; item evidence otherwise repeats whole-array writers.
+   */
+  preOverrideVisibility: EvaluationState | undefined;
+  /**
    * Called once for each rule this evaluation actually computes, so a session's pass trace
    * counts evaluations rather than reporting a private counter no test can see.
    */
@@ -159,7 +179,11 @@ export interface EvaluationState {
    * Its reader, considered fields, refusals, provenance and diagnostics are its own, so work that
    * is not itself a decision about the record — an option's availability condition, a rule's
    * alternatives — is evaluated there and discarded with it instead of entering this report
-   * (`RULES-7.1.2`).
+   * (`RULES-7.1.2`). An evidence expression may also supply the completed visibility isolate's
+   * disclosure predicate without giving up its own writer-point overlay.
    */
-  readonly isolate: () => EvaluationState;
+  readonly isolate: (
+    computed?: ComputedOverlay,
+    isWithheld?: (fieldId: string) => boolean,
+  ) => EvaluationState;
 }
