@@ -39,7 +39,7 @@ import type { EvaluationState } from './state.js';
 import { isFieldVisible } from './visibility.js';
 import { declaresSectionVisibility, layoutHiddenFields } from '../layout-visibility.js';
 import { evaluateOptionAvailability } from '../option-availability.js';
-import type { OptionAvailabilityBinding, RowCountEvaluation } from '../state/snapshot.js';
+import type { OptionAvailabilityBinding, RowCountEvaluation } from '../state/answers.js';
 import type { UndecidedBinding } from '../undecided.js';
 
 /**

@@ -63,9 +63,13 @@ jobs:
       - name: format
         run: pnpm format:check
       - name: architecture, dead code and declarations
-        # Oxlint owns boundaries, cycles, casts and focused/skipped tests; knip owns unused
-        # files, exports and dependencies; publint and attw own the published surface.
+        # Oxlint owns source boundaries, cycles, casts and focused/skipped tests; the layer gate
+        # owns the manifest edges, the sideEffects shape and the default-component peers in the same
+        # policy; the side-effects gate proves those claims against the emitted modules; knip owns
+        # unused files, exports and dependencies; publint and attw own the published surface.
         run: |
+          pnpm architecture:check
+          pnpm side-effects:check
           pnpm deadcode:check
           pnpm packages:check
       - name: metaschema drift

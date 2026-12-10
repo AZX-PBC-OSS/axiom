@@ -203,12 +203,13 @@ storybook-static
 # The packed-consumer and integration-guide proofs install a throwaway tree under the Web example
 # so Node resolves that app's `node_modules`; an interrupted run leaves it behind. Adopter audits
 # write the same kind of scratch. The ladder gate builds one consumer per rung at the repository
-# root for the same resolution reason.
+# root for the same resolution reason, and the optional-peer proof writes its resolver hooks there.
 .packed-consumer-*
 .integration-docs-*
 .guide-example-*
 .adopter-*
 /.ladder-*
+/.optional-peers-*
 
 # Probe files a lane leaves at the repository root while measuring a question. They are anchored
 # to the root: a source file that merely begins with `tmp-` deeper in the tree stays visible.

@@ -107,7 +107,7 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 | Peer dependencies | Web requires `react`/`react-dom`; native requires `react`/`react-native`. Neither platform sees irrelevant peer warnings. | Both peer sets must coexist or become optional peers.                            |
 | TypeScript types  | Each `exports` map resolves exact platform component props cleanly.                                                       | Nested conditional type resolution leaks DOM vs. native props across toolchains. |
 | Bundlers          | Vite and Metro each load one unambiguous package.                                                                         | Tools ignoring `react-native` conditions risk loading DOM code at runtime.       |
-| Stylesheets       | Only `axiom-web` sets `sideEffects: ["*.css"]`; `axiom-native` is purely `sideEffects: false`.                            | One manifest must declare CSS side effects for both platforms.                   |
+| Stylesheets       | `axiom-web` sets `sideEffects: ["*.css"]`; `axiom-native` is purely `sideEffects: false`.                                 | One manifest must declare CSS side effects for both platforms.                   |
 | Release scope     | Independent tarballs with clear platform boundaries under lockstep versioning.                                            | Single tarball couples web-only and native-only changes.                         |
 | Maintenance       | Two READMEs and test lanes kept aligned via `copy-parity.test.ts`.                                                        | Single README, harder `publint`/`attw` matrix checks.                            |
 
@@ -160,12 +160,12 @@ examples/shared                                  -> runtime, react, web
 examples/web                                     -> runtime, react, web, shared
 examples/mobile-rn-expo                          -> runtime, react, native
 examples/preview                                 -> runtime, react, compiler, web, shared
-examples/studio                                  -> runtime, react, compiler, builder, form-builder
+examples/studio                                  -> runtime, react, compiler, builder, form-builder, web
 examples/mantine                                 -> runtime, react
 examples/engine-node                             -> runtime, compiler
 ```
 
-`form-builder -> web` is permitted by the layer rules (level 7 to 4) but not currently needed. Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are registered across `test/packaging/package-surface.test.ts`, `test/packaging/side-effects.test.ts`, `test/packaging/release-lane.test.ts`, `test/packaging/size-budget.test.ts`, `.size-limit.ts`, `tsconfig.json`, `tsconfig.tools.json`, `README.md`, and `release-please-config.json`.
+`form-builder -> web` is permitted by the layer rules (level 7 to 4) but not currently needed. Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are registered across `test/packaging/package-surface.test.ts`, `tools/check-layer-manifests.ts`, `test/packaging/release-lane.test.ts`, `test/packaging/size-budget.test.ts`, `.size-limit.ts`, `tsconfig.json`, `tsconfig.tools.json`, `README.md`, and `release-please-config.json`.
 
 No single turnkey wrapper combines `FormProvider` + `RenderedForm` + `ErrorSummary` + submit bar + theme into one component; three lines of JSX in your app already compose them cleanly (see §5, Level 4).
 
@@ -173,7 +173,7 @@ No single turnkey wrapper combines `FormProvider` + `RenderedForm` + `ErrorSumma
 
 ### 3.1 Allowed workspace dependencies
 
-`test/packaging/layers.test.ts` inspects `dependencies`, `peerDependencies`, and `optionalDependencies` across every `packages/*/package.json` and `examples/*/package.json` (`devDependencies` are excluded so unit tests can compile fixtures).
+`tools/layer-policy.json` is the one authority for the ladder. `tools/check-layer-manifests.ts` inspects `dependencies`, `peerDependencies`, and `optionalDependencies` across every `packages/*/package.json` and `examples/*/package.json` (`devDependencies` are excluded so unit tests can compile fixtures).
 
 | Workspace                 | Allowed workspace dependencies                       | Forbidden workspace dependencies                    |
 | ------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
@@ -192,13 +192,16 @@ No single turnkey wrapper combines `FormProvider` + `RenderedForm` + `ErrorSumma
 | `examples/mantine`        | runtime, react                                       | compiler, builder, web, native, form-builder        |
 | `examples/studio`         | runtime, react, compiler, builder, form-builder, web | native                                              |
 | `examples/engine-node`    | runtime, compiler                                    | all client packages                                 |
+| `examples/storybook`      | runtime, react, web, builder, form-builder, shared   | compiler, native                                    |
 
-Any new workspace package without a row fails the test. Planted negative cases verify that upward edges and cross-renderer imports (`web` <-> `native`) fail with exact error messages.
+Any new workspace package without a row fails `pnpm architecture:check`. The gate's synthetic-fixture tests plant disallowed edges, including upward and ambiguous-name targets, and assert the exact refusal each produces.
 
 ### 3.2 Complementary gates
 
-- **`.oxlintrc.json` `no-restricted-imports`:** Blocks cross-layer source imports across runtime, compiler, react, builder, and client examples.
-- **`.oxlintrc.json` `import/no-cycle`:** Rejects dependency cycles across the workspace.
+- **`oxlint.config.ts` `no-restricted-imports`:** Derives one rule per workspace from `tools/layer-policy.json`, so every source import that crosses a layer (including a type-only one) fails `pnpm lint`.
+- **`oxlint.config.ts` `import/no-cycle`:** Rejects value and type-only dependency cycles across the workspace (`ignoreTypes: false`).
+- **`tools/check-layer-manifests.ts` (`pnpm architecture:check`):** Holds the manifest edges, the `sideEffects` shape and the `form-builder` default-component peers to the same policy, so a declared-but-never-imported edge cannot reach a consumer.
+- **`tools/import-time-effects.ts` (`pnpm side-effects:check`):** Parses every module the build emitted and fails a top-level statement that runs rather than declares, and a declaration whose initializer reaches the host — a timer, the console, `process`, `globalThis`, the clock, the DOM — rather than the module's own bindings and the language's intrinsics. Constant tables computed from the module's own declarations are how these packages ship their data, so the claim is "no host at import", proven rather than assumed, and an immediately-invoked function or a callback handed to a call is read while a stored function is not. A `bin`-only target that executes is a program and is exempt by construction; a target also published through `exports`, `main` or `module` remains a door and is checked.
 - **`tools/verify-client-bundle.ts` and `test/packaging/client-exclusion.test.ts`:** Confirm compiler and builder code (and source-map paths) never enter web or mobile bundles.
 - **`test/packaging/size-budget.test.ts`:** Verifies declared dependencies match actual imported modules.
 - **`test/packaging/package-surface.test.ts`:** Pins published dependency maps and export entries.
@@ -705,7 +708,7 @@ Explore `examples/web`, `examples/studio`, `examples/mobile-rn-expo`, `examples/
 6. Rejects an undeclared submission key (`authority`) at the wire boundary.
 7. Parses its own import statements to confirm `@azx-pbc/axiom-runtime` is the only workspace dependency imported (no compiler, React, or native packages).
 
-Run `pnpm exec vitest run test/packaging` to execute both `lowest-level.test.ts` and `layers.test.ts`.
+Run `pnpm exec vitest run test/packaging` for `lowest-level.test.ts` and `optional-peers.test.ts`, and `pnpm architecture:check` for the manifest half of the ladder.
 
 ## 7. Web primitive layer rationale (Radix vs. Base UI)
 

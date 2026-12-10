@@ -13,6 +13,14 @@
       "escrow": false
     },
     {
+      "command": "pnpm architecture:check",
+      "escrow": false
+    },
+    {
+      "command": "pnpm side-effects:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm format:check",
       "escrow": false
     },

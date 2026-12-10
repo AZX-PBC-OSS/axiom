@@ -163,7 +163,7 @@ See [`extensibility.md`](./extensibility.md) for the complete seam matrix and [`
 | Access overlay / projection                    | Map app RBAC into presentation overlays                      | `test/security/access-algebra.test.ts`, `test/property/access-narrowing.test.ts`                                                       | Enforced                                       |
 | `./wire` (proposed)                            | Narrow wire validation without evaluator graph               | Proposed in [`layers.md`](./layers.md) §2.3                                                                                            | **Absent**                                     |
 
-**Per-level test coverage:** level 0 (`test/packaging/lowest-level.test.ts`), level 1 (`test/usability/first-integration.test.ts`), level 2 (`test/corpus/vector-parity.test.ts`, `test/assurance`), level 3 (`test/a11y/*`, `packages/react/src/__tests__/react-compiler.test.ts`), level 4 (`packages/web/src/__tests__/`, `test/packaging/ladder.test.ts`), level 5 (`@azx-pbc/axiom-native`, `packages/native/src/__tests__/`, `examples/mobile-rn-expo`), level 6 (`test/property/builder-roundtrip.test.ts`), level 7 (`test/studio-app.test.ts`), level 8 (persona suites). Dependency directions are enforced by `test/packaging/layers.test.ts`.
+**Per-level test coverage:** level 0 (`test/packaging/lowest-level.test.ts`), level 1 (`test/usability/first-integration.test.ts`), level 2 (`test/corpus/vector-parity.test.ts`, `test/assurance`), level 3 (`test/a11y/*`, `packages/react/src/__tests__/react-compiler.test.ts`), level 4 (`packages/web/src/__tests__/`, `test/packaging/ladder.test.ts`), level 5 (`@azx-pbc/axiom-native`, `packages/native/src/__tests__/`, `examples/mobile-rn-expo`), level 6 (`test/property/builder-roundtrip.test.ts`), level 7 (`test/studio-app.test.ts`), level 8 (persona suites). Dependency directions are enforced by `tools/check-layer-manifests.ts`.
 
 **Control slot scope:** `ControlComponents` keys by `Control | 'signature' | 'media'` (`packages/web/src/controls.tsx`). Apps can override declared controls, cannot claim undeclared controls, and currently cannot override computed or masked field rendering.
 
@@ -217,8 +217,8 @@ Measuring median wall-clock time from an empty directory to a rendered validated
 
 Enforced architectural boundaries:
 
-- **No compiler in client bundles:** `tools/verify-client-bundle.ts`, `test/packaging/client-exclusion.test.ts`, `test/packaging/layers.test.ts`, and web/Expo CI jobs.
-- **No UI in engine packages:** `test/packaging/layers.test.ts` and `.oxlintrc.json` import restrictions.
+- **No compiler in client bundles:** `tools/verify-client-bundle.ts`, `test/packaging/client-exclusion.test.ts`, `oxlint.config.ts`, and web/Expo CI jobs.
+- **No UI in engine packages:** `tools/check-layer-manifests.ts` (forbidden UI dependencies) and `oxlint.config.ts` import restrictions.
 - **No I/O in evaluator:** `offline-no-network.test.ts` runtime traps, static graph scan, and `Worker` isolation test.
 - **No clocks, `Intl`, or randomness:** oxlint bans `Date`, `performance`, `Intl`, and timers; escrow lane verifies identical output under alternate `TZ`/`LANG`.
 - **No auth state in artifacts:** `spec/semantics/access-v1.md` §7; access sources are mutually exclusive in types and runtime validation.

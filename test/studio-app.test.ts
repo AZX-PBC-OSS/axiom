@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * `pnpm --dir examples/studio build` is a declared gate, but an exit code alone does not prove an
  * application was emitted: a build that produced only an HTML shell would pass it. The emitted
  * HTML and script assets are verified here; the studio's workspace import boundary is enforced
- * statically by `.oxlintrc.json`.
+ * statically by `oxlint.config.ts`.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');

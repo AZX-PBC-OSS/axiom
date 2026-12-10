@@ -3,7 +3,7 @@
 // compares this file byte for byte with the module the authored definitions render to.
 //
 // Formatters and code linters are pointed away from this file (see biome.jsonc and
-// .oxlintrc.json): its layout is the generator's, so a formatter cannot fight the gate.
+// oxlint.config.ts): its layout is the generator's, so a formatter cannot fight the gate.
 // Type checking and the sync tests still cover it.
 
 import type { CompiledField } from './types.js';

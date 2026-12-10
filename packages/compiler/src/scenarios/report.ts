@@ -2,6 +2,9 @@ import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { EvaluationExplanation, StaleLookupProvenance } from '@azx-pbc/axiom-runtime';
 import type { ResolvedDatasetPin } from '@azx-pbc/axiom-runtime/lookup';
 import type { CommittedEnvironment } from './environment.js';
+import type { RowFact, ScenarioDiagnostic } from './diagnostics.js';
+
+export type { RowFact, ScenarioDiagnostic, ScenarioDiagnosticCode } from './diagnostics.js';
 
 /**
  * Why a passing assertion earns no coverage credit.
@@ -42,9 +45,6 @@ export type AssertionCredit =
       readonly fired: boolean;
     }
   | { readonly coverageEligible: false; readonly refusal: CreditRefusal };
-
-/** The per-row facts a scenario may state about one row. */
-export type RowFact = 'required' | 'enabled' | 'fillable' | 'missingRequired';
 
 /**
  * What one assertion names, without the value it expects.
@@ -179,26 +179,6 @@ export function describeTarget(target: AssertionTarget): string {
     default:
       return assertNever(target);
   }
-}
-
-/**
- * The refusal codes the scenario-suite layer states.
- *
- * `CSV_BOUNDS` is the one a JSON suite cannot produce: a flat matrix that exceeds an input
- * cap. It travels the same diagnostic shape because the CLI prints one line per reason and
- * a caller narrows on the code rather than on the text.
- *
- * A capture states no code of its own: a capture that cannot be written is refused by the
- * same parser and reference checks a hand-written suite passes through, so one document shape
- * has one refusal rather than a second authority in the capture.
- */
-export type ScenarioDiagnosticCode = 'SCENARIOS_INVALID' | 'CSV_BOUNDS';
-
-/** One refusal, with the document or artifact location that caused it. */
-export interface ScenarioDiagnostic {
-  readonly code: ScenarioDiagnosticCode;
-  readonly path: string;
-  readonly detail: string;
 }
 
 /**

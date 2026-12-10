@@ -220,6 +220,15 @@ jobs:
         run: pnpm typecheck
       - name: lint
         run: pnpm lint
+      # The manifest half of the layer policy: the stylesheets emitted above are what the
+      # `sideEffects` claims are checked against, and every workspace dependency is held to the
+      # same ladder the linter derives from the same file. `side-effects:check` proves those claims
+      # against the emitted modules themselves, so a package that runs code at import cannot ship
+      # behind a flag a bundler would trust.
+      - name: architecture and layer manifests
+        run: |
+          pnpm architecture:check
+          pnpm side-effects:check
       # The shipped-bytes budget, measured by `size-limit` from the built `dist` and stylesheets
       # emitted above. It is the consumer's number (bundled, minified, gzipped), while
       # `test/packaging/size-budget.test.ts` keeps the module-graph architecture checks.

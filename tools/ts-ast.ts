@@ -4,7 +4,7 @@ import { parse } from '@babel/parser';
  * The AST readers a gate uses instead of a regular expression.
  *
  * A `.ts`/`.tsx` file is a program, and this repository already parses programs with
- * `@babel/parser` (the import-graph audit). A regex over source text cannot tell an import from the
+ * `@babel/parser` in its static gates. A regex over source text cannot tell an import from the
  * same words inside a comment, a string, or a template literal; the parser can, and it also reads
  * forms the text cannot — a dynamic `import()`, a type-only edge, a re-export.
  */

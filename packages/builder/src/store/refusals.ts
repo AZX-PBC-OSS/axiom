@@ -4,7 +4,7 @@ import type {
   DatasetDiagnosticCode,
   SchemaDiagnostic,
 } from '@azx-pbc/axiom-compiler';
-import type { AuthoringOption } from '../schema/document.js';
+import type { AuthoringOption } from '../schema/option.js';
 
 /**
  * The closed set of reasons an authoring store refuses a change.

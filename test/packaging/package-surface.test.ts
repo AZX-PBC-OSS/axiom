@@ -70,9 +70,9 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
 /**
  * The side-effect claim each manifest publishes.
  *
- * `false` says no module runs anything at import; `['*.css']` says the same about every module and
- * names the stylesheet as the only member a bundler must keep. The second is a narrower claim, not
- * a broader one, and `test/packaging/side-effects.test.ts` proves it against the emitted modules.
+ * `false` says no module runs anything at import; `['*.css']` names the stylesheet as the only
+ * member a bundler must keep. `tools/check-layer-manifests.ts` holds the shape to what each
+ * package's `dist` emitted; this table pins which package declares which.
  */
 const EXPECTED_SIDE_EFFECTS: Readonly<Record<PackageDirectory, boolean | readonly string[]>> = {
   runtime: false,
@@ -268,8 +268,8 @@ describe('the packaged manifests', () => {
       expect(manifest.sideEffects).toEqual(EXPECTED_SIDE_EFFECTS[directory]);
       expect(manifest.files).toEqual(['dist', 'LICENSE']);
     }
-    // Two packages ship stylesheets, so two may name a side effect; the emitted modules behind
-    // those claims are proven effect-free in `test/packaging/side-effects.test.ts`.
+    // Two packages ship stylesheets, so two may name a side effect; `tools/check-layer-manifests.ts`
+    // holds each claim to the stylesheets the package emitted.
     expect(EXPECTED_SIDE_EFFECTS['form-builder']).toEqual(['*.css']);
     expect(EXPECTED_SIDE_EFFECTS['web']).toEqual(['*.css']);
     expect(Object.entries(EXPECTED_SIDE_EFFECTS).filter(([, value]) => value !== false)).toEqual([

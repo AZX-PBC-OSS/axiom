@@ -21,10 +21,18 @@ into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the
 for the mounted-device jsdom test lane and `examples/mobile-rn-expo/tsconfig.bench.json` adds
 Node types solely for the benchmark harness.
 
-`.oxlintrc.json` sets `correctness` at `error`, `denyWarnings`, `reportUnusedDisableDirectives`
+`oxlint.config.ts` sets `correctness` at `error`, `denyWarnings`, `reportUnusedDisableDirectives`
 at `error`, and type awareness; `biome` owns formatting. Never weaken a flag or a rule, and never
 spend an `any`, `as`, `@ts-ignore`, or disable directive where a boundary parse or a better type
-exists.
+exists. The layer ladder is stated once in `tools/layer-policy.json`: the lint config derives one
+`no-restricted-imports` override per workspace from it, and `tools/check-layer-manifests.ts`
+(`pnpm architecture:check`, run by `prelint`) holds every manifest's installing dependencies, its
+`sideEffects` shape and its default-component peers to the same policy, and
+`tools/import-time-effects.ts` (`pnpm side-effects:check`, in CI's static-checks and the release
+verify job) proves each `sideEffects` claim against the modules the build emitted: a module-scope
+statement may not run, and a module-scope declaration may not reach the host — a timer, the console,
+`process`, `globalThis`, the clock, the DOM — only the module's own bindings and the language's
+intrinsics.
 
 The `typescript` plugin must be named explicitly: listing `plugins` replaces oxlint's default set,
 of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all. Twenty
@@ -47,11 +55,13 @@ imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match 
 hold the production floor, while the `*.spec.ts` journeys themselves are tests.
 `examples/*/metro.config.js` is CommonJS outside every TypeScript project
 (it would leak Node globals into the app to type it), so all nine families are off there; every
-other rule still runs.
+other rule still runs. The HTML-sink rules relax in the test narrowing for the same kind of reason:
+a suite assigns `innerHTML` to read what React serialised, which is the opposite direction from
+writing a record value as markup, and no production source may do the latter.
 
 ```sh
 pnpm typecheck   # tsc -b
-pnpm lint        # oxlint --deny-warnings
+pnpm lint        # oxlint --deny-warnings (prelint builds the stylesheets and the manifests gate)
 pnpm format:check
 pnpm test        # vitest
 ```

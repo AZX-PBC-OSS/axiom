@@ -14,6 +14,11 @@
     "composite": true,
     "emitDeclarationOnly": true,
     "declarationMap": false,
+    // The lint config and the manifest gate read the layer policy as a JSON module, and the lint
+    // config imports the parser beside it with its `.ts` extension (Node's type stripping resolves
+    // exactly that spelling).
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     // Tools and tests never publish a `.d.ts` surface (emit goes only to the local build cache).
     "isolatedDeclarations": false,
     "outDir": "node_modules/.cache/tsconfig.tools",
@@ -29,11 +34,13 @@
     "test/**/*.tsx",
     "spec/**/*.ts",
     "tools/**/*.ts",
+    "tools/**/*.json",
     "packages/*/src/**/*.test.ts",
     "packages/*/src/**/*.test.tsx",
     "packages/*/src/__tests__/**/*.ts",
     "packages/*/src/__tests__/**/*.tsx",
     "examples/web/server.ts",
+    "examples/studio/server.ts",
     // Suites that drive the demo's Node server need the Node types this project carries and the
     // browser application project deliberately does not.
     "examples/web/src/__tests__/media-store.test.ts",
@@ -54,6 +61,7 @@
   "exclude": [
     ".harness-*/**",
     ".ladder-*/**",
+    ".optional-peers-*/**",
     "coverage/**",
     "coverage-*/**",
     "dist/**",

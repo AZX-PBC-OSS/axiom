@@ -27,7 +27,7 @@ import type {
 import { documentPath } from '../document-path.js';
 import { nonTextSourceDetail } from '../ingest/document.js';
 import { scenarioMetaschemaErrors } from '../schema/metaschema.js';
-import type { RowFact, ScenarioDiagnostic } from './report.js';
+import type { RowFact, ScenarioDiagnostic } from './diagnostics.js';
 import {
   isGateOutcome,
   isOutcome,

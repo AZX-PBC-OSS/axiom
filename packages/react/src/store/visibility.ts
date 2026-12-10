@@ -3,7 +3,7 @@ import type { SessionEngine } from '../session-engine.js';
 import type { FieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
 import { bindingErrors } from './errors.js';
-import type { BindingView } from './derive.js';
+import type { BindingView } from './binding-view.js';
 import type { FieldFacts } from './fields.js';
 
 /**

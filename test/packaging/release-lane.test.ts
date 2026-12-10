@@ -202,6 +202,38 @@ describe('the preflight refuses a release record it cannot read unambiguously', 
     }
   });
 
+  it.each([
+    ['an as const wrapper', "export const AXIOM_VERSION = '0.0.1' as const;\n"],
+    ['a satisfies wrapper', "export const AXIOM_VERSION = '0.0.1' satisfies string;\n"],
+    ['a type assertion wrapper', "export const AXIOM_VERSION = <string>'0.0.1';\n"],
+  ])('reads the runtime version through %s', (_name, source) => {
+    const fixture = checkoutFixture();
+    try {
+      fixture.write('CHANGELOG.md', '# Changelog\n\n## 0.0.1 — 2026-11-24\n');
+      fixture.write('packages/runtime/src/version.ts', source);
+
+      expect(checkoutProblems(fixture.root, 'v0.0.1')).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('refuses a version source it cannot parse', () => {
+    const fixture = checkoutFixture();
+    try {
+      fixture.write('CHANGELOG.md', '# Changelog\n\n## 0.0.1 — 2026-11-24\n');
+      fixture.write('packages/runtime/src/version.ts', 'export const AXIOM_VERSION = ;\n');
+
+      expect(checkoutProblems(fixture.root, 'v0.0.1')).toEqual([
+        expect.stringContaining(
+          'packages/runtime/src/version.ts cannot be parsed, so the version the runtime reports cannot be read:',
+        ),
+      ]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
   it('refuses a runtime AXIOM_VERSION constant that disagrees with the release tag', () => {
     const fixture = checkoutFixture();
     try {

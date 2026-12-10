@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type * as ReactModule from '@azx-pbc/axiom-react';
 
 /**
  * The onboarding proofs' shared boundary.
@@ -17,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The React surface as the package's own declarations state it. */
-export type ReactSurface = typeof import('@azx-pbc/axiom-react');
+export type ReactSurface = typeof ReactModule;
 
 function record(value: unknown, at: string): Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {

@@ -8,8 +8,7 @@
  * sleep.
  *
  * Run it with `pnpm --dir examples/studio run serve`; `pnpm run e2e` starts it for the tests.
- * It is deliberately not part of the TypeScript project: like the Web example's server, it is the
- * runtime around the browser application, and the application is what the project typechecks.
+ * The tools project typechecks it with Node types, separately from the browser application.
  */
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';

@@ -5,8 +5,8 @@ import type {
   ExprNode,
 } from '@azx-pbc/axiom-runtime';
 import type { ExpressionCompileError } from '../diagnostics.js';
-import type { UndecidedFold } from './fold.js';
 import type { StaticType } from './types.js';
+import type { UndecidedFold } from './undecided-fold.js';
 
 /**
  * The declarations and state one type-checking pass holds, as every operator family reads it.

@@ -37,6 +37,13 @@ export default defineConfig({
     pool: 'threads',
     environment: 'node',
     restoreMocks: true,
+    // A hang guard, not a latency claim. Several suites here render a whole app, spawn a Node
+    // child, or fold tens of thousands of rows; on a shared runner those are seconds of real
+    // work, and the five-second default would fail the gate for the runner's sake rather than the
+    // code's. Performance claims live in `test/performance/**` under their own serial lane and in
+    // the explicit CPU-time guards beside the code they measure; a case that hangs still fails.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     // `restoreMocks` only covers spies. A `vi.stubGlobal` or `vi.stubEnv` a case forgets is a
     // leak the next case inherits; these two undo both after every case, so the leak fails
     // loudly in the case that caused it instead of travelling into a later file.
@@ -68,6 +75,7 @@ export default defineConfig({
       '**/coverage-*/**',
       '**/.harness-*/**',
       '**/.ladder-*/**',
+      '**/.optional-peers-*/**',
       '**/reports/**',
       '**/test-results/**',
       '**/playwright-report/**',

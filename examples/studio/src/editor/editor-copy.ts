@@ -1,5 +1,5 @@
 import type { LayoutKind } from '@azx-pbc/axiom-builder';
-import type { TableColumnType } from './table-columns.js';
+import type { TableColumnType } from './column-types.js';
 import type { StudioChromeLocale } from '../studio/chrome-locales.js';
 import { counted } from '../studio/count.js';
 

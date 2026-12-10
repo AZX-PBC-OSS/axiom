@@ -105,7 +105,7 @@ const GENERATED_BY = [
   '// added or renamed metaschema that was not regenerated fails it.',
   '//',
   '// Formatters and code linters are pointed away from this file (see biome.jsonc and',
-  '// .oxlintrc.json): it is the metaschemas' +
+  '// oxlint.config.ts): it is the metaschemas' +
     "'" +
     ' own JSON Schema text, whose keywords such as',
   '// `if`/`then` are data rather than code. Type checking and the sync tests still cover it.',
@@ -500,7 +500,7 @@ function renderMembersModule(schemaText: string): string {
     '// compares this file byte for byte with the module the authored definitions render to.',
     '//',
     '// Formatters and code linters are pointed away from this file (see biome.jsonc and',
-    '// .oxlintrc.json): its layout is the generator' +
+    '// oxlint.config.ts): its layout is the generator' +
       "'" +
       's, so a formatter cannot fight the gate.',
     '// Type checking and the sync tests still cover it.',

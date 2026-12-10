@@ -30,10 +30,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse } from '@babel/parser';
+import type { Expression } from '@babel/parser';
 import * as semver from 'semver';
 import { isEntryPoint, repoRootFrom } from './cli.js';
 import { answerLockProblems } from './expr-lock.js';
-import { constStringValue } from './ts-ast.js';
 
 /** The packages a release publishes, in the order their dependency graph allows. */
 export const RELEASE_DIRECTORIES = [
@@ -150,6 +151,48 @@ export function changelogProblems(root: string, tag: string): readonly string[] 
 /** The source that carries the version the published runtime reports. */
 const REPORTED_VERSION_SOURCE = 'packages/runtime/src/version.ts';
 
+/** The string a source expression spells, unwrapping the type-only wrappers a declaration may carry. */
+function literalString(expression: Expression | null | undefined): string | undefined {
+  if (expression === null || expression === undefined) return undefined;
+  switch (expression.type) {
+    case 'StringLiteral':
+      return expression.value;
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSTypeAssertion':
+      return literalString(expression.expression);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The text `const <name> = '…'` binds in one module, read from the declaration rather than a comment.
+ *
+ * A text search for `NAME = '…'` also matches the same words in a comment or a string, so the source
+ * is parsed with `@babel/parser`; a parse failure is the caller's refusal, because a file that does
+ * not parse cannot state a version.
+ */
+function declaredStringConstant(text: string, name: string): string | undefined {
+  const file = parse(text, { sourceType: 'module', plugins: ['typescript'] });
+  let value: string | undefined;
+  for (const statement of file.program.body) {
+    const declaration =
+      statement.type === 'VariableDeclaration'
+        ? statement
+        : statement.type === 'ExportNamedDeclaration'
+          ? statement.declaration
+          : undefined;
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      if (declarator.id.type !== 'Identifier' || declarator.id.name !== name) continue;
+      const literal = literalString(declarator.init);
+      if (literal !== undefined) value = literal;
+    }
+  }
+  return value;
+}
+
 /**
  * Every reason the runtime does not report the version this tag publishes.
  *
@@ -172,7 +215,15 @@ export function reportedVersionProblems(root: string, tag: string): readonly str
       `${REPORTED_VERSION_SOURCE} cannot be read, so the version the runtime reports cannot be checked: ${cause}`,
     ];
   }
-  const reported = constStringValue(text, 'AXIOM_VERSION');
+  let reported: string | undefined;
+  try {
+    reported = declaredStringConstant(text, 'AXIOM_VERSION');
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    return [
+      `${REPORTED_VERSION_SOURCE} cannot be parsed, so the version the runtime reports cannot be read: ${cause}`,
+    ];
+  }
   if (reported === undefined) {
     return [
       `${REPORTED_VERSION_SOURCE} declares no AXIOM_VERSION, so the version the runtime reports cannot be read`,
