@@ -173,8 +173,11 @@ allowBuilds:
 # - body-parser / glob: @cyclonedx/cdxgen
 # - cross-spawn: Expo / React Native CLI (GHSA-ghv9-86vm-4v8m)
 # - qs: @stryker-mutator/core -> typed-rest-client (resolves 4 moderate qs advisories)
-# Two of these cross a major line, so each parent's call shape is checked against them, not only
+# Three of these cross a major line, so each parent's call shape is checked against them, not only
 # its import:
+# - css-what 6 -> 8: @cyclonedx/cdxgen -> cheerio -> cheerio-select -> (css-select ->) css-what
+#   pins 6.x. GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff are patched in
+#   8.1.0.
 # - tar 7 -> 8: @cyclonedx/cdxgen pins tar 7.5.22 and calls `x()` as a writable stream, which tar 8
 #   rejects (`extract needs input or file`). Every 7.x release carries a HIGH or moderate archive
 #   advisory, so the override stays and the patch below moves the three call sites to the `file` /
@@ -186,6 +189,7 @@ allowBuilds:
 overrides:
   body-parser: ^2.4.0
   cross-spawn: ^7.1.2
+  css-what: ^8.1.0
   glob: ^14.0.2
   minimatch: ^11.0.10
   qs: ^6.17.1
