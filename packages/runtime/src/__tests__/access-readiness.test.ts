@@ -1271,6 +1271,58 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     expect(state.verdict).toBe('SUBMIT');
   });
 
+  it('blocks on a later row failure when no natural key may be stated', () => {
+    const compiled = schema(ROW_FIELDS, [
+      itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
+    ]);
+    const state = describeFormState(compiled, {
+      values: {
+        f_rows: [
+          { f_row_key: 'r1', f_qty: 1 },
+          { f_row_key: 'r2', f_qty: -1 },
+        ],
+      },
+      overlay: overlayOf({ f_row_key: 'masked' }),
+    });
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'PASS'],
+      [undefined, 'FAIL'],
+    ]);
+    expect(state.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_row_check',
+        fieldId: 'f_qty',
+        messageKey: 'm.r_row_check',
+      },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('keeps an undecided requirement open beside a row where it does not apply', () => {
+    const compiled = schema(ROW_FIELDS, [
+      itemRule('r_row_required', 'required', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
+    ]);
+    const state = describeFormState(compiled, {
+      values: {
+        f_rows: [{ f_row_key: 'r1', f_qty: 0 }, { f_row_key: 'r2' }],
+      },
+      overlay: overlayOf({ f_row_key: 'masked' }),
+    });
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      [undefined, 'FAIL'],
+      [undefined, 'UNKNOWN'],
+    ]);
+    expect(state.undeterminedChecks).toEqual([
+      {
+        kind: 'required',
+        fieldId: 'f_qty',
+        messageKey: 'm.r_row_required',
+      },
+    ]);
+    expect(state.verdict).toBe('UNDETERMINED');
+  });
+
   it('keeps a readable sibling row decided beside a redacted row member', () => {
     const compiled = schema(ROW_FIELDS, [
       itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),
@@ -1544,6 +1596,88 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     ]);
     expect(state.hasDeferredChecks).toBe(false);
     expect(state.verdict).toBe('BLOCKED');
+  });
+});
+
+/**
+ * A declared entry count is a fact about the rows, not about their cells.
+ *
+ * A row whose key this device may state already names itself, so a payload that withholds one
+ * member cannot hide how many rows it delivered: the count is the same fact the identity
+ * surfaces state (`[ACCESS-1.3.4]`). A row whose key the device may not state names nothing, so
+ * the length stays withheld with the rows and the bound decides nothing.
+ */
+describe('a partially withheld container counts the rows it addresses', () => {
+  const boundedRows = (): readonly CompiledField[] => [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      minItems: 2,
+      maxItems: 2,
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      ],
+    },
+  ];
+  const values = {
+    f_rows: [
+      { f_row_key: 'row-key-1', f_qty: 1, f_note: 'one' },
+      { f_row_key: 'row-key-2', f_qty: 2, f_note: 'two' },
+      { f_row_key: 'row-key-3', f_qty: 3, f_note: 'three' },
+    ],
+  };
+
+  it('counts the rows of a container that withholds a member', () => {
+    const state = describeFormState(schema(boundedRows(), []), {
+      values,
+      overlay: overlayOf({ f_note: 'write_only' }),
+    });
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.value).toEqual({ kind: 'withheld', reason: 'hidden' });
+    expect(rows?.addressableRows).toEqual(['row-key-1', 'row-key-2', 'row-key-3']);
+    expect(rows?.cardinality).toEqual({ kind: 'aboveMax', count: 3, maxItems: 2 });
+    expect(state.blockers).toEqual([
+      { kind: 'cardinality', fieldId: 'f_rows', bound: 'maxItems', count: 3, limit: 2 },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('states no count when the key of every row is unstateable', () => {
+    const state = describeFormState(schema(boundedRows(), []), {
+      values,
+      overlay: overlayOf({ f_row_key: 'write_only' }),
+    });
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.addressableRows).toEqual([]);
+    expect(rows?.cardinality).toEqual({ kind: 'undetermined', minItems: 2, maxItems: 2 });
+    expect(state.blockers).toEqual([]);
+    expect(state.verdict).toBe('SUBMIT');
+    expect(JSON.stringify(state)).not.toContain('row-key-1');
+  });
+
+  it('states no count when a computed container’s own access withholds it', () => {
+    const state = describeFormState(
+      schema(boundedRows(), [
+        {
+          ruleId: 'r_rows',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_rows',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'array', value: values['f_rows'] },
+        },
+      ]),
+      { values: {}, overlay: overlayOf({ f_rows: 'hidden' }) },
+    );
+    const rows = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(rows?.value).toEqual({ kind: 'withheld', reason: 'hidden' });
+    expect(rows?.addressableRows).toEqual([]);
+    expect(rows?.cardinality).toEqual({ kind: 'undetermined', minItems: 2, maxItems: 2 });
+    expect(state.blockers).toEqual([]);
+    expect(JSON.stringify(state)).not.toContain('row-key-1');
   });
 });
 

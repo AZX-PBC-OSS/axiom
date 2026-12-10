@@ -94,6 +94,19 @@ function recordMembers(fields: readonly CompiledField[]): Readonly<Record<string
 }
 
 /**
+ * One array read for a rule that answers per row, `ACCESS-1.3.5`.
+ *
+ * `evaluated` holds the rows with the members this device may not read removed. `rowKeys` names
+ * those rows, one key per element, when the read removed a natural key the record still holds: the
+ * row is answerable even though the report may spell no key (`ACCESS-1.3.4`). A read whose rows
+ * kept their keys states none, so its caller derives the identity it already has.
+ */
+export interface RowsRead {
+  readonly evaluated: Evaluated;
+  readonly rowKeys: readonly (string | number)[] | undefined;
+}
+
+/**
  * Resolves the paths of one record and context, `spec/semantics/context-v1.md`.
  *
  * The reader owns the trust boundary between a caller's values and an expression: it
@@ -447,14 +460,17 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
    * than the list's. The path is not cached: the row walk is the answer, and a cached container
    * value would be the stricter expression contract.
    */
-  readRows(path: string): Evaluated {
+  readRows(path: string): RowsRead {
     const walked = this.walked(path);
     if (walked === undefined) {
       throw new AxiomError('ENGINE_ERROR', `undeclared field: ${path}`, path);
     }
     const resolved = resolveRows(this, walked, path.split('.'));
     if (resolved.kind === 'redacted') this.noteRedactedInput();
-    return evaluatedOf(this, path, resolved);
+    return {
+      evaluated: evaluatedOf(this, path, resolved),
+      rowKeys: resolved.kind === 'value' ? resolved.rowKeys : undefined,
+    };
   }
 
   /** Matches the `ExpressionHost` seam. */

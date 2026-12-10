@@ -774,24 +774,55 @@ describe('a restricted row member does not decide the whole array', () => {
     expect(JSON.stringify(report)).not.toContain('stored-two');
   });
 
-  it('keeps the whole-read refusal when the rows cannot be named', () => {
-    // A key this device may not read is a row the engine cannot name: reporting a result
-    // against it would either leak the key or name the wrong row.
+  it.each(['masked', 'hidden', 'write_only'] as const)(
+    'still decides every row when the %s key may not be stated',
+    (access) => {
+      // A key this device may not read is a value it may not state, never a row it cannot judge:
+      // the record still names the row, so each row decides and the report spells no key
+      // (`ACCESS-1.3.4`).
+      const report = evaluate(
+        schema(ACCESS_FIELDS, [qtyRule]),
+        {
+          values,
+          overlay: {
+            accessVersion: 1,
+            defaultAccess: 'read_write',
+            rules: [{ kind: 'exact', match: 'f_row_key', access }],
+          },
+        },
+        {},
+      );
+      expect(report.rules.map((result) => result.status)).toEqual(['PASS', 'FAIL']);
+      for (const result of report.rules) expect(result.rowKey).toBeUndefined();
+      expect(JSON.stringify(report)).not.toContain('r_1');
+      expect(JSON.stringify(report)).not.toContain('r_2');
+    },
+  );
+
+  it('still decides every row when the key is redacted', () => {
     const report = evaluate(
       schema(ACCESS_FIELDS, [qtyRule]),
-      {
-        values,
-        overlay: {
-          accessVersion: 1,
-          defaultAccess: 'read_write',
-          rules: [{ kind: 'exact', match: 'f_row_key', access: 'masked' }],
-        },
-      },
+      { values, redacted: [{ fieldId: 'f_row_key' }] },
       {},
     );
-    expect(report.rules).toHaveLength(1);
-    expect(report.rules[0]).toMatchObject({ status: 'UNKNOWN' });
-    expect(report.rules[0]?.rowKey).toBeUndefined();
+    expect(report.rules.map((result) => result.status)).toEqual(['PASS', 'FAIL']);
+    for (const result of report.rules) expect(result.rowKey).toBeUndefined();
+    expect(JSON.stringify(report)).not.toContain('r_1');
+    expect(JSON.stringify(report)).not.toContain('r_2');
+  });
+
+  it('withholds a row-redacted natural key while deciding and naming its sibling', () => {
+    const report = evaluate(
+      schema(ACCESS_FIELDS, [qtyRule]),
+      { values, redacted: [{ fieldId: 'f_row_key', rowKey: 'r_1' }] },
+      {},
+    );
+
+    expect(report.rules.map((result) => [result.rowKey, result.status])).toEqual([
+      [undefined, 'PASS'],
+      ['r_2', 'FAIL'],
+    ]);
+    expect(JSON.stringify(report)).not.toContain('r_1');
   });
 });
 

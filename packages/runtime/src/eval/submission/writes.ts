@@ -433,7 +433,12 @@ function enabledIndex(
   for (const result of report.rules) {
     if (!first.has(result.ruleId)) first.set(result.ruleId, result);
     if (result.rowKey === undefined) {
-      if (!rowless.has(result.ruleId)) rowless.set(result.ruleId, result);
+      const current = rowless.get(result.ruleId);
+      // An unquotable natural key collapses every row's result. Only an all-PASS fold may enable
+      // a claim whose own row the report cannot name; one disabled or undecided row fails closed.
+      if (current === undefined || (current.status === 'PASS' && result.status !== 'PASS')) {
+        rowless.set(result.ruleId, result);
+      }
       continue;
     }
     let byRow = rows.get(result.ruleId);

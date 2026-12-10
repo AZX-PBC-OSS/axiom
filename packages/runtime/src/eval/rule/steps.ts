@@ -284,6 +284,42 @@ export function requiredIn(state: EvaluationState, stepId: string, op: string): 
   return andAll(outcomes);
 }
 
+/**
+ * The record's own row keys for an item rule whose public results may not spell them.
+ *
+ * This identity stays inside the fold: it matches each result to the row whose presence it judged,
+ * and never reaches the report. `undefined` means the rows are genuinely unaddressable, rather
+ * than merely unquotable.
+ */
+function internalItemRowKeys(
+  state: EvaluationState,
+  rule: CompiledRule,
+): readonly (string | number)[] | undefined {
+  const arrayId = rule.fieldId;
+  if (arrayId === undefined) return undefined;
+  const arrayPath = state.reader.declarationPathOf(arrayId);
+  const field = state.reader.index.fieldsByPath.get(arrayPath);
+  if (field === undefined || field.primitive !== 'array') return undefined;
+  const computed = state.computed.get(arrayId);
+  let rows: readonly unknown[];
+  if (computed === undefined) {
+    const raw = rawAt(state.input.values, arrayPath.split('.'));
+    if (!Array.isArray(raw)) return undefined;
+    rows = raw;
+  } else {
+    if (computed.kind === 'undetermined' || !isWireArray(computed.value)) return undefined;
+    rows = computed.value;
+  }
+  const manifest = state.reader.index.assignedRowKeys?.(field.fieldId);
+  const keys: (string | number)[] = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const key = rowKeyOfItem(field, rows, index, manifest);
+    if (key === undefined) return undefined;
+    keys.push(key);
+  }
+  return keys;
+}
+
 /** One `required` rule's folded presence outcome across its target or every fired row. */
 function requiredRuleOutcome(state: EvaluationState, rule: CompiledRule): Outcome {
   const member = requiredMember(rule);
@@ -299,8 +335,18 @@ function requiredRuleOutcome(state: EvaluationState, rule: CompiledRule): Outcom
     const path = state.reader.declarationPathOf(member);
     return presenceOutcome(state, state.reader.presence(path), { fieldId: member });
   }
-  const results = evaluateFoldedRule(state, rule).results;
-  if (results.length === 0) return 'PASS';
+  const reported = evaluateFoldedRule(state, rule).results;
+  if (reported.length === 0) return 'PASS';
+  let results = reported;
+  if (member !== undefined && reported.some((result) => result.rowKey === undefined)) {
+    const internalKeys = internalItemRowKeys(state, rule);
+    if (internalKeys?.length === reported.length) {
+      results = reported.map((result, index) => {
+        const rowKey = internalKeys[index];
+        return result.rowKey === undefined && rowKey !== undefined ? { ...result, rowKey } : result;
+      });
+    }
+  }
   if (results.some((result) => result.rowKey === undefined)) {
     const status = andAll(results.map((result) => result.status));
     if (status === 'FAIL') return 'PASS';

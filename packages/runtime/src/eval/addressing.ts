@@ -223,46 +223,89 @@ const ADDRESSES: WeakMap<readonly unknown[], Map<CompiledField, AddressIndex>> =
 /** The positions one derived answer states, so a row lookup does not re-walk the keys. */
 const POSITIONS: WeakMap<ArrayAddressing, ReadonlyMap<string, number>> = new WeakMap();
 
+/** The declaration that names one array's rows, and the member that supplies a natural key. */
+interface RowIdentity {
+  readonly mode: RowKeyMode;
+  readonly identityFieldId: string | undefined;
+}
+
+/** How one declaration names its rows, or `undefined` when it names none at all. */
+function rowIdentityOf(field: CompiledField): RowIdentity | undefined {
+  const mode = rowKeyModeOf(field);
+  if (mode === undefined) return undefined;
+  const identityFieldId =
+    mode === 'natural' ? naturalKeyMember(field) : mode === 'value' ? field.fieldId : undefined;
+  // A natural array whose declaration names no key member identifies no row, exactly as a row
+  // whose key member is missing does.
+  if (mode === 'natural' && identityFieldId === undefined) return undefined;
+  return { mode, identityFieldId };
+}
+
+/**
+ * The rows one list addresses once each element's key is known, with each key's position.
+ *
+ * The key is supplied rather than read, so a list whose key member was removed before delivery
+ * states the same rows: a natural key is the record's identity, and access withholds only the
+ * spelling of a value the record still holds.
+ */
+function rowsOfKeys(
+  items: readonly unknown[],
+  identity: RowIdentity,
+  keyAt: (position: number) => string | number | undefined,
+): { readonly answer: ArrayAddressing; readonly positions: Map<string, number> } {
+  const rows: AddressableRow[] = [];
+  const positions = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const [position, item] of items.entries()) {
+    const rowKey = keyAt(position);
+    // A row whose key the record does not state identifies nothing, and neither do its
+    // siblings: the answer states no rows rather than a shorter list nobody asked about.
+    if (rowKey === undefined) {
+      const reason = identity.mode === 'assigned' ? 'unreconciled' : 'unkeyed';
+      return { answer: { outcome: 'unsupported', reason }, positions };
+    }
+    const token = rowKeyToken(rowKey);
+    if (seen.has(token)) return { answer: { outcome: 'duplicate', rowKey }, positions };
+    seen.add(token);
+    positions.set(token, position);
+    rows.push({ rowKey, item });
+  }
+  return {
+    answer: {
+      outcome: 'addressed',
+      mode: identity.mode,
+      identityFieldId: identity.identityFieldId,
+      rows,
+    },
+    positions,
+  };
+}
+
 /** The rows one declared array's items address, derived fresh. */
 function deriveAddressing(
   field: CompiledField,
   items: readonly unknown[],
   manifest: readonly (string | number)[] | undefined,
 ): AddressIndex {
-  const positions = new Map<string, number>();
-  const index = (answer: ArrayAddressing): AddressIndex => {
+  const index = (
+    answer: ArrayAddressing,
+    positions: Map<string, number> = new Map(),
+  ): AddressIndex => {
     POSITIONS.set(answer, positions);
     return { manifest, answer, positions };
   };
-  const mode = rowKeyModeOf(field);
-  if (mode === undefined) return index({ outcome: 'unsupported', reason: 'unkeyed' });
-  const identityFieldId =
-    mode === 'natural' ? naturalKeyMember(field) : mode === 'value' ? field.fieldId : undefined;
-  // A natural array whose declaration names no key member identifies no row, exactly as a row
-  // whose key member is missing does.
-  if (mode === 'natural' && identityFieldId === undefined) {
-    return index({ outcome: 'unsupported', reason: 'unkeyed' });
-  }
-  if (mode === 'assigned' && (manifest === undefined || manifest.length !== items.length)) {
+  const identity = rowIdentityOf(field);
+  if (identity === undefined) return index({ outcome: 'unsupported', reason: 'unkeyed' });
+  if (
+    identity.mode === 'assigned' &&
+    (manifest === undefined || manifest.length !== items.length)
+  ) {
     return index({ outcome: 'unsupported', reason: 'unreconciled' });
   }
-  const rows: AddressableRow[] = [];
-  const seen = new Set<string>();
-  for (const [position, item] of items.entries()) {
-    const rowKey = rowKeyOfItem(field, items, position, manifest);
-    if (rowKey === undefined) {
-      return index({
-        outcome: 'unsupported',
-        reason: mode === 'assigned' ? 'unreconciled' : 'unkeyed',
-      });
-    }
-    const token = rowKeyToken(rowKey);
-    if (seen.has(token)) return index({ outcome: 'duplicate', rowKey });
-    seen.add(token);
-    positions.set(token, position);
-    rows.push({ rowKey, item });
-  }
-  return index({ outcome: 'addressed', mode, identityFieldId, rows });
+  const { answer, positions } = rowsOfKeys(items, identity, (position) =>
+    rowKeyOfItem(field, items, position, manifest),
+  );
+  return index(answer, positions);
 }
 
 /**
@@ -304,6 +347,24 @@ export function addressingOfItems(
   manifest: readonly (string | number)[] | undefined,
 ): ArrayAddressing {
   return addressIndexOf(field, items, manifest).entry.answer;
+}
+
+/**
+ * The rows one list addresses, from the keys a row-exact read already derived.
+ *
+ * A row-exact read (`ACCESS-1.3.5`) removes a member its access withholds from the row it
+ * delivers, and a natural key is such a member: the row the rule answers is still named by the
+ * key the record holds, even though the report may not spell it. Asking the list alone would
+ * state no rows at all, so the keys the read derived are the identity this answer builds on.
+ */
+export function addressingOfReadRows(
+  field: CompiledField,
+  items: readonly unknown[],
+  rowKeys: readonly (string | number)[],
+): ArrayAddressing {
+  const identity = rowIdentityOf(field);
+  if (identity === undefined) return { outcome: 'unsupported', reason: 'unkeyed' };
+  return rowsOfKeys(items, identity, (position) => rowKeys[position]).answer;
 }
 
 /**

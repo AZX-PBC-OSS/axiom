@@ -537,18 +537,18 @@ function engineErrorFailed(
 }
 
 /**
- * Every result one rule stated, in report order: one per addressed row plus a row-less answer
- * when the rule could not address its rows at all.
+ * Every result readiness folds for one rule: one per addressed row and every row-less result
+ * produced when identity withholding collapsed the public keys.
  *
  * A rule's report is per row, so a question about "the rule" has one answer per row. Reading
  * `firstResult`/`firstUndecided` for an item rule collapsed every row after the first into it: a
  * host painting one line per blocker then left the report's other diagnostics unattached.
  */
 function resultsOf(rules: DerivedRules, ruleId: string): readonly RuleResult[] {
-  const results = [...(rules.rowResults.get(ruleId)?.values() ?? [])];
-  const rowless = rules.rowlessResults.get(ruleId);
-  if (rowless !== undefined) results.push(rowless);
-  return results;
+  return [
+    ...(rules.rowResults.get(ruleId)?.values() ?? []),
+    ...(rules.rowlessResults.get(ruleId) ?? []),
+  ];
 }
 
 /**
@@ -724,10 +724,16 @@ function deriveUndeterminedChecks(
     if (rule.scope === 'item') {
       // One open question per row the rule could not decide. A row whose own engine error
       // already makes it a blocker is not also an undetermined check.
+      let rowlessStated = false;
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
         if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (engineFailed(diagnostics, rule.ruleId, result.rowKey)) continue;
+        // Multiple unnameable rows state the same keyless check; one is the complete answer.
+        if (result.rowKey === undefined) {
+          if (rowlessStated) continue;
+          rowlessStated = true;
+        }
         if (rules.undecided.dispositionOf(rule.ruleId, result) === 'skipped') {
           skipped.push({
             kind: 'rule',
@@ -1029,9 +1035,7 @@ function undeterminedRequirementRules(
     if (fieldId === undefined) continue;
     if (hiddenField(fieldsById, fieldId)) continue;
     const stated = new Set<string>();
-    const results = [...(rules.rowResults.get(rule.ruleId)?.values() ?? [])];
-    const rowless = rules.rowlessResults.get(rule.ruleId);
-    if (rowless !== undefined) results.push(rowless);
+    const results = resultsOf(rules, rule.ruleId);
     for (const result of results) {
       // Only a block-severity check refuses a submission; an author who declared a requirement
       // `warn` opted out of that, exactly as `undecidedBlockers` reads a validate (`RULES-1.1.5`).
@@ -1044,6 +1048,11 @@ function undeterminedRequirementRules(
       // A condition whose only undecided cause is a refused read cannot be settled by any
       // respondent action, so it holds nobody to the requirement (`RULES-2.1.1`). It is still a
       // declared check a result panel must omit, so the readiness projection names it here.
+      // A row key carries its wire type: the integer `1` and the text `"1"` name two rows, and
+      // `String` folded them into one. A row-less result keeps a token no row key can produce.
+      const token = result.rowKey === undefined ? '' : rowKeyToken(result.rowKey);
+      if (stated.has(token)) continue;
+      stated.add(token);
       if (rules.undecided.dispositionOf(rule.ruleId, result) === 'skipped') {
         skipped.push({
           kind: 'rule',
@@ -1053,11 +1062,6 @@ function undeterminedRequirementRules(
         });
         continue;
       }
-      // A row key carries its wire type: the integer `1` and the text `"1"` name two rows, and
-      // `String` folded them into one. A row-less result keeps a token no row key can produce.
-      const token = result.rowKey === undefined ? '' : rowKeyToken(result.rowKey);
-      if (stated.has(token)) continue;
-      stated.add(token);
       checks.push({
         kind: 'required',
         fieldId,
@@ -1464,12 +1468,14 @@ function unaddressedItemFailures(
         ),
     );
     if (carried) continue;
-    const results = [...(rules.rowResults.get(rule.ruleId)?.values() ?? [])];
-    const rowless = rules.rowlessResults.get(rule.ruleId);
-    if (rowless !== undefined) results.push(rowless);
-    for (const result of results) {
+    let rowlessStated = false;
+    for (const result of resultsOf(rules, rule.ruleId)) {
       if (result.severity !== 'block' || result.status !== 'FAIL') continue;
       if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
+      if (result.rowKey === undefined) {
+        if (rowlessStated) continue;
+        rowlessStated = true;
+      }
       blockers.push({
         kind: 'rule',
         ruleId: result.ruleId,
@@ -1668,10 +1674,15 @@ function undecidedBlockers(
       // Every row the engine could not decide is its own blocker, as every row the report
       // states is its own diagnostic. Reading one result per rule attached row `a` and left
       // row `b`'s failure stated only in the report.
+      let rowlessStated = false;
       for (const result of resultsOf(rules, rule.ruleId)) {
         if (result.severity !== 'block' || result.status !== 'UNKNOWN') continue;
         if (hiddenBinding(fieldsById, rowLookup, fieldId, result.rowKey)) continue;
         if (!failed(diagnostics, rule.ruleId, result.rowKey)) continue;
+        if (result.rowKey === undefined) {
+          if (rowlessStated) continue;
+          rowlessStated = true;
+        }
         blockers.push({
           kind: 'rule',
           ruleId: result.ruleId,

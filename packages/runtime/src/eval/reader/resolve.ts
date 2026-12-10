@@ -346,10 +346,11 @@ export function resolveRows(
  * The slow path asks the question for each `(member, rowKey)` reference, so a member readable in
  * one row is delivered in that row and withheld in another: one `masked` member no longer makes
  * the whole array undecidable, and a `write_only` value this session wrote is readable in the
- * row it wrote (`ACCESS-1.3.1`, `ACCESS-1.3.3`). A container whose rows cannot be named — no
- * natural key, an assigned manifest that does not reconcile, or a withheld key member — is
- * refused whole, because matching a member to a row this engine cannot name is exactly the
- * positional reconciliation `IDENT-3.1.2` forbids.
+ * row it wrote (`ACCESS-1.3.1`, `ACCESS-1.3.3`). A container whose rows the record cannot name —
+ * no natural key or an assigned manifest that does not reconcile — is refused, because matching a
+ * member to a row this engine cannot name is exactly the positional reconciliation
+ * `IDENT-3.1.2` forbids. A whole-container read also refuses a withheld key; a row-exact read
+ * carries that identity beside the stripped rows.
  */
 function withheldRowMembers(
   resolver: PathResolution,
@@ -382,6 +383,12 @@ function withheldRowMembers(
     },
   });
   if (withheld === undefined) return refuseUnnameableRows(resolver, field, path, resolved);
+  // A whole-container read that cannot state a row's key is refused as it always was: the list
+  // an expression would receive holds a row nothing can name (`ACCESS-1.3.5`). A row-exact read
+  // keeps the rows, because the identity travels with them and only its spelling is refused.
+  if (!rowsOnly && withheld.naturalKeyRemoval === 'withheld') {
+    return refuseUnnameableRows(resolver, field, path, resolved);
+  }
   if (withheld.denied.length > 0) resolver.noteUnreadable(path, withheld.denied);
   if (withheld.withheld.some((members) => members.length > 0)) {
     resolver.noteWithheldRows(path, withheld.withheld);
@@ -389,8 +396,12 @@ function withheldRowMembers(
   if (withheld.deferred.some((members) => members.length > 0)) {
     resolver.noteDeferredRows(path, withheld.deferred);
   }
-  if (withheld.rows === resolved.value) return resolved;
-  return { ...resolved, value: withheld.rows };
+  if (!rowsOnly && withheld.rows === resolved.value) return resolved;
+  return {
+    ...resolved,
+    value: withheld.rows,
+    ...(rowsOnly && withheld.naturalKeyRemoval !== 'none' ? { rowKeys: withheld.keys } : {}),
+  };
 }
 
 /** The whole-read refusal a container whose rows cannot be named keeps, when a member is refused. */

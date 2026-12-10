@@ -9,7 +9,7 @@ import type {
 import { isUndetermined, UNKNOWN } from '../../model/types.js';
 import { isWireArray } from '../../model/values.js';
 import { rowKeyToken } from '../../model/wire.js';
-import { addressingOfItems, rowKeyOfItem } from '../addressing.js';
+import { addressingOfItems, addressingOfReadRows, rowKeyOfItem } from '../addressing.js';
 import type { ArrayAddressing } from '../addressing.js';
 import { BudgetExceededError } from '../budget.js';
 import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
@@ -67,9 +67,10 @@ export function evaluateItemRule(
   const arrayPath = state.reader.declarationPathOf(fieldId);
   // An item rule answers one row at a time, so it reads the rows rather than the container value:
   // a row-exact restriction is that row's answer and leaves its siblings decided
-  // (`[ACCESS-1.3.1]`). A redacted array, or one whose rows cannot be named, is still refused or
-  // deferred whole by that read.
-  const array = state.reader.readRows(arrayPath);
+  // (`[ACCESS-1.3.1]`). A redacted array, or one whose rows the record cannot name, is still
+  // refused or deferred whole by that read.
+  const read = state.reader.readRows(arrayPath);
+  const array = read.evaluated;
   // an absent or `null` list is undetermined, never an empty one, and a
   // redacted one is computed elsewhere. No row exists to carry such a result, so the
   // rule reports once against its array instead of inventing rows.
@@ -91,14 +92,13 @@ export function evaluateItemRule(
   if (field === undefined || field.primitive !== 'array') {
     throw new AxiomError('ENGINE_ERROR', `${fieldId} is not a declared array`, arrayPath);
   }
-  // Whether every row this rule names may be named: one answer for the array, so the per-row
-  // binding below costs nothing and no row can be stated by one surface and withheld by another.
-  const keyStateable = rowIdentityStateable(state, field);
-  const addressing = addressingOfItems(
-    field,
-    array.value,
-    state.reader.index.assignedRowKeys?.(field.fieldId),
-  );
+  // A row-exact read states the key of each row whose key it had to remove to deliver the row
+  // (`ACCESS-1.3.4`). Without that identity a withheld natural key would leave the whole array
+  // unaddressable and no rule about it could decide.
+  const addressing =
+    read.rowKeys === undefined
+      ? addressingOfItems(field, array.value, state.reader.index.assignedRowKeys?.(field.fieldId))
+      : addressingOfReadRows(field, array.value, read.rowKeys);
   // The one row-identity contract: a duplicate key is data the record carries, so it is
   // answered per row with the key the record states. A duplicate is never collapsed into one
   // undifferentiated engine error, and it is never refused at open (`IDENT-2.1.9`).
@@ -110,7 +110,7 @@ export function evaluateItemRule(
         field,
         array.value,
         addressing.rowKey,
-        keyStateable,
+        rowIdentityStateable(state, field, addressing.rowKey),
       ),
     };
   }
@@ -163,8 +163,9 @@ export function evaluateItemRule(
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
     // The rule decides for this row whatever its key's access says; only the key's spelling is
-    // the access answer's to refuse (`ACCESS-1.3.4`).
-    bindRow(state, rowKey, keyStateable);
+    // the access answer's to refuse (`ACCESS-1.3.4`). Row-scoped redaction withholds this key
+    // without withholding a sibling's identity.
+    bindRow(state, rowKey, rowIdentityStateable(state, field, rowKey));
     const ref = { fieldId, rowKey };
     // A scalar element has no member walk to strip it. Answer the row itself before its raw value
     // reaches an expression; a record row's own restriction is already carried by its cell walk.
