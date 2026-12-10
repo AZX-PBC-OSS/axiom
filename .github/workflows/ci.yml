@@ -149,7 +149,7 @@ jobs:
       - name: hermetic suite
         # No isolation, files and cases shuffled, shared module registry across files in each
         # worker: a module-state leak, a mock left registered, or a case that assumes file or
-        # test order fails here. Runs the same file set as `test`, including the ladder gate.
+        # test order fails here. Runs the same file set as `test`; consumer bundle gates run below.
         run: pnpm exec vitest run --config vitest.hermetic.config.ts --shard=${{ matrix.shard }}/2
 
   # Full isolated root + native Vitest suites with V8 coverage floor enforcement, sharded
@@ -321,6 +321,13 @@ jobs:
         run: |
           pnpm packages:styles
           pnpm typecheck
+      - name: consumer bundle closures
+        # The adoption ladder and the Mantine host are consumer builds: the bundler's module graph
+        # is the assembly record, so a package that should not reach a rung fails here rather
+        # than shipping to a host.
+        run: |
+          pnpm arch:ladder
+          pnpm --dir examples/mantine run verify-bundle
       - name: Web bundle and compiler exclusion
         # The map is the bundle check's assembly record, not a shipped file: the production
         # build carries none, and `server.ts` refuses a `.map` request even when one is on disk.
@@ -359,6 +366,17 @@ jobs:
           pnpm typecheck
       - name: the studio builds, and is the only browser app that imports the compiler
         run: pnpm --dir examples/studio build
+      - name: the studio build emitted an application
+        # An exit code alone does not prove a page was emitted: a build that produced only an HTML
+        # shell would pass the step above. The import boundary itself is enforced by oxlint.
+        run: |
+          set -euo pipefail
+          test -f examples/studio/dist/index.html
+          emitted="$(find examples/studio/dist/assets -maxdepth 1 -name '*.js' -print -quit)"
+          if [ -z "${emitted}" ]; then
+            echo "examples/studio build emitted no dist/assets/*.js" >&2
+            exit 1
+          fi
       - name: install Chromium for the studio journeys
         run: pnpm --dir examples/web run e2e:install
       - name: the studio's authoring journeys

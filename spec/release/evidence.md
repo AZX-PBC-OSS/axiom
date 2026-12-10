@@ -236,7 +236,7 @@ The module closure graph, measured on the 0.0.1 release tree (`pnpm exec tsx too
 | `door-form-provider`         | 1.97 MiB  | 502.2 KiB |
 | `door-create-empty`          | 3.15 MiB  | 748.7 KiB |
 
-The five adoption-ladder consumers (`test/packaging/ladder.test.ts`, which verifies Vite module
+The five adoption-ladder consumers (`tools/check-ladder-bundles.ts`, which verifies Vite module
 isolation across levels while `.size-limit.ts` enforces per-door gzipped byte ceilings) were
 measured on the 0.0.1 release tree (2026-11-28); all five levels moved within +3.9% of seed #4:
 
@@ -254,7 +254,7 @@ previous seed: option availability decided once per record, the access-filtered 
 the nine copy catalogues with their country and date tables and the pickers that read them. L3 is
 the published reference renderer, so it carries L2's growth plus those tables, and that is the
 same movement `.size-limit.ts` records door by door for `web-root` and `react-root`. A host that
-takes the runtime alone pays for the runtime alone; `test/packaging/custom-ui-independence.test.ts`
+takes the runtime alone pays for the runtime alone; `pnpm --dir examples/mantine run verify-bundle`
 proves a Mantine app carries no Axiom UI bytes.
 
 ## The laptop configurator, scenario by scenario

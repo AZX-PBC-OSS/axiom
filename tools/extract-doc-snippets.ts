@@ -22,6 +22,7 @@
  * Like every tool here, it runs in one of two modes: `--write` produces the corpus, `--check`
  * proves the committed corpus is current.
  */
+import { readFileSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isEntryPoint, repoRootFrom, runTool } from './cli.js';
@@ -115,6 +116,39 @@ export interface DocSnippet {
 export interface SnippetCorpus {
   readonly generator: 'tools/extract-doc-snippets.ts';
   readonly snippets: readonly DocSnippet[];
+}
+
+/**
+ * Reads the committed corpus. The artifact is generated, but it is still read at a boundary: a
+ * missing or malformed entry is a named refusal rather than a crash inside the compile step.
+ */
+export function readCorpus(root: string): SnippetCorpus {
+  const text = readFileSync(path.join(root, CORPUS_PATH), 'utf8');
+  const parsed: unknown = JSON.parse(text);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${CORPUS_PATH}: expected an object`);
+  }
+  const snippets = (parsed as { readonly snippets?: unknown }).snippets;
+  if (!Array.isArray(snippets) || snippets.length === 0) {
+    throw new Error(`${CORPUS_PATH}: names no snippets; run \`pnpm docs:gen\``);
+  }
+  for (const [index, value] of snippets.entries()) {
+    const where = `${CORPUS_PATH}: snippet ${String(index)}`;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new Error(`${where} is not an object`);
+    }
+    const entry = value as Partial<Record<keyof DocSnippet, unknown>>;
+    if (typeof entry.id !== 'string' || entry.id === '') throw new Error(`${where} has no id`);
+    if (typeof entry.file !== 'string') throw new Error(`${where} names no page`);
+    if (typeof entry.line !== 'number') throw new Error(`${where} names no line`);
+    if (entry.language !== 'ts' && entry.language !== 'tsx') {
+      throw new Error(`${where} states no language; run \`pnpm docs:gen\``);
+    }
+    if (typeof entry.reactNative !== 'boolean' || typeof entry.source !== 'string') {
+      throw new Error(`${where} states no reactNative flag or source; run \`pnpm docs:gen\``);
+    }
+  }
+  return parsed as SnippetCorpus;
 }
 
 /** The opening-fence marker and its info string, on one trimmed line. */

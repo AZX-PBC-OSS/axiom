@@ -30,12 +30,13 @@ pnpm docs:check
 pnpm docs:snippets:check
 pnpm packages:check
 pnpm size:check
+pnpm arch:ladder
 ```
 
 What each gate checks:
 
 - `pnpm typecheck` — `tsc -b` across the project references in `tsconfig.json` and `tsconfig.tools.json`, building every package's `dist/` and `.d.ts` declarations and checking example harnesses and tests. When adding a new package, list it in both `tsconfig.json` and `tsconfig.tools.json`.
-- `pnpm lint`: runs `tsc -b` via `prelint`, then Oxlint with type-aware rules (`oxlint-tsgolint`) and React Compiler validation (`react/*`); warnings fail the run. Inside `packages/runtime/src`, `packages/compiler/src`, `packages/react/src`, and `packages/builder/src`, lint also bans `eval`, `new Function`, `Intl`, `Date`, `Math.random`, `window`, `document`, `process`, `Buffer`, Node built-ins, and upward package imports. Only `packages/compiler/src/cli.ts` and `packages/compiler/src/cli/` may touch Node APIs.
+- `pnpm lint`: runs `pnpm packages:styles`, `tsc -b` and `architecture:check` via `prelint`, then Oxlint with type-aware rules (`oxlint-tsgolint`) and React Compiler validation (`react/*`); warnings fail the run. Inside `packages/runtime/src`, `packages/compiler/src`, `packages/react/src`, and `packages/builder/src`, lint also bans `eval`, `new Function`, `Intl`, `Date`, `Math.random`, `window`, `document`, `process`, `Buffer`, Node built-ins, and upward package imports. Only `packages/compiler/src/cli.ts` and `packages/compiler/src/cli/` may touch Node APIs.
 - `pnpm format:check` — Biome formatting check (`pnpm format` rewrites files). Generated Expr reference pages, the diagnostics catalogue, and extracted doc corpora are excluded because `pnpm docs:check` owns their exact bytes.
 - `pnpm deadcode:check` — `knip` over every workspace for unused files, exports, and dependencies.
 - `pnpm packages:check` — `publint` and `attw --profile esm-only` over each packed package to verify `exports`, types, and ESM compliance.
@@ -43,6 +44,7 @@ What each gate checks:
 - `pnpm docs:check` — rebuilds generated Expr reference pages, diagnostics catalogue, and `docs/llms.txt` from runtime registries, verifies byte parity, runs every `axiom` and `axiom-schema` block in `docs/` against the runtime, checks `spec/corpus/integration/snippets.json`, and resolves every relative link, image and heading anchor across `docs/`, `spec/`, the root pages and the package READMEs. Run `pnpm docs:gen` to regenerate the corpora.
 - `pnpm docs:snippets:check` — packs all eight packages once, compiles every snippet in `spec/corpus/integration/snippets.json` against the packed declarations, and runs the README quickstart, asserting the line it prints.
 - `pnpm size:check` — checks gzipped shipped-byte budgets per published entry point via `size-limit`.
+- `pnpm arch:ladder` — builds the five `ladder-l0`..`ladder-l4` samples from `spec/corpus/integration/snippets.json` with Vite and checks each bundle's required and forbidden module closure from Rollup's `chunk.modules`; `prearch:ladder` builds the packages first.
 - `pnpm test` — Vitest root and native test suites (`pretest` rebuilds stylesheets and declarations so tests import packages through their `exports` maps).
 - `pnpm coverage` — runs the full isolated root and native Vitest suites and enforces V8 line, function, and branch floors.
 - `pnpm e2e` — runs Playwright browser journeys (install Chromium once with `pnpm --dir examples/web run e2e:install`).
@@ -80,6 +82,7 @@ Web and React Native clients must ship only compiled artifacts, never `@azx-pbc/
 ```sh
 AXIOM_SOURCEMAP=1 pnpm --dir examples/web build && pnpm --dir examples/web run verify-bundle
 pnpm --dir examples/mobile-rn-expo run export:verify && pnpm --dir examples/mobile-rn-expo run verify-bundle
+pnpm --dir examples/mantine run verify-bundle
 ```
 
 ## Hermes V1 bytecode parity

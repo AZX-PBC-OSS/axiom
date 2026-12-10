@@ -8,7 +8,8 @@
  *
  * Nothing here reaches the compiler: it is a build step, and a browser bundle that reached it
  * would ship the Expr parser, the metaschema and the YAML front door to every device.
- * `test/packaging/ladder.test.ts` proves the absence against an emitted bundle.
+ * `pnpm arch:ladder` (`tools/check-ladder-bundles.ts`) proves the absence against an emitted
+ * bundle's module graph, and the reference renderer is absent for the same reason.
  */
 export * from '@azx-pbc/axiom-react';
 export * from '@azx-pbc/axiom-runtime';

@@ -229,6 +229,13 @@ jobs:
         run: |
           pnpm architecture:check
           pnpm side-effects:check
+      # The reference bundles a host actually assembles, held to their levels: the adoption ladder's
+      # five consumers and the Mantine host read the module graph Vite emitted, so a package that
+      # reached a rung it should not have is caught before the tag is trusted.
+      - name: consumer bundle closures
+        run: |
+          pnpm arch:ladder
+          pnpm --dir examples/mantine run verify-bundle
       # The shipped-bytes budget, measured by `size-limit` from the built `dist` and stylesheets
       # emitted above. It is the consumer's number (bundled, minified, gzipped), while
       # `test/packaging/size-budget.test.ts` keeps the module-graph architecture checks.

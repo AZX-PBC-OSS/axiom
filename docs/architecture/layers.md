@@ -46,7 +46,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/copy.ts`: 9-locale `FormCopy` catalog.
 - `src/format/`: 9-locale date, number, money, and byte-size formatting without `Intl` (date, number, and money also exported on `./format`).
 - `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`, `clearTheme`, `applyBrandAccent`.
-- Verified by `test/packaging/theme-tokens.test.ts` (single owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
+- Verified by `tools/build-package-styles.ts` (`pnpm packages:styles`: one owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
 
 ### 2.2 React Native renderer (`@azx-pbc/axiom-native`)
 
@@ -441,7 +441,7 @@ export type ShippedChangeVocabulary = InspectorChange;
 export type ShippedRuleContext = RuleContext;
 ```
 
-Your app supplies the outer editor shell (palette tray, canvas, inspector rail) in its own design system, keeping Axiom packages free of UI-kit dependencies (`test/packaging/extensibility.test.ts`). See `examples/studio/src/editor` for a complete reference shell. An opt-in turnkey `@azx-pbc/axiom-editor` package is tracked as a future follow-up (`spec/release/evidence.md`).
+Your app supplies the outer editor shell (palette tray, canvas, inspector rail) in its own design system, keeping Axiom packages free of UI-kit dependencies (`pnpm architecture:check`). See `examples/studio/src/editor` for a complete reference shell. An opt-in turnkey `@azx-pbc/axiom-editor` package is tracked as a future follow-up (`spec/release/evidence.md`).
 
 Authoring surface guidelines:
 
@@ -698,17 +698,16 @@ Explore `examples/web`, `examples/studio`, `examples/mobile-rn-expo`, `examples/
 
 ## 6. Standalone lowest-level proof
 
-`test/packaging/lowest-level.test.ts` proves that `@azx-pbc/axiom-runtime` works completely on its own:
+`pnpm e2e:packed` (`tools/packed-e2e.ts`) proves that `@azx-pbc/axiom-runtime` works completely on its own, in a consumer whose only dependency is the runtime tarball:
 
-1. Reads `spec/corpus/business-process/signup/artifact.json` and `vector.json` via `parseRestrictedJson`.
-2. Verifies artifact bytes against the fixture's `artifactSha256` pin.
-3. Validates the artifact with `readArtifact` and checks `schemaId` and `exprVersion`.
-4. Rejects a modified `exprVersion: 2` artifact.
-5. Validates inputs with `toEvaluationInput` and `toEvaluationEnv`, evaluates, and checks `report.schemaId`, `report.status`, and `report.reportHash` against the corpus pin.
-6. Rejects an undeclared submission key (`authority`) at the wire boundary.
-7. Parses its own import statements to confirm `@azx-pbc/axiom-runtime` is the only workspace dependency imported (no compiler, React, or native packages).
+1. Copies the committed `spec/corpus/business-process/signup` fixture beside the consumer and reads `artifact.json` and `vector.json` via `parseRestrictedJson`.
+2. Validates the artifact with `readArtifact` and checks `schemaId` and `exprVersion`.
+3. Rejects a modified `exprVersion: 2` artifact.
+4. Validates inputs with `toEvaluationInput` and `toEvaluationEnv`, evaluates, and checks `report.reportHash` against the corpus pin.
+5. Rejects a record naming an undeclared member (`authority`) at the wire boundary.
+6. Asserts that `node_modules/@azx-pbc` holds `axiom-runtime` alone and that `@azx-pbc/axiom-compiler` does not resolve.
 
-Run `pnpm exec vitest run test/packaging` for `lowest-level.test.ts` and `optional-peers.test.ts`, and `pnpm architecture:check` for the manifest half of the ladder.
+Run `pnpm e2e:packed` for that proof, `pnpm exec vitest run test/packaging` for `optional-peers.test.ts`, and `pnpm architecture:check` for the manifest half of the ladder.
 
 ## 7. Web primitive layer rationale (Radix vs. Base UI)
 

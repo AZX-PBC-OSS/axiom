@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { describeDiagnostics, readCorpus } from '../../tools/check-doc-snippets.js';
-import { CORPUS_PATH } from '../../tools/extract-doc-snippets.js';
+import { describeDiagnostics } from '../../tools/check-doc-snippets.js';
+import { CORPUS_PATH, readCorpus } from '../../tools/extract-doc-snippets.js';
 
 /**
  * The packed snippet gate's own boundary and its operator-facing text.

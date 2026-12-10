@@ -22,6 +22,8 @@
     "preperf:all": "pnpm packages:styles && tsc -b packages/runtime packages/compiler packages/react",
     "coverage": "vitest run --coverage && pnpm --dir examples/mobile-rn-expo exec vitest run --coverage",
     "architecture:check": "tsx tools/check-layer-manifests.ts",
+    "arch:ladder": "tsx tools/check-ladder-bundles.ts",
+    "prearch:ladder": "tsc -b",
     "deadcode:check": "knip --no-progress",
     "dist:check": "tsx tools/check-dist-freshness.ts",
     "docs:check": "tsx tools/gen-expr-docs.ts --check && tsx tools/extract-doc-examples.ts --check && tsx tools/extract-doc-snippets.ts --check && tsx tools/check-docs-links.ts",

@@ -21,6 +21,14 @@
       "escrow": false
     },
     {
+      "command": "pnpm arch:ladder",
+      "escrow": false
+    },
+    {
+      "command": "pnpm --dir examples/mantine run verify-bundle",
+      "escrow": false
+    },
+    {
       "command": "pnpm format:check",
       "escrow": false
     },

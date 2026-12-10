@@ -29,16 +29,19 @@ import { checkDistFreshness, formatStaleBuilds } from './dist-freshness.js';
  * What this lane does, in order:
  *
  *   1. Packs the published packages once and asserts one lockstep version across their manifests.
- *   2. Builds a consumer outside the workspace — `pnpm-workspace.yaml` with `packages: []`, the
+ *   2. Installs the runtime tarball alone in a second consumer and proves artifact admission, a
+ *      version refusal, the pinned corpus `reportHash`, and an undeclared-member refusal with no
+ *      workspace sibling resolvable.
+ *   3. Builds a consumer outside the workspace — `pnpm-workspace.yaml` with `packages: []`, the
  *      tarballs as `file:` dependencies, React from the registry — and installs it, so no
  *      workspace link can satisfy an import.
- *   3. Typechecks a consumer that imports every public entry door under the repository's strict
+ *   4. Typechecks a consumer that imports every public entry door under the repository's strict
  *      flags, then runs the application's own admission gate and evaluator over every committed
  *      fixture, comparing the report bytes with the vectors, and executes one authoring-store
  *      command so the builder is used rather than merely imported.
- *   4. Builds the served application from the packed packages and drives the served journey in
+ *   5. Builds the served application from the packed packages and drives the served journey in
  *      Chromium: compile, evaluate, render, fill, validate, branch, add a row, submit, report.
- *   5. Plants one defect — a published runtime file removed — and asserts the build fails, then
+ *   6. Plants one defect — a published runtime file removed — and asserts the build fails, then
  *      restores it and asserts the lane is green again. One negative, not a package x mutation
  *      matrix.
  *
@@ -429,6 +432,99 @@ function copyApp(consumerRoot: string): void {
   cpSync(path.join(ROOT, 'tsconfig.base.json'), path.join(consumerRoot, 'tsconfig.base.json'));
 }
 
+/**
+ * The runtime-only proof: what a host that installs the engine alone can do.
+ *
+ * It is written as plain JavaScript executed by the consumer's own Node, because the point of the
+ * stage is the install rather than a TypeScript project: nothing but the runtime tarball and the
+ * committed fixture is present. `@azx-pbc/axiom-compiler` is imported and must fail to resolve,
+ * which is the runtime spelling of "zero workspace siblings".
+ */
+const RUNTIME_ONLY_PROOF = `
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { evaluate, parseRestrictedJson, readArtifact, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
+
+const directory = import.meta.dirname;
+const fixture = path.join(directory, 'signup');
+const json = (file) => parseRestrictedJson(readFileSync(path.join(fixture, file), 'utf8'));
+
+const installed = readdirSync(path.join(directory, 'node_modules', '@azx-pbc')).sort();
+if (installed.length !== 1 || installed[0] !== 'axiom-runtime') {
+  throw new Error('the runtime-only install carries ' + JSON.stringify(installed) + '; it must carry axiom-runtime alone');
+}
+const siblingResolved = await import('@azx-pbc/axiom-compiler').then(() => true, () => false);
+if (siblingResolved) throw new Error('a workspace sibling resolved in the runtime-only install');
+
+const document = json('artifact.json');
+const admission = readArtifact(document);
+if (!admission.ok) throw new Error('the committed artifact was refused at ' + admission.refusal.path);
+if (admission.artifact.schemaId !== 's_signup' || admission.artifact.exprVersion !== 1) {
+  throw new Error('the admitted artifact states ' + admission.artifact.schemaId + ' at expression version ' + String(admission.artifact.exprVersion));
+}
+
+const refused = readArtifact({ ...document, exprVersion: 2 });
+if (refused.ok) throw new Error('an artifact at expression version 2 was admitted');
+if (refused.refusal.code !== 'ENGINE_ERROR' || refused.refusal.path !== '$.exprVersion') {
+  throw new Error('a version-2 artifact was refused as ' + refused.refusal.code + ' at ' + refused.refusal.path);
+}
+
+const vector = json('vector.json');
+const report = evaluate(admission.artifact, toEvaluationInput(vector.input), toEvaluationEnv(vector.env));
+if (report.reportHash !== vector.expectedReport.reportHash) {
+  throw new Error('the evaluated reportHash ' + report.reportHash + ' is not the corpus pin ' + vector.expectedReport.reportHash);
+}
+
+let refusedUnknownMember = false;
+try {
+  toEvaluationInput({ ...vector.input, authority: { values: {} } });
+} catch (error) {
+  refusedUnknownMember = /undeclared member "authority"/u.test(String(error));
+}
+if (!refusedUnknownMember) throw new Error('a record naming an undeclared authority member was accepted');
+
+console.log('runtime-only consumer: axiom-runtime alone admitted s_signup, refused expression version 2, reproduced reportHash ' + report.reportHash.slice(0, 12) + ', and refused an undeclared member');
+`;
+
+/**
+ * The lowest level alone: one tarball, zero siblings.
+ *
+ * The main consumer installs all eight packages, so it cannot prove that a host taking the
+ * runtime alone pays for the runtime alone. This stage builds a second consumer whose only
+ * dependency is the runtime tarball, copies one committed business-process fixture beside it, and
+ * runs the proof above with the consumer's own Node.
+ */
+function runRuntimeOnlyConsumer(
+  work: string,
+  tarballs: Readonly<Record<string, string>>,
+  publishedNames: Readonly<Record<string, string>>,
+): void {
+  const directory = path.join(work, 'runtime-only');
+  mkdirSync(directory);
+  cpSync(path.join(CORPUS, 'signup'), path.join(directory, 'signup'), { recursive: true });
+  writeFileSync(path.join(directory, 'pnpm-workspace.yaml'), 'packages: []\n');
+  writeFileSync(
+    path.join(directory, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'axiom-runtime-only-consumer',
+        version: '0.0.0',
+        private: true,
+        type: 'module',
+        dependencies: {
+          [publishedNames['runtime'] ?? '']:
+            `file:${path.relative(directory, tarballs['runtime'] ?? '')}`,
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  writeFileSync(path.join(directory, 'proof.mjs'), RUNTIME_ONLY_PROOF);
+  run('pnpm', ['install', '--no-frozen-lockfile'], directory, { quiet: true });
+  console.log(run(process.execPath, ['proof.mjs'], directory).trim());
+}
+
 /** The whole lane. Throws with the step that failed; the caller cleans up. */
 function main(): string {
   const started = Date.now();
@@ -460,6 +556,9 @@ function main(): string {
       );
     }
     console.log(`packed ${PACKAGES.join(', ')} at ${versions[0] ?? ''}`);
+
+    console.log('installing the runtime tarball alone, with no workspace sibling');
+    runRuntimeOnlyConsumer(work, tarballs, publishedNames);
 
     copyApp(work);
     // The tarballs name their siblings by the lockstep version, as a published package must; a
