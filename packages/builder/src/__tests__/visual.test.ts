@@ -952,6 +952,8 @@ describe('advanced source preservation', () => {
     return (store.getState().document.rules ?? []).map((rule) => rule.expr);
   }
 
+  // A hang guard, not a latency budget: 199 edits plus the full undo and redo chain take about
+  // 40 s under V8 coverage on a loaded host, so a 30 s bound reported a loaded runner as a hang.
   it('keeps every advanced expression byte-identical across 199 edits and the whole undo chain', () => {
     const store = corpusStore();
     const seeded = storedSources(store);
@@ -997,7 +999,7 @@ describe('advanced source preservation', () => {
     }
 
     expect(serializeDocument(store.getState().document)).toBe(edited);
-  }, 30_000);
+  }, 180_000);
 });
 
 /**
