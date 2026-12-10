@@ -54,6 +54,7 @@ import type { HostCopy } from '../copy.js';
 import { valueDirection } from '../direction.js';
 import { isTimeslotListValue, useValueDisplay } from '../display.js';
 import { LocaleContext, useLocale } from '../host.js';
+import { focusResolvedTarget } from './focus.js';
 import { holdInvalidMarks, releaseInvalidMarks } from './invalid-marks.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
@@ -97,17 +98,18 @@ function isRevealTargetDetail(value: unknown): value is RevealTargetDetail {
 
 /**
  * Expands any collapsed ancestor sections around `targetId` and focuses it once visible.
- * Returns `true` when `targetId` exists in the document.
+ *
+ * Returns `true` when the reveal was carried out: either a collapsed section expanded and owns the
+ * focus that follows its own commit, or `targetId` itself took focus (directly, or through the
+ * first focusable element inside a wrapper a host painted).
  */
 function revealAndFocusTarget(targetId: string): boolean {
   const element = document.getElementById(targetId);
   if (element === null) return false;
   const detail: RevealTargetDetail = { targetId, expanded: false };
   element.dispatchEvent(new CustomEvent(REVEAL_TARGET_EVENT, { bubbles: true, detail }));
-  if (!detail.expanded) {
-    element.focus();
-  }
-  return true;
+  if (detail.expanded) return true;
+  return focusResolvedTarget(element);
 }
 
 /** Whether a wizard step may be navigated to directly from an error summary or reveal helper. */
@@ -478,10 +480,11 @@ function SectionView({
     const targetId = pendingReveal.current;
     pendingReveal.current = undefined;
     const target = document.getElementById(targetId);
-    if (target !== null && target.closest('[hidden]') === null) {
-      target.focus();
-    }
-  }, [expanded]);
+    if (target !== null && focusResolvedTarget(target)) return;
+    // Expansion has already been reported as handled, so an empty target needs the same
+    // announcement fallback here that the synchronous refusal path uses.
+    document.getElementById(structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, ''))?.focus();
+  }, [expanded, idPrefix]);
   // `hidden` alone does not collapse this: the UA rule `[hidden] { display: none }` is a
   // presentational hint, and the inline `display` below outranks it. The two have to agree, or a
   // toggle that reports `aria-expanded="false"` leaves its section on screen.
@@ -1593,14 +1596,11 @@ export function ErrorSummary({
     // summaries remount or multiple summaries share the session.
     if (!claimVerdictAnnouncement(summary.verdictSequence)) return;
     // A refused submit moves the reader to the first control that needs them once that pass has
-    // committed, and the summary states the rest through its live region. A refusal with no
-    // control to move to (a record blocker, a gate) still lands on the announcement rather than
-    // on the submit button.
-    const firstInvalid = firstInvalidControl(idPrefix);
-    if (firstInvalid !== undefined) {
-      revealAndFocusTarget(firstInvalid.id);
-      return;
-    }
+    // committed, and the summary states the rest through its live region. A refusal with nothing
+    // to move to (a record blocker, a gate, or a marked element holding no focusable content)
+    // still lands on the announcement rather than on the submit button.
+    const firstInvalid = firstInvalidTarget(idPrefix);
+    if (firstInvalid !== undefined && revealAndFocusTarget(firstInvalid.id)) return;
     document.getElementById(issues.summaryId)?.focus();
   }, [
     summary.verdictStated,
@@ -1621,10 +1621,13 @@ export function ErrorSummary({
   );
 }
 
-/** The first control of one session the browser reports as invalid, in document order. */
-function firstInvalidControl(idPrefix: string): HTMLElement | undefined {
+/** The first invalid control or host wrapper of one session, in document order. */
+function firstInvalidTarget(idPrefix: string): HTMLElement | undefined {
   for (const element of document.querySelectorAll<HTMLElement>('[aria-invalid="true"]')) {
-    if (element.id.startsWith(`${idPrefix}-`)) return element;
+    // A plain host wrapper owns the reveal id while the summary marks the control inside it.
+    for (let target: HTMLElement | null = element; target !== null; target = target.parentElement) {
+      if (target.id.startsWith(`${idPrefix}-`)) return target;
+    }
   }
   return undefined;
 }

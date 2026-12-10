@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
-import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import {
@@ -25,6 +25,7 @@ import {
   useRevealTarget,
 } from '@azx-pbc/axiom-web';
 import type {
+  ControlComponent,
   ControlComponentProps,
   IssueList,
   LayoutComponents,
@@ -775,5 +776,434 @@ describe('SignatureEntry consuming field.maySign', () => {
     expect(
       screen.queryByRole('button', { name: formCopy('en').captureSignature('Consent signature') }),
     ).toBeNull();
+  });
+});
+
+/** One required text field, which is the target every reveal case below resolves. */
+const FOCUS_SCHEMA: CompiledSchema = {
+  schemaId: 'web_reveal_focus',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [{ fieldId: 'f_target', primitive: 'string', control: 'text', labelKey: 'l.target' }],
+  rules: [
+    {
+      ruleId: 'r_target',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_target',
+      evaluateOn: 'client',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+    },
+  ],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.sec',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_target', colSpan: 1 }],
+    },
+  ],
+  messages: messagesOf({ 'l.sec': 'Details', 'l.target': 'Target field' }),
+};
+
+const FOCUS_ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_target', access: 'read_write' }];
+
+/** The same field inside a section a reader has to expand before it can be reached. */
+const COLLAPSED_FOCUS_SCHEMA: CompiledSchema = {
+  ...FOCUS_SCHEMA,
+  schemaId: 'web_reveal_focus_collapsed',
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.sec',
+      columns: 1,
+      collapsible: true,
+      defaultExpanded: false,
+      children: [{ kind: 'field', fieldId: 'f_target', colSpan: 1 }],
+    },
+  ],
+};
+
+/** A host control slot that paints the binding's id on a wrapper and renders `content` inside it. */
+function wrapperPainting(content: ReactNode): ControlComponent {
+  return function PaintedWrapper(props: ControlComponentProps): ReactElement {
+    return <div id={props.controlId}>{content}</div>;
+  };
+}
+
+/**
+ * A host control slot whose container is the only thing it paints.
+ *
+ * The container is a named `role="group"`, which is a target an issue list marks: it carries
+ * `aria-invalid` so a refusal reaches it, and it holds nothing a reveal could focus.
+ */
+function groupOnlyWrapper(props: ControlComponentProps): ReactElement {
+  return <div id={props.controlId} role="group" aria-labelledby={`${props.controlId}-label`} />;
+}
+
+interface RevealFocusCase {
+  readonly name: string;
+  readonly component: ControlComponent;
+}
+
+/**
+ * What a reveal may land on inside a host wrapper, and what it must step over on the way.
+ *
+ * Every case paints one `[data-focus-target]` element, which is the only acceptable destination:
+ * a fixture that pinned the wrapper would pass while focus sat on markup the browser cannot focus.
+ * Each rejected sibling is one rule the reveal has to agree with the browser on.
+ */
+const REVEAL_FOCUS_CASES: readonly RevealFocusCase[] = [
+  {
+    name: 'a native control the id is painted on',
+    component: function NativeControl(props: ControlComponentProps): ReactElement {
+      return <input id={props.controlId} data-focus-target="" />;
+    },
+  },
+  {
+    name: 'a wrapper the host made programmatically focusable with tabIndex -1',
+    component: function ProgrammaticWrapper(props: ControlComponentProps): ReactElement {
+      return (
+        <div id={props.controlId} tabIndex={-1} data-focus-target="">
+          <input />
+        </div>
+      );
+    },
+  },
+  {
+    name: 'a control after a disabled one',
+    component: wrapperPainting(
+      <>
+        <button type="button" disabled>
+          Unavailable
+        </button>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control after one that blurs itself during focus',
+    component: wrapperPainting(
+      <>
+        <button
+          type="button"
+          onFocus={(event) => {
+            event.currentTarget.blur();
+          }}
+        >
+          Unavailable
+        </button>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control outside a [hidden] branch',
+    component: wrapperPainting(
+      <>
+        <div hidden>
+          <input />
+        </div>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control outside a display: none branch',
+    component: wrapperPainting(
+      <>
+        <div style={{ display: 'none' }}>
+          <input />
+        </div>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control beside a visibility: hidden one',
+    component: wrapperPainting(
+      <>
+        <input style={{ visibility: 'hidden' }} />
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control beside a visibility: collapse one',
+    component: wrapperPainting(
+      <>
+        <input style={{ visibility: 'collapse' }} />
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control outside an inert subtree',
+    component: wrapperPainting(
+      <>
+        <div inert>
+          <input />
+        </div>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control outside an aria-hidden subtree',
+    component: wrapperPainting(
+      <>
+        <div aria-hidden="true">
+          <input />
+        </div>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control outside a disabled fieldset',
+    component: wrapperPainting(
+      <>
+        <fieldset disabled>
+          <input />
+        </fieldset>
+        <input data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'a control inside the first legend of a disabled fieldset',
+    component: wrapperPainting(
+      <fieldset disabled>
+        <legend>
+          <input data-focus-target="" />
+        </legend>
+        <input />
+      </fieldset>,
+    ),
+  },
+  {
+    name: 'the summary of a closed details element',
+    component: wrapperPainting(
+      <details>
+        <summary data-focus-target="">More details</summary>
+        <input />
+      </details>,
+    ),
+  },
+  {
+    name: 'an aria-disabled control, which stays focusable',
+    component: wrapperPainting(
+      <button type="button" aria-disabled="true" data-focus-target="">
+        Labels
+      </button>,
+    ),
+  },
+  {
+    name: 'the tab stop of a roving tabindex list',
+    component: wrapperPainting(
+      <>
+        <button type="button" tabIndex={-1}>
+          First
+        </button>
+        <button type="button" tabIndex={0} data-focus-target="">
+          Second
+        </button>
+      </>,
+    ),
+  },
+  {
+    name: 'the checked radio of a group whose unchecked option comes first',
+    component: wrapperPainting(
+      <>
+        <input type="radio" name="reveal-group" />
+        <input type="radio" name="reveal-group" defaultChecked data-focus-target="" />
+      </>,
+    ),
+  },
+  {
+    name: 'the first control in document order when both carry a positive tabindex',
+    component: wrapperPainting(
+      <>
+        <button type="button" tabIndex={2} data-focus-target="">
+          First
+        </button>
+        <button type="button" tabIndex={1}>
+          Second
+        </button>
+      </>,
+    ),
+  },
+];
+
+describe('reveal focus resolution', () => {
+  /**
+   * Mounts the announced failures above a form whose text control `component` paints, plus any
+   * extra UI a case drives, so a host slot and a product control reach one reveal path.
+   */
+  function mountFocusForm({
+    prefix,
+    component,
+    schema = FOCUS_SCHEMA,
+    extra,
+  }: {
+    readonly prefix: string;
+    readonly component: ControlComponent;
+    readonly schema?: CompiledSchema;
+    readonly extra?: ReactNode;
+  }): void {
+    function Page(): ReactElement {
+      const translate = useFormatMessage('en');
+      return (
+        <>
+          <ErrorSummary translate={translate} />
+          <RenderedForm translate={translate} components={{ text: component }} />
+          {extra}
+        </>
+      );
+    }
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{}}
+        access={FOCUS_ACCESS}
+        showErrors="always"
+        idPrefix={prefix}
+      >
+        <Page />
+      </FormProvider>,
+    );
+  }
+
+  /** Follows the summary's link to the target control, which is how a reader asks for it. */
+  function revealThroughSummary(): void {
+    fireEvent.click(screen.getByRole('link', { name: /Target field/ }));
+  }
+
+  /** The submit a reader presses, refused because the required field is still empty. */
+  function SubmitTrigger(): ReactElement {
+    const form = useForm();
+    return (
+      <button type="button" onClick={() => void form.handleSubmit(() => undefined)}>
+        Submit
+      </button>
+    );
+  }
+
+  it.each(REVEAL_FOCUS_CASES)('focuses $name', ({ component }) => {
+    mountFocusForm({ prefix: 'focus-case', component });
+    revealThroughSummary();
+    const expected = document.querySelector('[data-focus-target]');
+    expect(expected).not.toBeNull();
+    expect(document.activeElement).toBe(expected);
+  });
+
+  it('focuses inside a target inside a collapsed section once that section expands', () => {
+    mountFocusForm({
+      schema: COLLAPSED_FOCUS_SCHEMA,
+      prefix: 'collapsed-focus',
+      component: wrapperPainting(<input data-focus-target="" />),
+    });
+    const toggle = screen.getByRole('button', { name: /Show Details/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    revealThroughSummary();
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(document.querySelector('[data-focus-target]'));
+  });
+
+  it('reports no reveal when the target holds nothing to focus', () => {
+    let reveal: RevealTarget | undefined;
+    /** Hands the session's reveal over after the commit, never during render. */
+    function Capture({ onMount }: { readonly onMount: (next: RevealTarget) => void }): null {
+      const session = useRevealTarget();
+      useEffect(() => {
+        onMount(session);
+      }, [onMount, session]);
+      return null;
+    }
+    mountFocusForm({
+      prefix: 'empty-target',
+      component: groupOnlyWrapper,
+      extra: (
+        <Capture
+          onMount={(next) => {
+            reveal = next;
+          }}
+        />
+      ),
+    });
+
+    expect(reveal?.('empty-target-f_target')).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('focuses a programmatic-only descendant without adding a tab stop to its wrapper', () => {
+    mountFocusForm({
+      prefix: 'programmatic-focus',
+      component: wrapperPainting(<input tabIndex={-1} data-focus-target="" />),
+    });
+
+    revealThroughSummary();
+
+    expect(document.activeElement).toBe(document.querySelector('[data-focus-target]'));
+    expect(
+      document.getElementById('programmatic-focus-f_target')?.getAttribute('tabindex'),
+    ).toBeNull();
+  });
+
+  it('focuses inside the first invalid wrapper after a refused submit', async () => {
+    mountFocusForm({
+      prefix: 'refuse-wrapper',
+      component: wrapperPainting(<input data-focus-target="" />),
+      extra: <SubmitTrigger />,
+    });
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    submit.focus();
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('[data-focus-target]'));
+    });
+  });
+
+  it('falls back to the announcement when a collapsed target holds nothing to focus', async () => {
+    mountFocusForm({
+      schema: COLLAPSED_FOCUS_SCHEMA,
+      prefix: 'collapsed-refuse',
+      component: groupOnlyWrapper,
+      extra: <SubmitTrigger />,
+    });
+    const toggle = screen.getByRole('button', { name: /Show Details/ });
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    submit.focus();
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    });
+    expect(document.activeElement).toBe(document.querySelector('[data-error-summary]'));
+  });
+
+  it('falls back to the announcement when the first invalid target holds nothing to focus', async () => {
+    mountFocusForm({
+      prefix: 'refuse',
+      component: groupOnlyWrapper,
+      extra: <SubmitTrigger />,
+    });
+    // The refusal's fallback exists because the marked element is reachable but holds no control;
+    // if this stopped being the first marked element the case would prove a different thing.
+    expect(document.querySelector('[aria-invalid="true"]')?.id).toBe('refuse-f_target');
+
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    submit.focus();
+    expect(document.activeElement).toBe(submit);
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('[data-error-summary]'));
+    });
   });
 });

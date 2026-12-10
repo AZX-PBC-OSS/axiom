@@ -60,7 +60,8 @@
     "@azx-pbc/axiom-runtime": "workspace:*",
     "date-fns": "catalog:",
     "react-day-picker": "catalog:",
-    "signature_pad": "catalog:"
+    "signature_pad": "catalog:",
+    "tabbable": "catalog:"
   },
   "devDependencies": {
     "@testing-library/react": "catalog:",

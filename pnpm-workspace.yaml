@@ -53,6 +53,11 @@ catalog:
   # library does it and is MIT. The accessible alternatives (typed name, uploaded image) and the
   # media_ref boundary are this repository's, not the pad's.
   signature_pad: ^5.1.8
+  # Focusable and tabbable discovery in the renderer: `tabbable` (MIT, no transitive dependencies)
+  # owns the native-control, `tabindex`, `inert`, disabled-fieldset legend, closed-`details` summary
+  # and radio-group rules a reveal has to agree with. Hand-rolling them would drift from the
+  # browser's own focus engine one case at a time.
+  tabbable: ^6.5.2
   # The Studio's component primitives: behaviour (focus, keyboard, ARIA, portals) comes from
   # Radix, the look comes from Axiom's own stylesheet. All MIT. Icons are Lucide (ISC).
   "@radix-ui/react-tabs": 1.2.2
