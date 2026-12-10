@@ -242,4 +242,13 @@ export type {
   NaturalRowIdentity,
   SubmissionRowIdentity,
 } from '@azx-pbc/axiom-runtime';
+// The pre-override explanation vocabulary is the runtime's own, re-exported here so a host
+// holding a `FormHandle` names what `explainField(..., { includePreOverrideDefaults: true })`
+// answers without a second import. The umbrella's `export *` resolves both doors to this one
+// declaration.
+export type {
+  ExplainFieldOptions,
+  PreOverrideDefaultBase,
+  PreOverrideDefaultEvidence,
+} from '@azx-pbc/axiom-runtime';
 export type { ShowErrorsPolicy } from './store/visibility.js';

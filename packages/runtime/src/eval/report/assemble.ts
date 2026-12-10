@@ -15,9 +15,10 @@ import type {
 } from '../../model/types.js';
 import type { ReportAccessEntry, ReportFacts } from '../../model/types.js';
 import { prepareComputed } from '../rule/compute.js';
-import { evaluateRuleOnce } from '../rule/execution.js';
+import { evaluateRuleOnce, evaluateVisibilityRules } from '../rule/execution.js';
 import type { EvaluationState, RuleEvaluation } from '../rule/state.js';
 import { freezeTree, reportStatus, sealReport } from '../seal.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 
 /** A keyed record in code-point order, or `undefined` when it holds nothing. */
 function sortedRecord<T>(entries: ReadonlyMap<string, T>): Readonly<Record<string, T>> | undefined {
@@ -141,10 +142,7 @@ export function evaluateContributions(
   state: EvaluationState,
   rules: readonly CompiledRule[],
 ): readonly RuleContribution[] {
-  const visibilityRules = rules
-    .filter((rule) => rule.kind === 'visible')
-    .sort((left, right) => compareCodePoints(left.ruleId, right.ruleId));
-  for (const rule of visibilityRules) evaluateRuleOnce(state, rule);
+  evaluateVisibilityRules(state, rules);
   for (const rule of rules) evaluateRuleOnce(state, rule);
   return [...state.ruleOutcomes.keys()].map((rule) => contributionOf(state, rule));
 }
@@ -313,6 +311,13 @@ export interface RuleExplanation {
    * was active (`RULES-2.1.8`). Absent on sealed `RuleResult` to preserve `reportHash` stability.
    */
   readonly overridden?: true;
+  /**
+   * What this rule's `defaultCompute` would have produced before its companion override applied
+   * (`RULES-2.1.8`). Present only when `explain` or `Engine.explainField` opts into
+   * `includePreOverrideDefaults`, and only for an overridden `defaultCompute` rule; absent
+   * everywhere else, including on the sealed report the explanation is built beside.
+   */
+  readonly preOverrideDefault?: PreOverrideDefaultEvidence;
   readonly rowKey?: string | number;
   readonly reads: readonly FieldRef[];
   readonly dependsOnRules: readonly string[];
@@ -342,13 +347,21 @@ export function explanationOf(state: EvaluationState): EvaluationExplanation {
     ? new Map(dependencies.report.rules.map((entry) => [entry.ruleId, entry]))
     : undefined;
   const overridden = new Set<RuleResult>();
+  const preOverrideDefaults = new Map<RuleResult, PreOverrideDefaultEvidence>();
   for (const outcome of state.ruleOutcomes.values()) {
-    if (outcome.overridden === undefined) continue;
-    for (const result of outcome.overridden) overridden.add(result);
+    if (outcome.overridden !== undefined) {
+      for (const result of outcome.overridden) overridden.add(result);
+    }
+    if (outcome.preOverrideDefaults !== undefined) {
+      for (const [result, evidence] of outcome.preOverrideDefaults) {
+        preOverrideDefaults.set(result, evidence);
+      }
+    }
   }
   const rules: RuleExplanation[] = report.rules.map((result) => {
     const dependency = dependencyById?.get(result.ruleId);
     const rule = state.prepared.ruleById.get(result.ruleId);
+    const preOverrideDefault = preOverrideDefaults.get(result);
     return {
       ruleId: result.ruleId,
       ruleHash: result.ruleHash,
@@ -359,6 +372,7 @@ export function explanationOf(state: EvaluationState): EvaluationExplanation {
       ...(rule?.targetFieldId === undefined ? {} : { targetFieldId: rule.targetFieldId }),
       ...(rule?.overrideFieldId === undefined ? {} : { overrideFieldId: rule.overrideFieldId }),
       ...(overridden.has(result) ? { overridden: true as const } : {}),
+      ...(preOverrideDefault === undefined ? {} : { preOverrideDefault }),
       ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
       reads: result.fields ?? [],
       dependsOnRules: dependency?.dependsOnRules ?? [],

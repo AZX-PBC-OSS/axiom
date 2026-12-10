@@ -3,7 +3,9 @@ import type { CompiledRule, ComputedValue, Undetermined } from '../../model/type
 import { isUndetermined, UNKNOWN } from '../../model/types.js';
 import { toWireValue, wireDeclarationOf } from '../../model/wire.js';
 import { renderComputedValue, undeterminedValue } from '../computed.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 import type { Evaluated } from '../expression.js';
+import { preOverrideDefaultOf } from './pre-override.js';
 import type { EvaluationState, RuleEvaluation } from './state.js';
 
 /** What one writer produced: its semantic result, and whether that result shadows the field. */
@@ -13,6 +15,11 @@ export interface WriterResolution {
   readonly overlay: boolean;
   /** `true` when a `defaultCompute` companion override was active (`RULES-2.1.8`). */
   readonly overridden?: true;
+  /**
+   * What the default would have produced had its override been inactive, on a caller that
+   * opted into pre-override evidence. Absent on every other resolution.
+   */
+  readonly preOverrideDefault?: PreOverrideDefaultEvidence;
 }
 
 /**
@@ -55,7 +62,7 @@ export function prepareWriters(
       // The writer is the authority for its target in this pass. Clearing first is what makes a
       // writer that now produces nothing (a `defaultCompute` whose override became active)
       // stop shadowing the submitted value with the entry its last evaluation left.
-      const written = rule.scope === 'item' ? rule.targetFieldId : rule.fieldId;
+      const written = writerTargetId(rule);
       if (written !== undefined) state.computed.clear(written);
       try {
         evaluateOnce(rule);
@@ -112,7 +119,7 @@ export function markComputedUndetermined(
 }
 
 /** The field one writer writes: the row member for an item writer, the field otherwise. */
-function writerTargetId(rule: CompiledRule): string | undefined {
+export function writerTargetId(rule: CompiledRule): string | undefined {
   return rule.scope === 'item' ? rule.targetFieldId : rule.fieldId;
 }
 
@@ -138,7 +145,11 @@ function readWriterField(state: EvaluationState, rule: CompiledRule, fieldId: st
  * override record this device cannot read leaves the default unapplied — the engine cannot
  * tell whether one is active — and records nothing rather than overwriting a stored value.
  */
-export function resolveWriter(state: EvaluationState, rule: CompiledRule): WriterResolution {
+export function resolveWriter(
+  state: EvaluationState,
+  rule: CompiledRule,
+  prepareEvidenceVisibility: (isolated: EvaluationState) => void,
+): WriterResolution {
   if (state.computedUnorderable) {
     throw new AxiomError(
       'ENGINE_ERROR',
@@ -170,18 +181,37 @@ export function resolveWriter(state: EvaluationState, rule: CompiledRule): Write
       if (targetId === undefined) {
         return { value: { kind: 'decided', value: null }, overlay: false, overridden: true };
       }
+      const evidence = state.includePreOverrideDefaults
+        ? preOverrideDefaultOf(state, rule, prepareEvidenceVisibility)
+        : undefined;
+      const preOverrideDefault = evidence === undefined ? {} : { preOverrideDefault: evidence };
       const current = readWriterField(state, rule, targetId);
       if (current.kind === 'absent') {
-        return { value: { kind: 'decided', value: null }, overlay: false, overridden: true };
+        return {
+          value: { kind: 'decided', value: null },
+          overlay: false,
+          overridden: true,
+          ...preOverrideDefault,
+        };
       }
       if (isUndetermined(current.value)) {
-        return { value: undeterminedValue(current.value), overlay: false, overridden: true };
+        return {
+          value: undeterminedValue(current.value),
+          overlay: false,
+          overridden: true,
+          ...preOverrideDefault,
+        };
       }
       const value =
         target === undefined
           ? current.value
           : toWireValue(current.value, path, wireDeclarationOf(target));
-      return { value: { kind: 'decided', value }, overlay: false, overridden: true };
+      return {
+        value: { kind: 'decided', value },
+        overlay: false,
+        overridden: true,
+        ...preOverrideDefault,
+      };
     }
   }
   return {

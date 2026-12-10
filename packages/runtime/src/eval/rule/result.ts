@@ -19,6 +19,7 @@ import { toWireValue } from '../../model/wire.js';
 import type { ReadRef } from '../../graph/index.js';
 import { fieldKey, permitsReadOf } from '../access/projection.js';
 import type { BudgetExceededError } from '../budget.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 import type {
   BinderScope,
   BinderScopeResolver,
@@ -45,6 +46,8 @@ export interface RuleBody {
   readonly undecided?: true;
   /** `true` when this body resolved a `defaultCompute` rule with an active companion override. */
   readonly overridden?: true;
+  /** What the default would have produced, on a caller that opted into pre-override evidence. */
+  readonly preOverrideDefault?: PreOverrideDefaultEvidence;
 }
 
 /**
@@ -248,7 +251,7 @@ export function rowIdentityStateable(state: EvaluationState, arrayField: Compile
 }
 
 /** Whether one declared field's value is withheld, optionally for one row. */
-function withheldReference(
+export function withheldReference(
   state: EvaluationState,
   withholding: ScopedWithholding,
   fieldId: string,

@@ -7,6 +7,7 @@ import type {
   EnginePorts,
   EvaluationEnv,
   EvaluationInput,
+  ExplainFieldOptions,
   FieldRef,
   FormBlocker,
   LayoutNodeView,
@@ -93,7 +94,11 @@ export interface PreviewEngine
   preview(operations: readonly EngineOperation[]): PreviewCandidate | SessionRefusal;
   propose(operations: readonly EngineOperation[]): PreviewProposal | SessionRefusal;
   commit(candidate: PreviewCandidate): EngineOutcome;
-  explainField(fieldId: string, rowKey?: string | number): PreviewFieldExplanation;
+  explainField(
+    fieldId: string,
+    rowKey?: string | number,
+    options?: ExplainFieldOptions,
+  ): PreviewFieldExplanation;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { ProvenanceLedger } from '../../lookup/pass.js';
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
-import type { CompiledField } from '../../model/types.js';
+import type { CompiledField, CompiledRule } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import { toEvaluationContext, toLookupPort } from '../../model/wire.js';
 import { budgetForSchema } from '../budget.js';
@@ -44,6 +44,28 @@ export interface EvaluationOptions {
    * the evaluation reading one answer instead of resolving the overlay twice.
    */
   readonly accessWindow?: AccessWindow;
+  /**
+   * Evaluate an overridden `defaultCompute`'s own expression on an isolate and report what the
+   * default would have produced (`RULES-2.1.8`).
+   *
+   * Explanation-only and off by default, so a sealed report pays nothing for it. The explanation
+   * doors reach it here; the writer overlay it reads is forked, so the isolate's reads never
+   * write back into the pass the report is assembled from.
+   */
+  readonly includePreOverrideDefaults?: boolean | undefined;
+  /**
+   * Restricts `item`-scoped evaluation for the named rule to the exact matching row key while
+   * preserving full-array binder indices (`$i`, `$prev`, `$next`). Never forwarded to isolates.
+   */
+  readonly targetRow?:
+    | { readonly rule: CompiledRule; readonly rowKey: string | number }
+    | undefined;
+  /**
+   * The disclosure authority for an evidence expression isolate. Its own visibility rules would
+   * see the writer point being explained; this predicate instead answers from the completed
+   * visibility isolate without replacing the expression's computed overlay.
+   */
+  readonly isWithheld?: ((fieldId: string) => boolean) | undefined;
 }
 
 /**
@@ -133,6 +155,7 @@ export function createEvaluationState(
   // part of: a refusal is recorded against it, and a visibility question asks its rules. It is
   // assigned before any read reaches the reader or the evaluator.
   let state: EvaluationState;
+  const isWithheld = options.isWithheld ?? ((fieldId: string) => isWithheldField(state, fieldId));
   const reader = new RecordReader(
     {
       fieldsByPath: prepared.fieldsByPath,
@@ -152,7 +175,7 @@ export function createEvaluationState(
     () => state.currentRule?.ruleId,
     {
       candidates: prepared.withholdable,
-      isWithheld: (fieldId) => isWithheldField(state, fieldId),
+      isWithheld,
     },
     computed,
     () => state.currentRowKey,
@@ -189,7 +212,7 @@ export function createEvaluationState(
     reader,
     input: checkedInput,
     isVisible: (fieldId) => isFieldVisible(state, fieldId),
-    isWithheld: (fieldId) => isWithheldField(state, fieldId),
+    isWithheld,
     accessWindow,
     quoteWithholdingActive,
     evaluator,
@@ -213,14 +236,20 @@ export function createEvaluationState(
     computedPrepared: false,
     resolvingWriters: false,
     computedUnorderable: false,
+    includePreOverrideDefaults: options.includePreOverrideDefaults === true,
+    ...(options.targetRow === undefined ? {} : { targetRow: options.targetRow }),
+    preOverrideVisibility: undefined,
     onRuleEvaluated: options.onRuleEvaluated,
-    isolate: () =>
+    // No isolate carries the explanation-only opt-in. A caller that needs an isolated overlay
+    // (an evidence read) passes its own fork.
+    isolate: (overlay, isWithheld) =>
       createEvaluationState(compiled, checkedInput, env, {
-        computed,
+        computed: overlay ?? computed,
         accessWindow,
         ...(options.assignedRowKeys === undefined
           ? {}
           : { assignedRowKeys: options.assignedRowKeys }),
+        ...(isWithheld === undefined ? {} : { isWithheld }),
       }),
   };
   return state;

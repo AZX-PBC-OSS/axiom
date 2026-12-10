@@ -23,14 +23,22 @@ import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axio
 import * as reactRoot from '@azx-pbc/axiom-react';
 import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
+  ExplainFieldOptions as ReactExplainFieldOptions,
   FormHandle,
   NaturalRowIdentity as ReactNaturalRowIdentity,
+  PreOverrideDefaultBase as ReactPreOverrideDefaultBase,
+  PreOverrideDefaultEvidence as ReactPreOverrideDefaultEvidence,
+  SessionExplanation,
   SubmissionRowIdentity as ReactSubmissionRowIdentity,
   TypedFormHandle,
 } from '@azx-pbc/axiom-react';
 import type {
   ExportedRowIdentity as UmbrellaExportedRowIdentity,
+  ExplainFieldOptions as UmbrellaExplainFieldOptions,
+  ExplainOptions as UmbrellaExplainOptions,
   NaturalRowIdentity as UmbrellaNaturalRowIdentity,
+  PreOverrideDefaultBase as UmbrellaPreOverrideDefaultBase,
+  PreOverrideDefaultEvidence as UmbrellaPreOverrideDefaultEvidence,
   SubmissionRowIdentity as UmbrellaSubmissionRowIdentity,
 } from '@azx-pbc/axiom';
 import * as webRoot from '@azx-pbc/axiom-web';
@@ -48,9 +56,20 @@ import type {
   ArtifactShape,
   Engine,
   ExportedRowIdentity,
+  ExplainFieldOptions as RuntimeExplainFieldOptions,
+  ExplainOptions as RuntimeExplainOptions,
   NaturalRowIdentity,
+  PreOverrideDefaultBase as RuntimePreOverrideDefaultBase,
+  PreOverrideDefaultEvidence as RuntimePreOverrideDefaultEvidence,
+  RuleExplanation as RuntimeRuleExplanation,
   SubmissionRowIdentity,
 } from '@azx-pbc/axiom-runtime';
+import type {
+  ExplainFieldOptions as NarrowExplainFieldOptions,
+  ExplainOptions as NarrowExplainOptions,
+  PreOverrideDefaultBase as NarrowPreOverrideDefaultBase,
+  PreOverrideDefaultEvidence as NarrowPreOverrideDefaultEvidence,
+} from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 
@@ -591,6 +610,30 @@ const BUILDER_ROOT_EXPORTS = [
   'visualSource',
 ] as const;
 
+describe('the runtime explanation door types', () => {
+  it('states the pre-override evidence contract on the root, ./evaluate and the umbrella', () => {
+    expectTypeOf<RuntimeExplainOptions>().toEqualTypeOf<NarrowExplainOptions>();
+    expectTypeOf<UmbrellaExplainOptions>().toEqualTypeOf<RuntimeExplainOptions>();
+    expectTypeOf<RuntimeExplainFieldOptions>().toEqualTypeOf<NarrowExplainFieldOptions>();
+    expectTypeOf<UmbrellaExplainFieldOptions>().toEqualTypeOf<RuntimeExplainFieldOptions>();
+    expectTypeOf<ReactExplainFieldOptions>().toEqualTypeOf<RuntimeExplainFieldOptions>();
+    expectTypeOf<RuntimePreOverrideDefaultBase>().toEqualTypeOf<ReactPreOverrideDefaultBase>();
+    expectTypeOf<NarrowPreOverrideDefaultBase>().toEqualTypeOf<RuntimePreOverrideDefaultBase>();
+    expectTypeOf<UmbrellaPreOverrideDefaultBase>().toEqualTypeOf<RuntimePreOverrideDefaultBase>();
+    expectTypeOf<NarrowPreOverrideDefaultEvidence>().toEqualTypeOf<RuntimePreOverrideDefaultEvidence>();
+    expectTypeOf<UmbrellaPreOverrideDefaultEvidence>().toEqualTypeOf<RuntimePreOverrideDefaultEvidence>();
+    expectTypeOf<ReactPreOverrideDefaultEvidence>().toEqualTypeOf<RuntimePreOverrideDefaultEvidence>();
+    // The evidence is explanation-only and optional: a caller that states no option reads it as
+    // absent, and the rule explanation is the one surface that states it.
+    expectTypeOf<RuntimeExplainOptions['includePreOverrideDefaults']>().toEqualTypeOf<
+      boolean | undefined
+    >();
+    expectTypeOf<RuntimeRuleExplanation['preOverrideDefault']>().toEqualTypeOf<
+      RuntimePreOverrideDefaultEvidence | undefined
+    >();
+  });
+});
+
 describe('the builder root door', () => {
   it('publishes exactly the reviewed builder exports and canonical key constructors', () => {
     expect(Object.keys(builderRoot).sort()).toEqual([...BUILDER_ROOT_EXPORTS]);
@@ -620,6 +663,21 @@ describe('the authoring surfaces door', () => {
 describe('the react host door', () => {
   it('publishes exactly the reviewed host exports', () => {
     expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
+  });
+
+  it('forwards the explanation option through ordinary and typed handles', () => {
+    // A handle forwards the explanation opt-in without a second import: the third argument is
+    // the runtime's own options type, and the typed handle keeps the handle's signature.
+    expectTypeOf<FormHandle['explainField']>().toEqualTypeOf<
+      (
+        fieldId: string,
+        rowKey?: string | number,
+        options?: RuntimeExplainFieldOptions,
+      ) => SessionExplanation
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['explainField']>().toEqualTypeOf<
+      FormHandle['explainField']
+    >();
   });
 
   it('publishes the host row-manifest and export-aligned row-identity types', () => {

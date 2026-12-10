@@ -270,6 +270,26 @@ Pass server-stored values for non-writable fields in `authority.heldValues`. Und
 
 Note that `submissionVerdict`'s `report` property is `Omit<EvaluationReport, 'reportHash'>` because it skips canonical sealing. When you need the canonical `reportHash` for audit storage, call `evaluateSubmission` (or `evaluate` for internal trusted records) and read `report.reportHash`. Both functions share the same `{ code, path, detail, cause? }` error structure when returning `REFUSED`.
 
+### Explain a binding and what an override displaced
+
+`form.explainField(fieldId, rowKey?)` returns the rules, reads, lookup provenance, and witness behind one binding without staging a write. When a document declares a `defaultCompute` with an `overrideFieldId` companion (`RULES-2.1.8`), an active companion keeps the stored value and the default expression never runs. Pass the opt-in to see what it would have written:
+
+```ts
+import type { FormHandle } from '@azx-pbc/axiom-react';
+
+declare const form: FormHandle;
+
+const explanation = form.explainField('f_total', undefined, {
+  includePreOverrideDefaults: true,
+});
+const defaultRule = explanation.rules.find((rule) => rule.ruleId === 'r_total');
+if (defaultRule?.preOverrideDefault?.outcome === 'value') {
+  console.log(defaultRule.preOverrideDefault.value, defaultRule.preOverrideDefault.canonicalDigest);
+}
+```
+
+The evidence states three outcomes: `outcome: 'value'` with the value and its canonical SHA-256 digest, `outcome: 'undetermined'` with the reason it could not produce a value (`absent`, `sentinel`, or `error` with its diagnostic code), or `outcome: 'withheld'` when producing the value required a binding the report may not quote. Omitting the option or passing `false` evaluates no overridden default expression for evidence. The opt-in runs on an isolated fork of committed state, so the sealed report, its `reportHash`, the committed values, and `lastPass()` do not move. A preview accepts the same option and still states neither deployment digest.
+
 ### Check `mayWrite`, `maskedText`, and accessibility attributes
 
 - **`field.mayWrite`** is the single check for whether a control should accept user input. It is `true` only when access permits writes, every `enabled` rule passes, no `compute` rule owns the field, the field is not a `signature_ref`, and the field is visible. Controls without a read-only state (dropdowns, checkboxes, buttons) should disable or render `field.text` statically when `mayWrite` is `false`. Text inputs are the sole exception when access is `read_only`, where keeping `<input readOnly>` allows users to focus and copy text.

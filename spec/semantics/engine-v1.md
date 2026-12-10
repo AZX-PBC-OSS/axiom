@@ -228,10 +228,22 @@ over one committed state return the same snapshot; a sibling's change leaves it 
 change to that binding replaces it once per pass. Form state is likewise derived, adding no evaluation
 (`RULES-2.1.5`, `RULES-2.1.12`).
 
-[ENGINE-7.1.3] `explainField(target)` reports the rules, hashes, provenance, witness booleans and
-non-leaking inputs behind one binding's result; `inspectFieldDeps(fieldId)` reports the closure section
-3 uses, context reads included. Both read the last pass and derived graph and store no second graph.
-Reading an observation changes nothing: no version bump, write, notification or memo beyond its pass.
+[ENGINE-7.1.3] `explainField(fieldId, rowKey?, options?)` reports the rules, hashes, provenance,
+witness booleans and non-leaking inputs behind one binding's result; `inspectFieldDeps(fieldId)`
+reports the closure section 3 uses, context reads included. By default both read the last pass and
+derived graph and store no second graph. Each explained rule carries its declared target metadata
+(`fieldId`, `targetFieldId` and `overrideFieldId` when declared) and `overridden: true` when the
+selected result was produced under an active `defaultCompute` companion override (`RULES-2.1.8`).
+Result selection is strictly row-exact (preserving wire type, so integer `1` and string `'1'` are
+distinct): when `rowKey` is omitted, an `item`-scoped rule selects no row result and reports
+`status: 'UNKNOWN'` with neither `overridden` nor `preOverrideDefault`, never borrowing an arbitrary
+row's status or evidence even when `[ACCESS-1.3.4]` omits per-row keys. When a caller opts in with
+`{ includePreOverrideDefaults: true }`, `explainField` evaluates only the selected binding's
+overridden `defaultCompute` rules on demand at their writer point on an isolated pass (evaluating
+only the named `rowKey` for an `item`-scoped rule and skipping `item`-scoped rules when `rowKey` is
+omitted) and attaches the resulting `preOverrideDefault` evidence to those rule entries. Reading an
+observation changes nothing: no version bump, write, notification, `lastPass()` change, `reportHash`
+change, or memo beyond its pass.
 
 [ENGINE-7.1.4] The session's report is sealed from committed state and equals, byte for byte, the
 report a stateless evaluation of the same artifact, record, context and environment produces: `access`,

@@ -196,63 +196,71 @@
     {
       "id": "docs/integration/host-a-form.md#2",
       "file": "docs/integration/host-a-form.md",
-      "line": 300,
+      "line": 277,
+      "language": "ts",
+      "reactNative": false,
+      "source": "import type { FormHandle } from '@azx-pbc/axiom-react';\n\ndeclare const form: FormHandle;\n\nconst explanation = form.explainField('f_total', undefined, {\n  includePreOverrideDefaults: true,\n});\nconst defaultRule = explanation.rules.find((rule) => rule.ruleId === 'r_total');\nif (defaultRule?.preOverrideDefault?.outcome === 'value') {\n  console.log(defaultRule.preOverrideDefault.value, defaultRule.preOverrideDefault.canonicalDigest);\n}"
+    },
+    {
+      "id": "docs/integration/host-a-form.md#3",
+      "file": "docs/integration/host-a-form.md",
+      "line": 320,
       "language": "tsx",
       "reactNative": false,
       "source": "import {\n  useAsyncOptions,\n  useBufferedInput,\n  useField,\n  useFieldArray,\n  useFormatMessage,\n} from '@azx-pbc/axiom-react';\nimport type { ReactElement, ReactNode } from 'react';\n\n/** One row of `f_measures`: its natural row key (`f_measure_id`) and the value. */\nfunction emptyMeasure(position: number): Record<string, string | null> {\n  return { f_measure_id: `m_${String(position + 1)}`, f_measure: null };\n}\n\nfunction MeasureRows(): ReactNode {\n  const rows = useFieldArray('f_measures');\n  return (\n    <fieldset>\n      <legend>Measures</legend>\n      {rows.rows.map((row) => (\n        <TextField key={row.bindingKey} fieldId=\"f_measure\" rowKey={row.rowKey} />\n      ))}\n      <button\n        type=\"button\"\n        onClick={() => rows.append(emptyMeasure(rows.rows.length))}\n        disabled={!rows.mutations.append}\n      >\n        Add a row\n      </button>\n      <button\n        type=\"button\"\n        onClick={() => {\n          const first = rows.rows[0];\n          if (first !== undefined) rows.remove(first.rowKey);\n        }}\n        disabled={rows.rows.length === 0 || !rows.mutations.remove}\n      >\n        Remove first row\n      </button>\n    </fieldset>\n  );\n}\n\nfunction TextField(props: {\n  readonly fieldId: string;\n  readonly rowKey?: string | number;\n}): ReactNode {\n  const field = useField(props.fieldId, props.rowKey);\n  return (\n    <label>\n      Measure\n      <input value={field.text} onChange={(event) => field.setValue(event.target.value)} />\n    </label>\n  );\n}\n\nfunction AmountField(): ReactElement {\n  // The buffer holds the keystroke; a complete entry writes, a partial one waits.\n  const amount = useBufferedInput('f_amount', { kind: 'decimal' });\n  const translate = useFormatMessage('en');\n  return (\n    <label>\n      Amount\n      <input\n        value={amount.text}\n        onChange={(event) => amount.setText(event.target.value)}\n        onBlur={amount.onBlur}\n      />\n      {amount.parseError === undefined ? null : (\n        <span role=\"alert\">{translate(amount.parseError, amount.parseErrorParams)}</span>\n      )}\n    </label>\n  );\n}\n\nfunction RegionPicker(): ReactElement {\n  const field = useField('f_region');\n  const options = useAsyncOptions('f_region');\n  const translate = useFormatMessage('en');\n  return (\n    <label htmlFor={field.a11y.controlId}>\n      Region\n      <select\n        id={field.a11y.controlId}\n        value={typeof field.value === 'string' ? field.value : ''}\n        disabled={!field.mayWrite}\n        onChange={(event) => field.setValue(event.target.value === '' ? null : event.target.value)}\n        onBlur={field.onBlur}\n      >\n        <option value=\"\">Select a region</option>\n        {options.items.map((item) => (\n          <option key={String(item.value)} value={String(item.value)}>\n            {translate(item.labelKey)}\n          </option>\n        ))}\n      </select>\n      {options.hasMore ? (\n        <button type=\"button\" onClick={options.loadMore}>\n          Load more\n        </button>\n      ) : null}\n    </label>\n  );\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#3",
+      "id": "docs/integration/host-a-form.md#4",
       "file": "docs/integration/host-a-form.md",
-      "line": 416,
+      "line": 436,
       "language": "tsx",
       "reactNative": false,
       "source": "import { useFormatMessage, useLayout, useWizard } from '@azx-pbc/axiom-react';\nimport type { ReactElement } from 'react';\n\nexport function WizardChrome(): ReactElement {\n  const nodes = useLayout();\n  const wizard = useWizard();\n  const format = useFormatMessage('en');\n  return (\n    <section>\n      <h2>{wizard.stepId === undefined ? 'Loading' : `Step ${wizard.stepId}`}</h2>\n      {nodes\n        .filter((node) => node.visible)\n        .map((node) => (\n          <p key={node.nodeId}>{node.kind}</p>\n        ))}\n      <p>{format('validate.note', { limit: 200 })}</p>\n      <button type=\"button\" onClick={wizard.next}>\n        Next\n      </button>\n      <button type=\"button\" onClick={wizard.previous}>\n        Back\n      </button>\n    </section>\n  );\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#4",
+      "id": "docs/integration/host-a-form.md#5",
       "file": "docs/integration/host-a-form.md",
-      "line": 520,
+      "line": 540,
       "language": "tsx",
       "reactNative": false,
       "source": "import { useEffect, useRef } from 'react';\nimport type { ReactElement, ReactNode } from 'react';\nimport { useDirection, useFormatMessage, useLayout, useWizard } from '@azx-pbc/axiom-react';\n\n/**\n * The host's heading for one wizard step.\n *\n * Moving focus to the new heading tells a keyboard or screen-reader user that the page changed;\n * the status region announces the move without taking focus a second time.\n */\nfunction StepHeading(): ReactElement {\n  const wizard = useWizard();\n  const views = useLayout();\n  const format = useFormatMessage();\n  const heading = useRef<HTMLHeadingElement>(null);\n  const wizardNode = views.find((node) => node.kind === 'wizard');\n  const steps = wizardNode?.kind === 'wizard' ? wizardNode.children : [];\n  const stepId = wizard.stepId;\n  const current = steps.find((step) => step.stepId === stepId);\n  const position = steps.findIndex((step) => step.stepId === stepId);\n  const title = current === undefined ? '' : format(current.titleKey);\n  const announcement =\n    position < 0 ? '' : `Step ${String(position + 1)} of ${String(steps.length)}`;\n  useEffect(() => {\n    // Runs on arrival at a step: focus its heading so the next Tab starts inside this page.\n    heading.current?.focus();\n  }, [stepId]);\n  return (\n    <>\n      <h2 ref={heading} tabIndex={-1}>\n        {title}\n      </h2>\n      <p role=\"status\">{announcement}</p>\n    </>\n  );\n}\n\n/** The host's locale and direction shell: both are the page's state, not the artifact's. */\nfunction LocaleShell(props: {\n  readonly locale: string;\n  readonly children: ReactNode;\n}): ReactElement {\n  const direction = useDirection(props.locale);\n  return (\n    <div lang={props.locale} dir={direction}>\n      {props.children}\n    </div>\n  );\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#5",
+      "id": "docs/integration/host-a-form.md#6",
       "file": "docs/integration/host-a-form.md",
-      "line": 580,
+      "line": 600,
       "language": "tsx",
       "reactNative": false,
       "source": "import { useCallback, useEffect, useRef, useState } from 'react';\nimport type { ReactElement } from 'react';\nimport { useForm, useFormState } from '@azx-pbc/axiom-react';\nimport type { WriteProposal } from '@azx-pbc/axiom-react';\n\n/**\n * The staged write, held above the provider that stages it.\n *\n * `FormProvider` takes the interceptor as a prop, so the state lives above the session and the\n * callback is handed to it. A write that stages nothing re-renders nothing here.\n */\nexport function useStagedWrite(): {\n  readonly proposal: WriteProposal | undefined;\n  readonly onWriteProposed: (proposal: WriteProposal) => void;\n} {\n  const [proposal, setProposal] = useState<WriteProposal | undefined>(undefined);\n  const onWriteProposed = useCallback((next: WriteProposal) => {\n    setProposal(next);\n  }, []);\n  return { proposal, onWriteProposed };\n}\n\n/**\n * Accepts or declines one staged write.\n *\n * Accepting commits the state the store derived, with the dirty and touched marks a keystroke\n * records. Declining writes nothing at all: no value, no mark, no draft change, and every control\n * that showed the declined write repaints its committed value.\n */\nexport function Confirmation(props: {\n  readonly proposal: WriteProposal;\n  readonly wording: (key: 'title' | 'accept' | 'decline') => string;\n  readonly refusalSentence: (code: string) => string;\n}): ReactElement | null {\n  const form = useForm();\n  const summary = useFormState();\n  const [refusal, setRefusal] = useState<\n    { readonly proposal: WriteProposal; readonly code: string } | undefined\n  >(undefined);\n  const refusalCode = refusal?.proposal === props.proposal ? refusal.code : undefined;\n  const current = summary.pendingProposal?.sequence === props.proposal.sequence;\n  const dialog = useRef<HTMLElement>(null);\n  useEffect(() => {\n    if (!current) return;\n    const previous = document.activeElement;\n    dialog.current?.focus();\n    return () => {\n      // A closing or superseded confirmation hands focus back to the control that opened it.\n      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();\n    };\n  }, [current, props.proposal.sequence]);\n  const accept = (): void => {\n    const outcome = form.applyProposal(props.proposal);\n    // The code names why (a stale basis, or a newer staged write) and nothing was written.\n    setRefusal(\n      outcome.outcome === 'refused' ? { proposal: props.proposal, code: outcome.code } : undefined,\n    );\n  };\n  const decline = (): void => {\n    form.discardProposal(props.proposal);\n    setRefusal(undefined);\n  };\n  // Apply, decline, reset and a newer write all retire the pending sequence. A refusal remains\n  // visible as an alert, and a newer proposal does not inherit it.\n  if (!current) {\n    return refusalCode === undefined ? null : (\n      <p role=\"alert\">{props.refusalSentence(refusalCode)}</p>\n    );\n  }\n  return (\n    <section ref={dialog} role=\"dialog\" aria-label={props.wording('title')} tabIndex={-1}>\n      {refusalCode === undefined ? null : <p role=\"alert\">{props.refusalSentence(refusalCode)}</p>}\n      <button type=\"button\" onClick={accept}>\n        {props.wording('accept')}\n      </button>\n      <button type=\"button\" onClick={decline}>\n        {props.wording('decline')}\n      </button>\n    </section>\n  );\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#6",
+      "id": "docs/integration/host-a-form.md#7",
       "file": "docs/integration/host-a-form.md",
-      "line": 680,
+      "line": 700,
       "language": "ts",
       "reactNative": false,
       "source": "import type { FieldProps } from '@azx-pbc/axiom-react';\n\n/** What a control paints for a value the record did not deliver. */\nexport type Settlement = 'hidden' | 'settled' | 'editable';\n\n/**\n * `hidden` means paint nothing, `settled` means paint static text, the host's deferral sentence\n * and no required mark, and `editable` means paint the control the binding names. A masked value\n * is never editable; a redacted or stored `write_only` value is editable exactly when the access\n * answer still permits a write, so a blind replacement never has to disclose what it replaces.\n */\nexport function settlementOf(field: FieldProps): Settlement {\n  if (!field.visible || field.withheldReason === 'hidden') return 'hidden';\n  if (field.withheld !== true) return 'editable';\n  const replaceable = field.withheldReason === 'redacted' || field.withheldReason === 'write_only';\n  return replaceable && field.mayWrite ? 'editable' : 'settled';\n}\n\n/** The required mark a control carries. The runtime has already answered for a withheld value. */\nexport function markedRequired(field: FieldProps): boolean {\n  return field.a11y.required;\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#7",
+      "id": "docs/integration/host-a-form.md#8",
       "file": "docs/integration/host-a-form.md",
-      "line": 713,
+      "line": 733,
       "language": "tsx",
       "reactNative": false,
       "source": "import { useField } from '@azx-pbc/axiom-react';\nimport type { ReactElement } from 'react';\n\n/** The props this binding needs from React Native's `TextInput`. */\ninterface NativeTextInputProps {\n  readonly value: string;\n  readonly editable: boolean;\n  readonly onChangeText: (text: string) => void;\n  readonly onBlur: () => void;\n  readonly keyboardType: string;\n  readonly textContentType: string;\n  readonly autoCapitalize: string;\n}\n\nexport function NativeNoteField(props: {\n  readonly TextInput: (input: NativeTextInputProps) => ReactElement;\n}): ReactElement {\n  const field = useField('f_note');\n  if (!field.visible) return <></>;\n  const { TextInput } = props;\n  return (\n    <TextInput\n      value={field.text}\n      editable={!field.disabled}\n      onChangeText={field.onChange}\n      onBlur={field.onBlur}\n      {...field.hints.native}\n    />\n  );\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#8",
+      "id": "docs/integration/host-a-form.md#9",
       "file": "docs/integration/host-a-form.md",
-      "line": 802,
+      "line": 822,
       "language": "tsx",
       "reactNative": false,
       "source": "import type { ReactElement } from 'react';\nimport { RenderedForm } from '@azx-pbc/axiom-web';\nimport type { ControlComponentProps } from '@azx-pbc/axiom-web';\n\ndeclare const translate: (key: string) => string;\n\nfunction CustomDate({\n  controlId,\n  descriptionId,\n  errorId,\n  field,\n  required,\n  value,\n  setValue,\n}: ControlComponentProps): ReactElement {\n  const invalid = field.a11y.invalid;\n  return (\n    <input\n      id={controlId}\n      type=\"text\"\n      aria-required={required}\n      aria-invalid={invalid}\n      aria-describedby={[descriptionId, invalid ? errorId : undefined].filter(Boolean).join(' ')}\n      value={typeof value === 'string' ? value : ''}\n      onChange={(event) => setValue(event.currentTarget.value)}\n    />\n  );\n}\n\nexport function FormBody(): ReactElement {\n  // Omit `fields` and the form reads the session's declarations; pass it when the host holds an\n  // array of its own.\n  return <RenderedForm translate={translate} components={{ date: CustomDate }} />;\n}"
     },
     {
-      "id": "docs/integration/host-a-form.md#9",
+      "id": "docs/integration/host-a-form.md#10",
       "file": "docs/integration/host-a-form.md",
-      "line": 918,
+      "line": 938,
       "language": "ts",
       "reactNative": false,
       "source": "import { applyBrandAccent } from '@azx-pbc/axiom-web';\n\nexport function mountBrandAccent(panel: HTMLElement): void {\n  const result = applyBrandAccent(panel, {\n    accent: '#1f46cc',\n    accentHover: '#1a3aa8',\n    accentSoft: '#eef2ff',\n    accentContrast: '#1b2f6e',\n    onAccent: '#ffffff',\n  });\n  if (result.kind === 'refused') {\n    console.warn(result.reason);\n  }\n}"

@@ -92,6 +92,70 @@ export function computedOverlay(writers: ReadonlySet<string>): ComputedOverlay {
   };
 }
 
+/**
+ * An overlay that reads through to `parent` and records any writes or clears in a local layer,
+ * without copying or mutating `parent`.
+ *
+ * Pre-override evidence evaluation runs one isolated expression per overridden row at its writer
+ * point; copying the whole parent overlay on every row scales quadratically once an earlier item
+ * writer populates row entries. A layered view opens in O(1) while containing any write that a
+ * nested `rule_ok` evaluation records.
+ */
+export function layeredOverlay(parent: ComputedOverlay): ComputedOverlay {
+  let entries: Map<string, ComputedValue> | undefined;
+  let rows: Map<string, Map<string, RowEntry>> | undefined;
+  let cleared: Set<string> | undefined;
+  return {
+    get: (fieldId) => {
+      const local = entries?.get(fieldId);
+      if (local !== undefined) return local;
+      if (cleared?.has(fieldId)) return undefined;
+      return parent.get(fieldId);
+    },
+    set: (fieldId, value) => {
+      entries ??= new Map();
+      entries.set(fieldId, value);
+    },
+    getRow: (fieldId, rowKey) => {
+      const local = rows?.get(fieldId)?.get(rowKeyToken(rowKey))?.value;
+      if (local !== undefined) return local;
+      if (cleared?.has(fieldId)) return undefined;
+      return parent.getRow(fieldId, rowKey);
+    },
+    setRow: (fieldId, rowKey, value) => {
+      const token = rowKeyToken(rowKey);
+      rows ??= new Map();
+      const entriesForField = rows.get(fieldId);
+      if (entriesForField === undefined) rows.set(fieldId, new Map([[token, { rowKey, value }]]));
+      else entriesForField.set(token, { rowKey, value });
+    },
+    clear: (fieldId) => {
+      cleared ??= new Set();
+      cleared.add(fieldId);
+      entries?.delete(fieldId);
+      rows?.delete(fieldId);
+    },
+    writers: parent.writers,
+    fork: () => {
+      const copy = parent.fork();
+      if (cleared !== undefined) {
+        for (const fieldId of cleared) copy.clear(fieldId);
+      }
+      if (entries !== undefined) {
+        for (const [fieldId, value] of entries) copy.set(fieldId, value);
+      }
+      if (rows !== undefined) {
+        for (const [fieldId, rowsForField] of rows) {
+          for (const entry of rowsForField.values()) {
+            copy.setRow(fieldId, entry.rowKey, entry.value);
+          }
+        }
+      }
+      return copy;
+    },
+  };
+}
+
 /** A computed value the writer could not produce, with the sentinel it reports. */
 export function undeterminedValue(sentinel: Undetermined): ComputedValue {
   return { kind: 'undetermined', sentinel };

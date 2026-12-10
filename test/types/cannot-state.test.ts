@@ -28,6 +28,7 @@ import type {
   FormState,
   LookupPort,
   MoneyValue,
+  PreOverrideDefaultEvidence,
   SubmissionAuthority,
   SubmissionDecision,
   WriteRefusal,
@@ -633,5 +634,62 @@ describe('the public types refuse the combinations the API exists to refuse', ()
       badDraftDelta,
       badDraftExplanation,
     ]).toHaveLength(9);
+  });
+
+  it('refuses a DEFERRED status on an absent pre-override default evidence entry', () => {
+    const base = {
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+    } as const;
+
+    const impossible: PreOverrideDefaultEvidence = {
+      ...base,
+      outcome: 'undetermined',
+      status: 'DEFERRED',
+      // @ts-expect-error an absent pre-override default is always UNKNOWN, never DEFERRED
+      reason: 'absent',
+    };
+
+    const absentUnknown: PreOverrideDefaultEvidence = {
+      ...base,
+      outcome: 'undetermined',
+      status: 'UNKNOWN',
+      reason: 'absent',
+    };
+    const sentinelUnknown: PreOverrideDefaultEvidence = {
+      ...base,
+      outcome: 'undetermined',
+      status: 'UNKNOWN',
+      reason: 'sentinel',
+    };
+    const sentinelDeferred: PreOverrideDefaultEvidence = {
+      ...base,
+      outcome: 'undetermined',
+      status: 'DEFERRED',
+      reason: 'sentinel',
+    };
+    const errorUnknown: PreOverrideDefaultEvidence = {
+      ...base,
+      outcome: 'undetermined',
+      status: 'UNKNOWN',
+      reason: 'error',
+      code: 'ENGINE_ERROR',
+    };
+
+    expectTypeOf<
+      Extract<PreOverrideDefaultEvidence, { readonly reason: 'absent' }>['status']
+    >().toEqualTypeOf<'UNKNOWN'>();
+    expectTypeOf<
+      Extract<PreOverrideDefaultEvidence, { readonly reason: 'sentinel' }>['status']
+    >().toEqualTypeOf<'UNKNOWN' | 'DEFERRED'>();
+    expect([
+      impossible,
+      absentUnknown,
+      sentinelUnknown,
+      sentinelDeferred,
+      errorUnknown,
+    ]).toHaveLength(5);
   });
 });

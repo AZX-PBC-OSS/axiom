@@ -2,6 +2,8 @@
 import { act, cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
+import { canonicalHashOwned } from '@azx-pbc/axiom-runtime';
+import type { ArtifactShape } from '@azx-pbc/axiom-runtime';
 import { FormProvider, PreviewFormProvider, useForm } from '@azx-pbc/axiom-react';
 import type {
   FormHandle,
@@ -10,9 +12,16 @@ import type {
   PreviewReportFacts,
   SessionExplanation,
   SessionReport,
+  TypedFormHandle,
 } from '@azx-pbc/axiom-react';
 import { previewSource } from '../../../../test/support/preview-source.js';
 import { ACCESS, INITIAL_VALUES, SCHEMA } from './form-fixture.js';
+import {
+  evidenceOf,
+  PRE_OVERRIDE_ACCESS,
+  PRE_OVERRIDE_SCHEMA,
+  PRE_OVERRIDE_VALUES,
+} from './pre-override-fixture.js';
 
 afterEach(cleanup);
 
@@ -127,5 +136,59 @@ describe('a preview session withholds both digests', () => {
     expectTypeOf<PreviewCandidateDelta['candidateReportHash']>().toEqualTypeOf<undefined>();
     expectTypeOf<PreviewFieldExplanation['reportHash']>().toEqualTypeOf<undefined>();
     expectTypeOf<PreviewFieldExplanation['behaviorHash']>().toEqualTypeOf<undefined>();
+  });
+});
+
+/** Records the typed handle a compiled provider exposes. */
+function TypedHandleRecorder({
+  onHandle,
+}: {
+  readonly onHandle: (handle: TypedFormHandle<ArtifactShape>) => void;
+}): ReactElement {
+  onHandle(useForm(PRE_OVERRIDE_SCHEMA));
+  return <span />;
+}
+
+describe('a compiled provider forwards the pre-override explanation option', () => {
+  it('states the evidence the typed handle asks for and still states both digests', () => {
+    const handles: TypedFormHandle<ArtifactShape>[] = [];
+    render(
+      <FormProvider
+        compiled={PRE_OVERRIDE_SCHEMA}
+        initialValues={PRE_OVERRIDE_VALUES}
+        access={PRE_OVERRIDE_ACCESS}
+        idPrefix="evidence"
+      >
+        <TypedHandleRecorder onHandle={(handle) => handles.push(handle)} />
+      </FormProvider>,
+    );
+    const handle = handles.at(-1);
+    if (handle === undefined) throw new Error('the handle never rendered');
+
+    const explanation = handle.explainField('f_total', undefined, {
+      includePreOverrideDefaults: true,
+    });
+    expect(evidenceOf(explanation, 'r_total')).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 20,
+      canonicalDigest: canonicalHashOwned(20),
+    });
+    // A compiled session's explanation still carries the exact deployment digests the option does
+    // not touch.
+    const report = handle.getReport();
+    if (report.reportHash === undefined) throw new Error('a compiled report states a digest');
+    if (report.behaviorHash === undefined) throw new Error('a compiled report states behaviour');
+    if (explanation.reportHash === undefined) throw new Error('a compiled trail states a digest');
+    if (explanation.behaviorHash === undefined)
+      throw new Error('a compiled trail states behaviour');
+    expect(explanation.reportHash).toBe(report.reportHash);
+    expect(explanation.behaviorHash).toBe(report.behaviorHash);
+    expectTypeOf<TypedFormHandle<ArtifactShape>['explainField']>().toEqualTypeOf<
+      FormHandle['explainField']
+    >();
   });
 });

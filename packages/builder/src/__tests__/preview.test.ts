@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { compileDataset } from '@azx-pbc/axiom-compiler';
+import { compile, compileDataset } from '@azx-pbc/axiom-compiler';
 import type { CompiledDatasetDeclaration } from '@azx-pbc/axiom-compiler';
-import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
+import { canonicalHashOwned, canonicalizeRestricted, explain } from '@azx-pbc/axiom-runtime';
+import type {
+  EvaluationInput,
+  PreOverrideDefaultEvidence,
+  RuleExplanation,
+} from '@azx-pbc/axiom-runtime';
 import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import {
   compilePreview,
@@ -23,6 +28,69 @@ import { commitTranslations, emptyFourLocale } from './fixtures.js';
  * what would ship. The two arms' members are asserted exactly, and the reachable object graph is
  * scanned for the names a leak would have to use.
  */
+
+/**
+ * A draft whose one field has a `defaultCompute` behind an active companion override, so the
+ * default expression never runs in a preview commit.
+ */
+function preOverrideStore(): AuthoringStore {
+  const store = createAuthoringStore(emptyFourLocale());
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_base', label: 'Base', primitive: 'integer', control: 'integer' },
+  });
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_total', label: 'Total', primitive: 'integer', control: 'integer' },
+  });
+  store.dispatch({
+    kind: 'addField',
+    field: {
+      fieldId: 'f_override',
+      label: 'Override',
+      primitive: 'boolean',
+      control: 'checkbox',
+    },
+  });
+  store.dispatch({
+    kind: 'addRule',
+    rule: {
+      ruleId: 'r_total',
+      kind: 'defaultCompute',
+      scope: 'field',
+      fieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      expression: { mode: 'advanced', source: 'f_base * 2' },
+    },
+  });
+  commitTranslations(store);
+  return store;
+}
+
+/** The record the overridden default would have written before the override displaced it. */
+const PRE_OVERRIDE_INPUT: EvaluationInput = {
+  values: { f_base: 10, f_total: 77, f_override: true },
+  overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+};
+
+/** The explained rule entry, failing fast when the explanation omits it. */
+function ruleEntryOf(
+  explanation: { readonly rules: readonly RuleExplanation[] },
+  ruleId: string,
+): RuleExplanation {
+  const rule = explanation.rules.find((entry) => entry.ruleId === ruleId);
+  expect(rule).toBeDefined();
+  if (rule === undefined) throw new Error(`expected rule ${ruleId} in explanation`);
+  return rule;
+}
+
+/** The evidence one explained rule states, or `undefined` when the rule was not overridden. */
+function evidenceOf(
+  explanation: { readonly rules: readonly RuleExplanation[] },
+  ruleId: string,
+): PreOverrideDefaultEvidence | undefined {
+  return ruleEntryOf(explanation, ruleId).preOverrideDefault;
+}
 
 function twoFieldStore(): AuthoringStore {
   const store = createAuthoringStore(emptyFourLocale());
@@ -530,6 +598,39 @@ describe('an opaque preview', () => {
       .preview([{ kind: 'value', ref: { fieldId: 'f_measure' }, value: '40', origin: 'user' }]);
     expect(refused.outcome).toBe('refused');
     expect(reachableKeys(refused)).not.toContain('reportHash');
+  });
+
+  it('forwards the pre-override option and states the stateless evidence without a digest', () => {
+    const document = preOverrideStore().getState().document;
+    const preview = compilePreview(document, { locale: 'en', input: PRE_OVERRIDE_INPUT });
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({ input: PRE_OVERRIDE_INPUT });
+    const options = { includePreOverrideDefaults: true };
+    const expected = {
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 20,
+      canonicalDigest: canonicalHashOwned(20),
+    };
+
+    const explanation = engine.explainField('f_total', undefined, options);
+    expect(evidenceOf(explanation, 'r_total')).toEqual(expected);
+    expect(Object.keys(explanation)).not.toContain('reportHash');
+    expect(Object.keys(explanation)).not.toContain('behaviorHash');
+
+    // The oracle: the same document through the build compiler reaches the same evidence.
+    const compiled = compile(serializeDocument(document));
+    if (!compiled.ok) throw new Error('the document did not compile');
+    expect(
+      evidenceOf(explain(compiled.schema, PRE_OVERRIDE_INPUT, {}, options), 'r_total'),
+    ).toEqual(evidenceOf(explanation, 'r_total'));
+
+    // The default is what a commit displaces: without the opt-in, no expression runs.
+    const plainRule = ruleEntryOf(engine.explainField('f_total'), 'r_total');
+    expect(Object.hasOwn(plainRule, 'preOverrideDefault')).toBe(false);
   });
 
   it('emits no report digest through a proposed delta, and still commits it', () => {

@@ -162,8 +162,8 @@ function previewEngineOf(engine: Engine): PreviewEngine {
       }
       return engine.commit(derived);
     },
-    explainField: (fieldId, rowKey?: string | number) =>
-      explanationOf(engine.explainField(fieldId, rowKey)),
+    explainField: (fieldId, rowKey, options) =>
+      explanationOf(engine.explainField(fieldId, rowKey, options)),
   };
 }
 

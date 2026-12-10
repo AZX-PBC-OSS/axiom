@@ -10,6 +10,7 @@ import type {
   EnginePorts,
   EvaluationEnv,
   EvaluationInput,
+  ExplainFieldOptions,
   FieldRef,
   FormBlocker,
   FormState,
@@ -122,7 +123,11 @@ export type PreviewEngine = Omit<
   readonly preview: (operations: readonly EngineOperation[]) => PreviewCandidate | SessionRefusal;
   readonly propose: (operations: readonly EngineOperation[]) => PreviewProposal | SessionRefusal;
   readonly commit: (candidate: PreviewCandidate) => EngineOutcome;
-  readonly explainField: (fieldId: string, rowKey?: string | number) => PreviewFieldExplanation;
+  readonly explainField: (
+    fieldId: string,
+    rowKey?: string | number,
+    options?: ExplainFieldOptions,
+  ) => PreviewFieldExplanation;
 };
 
 /** The preview could not be built: the document does not compile, or the locale is not carried. */

@@ -77,7 +77,7 @@ export interface EngineFieldExplanation {
 }
 
 /** The rules that read or decide one field, in `ruleId` order. */
-function rulesFor(graph: EngineGraph, fieldId: string): readonly string[] {
+export function rulesFor(graph: EngineGraph, fieldId: string): readonly string[] {
   const ids = new Set<string>();
   for (const rule of graph.readers.get(fieldId) ?? []) ids.add(rule.ruleId);
   for (const rule of graph.deciders.get(fieldId) ?? []) ids.add(rule.ruleId);
@@ -99,24 +99,36 @@ export function explainFieldOf(
     const contribution = contributions.get(ruleId);
     const deps = graph.depsById.get(ruleId);
     if (contribution === undefined || deps === undefined) continue;
-    const results = contribution.evaluation.results;
+    const { results } = contribution.evaluation;
     const [first] = results;
     if (first === undefined) continue;
+    // The result this binding's explanation is about: the row's own when a row was named,
+    // otherwise a field-scoped rule's row-less result. Strict equality keeps `1` and `'1'` apart,
+    // exactly as the record does. An item rule has no field-wide result to select, even where
+    // `[ACCESS-1.3.4]` collapses its per-row keys to `undefined`: choosing one of those results
+    // would borrow an arbitrary row's status, override and evidence. A requested row no result
+    // names likewise states `UNKNOWN`, never another row's answer.
+    const rule = deps.rule;
+    const selected =
+      rowKey === undefined && rule.scope === 'item'
+        ? undefined
+        : results.find((result) => result.rowKey === rowKey);
+    const evaluation = contribution.evaluation;
+    const overridden = selected !== undefined && evaluation.overridden?.has(selected) === true;
+    const preOverrideDefault =
+      selected === undefined ? undefined : evaluation.preOverrideDefaults?.get(selected);
     rules.push({
       ruleId,
       ruleHash: first.ruleHash,
       kind: first.kind,
       scope: first.scope,
-      // A row-scoped rule has one status per row; the binding this explanation is about asks
-      // about one of them, so that row's answer is the rule's answer here. When no result
-      // names the requested row the rule did not decide it — an unaddressable row, or a row
-      // removed since the contribution was cached — so the answer is `UNKNOWN`, never the
-      // first row's status borrowed for a row it never spoke about.
-      status:
-        rowKey === undefined
-          ? first.status
-          : (results.find((result) => result.rowKey === rowKey)?.status ?? 'UNKNOWN'),
+      status: selected?.status ?? 'UNKNOWN',
+      ...(rule.fieldId === undefined ? {} : { fieldId: rule.fieldId }),
+      ...(rule.targetFieldId === undefined ? {} : { targetFieldId: rule.targetFieldId }),
+      ...(rule.overrideFieldId === undefined ? {} : { overrideFieldId: rule.overrideFieldId }),
       ...(rowKey === undefined ? {} : { rowKey }),
+      ...(overridden ? { overridden: true as const } : {}),
+      ...(preOverrideDefault === undefined ? {} : { preOverrideDefault }),
       reads: deps.watchedFields.map((fieldId) => ({ fieldId })),
       dependsOnRules: deps.dependency.dependsOnRules,
       lookups: contribution.lookups,

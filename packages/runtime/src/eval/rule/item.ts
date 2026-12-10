@@ -12,6 +12,7 @@ import { rowKeyToken } from '../../model/wire.js';
 import { addressingOfItems, rowKeyOfItem } from '../addressing.js';
 import type { ArrayAddressing } from '../addressing.js';
 import { BudgetExceededError } from '../budget.js';
+import type { PreOverrideDefaultEvidence } from '../default-evidence.js';
 import { valueOf } from '../expr/value.js';
 import { bindRow, clearRow, statedRowKey } from './current-row.js';
 import { recordDiagnostic, recordEngineError } from './diagnostics.js';
@@ -28,6 +29,14 @@ import type { EvaluationState } from './state.js';
 export interface ItemRuleOutcome {
   readonly results: readonly RuleResult[];
   readonly overridden?: ReadonlySet<RuleResult>;
+  readonly preOverrideDefaults?: ReadonlyMap<RuleResult, PreOverrideDefaultEvidence>;
+}
+
+/** What one row's body produced, beyond its report result. */
+export interface ItemRowBody {
+  readonly result: RuleResult;
+  readonly overridden?: true;
+  readonly preOverrideDefault?: PreOverrideDefaultEvidence;
 }
 
 /**
@@ -38,7 +47,7 @@ export interface ItemRuleOutcome {
 export function evaluateItemRule(
   state: EvaluationState,
   rule: CompiledRule,
-  evaluateBody: (rule: CompiledRule) => { readonly result: RuleResult; readonly overridden?: true },
+  evaluateBody: (rule: CompiledRule) => ItemRowBody,
 ): ItemRuleOutcome {
   if (rule.kind === 'gate' || rule.kind === 'screen') {
     throw new AxiomError(
@@ -136,9 +145,21 @@ export function evaluateItemRule(
   // answers. It is per row like `withheld`, but its answer is the sentinel itself, so a row's
   // `DEFERRED` member never becomes another row's `UNKNOWN` or the array's undecided state.
   const undetermined = array.undeterminedRows;
+  const targetRow = state.targetRow?.rule === rule ? state.targetRow : undefined;
+  let start = 0;
+  let end = elements.length;
+  if (targetRow !== undefined) {
+    // Strict equality keeps wire types apart (for example `1` vs `'1'`) while retaining full-array
+    // `elements`, `withheld`, and `undetermined` indices for `$i`, `$prev`, and `$next`.
+    const matched = rowKeys.findIndex((key) => key === targetRow.rowKey);
+    if (matched < 0) return { results: [] };
+    start = matched;
+    end = matched + 1;
+  }
   const results: RuleResult[] = [];
   let overridden: Set<RuleResult> | undefined;
-  for (let index = 0; index < elements.length; index += 1) {
+  let preOverrideDefaults: Map<RuleResult, PreOverrideDefaultEvidence> | undefined;
+  for (let index = start; index < end; index += 1) {
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
     // The rule decides for this row whatever its key's access says; only the key's spelling is
@@ -175,6 +196,10 @@ export function evaluateItemRule(
         overridden ??= new Set();
         overridden.add(body.result);
       }
+      if (body.preOverrideDefault !== undefined) {
+        preOverrideDefaults ??= new Map();
+        preOverrideDefaults.set(body.result, body.preOverrideDefault);
+      }
     } catch (error) {
       if (!(error instanceof AxiomError)) throw error;
       // A budget refusal belongs to the rule's evaluation, not to the row that happened to cross
@@ -192,7 +217,11 @@ export function evaluateItemRule(
       clearRow(state);
     }
   }
-  return overridden === undefined ? { results } : { results, overridden };
+  return {
+    results,
+    ...(overridden === undefined ? {} : { overridden }),
+    ...(preOverrideDefaults === undefined ? {} : { preOverrideDefaults }),
+  };
 }
 
 /** A `required` rule that could not read its rows is unsatisfied and says why (). */

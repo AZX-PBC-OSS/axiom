@@ -440,12 +440,12 @@ function previewEngine(engine: Engine): PreviewEngine {
     ...engine,
     getFormState: formState,
     report: () => formState().report,
-    explainField: (fieldId, rowKey) => {
+    explainField: (fieldId, rowKey, options) => {
       const {
         reportHash: _reportHash,
         behaviorHash: _behaviorHash,
         ...explanation
-      } = engine.explainField(fieldId, rowKey);
+      } = engine.explainField(fieldId, rowKey, options);
       return explanation;
     },
     preview: (operations) => {
