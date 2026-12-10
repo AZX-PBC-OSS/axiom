@@ -116,7 +116,7 @@ export function stillRedacted(
  */
 const ARRAY_FIELD_IDS: WeakMap<readonly CompiledField[], ReadonlySet<string>> = new WeakMap();
 
-export function arrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<string> {
+function arrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<string> {
   const cached = ARRAY_FIELD_IDS.get(fields);
   if (cached !== undefined) return cached;
   const ids = new Set<string>();

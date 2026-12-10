@@ -49,7 +49,9 @@ function togglePublishedMode(): void {
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /published version/u }));
 }
 
-describe('the unsaved-work switch', () => {
+// Both cases mount Studio, paste a multi-locale document through CodeMirror, and recompile it,
+// which can exceed the default five-second ceiling under parallel worker contention.
+describe('the unsaved-work switch', { timeout: 15_000 }, () => {
   it('keeps the edit the author made before the switch was ticked', async () => {
     await openAndRename('multi_locale_feedback', 'Renamed question');
     expect(sourceText()).toContain('Renamed question');
@@ -59,8 +61,6 @@ describe('the unsaved-work switch', () => {
     expect(sourceText()).toContain('Renamed question');
   });
 
-  // Four scenario phases with rendered editors and `waitFor` polls: the default five-second
-  // ceiling measures the machine under a loaded workspace, not this suite's own behaviour.
   it('preserves undo history, dirty leave safety, persisted draft, and enforces published guards', async () => {
     await openAndRename('multi_locale_feedback', 'Renamed question');
     expect(sourceText()).toContain('Renamed question');
@@ -105,5 +105,5 @@ describe('the unsaved-work switch', () => {
     expect(undo).toHaveProperty('disabled', false);
     fireEvent.click(undo);
     expect(sourceText()).not.toContain('Renamed question');
-  }, 30_000);
+  });
 });

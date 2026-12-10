@@ -248,14 +248,16 @@ export interface FormHandle {
    * Returns the committed session's export-aligned row identity, keyed by array `fieldId`.
    *
    * It describes exactly the rows `exportSubmission()` carries: an assigned array states the ids
-   * of its exported rows, and a natural-key array states each exported row's own key — a `key`
+   * of its exported rows, and a natural-key array states each exported row's own key (a `key`
    * where policy permits stating it, `withheld` where `[ACCESS-1.3.4]` forbids it, or
-   * `unresolved` where no unique key can be named. An array the projection withholds, clears,
+   * `unresolved` where no unique key can be named). An array the projection withholds, clears,
    * omits as non-writable, or exports with no row identity of its own is absent.
    *
    * Unlike `getRowManifest()`, this is the export-aligned view rather than host persistence
    * bookkeeping: use it to synchronize rows of a `writableOnly` body, and `getRowManifest()` to
-   * persist and replay a draft's assigned ids.
+   * persist and replay a draft's assigned ids. Each call runs a full submission projection walk
+   * over committed state, so prefer reading it at export or synchronization boundaries rather
+   * than on every render or tick.
    */
   getRowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity;
   /** The engine's identity-stable per-binding snapshot, selected rather than rebuilt. */
@@ -1153,7 +1155,10 @@ export class FormStore {
     return this.session.engine.rowManifest(options);
   }
 
-  /** The committed session's export-aligned row identity, keyed by array `fieldId`. */
+  /**
+   * The committed session's export-aligned row identity, keyed by array `fieldId`. Runs a full
+   * submission projection walk over committed state.
+   */
   getRowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity {
     return this.session.engine.rowIdentity(options);
   }

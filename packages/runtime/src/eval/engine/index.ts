@@ -214,13 +214,15 @@ export interface Engine {
   /**
    * The export-aligned row identity of committed state, keyed by top-level repeating array.
    *
-   * Every entry describes exactly the rows `exportSubmission(options)` exports for that array —
-   * its `keys` or `rows` count is that array's exported value count — so a host that synchronizes
-   * rows by their own key reads the row set the exported values carry rather than list positions.
-   * A natural key is stated only where `[ACCESS-1.3.4]` permits, a key two exported rows share is
+   * Every entry describes exactly the rows `exportSubmission(options)` exports for that array (its
+   * `keys` or `rows` count is that array's exported value count), so a host that synchronizes rows
+   * by their own key reads the row set the exported values carry rather than list positions. A
+   * natural key is stated only where `[ACCESS-1.3.4]` permits, a key two exported rows share is
    * `unresolved`, and an array the projection withholds, clears or omits has no entry. The
    * assigned-row `rowManifest` is the persistence manifest of this same walk, narrowed to arrays
-   * whose identity the host owns.
+   * whose identity the host owns. Each call runs a full submission projection walk over committed
+   * state, so prefer reading it at export or synchronization boundaries rather than on every
+   * render or tick.
    */
   rowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity;
   /**
@@ -1424,16 +1426,22 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       readonly writableOnly?: boolean | undefined;
     }): Readonly<Record<string, readonly string[]>> {
       if (options?.writableOnly === true) {
-        return projectSubmissionWalk(compiled, input(), submissionSnapshot(), {
-          writableOnly: true,
-        }).rowManifest;
+        return projectSubmissionWalk(
+          compiled,
+          input(),
+          submissionSnapshot(),
+          { writableOnly: true },
+          { includeRowIdentity: false },
+        ).rowManifest;
       }
       return Object.fromEntries(
         [...state.working.identity.manifests].map(([fieldId, ids]) => [fieldId, [...ids]]),
       );
     },
     rowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity {
-      return projectSubmissionWalk(compiled, input(), submissionSnapshot(), options).rowIdentity;
+      return projectSubmissionWalk(compiled, input(), submissionSnapshot(), options, {
+        includeRowIdentity: true,
+      }).rowIdentity;
     },
     sessionWrites(): readonly FieldRef[] {
       return sessionWrites();

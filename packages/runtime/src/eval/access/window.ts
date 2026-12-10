@@ -275,26 +275,17 @@ function redactionOfSession(
   return redactionOf(fields, stillRedacted(fields, redactedRefs ?? [], sessionWrites));
 }
 
-/**
- * Every declaration a row-scoped redaction lands inside, the declaration itself included.
- *
- * It is the field-wide answer to "does this declaration hold a row the server kept", which is the
- * question every reader that cannot name that row has to ask instead. The submission projection is
- * one: a list whose rows it cannot address cannot honour such a redaction one row at a time.
- */
-export function rowRedactedFieldIds(
-  fields: readonly CompiledField[],
-  redactedRefs: readonly FieldRef[] | undefined,
-  sessionWrites: readonly FieldRef[] | undefined,
-): ReadonlySet<string> {
-  return carryingOf(
-    declarationTreeOf(fields),
-    redactionOfSession(fields, redactedRefs, sessionWrites),
-  );
-}
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
-/** The declarations that carry a row-scoped redaction, one resolution's answer to that question. */
+/** Nearest enclosing arrays of row-redacted fields, keyed by the window that derived them. */
+const WINDOW_ROW_REDACTED_ARRAYS: WeakMap<AccessWindow, ReadonlySet<string>> = new WeakMap();
+
+/**
+ * The declarations that carry a row-scoped redaction (delivery ancestry), one resolution's answer
+ * to whether a container payload holds a row the server kept.
+ */
 function carryingOf(tree: DeclarationTree, redaction: Redaction): ReadonlySet<string> {
+  if (redaction.rowFields.size === 0) return EMPTY_STRING_SET;
   const carrying = new Set<string>();
   for (const fieldId of redaction.rowFields) {
     for (const id of tree.enclosing.get(fieldId) ?? [fieldId]) carrying.add(id);
@@ -302,10 +293,37 @@ function carryingOf(tree: DeclarationTree, redaction: Redaction): ReadonlySet<st
   return carrying;
 }
 
-/** Resolved redaction state shared by `createAccessWindow` and `createRedactionPredicate`. */
+/**
+ * Every array declaration that directly addresses a row-scoped redaction: the nearest enclosing
+ * array of each row-redacted member.
+ *
+ * Unlike `carryingOf` (which retains full delivery ancestry for `payloadDelivers`), a row-scoped
+ * redaction is honoured at its nearest enclosing array. An unaddressable outer list around a
+ * nested, key-addressed list does not address that redaction and does not fail closed for it.
+ */
+function rowRedactedArraysOf(tree: DeclarationTree, redaction: Redaction): ReadonlySet<string> {
+  if (redaction.rowFields.size === 0) return EMPTY_STRING_SET;
+  const arrays = new Set<string>();
+  for (const fieldId of redaction.rowFields) {
+    const chain = tree.enclosing.get(fieldId);
+    if (chain === undefined) continue;
+    for (let index = chain.length - 2; index >= 0; index -= 1) {
+      const ancestorId = chain[index];
+      if (ancestorId === undefined) continue;
+      if (tree.byId.get(ancestorId)?.primitive === 'array') {
+        arrays.add(ancestorId);
+        break;
+      }
+    }
+  }
+  return arrays;
+}
+
+/** Resolved redaction state shared by `createAccessWindow` and `createRedactionAuthority`. */
 interface RedactionState {
   readonly redacted: ReadonlySet<string>;
   readonly rowRedacted: ReadonlySet<string>;
+  readonly rowRedactedArrays: ReadonlySet<string>;
   readonly isRedacted: (ref: FieldRef) => boolean;
 }
 
@@ -329,20 +347,37 @@ function createRedactionState(
       redaction.rows.has(fieldKey({ fieldId, rowKey })),
     );
   };
-  return { redacted, rowRedacted: carryingOf(tree, redaction), isRedacted };
+  return {
+    redacted,
+    rowRedacted: carryingOf(tree, redaction),
+    rowRedactedArrays: rowRedactedArraysOf(tree, redaction),
+    isRedacted,
+  };
+}
+
+/** Redaction predicate and directly row-redacted arrays derived in one pass for submission projection. */
+export interface RedactionAuthority {
+  readonly isRedacted: (ref: FieldRef) => boolean;
+  readonly rowRedactedArrays: ReadonlySet<string>;
 }
 
 /**
- * Single redaction predicate shared with `projectSubmissionWalk` when a caller supplies
+ * Single redaction authority shared with `projectSubmissionWalk` when a caller supplies
  * `SnapshotAccess` without an `AccessWindow`, ensuring identical descendant and row-scoped
- * ancestor redaction inheritance across both doors.
+ * ancestor redaction inheritance without deriving session redactions twice.
  */
-export function createRedactionPredicate(
+export function createRedactionAuthority(
   fields: readonly CompiledField[],
   redacted: readonly FieldRef[] | undefined,
   sessionWrites: readonly FieldRef[] | undefined,
-): (ref: FieldRef) => boolean {
-  return createRedactionState(fields, redacted, sessionWrites).isRedacted;
+): RedactionAuthority {
+  const { isRedacted, rowRedactedArrays } = createRedactionState(fields, redacted, sessionWrites);
+  return { isRedacted, rowRedactedArrays };
+}
+
+/** Nearest enclosing arrays of row-redacted fields already derived by `createAccessWindow`, if any. */
+export function windowRowRedactedArrays(window: AccessWindow): ReadonlySet<string> | undefined {
+  return WINDOW_ROW_REDACTED_ARRAYS.get(window);
 }
 
 /**
@@ -392,7 +427,7 @@ export function createAccessWindow(
   // whole declaration, because a list the server holds part of is not one this device may receive.
   // Resolve the session's own writes here too: this public door accepts the same `EvaluationInput`
   // as evaluation, so a direct window cannot disagree with the form about a written redaction.
-  const { redacted, rowRedacted, isRedacted } = createRedactionState(
+  const { redacted, rowRedacted, rowRedactedArrays, isRedacted } = createRedactionState(
     fields,
     input.redacted,
     input.sessionWrites,
@@ -448,7 +483,7 @@ export function createAccessWindow(
     subtreeMemo.set(fieldId, delivered);
     return delivered;
   };
-  return {
+  const window: AccessWindow = {
     sessionWriteKeys,
     version,
     accessFor: resolve,
@@ -537,6 +572,8 @@ export function createAccessWindow(
       );
     },
   };
+  WINDOW_ROW_REDACTED_ARRAYS.set(window, rowRedactedArrays);
+  return window;
 }
 
 /**
