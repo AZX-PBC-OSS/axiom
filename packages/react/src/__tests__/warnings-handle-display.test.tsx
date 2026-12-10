@@ -626,6 +626,45 @@ describe('useWarnings() channel', () => {
     }
   });
 
+  it('surfaces a renamed natural key in both the warning and its operand refs', () => {
+    const handleRef = createRef<FormHandle>();
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={WARNINGS_SCHEMA}
+        initialValues={BASE_VALUES}
+        access={BASE_ACCESS}
+        handleRef={handleRef}
+      >
+        <WarningReader />
+      </FormProvider>,
+    );
+    const before = latest;
+
+    act(() => {
+      expect(handleRef.current?.setValue('f_key', 'r3', 'r2').outcome).toBe('committed');
+    });
+
+    expect(latest).not.toBe(before);
+    expect(latest).toEqual([
+      {
+        kind: 'validate',
+        ruleId: 'r_item_warn',
+        scope: 'item',
+        severity: 'warn',
+        messageKey: 'warn.item',
+        fieldId: 'f_qty',
+        rowKey: 'r3',
+        fields: [{ fieldId: 'f_qty', rowKey: 'r3' }, { fieldId: 'f_rows' }],
+      },
+    ]);
+  });
+
   it('compares operand bindings structurally, distinguishing absence and key spelling', () => {
     const base: ValidateFormWarning = {
       kind: 'validate',

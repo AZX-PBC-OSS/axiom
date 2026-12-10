@@ -997,7 +997,7 @@ Mount the adapter's `ErrorSummary` above the form, with the same `translate` the
 `useFormFields()` when the prop is omitted, and an explicit `fields` array still wins. `ErrorSummary`
 derives the same blocking list the session uses, paints it as `role="alert"` once a failure is
 decided, links each entry to the control it names, accepts host-stated `extraItems`, and after a
-refused submit moves focus to the first target named by its list in document order. A target that
+refused submit moves focus to the first painted target named by its list in document order. A target that
 cannot take focus itself, such as a container your own `ControlComponents` slot painted or a
 disabled group, hands focus to the first control inside it. The summary itself is the fallback when
 no target exists or nothing in that target can take focus. A summary link resolves the same way, so

@@ -1625,15 +1625,16 @@ export function ErrorSummary({
   );
 }
 
-/** The first target named by one session's issue list, in document order. */
+/** The first painted target named by one session's issue list, in document order. */
 function firstInvalidTarget(
   items: readonly RenderErrorItem[],
   idPrefix: string,
   summaryId: string,
 ): HTMLElement | undefined {
+  const sessionIdPrefix = fieldDomId(idPrefix, '');
   let first: HTMLElement | undefined;
   for (const item of items) {
-    if (item.targetId === summaryId || !item.targetId.startsWith(`${idPrefix}-`)) continue;
+    if (item.targetId === summaryId || !item.targetId.startsWith(sessionIdPrefix)) continue;
     const target = document.getElementById(item.targetId);
     if (target === null) continue;
     // Issue order is not necessarily paint order. Compare the resolved elements so a record

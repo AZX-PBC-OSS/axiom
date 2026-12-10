@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -880,8 +881,8 @@ function wrapperPainting(content: ReactNode): ControlComponent {
 /**
  * A host control slot whose container is the only thing it paints.
  *
- * The container is a named `role="group"`, which is a target an issue list marks: it carries
- * `aria-invalid` so a refusal reaches it, and it holds nothing a reveal could focus.
+ * The container is a named `role="group"`, so the issue list marks it `aria-invalid`; it holds
+ * nothing a reveal could focus, which is the state the announcement fallback answers.
  */
 function groupOnlyWrapper(props: ControlComponentProps): ReactElement {
   return <div id={props.controlId} role="group" aria-labelledby={`${props.controlId}-label`} />;
@@ -1217,6 +1218,23 @@ describe('reveal focus resolution', () => {
     });
   });
 
+  it('focuses the first invalid target when the session prefix needs id encoding', async () => {
+    const user = userEvent.setup();
+    mountFocusForm({
+      prefix: 'order form',
+      component: wrapperPainting(<input />),
+      extra: <SubmitTrigger />,
+    });
+    const destination = screen.getByRole('textbox');
+    expect(document.getElementById('order%20form-f_target')).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(destination);
+    });
+  });
+
   it('falls back to the announcement when a collapsed target holds nothing to focus', async () => {
     mountFocusForm({
       schema: COLLAPSED_FOCUS_SCHEMA,
@@ -1295,8 +1313,7 @@ describe('reveal focus resolution', () => {
       component: groupOnlyWrapper,
       extra: <SubmitTrigger />,
     });
-    // The refusal's fallback exists because the marked element is reachable but holds no control;
-    // if this stopped being the first marked element the case would prove a different thing.
+    // This is the marked-wrapper fallback, rather than the unmarkable-wrapper case above.
     expect(document.querySelector('[aria-invalid="true"]')?.id).toBe('refuse-f_target');
 
     const submit = screen.getByRole('button', { name: 'Submit' });
