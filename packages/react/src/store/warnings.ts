@@ -1,5 +1,6 @@
 import { assertNever, rowKeyToken } from '@azx-pbc/axiom-runtime';
 import type {
+  FieldRef,
   FormFieldState,
   RuleScope,
   ScreenReason,
@@ -8,7 +9,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import type { SessionFormState } from '../session-engine.js';
 import type { SessionPresentation } from '../session-source.js';
-import { sameScreenReasons, sameWireParams } from './derive.js';
+import { sameFieldRefs, sameScreenReasons, sameWireParams } from './derive.js';
 import { fieldsByIdOf } from './layout.js';
 
 /** The non-blocking severities surfaced by `useWarnings()`. */
@@ -23,6 +24,8 @@ export interface ValidateFormWarning {
   readonly messageKey: string;
   readonly fieldId?: string;
   readonly rowKey?: string | number;
+  /** The operand bindings the rule read, in `RuleResult.fields` order, when the runtime stated any. */
+  readonly fields?: readonly FieldRef[];
   readonly params?: Readonly<Record<string, WireValue>>;
   readonly paramsWithheld?: true;
 }
@@ -59,6 +62,25 @@ export type FormWarning = ValidateFormWarning | ScreenFormWarning | GateFormWarn
 const EMPTY_WARNINGS: readonly FormWarning[] = Object.freeze([]);
 
 /**
+ * Deeply frozen copies of the runtime's operand bindings, absent when the rule stated none.
+ *
+ * Each reference is rebuilt conditionally so no own `rowKey: undefined` key is materialised,
+ * matching the runtime's `FieldRef` spelling under `exactOptionalPropertyTypes`.
+ */
+function frozenFieldRefs(fields: readonly FieldRef[] | undefined): readonly FieldRef[] | undefined {
+  if (fields === undefined || fields.length === 0) return undefined;
+  return Object.freeze(
+    fields.map((ref) =>
+      Object.freeze(
+        ref.rowKey === undefined
+          ? { fieldId: ref.fieldId }
+          : { fieldId: ref.fieldId, rowKey: ref.rowKey },
+      ),
+    ),
+  );
+}
+
+/**
  * Derives every visible non-blocking warning from unsealed `SessionFormState`.
  *
  * Field- and item-scoped `validate` warnings whose target field or row is hidden are filtered out
@@ -85,6 +107,7 @@ export function deriveFormWarnings(
     ) {
       continue;
     }
+    const fields = frozenFieldRefs(result.fields);
     warnings.push(
       Object.freeze({
         kind: 'validate' as const,
@@ -94,6 +117,7 @@ export function deriveFormWarnings(
         messageKey: result.messageKey ?? result.ruleId,
         ...(targetFieldId === undefined ? {} : { fieldId: targetFieldId }),
         ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
+        ...(fields === undefined ? {} : { fields }),
         ...(result.params === undefined ? {} : { params: result.params }),
         ...(result.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
@@ -197,6 +221,7 @@ function sameFormWarning(left: FormWarning, right: FormWarning): boolean {
         left.messageKey === right.messageKey &&
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
+        sameFieldRefs(left.fields, right.fields) &&
         left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
