@@ -3,7 +3,9 @@
  * `spec/corpus/expr/doc-examples.json` and executes each vector. Two fences are extracted:
  * ```` ```axiom ```` states one expression, which this module parses into the runtime's example
  * expression tree, and ```` ```axiom-schema ```` states one whole document, which
- * `tools/schema-examples.ts` compiles and evaluates.
+ * `tools/schema-examples.ts` compiles and evaluates. A plain ```` ```json ```` or ```` ```yaml ````
+ * fence that states an authored document with `testCases` is executed too: the page claims those
+ * cases hold, so the gate that reads every page runs them.
  *
  * The notation and the walking-skeleton vocabulary are defined in `docs/expr/README.md`.
  * A block that breaks either one fails extraction rather than being skipped, because a
@@ -11,6 +13,7 @@
  */
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { compile, compileYaml, runEmbeddedVectors } from '@azx-pbc/axiom-compiler';
 import { DIAGNOSTICS, IMPLEMENTED_OPERATORS, parseRestrictedJson } from '@azx-pbc/axiom-runtime';
 import { WALKING_SKELETON_BUILTINS, parseExampleExpression } from '@azx-pbc/axiom-runtime/docs';
 import type {
@@ -380,16 +383,22 @@ function uniqueHeadingAnchor(base: string, used: Set<string>): string {
   return anchor;
 }
 
-/** One fenced block the documentation convention owns: its location, kind and content lines. */
-interface ScannedBlock {
+/** The location and content every fenced block carries. */
+interface ScannedBlockBase {
   /** Repository-relative path with `/` separators. */
   readonly file: string;
   /** 1-based line of the opening fence. */
   readonly line: number;
-  readonly kind: 'example' | 'schema';
   readonly anchor: string;
   readonly content: readonly string[];
 }
+
+/** One fenced block the documentation convention owns, with the parser its info string names. */
+type ScannedBlock = ScannedBlockBase &
+  (
+    | { readonly kind: 'example' | 'schema' }
+    | { readonly kind: 'document'; readonly format: 'json' | 'yaml' }
+  );
 
 /**
  * Every fenced block the convention owns in one documentation page, in source order.
@@ -431,14 +440,21 @@ function scanBlocks(file: string, text: string): readonly ScannedBlock[] {
       index += 1;
       continue;
     }
+    const info = (fence[2] ?? '').toLowerCase();
     const kind =
-      opening === AXIOM_FENCE ? 'example' : opening === SCHEMA_FENCE ? 'schema' : undefined;
+      opening === AXIOM_FENCE
+        ? 'example'
+        : opening === SCHEMA_FENCE
+          ? 'schema'
+          : info === 'json' || info === 'yaml' || info === 'yml'
+            ? 'document'
+            : undefined;
     if (kind === undefined) {
       // A block that means to be a documentation example in another spelling — a tilde
       // fence, a capitalized tag, a trailing attribute or an info string that merely begins
       // with the language name — would otherwise be skipped in silence, so a page could
       // carry an example the pipeline never ran.
-      if ((fence[2] ?? '').toLowerCase().startsWith('axiom')) {
+      if (info.startsWith('axiom')) {
         throw new Error(
           `${file}:${String(index + 1)}: a documentation block opens with exactly ${AXIOM_FENCE} or ${SCHEMA_FENCE}; \`${opening}\` is not that fence`,
         );
@@ -458,8 +474,15 @@ function scanBlocks(file: string, text: string): readonly ScannedBlock[] {
       content.push(current);
     }
     if (!closed) throw new Error(`${file}:${line}: a fenced ${kind} block is never closed`);
-    ordinal += 1;
-    blocks.push({ file, line, kind, anchor: `${anchor}/${String(ordinal)}`, content });
+    // A plain document is not a corpus member, so it takes no id and no ordinal: adding one to a
+    // page must not renumber the examples and vectors the committed corpus keys by anchor.
+    if (kind === 'document') {
+      const format = info === 'json' ? 'json' : 'yaml';
+      blocks.push({ file, line, kind, format, anchor, content });
+    } else {
+      ordinal += 1;
+      blocks.push({ file, line, kind, anchor: `${anchor}/${String(ordinal)}`, content });
+    }
     index += 1;
   }
   return blocks;
@@ -823,6 +846,91 @@ export function exampleVocabularyProblems(readme: string): readonly string[] {
   return problems;
 }
 
+/**
+ * An authored schema document, as a page states it: every rule's `expr` is source text.
+ *
+ * A compiled artifact states `expr` as a node object, and a page showing one is quoting a build
+ * result rather than teaching an author; its cases are the artifact's, not the page's claim.
+ */
+function isAuthoredDocumentWithCases(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (!isRecord(value)) return false;
+  const rules = value['rules'];
+  if (!Array.isArray(rules)) return false;
+  return rules.some((rule) => {
+    if (!isRecord(rule)) return false;
+    const cases = rule['testCases'];
+    return typeof rule['expr'] === 'string' && Array.isArray(cases) && cases.length > 0;
+  });
+}
+
+/** The authored document a JSON fence states, when that document carries embedded cases. */
+function embeddedDocument(payload: string): Readonly<Record<string, unknown>> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    // A `json` fence is not required to be JSON — a page may show a fragment or a schema sketch —
+    // so it is read only when it parses as a document a reader could hand to the compiler.
+    return undefined;
+  }
+  const wrapped = isRecord(parsed) ? parsed['schema'] : undefined;
+  if (isAuthoredDocumentWithCases(wrapped)) return wrapped;
+  return isAuthoredDocumentWithCases(parsed) ? parsed : undefined;
+}
+
+/**
+ * Every embedded test case one documentation page states holds when its document is executed.
+ *
+ * A page that shows `testCases` is teaching an author that those cases hold; a stale expectation
+ * teaches a rule nobody can satisfy. The comparator is `runEmbeddedVectors`, the one
+ * `verifyPublishReadiness` uses, so the page's evidence and the publish gate cannot disagree.
+ */
+export function documentedCaseProblems(file: string, text: string): readonly string[] {
+  const problems: string[] = [];
+  for (const block of scanBlocks(file, text)) {
+    if (block.kind !== 'document') continue;
+    const payload = block.content.join('\n');
+    let compiled: ReturnType<typeof compile>;
+    if (block.format === 'yaml') {
+      // A YAML fence may hold a fragment or a sketch, so only one that states cases is evidence.
+      // The compiler's own front door parses the document; no second YAML reader lives here.
+      if (!/^\s*testCases\s*:/m.test(payload)) continue;
+      compiled = compileYaml(payload);
+    } else {
+      const document = embeddedDocument(payload);
+      if (document === undefined) continue;
+      compiled = compile(JSON.stringify(document));
+    }
+    const where = `${file}:${String(block.line)}`;
+    if (!compiled.ok) {
+      for (const diagnostic of compiled.diagnostics) {
+        problems.push(
+          `${where}: the document does not compile: ${diagnostic.path}: ${diagnostic.code} ${diagnostic.detail}`,
+        );
+      }
+      continue;
+    }
+    for (const vector of runEmbeddedVectors(compiled.schema, {})) {
+      if (vector.verdict.ok) continue;
+      const caseId = vector.caseId ?? `<case ${String(vector.position)}>`;
+      problems.push(
+        `${where}: rule \`${vector.ruleId}\` case \`${caseId}\`: ${vector.verdict.detail}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Every page under `docs/`, held to the cases it states. */
+export async function embeddedCaseProblems(root: string): Promise<readonly string[]> {
+  const problems: string[] = [];
+  for (const absolute of await documentationPages(path.join(root, 'docs'))) {
+    const file = path.relative(root, absolute).split(path.sep).join('/');
+    problems.push(...documentedCaseProblems(file, await readFile(absolute, 'utf8')));
+  }
+  return problems;
+}
+
 /** Every gate the corpus owns: attribution drift, the advertised vocabulary, execution and coverage. */
 export async function checkCorpus(root: string): Promise<readonly string[]> {
   const read = await readClauseAttribution(root);
@@ -846,6 +954,7 @@ export async function checkCorpus(root: string): Promise<readonly string[]> {
     problems.push(`${failure.id}: ${failure.detail}`);
   }
   problems.push(...executeSchemaVectors(schemaVectors));
+  problems.push(...(await embeddedCaseProblems(root)));
   problems.push(...coverageProblems(corpus, await readDefinedClauses(root), read.attribution));
   return problems;
 }
@@ -868,7 +977,7 @@ if (isEntryPoint(moduleUrl)) {
       };
     },
     check: async (): Promise<ToolResult> => ({
-      message: `${CORPUS_PATH}: every documentation example and schema vector executes as documented`,
+      message: `${CORPUS_PATH}: every documentation example, schema vector and embedded case executes as documented`,
       problems: await checkCorpus(repoRoot),
     }),
   });

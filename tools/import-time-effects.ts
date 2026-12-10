@@ -291,20 +291,144 @@ function executesAtImport(statement: SyntaxNode): boolean {
   }
 }
 
+/** Records a function declaration or a variable that directly holds a function. */
+function noteFunction(node: SyntaxNode, into: Map<string, SyntaxNode>): void {
+  if (node['type'] === 'FunctionDeclaration') {
+    const id = node['id'];
+    if (isSyntaxNode(id) && typeof id['name'] === 'string') into.set(id['name'], node);
+    return;
+  }
+  if (node['type'] !== 'VariableDeclaration') return;
+  const declared = new Set<string>();
+  boundNames(node['declarations'], declared);
+  // A local value hides an outer function even when the local value is not itself callable.
+  for (const name of declared) into.delete(name);
+  for (const declarator of nodes(node['declarations'])) {
+    const id = declarator['id'];
+    const init = declarator['init'];
+    if (
+      isSyntaxNode(id) &&
+      typeof id['name'] === 'string' &&
+      isSyntaxNode(init) &&
+      isFunction(init)
+    ) {
+      into.set(id['name'], init);
+    }
+  }
+}
+
+/** The functions a module binds at its top level, including a function held in a variable. */
+function moduleFunctions(body: readonly SyntaxNode[]): ReadonlyMap<string, SyntaxNode> {
+  const functions = new Map<string, SyntaxNode>();
+  for (const statement of body) {
+    const declaration =
+      statement['type'] === 'ExportNamedDeclaration' ||
+      statement['type'] === 'ExportDefaultDeclaration'
+        ? statement['declaration']
+        : statement;
+    if (isSyntaxNode(declaration)) noteFunction(declaration, functions);
+  }
+  varFunctionsInside(body, functions);
+  return functions;
+}
+
+/** The names and function values visible to one expression. */
+interface WalkScope {
+  readonly names: ReadonlySet<string>;
+  readonly functions: ReadonlyMap<string, SyntaxNode>;
+}
+
+/**
+ * Adds the functions a running body declares, without crossing into a nested function that waits
+ * for its own caller or a nested block whose bindings end with that block.
+ */
+function functionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) functionsInside(item, into);
+    return;
+  }
+  if (!isSyntaxNode(value)) return;
+  switch (value['type']) {
+    case 'FunctionDeclaration':
+    case 'VariableDeclaration':
+      noteFunction(value, into);
+      return;
+    case 'BlockStatement':
+    case 'ForStatement':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return;
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+    case 'ObjectMethod':
+    case 'ClassMethod':
+    case 'ClassPrivateMethod':
+    case 'ClassExpression':
+      return;
+    case 'ClassDeclaration': {
+      const id = value['id'];
+      if (isSyntaxNode(id) && typeof id['name'] === 'string') into.delete(id['name']);
+      return;
+    }
+    default: {
+      for (const [field, child] of Object.entries(value)) {
+        if (!NOT_SYNTAX.has(field)) functionsInside(child, into);
+      }
+    }
+  }
+}
+
+/**
+ * Adds `var` bindings, which remain visible after a nested block or loop. Lexical declarations
+ * stay with `functionsInside` at the block that owns them; nested functions and classes are new
+ * scopes and must not contribute their `var` bindings to the caller.
+ */
+function varFunctionsInside(value: unknown, into: Map<string, SyntaxNode>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) varFunctionsInside(item, into);
+    return;
+  }
+  if (!isSyntaxNode(value)) return;
+  switch (value['type']) {
+    case 'VariableDeclaration':
+      if (value['kind'] === 'var') noteFunction(value, into);
+      return;
+    case 'FunctionDeclaration':
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+    case 'ObjectMethod':
+    case 'ClassMethod':
+    case 'ClassPrivateMethod':
+    case 'ClassDeclaration':
+    case 'ClassExpression':
+      return;
+    default:
+      for (const [field, child] of Object.entries(value)) {
+        if (!NOT_SYNTAX.has(field)) varFunctionsInside(child, into);
+      }
+  }
+}
+
 /**
  * The host bindings one statement reaches while the module loads.
  *
  * The walk follows the expression a declaration evaluates — an initializer, an exported expression
  * — and reads every identifier in it that the module neither declares nor imports and that is not
  * an ECMAScript intrinsic. A function body is read only where the statement may run it: an
- * immediately-invoked function, or a callback handed to a call at module scope. A stored function
- * runs later, when a caller invokes it, so its body is the module's API, not its import cost. An
- * object or class method is read the same way: its body waits for a caller, but a computed key is
- * evaluated when the literal or the class is made, and a class's `extends` expression is too.
+ * immediately-invoked function, or a callback handed to a call at module scope, whether that
+ * callback is inline or a function the module declares by name. A stored function runs later, when
+ * a caller invokes it, so its body is the module's API, not its import cost. An object or class
+ * method is read the same way: its body waits for a caller, but a computed key is evaluated when
+ * the literal or the class is made, and a class's `extends` expression is too.
  */
-function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>): readonly string[] {
+function reachedHostBindings(
+  statement: SyntaxNode,
+  bound: ReadonlySet<string>,
+  functions: ReadonlyMap<string, SyntaxNode>,
+): readonly string[] {
   const reached = new Set<string>();
-  const visit = (value: unknown, scope: ReadonlySet<string>): void => {
+  const runningFunctions = new Set<SyntaxNode>();
+  const visit = (value: unknown, scope: WalkScope): void => {
     if (Array.isArray(value)) {
       for (const item of value) visit(item, scope);
       return;
@@ -313,7 +437,7 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
     switch (value['type']) {
       case 'Identifier': {
         const name = value['name'];
-        if (typeof name === 'string' && !scope.has(name) && !INTRINSIC_BINDINGS.has(name)) {
+        if (typeof name === 'string' && !scope.names.has(name) && !INTRINSIC_BINDINGS.has(name)) {
           reached.add(name);
         }
         return;
@@ -354,8 +478,12 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
       case 'ClassDeclaration':
       case 'ClassExpression': {
         // A class's own name is local to its heritage and body, including a named expression's.
-        const inner = new Set(scope);
-        boundNames(value['id'], inner);
+        const names = new Set(scope.names);
+        const functions = new Map(scope.functions);
+        const id = value['id'];
+        boundNames(id, names);
+        if (isSyntaxNode(id) && typeof id['name'] === 'string') functions.delete(id['name']);
+        const inner: WalkScope = { names, functions };
         visit(value['superClass'], inner);
         const classBody = value['body'];
         if (!isSyntaxNode(classBody)) return;
@@ -365,10 +493,33 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
         }
         return;
       }
-      case 'StaticBlock': {
-        const inner = new Set(scope);
-        declareInside(value['body'], inner);
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement': {
+        const functions = new Map(scope.functions);
+        functionsInside(value['init'] ?? value['left'], functions);
+        const inner: WalkScope = { names: scope.names, functions };
+        visit(value['init'], inner);
+        visit(value['left'], inner);
+        visit(value['right'], inner);
+        visit(value['test'], inner);
+        visit(value['update'], inner);
         visit(value['body'], inner);
+        return;
+      }
+      case 'BlockStatement': {
+        const functions = new Map(scope.functions);
+        functionsInside(value['body'], functions);
+        visit(value['body'], { names: scope.names, functions });
+        return;
+      }
+      case 'StaticBlock': {
+        const names = new Set(scope.names);
+        const functions = new Map(scope.functions);
+        declareInside(value['body'], names);
+        functionsInside(value['body'], functions);
+        varFunctionsInside(value['body'], functions);
+        visit(value['body'], { names, functions });
         return;
       }
       case 'ClassProperty':
@@ -387,8 +538,15 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
         visit(value['value'], scope);
         return;
       case 'CatchClause': {
-        const inner = new Set(scope);
-        boundNames(value['param'], inner);
+        const names = new Set(scope.names);
+        const functions = new Map(scope.functions);
+        const parameter = new Set<string>();
+        boundNames(value['param'], parameter);
+        for (const name of parameter) {
+          names.add(name);
+          functions.delete(name);
+        }
+        const inner: WalkScope = { names, functions };
         visit(value['param'], inner);
         visit(value['body'], inner);
         return;
@@ -409,9 +567,18 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
         if (isSyntaxNode(callee) && isFunction(callee)) visitFunction(callee, scope, visit);
         else visit(callee, scope);
         for (const argument of nodes(value['arguments'])) {
-          // A callback may be invoked while the module loads; anything else is only read.
-          if (isFunction(argument)) visitFunction(argument, scope, visit);
-          else visit(argument, scope);
+          // A callback may be invoked while the module loads; anything else is only read. A named
+          // callback is the same code as an inline one, and the active set makes recursion finite.
+          const name = argument['name'];
+          const named = typeof name === 'string' ? scope.functions.get(name) : undefined;
+          const callback = isFunction(argument) ? argument : named;
+          if (callback === undefined || runningFunctions.has(callback)) {
+            visit(argument, scope);
+            continue;
+          }
+          runningFunctions.add(callback);
+          visitFunction(callback, scope, visit);
+          runningFunctions.delete(callback);
         }
         return;
       }
@@ -422,7 +589,7 @@ function reachedHostBindings(statement: SyntaxNode, bound: ReadonlySet<string>):
       }
     }
   };
-  visit(statement, bound);
+  visit(statement, { names: bound, functions });
   return [...reached];
 }
 
@@ -434,17 +601,27 @@ function isFunction(node: SyntaxNode): boolean {
 /** Reads one function body as running now, with its parameters and its own declarations bound. */
 function visitFunction(
   node: SyntaxNode,
-  scope: ReadonlySet<string>,
-  visit: (value: unknown, scope: ReadonlySet<string>) => void,
+  scope: WalkScope,
+  visit: (value: unknown, scope: WalkScope) => void,
 ): void {
-  const inner = new Set(scope);
-  boundNames(node['id'], inner);
-  // A non-arrow function receives `arguments` even when its parameter list is empty.
-  if (node['type'] === 'FunctionExpression') inner.add('arguments');
+  const names = new Set(scope.names);
+  const functions = new Map(scope.functions);
+  const id = node['id'];
+  boundNames(id, names);
+  if (isSyntaxNode(id) && typeof id['name'] === 'string') functions.set(id['name'], node);
+  // Every non-arrow function receives `arguments` even when its parameter list is empty.
+  if (node['type'] !== 'ArrowFunctionExpression') names.add('arguments');
   const params = node['params'];
-  boundNames(params, inner);
+  const parameters = new Set<string>();
+  boundNames(params, parameters);
+  for (const name of parameters) {
+    names.add(name);
+    functions.delete(name);
+  }
   const body = node['body'];
-  declareInside(body, inner);
+  declareInside(body, names);
+  varFunctionsInside(body, functions);
+  const inner: WalkScope = { names, functions };
   // A parameter default is evaluated when the function is called, so it runs with the body.
   visit(params, inner);
   visit(body, inner);
@@ -509,9 +686,10 @@ export function importTimeEffects(module: string, text: string): readonly Import
   }
   const body = nodes(program.program.body);
   const bound = moduleBindings(body);
+  const functions = moduleFunctions(body);
   const effects: ImportTimeEffect[] = [];
   for (const statement of body) {
-    const reaches = reachedHostBindings(statement, bound);
+    const reaches = reachedHostBindings(statement, bound, functions);
     if (!executesAtImport(statement) && reaches.length === 0) continue;
     effects.push({
       module,

@@ -272,13 +272,16 @@ describe('scale invariance', () => {
   });
 
   it('decides twelve item rules over thirty thousand rows exactly as it decides twenty', {
-    timeout: 60_000,
+    // A hang guard, not a latency budget: this case seals a 360,009-entry report twice, which
+    // takes about 54 s under V8 coverage on an idle host and longer when the machine is shared.
+    // The bound sits well above any observed run so a loaded runner reports a real hang instead
+    // of a timeout; the assertion is a count, never a time.
+    timeout: 180_000,
   }, () => {
     // The budget this pins is the one a single pass-wide counter broke: twelve rules over
     // 30,000 rows spent one rule's allowance and reported every later row `UNKNOWN`. Each
     // rule now spends its own allowance, scaled by the declared rows, so the answer is a
-    // function of the row and never of how many rows came before it. The timeout covers
-    // sealing a 360,009-entry report at both scales; the assertion is a count, not a time.
+    // function of the row and never of how many rows came before it.
     const compiled = manyRuleArtifact();
     const small = evaluate(compiled, { values: { f_rows: rows(20) } }, {});
     const large = evaluate(compiled, { values: { f_rows: rows(30_000) } }, {});

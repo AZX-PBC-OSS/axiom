@@ -1,10 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-
 /**
- * The dependency set the hash path was verified against, asserted rather than assumed.
+ * `pnpm dependencies:check`: the dependency set the hash path was verified against.
  *
  * Two failures brought this gate into being, and they have opposite shapes.
  *
@@ -12,11 +7,11 @@ import { describe, expect, it } from 'vitest';
  * serialises, and the restricted canonicaliser hands its serialiser a *shielded* tree — records
  * and arrays copied onto prototype-less containers so no inherited `toJSON` can decide a report's
  * bytes. Under v4 every `canonicalizeRestricted`, and with it every `reportHash`, threw
- * `TypeError: object.map is not a function`, while the manifest and the lockfile named 5.1.0. The
- * wrong version lived only in `node_modules`: an absolute symlink into the store beside pnpm's own
- * `lock.yaml` and `.modules.yaml` saying 5.1.0. That is why every case below reads the *installed*
- * manifest by walking the module search path from the package that imports it — the same walk the
- * compiled code performs — rather than the declared range, which was never wrong.
+ * `TypeError: object.map is not a function`, while the manifest and the lockfile named 5.1.0.
+ * The wrong version lived only in `node_modules`: an absolute symlink into the store beside
+ * pnpm's own `lock.yaml` and `.modules.yaml` saying 5.1.0. That is why every case below reads the
+ * *installed* manifest by walking the module search path from the package that imports it — the
+ * same walk the compiled code performs — rather than the declared range, which was never wrong.
  *
  * The second was that *no version could work*. `canonicalize@5` calls
  * `String.prototype.isWellFormed`, which is ES2024 and above this repository's ES2023/Hermes
@@ -30,15 +25,6 @@ import { describe, expect, it } from 'vitest';
  * Pinning versions alone would have passed the 4.0.0 that actually broke the hash path: nothing
  * declared it. A forbidden row is what catches an artefact no manifest records.
  *
- * The third failure was a *declared dependency nothing imported*. `semver` sat in the root manifest
- * as `"catalog:"`, catalogued and locked, and no TypeScript lane resolved it: the only consumer was
- * an inline script inside `publish.yml`, which no type-aware gate reads, and `knip.json` carried an
- * `ignoreDependencies` entry that hid the fact. The release preflight then grew a hand-decoded
- * `x.y.z` grammar beside the dependency AGENTS.md names as the thing that replaced exactly that. A
- * version change under `semver` silently changes which tags are releasable, so it is pinned here
- * with the rest: the row below turns a resolution change into a red gate rather than a different
- * answer at the registry, which is the same service the `canonicalize` row performs.
- *
  * What this does not cover:
  * - a transitive dependency of a guarded package; only the guarded name is read;
  * - an unused copy left in `node_modules/.pnpm`, which nothing resolves — the stale
@@ -48,13 +34,14 @@ import { describe, expect, it } from 'vitest';
  * - a declared range *below* the verified pin that was never installed (the lockfile check
  *   catches the ones that reached it, and the install is what decides resolution).
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { isEntryPoint, repoRootFrom } from './cli.js';
+import { workspacePackages } from './workspace-packages.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const LOCKFILE = path.join(ROOT, 'pnpm-lock.yaml');
-
-interface VerifiedDependency {
-  /** A pinned dependency: the installed version must be the one the code was verified against. */
-  readonly kind: 'verified';
+/** A pinned dependency: the installed version must be the one the code was verified against. */
+export interface VerifiedDependency {
   readonly name: string;
   /** The workspace package the compiled code resolves through. */
   readonly packageDir: string;
@@ -64,26 +51,14 @@ interface VerifiedDependency {
   readonly role: string;
 }
 
-interface ForbiddenDependency {
-  /** A dependency that must exist nowhere, in any version. */
-  readonly kind: 'forbidden';
+/** A dependency that must exist nowhere, in any version. */
+export interface ForbiddenDependency {
   readonly name: string;
   /** Why no version is admissible, quoted in every failure. */
   readonly role: string;
 }
 
-const CANONICALIZE: ForbiddenDependency = {
-  kind: 'forbidden',
-  name: 'canonicalize',
-  role:
-    'canonicalize@5 calls String.prototype.isWellFormed (ES2024, above the ES2023/Hermes floor) ' +
-    'and @4 calls Array.prototype.map and reads toJSON through the prototype chain, which is the ' +
-    'ambient member the shielded copies exist to deny; the runtime carries its own RFC 8785 ' +
-    'serialiser instead',
-};
-
 const DECIMAL: VerifiedDependency = {
-  kind: 'verified',
   name: 'decimal.js',
   packageDir: 'packages/runtime',
   verified: '10.6.0',
@@ -91,7 +66,6 @@ const DECIMAL: VerifiedDependency = {
 };
 
 const NOBLE_HASHES: VerifiedDependency = {
-  kind: 'verified',
   name: '@noble/hashes',
   packageDir: 'packages/runtime',
   verified: '2.4.0',
@@ -99,7 +73,6 @@ const NOBLE_HASHES: VerifiedDependency = {
 };
 
 const MAKE_PLURAL: VerifiedDependency = {
-  kind: 'verified',
   name: 'make-plural',
   packageDir: 'packages/runtime',
   verified: '8.2.0',
@@ -107,7 +80,6 @@ const MAKE_PLURAL: VerifiedDependency = {
 };
 
 const CFWORKER_JSON_SCHEMA: VerifiedDependency = {
-  kind: 'verified',
   name: '@cfworker/json-schema',
   packageDir: 'packages/compiler',
   verified: '4.1.8',
@@ -115,7 +87,6 @@ const CFWORKER_JSON_SCHEMA: VerifiedDependency = {
 };
 
 const MESSAGEFORMAT_PARSER: VerifiedDependency = {
-  kind: 'verified',
   name: '@messageformat/parser',
   packageDir: 'packages/compiler',
   verified: '5.2.0',
@@ -123,7 +94,6 @@ const MESSAGEFORMAT_PARSER: VerifiedDependency = {
 };
 
 const YAML: VerifiedDependency = {
-  kind: 'verified',
   name: 'yaml',
   packageDir: 'packages/compiler',
   verified: '2.9.1',
@@ -131,7 +101,6 @@ const YAML: VerifiedDependency = {
 };
 
 const SEMVER: VerifiedDependency = {
-  kind: 'verified',
   name: 'semver',
   // The root manifest declares it and `tools/release-preflight.ts` imports it, so the walk starts
   // at the workspace root — the same resolution the gate itself performs.
@@ -142,7 +111,16 @@ const SEMVER: VerifiedDependency = {
     'a version change decides which tags are releasable',
 };
 
-const VERIFIED: readonly VerifiedDependency[] = [
+const CANONICALIZE: ForbiddenDependency = {
+  name: 'canonicalize',
+  role:
+    'canonicalize@5 calls String.prototype.isWellFormed (ES2024, above the ES2023/Hermes floor) ' +
+    'and @4 calls Array.prototype.map and reads toJSON through the prototype chain, which is the ' +
+    'ambient member the shielded copies exist to deny; the runtime carries its own RFC 8785 ' +
+    'serialiser instead',
+};
+
+export const VERIFIED: readonly VerifiedDependency[] = [
   DECIMAL,
   NOBLE_HASHES,
   MAKE_PLURAL,
@@ -151,10 +129,11 @@ const VERIFIED: readonly VerifiedDependency[] = [
   YAML,
   SEMVER,
 ];
-const FORBIDDEN: readonly ForbiddenDependency[] = [CANONICALIZE];
+
+export const FORBIDDEN: readonly ForbiddenDependency[] = [CANONICALIZE];
 
 /** What the tree currently holds for one pinned dependency. */
-interface VerifiedFacts {
+export interface VerifiedFacts {
   /** The workspace manifest's own declaration; `catalog:` means the catalogue owns the range. */
   readonly declaration: string | undefined;
   /** The version the compiled code resolves, or `undefined` when it is not installed. */
@@ -162,7 +141,10 @@ interface VerifiedFacts {
 }
 
 /** Every way the tree disagrees with the verified pin, in the order a reader needs. */
-function verifiedProblems(dependency: VerifiedDependency, facts: VerifiedFacts): readonly string[] {
+export function verifiedProblems(
+  dependency: VerifiedDependency,
+  facts: VerifiedFacts,
+): readonly string[] {
   const problems: string[] = [];
   if (facts.declaration !== 'catalog:') {
     problems.push(
@@ -180,7 +162,7 @@ function verifiedProblems(dependency: VerifiedDependency, facts: VerifiedFacts):
 }
 
 /** What the tree currently holds for one forbidden dependency. */
-interface ForbiddenFacts {
+export interface ForbiddenFacts {
   /** Workspace manifests that declare it, as repo-relative `package.json` paths. */
   readonly declaredIn: readonly string[];
   /** Workspace packages whose module search path resolves it, as repo-relative directories. */
@@ -190,7 +172,7 @@ interface ForbiddenFacts {
 }
 
 /** Every way the tree admits a dependency that must exist nowhere. */
-function forbiddenProblems(
+export function forbiddenProblems(
   dependency: ForbiddenDependency,
   facts: ForbiddenFacts,
 ): readonly string[] {
@@ -214,7 +196,7 @@ function forbiddenProblems(
   return problems;
 }
 
-/** A JSON or YAML-shaped value narrowed to a plain record, never an array or `null`. */
+/** A JSON value narrowed to a plain record, never an array or `null`. */
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -249,8 +231,8 @@ const DECLARATION_SECTIONS = [
  * declares no `exports` map at all, and a guard that could not read a v4 manifest would miss
  * exactly the downgrade it exists to catch.
  */
-function installedManifest(name: string, packageDir: string): string | undefined {
-  const searchFrom = createRequire(path.join(ROOT, packageDir, 'package.json'));
+function installedManifest(root: string, name: string, packageDir: string): string | undefined {
+  const searchFrom = createRequire(path.join(root, packageDir, 'package.json'));
   const directories = searchFrom.resolve.paths(name) ?? [];
   for (const directory of directories) {
     const candidate = path.join(directory, name, 'package.json');
@@ -260,8 +242,8 @@ function installedManifest(name: string, packageDir: string): string | undefined
 }
 
 /** The installed version of `name` a compiled import from `packageDir` resolves, or `undefined`. */
-function installedVersion(name: string, packageDir: string): string | undefined {
-  const manifest = installedManifest(name, packageDir);
+function installedVersion(root: string, name: string, packageDir: string): string | undefined {
+  const manifest = installedManifest(root, name, packageDir);
   if (manifest === undefined) return undefined;
   const version = stringMember(readJson(manifest), 'version', manifest);
   if (version === undefined) throw new Error(`${manifest} states no version`);
@@ -269,8 +251,8 @@ function installedVersion(name: string, packageDir: string): string | undefined 
 }
 
 /** What a workspace package's manifest declares for `name`, or `undefined` if it omits it. */
-function declaration(packageDir: string, name: string): string | undefined {
-  const manifest = readJson(path.join(ROOT, packageDir, 'package.json'));
+function declaration(root: string, packageDir: string, name: string): string | undefined {
+  const manifest = readJson(path.join(root, packageDir, 'package.json'));
   if (!isRecord(manifest)) throw new Error(`${packageDir}/package.json is not a JSON object`);
   for (const section of DECLARATION_SECTIONS) {
     const declared = manifest[section];
@@ -281,28 +263,9 @@ function declaration(packageDir: string, name: string): string | undefined {
   return undefined;
 }
 
-/**
- * Every workspace member's directory, relative to the root, in a stable order.
- *
- * The workspace globs are `packages/*` and `examples/*` plus the root (`pnpm-workspace.yaml`), so
- * this walk covers every manifest pnpm installs from without parsing YAML to rediscover them.
- */
-function workspacePackageDirs(): readonly string[] {
-  const directories = ['.'];
-  for (const parent of ['packages', 'examples']) {
-    const absolute = path.join(ROOT, parent);
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      if (entry.isDirectory() && existsSync(path.join(absolute, entry.name, 'package.json'))) {
-        directories.push(`${parent}/${entry.name}`);
-      }
-    }
-  }
-  return directories;
-}
-
 /** Lockfile lines that name `name` as a key or a package, numbered from one. */
-function lockLinesMentioning(name: string): readonly string[] {
-  return readFileSync(LOCKFILE, 'utf8')
+function lockLinesMentioning(root: string, name: string): readonly string[] {
+  return readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8')
     .split('\n')
     .flatMap((line, index) => {
       const key = line.trimStart().replace(/^'/, '');
@@ -311,95 +274,52 @@ function lockLinesMentioning(name: string): readonly string[] {
     });
 }
 
-function verifiedFactsFor(dependency: VerifiedDependency): VerifiedFacts {
-  return {
-    declaration: declaration(dependency.packageDir, dependency.name),
-    installed: installedVersion(dependency.name, dependency.packageDir),
-  };
-}
-
-function forbiddenFactsFor(dependency: ForbiddenDependency): ForbiddenFacts {
-  const directories = workspacePackageDirs();
-  return {
-    declaredIn: directories
-      .filter((directory) => declaration(directory, dependency.name) !== undefined)
-      .map((directory) => `${directory}/package.json`),
-    resolvedIn: directories.filter(
-      (directory) => installedManifest(dependency.name, directory) !== undefined,
-    ),
-    lockLines: lockLinesMentioning(dependency.name),
-  };
-}
-
-describe('the dependency set the hash path was verified against', () => {
+/** Every way the tree disagrees with the verified dependency set. */
+export function dependencyPinProblems(root: string): readonly string[] {
+  const problems: string[] = [];
   for (const dependency of VERIFIED) {
-    it(`${dependency.name} is the verified ${dependency.verified}, resolved the way the code resolves it`, () => {
-      expect(verifiedProblems(dependency, verifiedFactsFor(dependency))).toEqual([]);
-    });
-  }
-
-  for (const dependency of FORBIDDEN) {
-    it(`${dependency.name} is declared nowhere and resolved nowhere`, () => {
-      expect(forbiddenProblems(dependency, forbiddenFactsFor(dependency))).toEqual([]);
-    });
-  }
-
-  it('plants a downgraded canonicalize and reports both versions', () => {
-    const problems = verifiedProblems(
-      { ...DECIMAL, name: 'canonicalize', verified: '5.1.0', role: 'the version that broke' },
-      { declaration: 'catalog:', installed: '4.0.0' },
+    problems.push(
+      ...verifiedProblems(dependency, {
+        declaration: declaration(root, dependency.packageDir, dependency.name),
+        installed: installedVersion(root, dependency.name, dependency.packageDir),
+      }),
     );
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('expected 5.1.0');
-    expect(problems[0]).toContain('observed 4.0.0');
-  });
+  }
+  // The workspace manifest is the authority for every member, including a future glob outside
+  // `packages/` and `examples/`; the root is the one manifest that glob does not name.
+  const directories = ['.', ...workspacePackages(root).map((entry) => entry.directory)];
+  for (const dependency of FORBIDDEN) {
+    problems.push(
+      ...forbiddenProblems(dependency, {
+        declaredIn: directories
+          .filter((directory) => declaration(root, directory, dependency.name) !== undefined)
+          .map((directory) => `${directory}/package.json`),
+        resolvedIn: directories.filter(
+          (directory) => installedManifest(root, dependency.name, directory) !== undefined,
+        ),
+        lockLines: lockLinesMentioning(root, dependency.name),
+      }),
+    );
+  }
+  return problems;
+}
 
-  it('plants a manifest that pins its own range instead of the catalogue', () => {
-    const problems = verifiedProblems(DECIMAL, {
-      declaration: '^9.0.0',
-      installed: '10.6.0',
-    });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('"^9.0.0"');
-    expect(problems[0]).toContain('must be "catalog:"');
-  });
-
-  it('plants a pinned dependency that is not installed at all', () => {
-    const problems = verifiedProblems(DECIMAL, { declaration: 'catalog:', installed: undefined });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('observed not installed');
-  });
-
-  it('plants a forbidden canonicalize that a manifest declares', () => {
-    const problems = forbiddenProblems(CANONICALIZE, {
-      declaredIn: ['packages/runtime/package.json'],
-      resolvedIn: [],
-      lockLines: [],
-    });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('expected nowhere');
-    expect(problems[0]).toContain('observed declared in packages/runtime/package.json');
-    expect(problems[0]).toContain('isWellFormed');
-    expect(problems[0]).toContain('shielded');
-  });
-
-  it('plants a forbidden canonicalize that an out-of-band link resolves', () => {
-    const problems = forbiddenProblems(CANONICALIZE, {
-      declaredIn: [],
-      resolvedIn: ['packages/runtime', '.'],
-      lockLines: [],
-    });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('observed resolved for packages/runtime, .');
-  });
-
-  it('plants a forbidden canonicalize that only the lockfile records', () => {
-    const problems = forbiddenProblems(CANONICALIZE, {
-      declaredIn: [],
-      resolvedIn: [],
-      lockLines: ['3417: canonicalize@5.1.0:'],
-    });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('observed in pnpm-lock.yaml at 3417: canonicalize@5.1.0:');
-  });
-});
+if (isEntryPoint(import.meta.url)) {
+  const root = repoRootFrom(import.meta.url);
+  try {
+    const problems = dependencyPinProblems(root);
+    if (problems.length === 0) {
+      console.log(
+        `dependencies:check: ${String(VERIFIED.length)} pinned dependencies resolve as verified and ${String(FORBIDDEN.length)} forbidden ${FORBIDDEN.length === 1 ? 'name' : 'names'} exist${FORBIDDEN.length === 1 ? 's' : ''} nowhere`,
+      );
+    } else {
+      for (const problem of problems) console.error(`dependencies:check: ${problem}`);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    // A gate that cannot read the tree is an operator-facing failure, not a crash: one line and
+    // the exit code `--check` promises CI, with no stack trace over the cause.
+    console.error(`dependencies:check: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}

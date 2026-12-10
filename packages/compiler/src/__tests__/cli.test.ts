@@ -2782,30 +2782,14 @@ describe('axiom-cli diff', () => {
     expect(run.stderr).not.toContain('\u202e');
   });
 
-  it('documents --max-diagnostics and exit 2 accurately in packages/compiler/README.md', async () => {
-    // `compile-dataset` refuses `--max-diagnostics` with exit 2.
+  it('refuses --max-diagnostics on compile-dataset with exit 2', async () => {
+    // `compile-dataset` admits no cap: the option belongs to the commands that report many
+    // diagnostics about one document, and `parseArgs` refuses the unknown option rather than
+    // silently ignoring a flag a script believed it had set.
     const table = await scratchFile('empty.csv', 'code\nA\n');
     const refused = runAxiom(['compile-dataset', table, '--max-diagnostics=all']);
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("Unknown option '--max-diagnostics'");
-
-    // The CLI overview paragraph must match `usage.ts` on both `--max-diagnostics` and exit 2.
-    const readme = await readFile(path.join(repoRoot, 'packages/compiler/README.md'), 'utf8');
-    const cliParagraph = readme.match(/^The CLI [\s\S]*?(?=\n\n)/mu)?.[0] ?? '';
-    expect(cliParagraph).not.toBe('');
-    expect(cliParagraph).not.toContain(
-      'The CLI (`axiom-cli check|compile|compile-dataset|test|diff|explain-deps`) accepts',
-    );
-    for (const command of ['check', 'compile', 'test', 'diff', 'explain-deps']) {
-      expect(cliParagraph, command).toContain(`\`${command}\``);
-    }
-    expect(cliParagraph).toMatch(/compile-dataset` does not/u);
-    expect(cliParagraph).toContain('--max-diagnostics=N|all');
-    expect(cliParagraph).toContain('(default 200)');
-    expect(cliParagraph).toMatch(/usage error/u);
-    expect(cliParagraph).toMatch(/unreadable file/u);
-    expect(cliParagraph).toMatch(/UTF-8/u);
-    expect(cliParagraph).toMatch(/cannot be written/u);
   });
 
   it('refuses an over-size dataset file regardless of filename at the stat boundary', async () => {

@@ -108,10 +108,6 @@ export function manifestOf(directory: PackageDirectory): PackageManifest {
   return manifestAt(`packages/${directory}/package.json`);
 }
 
-export function readmeOf(directory: PackageDirectory): string {
-  return readText(`packages/${directory}/README.md`);
-}
-
 /**
  * The one subpath that resolves to the manifest rather than to code.
  *
@@ -325,18 +321,4 @@ export function doorProblems(
     if (!declared.has(door)) problems.push(`published door ${door} is not documented`);
   }
   return problems;
-}
-
-/** The doors a README states on its "Every door is an `exports` entry" line. */
-export function documentedRuntimeDoors(readme: string): readonly string[] {
-  const match = /Every door is an `exports` entry of the manifest:([\s\S]*?)\.\n/.exec(readme);
-  if (match?.[1] === undefined) return [];
-  return [...match[1].matchAll(/`([^`]+)`/g)].flatMap((found) =>
-    found[1] === undefined ? [] : [found[1]],
-  );
-}
-
-/** The escrow proof's own text. */
-export function escrowScript(): string {
-  return readText('tools/escrow-check.sh');
 }

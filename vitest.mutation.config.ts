@@ -166,7 +166,7 @@ export default defineConfig({
     exclude: [
       '**/node_modules/**',
       // A throughput suite: one case derives twelve item rules over thirty thousand rows and
-      // sets its own 60s ceiling. Its claims are asymptotic, not operator-level, and running it
+      // sets its own hang guard. Its claims are asymptotic, not operator-level, and running it
       // once per mutant would dominate the lane's cost without judging a mutant in `expr`.
       'packages/runtime/src/__tests__/scale.test.ts',
     ],

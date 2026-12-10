@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import {
   CLAUSE_ATTRIBUTION_PATH,
   CORPUS_PATH,
   coverageProblems,
-  EXAMPLES_README_PATH,
+  documentedCaseProblems,
   exampleVocabularyProblems,
   EXPR_SPEC_PATH,
   extractExamples,
@@ -71,25 +71,6 @@ function corpusWith(
 }
 
 describe('documentation example extraction', () => {
-  it('extracts every fenced axiom block with its declared result', async () => {
-    const built = await corpus();
-    expect(built.vectors.length).toBeGreaterThan(0);
-    for (const vector of built.vectors) {
-      expect(vector.expr.length, vector.id).toBeGreaterThan(0);
-      expect(vector.clauses.length, vector.id).toBeGreaterThan(0);
-    }
-  });
-
-  it('commits a corpus that matches the examples in docs/ byte for byte', async () => {
-    const committed = await readFile(path.join(repoRoot, CORPUS_PATH), 'utf8');
-    const examples = await buildDocExamples(repoRoot, attribution);
-    expect(committed).toBe(renderCorpus(examples, examples.schemaVectors));
-  });
-
-  it('passes its own gate in this tree', async () => {
-    expect(await checkCorpus(repoRoot)).toEqual([]);
-  });
-
   it('refuses a block that breaks the two-directive convention', () => {
     expect(() => extractExamples('doc.md', '```axiom\nexpr: sum([])\n```\n')).toThrow(
       /exactly one `expr: ` line then one `expect: ` line/,
@@ -231,11 +212,6 @@ describe('documentation example extraction', () => {
 });
 
 describe('executable example vocabulary', () => {
-  it('names only what the two-line parser reads', async () => {
-    const readme = await readFile(path.join(repoRoot, EXAMPLES_README_PATH), 'utf8');
-    expect(exampleVocabularyProblems(readme)).toEqual([]);
-  });
-
   it('refuses a name the parser rejects, as the removed `sum0(xs)` row did', () => {
     const readme = [
       '### Executable example vocabulary',
@@ -379,14 +355,28 @@ describe('documentation example anchors', () => {
     expect(problemsAfter.join('\n')).not.toMatch(/differs from the examples/);
   });
 
-  it('gives every committed vector a unique id that names its section', async () => {
-    const built = await buildDocExamples(repoRoot, attribution);
-    const ids = [...built.vectors, ...built.schemaVectors].map((vector) => vector.id);
+  it('disambiguates examples under repeated headings without using their line numbers', () => {
+    const text = [
+      '## Examples',
+      '',
+      '```axiom',
+      'expr: sum([])',
+      'expect: "0"',
+      '```',
+      '',
+      '## Examples',
+      '',
+      '```axiom',
+      'expr: sum([])',
+      'expect: "0"',
+      '```',
+      '',
+    ].join('\n');
 
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ids) {
-      expect(id).toMatch(/^docs\/[^#]+\.(md|txt)#[a-z0-9-]+\/[1-9][0-9]*$/);
-    }
+    expect(extractExamples('doc.md', text).map(blockId)).toEqual([
+      'doc.md#examples/1',
+      'doc.md#examples-2/1',
+    ]);
   });
 });
 
@@ -536,11 +526,6 @@ describe('normative clause coverage', () => {
 });
 
 describe('clause attribution corpus', () => {
-  it('reads the committed attribution without problems', () => {
-    expect(attributionRead.problems).toEqual([]);
-    expect(Object.keys(attribution.builtins).length).toBeGreaterThan(0);
-  });
-
   it('refuses attribution whose example clauses are not a list of strings', () => {
     expect(() =>
       parseClauseAttribution({
@@ -606,5 +591,93 @@ describe('composed corpus gate', () => {
     // coverage is the only expected problem; execution must be silent.
     const problems = await checkCorpus(root);
     expect(problems.join('\n')).not.toMatch(/produced/);
+  });
+});
+
+describe('the cases a documentation page states', () => {
+  /** The authored document a page shows, with the outcome its single case claims. */
+  function page(expected: string): string {
+    const document = {
+      schemaId: 'page_case',
+      schemaVersion: 1,
+      exprVersion: 1,
+      messages: { 'validate.pos': { en: 'Must be positive' } },
+      fields: [{ fieldId: 'f_n', primitive: 'integer', control: 'integer' }],
+      rules: [
+        {
+          ruleId: 'r_pos',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_n',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.pos',
+          expr: 'f_n > 0',
+          testCases: [{ caseId: 'c_one', values: { f_n: 1 }, expected }],
+        },
+      ],
+    };
+    return ['# Embedded case', '', '```json', JSON.stringify(document, null, 2), '```', ''].join(
+      '\n',
+    );
+  }
+
+  it('accepts a page whose stated case holds', () => {
+    expect(documentedCaseProblems('docs/embedded.md', page('PASS'))).toEqual([]);
+  });
+
+  it('refuses a stated case that does not hold, naming the rule and the case', () => {
+    expect(documentedCaseProblems('docs/embedded.md', page('FAIL'))).toEqual([
+      'docs/embedded.md:3: rule `r_pos` case `c_one`: expected FAIL, observed PASS',
+    ]);
+  });
+
+  it('leaves a json block that states no cases alone, so a sketch is not compiled', () => {
+    const text = [
+      '# Sketch',
+      '',
+      '```json',
+      '{ "schemaId": "an_incomplete_sketch" }',
+      '```',
+      '',
+    ].join('\n');
+    expect(documentedCaseProblems('docs/sketch.md', text)).toEqual([]);
+  });
+
+  it('refuses a stale case stated in a YAML document', () => {
+    const text = [
+      '# Embedded case',
+      '',
+      '```yaml',
+      'schemaId: page_case',
+      'schemaVersion: 1',
+      'exprVersion: 1',
+      'messages:',
+      '  validate.pos:',
+      '    en: Must be positive',
+      'fields:',
+      '  - fieldId: f_n',
+      '    primitive: integer',
+      '    control: integer',
+      'rules:',
+      '  - ruleId: r_pos',
+      '    kind: validate',
+      '    scope: field',
+      '    fieldId: f_n',
+      '    severity: block',
+      '    evaluateOn: client',
+      '    messageKey: validate.pos',
+      '    expr: f_n > 0',
+      '    testCases:',
+      '      - caseId: c_one',
+      '        values:',
+      '          f_n: 1',
+      '        expected: FAIL',
+      '```',
+      '',
+    ].join('\n');
+    expect(documentedCaseProblems('docs/embedded.md', text)).toEqual([
+      'docs/embedded.md:3: rule `r_pos` case `c_one`: expected FAIL, observed PASS',
+    ]);
   });
 });

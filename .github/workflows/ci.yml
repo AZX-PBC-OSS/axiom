@@ -66,11 +66,13 @@ jobs:
         # Oxlint owns source boundaries, cycles, casts and focused/skipped tests; the layer gate
         # owns the manifest edges, the sideEffects shape and the default-component peers in the same
         # policy; the side-effects gate proves those claims against the emitted modules; knip owns
-        # unused files, exports and dependencies; publint and attw own the published surface.
+        # unused files, exports and dependencies; the dependency gate holds the versions the hash
+        # path and the toolchain were verified against; publint and attw own the published surface.
         run: |
           pnpm architecture:check
           pnpm side-effects:check
           pnpm deadcode:check
+          pnpm dependencies:check
           pnpm packages:check
       - name: metaschema drift
         run: pnpm metaschema:check
@@ -290,9 +292,10 @@ jobs:
         # Require the built storybook assets and verify no compiler or metaschema chunk entered
         # the review surface.
         run: AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run test/packaging/client-exclusion.test.ts
-      - name: storybook README story table
-        # Require the built storybook index and verify the README story counts match what built.
-        run: AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run examples/storybook/src/__tests__/story-artifacts-freshness.test.ts
+      - name: storybook precompiled artifacts
+        # The committed layout and scale artifacts are what the stories import, so a compiler
+        # change that moves their bytes fails here instead of shipping a stale fixture.
+        run: pnpm exec vitest run examples/storybook/src/__tests__/story-artifacts-freshness.test.ts
       - name: install Chromium for Storybook axe sweep
         run: pnpm --dir examples/web run e2e:install
       - name: storybook axe sweep

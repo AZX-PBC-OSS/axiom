@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
-import { REPOSITORY_ROOT } from './helpers.js';
 
 /**
  * What an author sees after the three mistakes a first document most often makes.
@@ -122,8 +119,8 @@ describe('the three most common first-document mistakes', () => {
 
   it('reports document-stage faults first, then the language fault on the next compile', () => {
     // The closed-shape stage refuses the document before any expression is read, so the two
-    // document mistakes arrive together and the expression's `UNKNOWN_IDENTIFIER` waits. This is
-    // the staging `docs/llms.txt` states; the page must not promise one pass for both stages.
+    // document mistakes arrive together and the expression's `UNKNOWN_IDENTIFIER` waits for the
+    // next compile. One pass reports one stage, and a caller reads that from the codes it got.
     const documents = {
       ...DOCUMENT,
       fields: [{ fieldId: 'f_note', primitive: 'string' }],
@@ -147,11 +144,6 @@ describe('the three most common first-document mistakes', () => {
         suggestions: ['f_note'],
       }),
     );
-
-    // The generated page states that staging and no longer promises one pass over both stages.
-    const page = readFileSync(join(REPOSITORY_ROOT, 'docs', 'llms.txt'), 'utf8');
-    expect(page).not.toContain('one document reports every reason it fails, not the first');
-    expect(page).toContain('never reaches the language stage');
   });
 
   it('names the refused member and the repair, not the validator keyword', () => {

@@ -229,6 +229,9 @@ jobs:
         run: |
           pnpm architecture:check
           pnpm side-effects:check
+          # The versions the hash path and the toolchain were verified against are installed in
+          # `node_modules`, not declared in a range: the release lane checks the tree it packs.
+          pnpm dependencies:check
       # The reference bundles a host actually assembles, held to their levels: the adoption ladder's
       # five consumers and the Mantine host read the module graph Vite emitted, so a package that
       # reached a rung it should not have is caught before the tag is trusted.

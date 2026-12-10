@@ -1,4 +1,4 @@
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Validator } from '@cfworker/json-schema';
 import type { Schema } from '@cfworker/json-schema';
@@ -11,33 +11,11 @@ import {
   compileDataset,
 } from '@azx-pbc/axiom-compiler';
 import { MESSAGE_SLOTS } from '@azx-pbc/axiom-compiler/testing';
-import * as compilerApi from '@azx-pbc/axiom-compiler';
-import { SCHEMA_V1 } from '../../packages/compiler/src/schema/schema-v1.generated.js';
-import * as runtimeApi from '@azx-pbc/axiom-runtime';
-import {
-  CONTROLS,
-  DIAGNOSTICS,
-  IMPLEMENTED_OPERATORS,
-  evaluate,
-  resolveSchemaLocale,
-  toEvaluationEnv,
-  toEvaluationInput,
-} from '@azx-pbc/axiom-runtime';
+import { evaluate, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
 import { describe, expect, it } from 'vitest';
-import type { SchemaLocaleMatch, SchemaLocaleRefusal } from '@azx-pbc/axiom-runtime';
-import { executeSchemaVectors, parseSchemaVector } from '../../tools/schema-examples.js';
-import type { SchemaVector, SchemaVectorSource } from '../../tools/schema-examples.js';
-import {
-  blockId,
-  buildSchemaVectors,
-  extractSchemaBlocks,
-} from '../../tools/extract-doc-examples.js';
-import { LLMS_SECTIONS } from '../../tools/llms-txt.js';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const metaschemaDir = path.join(repoRoot, 'spec/metaschema');
-const specSemanticsDir = path.join(repoRoot, 'spec/semantics');
-const docsExprDir = path.join(repoRoot, 'docs/expr');
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,10 +24,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function readJson(file: string): Promise<unknown> {
   const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
   return parsed;
-}
-
-async function readText(file: string): Promise<string> {
-  return readFile(file, 'utf8');
 }
 
 /** Compiles a metaschema into the validator the compiler also uses. */
@@ -261,76 +235,6 @@ describe('metaschemas', () => {
     // A future refactor that renamed every def would otherwise make the loop vacuous.
     expect(shared).toBeGreaterThan(10);
     expect(drifted).toEqual([]);
-  });
-
-  it('states the primitive and control counts the metaschema enumerates', async () => {
-    // The vocabulary has three published spellings — the metaschema, the runtime tuple and the
-    // model document — and the first primitive ever added proved the prose can lag both JSON and
-    // TypeScript while every machine gate stays green. This is the prose gate: the count in
-    // MODEL-1/2 and MODEL-3.1.3 is the metaschema's own cardinality, in words.
-    const words = [
-      'zero',
-      'one',
-      'two',
-      'three',
-      'four',
-      'five',
-      'six',
-      'seven',
-      'eight',
-      'nine',
-      'ten',
-      'eleven',
-      'twelve',
-      'thirteen',
-      'fourteen',
-      'fifteen',
-      'sixteen',
-      'seventeen',
-      'eighteen',
-      'nineteen',
-      'twenty',
-      'twenty-one',
-      'twenty-two',
-      'twenty-three',
-      'twenty-four',
-      'twenty-five',
-      'twenty-six',
-      'twenty-seven',
-      'twenty-eight',
-      'twenty-nine',
-      'thirty',
-      'thirty-one',
-      'thirty-two',
-    ] as const;
-    const schema = await readJson(path.join(metaschemaDir, 'schema.v1.json'));
-    if (!isRecord(schema) || !isRecord(schema['$defs'])) throw new Error('no $defs');
-    const defs = schema['$defs'];
-    const primitive = isRecord(defs['primitive']) ? defs['primitive']['enum'] : undefined;
-    const field = isRecord(defs['field']) ? defs['field'] : undefined;
-    const properties =
-      field !== undefined && isRecord(field['properties']) ? field['properties'] : undefined;
-    const control =
-      properties !== undefined && isRecord(properties['control'])
-        ? properties['control']['enum']
-        : undefined;
-    if (!Array.isArray(primitive) || !Array.isArray(control)) {
-      throw new Error('the metaschema states no primitive or control enum');
-    }
-    const countWord = (count: number): string => {
-      const word = words[count];
-      if (word === undefined) throw new Error(`add the word for ${String(count)} to the count map`);
-      return word;
-    };
-    const model = await readText(path.join(specSemanticsDir, 'model-v1.md'));
-    expect(model).toContain(`${countWord(primitive.length)} first-class wire`);
-    expect(model).toContain(`The ${countWord(control.length)} control hints`);
-    // The header restates the control cardinality beside that clause, so the two statements the
-    // authority makes are held to the two registries that own the vocabulary: the clause to the
-    // metaschema's enum, and the header to `CONTROLS`, the runtime registry the enum is checked
-    // against. Either statement drifting alone fails here instead of surviving as a page that
-    // disagrees with itself.
-    expect(model).toContain(`${countWord(CONTROLS.length)} semantic control hints`);
   });
 
   it('declares Draft 2020-12 and closes every document root', async () => {
@@ -805,57 +709,6 @@ describe('wire contract closure', () => {
   });
 });
 
-/** Unescaped pipe count of one Markdown table row, minus its outer delimiters. */
-function pipeCellCount(line: string): number {
-  let pipes = 0;
-  for (let index = 0; index < line.length; index += 1) {
-    if (line[index] === '\\') {
-      index += 1;
-      continue;
-    }
-    if (line[index] === '|') pipes += 1;
-  }
-  return pipes - 1;
-}
-
-/** Rows of every pipe table in a Markdown document whose cell count differs from its header's. */
-function raggedTableRows(text: string): readonly string[] {
-  const rows: string[] = [];
-  let fenced = false;
-  let header: number | undefined;
-  for (const [index, line] of text.split('\n').entries()) {
-    if (/^\s*```/.test(line)) {
-      fenced = !fenced;
-      header = undefined;
-      continue;
-    }
-    if (fenced || !line.trim().startsWith('|')) {
-      header = undefined;
-      continue;
-    }
-    const cells = pipeCellCount(line);
-    if (header === undefined) {
-      header = cells;
-      continue;
-    }
-    if (cells !== header) rows.push(`line ${index + 1}: ${cells} cells against ${header}`);
-  }
-  return rows;
-}
-
-describe('committed Markdown', () => {
-  it('keeps every table rectangular so no normative cell is dropped in rendering', async () => {
-    const ragged: string[] = [];
-    for (const root of ['spec', 'docs']) {
-      for (const file of await markdownFiles(path.join(repoRoot, root))) {
-        const relative = path.relative(repoRoot, file);
-        for (const row of raggedTableRows(await readText(file))) ragged.push(`${relative} ${row}`);
-      }
-    }
-    expect(ragged).toEqual([]);
-  });
-});
-
 /** Records held in an array under `key`, skipping entries that are not objects. */
 function recordsUnder(document: unknown, key: string): readonly Record<string, unknown>[] {
   if (!isRecord(document)) return [];
@@ -1022,102 +875,7 @@ describe.each(fixtures)('$name', (fixture) => {
   );
 });
 
-describe('normative semantics specs', () => {
-  const semanticsDocs = [
-    'model-v1.md',
-    'context-v1.md',
-    'expr-v1.md',
-    'rules-v1.md',
-    'identity-v1.md',
-    'access-v1.md',
-    'datasets-v1.md',
-    'evolution-v1.md',
-    'canonical-v1.md',
-    'engine-v1.md',
-  ] as const;
-
-  /** The clause prefix each document owns, so a definition index can be built per document. */
-  const clausePrefixes = {
-    'model-v1.md': 'MODEL',
-    'context-v1.md': 'CTX',
-    'expr-v1.md': 'EXPR',
-    'rules-v1.md': 'RULES',
-    'identity-v1.md': 'IDENT',
-    'access-v1.md': 'ACCESS',
-    'datasets-v1.md': 'DATA',
-    'evolution-v1.md': 'EVOL',
-    'canonical-v1.md': 'CANON',
-    'engine-v1.md': 'ENGINE',
-  } as const;
-
-  it.each(semanticsDocs)('%s defines a unique, non-empty clause inventory', async (doc) => {
-    const prefix = clausePrefixes[doc];
-    const text = await readText(path.join(specSemanticsDir, doc));
-    expect(text).toMatch(/\bMUST\b/);
-    // A definition is a line that starts with the bracket tag. Counting occurrences would
-    // let a prose cross-reference pass as a definition, and the count alone would let a
-    // document keep 25 ids while losing most of its clauses.
-    const defined = [
-      ...text.matchAll(new RegExp(`^\\[(${prefix}-\\d+\\.\\d+\\.\\d+)\\]`, 'gm')),
-    ].map((match) => match[1]);
-    expect(defined.length, doc).toBeGreaterThanOrEqual(doc === 'expr-v1.md' ? 25 : 10);
-    expect(new Set(defined).size, `${doc}: duplicate clause id`).toBe(defined.length);
-  });
-
-  it('resolves every clause cross-reference to a definition in some document', async () => {
-    const defined = new Set<string>();
-    for (const doc of semanticsDocs) {
-      const prefix = clausePrefixes[doc];
-      const text = await readText(path.join(specSemanticsDir, doc));
-      for (const match of text.matchAll(
-        new RegExp(`^\\[(${prefix}-\\d+\\.\\d+\\.\\d+)\\]`, 'gm'),
-      )) {
-        defined.add(match[1] ?? '');
-      }
-    }
-    const unresolved: string[] = [];
-    for (const doc of semanticsDocs) {
-      const text = await readText(path.join(specSemanticsDir, doc));
-      // A code span is a cross-reference; a bracket at line start is a definition.
-      for (const match of text.matchAll(
-        /(?<!^)\b((?:EXPR|MODEL|CTX|RULES|IDENT|ACCESS|DATA|EVOL|CANON|ENGINE)-\d+\.\d+\.\d+)\b/gm,
-      )) {
-        if (!defined.has(match[1] ?? '')) unresolved.push(`${doc}: ${match[1]}`);
-      }
-    }
-    expect(unresolved).toEqual([]);
-  });
-
-  it('states the operator set the normative spec defines', async () => {
-    const schema = await readJson(path.join(metaschemaDir, 'schema.v1.json'));
-    const defs = isRecord(schema) && isRecord(schema['$defs']) ? schema['$defs'] : {};
-    const operator = defs['operator'];
-    const names = isRecord(operator) && Array.isArray(operator['enum']) ? operator['enum'] : [];
-    const exprText = await readText(path.join(specSemanticsDir, 'expr-v1.md'));
-    const undeclared = names.filter(
-      (name) => typeof name !== 'string' || !exprText.includes('`' + name + '`'),
-    );
-    expect(undeclared).toEqual([]);
-  });
-
-  it('names every message slot the compiler collects in the model document', async () => {
-    // `MESSAGE_SLOTS` is the one table the key checks read, and `[MODEL-6.1.4]` is where an
-    // author reads which members name a message. A slot added to the table without the clause
-    // would make the published contract silently narrower than the compiler's.
-    const text = await readText(path.join(specSemanticsDir, 'model-v1.md'));
-    const start = text.indexOf('[MODEL-6.1.4]');
-    expect(start).toBeGreaterThan(-1);
-    const next = text.indexOf('[MODEL-', start + '[MODEL-6.1.4]'.length);
-    const clause = text.slice(start, next === -1 ? undefined : next);
-    const members = [...new Set(MESSAGE_SLOTS.map((slot) => slot.path.split('.').at(-1) ?? ''))];
-    expect(members.length).toBeGreaterThan(0);
-    expect(members.filter((member) => !clause.includes(`\`${member}\``))).toEqual([]);
-    // A table that knew only one class of slot would pass the check above while refusing
-    // nothing on the other, so both are required to exist.
-    expect(MESSAGE_SLOTS.some((slot) => slot.params === 'optional')).toBe(true);
-    expect(MESSAGE_SLOTS.some((slot) => slot.params === 'none')).toBe(true);
-  });
-
+describe('metaschema vocabulary the compiler reads', () => {
   it('reads every layout member the metaschema admits', async () => {
     // The compiler narrows a layout node to `LayoutNode` by reading named members. A member the
     // metaschema adds without a reader here would be silently dropped from every artifact, so
@@ -1158,26 +916,6 @@ describe('normative semantics specs', () => {
       $defs: { localeCode: { pattern: string } };
     };
     expect(schema.$defs.localeCode.pattern).toBe(LOCALE_TAG_PATTERN);
-  });
-
-  it('records every decision with its status, alternative and consequences', async () => {
-    const adrDir = path.join(repoRoot, 'docs/adr');
-    const files = (await readdir(adrDir)).filter((name) => name.endsWith('.md')).sort();
-    expect(files.length).toBeGreaterThan(0);
-    // An ADR without an alternative or a consequence is an announcement, not a decision, so
-    // every committed one is held to the same shape.
-    for (const file of files) {
-      const text = await readText(path.join(adrDir, file));
-      for (const section of [
-        '**Status:**',
-        '## Context',
-        '## Decision',
-        '## Options considered',
-        '## Consequences',
-      ]) {
-        expect(text, `${file}: ${section}`).toContain(section);
-      }
-    }
   });
 });
 
@@ -1399,469 +1137,6 @@ describe('metaschema definition reachability', () => {
   );
 });
 
-describe('authored expression docs', () => {
-  it('teaches with at least one executable example on the guide and cookbook', async () => {
-    // The docs pipeline only earns its gate if the authored pages actually carry examples.
-    // An existence check would stay green on an empty page; this asserts the contract the
-    // extractor consumes.
-    for (const doc of ['guide.md', 'cookbook.md']) {
-      const text = await readText(path.join(docsExprDir, doc));
-      expect(text, doc).toContain('```axiom');
-      expect(text, doc).toMatch(/^expr: /m);
-      expect(text, doc).toMatch(/^expect: /m);
-    }
-  });
-
-  it('documents the example convention and the current version', async () => {
-    const readme = await readText(path.join(docsExprDir, 'README.md'));
-    expect(readme).toContain('```axiom');
-    expect(readme).toMatch(/^expr: /m);
-    expect(readme).toMatch(/^expect: /m);
-    expect(await readText(path.join(docsExprDir, 'CHANGELOG.md'))).toMatch(/^## \d+\.\d+\.\d+/m);
-  });
-});
-
-interface AxiomExample {
-  readonly file: string;
-  readonly line: number;
-  readonly directives: readonly string[];
-  readonly closed: boolean;
-}
-
-/** Every fenced ```axiom block in the docs, as the line-oriented directives it must contain. */
-function axiomExamples(file: string, text: string): readonly AxiomExample[] {
-  const examples: AxiomExample[] = [];
-  const lines = text.split('\n');
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index]?.trim() !== '```axiom') continue;
-    const line = index + 1;
-    const directives: string[] = [];
-    for (index += 1; index < lines.length && lines[index]?.trim() !== '```'; index += 1) {
-      const directive = lines[index] ?? '';
-      if (directive.trim() !== '') directives.push(directive);
-    }
-    // An unterminated block swallows the rest of the page, so it has to fail the convention rather
-    // than quietly contribute whichever directives it happened to capture before end of file.
-    examples.push({ file, line, directives, closed: lines[index]?.trim() === '```' });
-  }
-  return examples;
-}
-
-/** Examples that break the convention in `docs/expr/README.md`. */
-function malformedExamples(examples: readonly AxiomExample[]): readonly AxiomExample[] {
-  return examples.filter((example) => {
-    const [expr, expect_] = example.directives;
-    return (
-      !example.closed ||
-      example.directives.length !== 2 ||
-      expr === undefined ||
-      expect_ === undefined ||
-      !expr.startsWith('expr: ') ||
-      !expect_.startsWith('expect: ') ||
-      expr.length <= 'expr: '.length ||
-      expect_.length <= 'expect: '.length
-    );
-  });
-}
-
-async function markdownFiles(dir: string): Promise<readonly string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await markdownFiles(full)));
-    else if (entry.name.endsWith('.md')) files.push(full);
-  }
-  return files;
-}
-
-describe('fenced axiom example convention', () => {
-  it('declares exactly one expr and one expect directive per example', async () => {
-    const files = await markdownFiles(path.join(repoRoot, 'docs'));
-    const examples: AxiomExample[] = [];
-    for (const file of files) {
-      examples.push(...axiomExamples(path.relative(repoRoot, file), await readText(file)));
-    }
-
-    expect(examples.length).toBeGreaterThan(0);
-    expect(malformedExamples(examples)).toEqual([]);
-  });
-
-  it('catches an unterminated block and a surplus directive', () => {
-    const unterminated = axiomExamples('synthetic.md', '```axiom\nexpr: sum([])\nexpect: "0"\n');
-    const surplus = axiomExamples(
-      'synthetic.md',
-      '```axiom\nexpr: sum([])\nexpect: "0"\nexpr: sum(["1"])\n```\n',
-    );
-    expect(malformedExamples([...unterminated, ...surplus])).toHaveLength(2);
-  });
-
-  it('puts executable examples in the pages that introduce and teach the language', async () => {
-    for (const doc of ['README.md', 'guide.md', 'cookbook.md']) {
-      const text = await readText(path.join(docsExprDir, doc));
-      expect(axiomExamples(doc, text).length, doc).toBeGreaterThan(0);
-    }
-  });
-});
-
-/** Every documentation page the authored claims are checked against. */
-const AUTHORED_PAGES = ['README.md', 'guide.md', 'cookbook.md'] as const;
-
-/**
- * The names a backticked call in the docs may use: the call operators the metaschema admits,
- * the ones the runtime implements, the connective node kinds (`if`, `and`, `or`, `not`,
- * `coalesce` — calls in the source language, nodes in the tree), `error`, which is the example
- * notation's spelling of an expected refusal rather than a language call, and every entry
- * point the two packages publish, which the pages name when they describe how to call the
- * engine. The API half is read from the packages rather than listed here.
- */
-const ADMITTED_CALLS: ReadonlySet<string> = new Set([
-  ...namedVocabulary(['$defs', 'callOperator', 'enum']),
-  ...namedVocabulary(['$defs', 'exprNode', 'properties', 'kind', 'enum']),
-  ...IMPLEMENTED_OPERATORS,
-  ...Object.keys(runtimeApi),
-  ...Object.keys(compilerApi),
-  'error',
-  // The connectives' familiar upper-case spellings: parse-time sugar for `and`/`or`/`not`,
-  // documented on the spelling table and accepted by the parser at each operator's width.
-  'AND',
-  'OR',
-  'NOT',
-]);
-
-/** One member of the embedded metaschema, or `undefined`. */
-function atSchema(segments: readonly string[]): unknown {
-  let cursor: unknown = SCHEMA_V1;
-  for (const segment of segments) {
-    if (!isRecord(cursor)) return undefined;
-    cursor = cursor[segment];
-  }
-  return cursor;
-}
-
-/** One closed vocabulary of the embedded metaschema, or an empty list when it states none. */
-function namedVocabulary(segments: readonly string[]): readonly string[] {
-  const value = atSchema(segments);
-  return Array.isArray(value) && value.every((item: unknown) => typeof item === 'string')
-    ? value
-    : [];
-}
-
-/**
- * Calls the pages name only in order to refuse them. `today()` and `now()` appear in the
- * anti-pattern table, whose "why it is wrong" column is that no clock exists; a page that
- * offered them as usable would fail this check by the words around them, not by their name.
- */
-const REFUSED_CALLS: ReadonlySet<string> = new Set(['today', 'now']);
-
-/** Every `name(` the page writes inside backticks. */
-function callNames(text: string): readonly string[] {
-  return [...text.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)\(/g)].map((match) => match[1] ?? '');
-}
-
-/** The call names a page states that the language does not admit. */
-function unknownCalls(text: string, admitted: ReadonlySet<string>): readonly string[] {
-  return callNames(text).filter((name) => !admitted.has(name) && !REFUSED_CALLS.has(name));
-}
-
-/** The codes the authoring examples declare as screen reasons, which are not diagnostics. */
-async function declaredReasonCodes(): Promise<ReadonlySet<string>> {
-  const codes = new Set<string>();
-  for (const relative of ['/llms.txt', '/expr/guide.md', '/expr/cookbook.md']) {
-    const text = await readText(path.join(repoRoot, 'docs', relative)).catch(() => '');
-    for (const block of extractSchemaBlocks(relative, text)) {
-      const source = parseSchemaVector(block.payload);
-      const rules = source.schema['rules'];
-      if (!Array.isArray(rules)) continue;
-      for (const rule of rules) {
-        const reasons = isRecord(rule) ? rule['reasons'] : undefined;
-        if (!Array.isArray(reasons)) continue;
-        for (const reason of reasons) {
-          if (isRecord(reason) && typeof reason['code'] === 'string') codes.add(reason['code']);
-        }
-      }
-    }
-  }
-  return codes;
-}
-
-/** Every all-caps code the page writes inside backticks. */
-function statedCodes(text: string): readonly string[] {
-  return [...text.matchAll(/`([A-Z][A-Z0-9_]{2,63})`/g)].map((match) => match[1] ?? '');
-}
-
-/** The codes a page states that neither the engine defines nor an example declares. */
-function unknownCodes(text: string, allowed: ReadonlySet<string>): readonly string[] {
-  return [...new Set(statedCodes(text))].filter((code) => !allowed.has(code));
-}
-
-describe('authored documentation accuracy', () => {
-  it('names only call operators the metaschema or the runtime implements', async () => {
-    for (const page of AUTHORED_PAGES) {
-      const text = await readText(path.join(docsExprDir, page));
-      expect(unknownCalls(text, ADMITTED_CALLS), page).toEqual([]);
-    }
-  });
-
-  it('reports a call name no operator implements', () => {
-    expect(unknownCalls('`sum([])` and `is_emails(x)`', ADMITTED_CALLS)).toEqual(['is_emails']);
-    // A language call, an API entry point and a connective are all admitted.
-    expect(unknownCalls('`len(xs)`, `evaluate(schema)` and `if(a, b, c)`', ADMITTED_CALLS)).toEqual(
-      [],
-    );
-  });
-  it('names only problem codes the engine defines or the page itself declares', async () => {
-    const allowed = new Set([
-      ...DIAGNOSTICS.map((doc) => doc.code),
-      // The outcome, screen-state and gate-verdict vocabularies are not problem codes, and
-      // the pages name them in the same backticks.
-      'PASS',
-      'FAIL',
-      'UNKNOWN',
-      'DEFERRED',
-      'SCREEN_PASS',
-      'SCREEN_FAIL',
-      'SCREEN_REFER',
-      'OPEN',
-      'BLOCKED',
-      'OVERRIDDEN',
-      ...(await declaredReasonCodes()),
-    ]);
-    for (const page of AUTHORED_PAGES) {
-      const text = await readText(path.join(docsExprDir, page));
-      expect(unknownCodes(text, allowed), page).toEqual([]);
-    }
-  });
-
-  it('reports a code no registry defines', () => {
-    const allowed = new Set(DIAGNOSTICS.map((doc) => doc.code));
-    expect(unknownCodes('`ENGINE_ERROR` and `NOT_A_CODE`', allowed)).toEqual(['NOT_A_CODE']);
-  });
-
-  it('compiles and evaluates every example on the authoring page', async () => {
-    const text = await readText(path.join(repoRoot, 'docs/llms.txt'));
-    const blocks = extractSchemaBlocks('docs/llms.txt', text);
-    expect(blocks.length).toBeGreaterThan(0);
-    const vectors: SchemaVector[] = blocks.map((block) => ({
-      id: blockId(block),
-      source: parseSchemaVector(block.payload),
-    }));
-    expect(executeSchemaVectors(vectors)).toEqual([]);
-  });
-
-  it('states its sections in the order the generator declares', async () => {
-    const text = await readText(path.join(repoRoot, 'docs/llms.txt'));
-    const headings = [...text.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
-    expect(headings).toEqual([...LLMS_SECTIONS]);
-  });
-
-  it('names only report members the report contract declares', async () => {
-    const report = await readJson(path.join(metaschemaDir, 'report.v1.json'));
-    const properties = isRecord(report) ? report['properties'] : undefined;
-    if (!isRecord(properties)) throw new Error('report.v1.json declares no properties');
-    const guide = await readText(path.join(docsExprDir, 'guide.md'));
-    const section = guideSection(guide, 'Reading a report');
-    const members: string[] = [];
-    for (const line of section.split('\n')) {
-      if (!line.startsWith('| `')) continue;
-      const [first = ''] = line.split('|').slice(1, 2);
-      for (const cell of first.split(',')) {
-        const name = cell.trim().replaceAll('`', '');
-        if (name !== '') members.push(name);
-      }
-    }
-    expect(members.length).toBeGreaterThan(0);
-    const unknown = members.filter((member) => !Object.hasOwn(properties, member));
-    expect(unknown).toEqual([]);
-    // The report is keyed: the guide names the records, never a singular mirror.
-    expect(members).toContain('gates');
-    expect(members).toContain('screens');
-    expect(members).not.toContain('gate');
-    expect(members).not.toContain('screen');
-  });
-});
-
-describe('the locale claims the guide makes', () => {
-  /** One compiled artifact from the given catalogue, so the claim is made against a real one. */
-  function catalogueWith(locales: readonly string[]): Parameters<typeof resolveSchemaLocale>[0] {
-    const [first, ...rest] = locales;
-    const compiled = compile(
-      JSON.stringify({
-        schemaId: 's_locale_probe',
-        schemaVersion: 1,
-        exprVersion: 1,
-        // A declared set states its default, and the last locale is the one no request in
-        // these cases names, so a default has to be told apart from a truncation.
-        ...(rest.length === 0 ? {} : { locales, defaultLocale: locales[locales.length - 1] }),
-        fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
-        messages: {
-          'field.note.label': Object.fromEntries(
-            locales.map((locale) => [locale, `Note (${locale})`]),
-          ),
-        },
-      }),
-    );
-    if (!compiled.ok) {
-      throw new Error(compiled.diagnostics.map((entry) => entry.detail).join('; '));
-    }
-    // `first` is read so an empty locale list fails here rather than at the resolution.
-    if (first === undefined) throw new Error('a catalogue probe needs at least one locale');
-    return compiled.schema;
-  }
-
-  /** The catalogue the guide's first examples use, with `fr-FR` as its default. */
-  const catalogue = catalogueWith(['en-US', 'fr-FR']);
-  /** A catalogue that declares a language with no region, so truncation has somewhere to land. */
-  const languageOnly = catalogueWith(['en', 'fr-FR']);
-  /** A catalogue whose declared script truncates a region away, as the guide describes. */
-  const scripted = catalogueWith(['zh-Hant', 'fr-FR']);
-
-  it.each([
-    ['an exact key answers with the declared spelling', catalogue, 'en-US', 'exact', 'en-US'],
-    ['a request that differs only in case is exact', catalogue, 'EN-us', 'exact', 'en-US'],
-    ['truncation reaches a declared ancestor', languageOnly, 'en-AU', 'prefix', 'en'],
-    ['truncation drops a region before a script', scripted, 'zh-Hant-TW', 'prefix', 'zh-Hant'],
-    ['a request nothing carries answers the default', catalogue, 'en-AU', 'default', 'fr-FR'],
-    ['a language nothing carries answers the default', catalogue, 'de-DE', 'default', 'fr-FR'],
-  ] as const)('%s', (_label, from, tag, match, locale) => {
-    expect(resolveSchemaLocale(from, tag)).toEqual({ ok: true, locale, match });
-  });
-
-  it('refuses the default substitution for a strict caller', () => {
-    expect(resolveSchemaLocale(catalogue, 'de-DE', { strict: true })).toEqual({
-      ok: false,
-      reason: 'unsupported_tag',
-    });
-  });
-  it('refuses a tag that is not a locale, and a catalogue with no locale at all', () => {
-    expect(resolveSchemaLocale(catalogue, 'not a tag')).toEqual({
-      ok: false,
-      reason: 'invalid_tag',
-    });
-    expect(resolveSchemaLocale({ messages: {} }, 'en-US')).toEqual({
-      ok: false,
-      reason: 'no_catalogue',
-    });
-  });
-
-  it('answers a single-locale catalogue with the single state', () => {
-    expect(resolveSchemaLocale(catalogueWith(['en-US']), 'de-DE')).toEqual({
-      ok: true,
-      locale: 'en-US',
-      match: 'single',
-    });
-  });
-
-  it('names every state the resolution can answer with, and only those', async () => {
-    // Keyed by the exported unions, so a state the runtime adds or renames is a typecheck
-    // failure here rather than a guide that quietly stops describing what a renderer receives.
-    const states: Readonly<Record<SchemaLocaleMatch | SchemaLocaleRefusal, true>> = {
-      exact: true,
-      prefix: true,
-      likely: true,
-      default: true,
-      single: true,
-      no_catalogue: true,
-      invalid_tag: true,
-      unsupported_tag: true,
-    };
-    const guide = await readText(path.join(docsExprDir, 'guide.md'));
-    const section = guideSection(guide, 'Locales and catalogues');
-    for (const state of Object.keys(states)) {
-      expect(section, state).toContain(`\`${state}\``);
-    }
-    // The two sentences that enumerate the answers and the refusals state nothing else: a
-    // state the prose names and the union does not declare is a claim no renderer can meet.
-    const enumerations = section
-      .replaceAll('\n', ' ')
-      .split(/(?<=\.)\s+/)
-      .filter(
-        (sentence) =>
-          sentence.includes('names what it answered with') || sentence.includes('refuses with'),
-      );
-    expect(enumerations.length).toBeGreaterThan(0);
-    const named = enumerations.flatMap((sentence) =>
-      [...sentence.matchAll(/`([a-z_]+)`/g)].map((match) => match[1] ?? ''),
-    );
-    expect(named.length).toBeGreaterThan(0);
-    expect(
-      named.filter((name) => !Object.hasOwn(states, name)),
-      named.join(', '),
-    ).toEqual([]);
-  });
-
-  it('names each import door the runtime publishes', async () => {
-    const manifest = await readJson(path.join(repoRoot, 'packages/runtime/package.json'));
-    const exports = isRecord(manifest) ? manifest['exports'] : undefined;
-    if (!isRecord(exports)) throw new Error('the runtime manifest declares no exports');
-    const guide = await readText(path.join(docsExprDir, 'guide.md'));
-    const doors = [...guide.matchAll(/`@azx-pbc\/axiom-runtime([^`]*)`/g)].map(
-      (match) => match[1] ?? '',
-    );
-    expect(doors.length).toBeGreaterThan(0);
-    for (const door of new Set(doors)) {
-      expect(Object.hasOwn(exports, door === '' ? '.' : `.${door}`), door).toBe(true);
-    }
-  });
-});
-
-/** The sentences one page writes about the states `??` replaces. */
-function coalesceClaims(page: string): readonly string[] {
-  // Sentences, not lines: the pages wrap at a column, so a claim spans two or three lines.
-  return page
-    .replaceAll('\n', ' ')
-    .split(/(?<=\.)\s+/)
-    .filter((sentence) => sentence.includes('`??`') && /replac|coalesc/.test(sentence));
-}
-
-/** Every schema-vector document one page publishes, parsed out of its fence. */
-async function publishedDocuments(relative: string): Promise<readonly SchemaVectorSource[]> {
-  return extractSchemaBlocks(relative, await readText(path.join(repoRoot, relative))).map((block) =>
-    parseSchemaVector(block.payload),
-  );
-}
-
-describe('the states `??` replaces, as the pages state them', () => {
-  // `EXPR-9.1.3` fixes the states, and `test/runtime/null-semantics.test.ts` pins them against
-  // an absent and a `null` reading ("never coalesces an UNKNOWN, and still replaces null and
-  // absent"). What these cases protect is that the pages an author reads state the same rule:
-  // `(x ?? 0)` fires on a reading the record never captured, which is the anti-pattern the
-  // cookbook demonstrates.
-  it.each(['docs/llms.txt', 'docs/expr/cookbook.md'])(
-    '%s names the absent reading among the states `??` replaces',
-    async (relative) => {
-      const claims = coalesceClaims(await readText(path.join(repoRoot, relative)));
-      expect(claims.length, relative).toBeGreaterThan(0);
-      expect(
-        claims.some((claim) => claim.includes('absent')),
-        relative,
-      ).toBe(true);
-      // A page that presents `null` as the only state `??` replaces sends an author to the
-      // `?? 0` anti-pattern this same documentation warns about: a reading the record never
-      // captured is absent, so the coalesce does fire and the measured limit is never read.
-      const exclusive = claims.filter((claim) =>
-        /only an explicit `null`|the one value `\?\?` replaces/.test(claim),
-      );
-      expect(exclusive, relative).toEqual([]);
-    },
-  );
-});
-
-/** One numbered section of the guide, found by its title so a renumbering is not a failure. */
-function guideSection(guide: string, title: string): string {
-  const heading = new RegExp(`^## \\d+\\. ${title}$`, 'm').exec(guide);
-  if (heading === null) throw new Error(`the guide declares no "${title}" section`);
-  const start = heading.index;
-  const next = /^## /m.exec(guide.slice(start + heading[0].length));
-  const end = next === null ? guide.length : start + heading[0].length + next.index;
-  return guide.slice(start, end);
-}
-
-/** The guide's report section, found by title. */
-async function reportSection(): Promise<string> {
-  return guideSection(await readText(path.join(docsExprDir, 'guide.md')), 'Reading a report');
-}
-
 /** One document with one rule folded by one gate, so a report's cause can be read. */
 function gatedReport(options: {
   readonly rule: Readonly<Record<string, unknown>>;
@@ -1918,7 +1193,7 @@ function gatedReport(options: {
   return evaluate(compiled.schema, toEvaluationInput(options.input), toEvaluationEnv(options.env));
 }
 
-describe('the causes the guide report section names', () => {
+describe('a gate’s undecided cause', () => {
   /** One data-bound set, so a call with no date of its own cannot resolve. */
   const CODES = {
     tableId: 't_codes',
@@ -1995,69 +1270,27 @@ describe('the causes the guide report section names', () => {
     expect(codes).toContain('UNDETERMINED');
     expect(codes).not.toContain('STALE_DATA');
   });
-
-  it('states `STALE_DATA` for the state it accompanies', async () => {
-    // The section is what an on-call reader reads to attribute a state to its cause, so a
-    // clause naming `STALE_DATA` names `UNKNOWN` and never pairs it with `DEFERRED`.
-    const clauses = (await reportSection())
-      .replaceAll('\n', ' ')
-      .split(/[.;:]/)
-      .filter((clause) => clause.includes('STALE_DATA'));
-    expect(clauses.length).toBeGreaterThan(0);
-    for (const clause of clauses) {
-      expect(clause).toMatch(/UNKNOWN/);
-      expect(clause).not.toMatch(/DEFERRED/);
-      // A stale table is one of two causes of an `UNKNOWN` gate, and the less common one:
-      // `UNDETERMINED` is what a gate folded from an uncaptured input records. Naming only
-      // the table cause where a reader looks for the state reads as an exclusive claim.
-      expect(clause, clause).toContain('UNDETERMINED');
-    }
-  });
-});
-
-describe('the diagnostic the `?? 0` correction example promises', () => {
-  it('does not attribute a gate verdict to an example that declares no gate', async () => {
-    // `EXPR-18.1.1`: `UNDETERMINED` is recorded for a gate whose folded verdict is `UNKNOWN`
-    // and for no other rule kind. The correction block is one `validate` rule, so its record is
-    // `UNKNOWN` with no `gates` section and no such diagnostic — the page's own example.
-    const corrections = (await publishedDocuments('docs/expr/cookbook.md')).filter((source) => {
-      const rules = source.schema['rules'];
-      return (
-        Array.isArray(rules) && isRecord(rules[0]) && rules[0]['expr'] === 'f_reading < decimal "5"'
-      );
-    });
-    expect(corrections).toHaveLength(1);
-    const source = corrections[0];
-    if (source === undefined) throw new Error('the `?? 0` correction block is missing');
-    const compiled = compile(JSON.stringify(source.schema));
-    if (!compiled.ok) {
-      throw new Error(compiled.diagnostics.map((entry) => entry.detail).join('; '));
-    }
-    const report = evaluate(
-      compiled.schema,
-      toEvaluationInput(source.input),
-      toEvaluationEnv(source.env ?? {}),
-    );
-    expect(report.status).toBe('UNKNOWN');
-    expect(report.gates).toBeUndefined();
-    expect(report.diagnostics.map((entry) => entry.code)).not.toContain('UNDETERMINED');
-    expect(await readText(path.join(docsExprDir, 'cookbook.md'))).not.toContain(
-      'Its gate blocks with `UNDETERMINED`',
-    );
-  });
 });
 
 describe('the authoring projection an authoring tool validates against', () => {
-  it('accepts every document the authoring page and the cookbook publish', async () => {
-    // `docs/llms.txt` names `authoring.llm.json` as the contract a tool validates a document
-    // against, so the projection must admit the documents the pages hand an author; a page whose
-    // own examples it refused would send that tool to a schema that rejects the page.
+  it('accepts every document the committed example corpus publishes', async () => {
+    // `authoring.llm.json` is the contract an authoring tool validates a document against, and
+    // the corpus `pnpm docs:gen` derives from the pages (and `pnpm docs:check` freshness-checks)
+    // is the set of documents those pages hand an author; a projection that refused one would
+    // send the tool to a rejection.
     const projection = await validatorFor('authoring.llm.json');
-    const vectors = await buildSchemaVectors(repoRoot);
+    const corpus = await readJson(path.join(repoRoot, 'spec/corpus/expr/doc-examples.json'));
+    const vectors =
+      isRecord(corpus) && Array.isArray(corpus['schemaVectors']) ? corpus['schemaVectors'] : [];
     expect(vectors.length).toBeGreaterThan(0);
     for (const vector of vectors) {
-      const result = projection.validate(vector.source.schema);
-      expect(result.valid, `${vector.id}: ${JSON.stringify(result.errors)}`).toBe(true);
+      const source = isRecord(vector) ? vector['source'] : undefined;
+      const schema = isRecord(source) ? source['schema'] : undefined;
+      if (!isRecord(vector) || !isRecord(schema)) {
+        throw new Error('a corpus schema vector states no schema');
+      }
+      const result = projection.validate(schema);
+      expect(result.valid, `${String(vector['id'])}: ${JSON.stringify(result.errors)}`).toBe(true);
     }
   });
 });

@@ -20,6 +20,11 @@
  * `docs/expr/reference/<name>.md` cited inside a fenced command or inline code is checked too,
  * because that is a page a reader is told to open.
  *
+ * The gate also holds a shipped package README to what a registry page can render, because that
+ * README travels inside the tarball and has no checkout behind it: a relative target must name a
+ * file the tarball carries, a GitHub link must name the manifest's own repository, the Node range
+ * must be the manifest's, and a README that claims to list every door must list the whole set.
+ *
  * The check is a pure function of the pages and a reader, so its refusals are proved over synthetic
  * Markdown rather than over the repository's own prose.
  */
@@ -324,7 +329,201 @@ export function auditPages(pages: readonly DocPage[], tree: DocTree): DocLinkChe
 
 /** The link gate against one repository root. */
 function checkDocs(root: string): DocLinkCheck {
-  return auditPages(repositoryPages(root), repositoryTree(root));
+  const pages = repositoryPages(root);
+  const tree = repositoryTree(root);
+  const links = auditPages(pages, tree);
+  return {
+    ...links,
+    problems: [
+      ...links.problems,
+      ...documentedDoorProblems(pages, tree),
+      ...packageReadmeProblems(pages, tree),
+    ],
+  };
+}
+
+/** One import a page spells as a published package door. */
+const DOCUMENTED_PACKAGE = /@azx-pbc\/axiom-([a-z][a-z-]*)\/([A-Za-z0-9._/-]+)/gu;
+
+/** The door that publishes the manifest itself as metadata; it is not an import an adopter makes. */
+const MANIFEST_DOOR = './package.json';
+
+/** The export doors a package manifest publishes: `.` for the root, `./x` for each subpath. */
+function exportDoors(manifest: string): readonly string[] {
+  const parsed: unknown = JSON.parse(manifest);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return [];
+  const exports = (parsed as Readonly<Record<string, unknown>>)['exports'];
+  return typeof exports === 'object' && exports !== null && !Array.isArray(exports)
+    ? Object.keys(exports)
+    : [];
+}
+
+/**
+ * Every package import a page spells that the package does not publish.
+ *
+ * A page that tells a reader to import `@azx-pbc/axiom-runtime/evaluate` is making a claim about the
+ * published surface; a renamed or removed door leaves the page a compile error the reader finds
+ * instead of the gate. The page is the input and the manifest is the authority, so the check lives
+ * with the tool that already reads every page.
+ */
+export function documentedDoorProblems(
+  pages: readonly DocPage[],
+  tree: DocTree,
+): readonly string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    for (const match of page.text.matchAll(DOCUMENTED_PACKAGE)) {
+      const directory = match[1] ?? '';
+      // A sentence-ending punctuation mark is prose, not part of the door.
+      const subpath = (match[2] ?? '').replace(/[.,;:)]+$/u, '');
+      const door = `${directory} ./${subpath}`;
+      if (subpath === '' || seen.has(door)) continue;
+      seen.add(door);
+      const manifest = tree.read(`packages/${directory}/package.json`);
+      if (manifest === undefined) {
+        problems.push(
+          `${page.path} names @azx-pbc/axiom-${directory}, which is not a published package`,
+        );
+      } else if (!exportDoors(manifest).includes(`./${subpath}`)) {
+        problems.push(
+          `${page.path} names @azx-pbc/axiom-${directory}/${subpath}, which the manifest does not export`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+/** Every destination one page states, inline or reference-style, decoded as the renderer decodes it. */
+function pageTargets(text: string): readonly string[] {
+  const found = new Set<string>();
+  // The callback is synchronous, so the promise list is always empty; the `void` states that the
+  // walk is finished before the value is read.
+  void walkTokens(lexer(text), (token) => {
+    const destination = destinationToken(token);
+    if (destination !== undefined) found.add(decodeHTMLStrict(destination.href));
+  });
+  return [...found];
+}
+
+/** The files npm adds to every tarball beside the `dist/` directory the build ships. */
+const TARBALL_METADATA: ReadonlySet<string> = new Set(['LICENSE', 'README.md', 'package.json']);
+
+/**
+ * The sentence a package README uses to claim it lists every door a host may import.
+ *
+ * The claim is the contract: a README that says "every door" and then lists eight of nine teaches
+ * an adopter that the ninth does not exist. A README that documents doors in prose without the
+ * claim is making no completeness promise, so it is not held to one.
+ */
+const DOOR_INVENTORY = /Every door is an `exports` entry of the manifest:([\s\S]*?)\.\n/u;
+
+/** A link to a GitHub repository, as a shipped README spells it. */
+const GITHUB_REPOSITORY = 'https:\\/\\/github\\.com\\/[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+';
+const GITHUB_LINK = new RegExp(GITHUB_REPOSITORY, 'gu');
+
+/** The `https://github.com/<owner>/<repo>` origin a manifest's clone URL names. */
+function repositoryOrigin(manifest: Readonly<Record<string, unknown>>): string | undefined {
+  const repository = manifest['repository'];
+  if (typeof repository !== 'object' || repository === null || Array.isArray(repository))
+    return undefined;
+  const url = (repository as Readonly<Record<string, unknown>>)['url'];
+  if (typeof url !== 'string') return undefined;
+  return new RegExp(GITHUB_REPOSITORY).exec(url)?.[0].replace(/\.git$/u, '');
+}
+
+/** The Node range a manifest declares, when it declares one. */
+function enginesNode(manifest: Readonly<Record<string, unknown>>): string | undefined {
+  const engines = manifest['engines'];
+  if (typeof engines !== 'object' || engines === null || Array.isArray(engines)) return undefined;
+  const node = (engines as Readonly<Record<string, unknown>>)['node'];
+  return typeof node === 'string' && node !== '' ? node : undefined;
+}
+
+function parseManifest(text: string): Readonly<Record<string, unknown>> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Readonly<Record<string, unknown>>)
+    : undefined;
+}
+
+/**
+ * Every claim a published package README makes about what a registry page renders.
+ *
+ * A README ships inside the tarball and is rendered with no checkout behind it: a relative link
+ * must therefore point at a file the tarball carries (`dist/…` or metadata npm adds), a GitHub
+ * link must name the manifest's own repository, the Node range must be the manifest's, and a
+ * stated door inventory must be the whole one. The parser is the link gate's own `marked` walk, so
+ * the tool keeps one Markdown reader rather than a second one beside it.
+ */
+export function packageReadmeProblems(pages: readonly DocPage[], tree: DocTree): readonly string[] {
+  const problems: string[] = [];
+  for (const page of pages) {
+    const folder = /^packages\/([^/]+)\/README\.md$/u.exec(page.path)?.[1];
+    if (folder === undefined) continue;
+    const manifestText = tree.read(`packages/${folder}/package.json`);
+    const manifest = manifestText === undefined ? undefined : parseManifest(manifestText);
+    if (manifest === undefined || manifestText === undefined) continue;
+
+    for (const target of pageTargets(page.text)) {
+      // A scheme, a protocol-relative URL or a fragment is not a path inside the tarball.
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu.test(target)) continue;
+      const file = target.split('#')[0]?.split('?')[0] ?? '';
+      const resolved = path.posix.normalize(path.posix.join(`packages/${folder}`, file));
+      const inside = resolved.startsWith(`packages/${folder}/`)
+        ? resolved.slice(`packages/${folder}/`.length)
+        : undefined;
+      const shipped =
+        inside !== undefined &&
+        (TARBALL_METADATA.has(inside) || inside.startsWith('dist/')) &&
+        tree.read(`packages/${folder}/${inside}`) !== undefined;
+      if (!shipped) problems.push(`${page.path} links ${target}, which the tarball does not ship`);
+    }
+
+    const origin = repositoryOrigin(manifest);
+    for (const match of page.text.matchAll(GITHUB_LINK)) {
+      const linkedOrigin = match[0].replace(/\.git$/u, '');
+      if (origin !== undefined && linkedOrigin !== origin) {
+        problems.push(`${page.path} links ${match[0]}, which is not ${origin}`);
+      }
+    }
+
+    const node = enginesNode(manifest);
+    if (node !== undefined && !page.text.includes(`Node \`${node}\``)) {
+      problems.push(
+        `${page.path} does not state the Node range Node \`${node}\` its manifest declares`,
+      );
+    }
+
+    const inventory = DOOR_INVENTORY.exec(page.text);
+    if (inventory !== null) {
+      const listed = new Set(
+        [...(inventory[1] ?? '').matchAll(/`([^`]+)`/gu)].flatMap((found) =>
+          found[1] === undefined ? [] : [found[1]],
+        ),
+      );
+      const published = new Set(exportDoors(manifestText).filter((door) => door !== MANIFEST_DOOR));
+      for (const door of published) {
+        if (!listed.has(door)) {
+          problems.push(`${page.path} states every door but omits the published door ${door}`);
+        }
+      }
+      for (const door of listed) {
+        if (!published.has(door)) {
+          problems.push(
+            `${page.path} states every door but lists ${door}, which the manifest does not export`,
+          );
+        }
+      }
+    }
+  }
+  return problems;
 }
 
 if (isEntryPoint(import.meta.url)) {

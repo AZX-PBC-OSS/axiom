@@ -9,9 +9,7 @@ npx vitest run test/assurance       # run all assurance checks below
 
 The `test/assurance/` suite imports only public APIs (`compile()`, `evaluate()`, `describeFormState()`, `exportSubmission()`, `evaluateSubmission()`, `admitOfflineArtifact()`, and canonical JSON helpers) so tests validate the exact surface your app uses. Exhaustive internal non-disclosure checks live in `packages/runtime/src/__tests__/no-disclosure.test.ts` and run under `pnpm test`.
 
-`test/assurance/assurance-map.test.ts` keeps this document synchronized with the test suite: every numbered guarantee must cite at least one existing test file, every test path mentioned on this page must exist and be cited under a guarantee (or marked non-evidence), and every test file under `test/assurance/` must appear here.
-
-**Not evidence.** `test/assurance/assurance-map.test.ts` verifies the structure and links of this document itself. It is listed here so the map check distinguishes meta-tests from orphaned guarantee tests.
+This page is maintained by hand. The test paths it cites are the evidence for each guarantee, and a reader who follows one expects the behaviour behind it; no automated check compares the citations with the suite, so a renamed test is a stale citation a review has to catch. The tables in [`quality-plan.md`](./quality-plan.md) name the gates that do run.
 
 See [`docs/architecture/boundaries.md`](./boundaries.md) for the library boundary: Axiom performs no I/O.
 
@@ -127,16 +125,16 @@ This guarantee covers the withheld field's own value. If an overlay explicitly l
 
 **Claim.** Clean builds from a git commit reproduce identical normalized package content digests and evaluation outputs without committed build artifacts or unpinned dependencies.
 
-**Evidence.** `test/assurance/reproducibility-escrow.test.ts`:
+**Evidence.** `test/assurance/reproducibility-escrow.test.ts` compiles and evaluates in a fresh
+subprocess under an alternate timezone and locale, reproducing the exact artifact hash, report hash,
+and byte length.
 
-- Confirms archive contents match `git ls-tree -r HEAD` with no `node_modules/`, `dist/`, `coverage/`, or `.tsbuildinfo` files.
-- Parses `tools/escrow-check.sh` and verifies every gate script exists in `package.json` and is invoked by CI.
-- Confirms all GitHub Actions workflows install with `--frozen-lockfile`.
-- Confirms dependencies use exact versions, `catalog:`, or `workspace:` (peer ranges remain flexible by contract).
-- Confirms every GitHub Action is pinned to a 40-character commit SHA and every job declares `timeout-minutes`.
-- Compiles and evaluates in a fresh subprocess under an alternate timezone and locale, reproducing the exact artifact hash, report hash, and byte length.
-
-The complete escrow build (`bash tools/escrow-check.sh`, run by `escrow-clean-build` in `.github/workflows/ci.yml`) performs two clean extractions, compares normalized content digests, verifies packed tarballs match every declared `exports` and `bin` path with no `workspace:`/`catalog:` specifiers, and executes all test gates.
+The complete escrow build (`bash tools/escrow-check.sh`, run by `escrow-clean-build` in
+`.github/workflows/ci.yml`) checks the tracked archive listing, performs two clean extractions,
+compares normalized content digests, verifies packed tarballs match every declared `exports` and
+`bin` path with no `workspace:`/`catalog:` specifiers, and runs `pnpm e2e:packed` against the packed
+consumer. The workflow audit and dependency-policy gates own the CI and dependency configuration;
+this Vitest suite does not read those files.
 
 **Not claimed.** Byte-for-byte identical `.tgz` archive headers across machines (tar timestamps and package manager metadata are excluded in favor of normalized content digests).
 

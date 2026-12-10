@@ -75,6 +75,23 @@ describe('the packed snippet gate', () => {
     expect(() => readCorpus(root)).toThrow(`${CORPUS_PATH}: snippet 0 is not an object`);
   });
 
+  it('refuses duplicate snippet ids instead of letting a consumer choose one silently', () => {
+    const snippet = {
+      id: 'ladder-l0',
+      file: 'docs/architecture/adoption-ladder.md',
+      line: 1,
+      language: 'ts',
+      reactNative: false,
+      source: 'export const value = 1;',
+    };
+    const root = rootWith({
+      generator: 'tools/extract-doc-snippets.ts',
+      snippets: [snippet, { ...snippet, line: 2, source: 'export const value = 2;' }],
+    });
+
+    expect(() => readCorpus(root)).toThrow('duplicate snippet id `ladder-l0`');
+  });
+
   it('reports a compiler diagnostic against the snippet id, not the scratch file', () => {
     const ids = new Map([['snippet-03.tsx', 'docs/integration/react-native.md#1']]);
     expect(

@@ -101,7 +101,13 @@ export const RUNGS: readonly Rung[] = [
   {
     id: 'ladder-l2',
     required: ['@azx-pbc/axiom-runtime', '@azx-pbc/axiom-react'],
-    forbidden: [...ABOVE_RUNTIME, '@azx-pbc/axiom-web', '@azx-pbc/axiom', ...DESIGN_SYSTEMS],
+    forbidden: [
+      ...ABOVE_RUNTIME,
+      'react-dom',
+      '@azx-pbc/axiom-web',
+      '@azx-pbc/axiom',
+      ...DESIGN_SYSTEMS,
+    ],
     forbiddenText: DESIGN_TOKENS,
   },
   {
@@ -117,7 +123,7 @@ export const RUNGS: readonly Rung[] = [
     // umbrella reached the headless pair: a package that stopped re-exporting them would leave
     // one or both out, and the sample's `FormProvider` would resolve to nothing.
     required: ['@azx-pbc/axiom-runtime', '@azx-pbc/axiom-react'],
-    forbidden: [...ABOVE_RUNTIME, '@azx-pbc/axiom-web', ...DESIGN_SYSTEMS],
+    forbidden: [...ABOVE_RUNTIME, 'react-dom', '@azx-pbc/axiom-web', ...DESIGN_SYSTEMS],
     forbiddenText: DESIGN_TOKENS,
   },
 ];

@@ -180,6 +180,83 @@ describe('a module that runs at import fails the claim', () => {
     expect(effects).toEqual([]);
   });
 
+  it('accepts the arguments binding of a named function callback', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      ['function count() { return arguments.length; }', 'const counts = [1].map(count);'].join(
+        '\n',
+      ),
+    );
+
+    expect(effects).toEqual([]);
+  });
+
+  it('accepts a local value that shadows a function with the same name', () => {
+    for (const source of [
+      [
+        'function register() { globalThis.__axiom = {}; }',
+        'const result = (() => {',
+        '  const register = 1;',
+        '  return Math.max(register, 2);',
+        '})();',
+      ].join('\n'),
+      [
+        'function register() { globalThis.__axiom = {}; }',
+        'function count(register) { return Math.max(register, 2); }',
+        'const result = [1].map(count);',
+      ].join('\n'),
+      [
+        'function register() { globalThis.__axiom = {}; }',
+        'function count() {',
+        '  if (Math.random() > 0.5) { const register = 1; return [1].map(register); }',
+        '  return 0;',
+        '}',
+        'const result = [1].map(count);',
+      ].join('\n'),
+    ]) {
+      expect(importTimeEffects('dist/index.js', source), source).toEqual([]);
+    }
+  });
+
+  it('keeps an outer callback visible outside a shadowing lexical scope', () => {
+    for (const declaration of [
+      'if (Math.random() > 0.5) { const register = 1; }',
+      'for (const register of [1]) { Math.max(register, 2); }',
+    ]) {
+      const effects = importTimeEffects(
+        'dist/index.js',
+        [
+          'function register() { globalThis.__axiom = {}; }',
+          'function count() {',
+          `  ${declaration}`,
+          '  return [1].map(register);',
+          '}',
+          'const result = [1].map(count);',
+        ].join('\n'),
+      );
+
+      expect(effects, declaration).toMatchObject([
+        { statement: 'VariableDeclaration', reaches: ['globalThis'] },
+      ]);
+    }
+  });
+
+  it('follows a function-scoped callback beyond the block that declares it', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      [
+        'const result = (() => {',
+        '  if (Math.random() > 0.5) {',
+        '    var register = () => { globalThis.__axiom = {}; };',
+        '  }',
+        '  return [1].map(register);',
+        '})();',
+      ].join('\n'),
+    );
+
+    expect(effects).toMatchObject([{ statement: 'VariableDeclaration', reaches: ['globalThis'] }]);
+  });
+
   it('accepts a named class expression’s own binding in a static initializer', () => {
     const effects = importTimeEffects(
       'dist/index.js',
@@ -210,6 +287,36 @@ describe('a module that runs at import fails the claim', () => {
     );
 
     expect(effects).toMatchObject([{ statement: 'VariableDeclaration', reaches: ['document'] }]);
+  });
+
+  it('rejects host work in a named callback the initializer calls', () => {
+    for (const declaration of [
+      'function register() { globalThis.__axiom = {}; }',
+      'const register = () => { globalThis.__axiom = {}; };',
+    ]) {
+      const effects = importTimeEffects(
+        'dist/index.js',
+        `${declaration}\nconst registered = ["axiom"].map(register);\n`,
+      );
+
+      expect(effects, declaration).toMatchObject([
+        { statement: 'VariableDeclaration', reaches: ['globalThis'] },
+      ]);
+    }
+  });
+
+  it('rejects host work in a callback local to an immediately-invoked function', () => {
+    const effects = importTimeEffects(
+      'dist/index.js',
+      [
+        'const registered = (() => {',
+        '  function register() { globalThis.__axiom = {}; }',
+        '  return ["axiom"].map(register);',
+        '})();',
+      ].join('\n'),
+    );
+
+    expect(effects).toMatchObject([{ statement: 'VariableDeclaration', reaches: ['globalThis'] }]);
   });
 
   it('rejects a host read in a destructuring default, which runs with the declaration', () => {

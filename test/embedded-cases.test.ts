@@ -5,12 +5,17 @@ import { compile, compileYaml, runEmbeddedVectors } from '@azx-pbc/axiom-compile
 import type { EmbeddedVector } from '@azx-pbc/axiom-compiler';
 
 /**
- * Every embedded test case in the repository holds when it is executed.
+ * Every embedded test case in the repository's authored documents holds when it is executed.
  *
  * `testCases` are evidence: `verifyPublishReadiness` runs them and a case that does not hold is a
  * gap, so a published document whose own example is wrong is worse than one with no example — it
  * teaches a reader a claim the engine refuses. Nothing executed those examples until this gate,
  * which is how `spec/metaschema/fixtures/schema.rich.json` carried four cases that had never held.
+ *
+ * The documents here are the JSON and YAML files under `spec/` and `examples/schemas`. A page
+ * under `docs/` is the documentation gate's input instead: `pnpm docs:check` executes the
+ * documents a page fences (`documentedCaseProblems` in `tools/extract-doc-examples.ts`), so this
+ * suite does not carry a second Markdown reader.
  *
  * The comparator is `runEmbeddedVectors`, the one `verifyPublishReadiness` uses, so this gate and
  * the publish gate cannot disagree about whether a case holds. A case is run at the tier it
@@ -19,8 +24,8 @@ import type { EmbeddedVector } from '@azx-pbc/axiom-compiler';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
-/** The roots that carry authored documents with embedded cases, as the publishing contract names them. */
-const ROOTS = ['spec/metaschema/fixtures', 'spec/corpus', 'examples/schemas', 'docs'] as const;
+/** The roots that carry authored documents with embedded cases. */
+const ROOTS = ['spec/metaschema/fixtures', 'spec/corpus', 'examples/schemas'] as const;
 
 /** Directories that never carry an authored document this gate should execute. */
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'build', '__pycache__', '.git']);
@@ -70,7 +75,7 @@ function sourceFiles(directory: string): readonly string[] {
       files.push(...sourceFiles(full));
       continue;
     }
-    if (!/\.(?:json|md|txt|yaml|yml)$/.test(entry.name)) continue;
+    if (!/\.(?:json|yaml|yml)$/.test(entry.name)) continue;
     if (!isToolConfig(full)) files.push(full);
   }
   return files;
@@ -85,35 +90,6 @@ interface EmbeddedDocument {
   readonly format: 'json' | 'yaml';
   /** The authored tree, when the source was JSON; a YAML document is inspected by the compiler. */
   readonly authored?: Record<string, unknown>;
-}
-
-/** One fenced block, with the language tag that says how it is read and the line it opens on. */
-interface Fence {
-  readonly language: string;
-  readonly body: string;
-  readonly line: number;
-}
-
-/** Every fenced block in one Markdown or text page. */
-function fences(text: string): readonly Fence[] {
-  const blocks: Fence[] = [];
-  let open: { readonly language: string; readonly line: number; body: string[] } | undefined;
-  for (const [index, line] of text.split('\n').entries()) {
-    if (open === undefined) {
-      const match = /^```([A-Za-z0-9_-]*)\s*$/.exec(line);
-      if (match !== null) {
-        open = { language: match[1] ?? '', line: index + 1, body: [] };
-      }
-      continue;
-    }
-    if (line.trim() === '```') {
-      blocks.push({ language: open.language, body: open.body.join('\n'), line: open.line });
-      open = undefined;
-      continue;
-    }
-    open.body.push(line);
-  }
-  return blocks;
 }
 
 /** The authored documents one JSON value contains, at the location each was found. */
@@ -150,30 +126,12 @@ function documentsInFile(file: string): readonly EmbeddedDocument[] {
   }
   if (file.endsWith('.yaml') || file.endsWith('.yml')) {
     // YAML is read through the compiler's own front door, so an anchored or aliased document is
-    // resolved by the reader a host uses. A page that never names a case is not an evidence page.
+    // resolved by the reader a host uses. A file that never names a case is not an evidence file.
     return /^\s*testCases\s*:/m.test(text)
       ? [{ where: relative, source: text, format: 'yaml' }]
       : [];
   }
-  const found: EmbeddedDocument[] = [];
-  for (const block of fences(text)) {
-    // `axiom-schema` wraps a document as `schema`; a plain `json` fence may be the document itself.
-    if (block.language !== 'json' && block.language !== 'axiom-schema') continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(block.body);
-    } catch {
-      continue;
-    }
-    const at = `${relative}:${String(block.line)}`;
-    const wrapped = isRecord(parsed) ? parsed['schema'] : undefined;
-    if (isAuthoredDocumentWithCases(wrapped)) {
-      found.push({ where: at, source: JSON.stringify(wrapped), format: 'json', authored: wrapped });
-    } else if (isAuthoredDocumentWithCases(parsed)) {
-      found.push({ where: at, source: JSON.stringify(parsed), format: 'json', authored: parsed });
-    }
-  }
-  return found;
+  return [];
 }
 
 /** Every authored document with embedded cases in the repository. */

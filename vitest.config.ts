@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { rootNativeExclusions } from './tools/native-coverage.js';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
@@ -138,18 +139,9 @@ export default defineConfig({
         // dedicated thresholds over these eleven modules, while the pure native modules
         // (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here. `capture.js` and
         // `display.js` are internal helpers reached only through mounted components, so they are
-        // measured in the device lane rather than this one.
-        'packages/native/dist/capture.js',
-        'packages/native/dist/configurator.js',
-        'packages/native/dist/controls.js',
-        'packages/native/dist/display.js',
-        'packages/native/dist/fields.js',
-        'packages/native/dist/host.js',
-        'packages/native/dist/input-chain.js',
-        'packages/native/dist/theme.js',
-        'packages/native/dist/render/layout.js',
-        'packages/native/dist/render/tree.js',
-        'packages/native/dist/render/viewport.js',
+        // measured in the device lane rather than this one. The list is `tools/native-coverage.ts`,
+        // which the device lane reads too, so the two lanes cannot disagree about the set.
+        ...rootNativeExclusions(),
       ],
       // Floors sit at least 1.5 points under the baseline measured on the 0.0.1 release tree
       // (2026-11-27), never lowered where an earlier floor was already tighter:

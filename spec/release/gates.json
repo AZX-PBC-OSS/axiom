@@ -37,6 +37,10 @@
       "escrow": false
     },
     {
+      "command": "pnpm dependencies:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm packages:check",
       "escrow": false
     },

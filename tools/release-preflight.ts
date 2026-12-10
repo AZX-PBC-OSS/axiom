@@ -198,8 +198,7 @@ function declaredStringConstant(text: string, name: string): string | undefined 
  *
  * `AXIOM_VERSION` is compiled into `dist/version.js` and ships inside the runtime tarball, so a
  * build reporting `0.0.1` while the manifests publish `0.0.2` is a published runtime that
- * contradicts its own package and every artifact stamp it admits. `test/release/manifest-lockstep
- * .test.ts` asserts the same agreement through the built `dist`; this reads the source, so the
+ * contradicts its own package and every artifact stamp it admits. This reads the source, so the
  * gate answers before anything is packed and names the file an operator has to edit. The constant
  * comes from the parsed declaration, not a text search: a comment naming a version is not a binding.
  */
@@ -240,6 +239,143 @@ export function reportedVersionProblems(root: string, tag: string): readonly str
 /** Every refusal that reads the checkout rather than the manifests: changelog and runtime. */
 export function checkoutProblems(root: string, tag: string): readonly string[] {
   return [...changelogProblems(root, tag), ...reportedVersionProblems(root, tag)];
+}
+
+/** The marker release-please rewrites the runtime's version constant through. */
+const RELEASE_PLEASE_MARKER = 'x-release-please-version';
+
+/** The release-please file that lists the manifests one bump must move together. */
+const RELEASE_PLEASE_CONFIG = 'release-please-config.json';
+
+/**
+ * The facts one release states once: one licence, one Node floor, and every manifest on the bump
+ * list.
+ *
+ * These are properties of the package set, not of a tag, so they are read from the checkout the
+ * release lane runs rather than from the tag. A manifest that left the bump list would publish an
+ * older version than its siblings (the next tag then disagrees with it, `releaseProblems` names
+ * it), and a `version.ts` without release-please's marker is a constant the next bump cannot move.
+ *
+ * @param root the repository root the release lane runs in
+ * @returns every way the package set disagrees with itself, empty when it is one release
+ */
+export function lockstepProblems(root: string): readonly string[] {
+  const read = (relative: string): string => readFileSync(path.join(root, relative), 'utf8');
+  try {
+    const rootLicence = read('LICENSE');
+    const problems: string[] = [];
+    const versions = new Set<string>();
+    for (const directory of RELEASE_DIRECTORIES) {
+      const relative = `packages/${directory}/package.json`;
+      const manifest: unknown = JSON.parse(read(relative));
+      if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+        problems.push(`${relative} is not an object`);
+        continue;
+      }
+      const record = manifest as Readonly<Record<string, unknown>>;
+      if (typeof record['version'] === 'string') versions.add(record['version']);
+      if (record['license'] !== 'MIT') {
+        problems.push(
+          `${relative} declares license ${JSON.stringify(record['license'] ?? null)}, not MIT`,
+        );
+      }
+      const engines = record['engines'];
+      const node =
+        typeof engines === 'object' && engines !== null
+          ? (engines as Readonly<Record<string, unknown>>)['node']
+          : undefined;
+      if (node !== '>=24') {
+        problems.push(
+          `${relative} declares engines.node ${JSON.stringify(node ?? null)}, not ">=24"`,
+        );
+      }
+      if (read(`packages/${directory}/LICENSE`) !== rootLicence) {
+        problems.push(`packages/${directory}/LICENSE is not the root licence text`);
+      }
+    }
+
+    const readObject = (relative: string): Readonly<Record<string, unknown>> | undefined => {
+      const parsed: unknown = JSON.parse(read(relative));
+      return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Readonly<Record<string, unknown>>)
+        : undefined;
+    };
+    const rootManifest = readObject('package.json');
+    if (rootManifest === undefined) {
+      problems.push('package.json is not an object');
+    } else if (rootManifest['license'] !== 'MIT') {
+      problems.push(
+        `package.json declares license ${JSON.stringify(rootManifest['license'] ?? null)}, not MIT`,
+      );
+    }
+    const releaseManifest = readObject('.release-please-manifest.json');
+    if (releaseManifest === undefined) {
+      problems.push('.release-please-manifest.json is not an object');
+    }
+    const expectedVersion = versions.size === 1 ? [...versions][0] : undefined;
+    if (expectedVersion !== undefined) {
+      if (rootManifest !== undefined && rootManifest['version'] !== expectedVersion) {
+        problems.push(
+          `the root package version ${String(rootManifest['version'])} does not match ${expectedVersion}`,
+        );
+      }
+      if (releaseManifest !== undefined && releaseManifest['.'] !== expectedVersion) {
+        problems.push(
+          `the release-please manifest version ${String(releaseManifest['.'])} does not match ${expectedVersion}`,
+        );
+      }
+    }
+
+    const config: unknown = JSON.parse(read(RELEASE_PLEASE_CONFIG));
+    const packages =
+      typeof config === 'object' && config !== null && !Array.isArray(config)
+        ? (config as Readonly<Record<string, unknown>>)['packages']
+        : undefined;
+    const rootPackage =
+      typeof packages === 'object' && packages !== null && !Array.isArray(packages)
+        ? (packages as Readonly<Record<string, unknown>>)['.']
+        : undefined;
+    const extraFiles =
+      typeof rootPackage === 'object' && rootPackage !== null && !Array.isArray(rootPackage)
+        ? (rootPackage as Readonly<Record<string, unknown>>)['extra-files']
+        : undefined;
+    if (!Array.isArray(extraFiles)) {
+      problems.push(`${RELEASE_PLEASE_CONFIG} states no extra-files for the root package`);
+    } else {
+      const listed = new Set(
+        extraFiles.flatMap((entry) => {
+          if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [];
+          const record = entry as Readonly<Record<string, unknown>>;
+          return record['type'] === 'json' && typeof record['path'] === 'string'
+            ? [`${record['path']}#${String(record['jsonpath'])}`]
+            : [];
+        }),
+      );
+      for (const directory of RELEASE_DIRECTORIES) {
+        const expected = `packages/${directory}/package.json#$.version`;
+        if (!listed.has(expected)) {
+          problems.push(`${RELEASE_PLEASE_CONFIG} does not bump ${expected}`);
+        }
+      }
+      const movesVersionSource = extraFiles.some((entry) => {
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
+        const record = entry as Readonly<Record<string, unknown>>;
+        return record['type'] === 'generic' && record['path'] === REPORTED_VERSION_SOURCE;
+      });
+      if (!movesVersionSource) {
+        problems.push(`${RELEASE_PLEASE_CONFIG} does not bump ${REPORTED_VERSION_SOURCE}`);
+      }
+    }
+    if (!read(REPORTED_VERSION_SOURCE).includes(RELEASE_PLEASE_MARKER)) {
+      problems.push(
+        `${REPORTED_VERSION_SOURCE} carries no ${RELEASE_PLEASE_MARKER} marker, so the next bump cannot rewrite its constant`,
+      );
+    }
+    return problems;
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    return [`the release's shared facts cannot be read: ${cause}`];
+  }
 }
 
 /**
@@ -366,7 +502,9 @@ if (isEntryPoint(import.meta.url)) {
       '',
       'Refuses a release the repository cannot honour, before the first upload:',
       '  the tag is v<semver>;',
-      '  every published package states that one version, in dependency order;',
+      '  every published package states that one version, one licence and one Node floor;',
+      '  the packages publish in dependency order;',
+      '  release-please bumps every manifest and the runtime version constant;',
       '  CHANGELOG.md carries exactly one heading naming that version;',
       '  packages/runtime/src/version.ts reports that version;',
       '  every sealed Expr v1 answer still matches the corpus;',
@@ -383,6 +521,7 @@ if (isEntryPoint(import.meta.url)) {
     const problems = [
       ...result.problems,
       ...checkoutProblems(root, tag),
+      ...lockstepProblems(root),
       ...(await answerLockProblems(root)),
       ...workingTreeProblems(root),
     ];

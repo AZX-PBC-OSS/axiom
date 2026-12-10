@@ -678,26 +678,8 @@ function javascriptFiles(directory: string): readonly string[] {
   return found;
 }
 
-describe('the documented adoption limits', () => {
-  it('states the supported ranges in docs/integration/adoption-limits.md', () => {
-    const page = readFileSync(
-      join(REPOSITORY_ROOT, 'docs', 'integration', 'adoption-limits.md'),
-      'utf8',
-    );
-    for (const statement of [
-      'TypeScript 5.0',
-      'Node 24',
-      'React 19',
-      'ESM-only',
-      'Hermes',
-      '@types/react',
-      'moduleResolution',
-    ]) {
-      expect(page).toContain(statement);
-    }
-  });
-
-  it('keeps the package names scoped and distinct from the unrelated `axiom` package', () => {
+describe('the published package names', () => {
+  it('keeps them scoped and distinct from the unrelated `axiom` package', () => {
     for (const directory of PACKAGE_DIRECTORIES) {
       const expected = directory === 'axiom' ? '@azx-pbc/axiom' : `@azx-pbc/axiom-${directory}`;
       expect(textAt(manifest(directory)['name'], `${directory} name`)).toBe(expected);

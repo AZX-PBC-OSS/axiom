@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,7 +7,6 @@ import {
   PACKAGE_DIRECTORIES,
   REPOSITORY_URL,
   ROOT,
-  documentedRuntimeDoors,
   doorProblems,
   entryDoors,
   entryTargets,
@@ -20,7 +19,6 @@ import {
   packedEntries,
   packedManifest,
   readText,
-  readmeOf,
   unresolvedTargets,
 } from './support.js';
 import type { PackageDirectory, PackageManifest } from './support.js';
@@ -112,22 +110,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  */
 const LICENCE_HOLDER = /Copyright \(c\) \d{4} ([^.\n]+)/u.exec(readText('LICENSE'))?.[1]?.trim();
 
-/** Every Markdown file under `docs`, plus the root and package READMEs. */
-function documentationFiles(): readonly string[] {
-  const found: string[] = ['README.md'];
-  const walk = (relative: string): void => {
-    for (const entry of readdirSync(path.join(ROOT, relative), { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
-      const file = path.join(relative, entry.name);
-      if (entry.isDirectory()) walk(file);
-      else if (entry.name.endsWith('.md')) found.push(file);
-    }
-  };
-  walk('docs');
-  for (const directory of PACKAGE_DIRECTORIES) found.push(`packages/${directory}/README.md`);
-  return found;
-}
-
 /** The metadata npm adds to every tarball: the only members allowed outside `dist/`. */
 const ARCHIVE_METADATA: readonly string[] = ['package.json', 'README.md', 'LICENSE'];
 
@@ -180,69 +162,6 @@ function archiveShapeProblems(entries: readonly string[]): readonly string[] {
     if (!scripts.has(script)) problems.push(`${declaration}: no JavaScript beside it`);
   }
   return problems;
-}
-
-/**
- * Every Markdown target in one README that names a file rather than a page on the web.
- *
- * Inline links, images and link definitions share the spelling `](target)`, so one pass reads all
- * three. A target with a scheme (`https:`, `mailto:`) is somebody else's page, and a target that
- * is only a fragment names this document; both are excluded, and what remains is a path relative
- * to the README file.
- */
-function fileTargetsIn(readme: string): readonly string[] {
-  const targets: string[] = [];
-  for (const pattern of [/\]\(([^)\s]+)/gu, /^\[[^\]]+\]:\s*(\S+)/gmu]) {
-    for (const match of readme.matchAll(pattern)) {
-      const target = match[1];
-      if (target === undefined) continue;
-      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu.test(target)) continue;
-      targets.push(target);
-    }
-  }
-  return [...new Set(targets)];
-}
-
-/**
- * The README links that leave the tarball, as `<link>: <reason>`.
- *
- * The registry renders a README with no repository checkout behind it, so `../../spec/semantics/`
- * resolves against the package page and leads nowhere. A link to a file the tarball carries
- * (`./LICENSE`) is fine and so is an absolute URL; everything else is rewritten to the repository
- * URL, because the documentation is a reason someone adopts the package and a dead link is a
- * reason they do not.
- */
-function readmeLinkProblems(directory: PackageDirectory): readonly string[] {
-  const entries = new Set(packedEntries(directory));
-  const problems: string[] = [];
-  for (const target of fileTargetsIn(readmeOf(directory))) {
-    const file = target.split('#')[0]?.split('?')[0] ?? '';
-    // The README sits at `packages/<directory>/README.md`, so a relative target resolves from
-    // there; a target that climbs out of the package is exactly the case this test is for.
-    const resolved = path.posix.normalize(path.posix.join(directory, file));
-    if (!entries.has(resolved)) problems.push(`${target}: not in the tarball`);
-  }
-  return problems;
-}
-
-/** Every package subpath a document imports, as `<package directory> <door>`. */
-function documentedSubpathEntries(): readonly string[] {
-  // These are prose documents: the claim is that each published import a page spells resolves, so
-  // the page's own text is the artifact being checked, not a structure inferred from it.
-  const entries: string[] = [];
-  for (const file of documentationFiles()) {
-    // A package directory may carry a hyphen (`form-builder`), so the segment is a run of
-    // lower-case letters and hyphens; without that the new package's documented doors were
-    // invisible to this gate.
-    for (const match of readText(file).matchAll(
-      /@azx-pbc\/axiom-([a-z][a-z-]*)\/([A-Za-z0-9._/-]+)/g,
-    )) {
-      const [, directory, subpath] = match;
-      if (directory === undefined || subpath === undefined) continue;
-      entries.push(`${directory}\t./${subpath}`);
-    }
-  }
-  return [...new Set(entries)].sort();
 }
 
 describe('the packaged manifests', () => {
@@ -380,7 +299,7 @@ describe('the packaged manifests', () => {
     HANG_GUARD_MS,
   );
 
-  it('declare the Node range a host must provide, and state the same range in the README', () => {
+  it('declare the Node range a host must provide', () => {
     const rootFloor = Number.parseInt(
       (manifestAt('package.json').engines?.node ?? '').replace(/\D/g, ''),
       10,
@@ -396,37 +315,9 @@ describe('the packaged manifests', () => {
 
       // A package that asked for more than the repository builds on would be untestable here.
       expect(Number.parseInt(node.replace(/\D/g, ''), 10)).toBeLessThanOrEqual(rootFloor);
-      expect(readmeOf(directory)).toContain(`Node \`${node}\``);
     }
     // All eight packages that publish one version must also publish one runtime floor.
     expect([...ranges]).toEqual(['>=24']);
-  });
-
-  it(
-    'publishes README links a reader on the registry can follow',
-    () => {
-      for (const directory of PACKAGE_DIRECTORIES) {
-        expect(readmeLinkProblems(directory), directory).toEqual([]);
-      }
-    },
-    HANG_GUARD_MS,
-  );
-
-  it('names one repository account, in every shipped link', () => {
-    // The account name is public metadata a reader clicks, and it lived in sixteen places at once.
-    // One origin, spelled once, is the only version that cannot half-move: a README that names a
-    // different account than its manifest is a fork's leftover.
-    const origin = new URL(REPOSITORY_URL);
-    const prefix = `${origin.origin}${origin.pathname}`;
-    const links = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/gu;
-
-    for (const directory of PACKAGE_DIRECTORIES) {
-      for (const text of [readmeOf(directory), JSON.stringify(manifestOf(directory))]) {
-        for (const match of text.matchAll(links)) {
-          expect(match[0].startsWith(prefix), `${directory}: ${match[0]}`).toBe(true);
-        }
-      }
-    }
   });
 
   it('publish exactly the documented doors, and only files under dist', () => {
@@ -462,32 +353,6 @@ describe('the packaged manifests', () => {
       expect(manifest.exports?.[MANIFEST_DOOR]).toBe('./package.json');
       expect(packedEntries(directory)).toContain('package.json');
     }
-  });
-
-  it('documents the runtime doors it publishes, and no others', () => {
-    const runtime = manifestOf('runtime');
-    const documented = documentedRuntimeDoors(readmeOf('runtime'));
-
-    expect(documented).toEqual(EXPECTED_DOORS.runtime);
-    expect(entryDoors(runtime)).toEqual(documented);
-  });
-
-  it('imports only published doors across the documentation', () => {
-    const entries = documentedSubpathEntries().map((entry) => {
-      const [directory, door] = entry.split('\t');
-      if (directory === undefined || door === undefined) throw new Error(`bad entry ${entry}`);
-      return { directory, door };
-    });
-    const unresolved = entries.filter(
-      ({ directory, door }) =>
-        !PACKAGE_DIRECTORIES.includes(directory as PackageDirectory) ||
-        !entryDoors(manifestOf(directory as PackageDirectory)).includes(door),
-    );
-
-    // Every documented subpath must resolve to a published export door so renamed or removed doors
-    // cannot leave documentation imports broken.
-    expect(entries.length).toBeGreaterThan(0);
-    expect(unresolved).toEqual([]);
   });
 
   it(
@@ -569,7 +434,11 @@ describe('the packaged manifests', () => {
 
       expect(compiler.bin).toEqual({ 'axiom-cli': './dist/cli.js' });
       expect(packedEntries('compiler')).toContain('dist/cli.js');
-      expect(readText('packages/compiler/src/cli.ts').startsWith('#!/usr/bin/env node')).toBe(true);
+      // The shebang matters on the emitted entry, not in the source: it is what makes the
+      // published `bin` runnable when a host installs the tarball.
+      expect(readText('packages/compiler/dist/cli.js').startsWith('#!/usr/bin/env node')).toBe(
+        true,
+      );
     },
     HANG_GUARD_MS,
   );
@@ -608,7 +477,7 @@ describe('planted packaging defects', () => {
 
     // The count is the seductive check: a rename keeps it, so only the exact door list can fail.
     expect(entryDoors(renamed)).toHaveLength(EXPECTED_DOORS.runtime.length);
-    expect(doorProblems(renamed, documentedRuntimeDoors(readmeOf('runtime')))).toEqual([
+    expect(doorProblems(renamed, EXPECTED_DOORS.runtime)).toEqual([
       'documented door ./lookup is not in the exports map',
       'published door ./lookups is not documented',
     ]);

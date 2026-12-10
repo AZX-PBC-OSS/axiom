@@ -231,3 +231,13 @@ naming the package and file when a module's recorded `sourcesContent` no longer 
 on disk. `pnpm dist:check` runs the same freshness check as a standalone script, and
 `tools/packed-e2e.ts` applies it before packing the tarballs. Resolution for public-surface suites
 stays through the exports map, so the gate is freshness rather than an alias to source.
+
+A test verifies behaviour or a public contract, never repository text. Static invariants belong to
+the static toolchain — `pnpm lint`, `pnpm typecheck`, `pnpm architecture:check`, `pnpm deadcode:check`
+— and documentation accuracy to `pnpm docs:check` (relative links, images, heading anchors, the
+generated pages, the cases a documenting page states, and the shipped package READMEs) and
+`pnpm docs:snippets:check` (every documented snippet compiles against the packed
+tarballs and the README quickstart prints its documented line). A suite that reads a guide, scrapes a
+threshold or table out of Markdown, or scans sources for a naming or style convention is a meta-test:
+rewording the page turns it red while deleting the behaviour it claims to protect leaves it green,
+and the tool that already reads those bytes owns the check.

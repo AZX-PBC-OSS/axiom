@@ -132,6 +132,7 @@ export function readCorpus(root: string): SnippetCorpus {
   if (!Array.isArray(snippets) || snippets.length === 0) {
     throw new Error(`${CORPUS_PATH}: names no snippets; run \`pnpm docs:gen\``);
   }
+  const ids = new Set<string>();
   for (const [index, value] of snippets.entries()) {
     const where = `${CORPUS_PATH}: snippet ${String(index)}`;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -139,6 +140,10 @@ export function readCorpus(root: string): SnippetCorpus {
     }
     const entry = value as Partial<Record<keyof DocSnippet, unknown>>;
     if (typeof entry.id !== 'string' || entry.id === '') throw new Error(`${where} has no id`);
+    if (ids.has(entry.id)) {
+      throw new Error(`${where} has duplicate snippet id \`${entry.id}\`; ids must be unique`);
+    }
+    ids.add(entry.id);
     if (typeof entry.file !== 'string') throw new Error(`${where} names no page`);
     if (typeof entry.line !== 'number') throw new Error(`${where} names no line`);
     if (entry.language !== 'ts' && entry.language !== 'tsx') {

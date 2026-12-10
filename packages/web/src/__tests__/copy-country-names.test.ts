@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   RELEASE_ICU,
   RELEASE_NODE,
@@ -77,8 +77,23 @@ describe('the vendored region names', () => {
     }
   });
 
-  it('never reads a host formatter from the shipped module', () => {
-    expect(COMMITTED).not.toMatch(/\bIntl\b/u);
+  it('paints region names without reading a host formatter', async () => {
+    // The vendored table is the contract, so a device's ICU release decides nothing. Poison the
+    // host's `Intl` and load the copy port afresh: a display-names formatter built at module
+    // scope or inside the lookup would throw instead of quietly agreeing with this runner's ICU.
+    const poisoned = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('the shipped copy port read the host Intl');
+        },
+      },
+    );
+    vi.stubGlobal('Intl', poisoned);
+    vi.resetModules();
+    const fresh: typeof import('../copy.js') = await import('../copy.js');
+    expect(fresh.formCopy('de').countryName('DE')).toBe('Deutschland');
+    expect(fresh.formCopy('de').countryName('ZZ')).toBe('ZZ');
   });
 
   it.each([...COUNTRY_NAME_LOCALES])('%s names three regions through the copy port', (locale) => {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { auditPages } from '../../tools/check-docs-links.js';
+import {
+  auditPages,
+  documentedDoorProblems,
+  packageReadmeProblems,
+} from '../../tools/check-docs-links.js';
 import type { DocPage, DocTree } from '../../tools/check-docs-links.js';
 
 /**
@@ -241,5 +245,128 @@ describe('the documentation link gate', () => {
       { path: 'docs/100%.md', text: '# Percent\n' },
     );
     expect(result.problems).toEqual([]);
+  });
+});
+
+describe('the published doors a page names', () => {
+  /** A tree holding the pages plus one package manifest, so a door resolves like it would. */
+  function withManifest(pages: readonly DocPage[], manifest: unknown): ReturnType<typeof treeOf> {
+    return treeOf([
+      ...pages,
+      { path: 'packages/runtime/package.json', text: JSON.stringify(manifest) },
+    ]);
+  }
+
+  const MANIFEST = {
+    name: '@azx-pbc/axiom-runtime',
+    exports: { '.': './dist/index.js', './evaluate': './dist/evaluate.js' },
+  };
+
+  it('accepts every door the manifest exports, and a root import', () => {
+    const pages = [
+      {
+        path: 'docs/guide.md',
+        text: 'Import `@azx-pbc/axiom-runtime/evaluate` or `@azx-pbc/axiom-runtime`.',
+      },
+    ];
+    expect(documentedDoorProblems(pages, withManifest(pages, MANIFEST))).toEqual([]);
+  });
+
+  it('refuses a subpath the manifest does not export, and a package that does not exist', () => {
+    const pages = [
+      {
+        path: 'docs/guide.md',
+        text: 'Import `@azx-pbc/axiom-runtime/evaluateExpr`, and `@azx-pbc/axiom-nowhere/x`.',
+      },
+    ];
+    expect(documentedDoorProblems(pages, withManifest(pages, MANIFEST))).toEqual([
+      'docs/guide.md names @azx-pbc/axiom-runtime/evaluateExpr, which the manifest does not export',
+      'docs/guide.md names @azx-pbc/axiom-nowhere, which is not a published package',
+    ]);
+  });
+});
+
+describe('the claims a published README makes', () => {
+  const README_PATH = 'packages/runtime/README.md';
+
+  const MANIFEST = {
+    name: '@azx-pbc/axiom-runtime',
+    repository: { type: 'git', url: 'git+https://github.com/AZX-PBC-OSS/axiom.git' },
+    engines: { node: '>=24' },
+    exports: { '.': './dist/index.js', './evaluate': './dist/evaluate.js' },
+  };
+
+  const COMPLETE = [
+    '# Runtime',
+    '',
+    'Requires Node `>=24`.',
+    '',
+    'Every door is an `exports` entry of the manifest: `.`, `./evaluate`.',
+    '',
+    'See [the guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/guide.md) and',
+    '[the licence](./LICENSE).',
+    '',
+  ].join('\n');
+
+  function refusalsOf(readme: string): readonly string[] {
+    return packageReadmeProblems(
+      [{ path: README_PATH, text: readme }],
+      treeOf([
+        { path: README_PATH, text: readme },
+        { path: 'packages/runtime/package.json', text: JSON.stringify(MANIFEST) },
+        { path: 'packages/runtime/LICENSE', text: 'MIT\n' },
+      ]),
+    );
+  }
+
+  it('accepts a README whose links ship, whose account is the manifest\u2019s and whose claims are complete', () => {
+    expect(refusalsOf(COMPLETE)).toEqual([]);
+  });
+
+  it('refuses a relative link the tarball does not carry', () => {
+    expect(refusalsOf(`${COMPLETE}[the page](../../docs/guide.md).\n`)).toEqual([
+      `${README_PATH} links ../../docs/guide.md, which the tarball does not ship`,
+    ]);
+    expect(refusalsOf(`${COMPLETE}[the source](./src/index.ts).\n`)).toEqual([
+      `${README_PATH} links ./src/index.ts, which the tarball does not ship`,
+    ]);
+    expect(refusalsOf(`${COMPLETE}[missing](./dist/missing.js).\n`)).toEqual([
+      `${README_PATH} links ./dist/missing.js, which the tarball does not ship`,
+    ]);
+  });
+
+  it('refuses a link that names a different repository account', () => {
+    expect(refusalsOf(`${COMPLETE}[a fork](https://github.com/someone-else/axiom).\n`)).toEqual([
+      `${README_PATH} links https://github.com/someone-else/axiom, which is not https://github.com/AZX-PBC-OSS/axiom`,
+    ]);
+    expect(refusalsOf(`${COMPLETE}[a fork](https://github.com/AZX-PBC-OSS/axiom-fork).\n`)).toEqual(
+      [
+        `${README_PATH} links https://github.com/AZX-PBC-OSS/axiom-fork, which is not https://github.com/AZX-PBC-OSS/axiom`,
+      ],
+    );
+  });
+
+  it('refuses a README that states a different Node range than its manifest', () => {
+    expect(refusalsOf(COMPLETE.replace('Node `>=24`', 'Node `>=22`'))).toEqual([
+      `${README_PATH} does not state the Node range Node \`>=24\` its manifest declares`,
+    ]);
+  });
+
+  it('refuses an inventory that claims every door and omits one', () => {
+    const renamed = COMPLETE.replace('`.`, `./evaluate`', '`./lookups`');
+
+    expect(refusalsOf(renamed)).toEqual([
+      `${README_PATH} states every door but omits the published door .`,
+      `${README_PATH} states every door but omits the published door ./evaluate`,
+      `${README_PATH} states every door but lists ./lookups, which the manifest does not export`,
+    ]);
+  });
+
+  it('refuses an inventory that names a door the manifest does not export', () => {
+    const renamed = COMPLETE.replace('`.`, `./evaluate`', '`.`, `./evaluate`, `./lookups`');
+
+    expect(refusalsOf(renamed)).toEqual([
+      `${README_PATH} states every door but lists ./lookups, which the manifest does not export`,
+    ]);
   });
 });
