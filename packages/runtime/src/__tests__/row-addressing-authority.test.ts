@@ -11,6 +11,7 @@ import type {
 import {
   addressingOf,
   addressingOfItems,
+  addressingOfReadRows,
   arrayDeclarations,
   rowKeyOfItem,
 } from '../../dist/eval/addressing.js';
@@ -438,6 +439,34 @@ describe('the required fold answers with the addressing it was given', () => {
     expect(state.fields.find((field) => field.fieldId === 'f_qty')?.missingRequired).toBe(
       'satisfied',
     );
+  });
+
+  it('restricts addressingOfReadRows to natural-key arrays with matching row-key lengths', () => {
+    const natural = arrayFieldOf('natural');
+    const assigned = arrayFieldOf('assigned');
+    const value = arrayFieldOf('value');
+
+    expect(addressingOfReadRows(natural, [{ f_qty: 1 }, { f_qty: 2 }], ['k1', 'k2'])).toEqual({
+      outcome: 'addressed',
+      mode: 'natural',
+      identityFieldId: 'f_key',
+      rows: [
+        { rowKey: 'k1', item: { f_qty: 1 } },
+        { rowKey: 'k2', item: { f_qty: 2 } },
+      ],
+    });
+    expect(addressingOfReadRows(assigned, [{ f_qty: 1 }], ['id1'])).toEqual({
+      outcome: 'unsupported',
+      reason: 'unreconciled',
+    });
+    expect(addressingOfReadRows(value, ['a'], ['a'])).toEqual({
+      outcome: 'unsupported',
+      reason: 'unreconciled',
+    });
+    expect(addressingOfReadRows(natural, [{ f_qty: 1 }], ['k1', 'k2'])).toEqual({
+      outcome: 'unsupported',
+      reason: 'unreconciled',
+    });
   });
 });
 

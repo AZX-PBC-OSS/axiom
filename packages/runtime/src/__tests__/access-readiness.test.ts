@@ -1360,6 +1360,138 @@ describe('a sibling or a container does not inherit another binding refusal', ()
     expect(JSON.stringify(hiddenRow)).not.toContain(secretKey);
   });
 
+  it.each([
+    {
+      label: 'server-owned DEFERRED computed cell',
+      rules: [
+        {
+          ruleId: 'r_compute_note',
+          kind: 'compute' as const,
+          scope: 'item' as const,
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'server' as const,
+          expr: string('computed'),
+        },
+        itemRule('r_row_required', 'required', 'f_note', TRUE),
+      ],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 1 },
+      targetFieldId: 'f_note',
+      expectedVerdict: 'UNDETERMINED' as const,
+      expectedDeferred: true,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 1,
+    },
+    {
+      label: 'UNKNOWN client computed cell',
+      rules: [
+        {
+          ruleId: 'r_compute_note',
+          kind: 'compute' as const,
+          scope: 'item' as const,
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'client' as const,
+          expr: path('$it.f_qty'),
+        },
+        itemRule('r_row_required', 'required', 'f_note', TRUE),
+      ],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      targetFieldId: 'f_note',
+      expectedVerdict: 'UNDETERMINED' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 1,
+    },
+    {
+      label: 'row-redacted required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      redacted: [{ fieldId: 'f_qty', rowKey: 'SECRET-PARITY-991' }],
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: true,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'missing required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991' },
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'BLOCKED' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 1,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'present required cell',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 3 },
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+    {
+      label: 'unreadable write_only populated cell (presence metadata)',
+      rules: [itemRule('r_row_required', 'required', 'f_qty', TRUE)],
+      row: { f_row_key: 'SECRET-PARITY-991', f_qty: 3 },
+      memberAccess: 'write_only' as const,
+      targetFieldId: 'f_qty',
+      expectedVerdict: 'SUBMIT' as const,
+      expectedDeferred: false,
+      expectedBlockerCount: 0,
+      expectedUndeterminedCount: 0,
+    },
+  ])(
+    'matches addressed and unaddressed readiness for $label without disclosing unquotable keys',
+    ({
+      rules,
+      row,
+      redacted,
+      memberAccess,
+      targetFieldId,
+      expectedVerdict,
+      expectedDeferred,
+      expectedBlockerCount,
+      expectedUndeterminedCount,
+    }) => {
+      const secretKey = row.f_row_key;
+      const compiled = schema(ROW_FIELDS, rules);
+      const addressedOverlay = overlayOf(
+        memberAccess === undefined ? {} : { [targetFieldId]: memberAccess },
+      );
+      const unaddressedOverlay = overlayOf({
+        f_row_key: 'masked',
+        ...(memberAccess === undefined ? {} : { [targetFieldId]: memberAccess }),
+      });
+
+      const addressed = describeFormState(compiled, {
+        values: { f_rows: [row] },
+        overlay: addressedOverlay,
+        ...(redacted === undefined ? {} : { redacted }),
+      });
+      const unaddressed = describeFormState(compiled, {
+        values: { f_rows: [row] },
+        overlay: unaddressedOverlay,
+        ...(redacted === undefined ? {} : { redacted }),
+      });
+
+      expect(addressed.verdict).toBe(expectedVerdict);
+      expect(addressed.hasDeferredChecks).toBe(expectedDeferred);
+      expect(addressed.blockers).toHaveLength(expectedBlockerCount);
+      expect(addressed.undeterminedChecks).toHaveLength(expectedUndeterminedCount);
+
+      expect(unaddressed.verdict).toBe(addressed.verdict);
+      expect(unaddressed.hasDeferredChecks).toBe(addressed.hasDeferredChecks);
+      expect(unaddressed.blockers).toHaveLength(addressed.blockers.length);
+      expect(unaddressed.undeterminedChecks).toHaveLength(addressed.undeterminedChecks.length);
+      expect(JSON.stringify(unaddressed)).not.toContain(secretKey);
+    },
+  );
+
   it('blocks on a later row failure when no natural key may be stated', () => {
     const compiled = schema(ROW_FIELDS, [
       itemRule('r_row_check', 'validate', 'f_qty', compare('>', path('$it.f_qty'), integer(0))),

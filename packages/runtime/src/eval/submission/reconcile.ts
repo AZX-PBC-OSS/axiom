@@ -14,8 +14,10 @@ import type {
 import { rowKeyToken, rowKeyValue } from '../../model/wire.js';
 import { fieldKey, permitsReadOf, resolveProjectedAccess } from '../access/projection.js';
 import type { AccessWindow } from '../access/window.js';
-import { permitsUserWrite, writeRefusalRepair } from '../access/write.js';
+import { writeRefusalRepair } from '../access/write.js';
 import { arrayDeclarations, assignedRowKeyOf, declarationOf, rowKeyOfItem } from '../addressing.js';
+import { accessLockReason, protectedMemberReason } from './protected.js';
+import type { ProtectedLockReason } from './protected.js';
 import { bindingOf, statedRowRef, writeCause } from './refusals.js';
 import type { SubmissionRefusal } from './refusals.js';
 import { heldRowEntryScope, heldRowFieldScope } from './writes.js';
@@ -154,47 +156,6 @@ export function parseBodyRowManifest(
   return manifest;
 }
 
-/** Why a held binding cannot be modified, cleared, or dropped by a user submission. */
-type ProtectedLockReason = 'redacted' | 'signature' | 'write_only_held' | 'access';
-
-/**
- * Why a held binding is locked against this session, or `undefined` when it is the session's to
- * read and write.
- *
- * Access is resolved once and read for both answers. A `write_only` binding permits a user write
- * (`[ACCESS-1.2.1]`) but delivers nothing until this session writes it, so clearing or replacing
- * it would destroy the server's value for a claim the client cannot see. The delivery read is the
- * projection's own answer, never the window's `mayRead`: `allowMaskedRead` lifts a mask for a rule
- * read and must not widen what a submission may destroy.
- */
-function accessLockReason(
-  ref: FieldRef,
-  accessWindow: AccessWindow,
-  writeAuthority: WriteAuthority,
-): Exclude<ProtectedLockReason, 'signature'> | undefined {
-  if (accessWindow.isRedacted(ref)) return 'redacted';
-  const access = resolveProjectedAccess(
-    writeAuthority.projection,
-    ref,
-    writeAuthority.sessionWrites,
-  );
-  if (!permitsUserWrite(access)) return 'access';
-  return permitsReadOf(access, fieldKey(ref), writeAuthority.sessionWrites)
-    ? undefined
-    : 'write_only_held';
-}
-
-/** Why a held member is protected from user modification or destruction, or `undefined`. */
-function protectedMemberReason(
-  field: CompiledField,
-  ref: FieldRef,
-  accessWindow: AccessWindow,
-  writeAuthority: WriteAuthority,
-): ProtectedLockReason | undefined {
-  if (field.primitive === 'signature_ref') return 'signature';
-  return accessLockReason(ref, accessWindow, writeAuthority);
-}
-
 /**
  * Why a held row is non-writable or withheld from the principal's `writableOnly` body, or `undefined`.
  *
@@ -208,7 +169,12 @@ function lockedHeldRowReason(
   accessWindow: AccessWindow,
   writeAuthority: WriteAuthority,
 ): ProtectedLockReason | undefined {
-  return accessLockReason({ fieldId, rowKey }, accessWindow, writeAuthority);
+  return accessLockReason(
+    { fieldId, rowKey },
+    writeAuthority.projection,
+    (target) => accessWindow.isRedacted(target),
+    writeAuthority.sessionWrites,
+  );
 }
 
 /**
@@ -352,7 +318,13 @@ function findProtectedDescendant(
     if (heldValue === undefined) continue;
     const memberRef = refFor(member.fieldId, rowKey);
     const memberPath = `${path}.${member.fieldId}`;
-    const lockReason = protectedMemberReason(member, memberRef, accessWindow, writeAuthority);
+    const lockReason = protectedMemberReason(
+      member,
+      memberRef,
+      writeAuthority.projection,
+      (target) => accessWindow.isRedacted(target),
+      writeAuthority.sessionWrites,
+    );
     if (lockReason !== undefined) {
       return accessDeniedRefusal(
         memberRef,

@@ -68,15 +68,24 @@ writable answers using declaration-aware merging:
 
 - **Top-level fields and explicit clears:** Omitted top-level keys preserve their held values, so
   rules that read a `read_only` field see the server's stored value. Explicit `null` clears a
-  field unless protected held content cannot survive: clearing a `record` that holds a populated
-  non-writable or redacted descendant, or clearing an `array` with a non-writable row or a row
-  holding a populated non-writable descendant, fails with `ACCESS_DENIED`.
-- **Nested `record` containers:** Records merge member-wise recursively, keeping non-writable held
-  members intact while applying writable client edits to sibling members.
-- **Record `array` containers:** Rows reconcile by natural key or assigned row ID. Non-writable
-  held rows stay preserved in predecessor-anchored order relative to surviving held rows, matched
-  rows merge member-wise to preserve non-writable row members, and omitting a writable held row
-  that contains a populated non-writable or redacted member fails with `ACCESS_DENIED`.
+  field unless protected held content cannot survive: clearing (`null`) a `record` or `array`, or
+  replacing a scalar or value array with `[]`, fails with `ACCESS_DENIED` whenever a held
+  non-writable, redacted, `signature_ref`, or unattested `write_only` descendant or element
+  cannot survive. Intentional destructive clears over held `write_only` descendants require exact
+  wire-typed descendant references in `authority.sessionWrites` (a container-only snapshot is not
+  sufficient).
+- **Nested `record` containers:** Records merge member-wise recursively, keeping non-writable,
+  redacted, and unattested `write_only` held members intact while applying writable client edits
+  to sibling members.
+- **Record `array` containers:** Rows reconcile by natural key or assigned row ID. Omitting a
+  held keyed row that is non-writable, whose populated direct members are all withheld, or whose
+  natural key is non-readable preserves it in predecessor-anchored order (and in the reconciled
+  assigned `rowManifest`) rather than treating omission as a deletion proposal. Matched rows
+  merge member-wise to preserve protected row members. Omitting a visible writable held row that
+  contains a populated protected (`non-writable`, `redacted`, `signature_ref`, or unattested
+  `write_only`) descendant fails with `ACCESS_DENIED` unless every held `write_only` descendant
+  is attested with its exact wire-typed reference in `authority.sessionWrites` and no other lock
+  remains.
 - **Structural edits on assigned arrays (`body.rowManifest`):** Pass the server's persisted
   assigned-row manifest in `options.identity`. For structural edits (adding, removing, or
   reordering rows) on top-level `assigned` record arrays, clients can include an optional

@@ -112,6 +112,84 @@ describe('the export-aligned row identity never states a key policy forbids', ()
     expect(stripped.withheld).toEqual([]);
   });
 
+  it.each<{
+    readonly label: string;
+    readonly compiled: CompiledSchema;
+    readonly input: EvaluationInput;
+    readonly values: Readonly<Record<string, unknown>>;
+  }>([
+    {
+      label: 'masked key column',
+      compiled: NATURAL,
+      input: { values: { f_rows: [{ f_cell: 'one' }] }, overlay: mask('f_key') },
+      values: {},
+    },
+    {
+      label: 'write_only key column',
+      compiled: NATURAL,
+      input: {
+        values: { f_rows: [{ f_cell: 'one' }] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_key', access: 'write_only' }],
+        },
+      },
+      values: {},
+    },
+    {
+      label: 'hidden key column',
+      compiled: NATURAL,
+      input: {
+        values: { f_rows: [{ f_cell: 'one' }] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_key', access: 'hidden' }],
+        },
+      },
+      values: {},
+    },
+    {
+      label: 'hidden key column with onHide exclude',
+      compiled: {
+        ...NATURAL,
+        onHide: 'exclude',
+        fields: [
+          ...NATURAL_FIELDS,
+          { fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' },
+        ],
+        rules: [
+          {
+            ruleId: 'r_show_key',
+            kind: 'visible',
+            scope: 'field',
+            fieldId: 'f_key',
+            evaluateOn: 'client',
+            expr: { kind: 'path', path: 'f_show' },
+          },
+        ],
+      },
+      input: {
+        values: { f_show: false, f_rows: [{ f_cell: 'one' }] },
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+      values: { f_show: false },
+    },
+  ])(
+    'withholds a host-stripped natural-key array under writableOnly for $label',
+    ({ compiled, input, values }) => {
+      const result = tryExportSubmission(compiled, input, {}, { writableOnly: true });
+      expect(result).toEqual({
+        ok: true,
+        values,
+        rowManifest: {},
+        rowIdentity: {},
+        withheld: ['f_rows'],
+      });
+    },
+  );
+
   it('withholds the one row whose own key member policy withholds', () => {
     const result = tryExportSubmission(NATURAL, {
       values: {

@@ -615,7 +615,8 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
 
   /** Whether an array declaration directly encloses any row-scoped redaction. */
   hasRowRedactions(fieldId: string): boolean {
-    return windowRowRedactedArrays(this.access)?.has(fieldId) === true;
+    const arrays = windowRowRedactedArrays(this.access);
+    return arrays === undefined ? true : arrays.has(fieldId);
   }
 
   recordDenied(fieldId: string, rowKey?: string | number): void {

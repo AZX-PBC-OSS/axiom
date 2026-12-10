@@ -1,4 +1,3 @@
-import { DEFERRED } from '../../model/types.js';
 import type {
   CompiledField,
   FieldRef,
@@ -18,10 +17,9 @@ import { diagnosticDoc } from '../../expr/diagnostics.js';
 import { meetAccess } from '../access/overlay.js';
 import { fieldKey } from '../access/projection.js';
 import { declarationOf, rowKeyOfItem } from '../addressing.js';
-import type { Presence } from '../expr/value.js';
 import { gateOutcome } from '../gate.js';
 import type { GateVerdict } from '../gate.js';
-import { rawAt, readValueAt, requiredStatus } from './field-state.js';
+import { presenceOfBinding, rawAt, readValueAt, requiredStatus } from './field-state.js';
 import type {
   DecimalScale,
   DerivedRules,
@@ -1554,9 +1552,7 @@ function unaddressedItemRequirements(
     let rows: readonly unknown[] | undefined;
     if (ownComputed !== undefined) {
       if (ownComputed.kind === 'undetermined') {
-        if (ownComputed.sentinel === DEFERRED) {
-          hasDeferred = true;
-        } else if (firstBlockingPass !== undefined) {
+        if (firstBlockingPass !== undefined) {
           recordUndetermined(targetId, firstBlockingPass, rule.messageKey);
         }
         continue;
@@ -1589,31 +1585,22 @@ function unaddressedItemRequirements(
       }
       if (access === 'hidden') continue;
 
-      let presence: Presence;
-      if (snapshot.access.isRedacted({ fieldId: located.field.fieldId, rowKey })) {
-        presence = 'redacted';
-      } else {
-        const cellComputed =
-          snapshot.computed.getRow(located.field.fieldId, rowKey) ??
-          snapshot.computed.get(located.field.fieldId);
-        if (cellComputed !== undefined) {
-          if (cellComputed.kind === 'undetermined') {
-            presence = cellComputed.sentinel === DEFERRED ? 'redacted' : 'undetermined';
-          } else {
-            presence = cellComputed.value === null ? 'null' : 'present';
-          }
-        } else {
-          const cellRaw = rawAt(rows[index], located.path);
-          if (cellRaw === undefined) {
-            presence = 'absent';
-          } else if (cellRaw === null) {
-            presence = 'null';
-          } else {
-            const cellRead = readValueAt(rows[index], located.path, located.field);
-            presence = cellRead.kind === 'value' ? 'present' : 'undetermined';
-          }
-        }
-      }
+      const cellComputed =
+        snapshot.computed.getRow(located.field.fieldId, rowKey) ??
+        snapshot.computed.get(located.field.fieldId);
+      const cellRaw = rawAt(rows[index], located.path);
+      const cellRead =
+        cellComputed === undefined && cellRaw !== undefined && cellRaw !== null
+          ? readValueAt(rows[index], located.path, located.field)
+          : undefined;
+      const presence = presenceOfBinding(
+        snapshot,
+        located.field,
+        cellRaw,
+        cellRead?.kind === 'value' ? cellRead.value : undefined,
+        cellComputed,
+        rowKey,
+      );
 
       const status = requiredStatus(
         { required: true, undetermined: false },

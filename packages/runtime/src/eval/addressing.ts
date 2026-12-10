@@ -350,12 +350,13 @@ export function addressingOfItems(
 }
 
 /**
- * The rows one list addresses, from the keys a row-exact read already derived.
+ * The rows one natural-key list addresses, from the keys a row-exact read already derived.
  *
- * A row-exact read (`ACCESS-1.3.5`) removes a member its access withholds from the row it
- * delivers, and a natural key is such a member: the row the rule answers is still named by the
- * key the record holds, even though the report may not spell it. Asking the list alone would
- * state no rows at all, so the keys the read derived are the identity this answer builds on.
+ * Strictly the natural-key row-exact channel (`ACCESS-1.3.5`) used when a natural key member was
+ * withheld or redacted from `items`: the row the rule answers is still named by the key the record
+ * holds, even though the report may not spell it. Assigned arrays always reconcile through
+ * `addressingOfItems` with their manifest (`IDENT-3.1.2`), so any non-natural declaration fails
+ * closed with `unreconciled`.
  */
 export function addressingOfReadRows(
   field: CompiledField,
@@ -364,6 +365,9 @@ export function addressingOfReadRows(
 ): ArrayAddressing {
   const identity = rowIdentityOf(field);
   if (identity === undefined) return { outcome: 'unsupported', reason: 'unkeyed' };
+  if (identity.mode !== 'natural' || rowKeys.length !== items.length) {
+    return { outcome: 'unsupported', reason: 'unreconciled' };
+  }
   const { answer, positions } = rowsOfKeys(items, identity, (position) => rowKeys[position]);
   POSITIONS.set(answer, positions);
   return answer;

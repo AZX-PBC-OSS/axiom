@@ -1168,7 +1168,7 @@ function deriveField(
     declared.array === undefined ? context.snapshot.computed.get(field.fieldId) : undefined;
   // Only an actual overlay entry owns the value. A default whose override is unreadable, or
   // whose evaluation is server-deferred, has no entry and leaves the submitted value in force.
-  const presence = presenceOfField(context, raw, field, wire, computed);
+  const presence = presenceOfBinding(context.snapshot, field, raw, wire, computed);
   const effectiveAccess = classifyAccess(access, deliverable);
   // A writer is the sole authority for the value it owns, so its decided result is the wire
   // value the control reads. Passing the submitted value here reported a computed field as
@@ -1477,56 +1477,38 @@ function presenceOf(raw: unknown, redacted: ReadonlySet<string>, fieldId: string
 }
 
 /**
- * Presence for a field's own value, where the declaration decides whether the record holds
- * one.
+ * Presence for one field or row cell, honouring redaction, computed ownership, and wire validation.
  *
- * A value the record holds but its declaration refuses is a question `empty()` answers
- * `UNKNOWN` — the reader reports `ENGINE_ERROR` rather than calling the path populated — so
- * presence is undetermined there. Counting it as present would report a required field as
- * satisfied on a value nothing can read, and readiness would submit it.
+ * A host may hold one row of a member rather than the whole declaration, so redaction is checked
+ * through `access.isRedacted` (which covers both declaration-wide and row-scoped redactions,
+ * `[ACCESS-3.1.2]`). A writer owns its target's value, and the reader answers the writer's value
+ * rather than the submitted one, so a submitted value the declaration refuses says nothing about
+ * a field a writer decided. Every other binding's value is the record's, where the declaration
+ * decides whether a value is there at all: a stored value the declaration refuses is
+ * `undetermined`, never present.
  */
-function presenceOfDeclared(
-  raw: unknown,
-  redacted: ReadonlySet<string>,
-  fieldId: string,
-  wire: WireValue | undefined,
-): Presence {
-  const presence = presenceOf(raw, redacted, fieldId);
-  return presence === 'present' && wire === undefined ? 'undetermined' : presence;
-}
-
-/**
- * Presence for one field, honouring which value the field actually has.
- *
- * A writer owns its target's value, and the reader answers the writer's value rather than the
- * submitted one, so a submitted value the declaration refuses says nothing about a field a
- * writer decided. Every other field's value is the record's, where the declaration decides
- * whether a value is there at all.
- */
-function presenceOfField(
-  context: FieldContext,
-  raw: unknown,
+export function presenceOfBinding(
+  snapshot: FormSnapshot,
   field: CompiledField,
+  raw: unknown,
   wire: WireValue | undefined,
   computed: ComputedValue | undefined,
   rowKey?: string | number,
 ): Presence {
-  // A host may hold one row of a member rather than the whole declaration, so the question is asked
-  // per reference: the row it names states `redacted` and its siblings answer for themselves
-  // (`[ACCESS-3.1.2]`).
   if (
-    rowKey !== undefined &&
-    context.snapshot.access.isRedacted({ fieldId: field.fieldId, rowKey })
+    snapshot.access.isRedacted(
+      rowKey === undefined ? { fieldId: field.fieldId } : { fieldId: field.fieldId, rowKey },
+    )
   ) {
     return 'redacted';
   }
-  const metadata = presenceOf(raw, context.redacted, field.fieldId);
-  if (metadata === 'redacted') return metadata;
   if (computed !== undefined) {
     if (computed.kind === 'undetermined') return 'undetermined';
     return computed.value === null ? 'null' : 'present';
   }
-  return presenceOfDeclared(raw, context.redacted, field.fieldId, wire);
+  if (raw === undefined) return 'absent';
+  if (raw === null) return 'null';
+  return wire === undefined ? 'undetermined' : 'present';
 }
 
 /**
@@ -2263,7 +2245,7 @@ function memberRowStates(
     const computed =
       context.snapshot.computed.getRow(field.fieldId, row.rowKey) ??
       context.snapshot.computed.get(field.fieldId);
-    const presence = presenceOfField(context, raw, field, wire, computed, row.rowKey);
+    const presence = presenceOfBinding(context.snapshot, field, raw, wire, computed, row.rowKey);
     // The writer is the sole authority for the cell it owns, exactly as it is for a field-level
     // target: passing the submitted cell here reported a computed member as the value it
     // replaced, so the row binding and the patch list disagreed with the writer's own result

@@ -2919,7 +2919,8 @@ describe('a visibility exclusion withholds delivery', () => {
       overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
       redacted: [{ fieldId: 'f_key', rowKey: secretKey }],
     });
-    expect([...snapshot.optionAvailability.keys()].join(',')).not.toContain(secretKey);
+    expect(JSON.stringify([...snapshot.optionAvailability.entries()])).not.toContain(secretKey);
+    expect(JSON.stringify(snapshot.report)).not.toContain(secretKey);
 
     const state = describeFormState(schema([rowsField], []), {
       values: {
@@ -2951,14 +2952,22 @@ describe('a visibility exclusion withholds delivery', () => {
       sessionWrites: [{ fieldId: 'f_key', rowKey: secretKey }],
     };
     const writeOnlySnapshot = evaluateForm(schema([rowsField], []), rowWriteOnlyInput);
-    expect([...writeOnlySnapshot.optionAvailability.keys()].join(',')).not.toContain(secretKey);
+    expect(JSON.stringify([...writeOnlySnapshot.optionAvailability.entries()])).not.toContain(
+      secretKey,
+    );
+    expect(JSON.stringify(writeOnlySnapshot.report)).not.toContain(secretKey);
     const writeOnlyState = describeFormState(schema([rowsField], []), rowWriteOnlyInput);
     expect(
       writeOnlyState.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows,
     ).toEqual([]);
     expect(writeOnlyState.fields.find((field) => field.fieldId === 'f_choice')?.rows).toEqual([]);
-    expect(JSON.stringify(writeOnlyState.report)).not.toContain(secretKey);
-    expect(JSON.stringify(writeOnlyState.blockers)).not.toContain(secretKey);
-    expect(JSON.stringify(writeOnlyState.undeterminedChecks)).not.toContain(secretKey);
+    // The session that wrote `f_key` legitimately receives its own delivered `f_rows.value`,
+    // while every non-value surface (report, readiness, addressing, options, messages) must never
+    // quote the unquotable natural key (`[ACCESS-1.3.4]`).
+    const nonValueState = {
+      ...writeOnlyState,
+      fields: writeOnlyState.fields.map(({ value: _value, ...rest }) => rest),
+    };
+    expect(JSON.stringify(nonValueState)).not.toContain(secretKey);
   });
 });

@@ -51,14 +51,60 @@ function expectHeldWriteOnlyRefusal(
   return outcome.refusal;
 }
 
+/** Shared assigned-array schema with one readable member and one write_only member. */
+function assignedSecretSchema(
+  schemaId: string,
+  extraRowFields: readonly CompiledField[] = [],
+  extraTopFields: readonly CompiledField[] = [],
+): CompiledSchema {
+  return {
+    schemaId,
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      ...extraTopFields,
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [
+          { fieldId: 'f_item', primitive: 'string', control: 'text' },
+          { fieldId: 'f_row_secret', primitive: 'string', control: 'password' },
+          ...extraRowFields,
+        ],
+      },
+    ],
+  };
+}
+
+const ASSIGNED_SECRET_SCHEMA: CompiledSchema = assignedSecretSchema(
+  'write_only_held_assigned_rows',
+);
+const ASSIGNED_SECRET_ENTRIES: readonly AccessEntry[] = [
+  { fieldId: 'f_rows', access: 'read_write' },
+  { fieldId: 'f_item', access: 'read_write' },
+  { fieldId: 'f_row_secret', access: 'write_only' },
+];
+
 describe('held write_only reconciliation and unseen-row preservation', () => {
-  it('refuses clearing a held container that carries an unattested write_only binding at any depth', () => {
+  describe('clearing containers that hold unattested write_only bindings', () => {
     const SENTINEL = 'SENTINEL-SECRET-4b7';
-    const schema: CompiledSchema = {
-      schemaId: 'write_only_held_containers',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
+    const CONTAINER_SCHEMA: CompiledSchema = assignedSecretSchema(
+      'write_only_held_containers',
+      [
+        {
+          fieldId: 'f_block',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_deep',
+              primitive: 'record',
+              fields: [{ fieldId: 'f_deep_secret', primitive: 'string', control: 'password' }],
+            },
+          ],
+        },
+      ],
+      [
         {
           fieldId: 'f_rec',
           primitive: 'record',
@@ -71,283 +117,259 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
             },
           ],
         },
-        {
-          fieldId: 'f_rows',
-          primitive: 'array',
-          rowKey: { mode: 'assigned' },
-          fields: [
-            { fieldId: 'f_item', primitive: 'string', control: 'text' },
-            { fieldId: 'f_row_secret', primitive: 'string', control: 'password' },
-            {
-              fieldId: 'f_block',
-              primitive: 'record',
-              fields: [
-                {
-                  fieldId: 'f_deep',
-                  primitive: 'record',
-                  fields: [{ fieldId: 'f_deep_secret', primitive: 'string', control: 'password' }],
-                },
-              ],
-            },
-          ],
-        },
       ],
-    };
-    const entries: readonly AccessEntry[] = [
+    );
+    const CONTAINER_ENTRIES: readonly AccessEntry[] = [
       { fieldId: 'f_rec', access: 'read_write' },
       { fieldId: 'f_secret', access: 'write_only' },
       { fieldId: 'f_inner', access: 'read_write' },
       { fieldId: 'f_inner_secret', access: 'write_only' },
-      { fieldId: 'f_rows', access: 'read_write' },
-      { fieldId: 'f_item', access: 'read_write' },
-      { fieldId: 'f_row_secret', access: 'write_only' },
+      ...ASSIGNED_SECRET_ENTRIES,
       { fieldId: 'f_block', access: 'read_write' },
       { fieldId: 'f_deep', access: 'read_write' },
       { fieldId: 'f_deep_secret', access: 'write_only' },
     ];
 
-    // Depth 1: `record -> write_only`.
-    const depthOne = expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        { values: { f_rec: null } },
+    it('refuses clearing a record with an unattested write_only descendant at depth 1 or 2 and preserves it when omitted', () => {
+      // Depth 1: `record -> write_only`.
+      const depthOne = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: null } },
+          { tier: 'server' },
+          { heldValues: { f_rec: { f_secret: SENTINEL } } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+        'f_secret',
+      );
+      expect(JSON.stringify(depthOne)).not.toContain(SENTINEL);
+
+      // Depth 2: `record -> record -> write_only`.
+      expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: null } },
+          { tier: 'server' },
+          { heldValues: { f_rec: { f_inner: { f_inner_secret: SENTINEL } } } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+        'f_inner_secret',
+      );
+
+      // Omitting the binding rather than clearing its container keeps the server's value.
+      const omitted = evaluateSubmission(
+        CONTAINER_SCHEMA,
+        { values: { f_rec: {} } },
         { tier: 'server' },
         { heldValues: { f_rec: { f_secret: SENTINEL } } },
-        { kind: 'access', entries },
-      ),
-      'f_secret',
-    );
-    expect(JSON.stringify(depthOne)).not.toContain(SENTINEL);
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      if (omitted.outcome !== 'evaluated') throw new Error(JSON.stringify(omitted.refusal));
+      expect(omitted.input.values['f_rec']).toEqual({ f_secret: SENTINEL });
+    });
 
-    // Depth 2: `record -> record -> write_only`.
-    expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
+    it('permits clearing a record only when every held write_only descendant is attested', () => {
+      const attestedDepthTwo = evaluateSubmission(
+        CONTAINER_SCHEMA,
         { values: { f_rec: null } },
         { tier: 'server' },
-        { heldValues: { f_rec: { f_inner: { f_inner_secret: SENTINEL } } } },
-        { kind: 'access', entries },
-      ),
-      'f_inner_secret',
-    );
+        {
+          heldValues: { f_rec: { f_inner: { f_inner_secret: SENTINEL } } },
+          sessionWrites: [{ fieldId: 'f_inner_secret' }],
+        },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      if (attestedDepthTwo.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(attestedDepthTwo.refusal));
+      }
+      expect(attestedDepthTwo.input.values['f_rec']).toBeNull();
 
-    // Omitting the binding rather than clearing its container keeps the server's value.
-    const omitted = evaluateSubmission(
-      schema,
-      { values: { f_rec: {} } },
-      { tier: 'server' },
-      { heldValues: { f_rec: { f_secret: SENTINEL } } },
-      { kind: 'access', entries },
-    );
-    if (omitted.outcome !== 'evaluated') throw new Error(JSON.stringify(omitted.refusal));
-    expect(omitted.input.values['f_rec']).toEqual({ f_secret: SENTINEL });
-
-    // Attesting every `write_only` descendant lets the same clear through.
-    const attestedDepthTwo = evaluateSubmission(
-      schema,
-      { values: { f_rec: null } },
-      { tier: 'server' },
-      {
-        heldValues: { f_rec: { f_inner: { f_inner_secret: SENTINEL } } },
+      // Attesting one descendant does not authorise destroying another held binding beside it.
+      const partiallyAttestedAuthority = {
+        heldValues: {
+          f_rec: { f_secret: SENTINEL, f_inner: { f_inner_secret: 'second-secret' } },
+        },
         sessionWrites: [{ fieldId: 'f_inner_secret' }],
-      },
-      { kind: 'access', entries },
-    );
-    if (attestedDepthTwo.outcome !== 'evaluated') {
-      throw new Error(JSON.stringify(attestedDepthTwo.refusal));
-    }
-    expect(attestedDepthTwo.input.values['f_rec']).toBeNull();
-
-    // Attesting one descendant does not authorise destroying another held binding beside it.
-    const partiallyAttestedAuthority = {
-      heldValues: {
-        f_rec: { f_secret: SENTINEL, f_inner: { f_inner_secret: 'second-secret' } },
-      },
-      sessionWrites: [{ fieldId: 'f_inner_secret' }],
-    };
-    const partialRefusal = expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
+      };
+      const partialRefusal = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: null } },
+          { tier: 'server' },
+          partiallyAttestedAuthority,
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+        'f_secret',
+      );
+      const partialVerdict = submissionVerdict(
+        CONTAINER_SCHEMA,
         { values: { f_rec: null } },
         { tier: 'server' },
         partiallyAttestedAuthority,
-        { kind: 'access', entries },
-      ),
-      'f_secret',
-    );
-    const partialVerdict = submissionVerdict(
-      schema,
-      { values: { f_rec: null } },
-      { tier: 'server' },
-      partiallyAttestedAuthority,
-      { kind: 'access', entries },
-    );
-    if (partialVerdict.outcome !== 'REFUSED') throw new Error('expected a refused verdict');
-    expect(partialVerdict.refusal).toEqual(partialRefusal);
-    expect(JSON.stringify(partialVerdict)).not.toContain(SENTINEL);
-    expect(JSON.stringify(partialVerdict)).not.toContain('second-secret');
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      if (partialVerdict.outcome !== 'REFUSED') throw new Error('expected a refused verdict');
+      expect(partialVerdict.refusal).toEqual(partialRefusal);
+      expect(JSON.stringify(partialVerdict)).not.toContain(SENTINEL);
+      expect(JSON.stringify(partialVerdict)).not.toContain('second-secret');
+    });
 
-    // Depth 3 inside an assigned row: `array -> record -> record -> write_only`.
-    expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        { values: { f_rows: [{ f_block: null }] }, rowManifest: { f_rows: ['row-1'] } },
-        { tier: 'server' },
-        {
-          heldValues: {
-            f_rows: [{ f_item: 'A', f_block: { f_deep: { f_deep_secret: SENTINEL } } }],
+    it('refuses clearing a held record when its write_only member is explicitly null', () => {
+      // A held binding the server explicitly nulled is protected the same way: clearing it would
+      // answer whether the binding is null or carries a value the session may not read.
+      const refusal = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: null } },
+          { tier: 'server' },
+          { heldValues: { f_rec: { f_secret: null } } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+        'f_secret',
+      );
+      expect(refusal.path).toBe('$.values.f_rec.f_secret');
+    });
+
+    it('refuses clearing a nested record or assigned array holding an unattested write_only binding and permits attested clears', () => {
+      // Depth 3 inside an assigned row: `array -> record -> record -> write_only`.
+      expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rows: [{ f_block: null }] }, rowManifest: { f_rows: ['row-1'] } },
+          { tier: 'server' },
+          {
+            heldValues: {
+              f_rows: [{ f_item: 'A', f_block: { f_deep: { f_deep_secret: SENTINEL } } }],
+            },
           },
-        },
-        { kind: 'access', entries },
-        { identity: new Map([['f_rows', ['row-1']]]) },
-      ),
-      'f_deep_secret',
-    );
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+          { identity: new Map([['f_rows', ['row-1']]]) },
+        ),
+        'f_deep_secret',
+      );
 
-    // A held binding the server explicitly nulled is protected the same way: clearing it would
-    // answer whether the binding is null or carries a value the session may not read.
-    expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        { values: { f_rec: null } },
-        { tier: 'server' },
-        { heldValues: { f_rec: { f_secret: null } } },
-        { kind: 'access', entries },
-      ),
-      'f_secret',
-    );
+      // `array: null` over a row whose member is an unattested `write_only` binding.
+      expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rows: null } },
+          { tier: 'server' },
+          { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: SENTINEL }] } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+          { identity: new Map([['f_rows', ['row-1']]]) },
+        ),
+        'f_row_secret',
+      );
 
-    // `array: null` over a row whose member is an unattested `write_only` binding.
-    expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
+      const attestedArrayClear = evaluateSubmission(
+        CONTAINER_SCHEMA,
         { values: { f_rows: null } },
         { tier: 'server' },
-        { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: SENTINEL }] } },
-        { kind: 'access', entries },
+        {
+          heldValues: { f_rows: [{ f_item: 'A', f_row_secret: SENTINEL }] },
+          sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'row-1' }],
+        },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
         { identity: new Map([['f_rows', ['row-1']]]) },
-      ),
-      'f_row_secret',
-    );
-
-    const attestedArrayClear = evaluateSubmission(
-      schema,
-      { values: { f_rows: null } },
-      { tier: 'server' },
-      {
-        heldValues: { f_rows: [{ f_item: 'A', f_row_secret: SENTINEL }] },
-        sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'row-1' }],
-      },
-      { kind: 'access', entries },
-      { identity: new Map([['f_rows', ['row-1']]]) },
-    );
-    if (attestedArrayClear.outcome !== 'evaluated') {
-      throw new Error(JSON.stringify(attestedArrayClear.refusal));
-    }
-    expect(attestedArrayClear.input.values['f_rows']).toBeNull();
-
-    // A present claim over the held binding stays the direct-claim refusal, whether it replaces
-    // the value or states `null`.
-    const replacementClaim = refusalOf(
-      evaluateSubmission(
-        schema,
-        { values: { f_rec: { f_secret: 'replacement' } } },
-        { tier: 'server' },
-        { heldValues: { f_rec: { f_secret: SENTINEL } } },
-        { kind: 'access', entries },
-      ),
-    );
-    expect(replacementClaim.code).toBe('WRITE_UNRECORDED');
-    expect(JSON.stringify(replacementClaim)).not.toContain(SENTINEL);
-
-    const nullClaim = refusalOf(
-      evaluateSubmission(
-        schema,
-        { values: { f_rec: { f_secret: null } } },
-        { tier: 'server' },
-        { heldValues: { f_rec: { f_secret: SENTINEL } } },
-        { kind: 'access', entries },
-      ),
-    );
-    expect(nullClaim.code).toBe('WRITE_UNRECORDED');
-
-    // The same claim is the session's own write once its reference is attested.
-    const attestedClaim = evaluateSubmission(
-      schema,
-      { values: { f_rec: { f_secret: 'new' } } },
-      { tier: 'server' },
-      { heldValues: { f_rec: { f_secret: SENTINEL } }, sessionWrites: [{ fieldId: 'f_secret' }] },
-      { kind: 'access', entries },
-    );
-    if (attestedClaim.outcome !== 'evaluated') {
-      throw new Error(JSON.stringify(attestedClaim.refusal));
-    }
-    expect(attestedClaim.input.values['f_rec']).toEqual({ f_secret: 'new' });
-
-    // The verdict door refuses the same clear for the same reason, without the value.
-    const clearVerdict = submissionVerdict(
-      schema,
-      { values: { f_rec: null } },
-      { tier: 'server' },
-      { heldValues: { f_rec: { f_secret: SENTINEL } } },
-      { kind: 'access', entries },
-    );
-    expect(clearVerdict).toMatchObject({ outcome: 'REFUSED', refusal: { code: 'ACCESS_DENIED' } });
-    if (clearVerdict.outcome === 'REFUSED') {
-      expect(clearVerdict.refusal.detail).toContain(
-        'held write_only binding is withheld from this session',
       );
-      expect(JSON.stringify(clearVerdict.refusal)).not.toContain(SENTINEL);
-    }
+      if (attestedArrayClear.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(attestedArrayClear.refusal));
+      }
+      expect(attestedArrayClear.input.values['f_rows']).toBeNull();
+    });
 
-    // Attesting the binding's exact reference makes the clear the session's own write.
-    const cleared = evaluateSubmission(
-      schema,
-      { values: { f_rec: null } },
-      { tier: 'server' },
-      { heldValues: { f_rec: { f_secret: SENTINEL } }, sessionWrites: [{ fieldId: 'f_secret' }] },
-      { kind: 'access', entries },
-    );
-    if (cleared.outcome !== 'evaluated') throw new Error(JSON.stringify(cleared.refusal));
-    expect(cleared.input.values['f_rec']).toBeNull();
+    it('keeps direct present write_only claims on WRITE_UNRECORDED until attested', () => {
+      const replacementClaim = refusalOf(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: { f_secret: 'replacement' } } },
+          { tier: 'server' },
+          { heldValues: { f_rec: { f_secret: SENTINEL } } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+      );
+      expect(replacementClaim.code).toBe('WRITE_UNRECORDED');
+      expect(JSON.stringify(replacementClaim)).not.toContain(SENTINEL);
 
-    const verdict = submissionVerdict(
-      schema,
-      { values: { f_rec: null } },
-      { tier: 'server' },
-      { heldValues: { f_rec: { f_secret: SENTINEL } }, sessionWrites: [{ fieldId: 'f_secret' }] },
-      { kind: 'access', entries },
-    );
-    expect(verdict.outcome).toBe('SUBMIT');
-    if (verdict.outcome === 'SUBMIT') {
-      expect(verdict.values['f_rec']).toBeNull();
-      expect(JSON.stringify(verdict.values)).not.toContain(SENTINEL);
-    }
+      const nullClaim = refusalOf(
+        evaluateSubmission(
+          CONTAINER_SCHEMA,
+          { values: { f_rec: { f_secret: null } } },
+          { tier: 'server' },
+          { heldValues: { f_rec: { f_secret: SENTINEL } } },
+          { kind: 'access', entries: CONTAINER_ENTRIES },
+        ),
+      );
+      expect(nullClaim.code).toBe('WRITE_UNRECORDED');
+
+      const attestedClaim = evaluateSubmission(
+        CONTAINER_SCHEMA,
+        { values: { f_rec: { f_secret: 'new' } } },
+        { tier: 'server' },
+        {
+          heldValues: { f_rec: { f_secret: SENTINEL } },
+          sessionWrites: [{ fieldId: 'f_secret' }],
+        },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      if (attestedClaim.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(attestedClaim.refusal));
+      }
+      expect(attestedClaim.input.values['f_rec']).toEqual({ f_secret: 'new' });
+    });
+
+    it('matches evaluateSubmission on submissionVerdict for refused and attested record clears', () => {
+      const clearVerdict = submissionVerdict(
+        CONTAINER_SCHEMA,
+        { values: { f_rec: null } },
+        { tier: 'server' },
+        { heldValues: { f_rec: { f_secret: SENTINEL } } },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      expect(clearVerdict).toMatchObject({
+        outcome: 'REFUSED',
+        refusal: { code: 'ACCESS_DENIED' },
+      });
+      if (clearVerdict.outcome === 'REFUSED') {
+        expect(clearVerdict.refusal.detail).toContain(
+          'held write_only binding is withheld from this session',
+        );
+        expect(JSON.stringify(clearVerdict)).not.toContain(SENTINEL);
+      }
+
+      const cleared = evaluateSubmission(
+        CONTAINER_SCHEMA,
+        { values: { f_rec: null } },
+        { tier: 'server' },
+        {
+          heldValues: { f_rec: { f_secret: SENTINEL } },
+          sessionWrites: [{ fieldId: 'f_secret' }],
+        },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      if (cleared.outcome !== 'evaluated') throw new Error(JSON.stringify(cleared.refusal));
+      expect(cleared.input.values['f_rec']).toBeNull();
+
+      const verdict = submissionVerdict(
+        CONTAINER_SCHEMA,
+        { values: { f_rec: null } },
+        { tier: 'server' },
+        {
+          heldValues: { f_rec: { f_secret: SENTINEL } },
+          sessionWrites: [{ fieldId: 'f_secret' }],
+        },
+        { kind: 'access', entries: CONTAINER_ENTRIES },
+      );
+      expect(verdict.outcome).toBe('SUBMIT');
+      if (verdict.outcome === 'SUBMIT') {
+        expect(verdict.values['f_rec']).toBeNull();
+        expect(JSON.stringify(verdict)).not.toContain(SENTINEL);
+      }
+    });
   });
 
   it('refuses omitting a visible assigned row that holds an unattested write_only binding and needs that row exact reference', () => {
     const SENTINEL = 'SENTINEL-ROW-SECRET-91c';
-    const schema: CompiledSchema = {
-      schemaId: 'write_only_held_row_deletion',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
-        {
-          fieldId: 'f_rows',
-          primitive: 'array',
-          rowKey: { mode: 'assigned' },
-          fields: [
-            { fieldId: 'f_item', primitive: 'string', control: 'text' },
-            { fieldId: 'f_row_secret', primitive: 'string', control: 'password' },
-          ],
-        },
-      ],
-    };
-    const entries: readonly AccessEntry[] = [
-      { fieldId: 'f_rows', access: 'read_write' },
-      { fieldId: 'f_item', access: 'read_write' },
-      { fieldId: 'f_row_secret', access: 'write_only' },
-    ];
     const held = {
       f_rows: [
         { f_item: 'A', f_row_secret: SENTINEL },
@@ -357,14 +379,14 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
     const identity = new Map([['f_rows', ['1', '2']]]);
     const deleteFirstRow = (sessionWrites?: readonly FieldRef[]) =>
       evaluateSubmission(
-        schema,
+        ASSIGNED_SECRET_SCHEMA,
         { values: { f_rows: [{ f_item: 'B' }] }, rowManifest: { f_rows: ['2'] } },
         { tier: 'server' },
         {
           heldValues: held,
           ...(sessionWrites === undefined ? {} : { sessionWrites }),
         },
-        { kind: 'access', entries },
+        { kind: 'access', entries: ASSIGNED_SECRET_ENTRIES },
         { identity },
       );
 
@@ -389,18 +411,18 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
     expect(deleted.rowManifest).toEqual({ f_rows: ['2'] });
 
     const verdict = submissionVerdict(
-      schema,
+      ASSIGNED_SECRET_SCHEMA,
       { values: { f_rows: [{ f_item: 'B' }] }, rowManifest: { f_rows: ['2'] } },
       { tier: 'server' },
       { heldValues: held, sessionWrites: [{ fieldId: 'f_row_secret', rowKey: '1' }] },
-      { kind: 'access', entries },
+      { kind: 'access', entries: ASSIGNED_SECRET_ENTRIES },
       { identity },
     );
     expect(verdict.outcome).toBe('SUBMIT');
     if (verdict.outcome === 'SUBMIT') {
-      // The retained row's stored secret is not this session's write, so the verdict's record
+      // The retained row's stored secret is not this session's write, so the verdict's answer
       // never carries it.
-      expect(JSON.stringify(verdict.values)).not.toContain('second');
+      expect(JSON.stringify(verdict)).not.toContain('second');
       expect(verdict.rowManifest).toEqual({ f_rows: ['2'] });
     }
   });
@@ -487,8 +509,8 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       expect(verdict.outcome).toBe('SUBMIT');
       if (verdict.outcome === 'SUBMIT') {
         expect(verdict.rowManifest).toEqual({ f_rows: ['row-1', 'row-2'] });
-        expect(JSON.stringify(verdict.values)).not.toContain('held-1');
-        expect(JSON.stringify(verdict.values)).not.toContain('held-2');
+        expect(JSON.stringify(verdict)).not.toContain('held-1');
+        expect(JSON.stringify(verdict)).not.toContain('held-2');
       }
     });
 
@@ -1100,7 +1122,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
         );
         expect(verdict.outcome).toBe('SUBMIT');
         if (verdict.outcome === 'SUBMIT') {
-          expect(JSON.stringify(verdict.values)).not.toContain(SECRET_KEY);
+          expect(JSON.stringify(verdict)).not.toContain(SECRET_KEY);
         }
 
         // The same list nested inside an assigned row follows the same rule.
@@ -1161,7 +1183,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       );
       expect(verdict.outcome).toBe('SUBMIT');
       if (verdict.outcome === 'SUBMIT') {
-        expect(JSON.stringify(verdict.values)).not.toContain('k1');
+        expect(JSON.stringify(verdict)).not.toContain('k1');
         expect(JSON.stringify(verdict.values)).toContain('k2');
       }
 
@@ -1230,9 +1252,9 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
     });
   });
 
-  it('refuses omitting a visible natural-keyed row and an unaddressable natural body over unattested write_only bindings', () => {
+  describe('visible natural-keyed rows and unaddressable natural bodies', () => {
     const SENTINEL = 'SENTINEL-LINE-SECRET-5ad';
-    const schema: CompiledSchema = {
+    const NATURAL_SECRET_SCHEMA: CompiledSchema = {
       schemaId: 'write_only_held_natural_rows',
       schemaVersion: 1,
       exprVersion: 1,
@@ -1249,111 +1271,115 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
         },
       ],
     };
-    const entries: readonly AccessEntry[] = [
+    const NATURAL_SECRET_ENTRIES: readonly AccessEntry[] = [
       { fieldId: 'f_lines', access: 'read_write' },
       { fieldId: 'f_code', access: 'read_write' },
       { fieldId: 'f_note', access: 'read_write' },
       { fieldId: 'f_line_secret', access: 'write_only' },
     ];
-    const held = {
+    const HELD_NATURAL = {
       f_lines: [{ f_code: 'k1', f_note: 'stored', f_line_secret: SENTINEL }],
     };
 
-    expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
+    it('refuses omitting a visible natural-keyed row with an unattested write_only member and allows attested deletion', () => {
+      expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          NATURAL_SECRET_SCHEMA,
+          { values: { f_lines: [] } },
+          { tier: 'server' },
+          { heldValues: HELD_NATURAL },
+          { kind: 'access', entries: NATURAL_SECRET_ENTRIES },
+        ),
+        'f_line_secret',
+      );
+
+      const deleted = evaluateSubmission(
+        NATURAL_SECRET_SCHEMA,
         { values: { f_lines: [] } },
         { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-      ),
-      'f_line_secret',
-    );
+        { heldValues: HELD_NATURAL, sessionWrites: [{ fieldId: 'f_line_secret', rowKey: 'k1' }] },
+        { kind: 'access', entries: NATURAL_SECRET_ENTRIES },
+      );
+      if (deleted.outcome !== 'evaluated') throw new Error(JSON.stringify(deleted.refusal));
+      expect(deleted.input.values['f_lines']).toEqual([]);
+    });
 
-    const deleted = evaluateSubmission(
-      schema,
-      { values: { f_lines: [] } },
-      { tier: 'server' },
-      { heldValues: held, sessionWrites: [{ fieldId: 'f_line_secret', rowKey: 'k1' }] },
-      { kind: 'access', entries },
-    );
-    if (deleted.outcome !== 'evaluated') throw new Error(JSON.stringify(deleted.refusal));
-    expect(deleted.input.values['f_lines']).toEqual([]);
+    it('fails closed when a natural-keyed body omits keys or supplies duplicate keys over held write_only bindings', () => {
+      // A body row that states no natural key addresses no held row, so replacing the list would
+      // drop the held secret rather than edit one row: it fails closed instead.
+      const unaddressable = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          NATURAL_SECRET_SCHEMA,
+          { values: { f_lines: [{ f_note: 'replacement' }] } },
+          { tier: 'server' },
+          { heldValues: HELD_NATURAL },
+          { kind: 'access', entries: NATURAL_SECRET_ENTRIES },
+        ),
+        'f_line_secret',
+      );
+      expect(JSON.stringify(unaddressable)).not.toContain(SENTINEL);
 
-    // A body row that states no natural key addresses no held row, so replacing the list would
-    // drop the held secret rather than edit one row: it fails closed instead.
-    const unaddressable = expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        { values: { f_lines: [{ f_note: 'replacement' }] } },
-        { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-      ),
-      'f_line_secret',
-    );
-    expect(JSON.stringify(unaddressable)).not.toContain(SENTINEL);
-
-    // Duplicate keys are equally unaddressable: positional pairing must not destroy the held row.
-    const duplicateBody = {
-      values: {
-        f_lines: [
-          { f_code: 'duplicate', f_note: 'first' },
-          { f_code: 'duplicate', f_note: 'second' },
-        ],
-      },
-    };
-    const duplicateRefusal = expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        duplicateBody,
-        { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-      ),
-      'f_line_secret',
-    );
-    const duplicateVerdict = submissionVerdict(
-      schema,
-      duplicateBody,
-      { tier: 'server' },
-      { heldValues: held },
-      { kind: 'access', entries },
-    );
-    if (duplicateVerdict.outcome !== 'REFUSED') throw new Error('expected a refused verdict');
-    expect(duplicateVerdict.refusal).toEqual(duplicateRefusal);
-    expect(JSON.stringify(duplicateVerdict)).not.toContain(SENTINEL);
-
-    // The same unaddressable body over a `write_only` natural key never spells the key it could
-    // not address (`[ACCESS-1.3.4]`).
-    const secretKey = 'SENTINEL-NATURAL-KEY-8e2';
-    const writeOnlyKeyRefusal = expectHeldWriteOnlyRefusal(
-      evaluateSubmission(
-        schema,
-        { values: { f_lines: [{ f_note: 'replacement' }] } },
-        { tier: 'server' },
-        {
-          heldValues: { f_lines: [{ f_code: secretKey, f_note: 'stored' }] },
-        },
-        {
-          kind: 'access',
-          entries: [
-            { fieldId: 'f_lines', access: 'read_write' },
-            { fieldId: 'f_code', access: 'write_only' },
-            { fieldId: 'f_note', access: 'read_write' },
+      // Duplicate keys are equally unaddressable: positional pairing must not destroy the held row.
+      const duplicateBody = {
+        values: {
+          f_lines: [
+            { f_code: 'duplicate', f_note: 'first' },
+            { f_code: 'duplicate', f_note: 'second' },
           ],
         },
-      ),
-      'f_code',
-    );
-    expect(JSON.stringify(writeOnlyKeyRefusal)).not.toContain(secretKey);
-    if (writeOnlyKeyRefusal.cause?.kind === 'write') {
-      expect(writeOnlyKeyRefusal.cause.write.rowKey).toBeUndefined();
-    }
+      };
+      const duplicateRefusal = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          NATURAL_SECRET_SCHEMA,
+          duplicateBody,
+          { tier: 'server' },
+          { heldValues: HELD_NATURAL },
+          { kind: 'access', entries: NATURAL_SECRET_ENTRIES },
+        ),
+        'f_line_secret',
+      );
+      const duplicateVerdict = submissionVerdict(
+        NATURAL_SECRET_SCHEMA,
+        duplicateBody,
+        { tier: 'server' },
+        { heldValues: HELD_NATURAL },
+        { kind: 'access', entries: NATURAL_SECRET_ENTRIES },
+      );
+      if (duplicateVerdict.outcome !== 'REFUSED') throw new Error('expected a refused verdict');
+      expect(duplicateVerdict.refusal).toEqual(duplicateRefusal);
+      expect(JSON.stringify(duplicateVerdict)).not.toContain(SENTINEL);
+    });
+
+    it('withholds an unquotable write_only natural key from unaddressable-body refusals', () => {
+      const secretKey = 'SENTINEL-NATURAL-KEY-8e2';
+      const writeOnlyKeyRefusal = expectHeldWriteOnlyRefusal(
+        evaluateSubmission(
+          NATURAL_SECRET_SCHEMA,
+          { values: { f_lines: [{ f_note: 'replacement' }] } },
+          { tier: 'server' },
+          {
+            heldValues: { f_lines: [{ f_code: secretKey, f_note: 'stored' }] },
+          },
+          {
+            kind: 'access',
+            entries: [
+              { fieldId: 'f_lines', access: 'read_write' },
+              { fieldId: 'f_code', access: 'write_only' },
+              { fieldId: 'f_note', access: 'read_write' },
+            ],
+          },
+        ),
+        'f_code',
+      );
+      expect(JSON.stringify(writeOnlyKeyRefusal)).not.toContain(secretKey);
+      if (writeOnlyKeyRefusal.cause?.kind === 'write') {
+        expect(writeOnlyKeyRefusal.cause.write.rowKey).toBeUndefined();
+      }
+    });
   });
 
-  it('keeps a writableOnly natural-row export admissible when its key is write_only and rolls back inner withheld entries', () => {
-    const schema: CompiledSchema = {
+  describe('writableOnly natural-row export with write_only key', () => {
+    const NATURAL_EXPORT_SCHEMA: CompiledSchema = {
       schemaId: 'write_only_natural_key_export',
       schemaVersion: 1,
       exprVersion: 1,
@@ -1369,90 +1395,93 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
         },
       ],
     };
-    const entries: readonly AccessEntry[] = [
+    const NATURAL_EXPORT_ENTRIES: readonly AccessEntry[] = [
       { fieldId: 'f_lines', access: 'read_write' },
       { fieldId: 'f_code', access: 'write_only' },
       { fieldId: 'f_note', access: 'read_write' },
     ];
-    const held = { f_lines: [{ f_code: 'stored-key', f_note: 'stored-note' }] };
-    const exported = tryExportSubmission(
-      schema,
-      { values: held, access: entries },
-      {},
-      { writableOnly: true },
-    );
-    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
-    // The key column is not readable, so the projected rows name no held row: the whole array is
-    // withheld rather than exported as a keyless body admission would have to refuse or replace,
-    // and inner descendant entries from the aborted row walk are rolled back.
-    expect(exported.values['f_lines']).toBeUndefined();
-    expect(exported.withheld).toEqual(['f_lines']);
-    expect(exported.rowIdentity['f_lines']).toBeUndefined();
-    expect(JSON.stringify(exported)).not.toContain('stored-key');
-    const admitted = evaluateSubmission(
-      schema,
-      { values: exported.values, rowManifest: exported.rowManifest },
-      { tier: 'server' },
-      { heldValues: held },
-      { kind: 'access', entries },
-    );
-    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
-    expect(admitted.input.values).toEqual(held);
 
-    // A session that wrote the key can address the row it wrote, so the export carries it and the
-    // admission merges that row instead of preserving an array the body never named.
-    const sessionWrites = [{ fieldId: 'f_code', rowKey: 'stored-key' }];
-    const writtenExport = tryExportSubmission(
-      schema,
-      { values: held, access: entries, sessionWrites },
-      {},
-      { writableOnly: true },
-    );
-    if (!writtenExport.ok) throw new Error(JSON.stringify(writtenExport.refusal));
-    expect(writtenExport.values['f_lines']).toEqual([
-      { f_code: 'stored-key', f_note: 'stored-note' },
-    ]);
-    const writtenAdmission = evaluateSubmission(
-      schema,
-      { values: writtenExport.values, rowManifest: writtenExport.rowManifest },
-      { tier: 'server' },
-      { heldValues: held, sessionWrites },
-      { kind: 'access', entries },
-    );
-    if (writtenAdmission.outcome !== 'evaluated') {
-      throw new Error(JSON.stringify(writtenAdmission.refusal));
-    }
-    expect(writtenAdmission.input.values).toEqual(held);
+    it('withholds a writableOnly natural-key array when its key is write_only and rolls back inner withheld entries', () => {
+      const held = { f_lines: [{ f_code: 'stored-key', f_note: 'stored-note' }] };
+      const exported = tryExportSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: held, access: NATURAL_EXPORT_ENTRIES },
+        {},
+        { writableOnly: true },
+      );
+      if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+      // The key column is not readable, so the projected rows name no held row: the whole array is
+      // withheld rather than exported as a keyless body admission would have to refuse or replace,
+      // and inner descendant entries from the aborted row walk are rolled back.
+      expect(exported.values['f_lines']).toBeUndefined();
+      expect(exported.withheld).toEqual(['f_lines']);
+      expect(exported.rowIdentity['f_lines']).toBeUndefined();
+      expect(JSON.stringify(exported)).not.toContain('stored-key');
+      const admitted = evaluateSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: exported.values, rowManifest: exported.rowManifest },
+        { tier: 'server' },
+        { heldValues: held },
+        { kind: 'access', entries: NATURAL_EXPORT_ENTRIES },
+      );
+      if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+      expect(admitted.input.values).toEqual(held);
+    });
 
-    // Attesting one row's key does not make a two-row list addressable: the unattested row still
-    // names no held row, so the list stays withheld instead of exporting the rows it can name.
-    const partlyWritten = [{ fieldId: 'f_code', rowKey: 'stored-key' }];
-    const twoHeldRows = {
-      f_lines: [
+    it('exports a write_only natural-key array only when every row key is attested in sessionWrites', () => {
+      const held = { f_lines: [{ f_code: 'stored-key', f_note: 'stored-note' }] };
+      const sessionWrites = [{ fieldId: 'f_code', rowKey: 'stored-key' }];
+      const writtenExport = tryExportSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: held, access: NATURAL_EXPORT_ENTRIES, sessionWrites },
+        {},
+        { writableOnly: true },
+      );
+      if (!writtenExport.ok) throw new Error(JSON.stringify(writtenExport.refusal));
+      expect(writtenExport.values['f_lines']).toEqual([
         { f_code: 'stored-key', f_note: 'stored-note' },
-        { f_code: 'other-key', f_note: 'other-note' },
-      ],
-    };
-    const partialExport = tryExportSubmission(
-      schema,
-      { values: twoHeldRows, access: entries, sessionWrites: partlyWritten },
-      {},
-      { writableOnly: true },
-    );
-    if (!partialExport.ok) throw new Error(JSON.stringify(partialExport.refusal));
-    expect(partialExport.values['f_lines']).toBeUndefined();
-    expect(partialExport.withheld).toEqual(['f_lines']);
-    const partialAdmission = evaluateSubmission(
-      schema,
-      { values: partialExport.values, rowManifest: partialExport.rowManifest },
-      { tier: 'server' },
-      { heldValues: twoHeldRows, sessionWrites: partlyWritten },
-      { kind: 'access', entries },
-    );
-    if (partialAdmission.outcome !== 'evaluated') {
-      throw new Error(JSON.stringify(partialAdmission.refusal));
-    }
-    expect(partialAdmission.input.values).toEqual(twoHeldRows);
+      ]);
+      const writtenAdmission = evaluateSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: writtenExport.values, rowManifest: writtenExport.rowManifest },
+        { tier: 'server' },
+        { heldValues: held, sessionWrites },
+        { kind: 'access', entries: NATURAL_EXPORT_ENTRIES },
+      );
+      if (writtenAdmission.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(writtenAdmission.refusal));
+      }
+      expect(writtenAdmission.input.values).toEqual(held);
+
+      // Attesting one row's key does not make a two-row list addressable: the unattested row still
+      // names no held row, so the list stays withheld instead of exporting the rows it can name.
+      const twoHeldRows = {
+        f_lines: [
+          { f_code: 'stored-key', f_note: 'stored-note' },
+          { f_code: 'other-key', f_note: 'other-note' },
+        ],
+      };
+      const partialExport = tryExportSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: twoHeldRows, access: NATURAL_EXPORT_ENTRIES, sessionWrites },
+        {},
+        { writableOnly: true },
+      );
+      if (!partialExport.ok) throw new Error(JSON.stringify(partialExport.refusal));
+      expect(partialExport.values['f_lines']).toBeUndefined();
+      expect(partialExport.withheld).toEqual(['f_lines']);
+      const partialAdmission = evaluateSubmission(
+        NATURAL_EXPORT_SCHEMA,
+        { values: partialExport.values, rowManifest: partialExport.rowManifest },
+        { tier: 'server' },
+        { heldValues: twoHeldRows, sessionWrites },
+        { kind: 'access', entries: NATURAL_EXPORT_ENTRIES },
+      );
+      if (partialAdmission.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(partialAdmission.refusal));
+      }
+      expect(partialAdmission.input.values).toEqual(twoHeldRows);
+    });
   });
 
   it('does not withhold an unrestricted natural-key array when the user enters a duplicate or blank key', () => {
@@ -1567,6 +1596,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       schemaVersion: 1,
       exprVersion: 1,
       fields: [
+        { fieldId: 'f_header', primitive: 'string', control: 'text' },
         {
           fieldId: 'f_lines',
           primitive: 'array',
@@ -1578,36 +1608,37 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
               fieldId: 'f_sig',
               primitive: 'signature_ref',
               control: 'signature_capture',
-              covers: ['f_note'],
+              covers: ['f_header'],
             },
           ],
         },
       ],
     };
-    const signature = {
+    const rowSignature = {
       id: 'sig_1',
       mediaRefId: 'm_1',
       signerRole: 'OPERATOR',
       signedAt: '2026-01-01T00:00:00.000Z',
       schemaVersion: 1,
-      coveredTargets: [{ fieldId: 'f_note' }],
-      dataHash: signatureBinding([{ target: { fieldId: 'f_note' }, value: 'stored-note' }], 1),
+      coveredTargets: [{ fieldId: 'f_header' }],
+      dataHash: signatureBinding([{ target: { fieldId: 'f_header' }, value: 'doc-header' }], 1),
       status: 'SIGNED',
     };
-    const values = {
-      f_lines: [{ f_code: 'stored-key', f_note: 'stored-note', f_sig: signature }],
-    };
+    const lines = [{ f_code: 'stored-key', f_note: 'stored-note', f_sig: rowSignature }];
+    const values = { f_header: 'doc-header', f_lines: lines };
     const access: readonly AccessEntry[] = [
+      { fieldId: 'f_header', access: 'read_write' },
       { fieldId: 'f_lines', access: 'read_write' },
       { fieldId: 'f_code', access: 'write_only' },
       { fieldId: 'f_note', access: 'read_write' },
       { fieldId: 'f_sig', access: 'read_write' },
+      { fieldId: 'f_external_sig', access: 'read_write' },
     ];
     const exported = tryExportSubmission(schema, { values, access }, {}, { writableOnly: true });
     // The signature is omitted with its row, so it is not a carried signature whose covered value
     // was left behind. Only a signature outside the withheld array could require that refusal.
     if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
-    expect(exported.values).toEqual({});
+    expect(exported.values).toEqual({ f_header: 'doc-header' });
     expect(exported.withheld).toEqual(['f_lines']);
     expect(JSON.stringify(exported)).not.toContain('stored-key');
     expect(JSON.stringify(exported)).not.toContain('sig_1');
@@ -1616,7 +1647,17 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       fieldId: 'f_external_sig',
       primitive: 'signature_ref',
       control: 'signature_capture',
-      covers: ['f_note'],
+      covers: ['f_lines'],
+    };
+    const externalSignatureValue = {
+      id: 'sig_ext',
+      mediaRefId: 'm_2',
+      signerRole: 'OPERATOR',
+      signedAt: '2026-01-01T00:00:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_lines' }],
+      dataHash: signatureBinding([{ target: { fieldId: 'f_lines' }, value: lines }], 1),
+      status: 'SIGNED',
     };
     for (const order of ['before', 'after'] as const) {
       const externalSignatureSchema: CompiledSchema = {
@@ -1628,7 +1669,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       };
       const externalSignature = tryExportSubmission(
         externalSignatureSchema,
-        { values: { ...values, f_external_sig: signature }, access },
+        { values: { ...values, f_external_sig: externalSignatureValue }, access },
         {},
         { writableOnly: true },
       );
@@ -1827,8 +1868,28 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
   });
 
   it('fails closed with ENGINE_ERROR when a held assigned array with an unattested write_only member is submitted without options.identity', () => {
-    const schema: CompiledSchema = {
-      schemaId: 'write_only_held_missing_identity',
+    const refusal = refusalOf(
+      evaluateSubmission(
+        ASSIGNED_SECRET_SCHEMA,
+        { values: { f_rows: [{ f_item: 'A2' }] } },
+        { tier: 'server' },
+        { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: 'SENTINEL-IDENTITY-3d9' }] } },
+        { kind: 'access', entries: ASSIGNED_SECRET_ENTRIES },
+      ),
+    );
+    expect(refusal.code).toBe('ENGINE_ERROR');
+    expect(refusal.path).toBe('options.identity.f_rows');
+    expect(refusal.detail).toContain('requires options.identity');
+  });
+
+  describe('nested assigned and unkeyed record lists with unattested write_only bindings', () => {
+    const SENTINEL = 'SENTINEL-NESTED-6f1';
+    const NESTED_SHAPES = [
+      { label: 'a nested assigned record list', rowKey: { mode: 'assigned' } },
+      { label: 'a nested unkeyed record list', rowKey: undefined },
+    ] satisfies readonly { readonly label: string; readonly rowKey: CompiledField['rowKey'] }[];
+    const nestedSchemaFor = (rowKey: CompiledField['rowKey']): CompiledSchema => ({
+      schemaId: 'nested_write_only_writable_round_trip',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [
@@ -1838,185 +1899,167 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
           rowKey: { mode: 'assigned' },
           fields: [
             { fieldId: 'f_item', primitive: 'string', control: 'text' },
-            { fieldId: 'f_row_secret', primitive: 'string', control: 'password' },
+            {
+              fieldId: 'f_sub',
+              primitive: 'array',
+              ...(rowKey === undefined ? {} : { rowKey }),
+              fields: [
+                { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
+                { fieldId: 'f_sub_secret', primitive: 'string', control: 'password' },
+              ],
+            },
           ],
         },
       ],
+    });
+    const NESTED_ENTRIES: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_sub', access: 'read_write' },
+      { fieldId: 'f_sub_note', access: 'read_write' },
+      { fieldId: 'f_sub_secret', access: 'write_only' },
+    ];
+    const NESTED_HELD = {
+      f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: SENTINEL }] }],
     };
-    const refusal = refusalOf(
-      evaluateSubmission(
-        schema,
-        { values: { f_rows: [{ f_item: 'A2' }] } },
-        { tier: 'server' },
-        { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: 'SENTINEL-IDENTITY-3d9' }] } },
-        {
-          kind: 'access',
-          entries: [
-            { fieldId: 'f_rows', access: 'read_write' },
-            { fieldId: 'f_item', access: 'read_write' },
-            { fieldId: 'f_row_secret', access: 'write_only' },
-          ],
-        },
-      ),
+    const NESTED_IDENTITY = new Map([['f_rows', ['id_a']]]);
+
+    it.each(NESTED_SHAPES)(
+      'withholds $label holding an unattested write_only binding from a writableOnly export and admission preserves it',
+      (shape) => {
+        const schema = nestedSchemaFor(shape.rowKey);
+        const exported = tryExportSubmission(
+          schema,
+          { values: NESTED_HELD, access: NESTED_ENTRIES },
+          {},
+          { writableOnly: true, assignedRowKeys: () => ['id_a'] },
+        );
+        if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+        // The nested list is omitted whole rather than narrowed to the members the principal may
+        // write, which admission would otherwise refuse as a wholesale replacement.
+        expect(exported.values).toEqual({ f_rows: [{ f_item: 'A' }] });
+        expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_sub', rowKey: 'id_a' })]);
+        expect(JSON.stringify(exported)).not.toContain(SENTINEL);
+
+        const admitted = evaluateSubmission(
+          schema,
+          { values: exported.values, rowManifest: exported.rowManifest },
+          { tier: 'server' },
+          { heldValues: NESTED_HELD },
+          { kind: 'access', entries: NESTED_ENTRIES },
+          { identity: NESTED_IDENTITY },
+        );
+        if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+        expect(admitted.input.values['f_rows']).toEqual(NESTED_HELD.f_rows);
+      },
     );
-    expect(refusal.code).toBe('ENGINE_ERROR');
-    expect(refusal.path).toBe('options.identity.f_rows');
-    expect(refusal.detail).toContain('requires options.identity');
-  });
 
-  it.each([
-    { label: 'a nested assigned record list', rowKey: { mode: 'assigned' } },
-    { label: 'a nested unkeyed record list', rowKey: undefined },
-  ] satisfies readonly { readonly label: string; readonly rowKey: CompiledField['rowKey'] }[])(
-    'withholds $label holding an unattested write_only binding from a writableOnly export and admission preserves it',
-    (shape) => {
-      const SENTINEL = 'SENTINEL-NESTED-6f1';
-      const schema: CompiledSchema = {
-        schemaId: 'nested_write_only_writable_round_trip',
-        schemaVersion: 1,
-        exprVersion: 1,
-        fields: [
+    it.each(NESTED_SHAPES)(
+      'withholds $label when the client holds only redacted metadata without the stored secret',
+      (shape) => {
+        const schema = nestedSchemaFor(shape.rowKey);
+        const redacted: readonly FieldRef[] = [{ fieldId: 'f_sub_secret', rowKey: 'id_a' }];
+        // A client need not hold the stored secret at all. The export must still omit the nested
+        // list, because admission cannot distinguish its sparse rows from a forged replacement.
+        const withoutStoredSecret = tryExportSubmission(
+          schema,
           {
-            fieldId: 'f_rows',
-            primitive: 'array',
-            rowKey: { mode: 'assigned' },
-            fields: [
-              { fieldId: 'f_item', primitive: 'string', control: 'text' },
-              {
-                fieldId: 'f_sub',
-                primitive: 'array',
-                ...(shape.rowKey === undefined ? {} : { rowKey: shape.rowKey }),
-                fields: [
-                  { fieldId: 'f_sub_note', primitive: 'string', control: 'text' },
-                  { fieldId: 'f_sub_secret', primitive: 'string', control: 'password' },
-                ],
-              },
-            ],
+            values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note' }] }] },
+            access: NESTED_ENTRIES,
+            redacted,
           },
-        ],
-      };
-      const entries: readonly AccessEntry[] = [
-        { fieldId: 'f_rows', access: 'read_write' },
-        { fieldId: 'f_item', access: 'read_write' },
-        { fieldId: 'f_sub', access: 'read_write' },
-        { fieldId: 'f_sub_note', access: 'read_write' },
-        { fieldId: 'f_sub_secret', access: 'write_only' },
-      ];
-      const held = {
-        f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: SENTINEL }] }],
-      };
-      const identity = new Map([['f_rows', ['id_a']]]);
-      const redacted: readonly FieldRef[] = [{ fieldId: 'f_sub_secret', rowKey: 'id_a' }];
-      const exported = tryExportSubmission(
-        schema,
-        { values: held, access: entries },
-        {},
-        { writableOnly: true, assignedRowKeys: () => ['id_a'] },
-      );
-      if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
-      // The nested list is omitted whole rather than narrowed to the members the principal may
-      // write, which admission would otherwise refuse as a wholesale replacement.
-      expect(exported.values).toEqual({ f_rows: [{ f_item: 'A' }] });
-      expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_sub', rowKey: 'id_a' })]);
-      expect(JSON.stringify(exported)).not.toContain(SENTINEL);
+          {},
+          { writableOnly: true, assignedRowKeys: () => ['id_a'] },
+        );
+        if (!withoutStoredSecret.ok) {
+          throw new Error(JSON.stringify(withoutStoredSecret.refusal));
+        }
+        expect(withoutStoredSecret.values).toEqual({ f_rows: [{ f_item: 'A' }] });
+        // The nested list has no addressable row manifest of its own, so its absent redaction is
+        // stated at the declaration rather than disclosing an enclosing row key.
+        expect(withoutStoredSecret.withheld).toEqual(['f_sub']);
+        const admittedWithoutStoredSecret = evaluateSubmission(
+          schema,
+          { values: withoutStoredSecret.values, rowManifest: withoutStoredSecret.rowManifest },
+          { tier: 'server' },
+          { heldValues: NESTED_HELD, redacted },
+          { kind: 'access', entries: NESTED_ENTRIES },
+          { identity: NESTED_IDENTITY },
+        );
+        if (admittedWithoutStoredSecret.outcome !== 'evaluated') {
+          throw new Error(JSON.stringify(admittedWithoutStoredSecret.refusal));
+        }
+        expect(admittedWithoutStoredSecret.input.values['f_rows']).toEqual(NESTED_HELD.f_rows);
+      },
+    );
 
-      const admitted = evaluateSubmission(
-        schema,
-        { values: exported.values, rowManifest: exported.rowManifest },
-        { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-        { identity },
-      );
-      if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
-      expect(admitted.input.values['f_rows']).toEqual(held.f_rows);
-
-      // A client need not hold the stored secret at all. The export must still omit the nested
-      // list, because admission cannot distinguish its sparse rows from a forged replacement.
-      const withoutStoredSecret = tryExportSubmission(
-        schema,
-        {
-          values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note' }] }] },
-          access: entries,
-          redacted,
-        },
-        {},
-        { writableOnly: true, assignedRowKeys: () => ['id_a'] },
-      );
-      if (!withoutStoredSecret.ok) throw new Error(JSON.stringify(withoutStoredSecret.refusal));
-      expect(withoutStoredSecret.values).toEqual(exported.values);
-      // The nested list has no addressable row manifest of its own, so its absent redaction is
-      // stated at the declaration rather than disclosing an enclosing row key.
-      expect(withoutStoredSecret.withheld).toEqual(['f_sub']);
-      const admittedWithoutStoredSecret = evaluateSubmission(
-        schema,
-        { values: withoutStoredSecret.values, rowManifest: withoutStoredSecret.rowManifest },
-        { tier: 'server' },
-        { heldValues: held, redacted },
-        { kind: 'access', entries },
-        { identity },
-      );
-      if (admittedWithoutStoredSecret.outcome !== 'evaluated') {
-        throw new Error(JSON.stringify(admittedWithoutStoredSecret.refusal));
-      }
-      expect(admittedWithoutStoredSecret.input.values['f_rows']).toEqual(held.f_rows);
-
-      const forgedReplacement = evaluateSubmission(
-        schema,
-        {
-          values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note' }] }] },
-          rowManifest: { f_rows: ['id_a'] },
-        },
-        { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-        { identity },
-      );
-      expectHeldWriteOnlyRefusal(forgedReplacement, 'f_sub_secret');
-
-      const forgedEmpty = evaluateSubmission(
-        schema,
-        { values: { f_rows: [{ f_item: 'A', f_sub: [] }] }, rowManifest: { f_rows: ['id_a'] } },
-        { tier: 'server' },
-        { heldValues: held },
-        { kind: 'access', entries },
-        { identity },
-      );
-      expectHeldWriteOnlyRefusal(forgedEmpty, 'f_sub_secret');
-
-      // A `write_only` member this session wrote is the session's own value, so the nested list
-      // stays writable and travels with the export.
-      const attested = tryExportSubmission(
-        schema,
-        {
-          values: {
-            f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: 'mine' }] }],
+    it.each(NESTED_SHAPES)(
+      'refuses forged sparse replacement or empty list over $label holding an unattested write_only binding',
+      (shape) => {
+        const schema = nestedSchemaFor(shape.rowKey);
+        const forgedReplacement = evaluateSubmission(
+          schema,
+          {
+            values: { f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note' }] }] },
+            rowManifest: { f_rows: ['id_a'] },
           },
-          access: entries,
-          sessionWrites: [{ fieldId: 'f_sub_secret' }],
-        },
-        {},
-        { writableOnly: true, assignedRowKeys: () => ['id_a'] },
-      );
-      if (!attested.ok) throw new Error(JSON.stringify(attested.refusal));
-      expect(attested.values).toEqual({
-        f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: 'mine' }] }],
-      });
-      expect(attested.withheld).toEqual([]);
-      const admittedAttested = evaluateSubmission(
-        schema,
-        { values: attested.values, rowManifest: attested.rowManifest },
-        { tier: 'server' },
-        { heldValues: held, sessionWrites: [{ fieldId: 'f_sub_secret' }] },
-        { kind: 'access', entries },
-        { identity },
-      );
-      if (admittedAttested.outcome !== 'evaluated') {
-        throw new Error(JSON.stringify(admittedAttested.refusal));
-      }
-      expect(admittedAttested.input.values['f_rows']).toEqual(attested.values['f_rows']);
-    },
-  );
+          { tier: 'server' },
+          { heldValues: NESTED_HELD },
+          { kind: 'access', entries: NESTED_ENTRIES },
+          { identity: NESTED_IDENTITY },
+        );
+        const replacementRefusal = expectHeldWriteOnlyRefusal(forgedReplacement, 'f_sub_secret');
+        expect(JSON.stringify(replacementRefusal)).not.toContain(SENTINEL);
+
+        const forgedEmpty = evaluateSubmission(
+          schema,
+          { values: { f_rows: [{ f_item: 'A', f_sub: [] }] }, rowManifest: { f_rows: ['id_a'] } },
+          { tier: 'server' },
+          { heldValues: NESTED_HELD },
+          { kind: 'access', entries: NESTED_ENTRIES },
+          { identity: NESTED_IDENTITY },
+        );
+        const emptyRefusal = expectHeldWriteOnlyRefusal(forgedEmpty, 'f_sub_secret');
+        expect(JSON.stringify(emptyRefusal)).not.toContain(SENTINEL);
+      },
+    );
+
+    it.each(NESTED_SHAPES)(
+      'exports and admits $label once the session attests its write_only binding',
+      (shape) => {
+        const schema = nestedSchemaFor(shape.rowKey);
+        const attested = tryExportSubmission(
+          schema,
+          {
+            values: {
+              f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: 'mine' }] }],
+            },
+            access: NESTED_ENTRIES,
+            sessionWrites: [{ fieldId: 'f_sub_secret' }],
+          },
+          {},
+          { writableOnly: true, assignedRowKeys: () => ['id_a'] },
+        );
+        if (!attested.ok) throw new Error(JSON.stringify(attested.refusal));
+        expect(attested.values).toEqual({
+          f_rows: [{ f_item: 'A', f_sub: [{ f_sub_note: 'note', f_sub_secret: 'mine' }] }],
+        });
+        expect(attested.withheld).toEqual([]);
+        const admittedAttested = evaluateSubmission(
+          schema,
+          { values: attested.values, rowManifest: attested.rowManifest },
+          { tier: 'server' },
+          { heldValues: NESTED_HELD, sessionWrites: [{ fieldId: 'f_sub_secret' }] },
+          { kind: 'access', entries: NESTED_ENTRIES },
+          { identity: NESTED_IDENTITY },
+        );
+        if (admittedAttested.outcome !== 'evaluated') {
+          throw new Error(JSON.stringify(admittedAttested.refusal));
+        }
+        expect(admittedAttested.input.values['f_rows']).toEqual(attested.values['f_rows']);
+      },
+    );
+  });
 
   it('does not let an enabled row’s collapsed result authorize a disabled sibling', () => {
     const schema: CompiledSchema = {
@@ -2030,6 +2073,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
           rowKey: { mode: 'natural', fieldId: 'f_code' },
           fields: [
             { fieldId: 'f_code', primitive: 'string', control: 'password' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
             { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
           ],
         },
@@ -2044,10 +2088,10 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
           evaluateOn: 'client',
           expr: {
             kind: 'compare',
-            op: '>',
+            op: '==',
             args: [
-              { kind: 'path', path: '$it.f_qty' },
-              { kind: 'literal', domain: 'integer', value: 0 },
+              { kind: 'path', path: '$it.f_note' },
+              { kind: 'literal', domain: 'string', value: 'open' },
             ],
           },
         },
@@ -2058,8 +2102,8 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
       {
         values: {
           f_lines: [
-            { f_code: 'k1', f_qty: 1 },
-            { f_code: 'k2', f_qty: -1 },
+            { f_code: 'k1', f_note: 'open', f_qty: 1 },
+            { f_code: 'k2', f_note: 'closed', f_qty: 2 },
           ],
         },
       },
@@ -2075,6 +2119,7 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
         entries: [
           { fieldId: 'f_lines', access: 'read_write' },
           { fieldId: 'f_code', access: 'write_only' },
+          { fieldId: 'f_note', access: 'read_write' },
           { fieldId: 'f_qty', access: 'read_write' },
         ],
       },
