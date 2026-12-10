@@ -62,7 +62,7 @@ export function prepareWriters(
       // The writer is the authority for its target in this pass. Clearing first is what makes a
       // writer that now produces nothing (a `defaultCompute` whose override became active)
       // stop shadowing the submitted value with the entry its last evaluation left.
-      const written = rule.scope === 'item' ? rule.targetFieldId : rule.fieldId;
+      const written = writerTargetId(rule);
       if (written !== undefined) state.computed.clear(written);
       try {
         evaluateOnce(rule);
@@ -119,7 +119,7 @@ export function markComputedUndetermined(
 }
 
 /** The field one writer writes: the row member for an item writer, the field otherwise. */
-function writerTargetId(rule: CompiledRule): string | undefined {
+export function writerTargetId(rule: CompiledRule): string | undefined {
   return rule.scope === 'item' ? rule.targetFieldId : rule.fieldId;
 }
 

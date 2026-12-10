@@ -57,7 +57,7 @@ export function derivesFromWithheld(
  *
  * The read graph is the artifact's own: a rule reads declarations, and a writer owns the field it
  * writes, so following both edges closes over every computed value an expression can see. Each
- * edge is followed once per question — for the row in force and for the declaration — because one
+ * edge is followed once per question, for the row in force and for the declaration, because one
  * expression can reach a writer both ways (`$it.f_score` beside `$prev.f_score`), and an answer
  * taken from the keyed visit alone would state the row a neighbour read. Only those two questions
  * exist, so the walk is bounded however the artifact is shaped.

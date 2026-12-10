@@ -146,7 +146,7 @@ describe('an explanation of one row', () => {
 
   it('states no status for a rule that answered only per row when no row was asked about', () => {
     // A field-wide explanation of an item rule has no row to name, so the honest answer is that
-    // the rule did not decide the binding — never the first row's status borrowed for it.
+    // the rule did not decide the binding, so never borrow the first row's status for it.
     const compiled: CompiledSchema = {
       ...COMPILED,
       schemaId: 'explain_row_status_field_wide',

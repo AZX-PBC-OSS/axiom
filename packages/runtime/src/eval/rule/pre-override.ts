@@ -24,8 +24,8 @@ import type { EvaluationState } from './state.js';
  *
  * Only an entry whose target is deliverable and whose expression touched nothing the report
  * must withhold states a value. The answer is conservative by construction: a default computed
- * from a masked, redacted or `write_only` binding — directly, or through a computed field it
- * reads (`derivation.ts`) — is withheld, and that answer outranks an undetermined result or a
+ * from a masked, redacted or `write_only` binding, directly or through a computed field it
+ * reads (`derivation.ts`), is withheld, and that answer outranks an undetermined result or a
  * refusal, because a value derived from a value the report may not quote is itself one it may
  * not quote.
  */
@@ -79,9 +79,10 @@ export function preOverrideDefaultOf(
   if (derivesFromWithheld(state, visibility ?? state, rule)) {
     return { ...base, outcome: 'withheld' };
   }
-  // The expression still runs at its own writer point: preparing this fork would change an
-  // indirect `rule_ok` read of a later writer. Only its disclosure questions delegate to the
-  // completed visibility authority; its computed reads stay on the original fork.
+  // The expression still runs at its own writer point: preparing this fork would complete every
+  // writer before it, so a later writer's value or a relevance answer would come from the
+  // finished pass. Only its disclosure questions delegate to the completed visibility authority;
+  // its computed reads stay on the original fork.
   const isolated = isolateFor(state, rule, visibility?.isWithheld);
   isolated.rulesInProgress.add(rule);
   isolated.reader.enterRule(rule.ruleId);

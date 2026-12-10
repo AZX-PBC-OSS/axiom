@@ -611,7 +611,7 @@ const BUILDER_ROOT_EXPORTS = [
 ] as const;
 
 describe('the runtime explanation door types', () => {
-  it('state the pre-override evidence contract on the root, ./evaluate and the umbrella', () => {
+  it('states the pre-override evidence contract on the root, ./evaluate and the umbrella', () => {
     expectTypeOf<RuntimeExplainOptions>().toEqualTypeOf<NarrowExplainOptions>();
     expectTypeOf<UmbrellaExplainOptions>().toEqualTypeOf<RuntimeExplainOptions>();
     expectTypeOf<RuntimeExplainFieldOptions>().toEqualTypeOf<NarrowExplainFieldOptions>();
@@ -665,7 +665,7 @@ describe('the react host door', () => {
     expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
   });
 
-  it('publishes the host row-manifest and export-aligned row-identity types', () => {
+  it('forwards the explanation option through ordinary and typed handles', () => {
     // A handle forwards the explanation opt-in without a second import: the third argument is
     // the runtime's own options type, and the typed handle keeps the handle's signature.
     expectTypeOf<FormHandle['explainField']>().toEqualTypeOf<
@@ -678,6 +678,9 @@ describe('the react host door', () => {
     expectTypeOf<TypedFormHandle<ArtifactShape>['explainField']>().toEqualTypeOf<
       FormHandle['explainField']
     >();
+  });
+
+  it('publishes the host row-manifest and export-aligned row-identity types', () => {
     expectTypeOf<FormHandle['getRowManifest']>().toEqualTypeOf<
       (options?: {
         readonly writableOnly?: boolean | undefined;

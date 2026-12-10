@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { compile } from '@azx-pbc/axiom-compiler';
+import type { CompileOptions } from '@azx-pbc/axiom-compiler';
 import {
   canonicalHashOwned,
   createEngine,
@@ -76,6 +78,20 @@ function artifact(
   rules: readonly CompiledRule[],
 ): CompiledSchema {
   return { schemaId: 'pre_override_default', schemaVersion: 1, exprVersion: 1, fields, rules };
+}
+
+/**
+ * The artifact one authored document compiles to.
+ *
+ * A case that turns on the writer order has to be an artifact the toolchain produces: a fixture
+ * spelled by hand can assert behaviour no compiled document reaches.
+ */
+function compiledDocument(document: unknown, options?: CompileOptions): CompiledSchema {
+  const compiled = compile(JSON.stringify(document), options);
+  if (!compiled.ok) {
+    throw new Error(`the document did not compile: ${JSON.stringify(compiled.diagnostics)}`);
+  }
+  return compiled.schema;
 }
 
 function defaultRule(
@@ -1785,6 +1801,148 @@ describe('on-demand evidence from a committed session', () => {
     expect(explanation.reportHash).toBe(reportHash);
     expect(session.report().reportHash).not.toBe(reportHash);
     expect(session.getField('f_base').value).toEqual({ kind: 'value', value: -1 });
+  });
+
+  it('keeps later selected defaults on the opening snapshot after a host write', () => {
+    const schema = compiledDocument(
+      {
+        schemaId: 'reentrant_selected_defaults',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          { fieldId: 'f_base', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_derived', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_first', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_first_override', primitive: 'boolean', control: 'checkbox' },
+          { fieldId: 'f_second', primitive: 'integer', control: 'integer' },
+          { fieldId: 'f_second_override', primitive: 'boolean', control: 'checkbox' },
+        ],
+        datasets: [{ tableId: 't_codes', tableVersion: 1 }],
+        rules: [
+          {
+            ruleId: 'r_derived',
+            kind: 'compute',
+            scope: 'field',
+            fieldId: 'f_derived',
+            evaluateOn: 'client',
+            expr: 'f_base * 2',
+          },
+          {
+            ruleId: 'r_first',
+            kind: 'defaultCompute',
+            scope: 'field',
+            fieldId: 'f_first',
+            overrideFieldId: 'f_first_override',
+            evaluateOn: 'client',
+            expr: 'if(in_set(t_codes, "alpha"), f_base * 2, 0)',
+          },
+          {
+            ruleId: 'r_second',
+            kind: 'defaultCompute',
+            scope: 'field',
+            fieldId: 'f_second',
+            overrideFieldId: 'f_second_override',
+            evaluateOn: 'client',
+            expr: 'f_first + f_derived',
+          },
+        ],
+      },
+      {
+        datasets: [
+          {
+            tableId: 't_codes',
+            tableVersion: 1,
+            sha256: 'a'.repeat(64),
+            kind: 'set',
+            binding: 'behavior',
+          },
+        ],
+      },
+    );
+    const input: EvaluationInput = {
+      values: {
+        f_base: 10,
+        f_first: 5,
+        f_first_override: true,
+        f_second: 7,
+        f_second_override: true,
+      },
+      overlay: OPEN,
+    };
+    let session: ReturnType<typeof createEngine>;
+    const port = countingMembershipPort(() => {
+      expect(session.setValue({ fieldId: 'f_base' }, -1, 'user').outcome).toBe('committed');
+    });
+    session = createEngine(schema, { input, env: { lookup: port }, ports: {} });
+
+    const explanation = session.explainField('f_first', undefined, {
+      includePreOverrideDefaults: true,
+    });
+
+    // Both defaults belong to the explanation that opened with f_base = 10. The first default's
+    // lookup commits f_base = -1, but the second must not read the newly committed f_derived.
+    expect(explanationOfRule(explanation, 'r_first')).toMatchObject({
+      outcome: 'value',
+      value: 20,
+    });
+    expect(explanationOfRule(explanation, 'r_second')).toMatchObject({
+      outcome: 'value',
+      value: 25,
+    });
+    expect(session.getField('f_derived').computation).toEqual({ kind: 'value', value: -2 });
+  });
+
+  it('keeps a default at its committed writer point when a later writer produces its override', () => {
+    // The companion is written after the default in the graph's order, so at the writer point it
+    // was still absent and the default applied. Re-evaluating the default on the completed
+    // overlay would read that later value instead and state an override the pass never took.
+    const schema = compiledDocument({
+      schemaId: 'late_override_companion',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_base', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_z_override', primitive: 'integer', control: 'integer' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_total',
+          kind: 'defaultCompute',
+          scope: 'field',
+          fieldId: 'f_total',
+          overrideFieldId: 'f_z_override',
+          evaluateOn: 'client',
+          expr: 'f_base * 2',
+        },
+        {
+          ruleId: 'r_z_override',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_z_override',
+          evaluateOn: 'client',
+          expr: '1',
+        },
+      ],
+    });
+    const input: EvaluationInput = { values: { f_base: 10, f_total: 77 }, overlay: OPEN };
+    const session = createEngine(schema, { input, ports: {} });
+    const committed = session.explainField('f_total');
+
+    const explained = session.explainField('f_total', undefined, {
+      includePreOverrideDefaults: true,
+    });
+
+    const applied = committed.rules.find((rule) => rule.ruleId === 'r_total');
+    const evidence = explained.rules.find((rule) => rule.ruleId === 'r_total');
+    expect(applied?.status).toBe('PASS');
+    expect(applied?.overridden).toBeUndefined();
+    expect(explained.reportHash).toBe(committed.reportHash);
+    // Opting into evidence states the same decision the pass made, and states none it did not.
+    expect(evidence?.status).toBe(applied?.status);
+    expect(evidence?.overridden).toBeUndefined();
+    expect(evidence?.preOverrideDefault).toBeUndefined();
+    expect(session.getField('f_total').value).toEqual({ kind: 'value', value: 20 });
   });
 
   it('reads the other computed values committed state holds', () => {
