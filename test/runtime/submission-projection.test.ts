@@ -5,6 +5,7 @@ import {
   evaluate,
   exportSubmission,
   signatureBinding,
+  tryExportSubmission,
   verifySignature,
 } from '@azx-pbc/axiom-runtime';
 import { exportSubmission as exportSubmissionFromEvaluateDoor } from '@azx-pbc/axiom-runtime/evaluate';
@@ -742,10 +743,13 @@ describe('projecting a host-assigned array', () => {
     expect(exportSubmission(schema, input, {}, { assignedRowKeys })).toEqual({
       f_rows: [{ f_qty: 2, f_note: 'first' }, { f_qty: 3 }],
     });
-    expect(exportSubmission(schema, input)).toEqual(plainRows);
+    // Without the manifest no row can be addressed, so the redaction names no row the export can
+    // place its held value in: the list is withheld whole rather than exported under its
+    // declaration with the redacted member still in place.
+    expect(exportSubmission(schema, input)).toEqual({});
   });
 
-  it('refuses a signature whose covered list the projection shortens', () => {
+  it('refuses a signature whose covered list the projection does not carry whole', () => {
     const schema = compileDocument({ fields: ASSIGNED_FIELDS });
     const input: EvaluationInput = {
       values: { f_rows: ROWS, f_signature: signature([{ fieldId: 'f_rows' }]) },
@@ -758,11 +762,12 @@ describe('projecting a host-assigned array', () => {
     expect(refusal.path).toBe('$.values.f_signature');
     expect(refusal.message).toContain('f_rows');
 
-    // No manifest names the rows, so no member is withheld and the signature travels unchanged.
-    expect(exportSubmission(schema, input)).toMatchObject({
-      ...plainRows,
-      f_signature: { coveredTargets: [{ fieldId: 'f_rows' }] },
-    });
+    // No manifest names the rows, so no row can be addressed and the list is withheld whole: a
+    // capture over it binds a value the body does not carry, so it must not travel either.
+    const unaddressed = refusalOf(() => exportSubmission(schema, input));
+    expect(unaddressed.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    expect(unaddressed.path).toBe('$.values.f_signature');
+    expect(unaddressed.message).toContain('f_rows');
   });
 
   it('refuses a stored blob that names a row whose member is withheld', () => {
@@ -805,6 +810,132 @@ describe('projecting a host-assigned array', () => {
     ).toMatchObject({
       ...rowsWithTotals,
       f_signature: { coveredTargets: [{ fieldId: 'f_rows' }] },
+    });
+  });
+
+  it('carries an enclosing assigned list when a row-scoped redaction targets a nested natural-keyed list', () => {
+    const schema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_orders',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            {
+              fieldId: 'f_lines',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_line_code' },
+              fields: [
+                { fieldId: 'f_line_code', primitive: 'string', control: 'text' },
+                { fieldId: 'f_line_text', primitive: 'string', control: 'text' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const input: EvaluationInput = {
+      values: {
+        f_orders: [
+          {
+            f_lines: [
+              { f_line_code: 'L1', f_line_text: 'HELD' },
+              { f_line_code: 'L2', f_line_text: 'carried' },
+            ],
+          },
+        ],
+      },
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      redacted: [{ fieldId: 'f_line_text', rowKey: 'L1' }],
+    };
+    const carried = {
+      f_orders: [
+        { f_lines: [{ f_line_code: 'L1' }, { f_line_code: 'L2', f_line_text: 'carried' }] },
+      ],
+    };
+
+    // With a manifest, the outer assigned rows carry identity and the inner natural list honours
+    // its row-scoped redaction.
+    expect(tryExportSubmission(schema, input, {}, { assignedRowKeys: () => ['srv-1'] })).toEqual({
+      ok: true,
+      values: carried,
+      rowManifest: { f_orders: ['srv-1'] },
+      rowIdentity: { f_orders: { mode: 'assigned', keys: ['srv-1'] } },
+      withheld: ['f_line_text'],
+    });
+
+    // Without a manifest for `f_orders`, the redaction still belongs to `f_lines` (its nearest
+    // enclosing array), so `f_orders` is carried and only the redacted inner member is withheld.
+    expect(tryExportSubmission(schema, input)).toEqual({
+      ok: true,
+      values: carried,
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_line_text'],
+    });
+
+    // When an inner natural row lacks its key, only `f_lines` fails closed and `f_orders` still travels.
+    expect(
+      tryExportSubmission(schema, {
+        ...input,
+        values: {
+          f_orders: [{ f_lines: [{ f_line_text: 'HELD' }] }],
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      values: { f_orders: [{}] },
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_lines'],
+    });
+  });
+
+  it('withholds an unaddressed assigned list when a row-scoped redaction targets a record member inside its rows', () => {
+    const schema = compileDocument({
+      fields: [
+        {
+          fieldId: 'f_orders',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            {
+              fieldId: 'f_meta',
+              primitive: 'record',
+              fields: [{ fieldId: 'f_order_note', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+      ],
+    });
+    const input: EvaluationInput = {
+      values: {
+        f_orders: [{ f_meta: { f_order_note: 'HELD' } }, { f_meta: { f_order_note: 'open' } }],
+      },
+      overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      redacted: [{ fieldId: 'f_order_note', rowKey: 'srv-1' }],
+    };
+
+    expect(
+      tryExportSubmission(schema, input, {}, { assignedRowKeys: () => ['srv-1', 'srv-2'] }),
+    ).toEqual({
+      ok: true,
+      values: {
+        f_orders: [{ f_meta: {} }, { f_meta: { f_order_note: 'open' } }],
+      },
+      rowManifest: { f_orders: ['srv-1', 'srv-2'] },
+      rowIdentity: { f_orders: { mode: 'assigned', keys: ['srv-1', 'srv-2'] } },
+      withheld: ['f_order_note@string:srv-1'],
+    });
+
+    // `f_orders` is the nearest enclosing array of `f_order_note` (through `f_meta`), so omitting
+    // its manifest makes that redaction unaddressable and withholds `f_orders` whole.
+    expect(tryExportSubmission(schema, input)).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_orders'],
     });
   });
 

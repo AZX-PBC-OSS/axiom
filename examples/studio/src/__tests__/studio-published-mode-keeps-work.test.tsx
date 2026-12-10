@@ -49,7 +49,9 @@ function togglePublishedMode(): void {
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /published version/u }));
 }
 
-describe('the unsaved-work switch', () => {
+// Both cases mount Studio, paste a multi-locale document through CodeMirror, and recompile it,
+// which can exceed the default five-second ceiling under parallel worker contention.
+describe('the unsaved-work switch', { timeout: 15_000 }, () => {
   it('keeps the edit the author made before the switch was ticked', async () => {
     await openAndRename('multi_locale_feedback', 'Renamed question');
     expect(sourceText()).toContain('Renamed question');

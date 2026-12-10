@@ -19,5 +19,8 @@
     "lib": ["es2022"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  // Every `.test.ts` already sits under `src/__tests__/`, as it does in the sibling packages, so
+  // naming the directory also keeps a shared test fixture out of `dist`: the tools project
+  // typechecks tests and their fixtures, and nothing here emits them.
+  "exclude": ["src/__tests__/**"]
 }

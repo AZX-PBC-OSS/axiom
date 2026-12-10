@@ -4,6 +4,7 @@ import {
   createEngine,
   describeFormState,
   evaluate,
+  fieldKey,
   projectSubmission,
   tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
@@ -14,6 +15,7 @@ import type {
   CompiledRule,
   CompiledSchema,
   Engine,
+  EvaluationInput,
   ExprNode,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
@@ -851,6 +853,7 @@ describe('one addressing authority projects the submission', () => {
         ok: true,
         values: { f_rank: [{ f_rank_item: 'a' }, { f_rank_item: 'b' }] },
         rowManifest: {},
+        rowIdentity: {},
         withheld: [],
       });
 
@@ -881,6 +884,7 @@ describe('one addressing authority projects the submission', () => {
         ok: true,
         values: { f_tags: ['a', 'b'] },
         rowManifest: {},
+        rowIdentity: {},
         withheld: [],
       });
     },
@@ -926,7 +930,330 @@ describe('one addressing authority projects the submission', () => {
       ok: true,
       values: input.values,
       rowManifest: { f_rank: ['r1', 'r2'], f_tags: ['t1', 't2'] },
+      rowIdentity: {
+        f_rank: { mode: 'assigned', keys: ['r1', 'r2'] },
+        f_tags: { mode: 'assigned', keys: ['t1', 't2'] },
+      },
+      withheld: [],
+    });
+  });
+
+  it('aligns every exported row of a natural array with the key the export carries', () => {
+    const compiled = naturalRowsSchema();
+    const input = {
+      values: {
+        f_rows: [
+          { f_key: 'third', f_val: 3 },
+          { f_key: 'first', f_val: 1 },
+          { f_key: 'second', f_val: 2 },
+        ],
+      },
+      overlay: OPEN,
+    };
+    const projected = tryProjectSubmission(compiled, input, snapshotOf(compiled, input));
+    // The map follows the exported order, not the input's list positions: a host that reorders
+    // rows reads the same key per row it reads in the values.
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {
+        f_rows: {
+          mode: 'natural',
+          rows: [
+            { kind: 'key', rowKey: 'third' },
+            { kind: 'key', rowKey: 'first' },
+            { kind: 'key', rowKey: 'second' },
+          ],
+        },
+      },
+      withheld: [],
+    });
+  });
+
+  it.each([
+    { label: 'no key member is named', rowKey: { mode: 'natural' } },
+    {
+      label: 'the named key member is undeclared',
+      rowKey: { mode: 'natural', fieldId: 'f_missing' },
+    },
+  ] satisfies readonly {
+    readonly label: string;
+    readonly rowKey: NonNullable<CompiledField['rowKey']>;
+  }[])('states unresolved rows when $label', ({ rowKey }) => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_natural_key_unresolved_declaration',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey,
+          fields: [{ fieldId: 'f_val', primitive: 'integer', control: 'integer' }],
+        },
+      ],
+      rules: [],
+    };
+    const input = {
+      values: { f_rows: [{ f_val: 1 }, { f_val: 2 }] },
+      overlay: OPEN,
+    };
+    expect(tryProjectSubmission(compiled, input, snapshotOf(compiled, input))).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {
+        f_rows: { mode: 'natural', rows: [{ kind: 'unresolved' }, { kind: 'unresolved' }] },
+      },
+      withheld: [],
+    });
+  });
+
+  it('states a text key and an integer key with the wire type each carries', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_natural_key_wire_type',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [{ fieldId: 'f_key', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_int_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          fields: [{ fieldId: 'f_code', primitive: 'integer', control: 'integer' }],
+        },
+      ],
+      rules: [],
+    };
+    const input = {
+      values: {
+        f_rows: [{ f_key: '1' }],
+        f_int_rows: [{ f_code: 1 }],
+      },
+      overlay: OPEN,
+    };
+    const projected = tryProjectSubmission(compiled, input, snapshotOf(compiled, input));
+    // The digits are equal and the keys are not: one row's identity is text and the other's is an
+    // integer, and each is stated as the wire value the export carries.
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {
+        f_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: '1' }] },
+        f_int_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 1 }] },
+      },
+      withheld: [],
+    });
+  });
+
+  it('collapses exported rows that state one key to unresolved rather than naming either', () => {
+    const compiled = naturalRowsSchema();
+    const input = {
+      values: {
+        f_rows: [
+          { f_key: 'same', f_val: 1 },
+          { f_key: 'other', f_val: 2 },
+          { f_key: 'same', f_val: 3 },
+        ],
+      },
+      overlay: OPEN,
+    };
+    const projected = tryProjectSubmission(compiled, input, snapshotOf(compiled, input));
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {
+        f_rows: {
+          mode: 'natural',
+          rows: [{ kind: 'unresolved' }, { kind: 'key', rowKey: 'other' }, { kind: 'unresolved' }],
+        },
+      },
+      withheld: [],
+    });
+  });
+
+  it('states an empty row list for an exported array that holds or exports no rows', () => {
+    const compiled = naturalRowsSchema();
+    const empty = { values: { f_rows: [] }, overlay: OPEN };
+    expect(tryProjectSubmission(compiled, empty, snapshotOf(compiled, empty))).toEqual({
+      ok: true,
+      values: { f_rows: [] },
+      rowManifest: {},
+      rowIdentity: { f_rows: { mode: 'natural', rows: [] } },
+      withheld: [],
+    });
+
+    const held: EvaluationInput = {
+      values: { f_rows: [{ f_key: 'k1', f_val: 1 }] },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          {
+            kind: 'exact',
+            match: fieldKey({ fieldId: 'f_rows', rowKey: 'k1' }),
+            access: 'read_only',
+          },
+        ],
+      },
+    };
+    const snapshot = snapshotOf(compiled, held);
+    // The record this process stores still carries the held row, and still names it.
+    expect(tryProjectSubmission(compiled, held, snapshot)).toEqual({
+      ok: true,
+      values: held.values,
+      rowManifest: {},
+      rowIdentity: { f_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 'k1' }] } },
+      withheld: [],
+    });
+    // A row the client may not write is the server's row, so the writable body carries the list
+    // and none of its rows: the identity map states the same empty list, not the held row.
+    expect(tryProjectSubmission(compiled, held, snapshot, { writableOnly: true })).toEqual({
+      ok: true,
+      values: { f_rows: [] },
+      rowManifest: {},
+      rowIdentity: { f_rows: { mode: 'natural', rows: [] } },
+      withheld: [],
+    });
+  });
+
+  it('states no manifest or identity for an assigned scalar array inside an unkeyed row', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_nested_assigned_scalar_identity_scope',
+      exprVersion: 1,
+      schemaVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_outer',
+          primitive: 'array',
+          fields: [
+            {
+              fieldId: 'f_inner',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              items: { primitive: 'string' },
+            },
+          ],
+        },
+      ],
+      rules: [],
+    };
+    const input: EvaluationInput = {
+      values: { f_outer: [{ f_inner: ['a', 'b'] }] },
+      overlay: OPEN,
+    };
+    const projected = tryProjectSubmission(compiled, input, {
+      ...snapshotOf(compiled, input),
+      assignedRowKeys: () => ['nested-1', 'nested-2'],
+    });
+
+    // An unkeyed outer row has no rowKey, but it is still an enclosing array. The inner list has
+    // no v1 composite identity, so neither export map may claim its elements as top-level rows.
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: [],
+    });
+  });
+
+  it('states no identity for a value list and an array inside an array', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_identity_scope',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_tags', primitive: 'array', items: { primitive: 'string' } },
+        {
+          fieldId: 'f_outer',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_outer_key' },
+          fields: [
+            { fieldId: 'f_outer_key', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_inner',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+              fields: [{ fieldId: 'f_inner_key', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+        {
+          fieldId: 'f_box',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_nested_rows',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_nested_key' },
+              fields: [{ fieldId: 'f_nested_key', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+      ],
+      rules: [],
+    };
+    const input = {
+      values: {
+        f_tags: ['a', 'b'],
+        f_outer: [{ f_outer_key: 'o1', f_inner: [{ f_inner_key: 'i1' }] }],
+        f_box: { f_nested_rows: [{ f_nested_key: 'n1' }] },
+      },
+      overlay: OPEN,
+    };
+    const projected = tryProjectSubmission(compiled, input, snapshotOf(compiled, input));
+    // A value list carries no row identity, a row of an inner array is named by its enclosing
+    // row, and an array declared inside a record is still a top-level list.
+    expect(projected).toEqual({
+      ok: true,
+      values: input.values,
+      rowManifest: {},
+      rowIdentity: {
+        f_outer: { mode: 'natural', rows: [{ kind: 'key', rowKey: 'o1' }] },
+        f_nested_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 'n1' }] },
+      },
       withheld: [],
     });
   });
 });
+
+/** A natural-key record array of `f_key` rows with an integer cell. */
+function naturalRowsSchema(): CompiledSchema {
+  return {
+    schemaId: 'test_natural_row_identity',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_key' },
+        fields: [
+          { fieldId: 'f_key', primitive: 'string', control: 'text' },
+          { fieldId: 'f_val', primitive: 'integer', control: 'integer' },
+        ],
+      },
+    ],
+    rules: [],
+  };
+}
+
+/** The evaluated snapshot and access projection one stateless projection of `input` reads. */
+function snapshotOf(
+  compiled: CompiledSchema,
+  input: EvaluationInput,
+): Parameters<typeof tryProjectSubmission>[2] {
+  return {
+    report: evaluate(compiled, input, {}),
+    access: createAccessWindow(compiled.fields, input, {}).snapshotAccess(),
+  };
+}

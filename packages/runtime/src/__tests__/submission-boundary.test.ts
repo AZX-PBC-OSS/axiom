@@ -9,6 +9,7 @@ import {
   signatureBinding,
   submissionVerdict,
   toSubmissionInput,
+  tryExportSubmission,
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -21,12 +22,15 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * The untrusted-submission door.
+ * The untrusted-submission door, and the admission that follows it.
  *
  * A backend hands `evaluateSubmission` the body it parsed and gets back either a sealed report
- * or one refusal carrying the runtime's code, path and detail. Every case here previously
- * produced a raw `TypeError`, a `PASS` for a value the wire cannot carry, or a throw from the
- * export that followed — so each one is a regression the door exists to prevent.
+ * or one refusal carrying the runtime's code, path and detail. The door cases cover inputs that
+ * previously produced a raw `TypeError`, a `PASS` for a value the wire cannot carry, or a throw
+ * from the export that followed — so each one is a regression the door exists to prevent.
+ *
+ * The second suite answers what an admitted body may then be given back: which `heldValues` a
+ * declaration merges, which rows `rowManifest` names, and what this session may write.
  */
 
 const SCHEMA: CompiledSchema = {
@@ -1712,6 +1716,56 @@ describe('declaration-aware heldValues merge, rowManifest, and write authority',
     expect(admitted.input.values['f_rows']).toEqual([
       { f_item: 'A2', f_sub: [{ f_sub_note: 'server', f_sub_qty: 1 }] },
     ]);
+  });
+
+  it('withholds an assigned list it cannot address so admission keeps the held rows', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'unaddressed_assigned_row_redaction_admission',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_write' },
+    ];
+    const held = { f_lines: [{ f_item: 'A', f_note: 'server' }] };
+    const exported = tryExportSubmission(
+      compiled,
+      {
+        values: { f_lines: [{ f_item: 'A2', f_note: 'server' }] },
+        redacted: [{ fieldId: 'f_note', rowKey: 'id_a' }],
+        access: entries,
+      },
+      {},
+      { writableOnly: true },
+    );
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    // The body states no row it cannot name, so the list is left out whole rather than carrying a
+    // value the server kept under a declaration the projection could not place.
+    expect(exported.values).toEqual({});
+    expect(exported.withheld).toEqual(['f_lines']);
+
+    const admitted = evaluateSubmission(
+      compiled,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+    );
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_lines']).toEqual([{ f_item: 'A', f_note: 'server' }]);
   });
 
   it('collapses unquotable natural row keys on WRITE_UNRECORDED and directs hosts to attest each written row reference', () => {

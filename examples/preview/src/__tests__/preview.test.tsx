@@ -264,6 +264,8 @@ describe('a document that does not compile', () => {
     }
   });
 
+  // Two sequential `node --import tsx` child runs, each with a 30-second budget; the outer ceiling
+  // exceeds both combined so a stalled child reports its own timeout error first.
   it('escapes terminal control and bidi sequences in refusal diagnostics and stderr', async () => {
     const hostileMember = '\x1b]8;;https://evil.example\x07click\x1b]8;;\x07\u202e\nforged';
     const brokenDocument = {
@@ -349,7 +351,7 @@ describe('a document that does not compile', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+  }, 65_000);
 });
 
 describe('terminal output escaping', () => {
@@ -379,6 +381,8 @@ describe('terminal output escaping', () => {
     }
   });
 
+  // One `axiom check` child run with a 30-second budget; the outer ceiling exceeds it so a stalled
+  // child reports its own timeout error first.
   it('matches axiom-cli terminal escaping across C0, C1, DEL, and Unicode bidi controls', async () => {
     const controls: readonly string[] = [
       '\u0000',
@@ -442,7 +446,7 @@ describe('terminal output escaping', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+  }, 40_000);
 });
 
 describe('the submit decision', () => {

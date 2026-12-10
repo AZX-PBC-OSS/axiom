@@ -186,6 +186,28 @@ describe('the form handle', () => {
     ]);
   });
 
+  it('states the export-aligned row identity of the body a compiled session exports', () => {
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} access={HOOKS_ACCESS} />);
+    const handle = handleOf(recorder);
+
+    const rows = handle.getRowIdentity()['f_rows'];
+    expect(rows?.mode).toBe('natural');
+    if (rows?.mode !== 'natural') throw new Error('the fixture declares a natural-key array');
+    expect(rows.rows.map((row) => (row.kind === 'key' ? row.rowKey : row.kind))).toEqual(
+      Array.from({ length: 20 }, (_, index) => `r${String(index)}`),
+    );
+
+    const full = handle.tryExportSubmission();
+    if (!full.ok) throw new Error('the fixture record exports');
+    expect(full.rowIdentity).toEqual(handle.getRowIdentity());
+    const writable = handle.tryExportSubmission({ writableOnly: true });
+    if (!writable.ok) throw new Error('the fixture record exports');
+    expect(handle.getRowIdentity({ writableOnly: true })).toEqual(writable.rowIdentity);
+    // The session's persistence manifest stays assigned-only and untouched.
+    expect(handle.getRowManifest()).toEqual({});
+  });
+
   it('coalesces a double submit into one call', async () => {
     const recorder = createRecorder();
     const log: SummaryLog = { summaries: new Map() };

@@ -50,8 +50,11 @@ export type { CompiledSchema } from './model/schema.js';
 export type { EvaluationReport } from './model/types.js';
 export type { BoundaryRefusal } from './model/wire.js';
 export type {
+  ExportedRowIdentity,
+  NaturalRowIdentity,
   SubmissionExportOptions,
   SubmissionExportResult,
   SubmissionProjectionOptions,
+  SubmissionRowIdentity,
 } from './eval/submission.js';
 export type { HostAbortSignal } from './eval/engine/ports.js';

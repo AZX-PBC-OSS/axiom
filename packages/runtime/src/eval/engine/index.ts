@@ -24,7 +24,12 @@ import { isRecord, isWireValue } from '../../model/values.js';
 import { toLookupPort } from '../../model/wire.js';
 import type { FormBlocker } from '../state/readiness.js';
 import { projectSubmission, projectSubmissionWalk, tryProjectSubmission } from '../submission.js';
-import type { SubmissionExportResult, SubmissionProjectionOptions } from '../submission.js';
+import type {
+  SubmissionExportResult,
+  SubmissionProjectionOptions,
+  SubmissionRowIdentity,
+  SubmissionSnapshot,
+} from '../submission.js';
 import { freezeTree, sealReport } from '../seal.js';
 import { fieldKey, permitsReadOf } from '../access/projection.js';
 import { permitsUserWrite } from '../access/write.js';
@@ -178,9 +183,9 @@ export interface Engine {
   exportSubmission(options?: SubmissionProjectionOptions): WireRecord;
   /**
    * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
-   * the aligned assigned-row `rowManifest`, and the deduplicated code-point-sorted `withheld`
-   * references (with `[ACCESS-1.3.4]` natural-key collapse) in a single walk, or `{ ok: false,
-   * refusal }` for any `AxiomError` refusal.
+   * the aligned assigned-row `rowManifest`, export-aligned `rowIdentity`, and the deduplicated
+   * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a
+   * single walk, or `{ ok: false, refusal }` for any `AxiomError` refusal.
    */
   tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult;
   /**
@@ -206,6 +211,20 @@ export interface Engine {
   rowManifest(options?: {
     readonly writableOnly?: boolean | undefined;
   }): Readonly<Record<string, readonly string[]>>;
+  /**
+   * The export-aligned row identity of committed state, keyed by top-level repeating array.
+   *
+   * Every entry describes exactly the rows `exportSubmission(options)` exports for that array (its
+   * `keys` or `rows` count is that array's exported value count), so a host that synchronizes rows
+   * by their own key reads the row set the exported values carry rather than list positions. A
+   * natural key is stated only where `[ACCESS-1.3.4]` permits, a key two exported rows share is
+   * `unresolved`, and an array the projection withholds, clears or omits has no entry. The
+   * assigned-row `rowManifest` is the persistence manifest of this same walk, narrowed to arrays
+   * whose identity the host owns. Each call runs a full submission projection walk over committed
+   * state, so prefer reading it at export or synchronization boundaries rather than on every
+   * render or tick.
+   */
+  rowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity;
   /**
    * The references supplied or written as session writes, which govern `write_only` reads.
    * The frozen view carries identities only, never the values they name.
@@ -999,6 +1018,14 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       parsedAccessOf(state.working.overlay, state.working.access),
     );
 
+  /** The snapshot every submission projection of committed state reads. */
+  const submissionSnapshot = (): SubmissionSnapshot => ({
+    report: state.report,
+    access: state.access.snapshotAccess(),
+    window: state.access,
+    assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
+  });
+
   /** Every binding one state delivers, indexed once rather than scanned once per subscriber. */
   const deliveredBindings = (from: SessionState): ReadonlySet<string> => {
     noteDeliveryIndexWalk();
@@ -1386,30 +1413,10 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       return inspectFieldDepsOf(compiled, graph, fieldId);
     },
     exportSubmission(options?: SubmissionProjectionOptions): WireRecord {
-      return projectSubmission(
-        compiled,
-        input(),
-        {
-          report: state.report,
-          access: state.access.snapshotAccess(),
-          window: state.access,
-          assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
-        },
-        options,
-      );
+      return projectSubmission(compiled, input(), submissionSnapshot(), options);
     },
     tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult {
-      return tryProjectSubmission(
-        compiled,
-        input(),
-        {
-          report: state.report,
-          access: state.access.snapshotAccess(),
-          window: state.access,
-          assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
-        },
-        options,
-      );
+      return tryProjectSubmission(compiled, input(), submissionSnapshot(), options);
     },
     values(): Readonly<Record<string, WireValue>> {
       // A copy, so a host that keeps the answer cannot mutate committed state through it.
@@ -1422,18 +1429,19 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
         return projectSubmissionWalk(
           compiled,
           input(),
-          {
-            report: state.report,
-            access: state.access.snapshotAccess(),
-            window: state.access,
-            assignedRowKeys: (fieldId) => state.working.identity.manifests.get(fieldId),
-          },
+          submissionSnapshot(),
           { writableOnly: true },
+          { includeRowIdentity: false },
         ).rowManifest;
       }
       return Object.fromEntries(
         [...state.working.identity.manifests].map(([fieldId, ids]) => [fieldId, [...ids]]),
       );
+    },
+    rowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity {
+      return projectSubmissionWalk(compiled, input(), submissionSnapshot(), options, {
+        includeRowIdentity: true,
+      }).rowIdentity;
     },
     sessionWrites(): readonly FieldRef[] {
       return sessionWrites();

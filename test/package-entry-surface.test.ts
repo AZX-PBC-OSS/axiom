@@ -21,7 +21,18 @@ import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
-import type { FormHandle } from '@azx-pbc/axiom-react';
+import type {
+  ExportedRowIdentity as ReactExportedRowIdentity,
+  FormHandle,
+  NaturalRowIdentity as ReactNaturalRowIdentity,
+  SubmissionRowIdentity as ReactSubmissionRowIdentity,
+  TypedFormHandle,
+} from '@azx-pbc/axiom-react';
+import type {
+  ExportedRowIdentity as UmbrellaExportedRowIdentity,
+  NaturalRowIdentity as UmbrellaNaturalRowIdentity,
+  SubmissionRowIdentity as UmbrellaSubmissionRowIdentity,
+} from '@azx-pbc/axiom';
 import * as webRoot from '@azx-pbc/axiom-web';
 import type {
   BarcodeScanRequest,
@@ -33,7 +44,13 @@ import type {
 } from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
-import type { Engine } from '@azx-pbc/axiom-runtime';
+import type {
+  ArtifactShape,
+  Engine,
+  ExportedRowIdentity,
+  NaturalRowIdentity,
+  SubmissionRowIdentity,
+} from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 
@@ -605,7 +622,7 @@ describe('the react host door', () => {
     expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
   });
 
-  it('publishes the host row-manifest persistence doors as types', () => {
+  it('publishes the host row-manifest and export-aligned row-identity types', () => {
     expectTypeOf<FormHandle['getRowManifest']>().toEqualTypeOf<
       (options?: {
         readonly writableOnly?: boolean | undefined;
@@ -616,6 +633,24 @@ describe('the react host door', () => {
         readonly writableOnly?: boolean | undefined;
       }) => Readonly<Record<string, readonly string[]>>
     >();
+    expectTypeOf<FormHandle['getRowIdentity']>().toEqualTypeOf<
+      (options?: { readonly writableOnly?: boolean | undefined }) => SubmissionRowIdentity
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['getRowIdentity']>().toEqualTypeOf<
+      FormHandle['getRowIdentity']
+    >();
+    expectTypeOf<Engine['rowIdentity']>().toEqualTypeOf<
+      (options?: { readonly writableOnly?: boolean | undefined }) => SubmissionRowIdentity
+    >();
+    // The React door states the runtime's own row-identity vocabulary, so the umbrella's
+    // `export *` resolves each name to one declaration rather than an ambiguous pair.
+    expectTypeOf<ReactSubmissionRowIdentity>().toEqualTypeOf<SubmissionRowIdentity>();
+    expectTypeOf<ReactNaturalRowIdentity>().toEqualTypeOf<NaturalRowIdentity>();
+    expectTypeOf<ReactExportedRowIdentity>().toEqualTypeOf<ExportedRowIdentity>();
+    // The umbrella re-exports both doors' identical declarations, so each name resolves once.
+    expectTypeOf<UmbrellaSubmissionRowIdentity>().toEqualTypeOf<SubmissionRowIdentity>();
+    expectTypeOf<UmbrellaNaturalRowIdentity>().toEqualTypeOf<NaturalRowIdentity>();
+    expectTypeOf<UmbrellaExportedRowIdentity>().toEqualTypeOf<ExportedRowIdentity>();
   });
 
   it('planted extra export: a helper added to the door is reported by name', () => {

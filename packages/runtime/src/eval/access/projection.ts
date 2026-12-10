@@ -76,12 +76,12 @@ export function fieldKey(ref: FieldRef): string {
  * The redacted references still withheld, given the references this session wrote.
  *
  * Redaction describes the record the host delivered; a reference this session wrote holds the
- * device's own value instead, so it is no longer the server's to withhold. Both sides are read
- * under `redactionKey`, so the comparison is exact and one rule decides what a reference names:
- * a write to a member of a redacted container does not unlock it, one row's key never unlocks
- * another, and a row reference on a declared array resolves to the whole payload, which a row
- * write therefore never unlocks. A write that replaces a named container removes exactly that
- * entry, and the value the device now holds is its own.
+ * device's own value instead, so it is no longer the server's to withhold. Redactions read
+ * `redactionKey` and writes apply the same outside-array normalization, so the comparison is
+ * exact: a write to a member of a redacted container does not unlock it, one array row's key
+ * never unlocks another, and a row reference on a declared array resolves to the whole payload,
+ * which a row write therefore never unlocks. A write that replaces a named container removes
+ * exactly that entry, and the value the device now holds is its own.
  *
  * Called where an input is resolved (the evaluation boundary and the submission projection's
  * policy set), so the derived value, the expression reader, the presentational pass and the
@@ -100,10 +100,11 @@ export function stillRedacted(
     toFieldRef(ref, `$.redacted[${String(index)}]`),
   );
   const writtenKeys = new Set(
-    written.map((ref, index) => fieldKey(toFieldRef(ref, `$.sessionWrites[${String(index)}]`))),
+    written.map((ref, index) =>
+      sessionWriteKey(fields, toFieldRef(ref, `$.sessionWrites[${String(index)}]`)),
+    ),
   );
-  const arrays = arrayFieldIds(fields);
-  const kept = checkedRedacted.filter((ref) => !writtenKeys.has(redactionKey(arrays, ref)));
+  const kept = checkedRedacted.filter((ref) => !writtenKeys.has(redactionKey(fields, ref)));
   return kept.length === checkedRedacted.length ? redacted : kept;
 }
 
@@ -115,7 +116,7 @@ export function stillRedacted(
  */
 const ARRAY_FIELD_IDS: WeakMap<readonly CompiledField[], ReadonlySet<string>> = new WeakMap();
 
-export function arrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<string> {
+function arrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<string> {
   const cached = ARRAY_FIELD_IDS.get(fields);
   if (cached !== undefined) return cached;
   const ids = new Set<string>();
@@ -130,16 +131,48 @@ export function arrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<str
   return ids;
 }
 
+/** Declared fields outside every array, whose row-qualified references name the field itself. */
+const OUTSIDE_ARRAY_FIELD_IDS: WeakMap<
+  readonly CompiledField[],
+  ReadonlySet<string>
+> = new WeakMap();
+
+function outsideArrayFieldIds(fields: readonly CompiledField[]): ReadonlySet<string> {
+  const cached = OUTSIDE_ARRAY_FIELD_IDS.get(fields);
+  if (cached !== undefined) return cached;
+  const ids = new Set<string>();
+  const visit = (members: readonly CompiledField[], insideArray: boolean): void => {
+    for (const member of members) {
+      if (!insideArray && member.primitive !== 'array') ids.add(member.fieldId);
+      visit(member.fields ?? [], insideArray || member.primitive === 'array');
+    }
+  };
+  visit(fields, false);
+  OUTSIDE_ARRAY_FIELD_IDS.set(fields, ids);
+  return ids;
+}
+
 /**
- * The key one redaction entry is resolved under.
+ * The key one redaction entry is resolved under for comparison with session writes.
  *
- * A row reference on a declared array names the whole payload, so its key is the declaration's
- * own `fieldId`; every other reference keeps its `fieldKey`. The access window and the submission
- * projection both read this one rule, so the reader, the derived value, the report's access
- * projection, and exported submissions agree on what a redaction names.
+ * A row reference on a declared array names the whole payload, and one on a declared field outside
+ * every array names that field itself, matching access resolution. Every other reference keeps its
+ * `fieldKey`; an undeclared reference therefore keeps its exact row qualifier. The access window
+ * and `stillRedacted` read this one rule for redactions, while writes apply the same outside-array
+ * rule without collapsing an array-row write into an array-wide unlock.
  */
-export function redactionKey(arrays: ReadonlySet<string>, ref: FieldRef): string {
-  return ref.rowKey !== undefined && arrays.has(ref.fieldId) ? ref.fieldId : fieldKey(ref);
+export function redactionKey(fields: readonly CompiledField[], ref: FieldRef): string {
+  if (ref.rowKey === undefined) return ref.fieldId;
+  return arrayFieldIds(fields).has(ref.fieldId) || outsideArrayFieldIds(fields).has(ref.fieldId)
+    ? ref.fieldId
+    : fieldKey(ref);
+}
+
+/** A session write outside arrays names its field; an array-row write never unlocks the array. */
+function sessionWriteKey(fields: readonly CompiledField[], ref: FieldRef): string {
+  return ref.rowKey !== undefined && outsideArrayFieldIds(fields).has(ref.fieldId)
+    ? ref.fieldId
+    : fieldKey(ref);
 }
 
 /** Validates and indexes the access entries a caller supplied. */

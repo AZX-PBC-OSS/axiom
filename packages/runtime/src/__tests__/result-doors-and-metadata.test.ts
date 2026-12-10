@@ -717,7 +717,13 @@ describe('6 Result doors with domain-named success properties', () => {
     const exported = exportSubmission(SERVER_SCHEMA, input, { tier: 'server' }, options);
     const tried = tryExportSubmission(SERVER_SCHEMA, input, { tier: 'server' }, options);
     expect(exported).toEqual({});
-    expect(tried).toEqual({ ok: true, values: {}, rowManifest: {}, withheld: [] });
+    expect(tried).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: [],
+    });
 
     // Invalid artifact receipt throws TypeError on both doors.
     expect(() => exportSubmission({} as CompiledSchema, { values: {} })).toThrow(TypeError);
