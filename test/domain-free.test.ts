@@ -99,8 +99,8 @@ function walkFiles(root: string): readonly string[] {
   if (stat.isFile()) return [root];
   return readdirSync(root).flatMap((entry) => {
     // `node_modules` and build output never ship; dot directories are other tests'
-    // scratch installs (`.packed-consumer-*`, `.integration-docs-*` under `examples/web`),
-    // which a parallel worker may create or delete while this walk runs. `storybook-static` is
+    // scratch installs (`.packed-consumer-*` under `examples/web`), which a parallel worker may
+    // create or delete while this walk runs. `storybook-static` is
     // the same case as `dist`: a generated bundle of sources this walk already reads, which a
     // local build leaves behind and which no commit carries.
     if (

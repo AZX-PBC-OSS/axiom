@@ -27,6 +27,7 @@ pnpm test
 pnpm deadcode:check
 pnpm metaschema:check
 pnpm docs:check
+pnpm docs:snippets:check
 pnpm packages:check
 pnpm size:check
 ```
@@ -39,7 +40,8 @@ What each gate checks:
 - `pnpm deadcode:check` — `knip` over every workspace for unused files, exports, and dependencies.
 - `pnpm packages:check` — `publint` and `attw --profile esm-only` over each packed package to verify `exports`, types, and ESM compliance.
 - `pnpm metaschema:check` — verifies committed metaschemas match their runtime registries.
-- `pnpm docs:check` — rebuilds generated Expr reference pages, diagnostics catalogue, and `docs/llms.txt` from runtime registries, verifies byte parity, runs every `axiom` and `axiom-schema` block in `docs/` against the runtime, and checks `spec/corpus/integration/snippets.json`. Run `pnpm docs:gen` to regenerate them.
+- `pnpm docs:check` — rebuilds generated Expr reference pages, diagnostics catalogue, and `docs/llms.txt` from runtime registries, verifies byte parity, runs every `axiom` and `axiom-schema` block in `docs/` against the runtime, checks `spec/corpus/integration/snippets.json`, and resolves every relative link, image and heading anchor across `docs/`, `spec/`, the root pages and the package READMEs. Run `pnpm docs:gen` to regenerate the corpora.
+- `pnpm docs:snippets:check` — packs all eight packages once, compiles every snippet in `spec/corpus/integration/snippets.json` against the packed declarations, and runs the README quickstart, asserting the line it prints.
 - `pnpm size:check` — checks gzipped shipped-byte budgets per published entry point via `size-limit`.
 - `pnpm test` — Vitest root and native test suites (`pretest` rebuilds stylesheets and declarations so tests import packages through their `exports` maps).
 - `pnpm coverage` — runs the full isolated root and native Vitest suites and enforces V8 line, function, and branch floors.
@@ -102,7 +104,8 @@ node dist/hermes-corpus.js
 | `test-hermetic`                                                          | `hermetic suite (1/2, 2/2)`                     | Sharded no-isolation, shuffled-order Vitest run catching cross-file module state leaks.                                                                                                  |
 | `test-coverage`                                                          | `test & coverage (Node 26, shard N/4)`          | Sharded isolated root Vitest suite with V8 coverage; native suite on shard 1.                                                                                                            |
 | `test-coverage-merge`                                                    | `test & coverage merge (Node 26)`               | Merges shard coverage reports and enforces line/function/branch floors.                                                                                                                  |
-| `check-node`                                                             | `checks (Node 26)`                              | Aggregator gate requiring `static-checks`, `test-hermetic`, and `test-coverage-merge`.                                                                                                   |
+| `check-node`                                                             | `checks (Node 26)`                              | Aggregator gate requiring `static-checks`, `test-hermetic`, `test-coverage-merge`, and `docs-snippets`.                                                                                  |
+| `docs-snippets`                                                          | `docs snippets (Node 26)`                       | Packs all eight tarballs once, compiles every documented snippet against the packed declarations, and runs the README quickstart.                                                        |
 | `browser-storybook`, `browser-web`, `browser-studio`, `browser-personas` | `browser checks (Chromium)` (`check-browser`)   | Parallel Chromium lanes: Storybook build + axe sweep, Web bundle exclusion + Playwright E2E, Studio build + E2E, and cross-app persona journeys.                                         |
 | `workflows`                                                              | `workflows`                                     | `actionlint` and `zizmor` security audit over `.github/workflows`.                                                                                                                       |
 | `dependency-review`                                                      | `dependency review`                             | Pull-request check blocking moderate-or-higher advisories and unapproved licenses.                                                                                                       |

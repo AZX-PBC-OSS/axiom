@@ -15,7 +15,7 @@ import type {
   SuggestedOperation,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { extractFromGuide } from '../../tools/extract-doc-snippets.js';
+import { extractSnippets } from '../../tools/extract-doc-snippets.js';
 
 /**
  * The host-workflow page is a contract a reviewer checks, so it is read as one.
@@ -155,7 +155,7 @@ const repoExists = (repositoryPath: string): boolean => existsSync(join(ROOT, re
 
 /** One example module from the page, imported rather than restated in the test. */
 async function snippetFromPage<T>(marker: string, fileName: string): Promise<T> {
-  const snippet = extractFromGuide(PAGE, text).find((entry) => entry.source.includes(marker));
+  const snippet = extractSnippets(PAGE, text).find((entry) => entry.source.includes(marker));
   if (snippet === undefined) throw new Error(`the page states no example containing ${marker}`);
   const directory = mkdtempSync(join(ROOT, '.workflow-touchpoints-'));
   try {

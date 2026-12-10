@@ -45,6 +45,10 @@
       "escrow": false
     },
     {
+      "command": "pnpm docs:snippets:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm expr-lock:check",
       "escrow": false
     },

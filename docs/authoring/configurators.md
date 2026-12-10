@@ -376,11 +376,22 @@ alternatives. Whenever a user write would add a blocker that includes `suggests`
 the write and calls `onWriteProposed` with the proposed change set instead of committing immediately.
 Normal edits that do not introduce suggested blockers commit immediately with zero overhead.
 
-```typescript
+```tsx
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { FormProvider, renderValueText, useForm, useFormState, useWizard } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate, ValueDisplay, WriteProposal } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  renderValueText,
+  useForm,
+  useFormState,
+  useWizard,
+} from '@azx-pbc/axiom-react';
+import type {
+  OptionLoader,
+  RenderTranslate,
+  ValueDisplay,
+  WriteProposal,
+} from '@azx-pbc/axiom-react';
 import type { AccessEntry, CompiledSchema, EvaluationEnv, WireValue } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
@@ -448,21 +459,14 @@ export function LaptopConfigurator(props: {
       <RenderedForm fields={props.compiled.fields} translate={props.translate} />
       <WizardActions previous={props.wording.previous} next={props.wording.next} />
       {stage.proposal === undefined ? null : (
-        <Confirmation
-          proposal={stage.proposal}
-          display={props.display}
-          wording={props.wording}
-        />
+        <Confirmation proposal={stage.proposal} display={props.display} wording={props.wording} />
       )}
     </FormProvider>
   );
 }
 
 /** The host owns wizard movement; the renderer paints only the step the cursor selects. */
-function WizardActions(props: {
-  readonly previous: string;
-  readonly next: string;
-}): ReactElement {
+function WizardActions(props: { readonly previous: string; readonly next: string }): ReactElement {
   const wizard = useWizard();
   const position = wizard.visibleStepIds.indexOf(wizard.stepId ?? '');
   return (
@@ -473,7 +477,9 @@ function WizardActions(props: {
       <button
         type="button"
         onClick={wizard.next}
-        disabled={position < 0 || position >= wizard.visibleStepIds.length - 1 || !wizard.canAdvance}
+        disabled={
+          position < 0 || position >= wizard.visibleStepIds.length - 1 || !wizard.canAdvance
+        }
       >
         {props.next}
       </button>
@@ -526,7 +532,9 @@ function Confirmation(props: {
   // Apply, decline, reset and a newer write all retire the pending sequence. None leaves a stale
   // dialog painted. A refusal remains as an alert, and a newer proposal does not inherit it.
   if (!current) {
-    return refusalCode === undefined ? null : <p role="alert">{props.wording.refused(refusalCode)}</p>;
+    return refusalCode === undefined ? null : (
+      <p role="alert">{props.wording.refused(refusalCode)}</p>
+    );
   }
   return (
     <section ref={dialog} role="dialog" aria-label={props.wording.title} tabIndex={-1}>
@@ -542,9 +550,7 @@ function Confirmation(props: {
           </div>
         ))}
       </dl>
-      <p>
-        {props.wording.changes(delta.addedBlockers.length, delta.clearedBlockers.length)}
-      </p>
+      <p>{props.wording.changes(delta.addedBlockers.length, delta.clearedBlockers.length)}</p>
       {refusalCode === undefined ? null : <p role="alert">{props.wording.refused(refusalCode)}</p>}
       <button type="button" onClick={accept}>
         {props.wording.accept}
@@ -560,7 +566,7 @@ function Confirmation(props: {
 To let the user preview and accept a suggested repair alongside their triggering edit, combine the
 operations using `propose` and `toEngineOperations`:
 
-```typescript
+```tsx
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { useForm, useFormatMessage } from '@azx-pbc/axiom-react';

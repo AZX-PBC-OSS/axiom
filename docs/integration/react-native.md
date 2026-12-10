@@ -105,7 +105,7 @@ export function FormScreen(props: {
 
 Wrap the shell, not just the form, in the safe area. State the reading language and direction on that same container with `useLocaleAttributes`, `accessibilityLanguage`, and a `direction` style, so a screen reader voices the form in its own language and Yoga resolves `borderStartWidth`, `paddingEnd` and every other logical edge from the direction the row runs in. Keep `direction` in an inline style: react-native-web's development-only style validator drops it from a `StyleSheet.create` sheet.
 
-```tsx
+```tsx react-native
 import type { ReactElement, ReactNode } from 'react';
 import { View } from 'react-native';
 import { useLocaleAttributes } from '@azx-pbc/axiom-react';

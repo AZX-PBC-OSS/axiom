@@ -65,11 +65,11 @@ export default defineConfig({
     // (`examples/mobile-rn-expo/vitest.config.mts`) and `pnpm test` runs it after this one.
     exclude: [
       '**/node_modules/**',
-      // A scratch tree is never a suite. The packed-consumer and integration-guide proofs install
-      // one under the Web example per run and remove it in `afterAll`; a killed run leaves a whole
-      // dependency tree behind, and discovery must not walk into it. Coverage, mutation and
-      // browser-run output are the same case, and `dist` is named because this list replaces
-      // Vitest's defaults rather than extending them.
+      // A scratch tree is never a suite. The packed-consumer proof installs one under the Web
+      // example per run and removes it in `afterAll`; a killed run leaves a whole dependency tree
+      // behind, and discovery must not walk into it. Coverage, mutation and browser-run output are
+      // the same case, and `dist` is named because this list replaces Vitest's defaults rather than
+      // extending them.
       '**/dist/**',
       '**/coverage/**',
       '**/coverage-*/**',
@@ -80,7 +80,6 @@ export default defineConfig({
       '**/test-results/**',
       '**/playwright-report/**',
       '**/.packed-consumer-*/**',
-      '**/.integration-docs-*/**',
       '**/.adopter-*/**',
       'examples/mobile-rn-expo/native/**/*.test.tsx',
       // The browser journeys are Playwright's; the root suite must not try to run them. Vitest

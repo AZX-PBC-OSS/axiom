@@ -11,12 +11,11 @@ import { applyBrandAccent } from '@azx-pbc/axiom-web';
  * The hand-written pages, held to the tree.
  *
  * Two of the three documentation proofs already exist. `pnpm docs:check` byte-compares the
- * generated pages with the registries they project, `test/integration-docs.test.ts` typechecks
- * every fenced TypeScript block of `docs/integration/` and of the pages `GUIDE_PAGES` names
- * against the packed tarballs, and `test/docs/*` compares a handful of counts. Everything else a
- * page states is prose nobody reads back: the ladder page's fourteen code blocks, the capability
- * sheet's 132 cited paths, the quality plan's measured counts, and the sentences the adoption
- * guides put beside their snippets.
+ * generated pages with the registries they project, and `pnpm docs:snippets:check` compiles every
+ * fenced TypeScript block of `docs/integration/` — and of the pages `tools/extract-doc-snippets.ts`
+ * names beside them — against the packed tarballs. Everything else a page states is prose nobody
+ * reads back: the ladder page's fourteen code blocks, the capability sheet's 132 cited paths, the
+ * quality plan's measured counts, and the sentences the adoption guides put beside their snippets.
  *
  * This file is that missing gate, case by case, for the claims the review found false. Each case
  * states the fact the tree owns (an export, a count, a typecheck) and reads the page that claims

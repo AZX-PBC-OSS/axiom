@@ -8,9 +8,10 @@ import { pathToFileURL } from 'node:url';
  * provider port, renamed a prop, or painted a state it no longer means.
  *
  * The block is selected out of the executable corpus by the declaration it exports
- * (`tools/extract-doc-snippets.ts` produces that corpus and `test/integration-docs.test.ts` proves
- * it current and typechecks it), written to a scratch module beside the repository root so
- * Node resolves the workspace packages a host installs, and removed once it has been imported.
+ * (`tools/extract-doc-snippets.ts` produces that corpus, `pnpm docs:snippets:check` proves every
+ * entry compiles against the packed tarballs), written to a scratch module beside the repository
+ * root so Node resolves the workspace packages a host installs, and removed once it has been
+ * imported.
  */
 export async function importSnippet<T>(file: string, exportedName: string): Promise<T> {
   const repository = join(import.meta.dirname, '../../../..');

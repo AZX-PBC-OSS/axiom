@@ -16,8 +16,8 @@ A title like "update stuff" merges green and releases nothing.
 - [ ] `pnpm typecheck && pnpm lint && pnpm format:check`
 - [ ] `pnpm test` (or the narrower suite, named)
 - [ ] `pnpm coverage` if a package's lines moved
-- [ ] `pnpm deadcode:check && pnpm metaschema:check && pnpm docs:check && pnpm packages:check` if a
-      public surface, a generated table or a documented claim moved
+- [ ] `pnpm deadcode:check && pnpm metaschema:check && pnpm docs:check && pnpm docs:snippets:check && pnpm packages:check`
+      if a public surface, a generated table or a documented claim moved
 - [ ] a new failure path has a test that fails without the change
 
 ## Contract impact

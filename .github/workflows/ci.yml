@@ -84,6 +84,33 @@ jobs:
         # One `size-limit` entry per published door, measured from the built `dist`.
         run: pnpm size:check
 
+  # The documentation's code, compiled and run against the tarballs a host installs: packs all eight
+  # packages once, typechecks every extracted snippet against the packed declarations, and runs the
+  # README quickstart. A parallel lane of its own because it packs and builds a consumer (minutes,
+  # not seconds), and `check-node` fails closed if it does not pass.
+  docs-snippets:
+    name: docs snippets (Node 26)
+    needs: static-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: packed documentation snippets and quickstart
+        # The gate's own `predocs:snippets:check` builds the stylesheets and the declarations before
+        # it packs, so this lane cannot compile a `dist` that predates the source it packs.
+        run: pnpm docs:snippets:check
+
   # No-isolation, file-shuffled hermeticity proof, sharded across two runners (~446 files each)
   # so cross-file module-state leaks surface in ~3 minutes and each shard retries independently.
   test-hermetic:
@@ -206,10 +233,11 @@ jobs:
         run: pnpm exec vitest --merge-reports --coverage
 
   # Aggregator gate preserving the `checks (Node 26)` required status check context for branch
-  # protection and downstream platform jobs once static, hermetic, and coverage lanes all pass.
+  # protection and downstream platform jobs once the static, hermetic, coverage and packed-snippet
+  # lanes all pass.
   check-node:
     name: checks (Node 26)
-    needs: [static-checks, test-hermetic, test-coverage-merge]
+    needs: [static-checks, test-hermetic, test-coverage-merge, docs-snippets]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -219,13 +247,14 @@ jobs:
           STATIC_CHECKS_RESULT: ${{ needs.static-checks.result }}
           TEST_HERMETIC_RESULT: ${{ needs.test-hermetic.result }}
           TEST_COVERAGE_MERGE_RESULT: ${{ needs.test-coverage-merge.result }}
+          DOCS_SNIPPETS_RESULT: ${{ needs.docs-snippets.result }}
         run: |
           set -euo pipefail
-          if [ "${STATIC_CHECKS_RESULT:-}" != "success" ] || [ "${TEST_HERMETIC_RESULT:-}" != "success" ] || [ "${TEST_COVERAGE_MERGE_RESULT:-}" != "success" ]; then
-            echo "Required Node 26 checks did not all succeed: static-checks=${STATIC_CHECKS_RESULT:-unset} test-hermetic=${TEST_HERMETIC_RESULT:-unset} test-coverage-merge=${TEST_COVERAGE_MERGE_RESULT:-unset}" >&2
+          if [ "${STATIC_CHECKS_RESULT:-}" != "success" ] || [ "${TEST_HERMETIC_RESULT:-}" != "success" ] || [ "${TEST_COVERAGE_MERGE_RESULT:-}" != "success" ] || [ "${DOCS_SNIPPETS_RESULT:-}" != "success" ]; then
+            echo "Required Node 26 checks did not all succeed: static-checks=${STATIC_CHECKS_RESULT:-unset} test-hermetic=${TEST_HERMETIC_RESULT:-unset} test-coverage-merge=${TEST_COVERAGE_MERGE_RESULT:-unset} docs-snippets=${DOCS_SNIPPETS_RESULT:-unset}" >&2
             exit 1
           fi
-          echo "static-checks, test-hermetic, and test-coverage-merge all succeeded"
+          echo "static-checks, test-hermetic, test-coverage-merge, and docs-snippets all succeeded"
 
   # Browser verification split into four parallel, independently retryable lanes (Storybook,
   # Web, Studio, Personas) once `static-checks` is green, feeding the `browser checks (Chromium)` gate.

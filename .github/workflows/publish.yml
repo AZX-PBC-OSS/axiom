@@ -234,6 +234,13 @@ jobs:
       # `test/packaging/size-budget.test.ts` keeps the module-graph architecture checks.
       - name: shipped-bytes budget
         run: pnpm size:check
+      # The documentation is part of what is published: generated pages and their links, then the
+      # code those pages hand a reader, compiled and run against the packed tarballs this job is
+      # about to upload.
+      - name: documentation, links and packed snippets
+        run: |
+          pnpm docs:check
+          pnpm docs:snippets:check
       # The licence-policy tests execute Trivy itself and fail closed when the binary is absent,
       # so the release lane installs the pinned scanner before pnpm test.
       - name: install Trivy for the licence-policy tests

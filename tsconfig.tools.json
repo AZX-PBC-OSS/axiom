@@ -77,7 +77,6 @@
     "test-results/**",
     "playwright-report/**",
     "examples/web/.packed-consumer-*/**",
-    "examples/web/.integration-docs-*/**",
     ".adopter-*/**",
     "tmp-*",
     "_probe*",

@@ -30,8 +30,8 @@ import type {
 /**
  * The claims the adoption guides make about engine behaviour, executed.
  *
- * `test/integration-docs.test.ts` proves every fenced snippet compiles against the packed
- * packages. A guide's prose claim about what a call *does* survives that proof untouched, so
+ * `pnpm docs:snippets:check` proves every fenced snippet compiles against the packed packages. A
+ * guide's prose claim about what a call *does* survives that proof untouched, so
  * the claims a host is most likely to build on — which access states refuse a user write, what
  * `describeFormState` does with a value the principal may not read, how the session lifetime
  * works, and the external-fact rulings the backend guide tabulates — are derived from the
@@ -149,7 +149,7 @@ describe('the adoption guides state what the engine does', () => {
   it('keeps the worked form example accessible', () => {
     // Measure 10 names the markup the host copies: a semantic heading, a control associated
     // with a label, and one announced region for blocking failures. The snippet compiles in
-    // `test/integration-docs.test.ts`; this pins what compiling does not.
+    // `pnpm docs:snippets:check`; this pins what compiling does not.
     const example =
       /```(?:typescript|tsx|ts)([\s\S]*?)```/.exec(guide('host-a-form.md'))?.[1] ?? '';
     expect(example).not.toBe('');
@@ -363,12 +363,12 @@ function declarationExports(entry: string, visited = new Set<string>()): Set<str
 /**
  * The package READMEs' public-surface tables, checked against what the packages publish.
  *
- * `test/integration-docs.test.ts` proves a guide's fenced snippets compile against the packed
- * tarballs, but it extracts `docs/integration/` only: a package README's table is neither
- * extracted nor typechecked, so it can name an export the package does not ship — the runtime's
- * table listed six internal budget constants and a projection type that no door exports. The
- * table is the door an integrator reads before writing an import, so each name in it is required
- * here to be an export of the door its row names.
+ * `pnpm docs:snippets:check` proves a guide's fenced snippets compile against the packed
+ * tarballs, but it extracts only the pages `tools/extract-doc-snippets.ts` names: a package
+ * README's table is neither extracted nor typechecked, so it can name an export the package does
+ * not ship — the runtime's table listed six internal budget constants and a projection type that
+ * no door exports. The table is the door an integrator reads before writing an import, so each
+ * name in it is required here to be an export of the door its row names.
  *
  * The names are read from the built declarations (`tsc -b`, which `pretest` runs) rather than
  * the sources: the question is what a consumer's `import` resolves, and `dist` is the answer the
@@ -461,7 +461,7 @@ let loaded: ExternalFactExample | undefined;
  * resolution finds the workspace packages from there — and imported, so the document these
  * tests compile is the document the guide publishes. A copy held in this file would prove the
  * copy: an `expr` the compiler refuses, a declaration the engine rejects or a fourth rule added
- * to the fence would leave every other gate green, because `test/integration-docs.test.ts` only
+ * to the fence would leave every other gate green, because `pnpm docs:snippets:check` only
  * typechecks a snippet and never runs it.
  */
 async function externalFactExample(): Promise<ExternalFactExample> {
