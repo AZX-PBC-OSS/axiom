@@ -28,7 +28,12 @@ import type { CompiledSchema } from '../model/schema.js';
 import { DEFERRED, UNKNOWN } from '../model/types.js';
 import { arrayFieldIds, fieldKey, mayRead, resolveProjectedAccess } from './access/projection.js';
 import type { SnapshotAccess } from './access/projection.js';
-import { createRedactionPredicate, declarationTreeOf, mayQuoteProjected } from './access/window.js';
+import {
+  createRedactionPredicate,
+  declarationTreeOf,
+  mayQuoteProjected,
+  rowRedactedFieldIds,
+} from './access/window.js';
 import type { AccessWindow, DeclarationTree } from './access/window.js';
 import { permitsUserWrite } from './access/write.js';
 import { assignedRowKeyOf, rowKeyOfItem } from './addressing.js';
@@ -200,6 +205,8 @@ interface ProjectionState {
   readonly rowIdentity: Record<string, ExportedRowIdentity>;
   /** Every signature reference the projection carries, with the path it is projected at. */
   readonly signatures: ProjectedSignature[];
+  /** Declarations whose own value or a descendant is redacted field-wide, including omitted rows. */
+  readonly fieldWideRedactionCoverage: ReadonlySet<string>;
   /**
    * The rows this projection addressed, by the array declaration that names them, as key tokens.
    *
@@ -247,6 +254,13 @@ interface Policies {
   readonly computed: ReadonlyMap<string, ComputedTarget>;
   /** The row-scoped computed targets, keyed by the member one row owns. */
   readonly rowComputed: ReadonlyMap<string, RowComputedTarget>;
+  /**
+   * Every declaration a still-redacted row-scoped reference lands inside, itself included.
+   *
+   * A row-scoped redaction names one row, so the walk honours it at that row. A list whose rows it
+   * cannot address has no row to ask, and the declaration is what answers for the whole list.
+   */
+  readonly rowRedactedFields: ReadonlySet<string>;
   /** Whether to carry only the values the principal may write: the body a client submits. */
   readonly writableOnly: boolean;
   /** The natural row-key members: a row's identity travels with the row it names. */
@@ -593,10 +607,15 @@ function naturalRowIdentity(
   if (column.state === 'withheld') return { kind: 'withheld' };
   if (column.state === 'unresolved') return { kind: 'unresolved' };
   if (itemKey !== undefined && !keyStateable) return { kind: 'withheld' };
-  const effectiveKey = decidedKeyWriter(column.keyFieldId, itemKey, policies)
-    ? rowKeyValue(projectedRow[column.keyFieldId])
-    : itemKey;
-  if (effectiveKey === undefined) return { kind: 'unresolved' };
+  const writerOwnsKey = decidedKeyWriter(column.keyFieldId, itemKey, policies);
+  const effectiveKey = writerOwnsKey ? rowKeyValue(projectedRow[column.keyFieldId]) : itemKey;
+  if (effectiveKey === undefined) {
+    // A writer's key omitted at its effective row reference was withheld by the re-check in
+    // `projectValue`; it is not an unresolved value the export still carries.
+    return writerOwnsKey && !Object.hasOwn(projectedRow, column.keyFieldId)
+      ? { kind: 'withheld' }
+      : { kind: 'unresolved' };
+  }
   if (
     effectiveKey !== itemKey &&
     !policies.mayQuote({ fieldId: column.keyFieldId, rowKey: effectiveKey })
@@ -683,6 +702,8 @@ interface AbsentRedactions {
   readonly addressedRows: ReadonlyMap<string, AddressedRows>;
   /** The rows the walk withheld, by the member that names them, as key tokens. */
   readonly statedRows: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The declarations the walk withheld whole, which already name every reference inside them. */
+  readonly withheldDeclarations: ReadonlySet<string>;
 }
 
 /**
@@ -708,23 +729,6 @@ function absentWithheldUnit(
   if (chain === undefined) return collapsedUnit(ref.fieldId);
   const ancestors = chain.slice(0, -1);
   const arraysAbove = enclosingArraysOf(ancestors, arrays, tree);
-  const innermost = arraysAbove.at(-1);
-  // A row key names a row of one array. A reference inside no array names no row this record has,
-  // and one naming a row of an array the walk read but could not address was carried whole: the
-  // walk asked this reference's enclosing members without that key, so they travelled under their
-  // declaration. Neither was withheld, and reporting either would claim a value the export still
-  // carries.
-  if (ref.rowKey !== undefined) {
-    if (innermost === undefined) return undefined;
-    const addressed = index.addressedRows.get(innermost.field.fieldId);
-    if (
-      addressed !== undefined &&
-      addressed.hasUnaddressedRow &&
-      !addressed.keys.has(rowKeyToken(ref.rowKey))
-    ) {
-      return undefined;
-    }
-  }
   // One row key names one row of exactly one array. Two enclosing arrays make it ambiguous, so the
   // reference fails closed to its declaration rather than guessing which list it belongs to.
   const rowArray = arraysAbove.length === 1 ? arraysAbove[0] : undefined;
@@ -736,6 +740,10 @@ function absentWithheldUnit(
     ref.rowKey === undefined && ancestorRowKey !== undefined && arraysAbove.length > 0;
   const rowKey = rowArray === undefined ? undefined : ancestorRowKey;
   for (const [depth, ancestorId] of ancestors.entries()) {
+    // The walk withheld this declaration whole — a list it could not address, a value it could not
+    // resolve — so it is the unit that names every reference inside it, and a descendant would
+    // restate one omission.
+    if (index.withheldDeclarations.has(ancestorId)) return collapsedUnit(ancestorId);
     const field = tree.byId.get(ancestorId);
     if (field === undefined) continue;
     if (rowArray !== undefined && depth === rowArray.depth) {
@@ -940,15 +948,19 @@ function recordAbsentRedactions(
 /** What the walked payload stated, so a redaction it never carried is resolved against it. */
 function absentRedactionsOf(
   state: ProjectionState,
-): Pick<AbsentRedactions, 'addressedRows' | 'statedRows'> {
+): Pick<AbsentRedactions, 'addressedRows' | 'statedRows' | 'withheldDeclarations'> {
   const statedRows = new Map<string, Set<string>>();
+  const withheldDeclarations = new Set<string>();
   for (const ref of state.withheld.values()) {
-    if (ref.rowKey === undefined) continue;
+    if (ref.rowKey === undefined) {
+      withheldDeclarations.add(ref.fieldId);
+      continue;
+    }
     const stated = statedRows.get(ref.fieldId);
     if (stated === undefined) statedRows.set(ref.fieldId, new Set([rowKeyToken(ref.rowKey)]));
     else stated.add(rowKeyToken(ref.rowKey));
   }
-  return { addressedRows: state.addressedRows, statedRows };
+  return { addressedRows: state.addressedRows, statedRows, withheldDeclarations };
 }
 
 /** Whether one present member of an unkeyed or nested assigned array row is protected from wholesale replacement. */
@@ -1078,6 +1090,18 @@ function projectValue(
       return OMITTED;
     }
   }
+  // A writer can replace the key after the row's original reference passed the access check.
+  // Re-check the identity the export would actually carry before that value leaves the walk.
+  if (rowContext.naturalKeyFieldId === field.fieldId) {
+    const effectiveKey = rowKeyValue(source);
+    if (effectiveKey !== undefined && effectiveKey !== rowContext.rowKey) {
+      const effectiveRef: FieldRef = { fieldId: field.fieldId, rowKey: effectiveKey };
+      if (isWithheld(field, effectiveRef, policies)) {
+        recordWithheld(state, effectiveRef, rowContext);
+        return OMITTED;
+      }
+    }
+  }
   if (source === ABSENT_INPUT) {
     // A record absent from the submission may still hold a computed member.
     if (field.primitive === 'record' && hasComputedWithin(field, policies.computed)) {
@@ -1134,6 +1158,30 @@ function projectValue(
       !rowContext.insideArray && field.rowKey?.mode === 'assigned'
         ? reconciledAssignedManifest(assignedManifest, source.length)
         : undefined;
+    // A record list whose rows have no natural key or reconciled assigned manifest has no row this
+    // projection can address. A row-scoped redaction names one row, and the walk can honour it only
+    // at a row it can address: carrying every member under its declaration instead would export a
+    // value the server kept and state nothing about it. The list is not a value this device was
+    // given, so it is withheld whole and admission keeps the rows the server holds.
+    const unaddressable =
+      field.rowKey?.mode === 'assigned'
+        ? reconciled === undefined
+        : field.rowKey?.mode !== 'natural';
+    if (source.length > 0 && unaddressable && policies.rowRedactedFields.has(field.fieldId)) {
+      recordWithheld(state, { fieldId: field.fieldId }, TOP_LEVEL_ROW);
+      return OMITTED;
+    }
+    // A natural list has the same fail-closed answer when any row lacks its key: the redaction
+    // cannot be matched to exactly one row. Read the key column once before projecting a member;
+    // duplicate keys still project and collapse to unresolved identity below.
+    const naturalItemKeys =
+      field.rowKey?.mode === 'natural' && policies.rowRedactedFields.has(field.fieldId)
+        ? source.map((item, index) => rowKeyOfItem(field, source, index, undefined))
+        : undefined;
+    if (naturalItemKeys?.some((itemKey) => itemKey === undefined) === true) {
+      recordWithheld(state, { fieldId: field.fieldId }, TOP_LEVEL_ROW);
+      return OMITTED;
+    }
     const exportedIds: string[] | undefined = reconciled === undefined ? undefined : [];
     const naturalKeyFieldId = field.rowKey?.mode === 'natural' ? field.rowKey.fieldId : undefined;
     // The key column's field-wide answer, decided once for the array: every row states it, and a
@@ -1157,7 +1205,10 @@ function projectValue(
       // withheld row is dropped whole and its members are never even read. The key is the
       // addressing authority's answer for this list: a natural member, or the manifest's id once
       // it names one per row, never an id paired with a position it does not reconcile with.
-      const itemKey = rowKeyOfItem(field, source, index, assignedManifest);
+      const itemKey =
+        naturalItemKeys === undefined
+          ? rowKeyOfItem(field, source, index, assignedManifest)
+          : naturalItemKeys[index];
       if (itemKey !== undefined) addressed.keys.add(rowKeyToken(itemKey));
       else addressed.hasUnaddressedRow = true;
       const rowRef = refFor(field.fieldId, itemKey);
@@ -1295,6 +1346,19 @@ function coveredTargets(value: WireRecord): readonly FieldRef[] {
   return refs;
 }
 
+/** Every field-wide redacted declaration and every ancestor whose value contains it. */
+function fieldWideRedactionCoverage(
+  tree: DeclarationTree,
+  isRedacted: (ref: FieldRef) => boolean,
+): ReadonlySet<string> {
+  const coverage = new Set<string>();
+  for (const fieldId of tree.byId.keys()) {
+    if (!isRedacted({ fieldId })) continue;
+    for (const ancestor of tree.enclosing.get(fieldId) ?? [fieldId]) coverage.add(ancestor);
+  }
+  return coverage;
+}
+
 /**
  * Every declared field's path, for the ids this artifact declares exactly once. An id two
  * declarations share is left out, because a reference the artifact answers two ways is not a
@@ -1385,28 +1449,33 @@ function withheldIndex(
  */
 function withholds(
   target: FieldRef,
-  withheld: ReadonlyMap<string, FieldRef>,
+  state: ProjectionState,
   paths: ReadonlyMap<string, string>,
   index: WithheldIndex,
 ): boolean {
-  if (withholdsTarget(target, withheld, paths)) return true;
+  if (withholdsTarget(target, state, paths)) return true;
   return withholdsBelow(target, index);
 }
 
 /** The target itself, or any container above it, is withheld — field-wide or for its row. */
 function withholdsTarget(
   target: FieldRef,
-  withheld: ReadonlyMap<string, FieldRef>,
+  state: ProjectionState,
   paths: ReadonlyMap<string, string>,
 ): boolean {
-  if (withheld.has(fieldKey(target))) return true;
+  if (state.withheld.has(fieldKey(target))) return true;
   const path = paths.get(target.fieldId);
   if (path === undefined) return false;
+  // A field-wide redaction above, at, or below a row-qualified target covers an omitted row too,
+  // even when the value walk stated only rows present in the payload.
+  if (target.rowKey !== undefined && state.fieldWideRedactionCoverage.has(target.fieldId)) {
+    return true;
+  }
   for (const declared of path.split('.')) {
-    if (withheld.has(fieldKey({ fieldId: declared }))) return true;
+    if (state.withheld.has(fieldKey({ fieldId: declared }))) return true;
     if (
       target.rowKey !== undefined &&
-      withheld.has(fieldKey({ fieldId: declared, rowKey: target.rowKey }))
+      state.withheld.has(fieldKey({ fieldId: declared, rowKey: target.rowKey }))
     ) {
       return true;
     }
@@ -1447,7 +1516,7 @@ function assertSignaturesCarried(compiled: CompiledSchema, state: ProjectionStat
   const index = withheldIndex(state.withheld, paths);
   for (const signature of state.signatures) {
     for (const target of coveredTargets(signature.value)) {
-      if (!withholds(target, state.withheld, paths, index)) continue;
+      if (!withholds(target, state, paths, index)) continue;
       const key = fieldKey(target);
       // Repeat a row key only when the public withheld output already proved it stateable; an
       // unquotable natural key names its declaration instead (`[ACCESS-1.3.4]`).
@@ -1511,6 +1580,9 @@ export function projectSubmissionWalk(
     window !== undefined
       ? (ref) => window.mayQuote(ref)
       : (ref) => mayQuoteProjected(snapshot.access.access, isRedacted, ref);
+  const declarations = declarationTreeOf(compiled.fields);
+  const hasRedactions =
+    (input.redacted?.length ?? 0) > 0 || (window?.redactedFields().size ?? 0) > 0;
   const policies: Policies = {
     snapshot,
     isRedacted,
@@ -1520,6 +1592,7 @@ export function projectSubmissionWalk(
       isHiddenBy(visibility, (rule: CompiledRule) => statuses.get(rule.ruleId), fieldId),
     computed,
     rowComputed,
+    rowRedactedFields: rowRedactedFieldIds(compiled.fields, input.redacted, input.sessionWrites),
     writableOnly: options.writableOnly === true,
     identityFields: identityFieldsOf(compiled.fields, new Set()),
   };
@@ -1529,6 +1602,9 @@ export function projectSubmissionWalk(
     rowManifest: {},
     rowIdentity: {},
     signatures: [],
+    fieldWideRedactionCoverage: hasRedactions
+      ? fieldWideRedactionCoverage(declarations, isRedacted)
+      : new Set<string>(),
     addressedRows: new Map(),
   };
   const values: Record<string, WireValue> = {};

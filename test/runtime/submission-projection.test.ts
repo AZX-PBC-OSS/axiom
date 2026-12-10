@@ -742,10 +742,13 @@ describe('projecting a host-assigned array', () => {
     expect(exportSubmission(schema, input, {}, { assignedRowKeys })).toEqual({
       f_rows: [{ f_qty: 2, f_note: 'first' }, { f_qty: 3 }],
     });
-    expect(exportSubmission(schema, input)).toEqual(plainRows);
+    // Without the manifest no row can be addressed, so the redaction names no row the export can
+    // place its held value in: the list is withheld whole rather than exported under its
+    // declaration with the redacted member still in place.
+    expect(exportSubmission(schema, input)).toEqual({});
   });
 
-  it('refuses a signature whose covered list the projection shortens', () => {
+  it('refuses a signature whose covered list the projection does not carry whole', () => {
     const schema = compileDocument({ fields: ASSIGNED_FIELDS });
     const input: EvaluationInput = {
       values: { f_rows: ROWS, f_signature: signature([{ fieldId: 'f_rows' }]) },
@@ -758,11 +761,12 @@ describe('projecting a host-assigned array', () => {
     expect(refusal.path).toBe('$.values.f_signature');
     expect(refusal.message).toContain('f_rows');
 
-    // No manifest names the rows, so no member is withheld and the signature travels unchanged.
-    expect(exportSubmission(schema, input)).toMatchObject({
-      ...plainRows,
-      f_signature: { coveredTargets: [{ fieldId: 'f_rows' }] },
-    });
+    // No manifest names the rows, so no row can be addressed and the list is withheld whole: a
+    // capture over it binds a value the body does not carry, so it must not travel either.
+    const unaddressed = refusalOf(() => exportSubmission(schema, input));
+    expect(unaddressed.code).toBe('SIGNATURE_COVER_EXCLUDED');
+    expect(unaddressed.path).toBe('$.values.f_signature');
+    expect(unaddressed.message).toContain('f_rows');
   });
 
   it('refuses a stored blob that names a row whose member is withheld', () => {

@@ -5,7 +5,6 @@ import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
 import type { CompiledField, FieldAccess, FieldRef, ReportAccessEntry } from '../../model/types.js';
 import type { AccessProjection, FieldAccessState, SnapshotAccess } from './projection.js';
 import {
-  arrayFieldIds,
   fieldKey,
   fieldRefKeys,
   permitsReadOf,
@@ -181,6 +180,13 @@ export interface AccessWindow {
   mayFill(ref: FieldRef): boolean;
 }
 
+/** One artifact's redactions, split by what each reference names. */
+interface Redaction {
+  readonly declarations: ReadonlySet<string>;
+  readonly rows: ReadonlySet<string>;
+  readonly rowFields: ReadonlySet<string>;
+}
+
 /**
  * The redactions a host stated, split into the declarations it named and the rows it named, with
  * the declarations a row-scoped redaction lands on.
@@ -188,26 +194,22 @@ export interface AccessWindow {
  * A declaration named without a row is inherited by every descendant, because a member is delivered
  * inside its container's value. A row of an array is read as the whole declaration: the client may
  * not receive a list the server holds part of, and a row it cannot read is one it cannot address.
- * Every other row-scoped redaction is matched by `fieldKey`, so the integer `1` and the text `"1"`
- * stay two rows.
+ * A row key on a declaration outside every array names the field itself, matching access
+ * resolution. Every other row-scoped redaction is matched by `fieldKey`, so the integer `1` and
+ * the text `"1"` stay two rows.
  */
 function redactionOf(
   fields: readonly CompiledField[],
   refs: readonly FieldRef[] | undefined,
-): {
-  readonly declarations: ReadonlySet<string>;
-  readonly rows: ReadonlySet<string>;
-  readonly rowFields: ReadonlySet<string>;
-} {
+): Redaction {
   const declarations = new Set<string>();
   const rows = new Set<string>();
   const rowFields = new Set<string>();
-  // The same array set and the same key rule the session-write resolution reads, so "this is one
-  // payload the host withheld" cannot mean two things in one evaluation.
-  const arrays = arrayFieldIds(fields);
+  // The same key rule the session-write resolution reads, so "this is one payload the host
+  // withheld" cannot mean two things in one evaluation.
   for (const [index, ref] of (refs ?? []).entries()) {
     const checked = toFieldRef(ref, `$.redacted[${String(index)}]`);
-    const key = redactionKey(arrays, checked);
+    const key = redactionKey(fields, checked);
     if (key === checked.fieldId) {
       declarations.add(checked.fieldId);
       continue;
@@ -264,6 +266,42 @@ export function declarationTreeOf(fields: readonly CompiledField[]): Declaration
   return tree;
 }
 
+/** One artifact's redactions, resolved against the writes of one session. */
+function redactionOfSession(
+  fields: readonly CompiledField[],
+  redactedRefs: readonly FieldRef[] | undefined,
+  sessionWrites: readonly FieldRef[] | undefined,
+): Redaction {
+  return redactionOf(fields, stillRedacted(fields, redactedRefs ?? [], sessionWrites));
+}
+
+/**
+ * Every declaration a row-scoped redaction lands inside, the declaration itself included.
+ *
+ * It is the field-wide answer to "does this declaration hold a row the server kept", which is the
+ * question every reader that cannot name that row has to ask instead. The submission projection is
+ * one: a list whose rows it cannot address cannot honour such a redaction one row at a time.
+ */
+export function rowRedactedFieldIds(
+  fields: readonly CompiledField[],
+  redactedRefs: readonly FieldRef[] | undefined,
+  sessionWrites: readonly FieldRef[] | undefined,
+): ReadonlySet<string> {
+  return carryingOf(
+    declarationTreeOf(fields),
+    redactionOfSession(fields, redactedRefs, sessionWrites),
+  );
+}
+
+/** The declarations that carry a row-scoped redaction, one resolution's answer to that question. */
+function carryingOf(tree: DeclarationTree, redaction: Redaction): ReadonlySet<string> {
+  const carrying = new Set<string>();
+  for (const fieldId of redaction.rowFields) {
+    for (const id of tree.enclosing.get(fieldId) ?? [fieldId]) carrying.add(id);
+  }
+  return carrying;
+}
+
 /** Resolved redaction state shared by `createAccessWindow` and `createRedactionPredicate`. */
 interface RedactionState {
   readonly redacted: ReadonlySet<string>;
@@ -281,14 +319,8 @@ function createRedactionState(
   sessionWrites: readonly FieldRef[] | undefined,
 ): RedactionState {
   const tree = declarationTreeOf(fields);
-  const redaction = redactionOf(fields, stillRedacted(fields, redactedRefs ?? [], sessionWrites));
+  const redaction = redactionOfSession(fields, redactedRefs, sessionWrites);
   const redacted = redactedFieldIds(fields, redaction.declarations);
-  // Every declaration a row-scoped redaction lands on, and every declaration that carries one: a
-  // container holding a row the server holds is not a value this device was given.
-  const rowRedacted = new Set<string>();
-  for (const fieldId of redaction.rowFields) {
-    for (const id of tree.enclosing.get(fieldId) ?? [fieldId]) rowRedacted.add(id);
-  }
   const isRedacted = (ref: FieldRef): boolean => {
     if (redacted.has(ref.fieldId)) return true;
     const rowKey = ref.rowKey;
@@ -297,7 +329,7 @@ function createRedactionState(
       redaction.rows.has(fieldKey({ fieldId, rowKey })),
     );
   };
-  return { redacted, rowRedacted, isRedacted };
+  return { redacted, rowRedacted: carryingOf(tree, redaction), isRedacted };
 }
 
 /**

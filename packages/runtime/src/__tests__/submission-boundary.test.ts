@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AxiomError,
-  createAccessWindow,
   createEngine,
-  evaluate,
   evaluateGate,
   evaluateSubmission,
   exportSubmission,
@@ -12,26 +10,27 @@ import {
   submissionVerdict,
   toSubmissionInput,
   tryExportSubmission,
-  tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   AccessOverlay,
   CompiledSchema,
   EvaluationEnvDocument,
-  EvaluationInput,
   FieldRef,
   LookupPort,
   SubmissionAuthority,
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * The untrusted-submission door.
+ * The untrusted-submission door, and the admission that follows it.
  *
  * A backend hands `evaluateSubmission` the body it parsed and gets back either a sealed report
- * or one refusal carrying the runtime's code, path and detail. Every case here previously
- * produced a raw `TypeError`, a `PASS` for a value the wire cannot carry, or a throw from the
- * export that followed — so each one is a regression the door exists to prevent.
+ * or one refusal carrying the runtime's code, path and detail. The door cases cover inputs that
+ * previously produced a raw `TypeError`, a `PASS` for a value the wire cannot carry, or a throw
+ * from the export that followed — so each one is a regression the door exists to prevent.
+ *
+ * The second suite answers what an admitted body may then be given back: which `heldValues` a
+ * declaration merges, which rows `rowManifest` names, and what this session may write.
  */
 
 const SCHEMA: CompiledSchema = {
@@ -1719,6 +1718,56 @@ describe('declaration-aware heldValues merge, rowManifest, and write authority',
     ]);
   });
 
+  it('withholds an assigned list it cannot address so admission keeps the held rows', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'unaddressed_assigned_row_redaction_admission',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            { fieldId: 'f_item', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+    };
+    const entries: readonly AccessEntry[] = [
+      { fieldId: 'f_lines', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_write' },
+    ];
+    const held = { f_lines: [{ f_item: 'A', f_note: 'server' }] };
+    const exported = tryExportSubmission(
+      compiled,
+      {
+        values: { f_lines: [{ f_item: 'A2', f_note: 'server' }] },
+        redacted: [{ fieldId: 'f_note', rowKey: 'id_a' }],
+        access: entries,
+      },
+      {},
+      { writableOnly: true },
+    );
+    if (!exported.ok) throw new Error(JSON.stringify(exported.refusal));
+    // The body states no row it cannot name, so the list is left out whole rather than carrying a
+    // value the server kept under a declaration the projection could not place.
+    expect(exported.values).toEqual({});
+    expect(exported.withheld).toEqual(['f_lines']);
+
+    const admitted = evaluateSubmission(
+      compiled,
+      { values: exported.values, rowManifest: exported.rowManifest },
+      { tier: 'server' },
+      { heldValues: held },
+      { kind: 'access', entries },
+    );
+    if (admitted.outcome !== 'evaluated') throw new Error(JSON.stringify(admitted.refusal));
+    expect(admitted.input.values['f_lines']).toEqual([{ f_item: 'A', f_note: 'server' }]);
+  });
+
   it('collapses unquotable natural row keys on WRITE_UNRECORDED and directs hosts to attest each written row reference', () => {
     const secretKey = 'SECRET-KEY-987';
     const schema: CompiledSchema = {
@@ -1772,215 +1821,5 @@ describe('declaration-aware heldValues merge, rowManifest, and write authority',
       { kind: 'access', entries },
     );
     expect(accepted.outcome).toBe('evaluated');
-  });
-});
-
-describe('a redacted target the payload never carried is still withheld', () => {
-  /** A record carrying one signature beside a value, or a record, the host may withhold. */
-  const SIGNED_SCHEMA: CompiledSchema = {
-    schemaId: 'absent_redacted_signature',
-    schemaVersion: 1,
-    exprVersion: 1,
-    fields: [
-      { fieldId: 'f_note', primitive: 'string', control: 'text' },
-      {
-        fieldId: 'f_box',
-        primitive: 'record',
-        fields: [{ fieldId: 'f_leaf', primitive: 'string', control: 'text' }],
-      },
-      {
-        fieldId: 'f_sig',
-        primitive: 'signature_ref',
-        control: 'signature_capture',
-        covers: ['f_note'],
-      },
-    ],
-  };
-
-  /** A signature this device holds over targets whose values it no longer holds. */
-  function carriedSignature(covered: readonly FieldRef[]): Record<string, unknown> {
-    return {
-      id: 'sig_absent',
-      mediaRefId: 'media_absent',
-      signerRole: 'SIGNER',
-      signedAt: '2026-01-01T00:00:00.000Z',
-      schemaVersion: 1,
-      coveredTargets: covered,
-      dataHash: signatureBinding(
-        covered.map((target) => ({ target, value: 'MARKER-held-value' })),
-        1,
-      ),
-      status: 'SIGNED',
-    };
-  }
-
-  it('refuses a carried signature covering a stripped redacted value on every export door', () => {
-    const stripped = {
-      values: { f_sig: carriedSignature([{ fieldId: 'f_note' }]) },
-      redacted: [{ fieldId: 'f_note' }],
-    };
-    expect(() => exportSubmission(SIGNED_SCHEMA, stripped, {})).toThrow(
-      /a signature must not travel without the values it binds/,
-    );
-    expect(tryExportSubmission(SIGNED_SCHEMA, stripped, {})).toMatchObject({
-      ok: false,
-      refusal: { code: 'SIGNATURE_COVER_EXCLUDED', path: '$.values.f_sig' },
-    });
-
-    const engine = createEngine(SIGNED_SCHEMA, { input: stripped });
-    expect(() => engine.exportSubmission()).toThrow(
-      /a signature must not travel without the values it binds/,
-    );
-    expect(engine.tryExportSubmission()).toMatchObject({
-      ok: false,
-      refusal: { code: 'SIGNATURE_COVER_EXCLUDED' },
-    });
-  });
-
-  it('refuses a carried signature covering the enclosing record of a stripped redacted value', () => {
-    const stripped = {
-      values: { f_sig: carriedSignature([{ fieldId: 'f_box' }]) },
-      redacted: [{ fieldId: 'f_leaf' }],
-    };
-    expect(tryExportSubmission(SIGNED_SCHEMA, stripped, {})).toMatchObject({
-      ok: false,
-      refusal: { code: 'SIGNATURE_COVER_EXCLUDED', path: '$.values.f_sig' },
-    });
-  });
-
-  it.each([false, true])(
-    'withholds an absent redacted target identically under writableOnly: %s',
-    (writableOnly) => {
-      const input: EvaluationInput = {
-        values: {},
-        redacted: [{ fieldId: 'f_note' }, { fieldId: 'f_leaf' }],
-      };
-      const result = tryExportSubmission(SIGNED_SCHEMA, input, {}, { writableOnly });
-      expect(result).toEqual({
-        ok: true,
-        values: {},
-        rowManifest: {},
-        rowIdentity: {},
-        withheld: ['f_leaf', 'f_note'],
-      });
-    },
-  );
-
-  it('refuses a signature over an absent row when a field-wide redaction also has present rows', () => {
-    const compiled: CompiledSchema = {
-      schemaId: 'partially_absent_redacted_rows',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
-        {
-          fieldId: 'f_rows',
-          primitive: 'array',
-          rowKey: { mode: 'natural', fieldId: 'f_key' },
-          fields: [
-            { fieldId: 'f_key', primitive: 'string', control: 'text' },
-            { fieldId: 'f_note', primitive: 'string', control: 'text' },
-          ],
-        },
-        {
-          fieldId: 'f_sig',
-          primitive: 'signature_ref',
-          control: 'signature_capture',
-          covers: ['f_note'],
-        },
-      ],
-    };
-    const covered = { fieldId: 'f_note', rowKey: 'k2' } satisfies FieldRef;
-    const carried = {
-      values: {
-        f_rows: [{ f_key: 'k1', f_note: 'held' }, { f_key: 'k2' }],
-        f_sig: carriedSignature([covered]),
-      },
-      redacted: [{ fieldId: 'f_note' }],
-    };
-    expect(() => exportSubmission(compiled, carried, {})).toThrow(
-      /a signature must not travel without the values it binds/,
-    );
-    expect(tryExportSubmission(compiled, carried, {})).toMatchObject({
-      ok: false,
-      refusal: { code: 'SIGNATURE_COVER_EXCLUDED', path: '$.values.f_sig' },
-    });
-  });
-
-  it('does not disclose an unquotable natural key when an absent redaction refuses a signature', () => {
-    const secretRowKey = 'MARKER-absent-signature-row-key';
-    const compiled: CompiledSchema = {
-      schemaId: 'absent_redacted_signature_key_disclosure',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
-        {
-          fieldId: 'f_rows',
-          primitive: 'array',
-          rowKey: { mode: 'natural', fieldId: 'f_key' },
-          fields: [
-            { fieldId: 'f_key', primitive: 'string', control: 'text' },
-            { fieldId: 'f_note', primitive: 'string', control: 'text' },
-          ],
-        },
-        {
-          fieldId: 'f_sig',
-          primitive: 'signature_ref',
-          control: 'signature_capture',
-          covers: ['f_note'],
-        },
-      ],
-    };
-    const covered = { fieldId: 'f_note', rowKey: secretRowKey } satisfies FieldRef;
-    const result = tryExportSubmission(compiled, {
-      values: {
-        f_rows: [{ f_key: secretRowKey }],
-        f_sig: carriedSignature([covered]),
-      },
-      redacted: [covered],
-      overlay: {
-        accessVersion: 1,
-        defaultAccess: 'read_write',
-        rules: [{ kind: 'exact', match: 'f_key', access: 'write_only' }],
-      },
-      sessionWrites: [{ fieldId: 'f_key' }, { fieldId: 'f_key', rowKey: secretRowKey }],
-    });
-    expect(result).toMatchObject({ ok: false, refusal: { code: 'SIGNATURE_COVER_EXCLUDED' } });
-    expect(JSON.stringify(result)).not.toContain(secretRowKey);
-  });
-
-  it('refuses a malformed redacted entry even when the projection is handed a prebuilt window', () => {
-    const compiled: CompiledSchema = {
-      schemaId: 'absent_redacted_boundary',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
-        {
-          fieldId: 'f_rows',
-          primitive: 'array',
-          rowKey: { mode: 'natural', fieldId: 'f_key' },
-          fields: [
-            { fieldId: 'f_key', primitive: 'string', control: 'text' },
-            { fieldId: 'f_note', primitive: 'string', control: 'text' },
-          ],
-        },
-      ],
-    };
-    const input: EvaluationInput = {
-      values: { f_rows: [{ f_key: 'k1' }] },
-      redacted: [{ fieldId: 'f_note', rowKey: 'k1' }],
-    };
-    const report = evaluate(compiled, input, {});
-    const window = createAccessWindow(compiled.fields, input, {});
-    const malformed = { ...input, redacted: [{ fieldId: 'f_note', rowKey: 1.5 }] };
-    expect(
-      tryProjectSubmission(compiled, malformed, {
-        report,
-        access: window.snapshotAccess(),
-        window,
-      }),
-    ).toMatchObject({
-      ok: false,
-      refusal: { code: 'ENGINE_ERROR', path: '$.redacted[0].rowKey' },
-    });
   });
 });

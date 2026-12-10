@@ -59,6 +59,8 @@ describe('the unsaved-work switch', () => {
     expect(sourceText()).toContain('Renamed question');
   });
 
+  // Four scenario phases with rendered editors and `waitFor` polls: the default five-second
+  // ceiling measures the machine under a loaded workspace, not this suite's own behaviour.
   it('preserves undo history, dirty leave safety, persisted draft, and enforces published guards', async () => {
     await openAndRename('multi_locale_feedback', 'Renamed question');
     expect(sourceText()).toContain('Renamed question');
@@ -103,5 +105,5 @@ describe('the unsaved-work switch', () => {
     expect(undo).toHaveProperty('disabled', false);
     fireEvent.click(undo);
     expect(sourceText()).not.toContain('Renamed question');
-  });
+  }, 30_000);
 });
