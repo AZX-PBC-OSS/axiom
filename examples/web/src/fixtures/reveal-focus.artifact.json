@@ -1,0 +1,262 @@
+{
+  "schemaId": "s_reveal_focus_fixture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "producerVersion": "0.0.16",
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.reference"
+    },
+    {
+      "fieldId": "f_brief",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.brief"
+    },
+    {
+      "fieldId": "f_channel",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "fixture.reveal.channel",
+      "options": [
+        {
+          "code": "phone",
+          "labelKey": "fixture.reveal.channel.phone"
+        },
+        {
+          "code": "email",
+          "labelKey": "fixture.reveal.channel.email"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.notes"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "fixture.reveal.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "fixture.reveal.title",
+      "textKey": "fixture.reveal.intro"
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.reveal.section.visit",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reference",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_brief",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_channel",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.reveal.section.notes",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_f_reference_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_reference"
+    },
+    {
+      "ruleId": "r_f_brief_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_brief"
+    },
+    {
+      "ruleId": "r_f_channel_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_channel"
+    },
+    {
+      "ruleId": "r_f_notes_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_notes"
+    }
+  ],
+  "messages": {
+    "fixture.reveal.title": {
+      "en": {
+        "source": "Reveal focus fixture",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reveal focus fixture"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.intro": {
+      "en": {
+        "source": "Every control on this page is painted by a host slot that stands in for the adapter's default, the way a consumer's own ControlComponents would. The page exists for the reveal lane, which proves where a real browser moves focus when a summary link names one of these wrappers.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every control on this page is painted by a host slot that stands in for the adapter's default, the way a consumer's own ControlComponents would. The page exists for the reveal lane, which proves where a real browser moves focus when a summary link names one of these wrappers."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.reference": {
+      "en": {
+        "source": "Job reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Job reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.brief": {
+      "en": {
+        "source": "Visit brief",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit brief"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.channel": {
+      "en": {
+        "source": "Contact channel",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact channel"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.channel.phone": {
+      "en": {
+        "source": "By phone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "By phone"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.channel.email": {
+      "en": {
+        "source": "By email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "By email"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.notes": {
+      "en": {
+        "source": "Site notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.section.visit": {
+      "en": {
+        "source": "The visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "fixture.reveal.section.notes": {
+      "en": {
+        "source": "Site notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site notes"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

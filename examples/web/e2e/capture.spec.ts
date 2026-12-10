@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
-import { openFixture, openSettings } from './journeys.js';
+import { openFixture, openSettings, openStandaloneFixture } from './journeys.js';
 
 /**
  * Capture in a real browser: a signature stroke, a photo, a scanned barcode and a recording.
@@ -186,12 +186,6 @@ test('a drawn signature is stored and the signer binds its reference', async ({ 
   await expect(page.locator('[data-readonly="f_signature"]')).toContainText('Signed');
 });
 
-/** The capture fixture's form, once the demo session has opened and the renderer has painted. */
-async function openCaptureFixture(page: Page): Promise<void> {
-  await page.goto('/?fixture=capture');
-  await expect(page.locator('[data-render-tree]')).toBeVisible();
-}
-
 test('the capture panel speaks the page’s language', async ({ page }) => {
   await openFixture(page, 'request-info');
   await openSettings(page);
@@ -211,7 +205,7 @@ test('the capture panel speaks the page’s language', async ({ page }) => {
 });
 
 test('a barcode is scanned through the host dialog and written to the field', async ({ page }) => {
-  await openCaptureFixture(page);
+  await openStandaloneFixture(page, 'capture');
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
 
@@ -228,7 +222,7 @@ test('a barcode is scanned through the host dialog and written to the field', as
 });
 
 test('a custom code typed into the host dialog is written to the field', async ({ page }) => {
-  await openCaptureFixture(page);
+  await openStandaloneFixture(page, 'capture');
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
 
@@ -241,7 +235,7 @@ test('a custom code typed into the host dialog is written to the field', async (
 });
 
 test('a cancelled scan keeps the code the reader already has', async ({ page }) => {
-  await openCaptureFixture(page);
+  await openStandaloneFixture(page, 'capture');
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.locator('input').fill('TYPED-1234');
 
@@ -257,7 +251,7 @@ test('a cancelled scan keeps the code the reader already has', async ({ page }) 
 });
 
 test('a deferred focus return does not steal the reader’s next destination', async ({ page }) => {
-  await openCaptureFixture(page);
+  await openStandaloneFixture(page, 'capture');
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
   const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
@@ -282,7 +276,7 @@ test('a deferred focus return does not steal the reader’s next destination', a
 });
 
 test('Escape answers the scan too, so the trigger is offered again', async ({ page }) => {
-  await openCaptureFixture(page);
+  await openStandaloneFixture(page, 'capture');
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
   const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
@@ -302,7 +296,7 @@ test.describe('a granted microphone', () => {
   test.use({ permissions: ['microphone'] });
 
   test('records an audio note, stores it, and plays it back inline', async ({ page }) => {
-    await openCaptureFixture(page);
+    await openStandaloneFixture(page, 'capture');
     const control = page.locator('[data-binding="f_voice_note"]');
     await control.getByRole('button', { name: 'Attach file' }).click();
     const dialog = page.locator('dialog[data-capture-dialog="media"]');

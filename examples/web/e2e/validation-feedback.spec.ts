@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { control, goToStep, input, openFixture, openSettings } from './journeys.js';
+import {
+  control,
+  goToStep,
+  input,
+  openFixture,
+  openSettings,
+  openStandaloneFixture,
+  submit,
+} from './journeys.js';
 
 /**
  * **The failing-check journey, measured in a real browser.**
@@ -13,6 +21,13 @@ import { control, goToStep, input, openFixture, openSettings } from './journeys.
  * Nothing is mocked: the fixtures are the committed corpus, the messages are the artifact's own
  * catalogue, and the summary, the controls and the wizard are the shipped `@azx-pbc/axiom-web`
  * adapter rendered by the demo host.
+ *
+ * The final block runs against the reveal fixture (`/?fixture=reveal-focus`), whose controls are
+ * painted by host `ControlComponents` slots that put the binding's id on a wrapper `<div>` the
+ * browser cannot focus, the shape a consumer's own custom control paints. There a real browser
+ * proves where focus lands: inside the wrapper past everything unfocusable, on the tab stop its
+ * group holds, through a collapsed section, or back on the announcement itself when the first
+ * failure holds nothing at all.
  */
 
 /** The announcement the form paints above (or beside) its controls. */
@@ -350,5 +365,63 @@ test.describe('a failure under a right-to-left locale', () => {
     await expect(control(page, 'f_email').locator('.ax-error')).toHaveText(
       'أدخل عنوان بريد إلكتروني مثل name@example.com.',
     );
+  });
+});
+
+test.describe('a failure inside a host wrapper that cannot take focus', () => {
+  test('sends the reader past everything the browser cannot focus to the control the wrapper holds', async ({
+    page,
+  }) => {
+    await openStandaloneFixture(page, 'reveal-focus');
+    const destination = control(page, 'f_brief').getByRole('textbox', { name: /Visit brief/u });
+    const item = summary(page).getByRole('link', { name: /Visit brief/u });
+    await expect(item).toBeVisible();
+    await item.click();
+    // The wrapper paints one sibling per rule focus has to agree with the browser on: a disabled
+    // control, a [hidden] branch, a display: none branch, a visibility: hidden entry, an inert
+    // subtree, an aria-hidden subtree and a disabled fieldset all stand between the wrapper and
+    // its entry, and the closed disclosure's own content would too. Negative tab stops on the
+    // disclosure and its summary leave the entry as the first tabbable destination without
+    // hiding the disclosure's content from the check.
+    await expect(destination).toBeFocused();
+  });
+
+  test('lands on the tab stop the group holds rather than an earlier programmatically focusable sibling', async ({
+    page,
+  }) => {
+    await openStandaloneFixture(page, 'reveal-focus');
+    const radio = control(page, 'f_channel').getByRole('radio', { name: 'By phone' });
+    const item = summary(page).getByRole('link', { name: /Contact channel/u });
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect(radio).toBeFocused();
+  });
+
+  test('expands a collapsed section to reach a failure inside it', async ({ page }) => {
+    await openStandaloneFixture(page, 'reveal-focus');
+    const destination = control(page, 'f_notes').getByRole('textbox', { name: /Site notes/u });
+    // The toggle is found by the section it belongs to: its own label flips between Show and
+    // Hide as it expands, and its failure count rides along.
+    const section = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Site notes' }) });
+    const toggle = section.getByRole('button');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const item = summary(page).getByRole('link', { name: /Site notes/u });
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(destination).toBeFocused();
+  });
+
+  test('lands on the announcement itself when the first failure holds nothing to focus', async ({
+    page,
+  }) => {
+    await openStandaloneFixture(page, 'reveal-focus');
+    await submit(page);
+    // The first summary target is a plain reference wrapper whose slot paints no control at
+    // all; a refusal that cannot move the reader to it still lands on the announcement rather
+    // than skipping ahead to the next field.
+    await expect(summary(page)).toBeFocused();
   });
 });

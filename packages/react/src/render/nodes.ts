@@ -258,7 +258,14 @@ export type RenderNode =
 /** One blocking reason, already resolved to the text this locale renders. */
 export interface RenderErrorInput {
   readonly fieldId?: string | undefined;
-  /** The element id the item is about; defaults to the field's control id under the session prefix. */
+  /**
+   * The element id the item is about; defaults to the field's control id under the session prefix.
+   *
+   * Refused-submit focus in `@azx-pbc/axiom-web` only considers painted targets whose id starts
+   * with the session prefix (`fieldDomId(idPrefix, '')`), so a host `extraItems` entry that should
+   * participate in refused-submit focus must use a session-prefixed id. Summary links follow any
+   * painted `targetId`.
+   */
   readonly targetId?: string | undefined;
   /** The wizard step that places this item's control, when the layout declares one. */
   readonly stepId?: string | undefined;

@@ -1,0 +1,123 @@
+{
+  "schemaId": "s_reveal_focus_fixture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "fixture.reveal.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.reference",
+      "required": true
+    },
+    {
+      "fieldId": "f_brief",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.brief",
+      "required": true
+    },
+    {
+      "fieldId": "f_channel",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "fixture.reveal.channel",
+      "required": true,
+      "options": [
+        {
+          "code": "phone",
+          "labelKey": "fixture.reveal.channel.phone"
+        },
+        {
+          "code": "email",
+          "labelKey": "fixture.reveal.channel.email"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "fixture.reveal.notes",
+      "required": true
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "fixture.reveal.title",
+      "textKey": "fixture.reveal.intro"
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.reveal.section.visit",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reference",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_brief",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_channel",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "fixture.reveal.section.notes",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "fixture.reveal.title": {
+      "en": "Reveal focus fixture"
+    },
+    "fixture.reveal.intro": {
+      "en": "Every control on this page is painted by a host slot that stands in for the adapter's default, the way a consumer's own ControlComponents would. The page exists for the reveal lane, which proves where a real browser moves focus when a summary link names one of these wrappers."
+    },
+    "fixture.reveal.reference": {
+      "en": "Job reference"
+    },
+    "fixture.reveal.brief": {
+      "en": "Visit brief"
+    },
+    "fixture.reveal.channel": {
+      "en": "Contact channel"
+    },
+    "fixture.reveal.channel.phone": {
+      "en": "By phone"
+    },
+    "fixture.reveal.channel.email": {
+      "en": "By email"
+    },
+    "fixture.reveal.notes": {
+      "en": "Site notes"
+    },
+    "fixture.reveal.section.visit": {
+      "en": "The visit"
+    },
+    "fixture.reveal.section.notes": {
+      "en": "Site notes"
+    }
+  }
+}

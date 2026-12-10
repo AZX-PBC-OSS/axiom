@@ -386,6 +386,9 @@ catalogs:
     storybook:
       specifier: 10.6.10
       version: 10.6.10
+    tabbable:
+      specifier: ^6.5.2
+      version: 6.5.2
     tsdown:
       specifier: 0.23.8
       version: 0.23.8
@@ -1184,6 +1187,9 @@ importers:
       signature_pad:
         specifier: 'catalog:'
         version: 5.1.8
+      tabbable:
+        specifier: 'catalog:'
+        version: 6.5.2
     devDependencies:
       '@testing-library/react':
         specifier: 'catalog:'

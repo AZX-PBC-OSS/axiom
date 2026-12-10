@@ -21,8 +21,10 @@ import type {
   FormWarning,
   MaskedDisplay,
   PublishTrace,
+  ValidateFormWarning,
   ValueDisplay,
 } from '@azx-pbc/axiom-react';
+import { sameFormWarnings } from '../store/warnings.js';
 import { previewSource } from '../../../../test/support/preview-source.js';
 
 afterEach(cleanup);
@@ -79,6 +81,37 @@ const WARNINGS_SCHEMA: CompiledSchema = {
         args: [
           { kind: 'path', path: 'f_note' },
           { kind: 'literal', domain: 'string', value: 'trigger-record-warn' },
+        ],
+      },
+    },
+    {
+      // Reads two operands so `fields` carries both bindings. It fails when `f_note` matches
+      // or `f_warn_target` exceeds 100; every other case in this file keeps both false.
+      ruleId: 'r_multi_warn',
+      kind: 'validate',
+      scope: 'record',
+      severity: 'warn',
+      evaluateOn: 'client',
+      messageKey: 'warn.multi',
+      expr: {
+        kind: 'and',
+        args: [
+          {
+            kind: 'compare',
+            op: '<=',
+            args: [
+              { kind: 'path', path: 'f_warn_target' },
+              { kind: 'literal', domain: 'integer', value: 100 },
+            ],
+          },
+          {
+            kind: 'compare',
+            op: '!=',
+            args: [
+              { kind: 'path', path: 'f_note' },
+              { kind: 'literal', domain: 'string', value: 'trigger-multi-warn' },
+            ],
+          },
         ],
       },
     },
@@ -291,7 +324,8 @@ describe('useWarnings() channel', () => {
       </FormProvider>,
     );
 
-    // Row r2 has f_qty = 10 > 5, producing one item validate warning.
+    // Row r2 has f_qty = 10 > 5, producing one item validate warning whose operand bindings
+    // (`RuleResult.fields`) travel with the warning, deeply frozen and in runtime order.
     expect(latest).toEqual([
       {
         kind: 'validate',
@@ -301,8 +335,19 @@ describe('useWarnings() channel', () => {
         messageKey: 'warn.item',
         fieldId: 'f_qty',
         rowKey: 'r2',
+        fields: [{ fieldId: 'f_qty', rowKey: 'r2' }, { fieldId: 'f_rows' }],
       },
     ]);
+    const itemWarning = latest[0];
+    if (itemWarning?.kind !== 'validate' || itemWarning.fields === undefined) {
+      expect.unreachable('item warning must carry operand fields');
+    }
+    expect(Object.isFrozen(itemWarning.fields)).toBe(true);
+    for (const ref of itemWarning.fields) {
+      expect(Object.isFrozen(ref)).toBe(true);
+      // Exact-optional hygiene: a stated key is an own property, an unstated one is absent.
+      expect(Object.hasOwn(ref, 'rowKey')).toBe(ref.rowKey !== undefined);
+    }
     const rendersAfterMount = renders;
 
     // Unrelated edit that leaves warnings identical must not re-render WarningReader.
@@ -409,6 +454,247 @@ describe('useWarnings() channel', () => {
       'r_record_warn',
     ]);
     expect(sealsPerformed()).toBe(sealsBeforePreview);
+  });
+
+  it('surfaces frozen multi-field operand fields in runtime order, identically under preview', () => {
+    const sealsBefore = sealsPerformed();
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    const valuesWithMultiWarn = { ...BASE_VALUES, f_note: 'trigger-multi-warn' };
+    const view = render(
+      <FormProvider
+        compiled={WARNINGS_SCHEMA}
+        initialValues={valuesWithMultiWarn}
+        access={BASE_ACCESS}
+      >
+        <WarningReader />
+      </FormProvider>,
+    );
+
+    const multi = latest.find((w) => w.kind === 'validate' && w.ruleId === 'r_multi_warn');
+    expect(multi).toEqual({
+      kind: 'validate',
+      ruleId: 'r_multi_warn',
+      scope: 'record',
+      severity: 'warn',
+      messageKey: 'warn.multi',
+      fields: [{ fieldId: 'f_note' }, { fieldId: 'f_warn_target' }],
+    });
+    if (multi?.kind !== 'validate' || multi.fields === undefined) {
+      expect.unreachable('multi-field warning must carry operand fields');
+    }
+    expect(Object.isFrozen(multi.fields)).toBe(true);
+    for (const ref of multi.fields) {
+      expect(Object.isFrozen(ref)).toBe(true);
+      expect(Object.hasOwn(ref, 'rowKey')).toBe(ref.rowKey !== undefined);
+    }
+
+    view.unmount();
+
+    render(
+      <PreviewFormProvider
+        preview={previewSource(WARNINGS_SCHEMA)}
+        initialValues={valuesWithMultiWarn}
+        access={BASE_ACCESS}
+      >
+        <WarningReader />
+      </PreviewFormProvider>,
+    );
+    expect(latest.find((w) => w.kind === 'validate' && w.ruleId === 'r_multi_warn')).toEqual(multi);
+    expect(sealsPerformed()).toBe(sealsBefore);
+  });
+
+  it('omits the fields key when a failing validate rule states no operand bindings', () => {
+    const noRefsSchema: CompiledSchema = {
+      schemaId: 'react_warnings_no_refs',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
+      rules: [
+        {
+          ruleId: 'r_always_warn',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'warn',
+          evaluateOn: 'client',
+          messageKey: 'warn.no_refs',
+          expr: {
+            kind: 'compare',
+            op: '>',
+            args: [
+              { kind: 'literal', domain: 'integer', value: 1 },
+              { kind: 'literal', domain: 'integer', value: 2 },
+            ],
+          },
+        },
+      ],
+    };
+
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    render(
+      <FormProvider compiled={noRefsSchema} initialValues={{}} access={[]}>
+        <WarningReader />
+      </FormProvider>,
+    );
+
+    expect(latest).toEqual([
+      {
+        kind: 'validate',
+        ruleId: 'r_always_warn',
+        scope: 'record',
+        severity: 'warn',
+        messageKey: 'warn.no_refs',
+      },
+    ]);
+    expect(latest.map((warning) => Object.hasOwn(warning, 'fields'))).toEqual([false]);
+  });
+
+  it('omits item warnings when a masked natural key makes their rows undetermined', () => {
+    // A masked natural key makes the row's identity unstateable (`ACCESS-1.3.4`); the runtime
+    // answers the row rule UNKNOWN, so no warning may surface a key it collapsed.
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={WARNINGS_SCHEMA}
+        initialValues={BASE_VALUES}
+        access={[
+          ...BASE_ACCESS.filter((entry) => entry.fieldId !== 'f_key'),
+          { fieldId: 'f_key', access: 'masked' },
+        ]}
+      >
+        <WarningReader />
+      </FormProvider>,
+    );
+
+    expect(latest).toEqual([]);
+  });
+
+  it('preserves collapsed operand refs for a session-written write-only natural key', () => {
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={WARNINGS_SCHEMA}
+        initialValues={BASE_VALUES}
+        access={[
+          ...BASE_ACCESS.filter((entry) => entry.fieldId !== 'f_key'),
+          { fieldId: 'f_key', access: 'write_only' },
+        ]}
+        sessionWrites={[{ fieldId: 'f_key' }]}
+      >
+        <WarningReader />
+      </FormProvider>,
+    );
+
+    expect(latest).toEqual([
+      {
+        kind: 'validate',
+        ruleId: 'r_item_warn',
+        scope: 'item',
+        severity: 'warn',
+        messageKey: 'warn.item',
+        fieldId: 'f_qty',
+        fields: [{ fieldId: 'f_qty' }, { fieldId: 'f_rows' }],
+      },
+    ]);
+    const warning = latest[0];
+    if (warning?.kind !== 'validate' || warning.fields === undefined) {
+      expect.unreachable('collapsed item warning must carry operand fields');
+    }
+    for (const ref of warning.fields) {
+      expect(Object.hasOwn(ref, 'rowKey')).toBe(false);
+    }
+  });
+
+  it('surfaces a renamed natural key in both the warning and its operand refs', () => {
+    const handleRef = createRef<FormHandle>();
+    let latest: readonly FormWarning[] = [];
+    function WarningReader(): ReactElement {
+      latest = useWarnings();
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={WARNINGS_SCHEMA}
+        initialValues={BASE_VALUES}
+        access={BASE_ACCESS}
+        handleRef={handleRef}
+      >
+        <WarningReader />
+      </FormProvider>,
+    );
+    const before = latest;
+
+    act(() => {
+      expect(handleRef.current?.setValue('f_key', 'r3', 'r2').outcome).toBe('committed');
+    });
+
+    expect(latest).not.toBe(before);
+    expect(latest).toEqual([
+      {
+        kind: 'validate',
+        ruleId: 'r_item_warn',
+        scope: 'item',
+        severity: 'warn',
+        messageKey: 'warn.item',
+        fieldId: 'f_qty',
+        rowKey: 'r3',
+        fields: [{ fieldId: 'f_qty', rowKey: 'r3' }, { fieldId: 'f_rows' }],
+      },
+    ]);
+  });
+
+  it('compares operand bindings structurally, distinguishing absence and key spelling', () => {
+    const base: ValidateFormWarning = {
+      kind: 'validate',
+      ruleId: 'r',
+      scope: 'record',
+      severity: 'warn',
+      messageKey: 'm',
+    };
+    const withFields: ValidateFormWarning = { ...base, fields: [{ fieldId: 'f_a' }] };
+
+    // Absent vs present fields are different states, not both "no key".
+    expect(sameFormWarnings([base], [withFields])).toBe(false);
+    expect(sameFormWarnings([withFields], [{ ...base, fields: [{ fieldId: 'f_a' }] }])).toBe(true);
+    expect(sameFormWarnings([withFields], [{ ...base, fields: [{ fieldId: 'f_b' }] }])).toBe(false);
+
+    // `sameFieldRefs` compares with strict `===`, so `'1'` and `1` never name one row.
+    expect(
+      sameFormWarnings(
+        [{ ...base, fields: [{ fieldId: 'f_a', rowKey: '1' }] }],
+        [{ ...base, fields: [{ fieldId: 'f_a', rowKey: 1 }] }],
+      ),
+    ).toBe(false);
+
+    // Order is part of the binding list, mirroring `RuleResult.fields` order.
+    expect(
+      sameFormWarnings(
+        [{ ...base, fields: [{ fieldId: 'f_a' }, { fieldId: 'f_b' }] }],
+        [{ ...base, fields: [{ fieldId: 'f_b' }, { fieldId: 'f_a' }] }],
+      ),
+    ).toBe(false);
   });
 });
 

@@ -45,3 +45,20 @@ The fixture exists for the capture lane (`e2e/capture.spec.ts`): a `barcode` fie
 scanned through the dialog, and a `media_capture` field narrowed to `audio/*` whose recording is
 stored and played back inline. It is not a product screen and has no draft, no starting record and
 no sealed answer.
+
+# The reveal focus fixture
+
+`reveal-focus.schema.json` and `reveal-focus.artifact.json` are the same pair for
+`/?fixture=reveal-focus`, whose page paints every control through a host `ControlComponents` slot
+that puts the binding's id on a plain wrapper `<div>` the browser cannot focus. Regenerate it the
+same way:
+
+```sh
+node ../../../../packages/compiler/dist/cli.js compile reveal-focus.schema.json --out reveal-focus.artifact.json
+```
+
+The fixture exists for the reveal lane (`e2e/validation-feedback.spec.ts`): a summary link that
+must land inside a wrapper past everything unfocusable, a radio group whose tab stop sits after a
+`tabIndex={-1}` sibling, a collapsed section that has to expand first, and a refused submit whose
+first failure holds nothing to focus at all. It is not a product screen and has no draft and no
+starting record.

@@ -997,8 +997,22 @@ Mount the adapter's `ErrorSummary` above the form, with the same `translate` the
 `useFormFields()` when the prop is omitted, and an explicit `fields` array still wins. `ErrorSummary`
 derives the same blocking list the session uses, paints it as `role="alert"` once a failure is
 decided, links each entry to the control it names, accepts host-stated `extraItems`, and after a
-refused submit moves focus to the first control marked `aria-invalid="true"` (or to the summary
-itself when no control can take it).
+refused submit moves focus to the first painted target named by its list in document order whose
+`targetId` starts with the session's id prefix (`fieldDomId(idPrefix, '')`). Arbitrary host ids
+outside that session prefix are skipped during refused-submit focus so a refusal never pulls focus
+outside the owning form session; host `extraItems` entries that should participate in refused-submit
+focus must use a session-prefixed `targetId` (for example via `fieldDomId(idPrefix, ...)`). A target
+that cannot take focus itself, such as a container your own `ControlComponents` slot painted or a
+disabled group, hands focus to the first enabled, visible focusable control inside it. For a refused
+submit (including after expanding a collapsed section), the summary itself is the fallback when no
+eligible target exists or nothing in that target can take focus.
+
+A summary link follows any painted `targetId` and resolves a focusable target or descendant (and any
+collapsed section or reachable wizard step) the same way, preventing default link navigation when
+focus or a cross-step reveal is handled so a wrapper painted without `tabIndex` sends the reader to
+the control inside it. When a summary link's painted target holds no focusable descendant, the link
+does not move focus to the summary or container and instead leaves default browser fragment
+navigation (`#targetId`) in place.
 
 A host constructing `RenderNode[]` itself may include an `error_summary` node in a custom
 `LayoutTree`. That node renders the presentation tree's list but does not perform the refused-submit

@@ -6,6 +6,7 @@ import { CatalogFixture } from './catalog-fixture';
 import { CheckpointFixture } from './checkpoint-fixture';
 import { ControlsFixture } from './controls-fixture';
 import { LayoutFixture } from './layout-fixture';
+import { RevealFocusFixture } from './reveal-focus-fixture';
 import { startOfflineSupport } from './offline/register';
 import { applyTheme, readTheme } from './theme';
 
@@ -25,7 +26,7 @@ if (container === null) throw new Error('index.html has no #root element');
 const principal = new URLSearchParams(window.location.search).get('principal') ?? undefined;
 
 // Standalone example fixtures, not product routes: they are the pages the measured overflow, RTL,
-// checkpoint, catalog, and capture cases open.
+// checkpoint, catalog, capture, and reveal cases open.
 const fixture = new URLSearchParams(window.location.search).get('fixture');
 
 createRoot(container).render(
@@ -40,6 +41,8 @@ createRoot(container).render(
       <CaptureFixture {...(principal === undefined ? {} : { principal })} />
     ) : fixture === 'controls' ? (
       <ControlsFixture />
+    ) : fixture === 'reveal-focus' ? (
+      <RevealFocusFixture />
     ) : (
       <App {...(principal === undefined ? {} : { principal })} />
     )}

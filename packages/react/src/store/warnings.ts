@@ -1,5 +1,6 @@
 import { assertNever, rowKeyToken } from '@azx-pbc/axiom-runtime';
 import type {
+  FieldRef,
   FormFieldState,
   RuleScope,
   ScreenReason,
@@ -8,7 +9,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import type { SessionFormState } from '../session-engine.js';
 import type { SessionPresentation } from '../session-source.js';
-import { sameScreenReasons, sameWireParams } from './derive.js';
+import { sameFieldRefs, sameScreenReasons, sameWireParams } from './derive.js';
 import { fieldsByIdOf } from './layout.js';
 
 /** The non-blocking severities surfaced by `useWarnings()`. */
@@ -23,6 +24,14 @@ export interface ValidateFormWarning {
   readonly messageKey: string;
   readonly fieldId?: string;
   readonly rowKey?: string | number;
+  /**
+   * The runtime's static read set (`RuleResult.fields`, using `@azx-pbc/axiom-runtime`'s
+   * `FieldRef`), in report order, when the runtime stated any.
+   *
+   * Because this is the static read set, it can include hidden or short-circuited reads and is not
+   * necessarily a reveal-target list.
+   */
+  readonly fields?: readonly FieldRef[];
   readonly params?: Readonly<Record<string, WireValue>>;
   readonly paramsWithheld?: true;
 }
@@ -85,6 +94,8 @@ export function deriveFormWarnings(
     ) {
       continue;
     }
+    // `result.fields` is already recursively frozen by runtime report assembly and omits own
+    // `rowKey: undefined` keys, so publish the runtime's static read set directly when non-empty.
     warnings.push(
       Object.freeze({
         kind: 'validate' as const,
@@ -94,6 +105,9 @@ export function deriveFormWarnings(
         messageKey: result.messageKey ?? result.ruleId,
         ...(targetFieldId === undefined ? {} : { fieldId: targetFieldId }),
         ...(result.rowKey === undefined ? {} : { rowKey: result.rowKey }),
+        ...(result.fields !== undefined && result.fields.length > 0
+          ? { fields: result.fields }
+          : {}),
         ...(result.params === undefined ? {} : { params: result.params }),
         ...(result.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
       }),
@@ -197,6 +211,7 @@ function sameFormWarning(left: FormWarning, right: FormWarning): boolean {
         left.messageKey === right.messageKey &&
         left.fieldId === right.fieldId &&
         left.rowKey === right.rowKey &&
+        sameFieldRefs(left.fields, right.fields) &&
         left.paramsWithheld === right.paramsWithheld &&
         sameWireParams(left.params, right.params)
       );
