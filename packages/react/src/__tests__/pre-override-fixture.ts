@@ -104,13 +104,28 @@ export const PRE_OVERRIDE_ACCESS: readonly AccessEntry[] = [
   { fieldId: 'f_line_override', access: 'read_write' },
 ];
 
+/** The explained rule entry, failing fast when the explanation omits it. */
+export function ruleEntryOf(
+  explanation: { readonly rules: readonly RuleExplanation[] },
+  ruleId: string,
+  rowKey?: string | number,
+): RuleExplanation {
+  const rule = explanation.rules.find(
+    (entry) => entry.ruleId === ruleId && (rowKey === undefined || entry.rowKey === rowKey),
+  );
+  if (rule === undefined) {
+    throw new Error(
+      `expected rule ${ruleId}${rowKey === undefined ? '' : ` (${String(rowKey)})`} in explanation`,
+    );
+  }
+  return rule;
+}
+
 /** The evidence one explained rule states, or `undefined` when the rule was not overridden. */
 export function evidenceOf(
   explanation: { readonly rules: readonly RuleExplanation[] },
   ruleId: string,
   rowKey?: string | number,
 ): PreOverrideDefaultEvidence | undefined {
-  return explanation.rules.find(
-    (rule) => rule.ruleId === ruleId && (rowKey === undefined || rule.rowKey === rowKey),
-  )?.preOverrideDefault;
+  return ruleEntryOf(explanation, ruleId, rowKey).preOverrideDefault;
 }

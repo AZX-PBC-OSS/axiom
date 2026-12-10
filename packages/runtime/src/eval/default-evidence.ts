@@ -48,8 +48,13 @@ export type PreOverrideDefaultEvidence = PreOverrideDefaultBase &
       }
     | {
         readonly outcome: 'undetermined';
+        readonly status: 'UNKNOWN';
+        readonly reason: 'absent';
+      }
+    | {
+        readonly outcome: 'undetermined';
         readonly status: 'UNKNOWN' | 'DEFERRED';
-        readonly reason: 'absent' | 'sentinel';
+        readonly reason: 'sentinel';
       }
     | {
         readonly outcome: 'undetermined';

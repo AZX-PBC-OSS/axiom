@@ -29,6 +29,7 @@ import {
   PRE_OVERRIDE_ACCESS,
   PRE_OVERRIDE_SCHEMA,
   PRE_OVERRIDE_VALUES,
+  ruleEntryOf,
 } from './pre-override-fixture.js';
 
 function open(): FormStore {
@@ -218,14 +219,14 @@ describe('the handle’s pre-override explanation option', () => {
   it('omits the evidence unless the caller opts in', () => {
     const handle = openPreOverride().handle();
 
-    expect(evidenceOf(handle.explainField('f_total'), 'r_total')).toBeUndefined();
-    expect(evidenceOf(handle.explainField('f_total', undefined, {}), 'r_total')).toBeUndefined();
-    expect(
-      evidenceOf(
-        handle.explainField('f_total', undefined, { includePreOverrideDefaults: false }),
-        'r_total',
-      ),
-    ).toBeUndefined();
+    for (const explanation of [
+      handle.explainField('f_total'),
+      handle.explainField('f_total', undefined, {}),
+      handle.explainField('f_total', undefined, { includePreOverrideDefaults: false }),
+    ]) {
+      const rule = ruleEntryOf(explanation, 'r_total');
+      expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
+    }
     // The override still kept the stored value a commit states.
     expect(handle.getField('f_total').value).toEqual({ kind: 'value', value: 77 });
   });
@@ -251,9 +252,12 @@ describe('the handle’s pre-override explanation option', () => {
       evidenceOf(explain(PRE_OVERRIDE_SCHEMA, PRE_OVERRIDE_INPUT, {}, options), 'r_line', 'a'),
     ).toEqual(expected);
     // The sibling row was never overridden, so its default applied and displaced nothing.
-    expect(
-      evidenceOf(handle.explainField('f_line_value', 'b', options), 'r_line', 'b'),
-    ).toBeUndefined();
+    const siblingRule = ruleEntryOf(
+      handle.explainField('f_line_value', 'b', options),
+      'r_line',
+      'b',
+    );
+    expect(Object.hasOwn(siblingRule, 'preOverrideDefault')).toBe(false);
   });
 });
 

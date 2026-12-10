@@ -1430,7 +1430,7 @@ export function createEngine(compiled: CompiledSchema, config: EngineConfig): En
       const report = sealedReport();
       const contributions =
         options?.includePreOverrideDefaults === true
-          ? contributionsWithPreOverrideDefaults(compiled, graph, state, input(), fieldId)
+          ? contributionsWithPreOverrideDefaults(compiled, graph, state, input(), fieldId, rowKey)
           : state.contributions;
       return explainFieldOf(graph, contributions, report, field, rowKey);
     },

@@ -2,7 +2,8 @@ import { canonicalHashOwned } from '../../canonical/jcs.js';
 import { AxiomError, assertNever } from '../../model/errors.js';
 import type { CompiledRule, FieldRef } from '../../model/types.js';
 import { isUndetermined } from '../../model/types.js';
-import { renderComputedValue } from '../computed.js';
+import { layeredOverlay, renderComputedValue } from '../computed.js';
+import type { ComputedOverlay } from '../computed.js';
 import type { PreOverrideDefaultBase, PreOverrideDefaultEvidence } from '../default-evidence.js';
 import type { ReadMark } from '../denials.js';
 import { statedRowKey } from './current-row.js';
@@ -62,7 +63,7 @@ export function preOverrideDefaultOf(
     // rebuilding it for every item row would repeat every other item writer over the whole array.
     visibility = state.preOverrideVisibility;
     if (visibility === undefined) {
-      visibility = isolateFor(state, rule);
+      visibility = isolateFor(state, rule, state.computed.fork());
       prepareVisibility(visibility);
       state.preOverrideVisibility = visibility;
     }
@@ -79,28 +80,30 @@ export function preOverrideDefaultOf(
   if (derivesFromWithheld(state, visibility ?? state, rule)) {
     return { ...base, outcome: 'withheld' };
   }
-  // The expression still runs at its own writer point: preparing this fork would complete every
+  // The expression still runs at its own writer point: preparing this view would complete every
   // writer before it, so a later writer's value or a relevance answer would come from the
   // finished pass. Only its disclosure questions delegate to the completed visibility authority;
-  // its computed reads stay on the original fork.
-  const isolated = isolateFor(state, rule, visibility?.isWithheld);
+  // its computed reads stay on an O(1) layered view of the writer-point overlay so per-row
+  // evidence never copies the parent overlay or mutates it.
+  const isolated = isolateFor(state, rule, layeredOverlay(state.computed), visibility?.isWithheld);
   isolated.rulesInProgress.add(rule);
   isolated.reader.enterRule(rule.ruleId);
   return evaluateDefault(state, isolated, rule, base);
 }
 
 /**
- * A discarded view of the pass in progress. The visibility view prepares the other writers before
- * answering; the expression view keeps the writer point's overlay and can delegate disclosure to
- * that visibility answer. Both own their diagnostics, provenance and reads, so neither contaminates
- * the report's fail-open writer state.
+ * A discarded view of the pass in progress. The visibility view prepares the other writers on a
+ * detached fork once per evaluation; the expression view keeps an O(1) layered view of the writer
+ * point's overlay and can delegate disclosure to that visibility answer. Both own their
+ * diagnostics, provenance and reads, so neither contaminates the report's fail-open writer state.
  */
 function isolateFor(
   state: EvaluationState,
   rule: CompiledRule,
+  computed: ComputedOverlay,
   isWithheld?: (fieldId: string) => boolean,
 ): EvaluationState {
-  const isolated = state.isolate(state.computed.fork(), isWithheld);
+  const isolated = state.isolate(computed, isWithheld);
   isolated.computedPrepared = true;
   // Match the writer pass being explained: relevance fails open until every writer has run,
   // rather than consulting visibility before the inactive companion would.

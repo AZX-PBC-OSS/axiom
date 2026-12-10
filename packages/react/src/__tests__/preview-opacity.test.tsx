@@ -28,6 +28,7 @@ import {
   PRE_OVERRIDE_ACCESS,
   PRE_OVERRIDE_SCHEMA,
   PRE_OVERRIDE_VALUES,
+  ruleEntryOf,
 } from './pre-override-fixture.js';
 
 afterEach(cleanup);
@@ -262,7 +263,8 @@ describe('a preview session withholds the deployment', () => {
       canonicalDigest: canonicalHashOwned(20),
     });
     // The option is what asks for evidence; the commit runs neither overridden expression.
-    expect(evidenceOf(handleOf(record).explainField('f_total'), 'r_total')).toBeUndefined();
+    const plainRule = ruleEntryOf(handleOf(record).explainField('f_total'), 'r_total');
+    expect(Object.hasOwn(plainRule, 'preOverrideDefault')).toBe(false);
   });
 
   it('states a proposal without either report digest and commits the derived change set', () => {

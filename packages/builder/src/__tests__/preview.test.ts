@@ -73,12 +73,23 @@ const PRE_OVERRIDE_INPUT: EvaluationInput = {
   overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
 };
 
+/** The explained rule entry, failing fast when the explanation omits it. */
+function ruleEntryOf(
+  explanation: { readonly rules: readonly RuleExplanation[] },
+  ruleId: string,
+): RuleExplanation {
+  const rule = explanation.rules.find((entry) => entry.ruleId === ruleId);
+  expect(rule).toBeDefined();
+  if (rule === undefined) throw new Error(`expected rule ${ruleId} in explanation`);
+  return rule;
+}
+
 /** The evidence one explained rule states, or `undefined` when the rule was not overridden. */
 function evidenceOf(
   explanation: { readonly rules: readonly RuleExplanation[] },
   ruleId: string,
 ): PreOverrideDefaultEvidence | undefined {
-  return explanation.rules.find((rule) => rule.ruleId === ruleId)?.preOverrideDefault;
+  return ruleEntryOf(explanation, ruleId).preOverrideDefault;
 }
 
 function twoFieldStore(): AuthoringStore {
@@ -618,7 +629,8 @@ describe('an opaque preview', () => {
     ).toEqual(evidenceOf(explanation, 'r_total'));
 
     // The default is what a commit displaces: without the opt-in, no expression runs.
-    expect(evidenceOf(engine.explainField('f_total'), 'r_total')).toBeUndefined();
+    const plainRule = ruleEntryOf(engine.explainField('f_total'), 'r_total');
+    expect(Object.hasOwn(plainRule, 'preOverrideDefault')).toBe(false);
   });
 
   it('emits no report digest through a proposed delta, and still commits it', () => {

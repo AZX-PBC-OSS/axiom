@@ -61,12 +61,14 @@ describe('an explanation of one row', () => {
     ]);
     const explanation = session.explainField('f_qty', 'r_0');
     const rule = explanation.rules.find((entry) => entry.ruleId === 'r_qty');
-    expect(rule?.status).toBe('UNKNOWN');
+    expect(rule).toBeDefined();
+    if (rule === undefined) throw new Error('expected r_qty in explanation');
+    expect(rule.status).toBe('UNKNOWN');
     // The rule's declared targets come from the artifact, not from the result it produced.
     expect(rule).toMatchObject({ fieldId: 'f_rows', targetFieldId: 'f_qty' });
     // A result that never named this row states nothing about the row's override either.
-    expect(rule?.overridden).toBeUndefined();
-    expect(Object.hasOwn(rule ?? {}, 'preOverrideDefault')).toBe(false);
+    expect(rule.overridden).toBeUndefined();
+    expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
   });
 
   it('states the override state of the row it was asked about, never its sibling', () => {
@@ -131,9 +133,11 @@ describe('an explanation of one row', () => {
       overridden: true,
     });
     const computed = session.explainField('f_line', 'b').rules[0];
+    expect(computed).toBeDefined();
+    if (computed === undefined) throw new Error('expected r_line for row b in explanation');
     expect(computed).toMatchObject({ ruleId: 'r_line', rowKey: 'b' });
-    expect(computed?.overridden).toBeUndefined();
-    expect(Object.hasOwn(computed ?? {}, 'preOverrideDefault')).toBe(false);
+    expect(computed.overridden).toBeUndefined();
+    expect(Object.hasOwn(computed, 'preOverrideDefault')).toBe(false);
     // The override the explanation states is the one committed state derived: row `a` keeps the
     // value it held while row `b` holds the default's answer.
     expect(session.getField('f_line', 'a').computation).toEqual({

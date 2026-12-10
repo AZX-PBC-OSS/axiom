@@ -351,10 +351,23 @@ value the record already holds, and a later system recompute MUST NOT clobber it
 shape is not part of the contract: the implementation requires no member of it and interprets no
 member name, so a document that wants an auditable record declares a `record` companion carrying
 `original_computed`, `reason_code`, `note` and `overridden_by`; capturing and authorising those
-members is the host's, and neither the original value nor the actor is derived by the engine. A
-companion the evaluation cannot read leaves the default unapplied, because the implementation cannot
-tell whether an override is active. The companion persists when it is part of the hydrated, synced or
-replayed record.
+members is the host's, and neither the original value nor the actor is written to the record or the
+sealed report by the engine. A companion the evaluation cannot read leaves the default unapplied,
+because the implementation cannot tell whether an override is active. The companion persists when it
+is part of the hydrated, synced or replayed record.
+
+An explanation door MAY accept an explicit opt-in (`includePreOverrideDefaults: true`) to derive
+explanation-only `preOverrideDefault` evidence for overridden `defaultCompute` rules without altering
+the record, the sealed report, `reportHash`, or committed state. Without that opt-in, no overridden
+default expression is evaluated for evidence. When opted in, each overridden default's expression is
+evaluated on an isolated pass at its writer point, and its evidence entry states one of three
+outcomes: `value` carrying the rendered `WireValue` and the lowercase SHA-256 hex digest of its
+RFC 8785 canonical JSON; `undetermined` with `reason: 'absent'` (`status: 'UNKNOWN'`),
+`reason: 'sentinel'` (`status: 'UNKNOWN' | 'DEFERRED'`), or `reason: 'error'` (`status: 'UNKNOWN'`
+and its `DiagnosticCode`); or `withheld` when the target is not deliverable or quotable or when
+deriving the value touched any withheld, redacted, masked, or `write_only` binding directly or
+through a computed dependency. `withheld` takes precedence over both `undetermined` and `error`, and
+`rowKey` is omitted whenever `[ACCESS-1.3.4]` forbids stating the row identity.
 
 [RULES-2.1.9] A rule or gate item whose expression raises `ENGINE_ERROR` reports status `UNKNOWN` and
 carries the `ENGINE_ERROR` diagnostic, so it blocks exactly as `RULES-2.1.2` and

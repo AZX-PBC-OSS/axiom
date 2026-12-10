@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import type { CompileOptions } from '@azx-pbc/axiom-compiler';
 import {
+  AxiomError,
   canonicalHashOwned,
   createEngine,
   evaluate,
@@ -170,14 +171,29 @@ function secretArtifact(expr: ExprNode): CompiledSchema {
   return artifact(SECRET_FIELDS, [defaultRule('r_total', 'f_total', 'f_override', expr)]);
 }
 
+function ruleEntryOf(
+  explanation: { readonly rules: readonly RuleExplanation[] },
+  ruleId: string,
+  rowKey?: string | number,
+): RuleExplanation {
+  const rule = explanation.rules.find(
+    (entry) => entry.ruleId === ruleId && (rowKey === undefined || entry.rowKey === rowKey),
+  );
+  expect(rule).toBeDefined();
+  if (rule === undefined) {
+    throw new Error(
+      `expected rule ${ruleId}${rowKey === undefined ? '' : ` (${String(rowKey)})`} in explanation`,
+    );
+  }
+  return rule;
+}
+
 function explanationOfRule(
   explanation: { readonly rules: readonly RuleExplanation[] },
   ruleId: string,
   rowKey?: string | number,
 ): PreOverrideDefaultEvidence | undefined {
-  return explanation.rules.find(
-    (rule) => rule.ruleId === ruleId && (rowKey === undefined || rule.rowKey === rowKey),
-  )?.preOverrideDefault;
+  return ruleEntryOf(explanation, ruleId, rowKey).preOverrideDefault;
 }
 
 function valueOfRule(report: EvaluationReport, ruleId: string): unknown {
@@ -216,7 +232,8 @@ describe('an explanation that does not opt in', () => {
       },
     );
     for (const explanation of [plain, explicitOff]) {
-      expect(Object.hasOwn(explanation.rules[0] ?? {}, 'preOverrideDefault')).toBe(false);
+      const rule = ruleEntryOf(explanation, 'r_flag');
+      expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
       expect(explanation.lookups).toEqual([]);
     }
     expect(reads).toBe(0);
@@ -231,7 +248,10 @@ describe('an explanation that does not opt in', () => {
 
     expect(withEvidence.reportHash).toBe(sealed.reportHash);
     expect(withEvidence.reportHash).toBe(without.reportHash);
-    expect(Object.hasOwn(sealed.rules[0] ?? {}, 'preOverrideDefault')).toBe(false);
+    const sealedRule = sealed.rules.find((entry) => entry.ruleId === 'r_total');
+    expect(sealedRule).toBeDefined();
+    if (sealedRule === undefined) throw new Error('expected r_total in sealed report');
+    expect(Object.hasOwn(sealedRule, 'preOverrideDefault')).toBe(false);
     expect(explanationOfRule(withEvidence, 'r_total')?.overridden).toBe(true);
   });
 });
@@ -273,7 +293,8 @@ describe('field-scoped pre-override evidence', () => {
           includePreOverrideDefaults: true,
         },
       );
-      expect(Object.hasOwn(explanation.rules[0] ?? {}, 'preOverrideDefault')).toBe(false);
+      const rule = ruleEntryOf(explanation, 'r_total');
+      expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
     }
   });
 
@@ -296,7 +317,8 @@ describe('field-scoped pre-override evidence', () => {
         includePreOverrideDefaults: true,
       },
     );
-    expect(Object.hasOwn(explanation.rules[0] ?? {}, 'preOverrideDefault')).toBe(false);
+    const rule = ruleEntryOf(explanation, 'r_compute');
+    expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
     expect(valueOfRule(evaluate(computed, overriddenInput()), 'r_compute')).toBe(30);
   });
 
@@ -554,8 +576,9 @@ describe('field-scoped pre-override evidence', () => {
         includePreOverrideDefaults: true,
       },
     );
-    expect(explanation.rules[0]?.overridden).toBe(true);
-    expect(Object.hasOwn(explanation.rules[0] ?? {}, 'preOverrideDefault')).toBe(false);
+    const rule = ruleEntryOf(explanation, 'r_targetless');
+    expect(rule.overridden).toBe(true);
+    expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
   });
 });
 
@@ -906,10 +929,12 @@ describe('item-scoped pre-override evidence', () => {
       {},
       { includePreOverrideDefaults: true },
     );
-    const rule = explanation.rules.find((entry) => entry.ruleId === 'r_line');
-    expect(rule?.rowKey).toBeUndefined();
-    expect(rule?.preOverrideDefault).toMatchObject({ outcome: 'value', value: 20 });
-    expect(Object.hasOwn(rule?.preOverrideDefault ?? {}, 'rowKey')).toBe(false);
+    const rule = ruleEntryOf(explanation, 'r_line');
+    expect(rule.rowKey).toBeUndefined();
+    expect(rule.preOverrideDefault).toMatchObject({ outcome: 'value', value: 20 });
+    expect(rule.preOverrideDefault).toBeDefined();
+    if (rule.preOverrideDefault === undefined) throw new Error('expected preOverrideDefault');
+    expect(Object.hasOwn(rule.preOverrideDefault, 'rowKey')).toBe(false);
   });
 });
 
@@ -1299,8 +1324,105 @@ describe('pre-override evidence at the disclosure boundary', () => {
     expect(explanationFor(schema, input)).toMatchObject({ outcome: 'withheld' });
     const session = createEngine(schema, { input, ports: {} });
     expect(
-      session.explainField('f_total', undefined, { includePreOverrideDefaults: true }).rules[0]
-        ?.preOverrideDefault,
+      explanationOfRule(
+        session.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
+    ).toMatchObject({ outcome: 'withheld' });
+  });
+
+  it('states a value when reading only an open record member beside a masked sibling', () => {
+    const members: readonly CompiledField[] = [
+      { fieldId: 'f_open', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer' },
+    ];
+    const memberOnlySchema = artifact(
+      [
+        { fieldId: 'f_box', primitive: 'record', fields: members },
+        { fieldId: 'f_derived', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_override', primitive: 'boolean', control: 'checkbox' },
+      ],
+      [
+        {
+          ruleId: 'r_derived',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_derived',
+          evaluateOn: 'client',
+          expr: path('f_box.f_open'),
+        },
+        defaultRule('r_total', 'f_total', 'f_override', path('f_derived')),
+      ],
+    );
+    const wholeRecordSchema = artifact(
+      [
+        { fieldId: 'f_box', primitive: 'record', fields: members },
+        { fieldId: 'f_derived', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_override', primitive: 'boolean', control: 'checkbox' },
+      ],
+      [
+        {
+          ruleId: 'r_derived',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_derived',
+          evaluateOn: 'client',
+          expr: call('sum', [call('values', [path('f_box')])]),
+        },
+        defaultRule('r_total', 'f_total', 'f_override', path('f_derived')),
+      ],
+    );
+    const maskedSibling: AccessOverlay = {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      allowMaskedRead: ['f_secret'],
+      rules: [{ kind: 'exact', match: 'f_secret', access: 'masked' }],
+    };
+    const memberInput: EvaluationInput = {
+      values: { f_box: { f_open: 1, f_secret: 5 }, f_total: 77, f_override: true },
+      overlay: maskedSibling,
+    };
+    const wholeInput: EvaluationInput = {
+      values: { f_box: { f_open: 1, f_secret: 5 }, f_total: '77', f_override: true },
+      overlay: maskedSibling,
+    };
+
+    // Reading only `f_box.f_open` does not quote `f_box` whole, so the masked sibling `f_secret`
+    // does not withhold the evidence; quoting `values(f_box)` does.
+    expect(explanationFor(memberOnlySchema, memberInput)).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 1,
+      canonicalDigest: canonicalHashOwned(1),
+    });
+    const memberSession = createEngine(memberOnlySchema, { input: memberInput, ports: {} });
+    expect(
+      explanationOfRule(
+        memberSession.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
+    ).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: 1,
+      canonicalDigest: canonicalHashOwned(1),
+    });
+
+    expect(explanationFor(wholeRecordSchema, wholeInput)).toMatchObject({ outcome: 'withheld' });
+    const wholeSession = createEngine(wholeRecordSchema, { input: wholeInput, ports: {} });
+    expect(
+      explanationOfRule(
+        wholeSession.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
     ).toMatchObject({ outcome: 'withheld' });
   });
 
@@ -1374,8 +1496,140 @@ describe('pre-override evidence at the disclosure boundary', () => {
     expect(explanationFor(schema, input)).toMatchObject({ outcome: 'withheld' });
     const session = createEngine(schema, { input, ports: {} });
     expect(
-      session.explainField('f_total', undefined, { includePreOverrideDefaults: true }).rules[0]
-        ?.preOverrideDefault,
+      explanationOfRule(
+        session.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
+    ).toMatchObject({ outcome: 'withheld' });
+  });
+
+  it('states a computed comprehension over open array members beside a masked sibling, and withholds a bare row quote', () => {
+    const sourceArrayField: CompiledField = {
+      fieldId: 'f_source',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_id' },
+      fields: [
+        { fieldId: 'f_id', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_open', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_secret', primitive: 'integer', control: 'integer' },
+      ],
+    };
+    const openMemberSchema = artifact(
+      [
+        sourceArrayField,
+        { fieldId: 'f_sum', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_override', primitive: 'boolean', control: 'checkbox' },
+      ],
+      [
+        {
+          ruleId: 'r_sum',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_sum',
+          evaluateOn: 'client',
+          expr: call('sum', [
+            {
+              kind: 'comprehension',
+              binder: { name: 'each' },
+              source: path('f_source'),
+              valueExpr: path('each.f_open'),
+            },
+          ]),
+        },
+        defaultRule('r_total', 'f_total', 'f_override', path('f_sum')),
+      ],
+    );
+    const bareRowSchema = artifact(
+      [
+        sourceArrayField,
+        { fieldId: 'f_count', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_total', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_override', primitive: 'boolean', control: 'checkbox' },
+      ],
+      [
+        {
+          ruleId: 'r_count',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_count',
+          evaluateOn: 'client',
+          expr: call('len', [
+            {
+              kind: 'comprehension',
+              binder: { name: 'each' },
+              source: path('f_source'),
+              valueExpr: path('each'),
+            },
+          ]),
+        },
+        defaultRule('r_total', 'f_total', 'f_override', path('f_count')),
+      ],
+    );
+    const maskedSibling: AccessOverlay = {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      allowMaskedRead: ['f_secret'],
+      rules: [{ kind: 'exact', match: 'f_secret', access: 'masked' }],
+    };
+    const openInput: EvaluationInput = {
+      values: {
+        f_source: [
+          { f_id: 1, f_open: 2, f_secret: 9 },
+          { f_id: 2, f_open: 3, f_secret: 8 },
+        ],
+        f_total: '77',
+        f_override: true,
+      },
+      overlay: maskedSibling,
+    };
+    const bareRowInput: EvaluationInput = {
+      values: {
+        f_source: [
+          { f_id: 1, f_open: 2, f_secret: 9 },
+          { f_id: 2, f_open: 3, f_secret: 8 },
+        ],
+        f_total: 77,
+        f_override: true,
+      },
+      overlay: maskedSibling,
+    };
+
+    // Iterating `f_source` to read `each.f_open` never quotes the row or array whole, so the
+    // computed sum states its value; quoting the bare binder `each` reaches every declared member
+    // including `f_secret` and withholds the evidence.
+    expect(explanationFor(openMemberSchema, openInput)).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: '5',
+      canonicalDigest: canonicalHashOwned('5'),
+    });
+    const openSession = createEngine(openMemberSchema, { input: openInput, ports: {} });
+    expect(
+      explanationOfRule(
+        openSession.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
+    ).toEqual({
+      ruleId: 'r_total',
+      targetFieldId: 'f_total',
+      overrideFieldId: 'f_override',
+      overridden: true,
+      outcome: 'value',
+      value: '5',
+      canonicalDigest: canonicalHashOwned('5'),
+    });
+
+    expect(explanationFor(bareRowSchema, bareRowInput)).toMatchObject({ outcome: 'withheld' });
+    const bareSession = createEngine(bareRowSchema, { input: bareRowInput, ports: {} });
+    expect(
+      explanationOfRule(
+        bareSession.explainField('f_total', undefined, { includePreOverrideDefaults: true }),
+        'r_total',
+      ),
     ).toMatchObject({ outcome: 'withheld' });
   });
 
@@ -1693,7 +1947,7 @@ describe('on-demand evidence from a committed session', () => {
     seen.length = 0;
     const trace = session.lastPass();
 
-    const rule = session.explainField('f_total').rules[0];
+    const rule = ruleEntryOf(session.explainField('f_total'), 'r_total');
 
     expect(rule).toMatchObject({
       ruleId: 'r_total',
@@ -1701,7 +1955,7 @@ describe('on-demand evidence from a committed session', () => {
       overrideFieldId: 'f_override',
       overridden: true,
     });
-    expect(Object.hasOwn(rule ?? {}, 'preOverrideDefault')).toBe(false);
+    expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
     // The opt-in is the only thing that evaluates a default: the committed contribution
     // already states the override, so a default explanation runs no rule at all.
     expect(seen).toEqual([]);
@@ -1933,15 +2187,15 @@ describe('on-demand evidence from a committed session', () => {
       includePreOverrideDefaults: true,
     });
 
-    const applied = committed.rules.find((rule) => rule.ruleId === 'r_total');
-    const evidence = explained.rules.find((rule) => rule.ruleId === 'r_total');
-    expect(applied?.status).toBe('PASS');
-    expect(applied?.overridden).toBeUndefined();
+    const applied = ruleEntryOf(committed, 'r_total');
+    const evidence = ruleEntryOf(explained, 'r_total');
+    expect(applied.status).toBe('PASS');
+    expect(applied.overridden).toBeUndefined();
     expect(explained.reportHash).toBe(committed.reportHash);
     // Opting into evidence states the same decision the pass made, and states none it did not.
-    expect(evidence?.status).toBe(applied?.status);
-    expect(evidence?.overridden).toBeUndefined();
-    expect(evidence?.preOverrideDefault).toBeUndefined();
+    expect(evidence.status).toBe(applied.status);
+    expect(evidence.overridden).toBeUndefined();
+    expect(Object.hasOwn(evidence, 'preOverrideDefault')).toBe(false);
     expect(session.getField('f_total').value).toEqual({ kind: 'value', value: 20 });
   });
 
@@ -2013,9 +2267,16 @@ describe('on-demand evidence from a committed session', () => {
     });
     // Row `b` was never overridden, so it has no displaced default to state, and asking about it
     // must not answer with its sibling's.
-    expect(evidenceFor('b')).toBeUndefined();
-    expect(session.explainField('f_line', 'b').rules[0]?.overridden).toBeUndefined();
-    expect(session.explainField('f_line', 'a').rules[0]?.overridden).toBe(true);
+    const rowBRule = ruleEntryOf(
+      session.explainField('f_line', 'b', { includePreOverrideDefaults: true }),
+      'r_line',
+      'b',
+    );
+    expect(Object.hasOwn(rowBRule, 'preOverrideDefault')).toBe(false);
+    expect(
+      ruleEntryOf(session.explainField('f_line', 'b'), 'r_line', 'b').overridden,
+    ).toBeUndefined();
+    expect(ruleEntryOf(session.explainField('f_line', 'a'), 'r_line', 'a').overridden).toBe(true);
     expect(session.lastPass()).toBe(trace);
   });
 
@@ -2037,13 +2298,14 @@ describe('on-demand evidence from a committed session', () => {
       ports: {},
     });
 
-    const rule = session.explainField('f_line', undefined, {
-      includePreOverrideDefaults: true,
-    }).rules[0];
+    const rule = ruleEntryOf(
+      session.explainField('f_line', undefined, { includePreOverrideDefaults: true }),
+      'r_line',
+    );
 
-    expect(rule?.status).toBe('UNKNOWN');
-    expect(rule?.overridden).toBeUndefined();
-    expect(rule?.preOverrideDefault).toBeUndefined();
+    expect(rule.status).toBe('UNKNOWN');
+    expect(rule.overridden).toBeUndefined();
+    expect(Object.hasOwn(rule, 'preOverrideDefault')).toBe(false);
   });
 
   it('states evidence for a default that reads the field it is asked about', () => {
@@ -2168,10 +2430,12 @@ describe('on-demand evidence from a committed session', () => {
     );
     expect(evidence).toMatchObject({ rowKey: 'id-a', outcome: 'value', value: 20 });
     // The row that was never overridden has no displaced default, under its own id.
-    expect(
-      session.explainField('f_line', 'id-b', { includePreOverrideDefaults: true }).rules[0]
-        ?.preOverrideDefault,
-    ).toBeUndefined();
+    const rowBRule = ruleEntryOf(
+      session.explainField('f_line', 'id-b', { includePreOverrideDefaults: true }),
+      'r_line',
+      'id-b',
+    );
+    expect(Object.hasOwn(rowBRule, 'preOverrideDefault')).toBe(false);
   });
 
   const disclosureCases: readonly [string, CompiledSchema, EvaluationInput][] = [
@@ -2224,4 +2488,276 @@ describe('on-demand evidence from a committed session', () => {
       expect(evidence).toMatchObject({ outcome: 'withheld' });
     },
   );
+
+  it('preserves earlier item writers and parent computed state without leaking isolate writes across rows', () => {
+    // An earlier item writer (`r_score`) populates per-row entries before the overridden item
+    // default (`r_line`), and a later item writer (`r_after`) reads both `f_line` and `f_score`.
+    // Every overridden row must read its own writer-point `f_score`, never mutate the parent
+    // pass's overlay, and leave both `r_after` and the sealed report identical to `evaluate()`.
+    const schema = compiledDocument({
+      schemaId: 'layered_item_evidence_isolation',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [
+            { fieldId: 'f_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+            { fieldId: 'f_score', primitive: 'integer', control: 'integer' },
+            { fieldId: 'f_line', primitive: 'integer', control: 'integer' },
+            { fieldId: 'f_after', primitive: 'integer', control: 'integer' },
+            { fieldId: 'f_flag', primitive: 'boolean', control: 'checkbox' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_score',
+          kind: 'compute',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_score',
+          evaluateOn: 'client',
+          expr: '$it.f_qty * 3',
+        },
+        {
+          ruleId: 'r_line',
+          kind: 'defaultCompute',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_line',
+          overrideFieldId: 'f_flag',
+          evaluateOn: 'client',
+          expr: '$it.f_score + $i',
+        },
+        {
+          ruleId: 'r_after',
+          kind: 'compute',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_after',
+          evaluateOn: 'client',
+          expr: '$it.f_line + $it.f_score',
+        },
+      ],
+    });
+    const rows = Array.from({ length: 12 }, (_, index) => ({
+      f_key: `r_${String(index)}`,
+      f_qty: index + 1,
+      f_line: 999,
+      ...(index % 2 === 0 ? { f_flag: true } : {}),
+    }));
+    const input: EvaluationInput = { values: { f_rows: rows }, overlay: OPEN };
+
+    const sealed = evaluate(schema, input);
+    const stateless = explain(schema, input, {}, { includePreOverrideDefaults: true });
+    expect(stateless.reportHash).toBe(sealed.reportHash);
+
+    const session = createEngine(schema, { input, ports: {} });
+    const sessionHash = session.report().reportHash;
+    expect(sessionHash).toBe(sealed.reportHash);
+
+    for (let index = 0; index < rows.length; index += 1) {
+      const rowKey = `r_${String(index)}`;
+      const expectedScore = (index + 1) * 3;
+      expect(session.getField('f_score', rowKey).computation).toEqual({
+        kind: 'value',
+        value: expectedScore,
+      });
+      if (index % 2 === 0) {
+        const expectedValue = expectedScore + index;
+        expect(session.getField('f_after', rowKey).computation).toEqual({
+          kind: 'value',
+          value: 999 + expectedScore,
+        });
+        expect(explanationOfRule(stateless, 'r_line', rowKey)).toEqual({
+          ruleId: 'r_line',
+          targetFieldId: 'f_line',
+          overrideFieldId: 'f_flag',
+          rowKey,
+          overridden: true,
+          outcome: 'value',
+          value: expectedValue,
+          canonicalDigest: canonicalHashOwned(expectedValue),
+        });
+        expect(
+          explanationOfRule(
+            session.explainField('f_line', rowKey, { includePreOverrideDefaults: true }),
+            'r_line',
+            rowKey,
+          ),
+        ).toEqual(explanationOfRule(stateless, 'r_line', rowKey));
+      } else {
+        expect(session.getField('f_after', rowKey).computation).toEqual({
+          kind: 'value',
+          value: expectedScore + index + expectedScore,
+        });
+        const statelessRule = ruleEntryOf(stateless, 'r_line', rowKey);
+        expect(Object.hasOwn(statelessRule, 'preOverrideDefault')).toBe(false);
+        const sessionRule = ruleEntryOf(
+          session.explainField('f_line', rowKey, { includePreOverrideDefaults: true }),
+          'r_line',
+          rowKey,
+        );
+        expect(Object.hasOwn(sessionRule, 'preOverrideDefault')).toBe(false);
+      }
+    }
+    expect(session.report().reportHash).toBe(sessionHash);
+  });
+
+  it('evaluates zero item rows on field-wide explainField and only the requested row on row-scoped explainField', () => {
+    const schema = compiledDocument(
+      {
+        schemaId: 'scoped_item_explain_lookup_cost',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_id' },
+            fields: [
+              { fieldId: 'f_id', primitive: 'integer', control: 'integer' },
+              { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+              { fieldId: 'f_line', primitive: 'integer', control: 'integer' },
+              { fieldId: 'f_flag', primitive: 'boolean', control: 'checkbox' },
+            ],
+          },
+          {
+            fieldId: 'f_str_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_str_id' },
+            fields: [
+              { fieldId: 'f_str_id', primitive: 'string', control: 'text' },
+              { fieldId: 'f_str_line', primitive: 'integer', control: 'integer' },
+              { fieldId: 'f_str_flag', primitive: 'boolean', control: 'checkbox' },
+            ],
+          },
+        ],
+        datasets: [{ tableId: 't_codes', tableVersion: 1 }],
+        rules: [
+          {
+            ruleId: 'r_line',
+            kind: 'defaultCompute',
+            scope: 'item',
+            fieldId: 'f_rows',
+            targetFieldId: 'f_line',
+            overrideFieldId: 'f_flag',
+            evaluateOn: 'client',
+            expr: 'if(in_set(t_codes, "alpha"), $it.f_qty * 10 + $i + $prev.f_qty, 0)',
+          },
+          {
+            // Reads `f_rows` (including `f_line`) on a string-keyed sibling array whose row `'2'`
+            // shares spelling with numeric row `2`: wire-type strictness keeps them apart.
+            ruleId: 'r_str_line',
+            kind: 'defaultCompute',
+            scope: 'item',
+            fieldId: 'f_str_rows',
+            targetFieldId: 'f_str_line',
+            overrideFieldId: 'f_str_flag',
+            evaluateOn: 'client',
+            expr: 'if(in_set(t_codes, "alpha"), len(map(r in f_rows: r.f_line)), 0)',
+          },
+        ],
+      },
+      {
+        datasets: [
+          {
+            tableId: 't_codes',
+            tableVersion: 1,
+            sha256: 'a'.repeat(64),
+            kind: 'set',
+            binding: 'behavior',
+          },
+        ],
+      },
+    );
+    let lookups = 0;
+    const port = countingMembershipPort(() => {
+      lookups += 1;
+    });
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_id: 1, f_qty: 2, f_line: 999, f_flag: true },
+          { f_id: 2, f_qty: 3, f_line: 999, f_flag: true },
+          { f_id: 3, f_qty: 4, f_line: 999, f_flag: true },
+          { f_id: 4, f_qty: 5 },
+          { f_id: 5, f_qty: 6, f_line: 999, f_flag: true },
+        ],
+        f_str_rows: [
+          { f_str_id: '2', f_str_line: 888, f_str_flag: true },
+          { f_str_id: '3', f_str_line: 777, f_str_flag: true },
+        ],
+      },
+      overlay: OPEN,
+    };
+    const session = createEngine(schema, { input, env: { lookup: port }, ports: {} });
+    // Opening the session evaluated only non-overridden row 4 (1 lookup).
+    expect(lookups).toBe(1);
+    lookups = 0;
+
+    // Field-wide explanation skips item rules completely: 0 lookups, status UNKNOWN, no evidence.
+    const fieldWide = session.explainField('f_line', undefined, {
+      includePreOverrideDefaults: true,
+    });
+    expect(lookups).toBe(0);
+    const fieldWideRule = ruleEntryOf(fieldWide, 'r_line');
+    expect(fieldWideRule.status).toBe('UNKNOWN');
+    expect(fieldWideRule.overridden).toBeUndefined();
+    expect(Object.hasOwn(fieldWideRule, 'preOverrideDefault')).toBe(false);
+
+    // Single-row explanation for numeric row `2` evaluates ONLY row `2` (1 lookup, not 5),
+    // preserves `$i = 1` and `$prev.f_qty = 2`, and ignores string-keyed row `'2'` on `f_str_rows`.
+    const rowTwo = session.explainField('f_line', 2, { includePreOverrideDefaults: true });
+    expect(lookups).toBe(1);
+    // `3 * 10 + 1 + 2 = 33`
+    expect(explanationOfRule(rowTwo, 'r_line', 2)).toEqual({
+      ruleId: 'r_line',
+      targetFieldId: 'f_line',
+      overrideFieldId: 'f_flag',
+      rowKey: 2,
+      overridden: true,
+      outcome: 'value',
+      value: 33,
+      canonicalDigest: canonicalHashOwned(33),
+    });
+    const strRuleOnNumericAsk = ruleEntryOf(rowTwo, 'r_str_line');
+    expect(strRuleOnNumericAsk.status).toBe('UNKNOWN');
+    expect(Object.hasOwn(strRuleOnNumericAsk, 'preOverrideDefault')).toBe(false);
+
+    // Non-overridden row `4` performs 0 lookups and carries no pre-override evidence.
+    lookups = 0;
+    const rowFour = session.explainField('f_line', 4, { includePreOverrideDefaults: true });
+    expect(lookups).toBe(0);
+    const rowFourRule = ruleEntryOf(rowFour, 'r_line', 4);
+    expect(rowFourRule.status).toBe('PASS');
+    expect(Object.hasOwn(rowFourRule, 'preOverrideDefault')).toBe(false);
+
+    // Asking for string `'2'` against the integer-keyed array refuses as missing with 0 lookups.
+    lookups = 0;
+    expect(() => session.explainField('f_line', '2', { includePreOverrideDefaults: true })).toThrow(
+      AxiomError,
+    );
+    expect(lookups).toBe(0);
+
+    // Asking for string `'2'` against the string-keyed array evaluates ONLY row `'2'` (1 lookup).
+    const strRowTwo = session.explainField('f_str_line', '2', {
+      includePreOverrideDefaults: true,
+    });
+    expect(lookups).toBe(1);
+    expect(explanationOfRule(strRowTwo, 'r_str_line', '2')).toEqual({
+      ruleId: 'r_str_line',
+      targetFieldId: 'f_str_line',
+      overrideFieldId: 'f_str_flag',
+      rowKey: '2',
+      overridden: true,
+      outcome: 'value',
+      value: 5,
+      canonicalDigest: canonicalHashOwned(5),
+    });
+  });
 });

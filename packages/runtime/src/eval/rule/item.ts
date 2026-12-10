@@ -145,10 +145,21 @@ export function evaluateItemRule(
   // answers. It is per row like `withheld`, but its answer is the sentinel itself, so a row's
   // `DEFERRED` member never becomes another row's `UNKNOWN` or the array's undecided state.
   const undetermined = array.undeterminedRows;
+  const targetRow = state.targetRow?.rule === rule ? state.targetRow : undefined;
+  let start = 0;
+  let end = elements.length;
+  if (targetRow !== undefined) {
+    // Strict equality keeps wire types apart (for example `1` vs `'1'`) while retaining full-array
+    // `elements`, `withheld`, and `undetermined` indices for `$i`, `$prev`, and `$next`.
+    const matched = rowKeys.findIndex((key) => key === targetRow.rowKey);
+    if (matched < 0) return { results: [] };
+    start = matched;
+    end = matched + 1;
+  }
   const results: RuleResult[] = [];
   let overridden: Set<RuleResult> | undefined;
   let preOverrideDefaults: Map<RuleResult, PreOverrideDefaultEvidence> | undefined;
-  for (let index = 0; index < elements.length; index += 1) {
+  for (let index = start; index < end; index += 1) {
     const rowKey = rowKeys[index];
     if (rowKey === undefined) continue;
     // The rule decides for this row whatever its key's access says; only the key's spelling is

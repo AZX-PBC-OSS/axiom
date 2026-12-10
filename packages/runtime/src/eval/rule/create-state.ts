@@ -1,6 +1,6 @@
 import { ProvenanceLedger } from '../../lookup/pass.js';
 import type { EvaluationEnv, EvaluationInput } from '../../model/access.js';
-import type { CompiledField } from '../../model/types.js';
+import type { CompiledField, CompiledRule } from '../../model/types.js';
 import type { CompiledSchema } from '../../model/schema.js';
 import { toEvaluationContext, toLookupPort } from '../../model/wire.js';
 import { budgetForSchema } from '../budget.js';
@@ -53,6 +53,13 @@ export interface EvaluationOptions {
    * write back into the pass the report is assembled from.
    */
   readonly includePreOverrideDefaults?: boolean | undefined;
+  /**
+   * Restricts `item`-scoped evaluation for the named rule to the exact matching row key while
+   * preserving full-array binder indices (`$i`, `$prev`, `$next`). Never forwarded to isolates.
+   */
+  readonly targetRow?:
+    | { readonly rule: CompiledRule; readonly rowKey: string | number }
+    | undefined;
   /**
    * The disclosure authority for an evidence expression isolate. Its own visibility rules would
    * see the writer point being explained; this predicate instead answers from the completed
@@ -230,6 +237,7 @@ export function createEvaluationState(
     resolvingWriters: false,
     computedUnorderable: false,
     includePreOverrideDefaults: options.includePreOverrideDefaults === true,
+    ...(options.targetRow === undefined ? {} : { targetRow: options.targetRow }),
     preOverrideVisibility: undefined,
     onRuleEvaluated: options.onRuleEvaluated,
     // No isolate carries the explanation-only opt-in. A caller that needs an isolated overlay

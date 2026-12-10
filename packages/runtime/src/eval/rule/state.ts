@@ -164,6 +164,14 @@ export interface EvaluationState {
    */
   readonly includePreOverrideDefaults: boolean;
   /**
+   * When set, restricts `evaluateItemRule` for this single rule to the exact matching row key
+   * while preserving full-array binder indices (`$i`, `$prev`, `$next`). Never forwarded to
+   * isolates or applied to nested `rule_ok` evaluations.
+   */
+  readonly targetRow?:
+    | { readonly rule: CompiledRule; readonly rowKey: string | number }
+    | undefined;
+  /**
    * The completed writer overlay and visibility answers shared by every pre-override expression
    * in this evaluation. Built on first use; item evidence otherwise repeats whole-array writers.
    */

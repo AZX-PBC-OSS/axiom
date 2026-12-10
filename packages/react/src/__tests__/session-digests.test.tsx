@@ -177,13 +177,16 @@ describe('a compiled provider forwards the pre-override explanation option', () 
       value: 20,
       canonicalDigest: canonicalHashOwned(20),
     });
-    // A compiled session's explanation still carries the deployment digests the option does not
-    // touch.
+    // A compiled session's explanation still carries the exact deployment digests the option does
+    // not touch.
+    const report = handle.getReport();
+    if (report.reportHash === undefined) throw new Error('a compiled report states a digest');
+    if (report.behaviorHash === undefined) throw new Error('a compiled report states behaviour');
     if (explanation.reportHash === undefined) throw new Error('a compiled trail states a digest');
     if (explanation.behaviorHash === undefined)
       throw new Error('a compiled trail states behaviour');
-    expect(explanation.reportHash.length).toBeGreaterThan(0);
-    expect(explanation.behaviorHash.length).toBeGreaterThan(0);
+    expect(explanation.reportHash).toBe(report.reportHash);
+    expect(explanation.behaviorHash).toBe(report.behaviorHash);
     expectTypeOf<TypedFormHandle<ArtifactShape>['explainField']>().toEqualTypeOf<
       FormHandle['explainField']
     >();
