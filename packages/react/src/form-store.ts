@@ -206,9 +206,9 @@ export interface FormHandle {
   exportSubmission(options?: SubmissionProjectionOptions): WireRecord;
   /**
    * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
-   * the aligned assigned-row `rowManifest`, and the deduplicated code-point-sorted `withheld`
-   * references (with `[ACCESS-1.3.4]` natural-key collapse) in a single walk, or `{ ok: false,
-   * refusal }` for any `AxiomError` refusal.
+   * the aligned assigned-row `rowManifest`, export-aligned `rowIdentity`, and the deduplicated
+   * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a
+   * single walk, or `{ ok: false, refusal }` for any `AxiomError` refusal.
    */
   tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult;
   /**
@@ -1124,8 +1124,8 @@ export class FormStore {
 
   /**
    * Non-throwing submission projection of committed state, returning the projected `WireRecord`,
-   * aligned assigned-row `rowManifest`, and deduplicated `withheld` references, or `{ ok: false,
-   * refusal }` for any `AxiomError` refusal.
+   * aligned assigned-row `rowManifest`, export-aligned `rowIdentity`, and deduplicated `withheld`
+   * references, or `{ ok: false, refusal }` for any `AxiomError` refusal.
    */
   tryExportSubmission(options?: SubmissionProjectionOptions): SubmissionExportResult {
     return this.session.engine.tryExportSubmission(options);

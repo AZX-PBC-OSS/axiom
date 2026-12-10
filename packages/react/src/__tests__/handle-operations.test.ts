@@ -611,6 +611,10 @@ describe('submission export narrowing, tryExportSubmission, and writableOnly row
         f_writable_rows: ['w-id-1', 'w-id-2'],
         f_readonly_rows: ['r-id-1'],
       },
+      rowIdentity: {
+        f_writable_rows: { mode: 'assigned', keys: ['w-id-1', 'w-id-2'] },
+        f_readonly_rows: { mode: 'assigned', keys: ['r-id-1'] },
+      },
       withheld: ['f_masked'],
     });
 
@@ -623,6 +627,9 @@ describe('submission export narrowing, tryExportSubmission, and writableOnly row
       },
       rowManifest: {
         f_writable_rows: ['w-id-1', 'w-id-2'],
+      },
+      rowIdentity: {
+        f_writable_rows: { mode: 'assigned', keys: ['w-id-1', 'w-id-2'] },
       },
       withheld: ['f_masked'],
     });

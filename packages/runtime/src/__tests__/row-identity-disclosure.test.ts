@@ -16,7 +16,9 @@ import type {
   CompiledRule,
   CompiledSchema,
   EvaluationInput,
+  ExportedRowIdentity,
   FieldRef,
+  NaturalRowIdentity,
 } from '@azx-pbc/axiom-runtime';
 
 /**
@@ -88,6 +90,16 @@ function spellingRows(state: ReturnType<typeof describeFormState>): readonly unk
     for (const row of field.rows ?? []) keys.push(row.rowKey);
   }
   return keys;
+}
+
+/** One exported natural-key row's identity, addressed by the key the export carries. */
+function keyedRow(rowKey: string | number): NaturalRowIdentity {
+  return { kind: 'key', rowKey };
+}
+
+/** The export-aligned identity of one natural-key array's exported rows, in exported order. */
+function naturalRows(...rows: readonly NaturalRowIdentity[]): ExportedRowIdentity {
+  return { mode: 'natural', rows };
 }
 
 describe('a withheld natural row key supplies no identity', () => {
@@ -1094,6 +1106,7 @@ describe('submission withheld output collapses unquotable natural row keys', () 
       ok: true,
       values: { f_int_rows: [{}] },
       rowManifest: {},
+      rowIdentity: { f_int_rows: naturalRows({ kind: 'withheld' }) },
       withheld: ['f_a_masked', 'f_code', 'f_label', 'f_rows', 'f_z_masked'],
     });
     const serialized = canonicalizeRestricted(result);
@@ -1132,6 +1145,7 @@ describe('submission withheld output collapses unquotable natural row keys', () 
       ok: true,
       values: { f_rows: [] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows() },
       withheld: ['f_rows'],
     });
     const serialized = canonicalizeRestricted(result);
@@ -1160,6 +1174,11 @@ describe('submission withheld output collapses unquotable natural row keys', () 
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values).toEqual({ f_rows: [{ f_key: secretKey }] });
+      // This session wrote the key, so the export carries it and the identity still does not state
+      // it: `write_only` is never quotable, exactly as `withheld` collapses here.
+      expect(result.rowIdentity).toEqual({
+        f_rows: naturalRows({ kind: 'withheld' }),
+      });
       expect(result.withheld).toEqual(['f_note']);
       expect(result.withheld.join(',')).not.toContain(secretKey);
     }
@@ -1187,6 +1206,7 @@ describe('submission withheld output collapses unquotable natural row keys', () 
         f_rows: [{ f_key: 'public-b' }, { f_key: 'public-a' }],
       },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('public-b'), keyedRow('public-a')) },
       withheld: [
         fieldKey({ fieldId: 'f_note', rowKey: 'public-a' }),
         fieldKey({ fieldId: 'f_note', rowKey: 'public-b' }),
@@ -1329,6 +1349,7 @@ describe('submission withheld output collapses unquotable natural row keys', () 
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: ['f_box'],
     });
     expect(canonicalizeRestricted(ancestorWithoutWindow)).not.toContain(secretNestedKey);
@@ -1412,6 +1433,7 @@ describe('submission withheld output collapses unquotable natural row keys', () 
         f_rows: [{ f_key: 'k1' }, { f_key: 'k2', f_inner_box: { f_secret: 'public-k2' } }],
       },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: [fieldKey({ fieldId: 'f_inner_box', rowKey: 'k1' })],
     });
     expect(canonicalizeRestricted(rowWithoutWindow)).not.toContain('MARKER-row-secret-k1');
@@ -1590,6 +1612,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2', f_note: 'kept' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: ['f_box', fieldKey({ fieldId: 'f_note', rowKey: 'k1' }), 'f_secret'],
     };
     expect(stripped).toEqual(expected);
@@ -1611,6 +1634,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: ['f_box'],
     });
   });
@@ -1634,6 +1658,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
         ok: true,
         values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
         rowManifest: {},
+        rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
         withheld: [
           fieldKey({ fieldId: 'f_hold', rowKey: 'k1' }),
           fieldKey({ fieldId: 'f_hold', rowKey: 'k2' }),
@@ -1655,6 +1680,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1')) },
       withheld: [fieldKey({ fieldId: 'f_hold', rowKey: 'k1' })],
     });
   });
@@ -1698,7 +1724,13 @@ describe('an absent redacted reference is withheld as the unit its payload withh
         ],
       },
     });
-    expect(result).toEqual({ ok: true, values: {}, rowManifest: {}, withheld: ['f_rows'] });
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_rows'],
+    });
     expect(canonicalizeRestricted(result)).not.toContain(hiddenKey);
   });
 
@@ -1734,6 +1766,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
         ok: true,
         values: { f_rows: [{ f_key: 'k1' }] },
         rowManifest: {},
+        rowIdentity: { f_rows: naturalRows(keyedRow('k1')) },
         withheld: ['f_cell'],
       });
     },
@@ -1756,6 +1789,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1')) },
       withheld: ['f_taken'],
     });
   });
@@ -1770,6 +1804,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: ['f_inner_cell'],
     });
     expect(canonicalizeRestricted(result)).not.toContain(secretKey);
@@ -1799,6 +1834,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
         f_outer: [{ f_outer_key: 'k1', f_inner: [{ f_inner_key: 'i1' }, { f_inner_key: 'i2' }] }],
       },
       rowManifest: {},
+      rowIdentity: { f_outer: naturalRows(keyedRow('k1')) },
       withheld: ['f_inner_cell'],
     });
   });
@@ -1817,6 +1853,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: [
         fieldKey({ fieldId: 'f_cell', rowKey: 'k1' }),
         fieldKey({ fieldId: 'f_cell', rowKey: 'k2' }),
@@ -1831,6 +1868,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: ['f_cell'],
     });
 
@@ -1846,6 +1884,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: ['f_cell'],
     });
   });
@@ -1879,6 +1918,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values,
       rowManifest: { f_lines: ['srv-1', 'srv-2'] },
+      rowIdentity: { f_lines: { mode: 'assigned', keys: ['srv-1', 'srv-2'] } },
       withheld: [fieldKey({ fieldId: 'f_note', rowKey: 'srv-2' })],
     });
 
@@ -1888,7 +1928,13 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       values,
       redacted: [{ fieldId: 'f_note', rowKey: 'srv-2' }],
     });
-    expect(unaddressed).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+    expect(unaddressed).toEqual({
+      ok: true,
+      values,
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: [],
+    });
   });
 
   it.each([
@@ -1906,7 +1952,13 @@ describe('an absent redacted reference is withheld as the unit its payload withh
     'claims nothing for a row key naming $label, because the payload carries the value',
     ({ values, redacted }) => {
       const result = tryExportSubmission(schema(ABSENT_FIELDS), { values, redacted });
-      expect(result).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+      expect(result).toEqual({
+        ok: true,
+        values,
+        rowManifest: {},
+        rowIdentity: {},
+        withheld: [],
+      });
     },
   );
 
@@ -1937,7 +1989,13 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       values,
       redacted: [{ fieldId: 'f_inner_cell', rowKey: 'srv-1' }],
     });
-    expect(result).toEqual({ ok: true, values, rowManifest: {}, withheld: [] });
+    expect(result).toEqual({
+      ok: true,
+      values,
+      rowManifest: {},
+      rowIdentity: { f_outer: naturalRows(keyedRow('k1')) },
+      withheld: [],
+    });
   });
 
   it('keeps an undeclared redacted reference by its field id and refuses nothing', () => {
@@ -1949,6 +2007,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: ['f_undeclared'],
     });
   });
@@ -1966,7 +2025,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       redacted: [{ fieldId: 'f_code', rowKey: 1 }],
       sessionWrites: [{ fieldId: 'f_code', rowKey: written }],
     });
-    expect(result).toEqual({ ok: true, values: {}, rowManifest: {}, withheld });
+    expect(result).toEqual({ ok: true, values: {}, rowManifest: {}, rowIdentity: {}, withheld });
   });
 
   it('suppresses a redacted nested array beneath a record withheld from the same row', () => {
@@ -2006,6 +2065,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: [fieldKey({ fieldId: 'f_hold', rowKey: 'k1' })],
     });
   });
@@ -2019,6 +2079,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k1' }, {}] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), { kind: 'unresolved' }) },
       withheld: ['f_cell'],
     });
   });
@@ -2032,6 +2093,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_key: 'k2', f_cell: 'carried' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k2')) },
       withheld: [fieldKey({ fieldId: 'f_cell', rowKey: 'k1' })],
     });
   });
@@ -2045,6 +2107,7 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_rows: [{ f_cell: 'carried' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'unresolved' }) },
       withheld: [],
     });
   });
@@ -2076,7 +2139,305 @@ describe('an absent redacted reference is withheld as the unit its payload withh
       ok: true,
       values: { f_public: 'p', f_rows: [{ f_key: 'k1' }, { f_key: 'k2' }] },
       rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('k1'), keyedRow('k2')) },
       withheld: ['f_box', 'f_secret', fieldKey({ fieldId: 'f_taken', rowKey: 'k1' })],
+    });
+  });
+});
+
+describe('the export-aligned row identity never states a key policy forbids', () => {
+  const COLUMN_ROWS = [
+    { f_key: 'MARKER-column-key-a', f_cell: 'one' },
+    { f_key: 'MARKER-column-key-b', f_cell: 'two' },
+  ];
+  const NATURAL = schema(NATURAL_FIELDS);
+
+  it.each<{
+    readonly label: string;
+    readonly compiled: CompiledSchema;
+    readonly input: EvaluationInput;
+    readonly values: Readonly<Record<string, unknown>>;
+  }>([
+    {
+      label: 'a masked key member',
+      compiled: NATURAL,
+      input: { values: { f_rows: COLUMN_ROWS }, overlay: mask('f_key') },
+      values: { f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+    },
+    {
+      label: 'an access-hidden key member',
+      compiled: NATURAL,
+      input: {
+        values: { f_rows: COLUMN_ROWS },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_key', access: 'hidden' }],
+        },
+      },
+      values: { f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+    },
+    {
+      label: 'a redacted key member',
+      compiled: NATURAL,
+      input: { values: { f_rows: COLUMN_ROWS }, redacted: [{ fieldId: 'f_key' }] },
+      values: { f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+    },
+    {
+      label: 'a key member its document excludes when hidden',
+      compiled: {
+        ...NATURAL,
+        onHide: 'exclude',
+        fields: [
+          ...NATURAL_FIELDS,
+          { fieldId: 'f_show', primitive: 'boolean', control: 'checkbox' },
+        ],
+        rules: [
+          {
+            ruleId: 'r_show_key',
+            kind: 'visible',
+            scope: 'field',
+            fieldId: 'f_key',
+            evaluateOn: 'client',
+            expr: { kind: 'path', path: 'f_show' },
+          },
+        ],
+      },
+      input: { values: { f_show: false, f_rows: COLUMN_ROWS } },
+      values: { f_show: false, f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+    },
+  ])('states every exported row withheld for $label', ({ compiled, input, values }) => {
+    const result = tryExportSubmission(compiled, input);
+    // The policy is the column's, so every exported row answers the same way: whether the payload
+    // carried a key for that row cannot be read off the map.
+    expect(result).toEqual({
+      ok: true,
+      values,
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }, { kind: 'withheld' }) },
+      withheld: ['f_key'],
+    });
+    const serialized = canonicalizeRestricted(result);
+    for (const row of COLUMN_ROWS) expect(serialized).not.toContain(row.f_key);
+  });
+
+  it('answers the whole column the same way whether the payload carries its keys or not', () => {
+    const carried = tryExportSubmission(NATURAL, {
+      values: { f_rows: COLUMN_ROWS },
+      overlay: mask('f_key'),
+    });
+    // The same rows with the host already having stripped the key member.
+    const stripped = tryExportSubmission(NATURAL, {
+      values: { f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+      overlay: mask('f_key'),
+    });
+    expect(carried.ok).toBe(true);
+    expect(stripped.ok).toBe(true);
+    if (!carried.ok || !stripped.ok) return;
+    // The map cannot tell which rows the host stripped, because every exported row states the
+    // column's one answer. `withheld` still differs: the payload that carried the value is the one
+    // whose value the export left out.
+    expect(stripped.rowIdentity).toEqual(carried.rowIdentity);
+    expect(carried.rowIdentity).toEqual({
+      f_rows: naturalRows({ kind: 'withheld' }, { kind: 'withheld' }),
+    });
+    expect(carried.withheld).toEqual(['f_key']);
+    expect(stripped.withheld).toEqual([]);
+  });
+
+  it('withholds the one row whose own key member policy withholds', () => {
+    const result = tryExportSubmission(NATURAL, {
+      values: {
+        f_rows: [
+          { f_key: 'k1', f_cell: 'one' },
+          { f_key: 'k2', f_cell: 'two' },
+        ],
+      },
+      redacted: [{ fieldId: 'f_key', rowKey: 'k1' }],
+    });
+    // The addressed row is withheld rather than restated, and its sibling still states its key.
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_cell: 'one' }, { f_key: 'k2', f_cell: 'two' }] },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }, keyedRow('k2')) },
+      withheld: ['f_key'],
+    });
+  });
+
+  it.each<{ readonly label: string; readonly input: EvaluationInput }>([
+    { label: 'absent from the payload', input: { values: {} } },
+    { label: 'cleared to null', input: { values: { f_rows: null } } },
+    {
+      label: 'withheld by its own access',
+      input: {
+        values: { f_rows: [{ f_key: 'k1' }] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_rows', access: 'masked' }],
+        },
+      },
+    },
+  ])('states no identity for an array the export does not carry: $label', ({ input }) => {
+    const result = tryExportSubmission(NATURAL, input);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.rowIdentity).toEqual({});
+  });
+});
+
+describe('a natural key a writer owns is stated only as the export carries it', () => {
+  // The compiler refuses an artifact whose natural key member is computed, so these cases pin the
+  // projection's answer for a hand-assembled artifact instead of a document a host can author.
+  const COMPUTED_KEY: CompiledRule = {
+    ruleId: 'r_derive_key',
+    kind: 'compute',
+    scope: 'item',
+    fieldId: 'f_rows',
+    targetFieldId: 'f_key',
+    evaluateOn: 'client',
+    expr: { kind: 'path', path: '$it.f_cell' },
+  };
+  const FIELD_COMPUTED_KEY: CompiledRule = {
+    ruleId: 'r_derive_key_column',
+    kind: 'compute',
+    scope: 'field',
+    fieldId: 'f_key',
+    evaluateOn: 'client',
+    expr: { kind: 'literal', domain: 'string', value: 'shared' },
+  };
+
+  it('names each row by the key the projected value carries, not the one it was addressed by', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS, [COMPUTED_KEY]), {
+      values: {
+        f_rows: [
+          { f_key: 'in-1', f_cell: 'out-1' },
+          { f_key: 'in-2', f_cell: 'out-2' },
+        ],
+      },
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {
+        f_rows: [
+          { f_key: 'out-1', f_cell: 'out-1' },
+          { f_key: 'out-2', f_cell: 'out-2' },
+        ],
+      },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows(keyedRow('out-1'), keyedRow('out-2')) },
+      withheld: [],
+    });
+  });
+
+  it('withholds a computed key its own row policy cannot state', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS, [COMPUTED_KEY]), {
+      values: { f_rows: [{ f_key: 'in-1', f_cell: 'out-1' }] },
+      redacted: [{ fieldId: 'f_key', rowKey: 'out-1' }],
+    });
+    // The host redacted the row the writer produces, while the payload addressed its own: the
+    // export carries that value, and the identity refuses to restate it as a row's name.
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_key: 'out-1', f_cell: 'out-1' }] },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }) },
+      withheld: ['f_key'],
+    });
+  });
+
+  it('withholds a row whose sole key writer resolved no value', () => {
+    const result = tryExportSubmission(
+      schema(NATURAL_FIELDS, [
+        {
+          ...COMPUTED_KEY,
+          ruleId: 'r_undecided_key',
+          expr: { kind: 'path', path: '$ctx.missing' },
+        },
+      ]),
+      { values: { f_rows: [{ f_key: 'k1', f_cell: 'one' }] } },
+    );
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_cell: 'one' }] },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }) },
+      withheld: ['f_key'],
+    });
+  });
+
+  it('collapses rows a decided field writer gives the same computed key', () => {
+    const result = tryExportSubmission(schema(NATURAL_FIELDS, [FIELD_COMPUTED_KEY]), {
+      values: {
+        f_rows: [
+          { f_key: 'in-1', f_cell: 'one' },
+          { f_key: 'in-2', f_cell: 'two' },
+        ],
+      },
+    });
+    expect(result).toEqual({
+      ok: true,
+      values: {
+        f_rows: [
+          { f_key: 'shared', f_cell: 'one' },
+          { f_key: 'shared', f_cell: 'two' },
+        ],
+      },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'unresolved' }, { kind: 'unresolved' }) },
+      withheld: [],
+    });
+  });
+
+  it('withholds the whole column when its sole field writer is undecided', () => {
+    const result = tryExportSubmission(
+      schema(NATURAL_FIELDS, [{ ...FIELD_COMPUTED_KEY, evaluateOn: 'server' }]),
+      { values: { f_rows: [{ f_key: 'in-1', f_cell: 'one' }, { f_cell: 'two' }] } },
+    );
+    expect(result).toEqual({
+      ok: true,
+      values: { f_rows: [{ f_cell: 'one' }, { f_cell: 'two' }] },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }, { kind: 'withheld' }) },
+      withheld: ['f_key'],
+    });
+  });
+
+  it('does not count dropped or key-withheld rows against a visible computed key', () => {
+    const result = tryExportSubmission(
+      schema(NATURAL_FIELDS, [FIELD_COMPUTED_KEY]),
+      {
+        values: {
+          f_rows: [
+            { f_key: 'in-drop', f_cell: 'shared' },
+            { f_key: 'in-withheld', f_cell: 'shared' },
+            { f_key: 'in-visible', f_cell: 'shared' },
+          ],
+        },
+        redacted: [{ fieldId: 'f_key', rowKey: 'in-withheld' }],
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            {
+              kind: 'exact',
+              match: fieldKey({ fieldId: 'f_rows', rowKey: 'in-drop' }),
+              access: 'read_only',
+            },
+          ],
+        },
+      },
+      {},
+      { writableOnly: true },
+    );
+    expect(result).toEqual({
+      ok: true,
+      values: {
+        f_rows: [{ f_cell: 'shared' }, { f_key: 'shared', f_cell: 'shared' }],
+      },
+      rowManifest: {},
+      rowIdentity: { f_rows: naturalRows({ kind: 'withheld' }, keyedRow('shared')) },
+      withheld: ['f_key'],
     });
   });
 });

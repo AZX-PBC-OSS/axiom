@@ -114,20 +114,57 @@ export interface SubmissionExportOptions extends SubmissionProjectionOptions {
 }
 
 /**
+ * Export-aligned identity of one exported row of a natural-key array.
+ *
+ * `key` is the row's identity. `withheld` says a policy forbids stating the key the row was
+ * addressed by (`[ACCESS-1.3.4]`), so the map states that the row exists and nothing about it.
+ * `unresolved` says the projection carries the row but cannot name it: the export carries no key
+ * value for it, or two exported rows share one key.
+ */
+export type NaturalRowIdentity =
+  | { readonly kind: 'key'; readonly rowKey: string | number }
+  | { readonly kind: 'withheld' }
+  | { readonly kind: 'unresolved' };
+
+/**
+ * Export-aligned identity of one exported repeating array.
+ *
+ * `assigned` lists the id the host minted for each exported row; `natural` states each row's own
+ * key where policy permits stating it. Either way the count is the exported
+ * `values[fieldId].length`, and the order is the exported order: the map describes exactly the
+ * rows the projection carried.
+ */
+export type ExportedRowIdentity =
+  | { readonly mode: 'assigned'; readonly keys: readonly string[] }
+  | { readonly mode: 'natural'; readonly rows: readonly NaturalRowIdentity[] };
+
+/**
+ * Row identity of every exported repeating array that has one, keyed by array `fieldId`.
+ *
+ * One entry per top-level array the projection exports whose rows carry an identity — host-assigned
+ * or natural-key — declared inside a record or not. A value list and an unkeyed record array have
+ * none, and neither has an array the projection withholds, clears (`null`) or omits. Unlike the
+ * assigned-only `rowManifest`, this map also names the rows of natural-key arrays, so a consumer
+ * that synchronizes rows by their own key reads the same row set the exported values carry.
+ */
+export type SubmissionRowIdentity = Readonly<Record<string, ExportedRowIdentity>>;
+
+/**
  * The non-throwing outcome of projecting or exporting a submission.
  *
  * The `ok: true` arm carries the projected `WireRecord`, the aligned assigned-row `rowManifest`,
- * and the deduplicated, code-point-sorted `withheld` references (with natural-key values collapsed
- * per `[ACCESS-1.3.4]`). Still-redacted references the payload never carried are reconciled into
- * this list after the declared-field walk, using declaration units where a row identity cannot be
- * stated or replayed safely. The `ok: false` arm carries the structured `BoundaryRefusal` that the
- * throwing doors raise as `AxiomError`.
+ * the export-aligned `rowIdentity`, and the deduplicated, code-point-sorted `withheld` references
+ * (with natural-key values collapsed per `[ACCESS-1.3.4]`). Still-redacted references the payload
+ * never carried are reconciled into this list after the declared-field walk, using declaration
+ * units where a row identity cannot be stated or replayed safely. The `ok: false` arm carries the
+ * structured `BoundaryRefusal` that the throwing doors raise as `AxiomError`.
  */
 export type SubmissionExportResult =
   | {
       readonly ok: true;
       readonly values: WireRecord;
       readonly rowManifest: Readonly<Record<string, readonly string[]>>;
+      readonly rowIdentity: SubmissionRowIdentity;
       readonly withheld: readonly string[];
     }
   | {
@@ -159,6 +196,8 @@ interface ProjectionState {
   readonly publicWithheld: Set<string>;
   /** Assigned-row manifests aligned 1:1 with the exported rows of each assigned array. */
   readonly rowManifest: Record<string, readonly string[]>;
+  /** Export-aligned row identity, keyed by the top-level array declaration it describes. */
+  readonly rowIdentity: Record<string, ExportedRowIdentity>;
   /** Every signature reference the projection carries, with the path it is projected at. */
   readonly signatures: ProjectedSignature[];
   /**
@@ -423,9 +462,94 @@ function reconciledAssignedManifest(
 }
 
 /**
+ * Records an assigned array's persistence manifest and the identity derived from the same ids.
+ *
+ * One write site for both, so `rowManifest` and `rowIdentity` cannot disagree about which rows a
+ * top-level assigned array exported. The identity copies the ids: freezing the list a caller of
+ * `rowManifest` already holds would change that door's contract.
+ */
+function recordAssignedRows(
+  state: ProjectionState,
+  fieldId: string,
+  keys: readonly string[],
+): void {
+  state.rowManifest[fieldId] = keys;
+  const identity: ExportedRowIdentity = { mode: 'assigned', keys: Object.freeze([...keys]) };
+  state.rowIdentity[fieldId] = Object.freeze(identity);
+}
+
+/**
+ * A natural-key array's key column, resolved once before its rows are walked.
+ *
+ * `state` is the field-wide `[ACCESS-1.3.4]` answer every exported row shares: a column the
+ * artifact never declares is `unresolved`, and one whose own policy forbids stating a key is
+ * `withheld`. Deciding it once is what keeps the identity map from becoming a per-row oracle
+ * about whether the record holds a key.
+ */
+type NaturalKeyColumn =
+  | { readonly state: 'unresolved' }
+  | { readonly state: 'withheld' }
+  | { readonly state: 'stateable'; readonly keyFieldId: string };
+
+/** A natural-key array's key column, and the identity of the rows it exports when it is top level. */
+interface NaturalKeyRows {
+  readonly column: NaturalKeyColumn;
+  /** One entry per exported row; absent for an array inside another array's row. */
+  readonly exportedRows: NaturalRowIdentity[] | undefined;
+}
+
+/** The key column of a natural-key array declaration, with its field-wide stateability answer. */
+function naturalKeyColumnOf(field: CompiledField, policies: Policies): NaturalKeyColumn {
+  const keyFieldId = field.rowKey?.mode === 'natural' ? field.rowKey.fieldId : undefined;
+  const keyField =
+    keyFieldId === undefined
+      ? undefined
+      : field.fields?.find((member) => member.fieldId === keyFieldId);
+  if (keyFieldId === undefined || keyField === undefined) return { state: 'unresolved' };
+  if (!keyColumnStateable(keyFieldId, keyField, policies)) return { state: 'withheld' };
+  return { state: 'stateable', keyFieldId };
+}
+
+/**
+ * The field-wide half of `[ACCESS-1.3.4]` key stateability: quoting eligibility, the field's own
+ * hidden-`exclude` policy and a sole writer that resolved no value.
+ *
+ * The per-row predicate below and the once-per-array identity decision both read it, so the
+ * export-aligned identity map and the public `withheld` list cannot disagree about what a row's
+ * key may state.
+ */
+function keyColumnStateable(
+  keyFieldId: string,
+  keyField: CompiledField,
+  policies: Policies,
+): boolean {
+  if (!policies.mayQuote({ fieldId: keyFieldId })) return false;
+  if (policies.isHidden(keyFieldId) && (keyField.onHide ?? policies.document) === 'exclude') {
+    return false;
+  }
+  const target = policies.computed.get(keyFieldId);
+  return target === undefined || !target.sole || target.entry.kind === 'decided';
+}
+
+/**
+ * Whether one row's key may be stated, given its column's field-wide answer: the row's own quoting
+ * and, where a sole per-row writer owns the key member, a decided value for this row.
+ */
+function rowKeyStateable(
+  column: NaturalKeyColumn,
+  itemKey: string | number | undefined,
+  policies: Policies,
+): boolean {
+  if (column.state !== 'stateable' || itemKey === undefined) return false;
+  if (!policies.mayQuote({ fieldId: column.keyFieldId, rowKey: itemKey })) return false;
+  const rowTarget = policies.rowComputed.get(column.keyFieldId);
+  if (rowTarget === undefined || !rowTarget.sole) return true;
+  return rowTarget.rows.get(rowKeyToken(itemKey))?.kind === 'decided';
+}
+
+/**
  * Whether a natural-key row's identity may be stated in public `withheld` output under
- * `[ACCESS-1.3.4]`: delegates quoting eligibility to `AccessWindow.mayQuote` and layers the
- * projection-specific hidden-with-exclude and undetermined sole-writer checks.
+ * `[ACCESS-1.3.4]`: the field-wide column answer plus this row's own quoting and writer answer.
  */
 function isNaturalKeyStateable(
   arrayField: CompiledField,
@@ -433,26 +557,76 @@ function isNaturalKeyStateable(
   policies: Policies,
 ): boolean {
   if (arrayField.rowKey?.mode !== 'natural') return true;
-  const keyFieldId = arrayField.rowKey.fieldId;
-  if (keyFieldId === undefined || itemKey === undefined) return false;
-  const keyField = arrayField.fields?.find((member) => member.fieldId === keyFieldId);
-  if (keyField === undefined) return false;
-  const fieldRef: FieldRef = { fieldId: keyFieldId };
-  const rowRef: FieldRef = { fieldId: keyFieldId, rowKey: itemKey };
-  if (!policies.mayQuote(fieldRef) || !policies.mayQuote(rowRef)) return false;
-  if (policies.isHidden(keyFieldId) && (keyField.onHide ?? policies.document) === 'exclude') {
-    return false;
+  return rowKeyStateable(naturalKeyColumnOf(arrayField, policies), itemKey, policies);
+}
+
+/** Whether a decided writer owns one row's key member, so the export carries the writer's value. */
+function decidedKeyWriter(
+  keyFieldId: string,
+  itemKey: string | number | undefined,
+  policies: Policies,
+): boolean {
+  if (policies.computed.get(keyFieldId)?.entry.kind === 'decided') return true;
+  if (itemKey === undefined) return false;
+  return policies.rowComputed.get(keyFieldId)?.rows.get(rowKeyToken(itemKey))?.kind === 'decided';
+}
+
+/**
+ * One exported row's identity, decided once that row's projected value is known.
+ *
+ * `keyStateable` is the row's `[ACCESS-1.3.4]` answer, already computed for the row context its
+ * members were projected at, so the walk states the same answer for the row's identity and for any
+ * member it withholds. A decided writer may replace the key the row was addressed by — a computed
+ * natural key is the row's identity once the writer resolves it — so the key the export carries is
+ * re-checked for quoting before it is stated, and a key the export does not carry stays
+ * `unresolved` rather than falling back to a value the submission no longer holds.
+ */
+function naturalRowIdentity(
+  column: NaturalKeyColumn,
+  keyStateable: boolean,
+  itemKey: string | number | undefined,
+  projectedRow: WireRecord,
+  policies: Policies,
+): NaturalRowIdentity {
+  // The column's own answer first: an artifact that declares no key member is `unresolved`, not
+  // withheld, whatever the row's quoting answer says.
+  if (column.state === 'withheld') return { kind: 'withheld' };
+  if (column.state === 'unresolved') return { kind: 'unresolved' };
+  if (itemKey !== undefined && !keyStateable) return { kind: 'withheld' };
+  const effectiveKey = decidedKeyWriter(column.keyFieldId, itemKey, policies)
+    ? rowKeyValue(projectedRow[column.keyFieldId])
+    : itemKey;
+  if (effectiveKey === undefined) return { kind: 'unresolved' };
+  if (
+    effectiveKey !== itemKey &&
+    !policies.mayQuote({ fieldId: column.keyFieldId, rowKey: effectiveKey })
+  ) {
+    return { kind: 'withheld' };
   }
-  const fieldTarget = policies.computed.get(keyFieldId);
-  if (fieldTarget !== undefined && fieldTarget.sole && fieldTarget.entry.kind !== 'decided') {
-    return false;
+  return { kind: 'key', rowKey: effectiveKey };
+}
+
+/**
+ * The identity of the rows one natural-key array exports, frozen, with any key two exported rows
+ * share replaced by `unresolved`.
+ *
+ * Two exported rows stating one key name neither of them. Counting runs over the exported rows
+ * alone, so a row the projection dropped or withheld never makes a visible row's key ambiguous.
+ */
+function frozenNaturalRows(rows: NaturalRowIdentity[]): readonly NaturalRowIdentity[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind !== 'key') continue;
+    const token = rowKeyToken(row.rowKey);
+    counts.set(token, (counts.get(token) ?? 0) + 1);
   }
-  const rowTarget = policies.rowComputed.get(keyFieldId);
-  if (rowTarget !== undefined && rowTarget.sole) {
-    const entry = rowTarget.rows.get(rowKeyToken(itemKey));
-    if (entry?.kind !== 'decided') return false;
-  }
-  return true;
+  const resolved: NaturalRowIdentity[] = rows.map((row) =>
+    row.kind === 'key' && (counts.get(rowKeyToken(row.rowKey)) ?? 0) > 1
+      ? { kind: 'unresolved' }
+      : row,
+  );
+  for (const row of resolved) Object.freeze(row);
+  return Object.freeze(resolved);
 }
 
 /**
@@ -921,12 +1095,12 @@ function projectValue(
       // access is decided for the field itself before any element is exported, and the whole
       // list is read against its item domain in one place.
       const exported = toWireValue(source, path, wireDeclarationOf(field));
-      if (rowKey === undefined && field.rowKey?.mode === 'assigned') {
+      if (!rowContext.insideArray && field.rowKey?.mode === 'assigned') {
         const reconciled = reconciledAssignedManifest(
           policies.snapshot.assignedRowKeys?.(field.fieldId),
           source.length,
         );
-        if (reconciled !== undefined) state.rowManifest[field.fieldId] = reconciled;
+        if (reconciled !== undefined) recordAssignedRows(state, field.fieldId, reconciled);
       }
       return exported;
     }
@@ -954,6 +1128,16 @@ function projectValue(
         : undefined;
     const exportedIds: string[] | undefined = reconciled === undefined ? undefined : [];
     const naturalKeyFieldId = field.rowKey?.mode === 'natural' ? field.rowKey.fieldId : undefined;
+    // The key column's field-wide answer, decided once for the array: every row states it, and a
+    // top-level array states it in the exported identity map as well. A nested array's rows are
+    // named by the row that encloses them, so they state no identity of their own.
+    const naturalRows: NaturalKeyRows | undefined =
+      field.rowKey?.mode !== 'natural'
+        ? undefined
+        : {
+            column: naturalKeyColumnOf(field, policies),
+            exportedRows: rowContext.insideArray ? undefined : [],
+          };
     // The rows this walk can name, so a redaction the payload never carried resolves against what
     // the projection actually addressed rather than a guess from the declaration.
     const addressed = addressedRowsOf(state, field.fieldId);
@@ -983,21 +1167,42 @@ function projectValue(
       }
       // A row the principal may not write is the server's record, not this body's answer.
       if (policies.writableOnly && !isWritableValue(field, rowRef, policies)) continue;
+      // One answer per row: the members are projected under it and the row's identity states it.
+      const keyStateable =
+        naturalRows === undefined ? true : rowKeyStateable(naturalRows.column, itemKey, policies);
       const childRowContext: RowContext = {
         rowKey: itemKey,
         naturalKeyFieldId,
-        naturalKeyStateable: isNaturalKeyStateable(field, itemKey, policies),
+        naturalKeyStateable: keyStateable,
         insideArray: true,
       };
-      items.push(
-        projectMembers(field, item, childRowContext, `${path}[${String(index)}]`, policies, state),
+      const projectedRow = projectMembers(
+        field,
+        item,
+        childRowContext,
+        `${path}[${String(index)}]`,
+        policies,
+        state,
       );
+      items.push(projectedRow);
+      if (naturalRows?.exportedRows !== undefined) {
+        naturalRows.exportedRows.push(
+          naturalRowIdentity(naturalRows.column, keyStateable, itemKey, projectedRow, policies),
+        );
+      }
       if (exportedIds !== undefined) {
         const id = reconciled?.[index];
         if (id !== undefined) exportedIds.push(id);
       }
     }
-    if (exportedIds !== undefined) state.rowManifest[field.fieldId] = exportedIds;
+    if (exportedIds !== undefined) recordAssignedRows(state, field.fieldId, exportedIds);
+    if (naturalRows?.exportedRows !== undefined) {
+      const identity: ExportedRowIdentity = {
+        mode: 'natural',
+        rows: frozenNaturalRows(naturalRows.exportedRows),
+      };
+      state.rowIdentity[field.fieldId] = Object.freeze(identity);
+    }
     return items;
   }
   const value = toWireValue(source, path, field);
@@ -1250,8 +1455,8 @@ function assertSignaturesCarried(compiled: CompiledSchema, state: ProjectionStat
 }
 
 /**
- * Internal single-walk projection shared by `projectSubmission`, `tryProjectSubmission`, and
- * `Engine.rowManifest({ writableOnly: true })`.
+ * Internal single-walk projection shared by `projectSubmission`, `tryProjectSubmission`,
+ * `Engine.rowManifest({ writableOnly: true })` and `Engine.rowIdentity`.
  *
  * The walk records what each declaration's value does with the payload, then states the redactions
  * the payload never carried, so one pass answers both what travels and what does not.
@@ -1264,6 +1469,7 @@ export function projectSubmissionWalk(
 ): {
   readonly values: WireRecord;
   readonly rowManifest: Readonly<Record<string, readonly string[]>>;
+  readonly rowIdentity: SubmissionRowIdentity;
   readonly withheld: readonly string[];
   readonly state: ProjectionState;
 } {
@@ -1313,6 +1519,7 @@ export function projectSubmissionWalk(
     withheld: new Map(),
     publicWithheld: new Set(),
     rowManifest: {},
+    rowIdentity: {},
     signatures: [],
     addressedRows: new Map(),
   };
@@ -1341,6 +1548,7 @@ export function projectSubmissionWalk(
   return {
     values,
     rowManifest: state.rowManifest,
+    rowIdentity: state.rowIdentity,
     withheld: [...state.publicWithheld].sort(compareCodePoints),
     state,
   };
@@ -1371,10 +1579,11 @@ export function projectSubmission(
 /**
  * Non-throwing submission projection of one evaluated snapshot.
  *
- * Computes the projected `WireRecord`, aligned assigned-row `rowManifest`, and deduplicated
- * code-point-sorted `withheld` references (with `[ACCESS-1.3.4]` natural-key collapse) in a single
- * walk over the record and access projection, returning `{ ok: false, refusal }` instead of
- * throwing `AxiomError`. An invalid compiled artifact receipt still throws `TypeError`.
+ * Computes the projected `WireRecord`, aligned assigned-row `rowManifest`, export-aligned
+ * `rowIdentity`, and deduplicated code-point-sorted `withheld` references (with `[ACCESS-1.3.4]`
+ * natural-key collapse) in a single walk over the record and access projection, returning
+ * `{ ok: false, refusal }` instead of throwing `AxiomError`. An invalid compiled artifact receipt
+ * still throws `TypeError`.
  */
 export function tryProjectSubmission(
   compiled: CompiledSchema,
@@ -1390,6 +1599,7 @@ export function tryProjectSubmission(
       ok: true,
       values: walked.values,
       rowManifest: walked.rowManifest,
+      rowIdentity: walked.rowIdentity,
       withheld: walked.withheld,
     };
   } catch (error) {

@@ -760,8 +760,8 @@ export function exportSubmission(
 
 /**
  * Non-throwing stateless submission export: evaluates the record once and projects it in a single
- * walk, returning `{ ok: true, values, rowManifest, withheld }` or `{ ok: false, refusal }` for
- * any `AxiomError` boundary or projection refusal.
+ * walk, returning `{ ok: true, values, rowManifest, rowIdentity, withheld }` or
+ * `{ ok: false, refusal }` for any `AxiomError` boundary or projection refusal.
  */
 export function tryExportSubmission(
   compiled: CompiledSchema,

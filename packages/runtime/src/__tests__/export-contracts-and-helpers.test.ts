@@ -28,12 +28,15 @@ import type {
   EvaluationEnv,
   EvaluationEnvDocument,
   EvaluationInput,
+  ExportedRowIdentity,
   HostAbortSignal,
   LookupPort,
   MoneyValue,
+  NaturalRowIdentity,
   QuantityValue,
   SubmissionDecision,
   SubmissionExportResult,
+  SubmissionRowIdentity,
   TimeslotValue,
   WireRecord,
   WireValue,
@@ -41,8 +44,11 @@ import type {
 import { tryExportSubmission as narrowTryExportSubmission } from '@azx-pbc/axiom-runtime/evaluate';
 import type {
   EvaluationEnvDocument as NarrowEvaluationEnvDocument,
+  ExportedRowIdentity as NarrowExportedRowIdentity,
   HostAbortSignal as NarrowHostAbortSignal,
+  NaturalRowIdentity as NarrowNaturalRowIdentity,
   SubmissionExportResult as NarrowSubmissionExportResult,
+  SubmissionRowIdentity as NarrowSubmissionRowIdentity,
 } from '@azx-pbc/axiom-runtime/evaluate';
 import { MemoryLookupStore, resolveDatasetPins } from '@azx-pbc/axiom-runtime/lookup';
 import type {
@@ -50,6 +56,7 @@ import type {
   MissedDatasetPin,
   ResolvedDatasetPin,
 } from '@azx-pbc/axiom-runtime/lookup';
+import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 
 /** Standard recursive JSON value shape used to prove wire type alias assignability. */
 type JsonValue =
@@ -183,6 +190,12 @@ describe('wire value type aliases and narrowed export contracts', () => {
       Extract<SubmissionDecision, { readonly outcome: 'SUBMIT' }>['values']
     >().toEqualTypeOf<WireRecord>();
     expectTypeOf<SubmissionExportResult>().toEqualTypeOf<NarrowSubmissionExportResult>();
+    expectTypeOf<NaturalRowIdentity>().toEqualTypeOf<NarrowNaturalRowIdentity>();
+    expectTypeOf<ExportedRowIdentity>().toEqualTypeOf<NarrowExportedRowIdentity>();
+    expectTypeOf<SubmissionRowIdentity>().toEqualTypeOf<NarrowSubmissionRowIdentity>();
+    expectTypeOf<
+      Extract<SubmissionExportResult, { readonly ok: true }>['rowIdentity']
+    >().toEqualTypeOf<SubmissionRowIdentity>();
     expectTypeOf<
       Extract<SubmissionExportResult, { readonly ok: true }>['values']
     >().toEqualTypeOf<WireRecord>();
@@ -241,6 +254,10 @@ describe('tryProjectSubmission, tryExportSubmission, Engine.tryExportSubmission,
         f_rows: ['id_1', 'id_2'],
         f_tags: ['t_1', 't_2'],
       },
+      rowIdentity: {
+        f_rows: { mode: 'assigned', keys: ['id_1', 'id_2'] },
+        f_tags: { mode: 'assigned', keys: ['t_1', 't_2'] },
+      },
       withheld: [
         fieldKey({ fieldId: 'f_row_secret', rowKey: 'id_1' }),
         fieldKey({ fieldId: 'f_row_secret', rowKey: 'id_2' }),
@@ -260,6 +277,10 @@ describe('tryProjectSubmission, tryExportSubmission, Engine.tryExportSubmission,
       rowManifest: {
         f_rows: ['id_1'],
         f_tags: ['t_1', 't_2'],
+      },
+      rowIdentity: {
+        f_rows: { mode: 'assigned', keys: ['id_1'] },
+        f_tags: { mode: 'assigned', keys: ['t_1', 't_2'] },
       },
       withheld: [fieldKey({ fieldId: 'f_row_secret', rowKey: 'id_1' }), 'f_secret'],
     });
@@ -315,6 +336,7 @@ describe('tryProjectSubmission, tryExportSubmission, Engine.tryExportSubmission,
       ok: true,
       values: {},
       rowManifest: {},
+      rowIdentity: {},
       withheld: ['f_rows'],
     });
     expect(canonicalizeRestricted(writable)).not.toContain('secret_row_id');
@@ -342,7 +364,114 @@ describe('tryProjectSubmission, tryExportSubmission, Engine.tryExportSubmission,
     expect(exported.ok).toBe(true);
     if (exported.ok) {
       expect(exported.rowManifest).toEqual({});
+      // The rows those arrays export are named by the export-aligned map instead.
+      expect(exported.rowIdentity).toEqual({
+        f_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 'k1' }] },
+        f_int_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 7 }] },
+      });
     }
+  });
+
+  it('exposes the exported record row identity on the engine, matching both export doors', () => {
+    const engine = createEngine(NATURAL_SCHEMA, {
+      input: {
+        values: {
+          f_rows: [
+            { f_key: 'renamed', f_note: 'ok' },
+            { f_key: 'k1', f_note: 'also ok' },
+          ],
+          f_int_rows: [{ f_code: 7, f_label: 'seven' }],
+        },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            { kind: 'exact', match: 'f_label', access: 'read_only' },
+            {
+              kind: 'exact',
+              match: fieldKey({ fieldId: 'f_rows', rowKey: 'k1' }),
+              access: 'read_only',
+            },
+          ],
+        },
+      },
+    });
+
+    const before = sealsPerformed();
+    const identity = engine.rowIdentity();
+    // The identity is read off committed state; it evaluates and seals nothing.
+    expect(sealsPerformed() - before).toBe(0);
+    // The counter is live in this fixture, so the zero above is a reading rather than a dead hook:
+    // asking for the sealed report is exactly what it counts.
+    const beforeSeal = sealsPerformed();
+    engine.report();
+    expect(sealsPerformed() - beforeSeal).toBe(1);
+    expect(identity).toEqual({
+      f_rows: {
+        mode: 'natural',
+        rows: [
+          { kind: 'key', rowKey: 'renamed' },
+          { kind: 'key', rowKey: 'k1' },
+        ],
+      },
+      f_int_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 7 }] },
+    });
+
+    for (const writableOnly of [false, true]) {
+      const exported = engine.tryExportSubmission({ writableOnly });
+      expect(exported.ok).toBe(true);
+      if (exported.ok) expect(exported.rowIdentity).toEqual(engine.rowIdentity({ writableOnly }));
+    }
+
+    // A row the principal may not write is the server's row rather than this body's, so the
+    // writable body exports one line and the identity map names one line with it.
+    expect(engine.rowIdentity({ writableOnly: true })).toEqual({
+      f_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 'renamed' }] },
+      f_int_rows: { mode: 'natural', rows: [{ kind: 'key', rowKey: 7 }] },
+    });
+  });
+
+  it('freezes every exported row identity entry, key list, and natural row descriptor', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'export_contracts_frozen_row_identity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_assigned',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+        {
+          fieldId: 'f_natural',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_key' },
+          fields: [{ fieldId: 'f_key', primitive: 'string', control: 'text' }],
+        },
+      ],
+      rules: [],
+    };
+    const result = tryExportSubmission(
+      compiled,
+      { values: { f_assigned: ['a'], f_natural: [{ f_key: 'k1' }] } },
+      {},
+      { assignedRowKeys: () => ['id-1'] },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const assigned = result.rowIdentity['f_assigned'];
+    const natural = result.rowIdentity['f_natural'];
+    expect(assigned?.mode).toBe('assigned');
+    expect(natural?.mode).toBe('natural');
+    if (assigned?.mode !== 'assigned' || natural?.mode !== 'natural') return;
+    expect(Object.isFrozen(assigned)).toBe(true);
+    expect(Object.isFrozen(assigned.keys)).toBe(true);
+    expect(Object.isFrozen(natural)).toBe(true);
+    expect(Object.isFrozen(natural.rows)).toBe(true);
+    expect(natural.rows).toHaveLength(1);
+    expect(natural.rows.every((row) => Object.isFrozen(row))).toBe(true);
   });
 
   it('returns { ok: false, refusal } for signature coverage exclusions and boundary refusals on all try doors', () => {

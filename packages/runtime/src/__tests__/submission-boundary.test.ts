@@ -1860,6 +1860,7 @@ describe('a redacted target the payload never carried is still withheld', () => 
         ok: true,
         values: {},
         rowManifest: {},
+        rowIdentity: {},
         withheld: ['f_leaf', 'f_note'],
       });
     },

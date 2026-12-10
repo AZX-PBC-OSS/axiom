@@ -33,7 +33,7 @@ import type {
 } from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
-import type { Engine } from '@azx-pbc/axiom-runtime';
+import type { Engine, SubmissionRowIdentity } from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 
@@ -615,6 +615,9 @@ describe('the react host door', () => {
       (options?: {
         readonly writableOnly?: boolean | undefined;
       }) => Readonly<Record<string, readonly string[]>>
+    >();
+    expectTypeOf<Engine['rowIdentity']>().toEqualTypeOf<
+      (options?: { readonly writableOnly?: boolean | undefined }) => SubmissionRowIdentity
     >();
   });
 

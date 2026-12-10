@@ -265,9 +265,12 @@ export type { FormSnapshot } from './eval/state/snapshot.js';
 // submission from that answer instead of paying for a second evaluation.
 export { projectSubmission, tryProjectSubmission } from './eval/submission.js';
 export type {
+  ExportedRowIdentity,
+  NaturalRowIdentity,
   SubmissionExportOptions,
   SubmissionExportResult,
   SubmissionProjectionOptions,
+  SubmissionRowIdentity,
   SubmissionSnapshot,
 } from './eval/submission.js';
 // The stateful session: one engine per session over a compiled artifact, with an incremental
