@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { canonicalizeRestricted, fieldKey } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   AccessOverlay,
@@ -6,9 +7,11 @@ import type {
   CompiledRule,
   CompiledSchema,
   SubmissionExportResult,
+  SubmissionRowIdentity,
   WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
+import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import { FormStore } from '../form-store.js';
 import type { FormHandle, FormSummary, PublishTrace } from '../form-store.js';
 import { seededIdFactory } from '../store/ids.js';
@@ -542,6 +545,12 @@ describe('submission export narrowing, tryExportSubmission, and writableOnly row
         readonly writableOnly?: boolean | undefined;
       }) => Readonly<Record<string, readonly string[]>>
     >();
+    expectTypeOf<FormHandle['getRowIdentity']>().toEqualTypeOf<
+      (options?: { readonly writableOnly?: boolean | undefined }) => SubmissionRowIdentity
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['getRowIdentity']>().toEqualTypeOf<
+      FormHandle['getRowIdentity']
+    >();
     expectTypeOf<TypedFormHandle<ArtifactShape>['tryExportSubmission']>().toEqualTypeOf<
       FormHandle['tryExportSubmission']
     >();
@@ -665,5 +674,166 @@ describe('submission export narrowing, tryExportSubmission, and writableOnly row
       expect(outcome.refusal.path).toBe('$.values.f_signature');
     }
     expect(() => store.handle().exportSubmission()).toThrow(/SIGNATURE_COVER_EXCLUDED|covers/u);
+  });
+});
+
+describe('export-aligned row identity on the handle', () => {
+  const IDENTITY_SCHEMA: CompiledSchema = {
+    schemaId: 'react_row_identity_fixture',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_people',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_person_name' },
+        fields: [
+          { fieldId: 'f_person_name', primitive: 'string', control: 'text' },
+          { fieldId: 'f_person_note', primitive: 'string', control: 'text' },
+        ],
+      },
+      {
+        fieldId: 'f_owned',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [{ fieldId: 'f_owned_note', primitive: 'string', control: 'text' }],
+      },
+      {
+        fieldId: 'f_server',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [{ fieldId: 'f_server_note', primitive: 'string', control: 'text' }],
+      },
+    ],
+  };
+
+  const IDENTITY_VALUES: Readonly<Record<string, WireValue>> = {
+    f_people: [
+      { f_person_name: 'ada', f_person_note: 'first' },
+      { f_person_name: 'grace', f_person_note: 'second' },
+    ],
+    f_owned: [{ f_owned_note: 'a' }],
+    f_server: [{ f_server_note: 'server' }],
+  };
+
+  const IDENTITY_ACCESS: readonly AccessEntry[] = [
+    { fieldId: 'f_people', access: 'read_write' },
+    { fieldId: 'f_person_name', access: 'read_write' },
+    { fieldId: 'f_person_note', access: 'read_write' },
+    { fieldId: 'f_owned', access: 'read_write' },
+    { fieldId: 'f_owned_note', access: 'read_write' },
+    { fieldId: 'f_server', access: 'read_only' },
+    { fieldId: 'f_server_note', access: 'read_only' },
+  ];
+
+  function openIdentity(access: readonly AccessEntry[] = IDENTITY_ACCESS): FormStore {
+    return new FormStore(
+      {
+        compiled: IDENTITY_SCHEMA,
+        initialValues: IDENTITY_VALUES,
+        access,
+        idFactory: seededIdFactory('identity'),
+        rowManifest: { f_owned: ['own-1'], f_server: ['srv-1'] },
+      },
+      'test',
+    );
+  }
+
+  it('returns the identity of the rows the exported body carries, with rowManifest unchanged', () => {
+    const handle = openIdentity().handle();
+    const before = sealsPerformed();
+
+    const full = handle.tryExportSubmission();
+    if (!full.ok) throw new Error('the fixture record exports');
+    expect(handle.getRowIdentity()).toEqual(full.rowIdentity);
+    expect(handle.getRowIdentity({ writableOnly: false })).toEqual(full.rowIdentity);
+    expect(full.rowIdentity).toEqual({
+      f_people: {
+        mode: 'natural',
+        rows: [
+          { kind: 'key', rowKey: 'ada' },
+          { kind: 'key', rowKey: 'grace' },
+        ],
+      },
+      f_owned: { mode: 'assigned', keys: ['own-1'] },
+      f_server: { mode: 'assigned', keys: ['srv-1'] },
+    });
+    expect(handle.getRowManifest()).toEqual({ f_owned: ['own-1'], f_server: ['srv-1'] });
+
+    const writable = handle.tryExportSubmission({ writableOnly: true });
+    if (!writable.ok) throw new Error('the fixture record exports');
+    expect(handle.getRowIdentity({ writableOnly: true })).toEqual(writable.rowIdentity);
+    expect(writable.rowIdentity).toEqual({
+      f_people: {
+        mode: 'natural',
+        rows: [
+          { kind: 'key', rowKey: 'ada' },
+          { kind: 'key', rowKey: 'grace' },
+        ],
+      },
+      f_owned: { mode: 'assigned', keys: ['own-1'] },
+    });
+    expect(handle.getRowManifest({ writableOnly: true })).toEqual({ f_owned: ['own-1'] });
+    expect(sealsPerformed() - before).toBe(0);
+  });
+
+  it('states a natural-key column the policy withholds as withheld, never as its keys', () => {
+    const access = IDENTITY_ACCESS.map((entry) =>
+      entry.fieldId === 'f_person_name'
+        ? ({ fieldId: entry.fieldId, access: 'hidden' } as const)
+        : entry,
+    );
+    const handle = openIdentity(access).handle();
+
+    const identity = handle.getRowIdentity();
+    expect(identity).toEqual({
+      f_people: {
+        mode: 'natural',
+        rows: [{ kind: 'withheld' }, { kind: 'withheld' }],
+      },
+      f_owned: { mode: 'assigned', keys: ['own-1'] },
+      f_server: { mode: 'assigned', keys: ['srv-1'] },
+    });
+    // The `[ACCESS-1.3.4]` collapse: the map names the rows and states no key it may not quote.
+    expect(canonicalizeRestricted(identity)).not.toContain('ada');
+    expect(canonicalizeRestricted(identity)).not.toContain('grace');
+
+    const exported = handle.tryExportSubmission();
+    if (!exported.ok) throw new Error('the fixture record exports');
+    expect(exported.withheld).toEqual(['f_person_name']);
+    expect(exported.rowIdentity).toEqual(identity);
+  });
+
+  it('reports a redacted member the payload never carried with the row it was stated for', () => {
+    const store = new FormStore(
+      {
+        compiled: IDENTITY_SCHEMA,
+        // Row `ada` carries no note at all; the host still states that the whole member is
+        // redacted for that row, so the refusal to carry it is part of the exported answer.
+        initialValues: {
+          f_people: [{ f_person_name: 'ada' }, { f_person_name: 'grace', f_person_note: 'b' }],
+          f_owned: [{ f_owned_note: 'a' }],
+          f_server: [{ f_server_note: 'server' }],
+        },
+        access: IDENTITY_ACCESS,
+        redacted: [{ fieldId: 'f_person_note', rowKey: 'ada' }],
+        idFactory: seededIdFactory('identity'),
+        rowManifest: { f_owned: ['own-1'], f_server: ['srv-1'] },
+      },
+      'test',
+    );
+    const handle = store.handle();
+
+    const exported = handle.tryExportSubmission();
+    if (!exported.ok) throw new Error('the fixture record exports');
+    expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_person_note', rowKey: 'ada' })]);
+    expect(exported.rowIdentity['f_people']).toEqual({
+      mode: 'natural',
+      rows: [
+        { kind: 'key', rowKey: 'ada' },
+        { kind: 'key', rowKey: 'grace' },
+      ],
+    });
+    expect(handle.getRowIdentity()).toEqual(exported.rowIdentity);
   });
 });

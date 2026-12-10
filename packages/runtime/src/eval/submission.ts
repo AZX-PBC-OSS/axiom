@@ -729,7 +729,11 @@ function absentWithheldUnit(
   // reference fails closed to its declaration rather than guessing which list it belongs to.
   const rowArray = arraysAbove.length === 1 ? arraysAbove[0] : undefined;
   // An array's own row redaction is emitted field-wide, but its original row still qualifies every
-  // ancestor between the enclosing array and that target.
+  // ancestor between the enclosing array and that target. A normalized nested array's key needs
+  // care: an explicitly redacted outer ancestor may share that key, but policy alone must not turn
+  // it into an outer-row qualifier the inner column never permitted this reference to state.
+  const nestedArrayRow =
+    ref.rowKey === undefined && ancestorRowKey !== undefined && arraysAbove.length > 0;
   const rowKey = rowArray === undefined ? undefined : ancestorRowKey;
   for (const [depth, ancestorId] of ancestors.entries()) {
     const field = tree.byId.get(ancestorId);
@@ -743,6 +747,9 @@ function absentWithheldUnit(
       if (rowKey === undefined) continue;
       const rowRef: FieldRef = { fieldId: ancestorId, rowKey };
       if (!isWithheld(field, rowRef, policies)) continue;
+      // A normalized nested array's key names no outer row. Unless the outer row's own redaction
+      // explicitly shares it, the withheld outer declaration is the only unambiguous unit.
+      if (nestedArrayRow && !policies.isRedacted(rowRef)) return collapsedUnit(ancestorId);
       // A withheld row of a natural-key array never spells the key it was addressed by.
       return {
         ref: rowRef,
@@ -755,6 +762,7 @@ function absentWithheldUnit(
     const at: FieldRef = insideRow ? { fieldId: ancestorId, rowKey } : { fieldId: ancestorId };
     if (!isWithheld(field, at, policies)) continue;
     if (insideRow && rowArray !== undefined) {
+      if (nestedArrayRow && !policies.isRedacted(at)) return collapsedUnit(ancestorId);
       return rowUnit(ancestorId, depth, rowArray, rowKey, ancestors, policies);
     }
     // A field-wide descendant names no row of its own. Where the walk already withheld this

@@ -1810,6 +1810,168 @@ describe('an absent redacted reference is withheld as the unit its payload withh
     expect(canonicalizeRestricted(result)).not.toContain(secretKey);
   });
 
+  it('collapses a stripped nested array row without reusing its key for an outer row', () => {
+    const secretInnerKey = 'MARKER-absent-inner-array-row-key';
+    const compiled = schema([
+      {
+        fieldId: 'f_outer',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_outer_key' },
+        fields: [
+          { fieldId: 'f_outer_key', primitive: 'string', control: 'text' },
+          {
+            fieldId: 'f_hold',
+            primitive: 'record',
+            fields: [
+              {
+                fieldId: 'f_inner',
+                primitive: 'array',
+                rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+                fields: [
+                  { fieldId: 'f_inner_key', primitive: 'string', control: 'text' },
+                  { fieldId: 'f_inner_cell', primitive: 'string', control: 'text' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const result = tryExportSubmission(compiled, {
+      values: {},
+      redacted: [{ fieldId: 'f_inner', rowKey: secretInnerKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_hold', access: 'masked' },
+          { kind: 'exact', match: 'f_inner_key', access: 'hidden' },
+        ],
+      },
+    });
+
+    // The inner key names no outer row. The field-wide outer record is the highest withheld
+    // ancestor, but qualifying it with the inner key would attribute it to a row that does not
+    // exist and spell a key the inner column forbids.
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_hold'],
+    });
+    expect(canonicalizeRestricted(result)).not.toContain(secretInnerKey);
+  });
+
+  it('refuses a signature over an outer row when a nested redaction collapses to its record', () => {
+    const secretInnerKey = 'MARKER-absent-inner-key-signature-coverage';
+    const covered = { fieldId: 'f_hold', rowKey: 'outer-row' } satisfies FieldRef;
+    const compiled = schema([
+      {
+        fieldId: 'f_outer',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_outer_key' },
+        fields: [
+          { fieldId: 'f_outer_key', primitive: 'string', control: 'text' },
+          {
+            fieldId: 'f_hold',
+            primitive: 'record',
+            fields: [
+              {
+                fieldId: 'f_inner',
+                primitive: 'array',
+                rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+                fields: [
+                  { fieldId: 'f_inner_key', primitive: 'string', control: 'text' },
+                  { fieldId: 'f_inner_cell', primitive: 'string', control: 'text' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        fieldId: 'f_sig',
+        primitive: 'signature_ref',
+        control: 'signature_capture',
+        covers: ['f_hold'],
+      },
+    ]);
+    const result = tryExportSubmission(compiled, {
+      values: {
+        f_sig: {
+          id: 'sig_nested_absent',
+          mediaRefId: 'media_nested_absent',
+          signerRole: 'SIGNER',
+          signedAt: '2026-01-01T00:00:00.000Z',
+          schemaVersion: 1,
+          coveredTargets: [covered],
+          dataHash: signatureBinding([{ target: covered, value: {} }], 1),
+          status: 'SIGNED',
+        },
+      },
+      redacted: [{ fieldId: 'f_inner', rowKey: secretInnerKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_hold', access: 'masked' },
+          { kind: 'exact', match: 'f_inner_key', access: 'hidden' },
+        ],
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      refusal: { code: 'SIGNATURE_COVER_EXCLUDED', path: '$.values.f_sig' },
+    });
+    expect(JSON.stringify(result)).not.toContain(secretInnerKey);
+  });
+
+  it('collapses a stripped nested array row beneath a withheld assigned outer row', () => {
+    const secretInnerKey = 'MARKER-absent-inner-key-assigned-outer';
+    const compiled = schema([
+      {
+        fieldId: 'f_outer',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [
+          {
+            fieldId: 'f_inner',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_inner_key' },
+            fields: [
+              { fieldId: 'f_inner_key', primitive: 'string', control: 'text' },
+              { fieldId: 'f_inner_cell', primitive: 'string', control: 'text' },
+            ],
+          },
+        ],
+      },
+    ]);
+    const result = tryExportSubmission(compiled, {
+      values: {},
+      redacted: [{ fieldId: 'f_inner', rowKey: secretInnerKey }],
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [
+          { kind: 'exact', match: 'f_outer', access: 'write_only' },
+          { kind: 'template', match: 'f_outer@*', access: 'write_only' },
+        ],
+      },
+      sessionWrites: [{ fieldId: 'f_outer' }],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      values: {},
+      rowManifest: {},
+      rowIdentity: {},
+      withheld: ['f_outer'],
+    });
+    expect(canonicalizeRestricted(result)).not.toContain(secretInnerKey);
+  });
+
   it('states a field-wide redaction of an inner-array member as its declaration', () => {
     // An inner row key names no single list, so the per-row walk cannot be replayed from the
     // declaration: two outer rows may carry the same inner key. The declaration is the unit the

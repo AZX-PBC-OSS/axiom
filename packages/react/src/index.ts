@@ -234,4 +234,12 @@ export type {
   FieldMessage,
   FieldProps,
 } from './field-props.js';
+// The row-identity vocabulary is the runtime's own, re-exported here so a host holding a
+// `FormHandle` names the type of what `getRowIdentity()` answers without a second import. The
+// umbrella's `export *` resolves both doors to this one declaration.
+export type {
+  ExportedRowIdentity,
+  NaturalRowIdentity,
+  SubmissionRowIdentity,
+} from '@azx-pbc/axiom-runtime';
 export type { ShowErrorsPolicy } from './store/visibility.js';

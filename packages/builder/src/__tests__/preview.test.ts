@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileDataset } from '@azx-pbc/axiom-compiler';
 import type { CompiledDatasetDeclaration } from '@azx-pbc/axiom-compiler';
+import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import {
   compilePreview,
@@ -64,6 +65,52 @@ function rowsStore(): AuthoringStore {
   });
   commitTranslations(store);
   return store;
+}
+
+/** Two record arrays: one keyed by its own member, one keyed by host-assigned ids. */
+function identityStore(): AuthoringStore {
+  const store = createAuthoringStore(emptyFourLocale());
+  store.dispatch({
+    kind: 'addRecordArray',
+    array: {
+      fieldId: 'f_people',
+      rowKey: { mode: 'natural', fieldId: 'f_person_code' },
+      members: [
+        {
+          kind: 'field',
+          field: { fieldId: 'f_person_code', label: 'Code', primitive: 'string', control: 'text' },
+        },
+        {
+          kind: 'field',
+          field: { fieldId: 'f_person_note', label: 'Note', primitive: 'string', control: 'text' },
+        },
+      ],
+    },
+  });
+  store.dispatch({
+    kind: 'addRecordArray',
+    array: {
+      fieldId: 'f_lines',
+      rowKey: { mode: 'assigned' },
+      members: [
+        {
+          kind: 'field',
+          field: { fieldId: 'f_line_note', label: 'Note', primitive: 'string', control: 'text' },
+        },
+      ],
+    },
+  });
+  commitTranslations(store);
+  return store;
+}
+
+/** A host id factory minting `line_1`, `line_2`, … so an assigned array's ids are stated. */
+function lineIds(): () => string {
+  let minted = 0;
+  return () => {
+    minted += 1;
+    return `line_${String(minted)}`;
+  };
 }
 
 /** Every property name reachable from `value` without invoking a function. */
@@ -289,6 +336,80 @@ describe('an opaque preview', () => {
     const fresh = preview.createPreviewEngine({ input, ports });
     const unaddressed = fresh.getFormState().fields.find((field) => field.fieldId === 'f_lines');
     expect(unaddressed?.addressableRows ?? []).not.toEqual(['row_saved_a', 'row_saved_b']);
+  });
+
+  it('states the row identity of the body a session exports, natural keys and assigned ids alike', () => {
+    const store = identityStore();
+    const preview = compilePreview(store.getState().document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {
+          f_people: [
+            { f_person_code: 'ada', f_person_note: 'first' },
+            { f_person_code: 'grace', f_person_note: 'second' },
+          ],
+          f_lines: [{ f_line_note: 'one' }, { f_line_note: 'two' }],
+        },
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+      ports: { idFactory: lineIds() },
+    });
+
+    const before = sealsPerformed();
+    const identity = engine.rowIdentity();
+    expect(identity).toEqual({
+      f_people: {
+        mode: 'natural',
+        rows: [
+          { kind: 'key', rowKey: 'ada' },
+          { kind: 'key', rowKey: 'grace' },
+        ],
+      },
+      f_lines: { mode: 'assigned', keys: ['line_1', 'line_2'] },
+    });
+    // The assigned half names exactly the rows the persistence manifest names, and the whole map
+    // names exactly the rows the exported body carries.
+    expect(identity['f_lines']).toEqual({
+      mode: 'assigned',
+      keys: engine.rowManifest()['f_lines'] ?? [],
+    });
+    const exported = engine.tryExportSubmission();
+    if (!exported.ok) throw new Error('the preview record exports');
+    expect(exported.rowIdentity).toEqual(identity);
+    const writable = engine.tryExportSubmission({ writableOnly: true });
+    if (!writable.ok) throw new Error('the preview record exports');
+    expect(engine.rowIdentity({ writableOnly: true })).toEqual(writable.rowIdentity);
+    expect(sealsPerformed() - before).toBe(0);
+  });
+
+  it('withholds every natural key the access policy forbids stating', () => {
+    const store = identityStore();
+    const preview = compilePreview(store.getState().document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {
+          f_people: [{ f_person_code: 'ada' }, { f_person_code: 'grace' }],
+          f_lines: [{ f_line_note: 'one' }],
+        },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_person_code', access: 'hidden' }],
+        },
+      },
+      ports: { idFactory: lineIds() },
+    });
+
+    const identity = engine.rowIdentity();
+    expect(identity['f_people']).toEqual({
+      mode: 'natural',
+      rows: [{ kind: 'withheld' }, { kind: 'withheld' }],
+    });
+    expect(identity['f_lines']).toEqual({ mode: 'assigned', keys: ['line_1'] });
+    expect(canonicalizeRestricted(identity)).not.toContain('ada');
+    expect(canonicalizeRestricted(identity)).not.toContain('grace');
   });
 
   it('answers the same form state object until a commit advances it', () => {

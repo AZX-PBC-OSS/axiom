@@ -3,7 +3,8 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AxiomError } from '@azx-pbc/axiom-runtime';
+import { AxiomError, canonicalizeRestricted, fieldKey } from '@azx-pbc/axiom-runtime';
+import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import type {
   AccessEntry,
   AccessOverlay,
@@ -363,6 +364,92 @@ describe('a preview session answers a submission', () => {
     });
     expect(log.gates.get('primary')?.open).toBe(true);
   });
+
+  it('states the export-aligned identity of the rows the exported body carries without sealing a report', () => {
+    const log = createLog();
+    render(<Mount log={log} fieldIds={['f_rows']} gates={false} />);
+    const handle = handleOf(log);
+    const before = sealsPerformed();
+
+    const identity = handle.getRowIdentity();
+    expect(Object.keys(identity)).toEqual(['f_rows']);
+    const people = identity['f_rows'];
+    expect(people?.mode).toBe('natural');
+    if (people?.mode !== 'natural') throw new Error('the draft declares a natural-key array');
+    expect(people.rows.map((row) => (row.kind === 'key' ? row.rowKey : row.kind))).toEqual(
+      Array.from({ length: 20 }, (_, index) => `r${String(index)}`),
+    );
+    // `f_tags` is a value list: its rows carry no identity of their own.
+    expect(identity['f_tags']).toBeUndefined();
+
+    const full = handle.tryExportSubmission();
+    if (!full.ok) throw new Error('the draft record exports');
+    // The submission answer names no report or behaviour digest; a draft states neither.
+    expect(Object.keys(full).sort()).toEqual([
+      'ok',
+      'rowIdentity',
+      'rowManifest',
+      'values',
+      'withheld',
+    ]);
+    expect(full.rowIdentity).toEqual(identity);
+    expect(full.values['f_rows']).toHaveLength(people.rows.length);
+
+    const writable = handle.tryExportSubmission({ writableOnly: true });
+    if (!writable.ok) throw new Error('the draft record exports');
+    expect(handle.getRowIdentity({ writableOnly: true })).toEqual(writable.rowIdentity);
+    expect(sealsPerformed() - before).toBe(0);
+  });
+
+  it('withholds a member the host states redacted even though the payload never carried it', () => {
+    const log = createLog();
+    render(
+      <Mount
+        log={log}
+        values={{
+          ...ADVANCED_VALUES,
+          f_rows: [
+            { f_row_id: 'r0', f_row_kind: 'a', f_row_choice: 'a' },
+            { f_row_id: 'r1', f_row_kind: 'a', f_row_choice: 'a', f_row_value: 'carried' },
+          ],
+        }}
+        redacted={[{ fieldId: 'f_row_value', rowKey: 'r0' }]}
+        fieldIds={['f_rows']}
+        gates={false}
+      />,
+    );
+    const handle = handleOf(log);
+
+    const exported = handle.tryExportSubmission();
+    if (!exported.ok) throw new Error('the draft record exports');
+    expect(exported.withheld).toEqual([fieldKey({ fieldId: 'f_row_value', rowKey: 'r0' })]);
+    expect(exported.rowIdentity).toEqual(handle.getRowIdentity());
+    expect(exported.rowIdentity['f_rows']).toEqual({
+      mode: 'natural',
+      rows: [
+        { kind: 'key', rowKey: 'r0' },
+        { kind: 'key', rowKey: 'r1' },
+      ],
+    });
+  });
+
+  it('states a natural key the access policy withholds as withheld', () => {
+    const log = createLog();
+    const access = ADVANCED_ACCESS.map((entry) =>
+      entry.fieldId === 'f_row_id'
+        ? ({ fieldId: entry.fieldId, access: 'hidden' } as const)
+        : entry,
+    );
+    render(<Mount log={log} access={access} fieldIds={['f_rows']} gates={false} />);
+    const identity = handleOf(log).getRowIdentity();
+
+    const people = identity['f_rows'];
+    expect(people?.mode).toBe('natural');
+    if (people?.mode !== 'natural') throw new Error('the draft declares a natural-key array');
+    expect(people.rows).toHaveLength(20);
+    expect(people.rows.every((row) => row.kind === 'withheld')).toBe(true);
+    expect(canonicalizeRestricted(identity)).not.toContain('r0');
+  });
 });
 
 describe('a preview session follows the inputs a host replaces', () => {
@@ -506,6 +593,10 @@ describe('a preview session follows the inputs a host replaces', () => {
     expect(minted).toHaveLength(2);
     expect(new Set(minted).size).toBe(2);
     expect(handleOf(log).getField('f_scores').addressableRows).toEqual(minted);
+    const initialIdentity = handleOf(log).getRowIdentity();
+    expect(initialIdentity).toEqual({
+      f_scores: { mode: 'assigned', keys: minted },
+    });
 
     act(() => {
       fieldOf(log, 'f_scores').setValue(['1.5', '2', '3.25']);
@@ -514,6 +605,13 @@ describe('a preview session follows the inputs a host replaces', () => {
     expect(handleOf(log).getField('f_scores').addressableRows).toEqual(
       handleOf(log).getRowManifest()['f_scores'],
     );
+    // The export-aligned map and the persistence manifest name the same assigned rows.
+    expect(handleOf(log).getRowIdentity()).toEqual({
+      f_scores: {
+        mode: 'assigned',
+        keys: handleOf(log).getRowManifest()['f_scores'] ?? [],
+      },
+    });
     unmount();
 
     // A resumed draft replays the ids it was written with, so it addresses the same rows.
@@ -532,6 +630,7 @@ describe('a preview session follows the inputs a host replaces', () => {
     );
     expect(handleOf(resumed).getRowManifest()).toEqual(initialManifest);
     expect(handleOf(resumed).getField('f_scores').addressableRows).toEqual(minted);
+    expect(handleOf(resumed).getRowIdentity()).toEqual(initialIdentity);
   });
 
   it('refuses both access sources at once', () => {

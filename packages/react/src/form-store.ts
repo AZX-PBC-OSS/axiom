@@ -26,6 +26,7 @@ import type {
   SessionRefusal,
   SubmissionExportResult,
   SubmissionProjectionOptions,
+  SubmissionRowIdentity,
   ValueState,
   WireRecord,
   WireValue,
@@ -243,6 +244,20 @@ export interface FormHandle {
   getRowManifest(options?: {
     readonly writableOnly?: boolean | undefined;
   }): Readonly<Record<string, readonly string[]>>;
+  /**
+   * Returns the committed session's export-aligned row identity, keyed by array `fieldId`.
+   *
+   * It describes exactly the rows `exportSubmission()` carries: an assigned array states the ids
+   * of its exported rows, and a natural-key array states each exported row's own key — a `key`
+   * where policy permits stating it, `withheld` where `[ACCESS-1.3.4]` forbids it, or
+   * `unresolved` where no unique key can be named. An array the projection withholds, clears,
+   * omits as non-writable, or exports with no row identity of its own is absent.
+   *
+   * Unlike `getRowManifest()`, this is the export-aligned view rather than host persistence
+   * bookkeeping: use it to synchronize rows of a `writableOnly` body, and `getRowManifest()` to
+   * persist and replay a draft's assigned ids.
+   */
+  getRowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity;
   /** The engine's identity-stable per-binding snapshot, selected rather than rebuilt. */
   getField(fieldId: string, rowKey?: string | number): EngineFieldState;
   /** The form-level summary committed state currently states. */
@@ -1138,6 +1153,11 @@ export class FormStore {
     return this.session.engine.rowManifest(options);
   }
 
+  /** The committed session's export-aligned row identity, keyed by array `fieldId`. */
+  getRowIdentity(options?: SubmissionProjectionOptions): SubmissionRowIdentity {
+    return this.session.engine.rowIdentity(options);
+  }
+
   /**
    * Re-baselines the session from `values`, or from the record it opened with.
    *
@@ -1668,6 +1688,7 @@ export class FormStore {
       tryExportSubmission: (options) => this.tryExportSubmission(options),
       getValues: () => this.session.engine.values(),
       getRowManifest: (options) => this.getRowManifest(options),
+      getRowIdentity: (options) => this.getRowIdentity(options),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
       getReport: () => this.session.engine.report(),
