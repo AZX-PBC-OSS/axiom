@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { defineConfig } from 'vitest/config';
+import { deviceNativeIncludes } from '../../tools/native-coverage.js';
 import { workspacePackagePattern } from '../../tools/workspace-packages.js';
 
 const require = createRequire(import.meta.url);
@@ -109,12 +110,9 @@ export default defineConfig({
       // the React Native UI modules that require this lane's `react-native-web` alias, plus their
       // mounted-only internal helpers (`capture.js`, `display.js`). Pure modules (`copy.ts`,
       // `timeslot.ts`, `render/native.ts`) stay measured in the root `vitest.config.ts` lane.
-      // This list must equal the root lane's exclusion list module for module
-      // (`test/packaging/coverage-lanes.test.ts`), so a pure helper reached only from these
-      // modules needs both configurations edited together before it can be measured here.
-      include: [
-        '**/packages/native/dist/{capture,configurator,controls,display,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
-      ],
+      // The module set is `tools/native-coverage.ts`, which the root lane's exclusion list reads
+      // too, so the two lanes cannot drift apart.
+      include: [...deviceNativeIncludes()],
       // Floors sit 1.5 points under the live measured baseline on this tree (built from 10fe327,
       // measured 2026-12-07): 93.70 lines / 95.88 functions / 85.14 branches / 92.50 statements.
       thresholds: {

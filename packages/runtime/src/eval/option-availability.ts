@@ -30,7 +30,7 @@ import {
 import type { EvaluationState } from './rule/state.js';
 import { noteAvailabilityCondition } from './state/measurement.js';
 import { evaluateSuggestions } from './suggestions.js';
-import type { OptionAvailabilityAnswer, OptionAvailabilityBinding } from './state/snapshot.js';
+import type { OptionAvailabilityAnswer, OptionAvailabilityBinding } from './state/answers.js';
 
 /**
  * Every declared option's availability, evaluated on the access-safe reader the rules use, after

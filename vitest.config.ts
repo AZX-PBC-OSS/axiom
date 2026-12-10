@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { rootNativeExclusions } from './tools/native-coverage.js';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
@@ -58,21 +59,21 @@ export default defineConfig({
     // (`examples/mobile-rn-expo/vitest.config.mts`) and `pnpm test` runs it after this one.
     exclude: [
       '**/node_modules/**',
-      // A scratch tree is never a suite. The packed-consumer and integration-guide proofs install
-      // one under the Web example per run and remove it in `afterAll`; a killed run leaves a whole
-      // dependency tree behind, and discovery must not walk into it. Coverage, mutation and
-      // browser-run output are the same case, and `dist` is named because this list replaces
-      // Vitest's defaults rather than extending them.
+      // A scratch tree is never a suite. The packed-consumer proof installs one under the Web
+      // example per run and removes it in `afterAll`; a killed run leaves a whole dependency tree
+      // behind, and discovery must not walk into it. Coverage, mutation and browser-run output are
+      // the same case, and `dist` is named because this list replaces Vitest's defaults rather than
+      // extending them.
       '**/dist/**',
       '**/coverage/**',
       '**/coverage-*/**',
       '**/.harness-*/**',
       '**/.ladder-*/**',
+      '**/.optional-peers-*/**',
       '**/reports/**',
       '**/test-results/**',
       '**/playwright-report/**',
       '**/.packed-consumer-*/**',
-      '**/.integration-docs-*/**',
       '**/.adopter-*/**',
       'examples/mobile-rn-expo/native/**/*.test.tsx',
       // The browser journeys are Playwright's; the root suite must not try to run them. Vitest
@@ -131,18 +132,9 @@ export default defineConfig({
         // dedicated thresholds over these eleven modules, while the pure native modules
         // (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here. `capture.js` and
         // `display.js` are internal helpers reached only through mounted components, so they are
-        // measured in the device lane rather than this one.
-        'packages/native/dist/capture.js',
-        'packages/native/dist/configurator.js',
-        'packages/native/dist/controls.js',
-        'packages/native/dist/display.js',
-        'packages/native/dist/fields.js',
-        'packages/native/dist/host.js',
-        'packages/native/dist/input-chain.js',
-        'packages/native/dist/theme.js',
-        'packages/native/dist/render/layout.js',
-        'packages/native/dist/render/tree.js',
-        'packages/native/dist/render/viewport.js',
+        // measured in the device lane rather than this one. The list is `tools/native-coverage.ts`,
+        // which the device lane reads too, so the two lanes cannot disagree about the set.
+        ...rootNativeExclusions(),
       ],
       // Floors sit at least 1.5 points under the baseline measured on the 0.0.1 release tree
       // (2026-11-27), never lowered where an earlier floor was already tighter:

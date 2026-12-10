@@ -23,7 +23,7 @@ interface State {
   readonly error: unknown;
 }
 
-// The React Native runtime markers, named directly. `.oxlintrc.json` bans `globalThis` and
+// The React Native runtime markers, named directly. `oxlint.config.ts` bans `globalThis` and
 // `navigator` in this package so a module states the value it reads instead of reaching one
 // through the universal object; these declarations are the values, read nothing at module scope,
 // and are `undefined` on every host that does not set them (a browser, a Node server render).

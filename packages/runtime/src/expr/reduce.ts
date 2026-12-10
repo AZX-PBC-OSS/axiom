@@ -2,7 +2,7 @@ import { AxiomError, assertNever } from '../model/errors.js';
 import type { DecimalString, LiteralDomain, Undetermined } from '../model/types.js';
 import { DEFERRED, isUndetermined, UNKNOWN } from '../model/types.js';
 import { isRecord, isSafeInteger } from '../model/values.js';
-import type { RuntimeValue } from './builtins.js';
+import type { RuntimeValue } from './runtime-value.js';
 import {
   asDecimalString,
   compareDecimalTexts,

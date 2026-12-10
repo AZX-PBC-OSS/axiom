@@ -6,13 +6,13 @@ import type {
   MoneyValue,
   RoundingMode,
   Undetermined,
-  WireValue,
 } from '../model/types.js';
 import { INTEGER_TEXT_PATTERN, isUndetermined, UNKNOWN } from '../model/types.js';
 import { addMinutesToTime, minutesBetweenTimes, TIME_PATTERN } from '../model/time.js';
 import { durationMinutes, durationSeconds, minutesBetweenDurations } from '../model/duration.js';
 import { isRecord, isSafeInteger, wireMembers } from '../model/values.js';
-import { compareByDomain, domained, equalByDomain } from './ordering.js';
+import { compareByDomain, equalByDomain } from './ordering.js';
+import type { DomainedValue } from './ordering.js';
 import { distinctElements, reverseElements, sliceElements, sortElements } from './sequences.js';
 import type { SequenceAlgebra, SequenceElement } from './sequences.js';
 import {
@@ -59,8 +59,8 @@ import {
   parsePlainDate,
 } from './plain-date.js';
 
-/** A value the evaluator can hold: a canonical wire value or a frozen sentinel. */
-export type RuntimeValue = WireValue | Undetermined;
+import type { RuntimeValue } from './runtime-value.js';
+export type { RuntimeValue } from './runtime-value.js';
 
 /**
  * Whether a runtime value is a list.
@@ -485,7 +485,7 @@ export function applyBuiltin(
       }
       if (value === null || low === null || high === null) return UNKNOWN;
       const domains = operandDomains.domains;
-      const at = (index: number, argument: RuntimeValue): ReturnType<typeof domained> => ({
+      const at = (index: number, argument: RuntimeValue): DomainedValue => ({
         value: argument,
         domain: domains?.[index],
       });

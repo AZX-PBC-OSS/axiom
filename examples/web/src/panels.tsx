@@ -5,6 +5,7 @@ import type {
   FormBlocker,
   LayoutNode,
   RuleKind,
+  RuleResult,
 } from '@azx-pbc/axiom-runtime';
 import { useFormatMessage, useForm, useFormState } from '@azx-pbc/axiom-react';
 import type { MessageFormatter } from '@azx-pbc/axiom-react';
@@ -170,7 +171,7 @@ function ruleContextOf(
 
 function ruleStatusOf(
   rule: CompiledRule,
-  results: readonly import('@azx-pbc/axiom-runtime').RuleResult[],
+  results: readonly RuleResult[],
   translate: MessageFormatter,
 ): { readonly key: 'passes' | 'fails' | 'not-answered'; readonly text: string } {
   const failed = results.find((result) => result.status === 'FAIL');

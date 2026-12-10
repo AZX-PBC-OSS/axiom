@@ -144,9 +144,9 @@ describe('the Hermes corpus bundle', () => {
       build.corpus.schemaVectors.map((vector) => vector.id),
     );
     // The device engine ran every manifest vector this bundle can carry: one whose report
-    // resolved a host table is excluded, because the bundle carries no store, and that set is
-    // pinned in `test/corpus/vector-parity.test.ts`. For every vector it does carry, the report
-    // the oracle derived is the report the bundle printed.
+    // resolved a host table is excluded, because the bundle carries no store, and
+    // `pnpm corpus:manifest:check` requires that set to be `hand` derivations. For every vector it
+    // does carry, the report the oracle derived is the report the bundle printed.
     expect(report.vectors).toHaveLength(build.corpus.vectors.length);
     for (const vector of build.corpus.vectors) {
       expect(report.vectors).toContainEqual({

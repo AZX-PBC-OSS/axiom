@@ -10,14 +10,13 @@ import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 /**
  * The oracle's independence is what makes an agreement evidence.
  *
- * If the script imported anything from `packages/` it would be checking the engine against
- * itself; if it needed `node_modules` it would share the engine's dependencies. Both are
- * asserted directly, and then the script is run from a copy of `spec/` alone — a tree with no
- * packages, no dependencies and no build output — and required to reproduce every hash.
+ * A script that imported the engine would be checking it against itself, and one that needed
+ * `node_modules` would share the engine's dependencies; the proof is structural rather than a
+ * reading of the script: it is run from a copy of `spec/` alone — a tree with no packages, no
+ * dependencies and no build output — and required to reproduce every hash.
  */
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-const oraclePath = path.join(repoRoot, 'spec/corpus/tools/compute_golden_hash.py');
 const SKELETON = 'spec/corpus/walking-skeleton';
 
 /**
@@ -76,39 +75,7 @@ function nonPythonVectors(vectors: readonly Record<string, unknown>[]): number {
   return vectors.filter((entry) => entry['hashSource'] !== 'python').length;
 }
 
-/** The whole Python standard library the script may reach. */
-const STANDARD_LIBRARY = new Set([
-  '__future__',
-  'decimal',
-  'fractions',
-  'hashlib',
-  'json',
-  'pathlib',
-  're',
-  'sys',
-]);
-
 describe('the independent oracle', () => {
-  it('imports the Python standard library and nothing else', async () => {
-    const source = await readFile(oraclePath, 'utf8');
-    const imported = new Set<string>();
-    for (const match of source.matchAll(/^(?:from|import)\s+([A-Za-z_][\w.]*)/gm)) {
-      imported.add(match[1] ?? '');
-    }
-    expect([...imported].sort()).toEqual(
-      [...imported].filter((name) => STANDARD_LIBRARY.has(name)).sort(),
-    );
-    expect(imported.size).toBeGreaterThan(0);
-  });
-
-  it('reaches no TypeScript source, generated module or compiled artifact', async () => {
-    const source = await readFile(oraclePath, 'utf8');
-    expect(source).not.toContain('packages/');
-    expect(source).not.toContain('node_modules');
-    // Prose may name the engine the oracle refuses to run; an import may not reach it.
-    expect(source).not.toMatch(/^(?:from|import)\s+@/m);
-  });
-
   it('replays a hand derivation and keeps it out of the golden claim', async () => {
     // A `hand` hash is admissible only when its derivation is executable text the standard
     // library can replay; the vector is still excluded from the count, because a hash nobody

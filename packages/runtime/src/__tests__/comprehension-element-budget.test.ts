@@ -155,8 +155,11 @@ function twoAggregatesArtifact(): CompiledSchema {
 }
 
 describe('the element ledger charges a nesting against the source ceiling', () => {
+  // A hang guard, not a latency budget: 1,200 × 1,200 and 900 × 900 nested folds take about 23 s
+  // and 27 s under V8 coverage on an idle host, so a tighter bound reported a loaded runner as a
+  // hang instead of a charge that stopped working.
   it('refuses a nesting whose product crosses the 1,000,000-element ceiling', {
-    timeout: 30_000,
+    timeout: 180_000,
   }, () => {
     // 1,200 rows × 1,200 marks = 1,440,000 materialised inner elements, above the ceiling
     // `EXPR-17.1.1` states. Each inner source is 1,200, comfortably inside the 10,000 floor,
@@ -178,7 +181,7 @@ describe('the element ledger charges a nesting against the source ceiling', () =
     });
   });
 
-  it('admits the measured 900 × 900 nesting the ceiling covers', { timeout: 60_000 }, () => {
+  it('admits the measured 900 × 900 nesting the ceiling covers', { timeout: 180_000 }, () => {
     // The reproduction shape: 900 rows of 900 marks, 810,000 inner elements, inside the
     // 1,000,000-element ceiling. It must evaluate rather than be refused. Measured at
     // 967 ms before the charge and 980 ms with it, evaluate-only on this machine; the

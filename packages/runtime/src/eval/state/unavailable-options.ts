@@ -3,7 +3,7 @@ import type { DurationValue, WireValue } from '../../model/types.js';
 import { isDurationUnit } from '../../model/types.js';
 import { isWireArray, sameWireValue, wireMembers } from '../../model/values.js';
 import type { OptionItem } from '../options.js';
-import type { OptionAvailabilityAnswer } from './snapshot.js';
+import type { OptionAvailabilityAnswer } from './answers.js';
 import type { ValueState } from './value-state.js';
 
 /**

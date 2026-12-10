@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compile, publishReport, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import type { CompileSuccess } from '@azx-pbc/axiom-compiler';
@@ -12,27 +10,38 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { EvaluationInput } from '@azx-pbc/axiom-runtime';
 import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
-import { REPOSITORY_ROOT, reactEntry } from './helpers.js';
+import { reactEntry } from './helpers.js';
 
 /**
  * The five-minute path in `docs/integration/README.md`, executed.
  *
  * Every call below is a public entry: `@azx-pbc/axiom-compiler` for the build step,
  * `@azx-pbc/axiom-runtime` (and its `./messages` door) for evaluation and presentation, and
- * `@azx-pbc/axiom-react` for the host-neutral tree. The first case reads the generated
- * `docs/llms.txt` itself, so the page's two fences are proven to be the document `compile()`
- * takes and the vector the docs gate executes.
+ * `@azx-pbc/axiom-react` for the host-neutral tree. The first case compiles the minimal document
+ * the generated authoring contract prints — held here inline, because a guide is prose a reader
+ * copies and this suite is the claim that the document it shows compiles.
  */
 
-const LLMS_PAGE = readFileSync(join(REPOSITORY_ROOT, 'docs', 'llms.txt'), 'utf8');
-
-/** The body of the first fenced block that opens with `language`. */
-function fence(language: string): string {
-  const match = new RegExp('```' + language + '\\n([\\s\\S]*?)```').exec(LLMS_PAGE);
-  const body = match?.[1];
-  if (body === undefined) throw new Error(`docs/llms.txt has no \`\`\`${language} block`);
-  return body;
-}
+/** The minimal document the generated authoring contract prints as the compile-ready example. */
+const MINIMAL_DOCUMENT = JSON.stringify({
+  schemaId: 's_example',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
+  messages: { 'validate.note': { en: 'The note is longer than 200 characters.' } },
+  rules: [
+    {
+      ruleId: 'r_note_length',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_note',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.note',
+      expr: 'len(f_note) <= 200',
+    },
+  ],
+});
 
 /**
  * The same form after the guide's later steps add a second locale, a label, a layout and the
@@ -110,39 +119,16 @@ function compiled(document: unknown): CompileSuccess {
 }
 
 describe('the five-minute path', () => {
-  it('compiles the bare document llms.txt prints, and refuses its vector wrapper', () => {
-    // The page prints the document `compile()` takes as a bare JSON object...
-    const bareText = fence('json');
-    const bare = compile(bareText);
-    expect(bare.ok).toBe(true);
-    if (!bare.ok) return;
-    expect(bare.schema.schemaId).toBe('s_example');
-    expect(bare.schema.fields.map((field) => field.fieldId)).toEqual(['f_note']);
-    expect(bare.deps.rules.map((rule) => rule.ruleId)).toEqual(['r_note_length']);
+  it('compiles the minimal document a host copies, and states evidence rather than a verdict', () => {
+    const minimal = compile(MINIMAL_DOCUMENT);
+    expect(minimal.ok).toBe(true);
+    if (!minimal.ok) return;
+    expect(minimal.schema.schemaId).toBe('s_example');
+    expect(minimal.schema.fields.map((field) => field.fieldId)).toEqual(['f_note']);
+    expect(minimal.deps.rules.map((rule) => rule.ruleId)).toEqual(['r_note_length']);
     // A compile states declared evidence, never a verdict; `ready` is `verifyPublishReadiness`'s.
-    expect('ready' in bare).toBe(false);
-    expect(bare.declaredEvidence.gaps.map((gap) => gap.kind)).toEqual(['no_evidence']);
-
-    // ...and the same document again inside the executed vector, where `schema` is the document
-    // and `input`/`env`/`expect` are the record and outcome the docs gate checks.
-    const vectorText = fence('axiom-schema');
-    const vector = JSON.parse(vectorText) as { readonly schema: unknown };
-    expect(vector.schema).toEqual(JSON.parse(bareText));
-    expect(compile(JSON.stringify(vector.schema)).ok).toBe(true);
-
-    // `compile()` reads a document: handed the whole vector it reports the one mistake — the
-    // file is a vector, and its `schema` member is the document the command was asked to check —
-    // rather than reading the wrapper as a root that is missing every member and carrying four
-    // it cannot admit.
-    const wrapper = compile(vectorText);
-    expect(wrapper.ok).toBe(false);
-    if (wrapper.ok) return;
-    expect(wrapper.diagnostics).toHaveLength(1);
-    const [refusal] = wrapper.diagnostics;
-    expect(refusal?.code).toBe('SCHEMA_INVALID');
-    expect(refusal?.path).toBe('$');
-    expect(refusal?.detail).toContain('publish vector');
-    expect(refusal?.detail).toContain('`schema` member');
+    expect('ready' in minimal).toBe(false);
+    expect(minimal.declaredEvidence.gaps.map((gap) => gap.kind)).toEqual(['no_evidence']);
   });
 
   it('evaluates one artifact at both tiers, and states a server check as DEFERRED on a device', () => {

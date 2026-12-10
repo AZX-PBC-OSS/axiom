@@ -2,8 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import config from '../../vitest.config.js';
-import mobileConfig from '../../examples/mobile-rn-expo/vitest.config.mjs';
 import {
   checkDistFreshness,
   discoverBuildSurfaces,
@@ -21,8 +19,8 @@ import {
  * does not fail on test files, on a source touched without a content change, or on a package
  * that exports source rather than `dist`.
  *
- * The last block holds the real repository to the gate it ships, and verifies that the Vitest
- * configurations do not wire a global setup abort. A gate that can drift silently is prose.
+ * The last block holds the real repository to the gate it ships: every published package is
+ * discovered and its build is current. A gate that can drift silently is prose.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -239,7 +237,7 @@ describe('the surfaces are the manifests that point at a build', () => {
   });
 });
 
-describe('the repository and its configurations carry the gate', () => {
+describe('the repository carries the gate', () => {
   it('discovers every published package and finds their builds current', () => {
     expect(discoverBuildSurfaces(ROOT).map((surface) => surface.packageName)).toEqual([
       '@azx-pbc/axiom',
@@ -253,20 +251,6 @@ describe('the repository and its configurations carry the gate', () => {
     ]);
     // `pretest` builds before `pnpm test`, and a direct `vitest` run verifies freshness here (or
     // via `pnpm dist:check`) rather than aborting unrelated suites in a global setup.
-    expect(checkDistFreshness(ROOT)).toEqual([]);
-  });
-
-  it('is a check, not a global abort, in the root and device configurations', () => {
-    // A global setup that throws stops every case in the run, so one unbuilt package hides the
-    // state of the other thirteen thousand. The invariant lives here instead: the run reports
-    // one failure that names the package and the file, and `pretest` is what keeps the tree
-    // fresh on the ordinary path.
-    const entriesOf = (value: string | readonly string[] | undefined): readonly string[] =>
-      value === undefined ? [] : typeof value === 'string' ? [value] : value;
-
-    for (const setup of [config.test?.globalSetup, mobileConfig.test?.globalSetup]) {
-      expect(entriesOf(setup).some((entry) => entry.includes('dist-freshness.setup'))).toBe(false);
-    }
     expect(checkDistFreshness(ROOT)).toEqual([]);
   });
 });

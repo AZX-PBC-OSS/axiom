@@ -33,7 +33,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
 
 Save the following snippet as `quickstart.mts` and run `node quickstart.mts` on Node `>=24`. It compiles a schema, evaluates a record against a rule, and builds a framework-neutral render tree:
 
-```ts
+```ts quickstart
 import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluate, evaluatePresentation, renderLayout } from '@azx-pbc/axiom';
 

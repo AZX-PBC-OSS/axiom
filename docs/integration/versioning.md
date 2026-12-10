@@ -151,8 +151,8 @@ evaluator intact.
 
 | Guarantee                                                                       | Source of truth                                                                                    | Automated gate                                |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Single lockstep package version matching `AXIOM_VERSION`                        | `.release-please-manifest.json`, all eight `package.json` files, `packages/runtime/src/version.ts` | `test/retention/version-lockstep.test.ts`     |
-| Release has a `CHANGELOG.md` entry                                              | `CHANGELOG.md`                                                                                     | `test/retention/version-lockstep.test.ts`     |
+| Single lockstep package version matching `AXIOM_VERSION`                        | `.release-please-manifest.json`, all eight `package.json` files, `packages/runtime/src/version.ts` | `tools/release-preflight.ts`                  |
+| Release has a `CHANGELOG.md` entry                                              | `CHANGELOG.md`                                                                                     | `tools/release-preflight.ts`                  |
 | Published grammar matches parser implementation                                 | `spec/grammar/expr-v1.ebnf`                                                                        | `test/dsl/grammar-lock.test.ts`               |
 | Every v1 built-in is registered and matches `EXPR_OPERATORS`                    | `spec/release/expr-retention.json`                                                                 | `test/retention/builtin-surface.test.ts`      |
 | Every built-in has sealed corpus coverage and executable doc examples           | `spec/corpus/manifest.json`, `spec/release/expr-v1-answers.json`                                   | `test/retention/builtin-coverage.test.ts`     |

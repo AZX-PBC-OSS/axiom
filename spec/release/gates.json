@@ -13,11 +13,31 @@
       "escrow": false
     },
     {
+      "command": "pnpm architecture:check",
+      "escrow": false
+    },
+    {
+      "command": "pnpm side-effects:check",
+      "escrow": false
+    },
+    {
+      "command": "pnpm arch:ladder",
+      "escrow": false
+    },
+    {
+      "command": "pnpm --dir examples/mantine run verify-bundle",
+      "escrow": false
+    },
+    {
       "command": "pnpm format:check",
       "escrow": false
     },
     {
       "command": "pnpm deadcode:check",
+      "escrow": false
+    },
+    {
+      "command": "pnpm dependencies:check",
       "escrow": false
     },
     {
@@ -37,11 +57,19 @@
       "escrow": false
     },
     {
+      "command": "pnpm docs:snippets:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm expr-lock:check",
       "escrow": false
     },
     {
       "command": "pnpm corpus:answers --check",
+      "escrow": false
+    },
+    {
+      "command": "pnpm corpus:manifest:check",
       "escrow": false
     },
     {

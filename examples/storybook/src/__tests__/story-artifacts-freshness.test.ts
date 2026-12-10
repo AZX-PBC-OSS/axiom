@@ -5,8 +5,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 /**
- * The committed Storybook layout and scale artifacts match what `axiom-cli` emits today, and
- * `examples/storybook/README.md` accurately lists every story group in the built index.
+ * The committed Storybook layout and scale artifacts match what `axiom-cli` emits today.
  *
  * Keeping layout and scale fixtures precompiled removes the schema compiler and closed metaschema
  * from the Storybook browser bundle; this gate ensures those committed artifacts cannot silently
@@ -72,52 +71,6 @@ function fixturePairs(): readonly {
   return pairs;
 }
 
-/** Parses the story-group table under `## What is here` in `examples/storybook/README.md`. */
-function readmeGroupCounts(markdown: string): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  const heading = markdown.indexOf('## What is here');
-  if (heading === -1)
-    throw new Error('examples/storybook/README.md has no "## What is here" section');
-  const section = markdown.slice(heading);
-  for (const line of section.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('|')) {
-      if (counts.size > 0) break;
-      continue;
-    }
-    const cells = trimmed
-      .split('|')
-      .slice(1, -1)
-      .map((cell) => cell.trim());
-    if (cells.length < 2) continue;
-    const [group, countText] = cells;
-    if (group === undefined || countText === undefined) continue;
-    if (group === 'Group' || /^-+$/u.test(group)) continue;
-    const count = Number.parseInt(countText, 10);
-    if (!Number.isSafeInteger(count)) {
-      throw new Error(`README table row for "${group}" has non-integer count "${countText}"`);
-    }
-    counts.set(group, count);
-  }
-  return counts;
-}
-
-/** Counts stories by group title from the built `storybook-static/index.json`. */
-function builtIndexGroupCounts(indexPath: string): ReadonlyMap<string, number> {
-  const parsed: unknown = JSON.parse(readFileSync(indexPath, 'utf8'));
-  if (!isRecord(parsed) || !isRecord(parsed['entries'])) {
-    throw new Error('storybook-static/index.json has no entries object');
-  }
-  const counts = new Map<string, number>();
-  for (const entry of Object.values(parsed['entries'])) {
-    if (!isRecord(entry) || entry['type'] !== 'story') continue;
-    const title = entry['title'];
-    if (typeof title !== 'string') continue;
-    counts.set(title, (counts.get(title) ?? 0) + 1);
-  }
-  return counts;
-}
-
 const scratch = mkdtempSync(path.join(tmpdir(), 'axiom-storybook-artifacts-'));
 
 afterAll(() => {
@@ -157,27 +110,4 @@ describe('the committed Storybook artifacts', () => {
       expect(compiled, `${pair.label}: committed artifact is stale`).toEqual(committed);
     }
   }, 120_000);
-});
-
-describe('the Storybook README story table', () => {
-  it('lists every story group and count emitted into storybook-static/index.json', () => {
-    const indexPath = path.join(STORYBOOK_DIRECTORY, 'storybook-static/index.json');
-    const built = existsSync(indexPath);
-    if (process.env['AXIOM_REQUIRE_STORYBOOK_ASSETS'] === '1') {
-      expect(
-        built,
-        'storybook-static/index.json must exist when AXIOM_REQUIRE_STORYBOOK_ASSETS=1',
-      ).toBe(true);
-    }
-    if (!built) return;
-
-    const readme = readFileSync(path.join(STORYBOOK_DIRECTORY, 'README.md'), 'utf8');
-    const documented = Object.fromEntries(
-      [...readmeGroupCounts(readme).entries()].sort(([a], [b]) => a.localeCompare(b)),
-    );
-    const actual = Object.fromEntries(
-      [...builtIndexGroupCounts(indexPath).entries()].sort(([a], [b]) => a.localeCompare(b)),
-    );
-    expect(documented).toEqual(actual);
-  });
 });

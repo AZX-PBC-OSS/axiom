@@ -40,7 +40,7 @@ import { bindingKeyOf, differingBindings, sameData, refOfBindingKey } from './sn
 import { EMPTY_PASS } from './trace.js';
 import type { LastPass } from './trace.js';
 import type { EnginePorts } from './ports.js';
-import type { OptionAvailabilityBinding } from '../state/snapshot.js';
+import type { OptionAvailabilityBinding } from '../state/answers.js';
 import type { UndecidedBinding } from '../undecided.js';
 
 /**

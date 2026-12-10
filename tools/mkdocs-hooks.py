@@ -1,12 +1,14 @@
 """MkDocs hook: normalize custom code fences and rewrite repository-relative links.
 
 Axiom's Markdown docs intentionally cite specs, tests, packages, and examples using
-repo-relative paths (verified locally by `test/docs/link-integrity.test.ts`), and use
-repo-specific fence markers (`axiom-schema`, `axiom`, `ladder-l0..l4`, `no-extract`)
-that test extractors read directly from source files. At MkDocs build time this hook:
+repo-relative paths (verified offline by `tools/check-docs-links.ts` in `pnpm docs:check`), and use
+repo-specific fence markers (`axiom-schema`, `axiom`, `ladder-l0..l4`, `no-extract`, and the ids and
+flags `tools/extract-doc-snippets.ts` addresses a snippet by) that extractors read directly from
+source files. At MkDocs build time this hook:
 
 1. Normalizes custom fence info strings for Pygments/Material rendering without modifying
-   source Markdown files.
+   source Markdown files: the ladder ids become a titled block, and the snippet corpus's own
+   tokens are dropped so the language is all that reaches the highlighter.
 2. Rewrites verified repo-outside-docs links (and index-less `docs/` directories) to
    GitHub URLs derived from `config["repo_url"]`, skipping fenced blocks and inline code
    spans while still matching links whose label contains inline code.
@@ -26,10 +28,42 @@ REPO_URL = "https://github.com/AZX-PBC-OSS/axiom"
 SCHEME_OR_FRAGMENT_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
 OPEN_FENCE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$")
 LADDER_FENCE_RE = re.compile(r"^(ts|tsx)\s+ladder-(l[0-4])$")
-NO_EXTRACT_FENCE_RE = re.compile(r"^(typescript|tsx|ts)\s+(.*)$")
-NO_EXTRACT_TOKEN_RE = re.compile(r"\bno-extract\b")
+# A TypeScript fence's info string may also carry snippet-corpus metadata: the id the corpus
+# addresses a block by (`quickstart`) and the flags describing it (`no-extract`, `react-native`).
+# `tools/extract-doc-snippets.ts` reads them, Pygments does not, so a bare lowercase-hyphenated
+# token after the language is dropped. A rendering attribute carries `=` or `{...}` and is kept.
+TS_FENCE_RE = re.compile(r"^(typescript|tsx|ts)(?:\s+(.*))?$")
+SNIPPET_TOKEN_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 ATTR_LIST_RE = re.compile(r"[ ]*\{[^}\n]*\}")
 LLMS_ATTR_LIST = '{ target="_blank" data-md-instant="false" }'
+
+
+def _fence_tokens(attributes: str) -> list[str]:
+    """Split outside quotes, retaining spelling; shlex either splits inside quotes or drops them."""
+    tokens: list[str] = []
+    start: int | None = None
+    quote: str | None = None
+    escaped = False
+    for index, char in enumerate(attributes):
+        if start is None:
+            if char.isspace():
+                continue
+            start = index
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in ('"', "'"):
+            quote = char
+        elif char.isspace():
+            tokens.append(attributes[start:index])
+            start = None
+    if start is not None:
+        tokens.append(attributes[start:])
+    return tokens
 
 
 def _normalize_fence_info(info: str) -> str:
@@ -44,11 +78,15 @@ def _normalize_fence_info(info: str) -> str:
         return 'json title="axiom-schema (verified)"'
     if stripped == "axiom":
         return 'yaml title="Expr v1 (verified)"'
-    no_extract_match = NO_EXTRACT_FENCE_RE.match(stripped)
-    if no_extract_match and NO_EXTRACT_TOKEN_RE.search(no_extract_match.group(2)):
-        lang = no_extract_match.group(1)
-        rest = " ".join(NO_EXTRACT_TOKEN_RE.sub("", no_extract_match.group(2)).split())
-        return f"{lang} {rest}" if rest else lang
+    ts_match = TS_FENCE_RE.match(stripped)
+    if ts_match:
+        lang, attributes = ts_match.groups()
+        kept = [
+            token
+            for token in _fence_tokens(attributes or "")
+            if not SNIPPET_TOKEN_RE.match(token)
+        ]
+        return " ".join([lang, *kept])
     return info
 
 

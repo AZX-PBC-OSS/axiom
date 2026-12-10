@@ -14,11 +14,11 @@ In the table below, root refers to `"."` in `package.json` `exports`, and subpat
 
 | #   | Level                                | Entry point                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | What you get                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | What you supply                                                                                                                                                    | Status  |
 | --- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| 0   | **Value types and wire validation**  | `@azx-pbc/axiom-runtime` (root; see §2.3 for proposed `./wire`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | The 17 wire primitives, the 8 scalar and 8 item domains, `WireValue`/`WireRecord`, `readArtifact`, `parseRestrictedJson`, `toWireValue`, `toEvaluationInput`, `toEvaluationEnv`, `toEvaluationRecord`, `toSubmissionInput`, `refusalOf`, `isWireValue`, `sameWireValue`, `copyRestricted`, `canonicalizeRestricted`, `sha256HexOfBytes`, `utf8BytesOf`                                                                                                                                                                                                            | Raw JSON text or values (plus field declarations for `toWireValue`). Zero host dependencies.                                                                       | shipped |
+| 0   | **Value types and wire validation**  | `@azx-pbc/axiom-runtime` (root; see §2.3 for proposed `./wire`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | The closed wire primitives, scalar domains, and item domains (`packages/runtime/src/model/types.ts`), `WireValue`/`WireRecord`, `readArtifact`, `parseRestrictedJson`, `toWireValue`, `toEvaluationInput`, `toEvaluationEnv`, `toEvaluationRecord`, `toSubmissionInput`, `refusalOf`, `isWireValue`, `sameWireValue`, `copyRestricted`, `canonicalizeRestricted`, `sha256HexOfBytes`, `utf8BytesOf`                                                                                                                                                               | Raw JSON text or values (plus field declarations for `toWireValue`). Zero host dependencies.                                                                       | shipped |
 | 1   | **Compiler**                         | `@azx-pbc/axiom-compiler` (root) and `axiom-cli` binary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `compile`, `compileYaml`, `compileDocument`, `checkSchema`, `inspectSchemaDocument`, `inspectYamlDocument`, `compileInspected`, `readLayout`, `layoutShapeErrors`, `publishReport`, `verifyPublishReadiness`, `runEmbeddedVectors`, `classifyArtifactDiff`, `revisionRequirements`, `SCHEMA_DIAGNOSTIC_CODES`                                                                                                                                                                                                                                                     | JSON or YAML schema text (or an inspected tree), plus optional datasets and test suites. Browser-safe and I/O-free (file I/O stays in `axiom-cli`).                | shipped |
 | 2   | **Evaluation, verdicts, and access** | Root: `evaluate`, `evaluateSubmission`, `evaluateGate`, `exportSubmission`, `submissionVerdict`, `createEngine`, `deriveFormState`, `describeFormState`, `createAccessWindow`, `resolveOverlay`, `createAccessResolver`, `checkWrite`, `sealReport`. `/evaluate`: `evaluate`, `evaluateGate`, `evaluateSubmission`, `exportSubmission`, `explain`, `evaluationBudget`, `artifactBehaviour`. `/describe`: `describeArtifact`. `/lookup`: `MemoryLookupStore`. `/cache`: `admitOfflineArtifact`, `verifyArtifactHash`, `checkReadiness`. `/messages`: `formatMessage`, `formatCatalogueMessage`, `cardinalCategory`; `/messages/categories`: `cardinalCategories` | Sealed canonical report with `reportHash`, rule results, diagnostics, gate verdicts, and `exportSubmission` projection.                                                                                                                                                                                                                                                                                                                                                                                                                                           | Compiled artifact, record, declared context, access overlay or projection, and `EvaluationEnv` (`tier`, `recordDate`, `capabilities`, `lookup`).                   | shipped |
 | 3   | **Headless React bindings**          | `@azx-pbc/axiom-react` (root)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `FormProvider`, `FormErrorBoundary`, `renderErrorDetail`, `useHasHostRenderError`, `useField`, `useFieldVisible`, `useFieldValue`, `useFieldArray`, `useUnaddressedRowKeys`, `useBufferedInput`, `useAsyncOptions`, `useForm`, `useFormState`, `useWatch`, `useGate`, `useLayout`, `useSection`, `useWizard`, `useMessage`, `useFormatMessage`, `useDirection`, `renderLayout`, `renderErrorSummary`, `renderFieldText`, `renderValueText`, `getInputHints`, `seededIdFactory`                                                                                    | React 19 peer, initial record, access source, `valueDisplay`, `translate` callback, optional `optionSources`, and `idFactory` for `assigned` arrays.               | shipped |
-| 4   | **Rendered web form**                | `@azx-pbc/axiom-web` (root, `./format`, `./styles.css`, `./tokens.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | DOM renderer for every layout node and every control in `CONTROLS` (32 in this checkout, from `text` and `select` through `quantity`, `time`, `duration`, `slider`, `address`, `map`, and capture controls), focus-managed error summary, CSS token sheet, `.ax-*` hooks, and state attributes.                                                                                                                                                                                                                                                                   | Level 3 inputs plus `FormCopy`, host actions (`captureSignature`, `captureMedia`, `capturePosition`, `scanBarcode`), locale, and optional stylesheets.             | shipped |
+| 4   | **Rendered web form**                | `@azx-pbc/axiom-web` (root, `./format`, `./styles.css`, `./tokens.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | DOM renderer for every layout node and every control in `CONTROLS` (from `text` and `select` through `quantity`, `time`, `duration`, `slider`, `address`, `map`, and capture controls), focus-managed error summary, CSS token sheet, `.ax-*` hooks, and state attributes.                                                                                                                                                                                                                                                                                        | Level 3 inputs plus `FormCopy`, host actions (`captureSignature`, `captureMedia`, `capturePosition`, `scanBarcode`), locale, and optional stylesheets.             | shipped |
 | 5   | **Rendered React Native form**       | `@azx-pbc/axiom-native` (root, `./copy`, `./projection`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Same render tree and every control in `CONTROLS` built with `View`/`Text`/`TextInput`/`Pressable`/`Switch`, accessibility projection (`toNativeProps`, `controlA11yProps`, `columnStyle`), 9-locale copy (`hostCopy`, `HostCopyContext`), `NativeConfigurator`, runtime theming (`theme`, `createNativeTheme`, `NativeThemeProvider`, `useNativeTheme`), override contexts (`ControlComponentsContext`, `LayoutComponentsContext`), host action contexts, and responsive viewport helpers (`NativeViewportProvider`, `useNativeSizeClass`, `NATIVE_BREAKPOINTS`). | Level 3 inputs plus `react-native >=0.78.0` (verified on `0.88.1`), optional `expo >=53.0.0` (verified on `58`), copy catalog, and host capture actions. Zero CSS. | shipped |
 | 6   | **Headless authoring store**         | `@azx-pbc/axiom-builder` (root)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `createAuthoringStore`, `createEmptySchema`, `defineDocument`, `readDocument`, `FIELD_PALETTE`, `parseCommand`, `parseDatasetCommand`, `documentIndex`, `layoutIndex`, `compilePreview`, `buildDocument`, `diffAgainstPublished`, `reviewDocument`, `createDatasetStore`, `AuthoringCommand`/`AuthoringRefusal`                                                                                                                                                                                                                                                   | Initial schema draft, command dispatcher, actor/timestamp metadata for history, published baseline for diffs, and pinned datasets.                                 | shipped |
 | 7   | **Authoring UI surfaces**            | `@azx-pbc/axiom-form-builder` (root, `./styles.css`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Controlled `RuleBuilder`, `RuleList`, `RuleMessageEditor`, `ConditionEditor`, `ValidationEditor`, `ReferencePicker`, rule templates, and `InspectorChange` vocabulary. Outer editor shell (tray, canvas, rail) stays in your app (see `examples/studio/src/editor`).                                                                                                                                                                                                                                                                                              | Level 6 inputs plus your editor shell, design system, and mapping from `InspectorChange` to `AuthoringCommand`.                                                    | shipped |
@@ -46,7 +46,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/copy.ts`: 9-locale `FormCopy` catalog.
 - `src/format/`: 9-locale date, number, money, and byte-size formatting without `Intl` (date, number, and money also exported on `./format`).
 - `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`, `clearTheme`, `applyBrandAccent`.
-- Verified by `test/packaging/theme-tokens.test.ts` (single owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
+- Verified by `tools/build-package-styles.ts` (`pnpm packages:styles`: one owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
 
 ### 2.2 React Native renderer (`@azx-pbc/axiom-native`)
 
@@ -107,7 +107,7 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 | Peer dependencies | Web requires `react`/`react-dom`; native requires `react`/`react-native`. Neither platform sees irrelevant peer warnings. | Both peer sets must coexist or become optional peers.                            |
 | TypeScript types  | Each `exports` map resolves exact platform component props cleanly.                                                       | Nested conditional type resolution leaks DOM vs. native props across toolchains. |
 | Bundlers          | Vite and Metro each load one unambiguous package.                                                                         | Tools ignoring `react-native` conditions risk loading DOM code at runtime.       |
-| Stylesheets       | Only `axiom-web` sets `sideEffects: ["*.css"]`; `axiom-native` is purely `sideEffects: false`.                            | One manifest must declare CSS side effects for both platforms.                   |
+| Stylesheets       | `axiom-web` sets `sideEffects: ["*.css"]`; `axiom-native` is purely `sideEffects: false`.                                 | One manifest must declare CSS side effects for both platforms.                   |
 | Release scope     | Independent tarballs with clear platform boundaries under lockstep versioning.                                            | Single tarball couples web-only and native-only changes.                         |
 | Maintenance       | Two READMEs and test lanes kept aligned via `copy-parity.test.ts`.                                                        | Single README, harder `publint`/`attw` matrix checks.                            |
 
@@ -160,12 +160,12 @@ examples/shared                                  -> runtime, react, web
 examples/web                                     -> runtime, react, web, shared
 examples/mobile-rn-expo                          -> runtime, react, native
 examples/preview                                 -> runtime, react, compiler, web, shared
-examples/studio                                  -> runtime, react, compiler, builder, form-builder
+examples/studio                                  -> runtime, react, compiler, builder, form-builder, web
 examples/mantine                                 -> runtime, react
 examples/engine-node                             -> runtime, compiler
 ```
 
-`form-builder -> web` is permitted by the layer rules (level 7 to 4) but not currently needed. Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are registered across `test/packaging/package-surface.test.ts`, `test/packaging/side-effects.test.ts`, `test/packaging/release-lane.test.ts`, `test/packaging/size-budget.test.ts`, `.size-limit.ts`, `tsconfig.json`, `tsconfig.tools.json`, `README.md`, and `release-please-config.json`.
+`form-builder -> web` is permitted by the layer rules (level 7 to 4) but not currently needed. Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are registered across `test/packaging/package-surface.test.ts`, `tools/check-layer-manifests.ts`, `test/release/preflight.test.ts`, `test/packaging/size-budget.test.ts`, `.size-limit.ts`, `tsconfig.json`, `tsconfig.tools.json`, `README.md`, and `release-please-config.json`.
 
 No single turnkey wrapper combines `FormProvider` + `RenderedForm` + `ErrorSummary` + submit bar + theme into one component; three lines of JSX in your app already compose them cleanly (see §5, Level 4).
 
@@ -173,36 +173,24 @@ No single turnkey wrapper combines `FormProvider` + `RenderedForm` + `ErrorSumma
 
 ### 3.1 Allowed workspace dependencies
 
-`test/packaging/layers.test.ts` inspects `dependencies`, `peerDependencies`, and `optionalDependencies` across every `packages/*/package.json` and `examples/*/package.json` (`devDependencies` are excluded so unit tests can compile fixtures).
+`tools/layer-policy.json` is the single source of truth for the workspace ladder, and `tools/check-layer-manifests.ts` inspects `dependencies`, `peerDependencies`, and `optionalDependencies` across every `packages/*/package.json` and `examples/*/package.json` (`devDependencies` are excluded so unit tests can compile fixtures). Rather than maintaining a second copy of the per-workspace allow-lists here, consult `tools/layer-policy.json` directly for every package and example rung.
 
-| Workspace                 | Allowed workspace dependencies                       | Forbidden workspace dependencies                    |
-| ------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
-| `packages/runtime`        | None                                                 | compiler, react, builder, web, native, form-builder |
-| `packages/compiler`       | runtime                                              | react, builder, web, native, form-builder           |
-| `packages/react`          | runtime                                              | compiler, builder, web, native, form-builder        |
-| `packages/builder`        | runtime, compiler                                    | react, web, native, form-builder                    |
-| `packages/web`            | runtime, react                                       | compiler, builder, native, form-builder             |
-| `packages/native`         | runtime, react                                       | compiler, builder, web, form-builder                |
-| `packages/form-builder`   | runtime, compiler, builder, react, web               | native                                              |
-| `packages/axiom`          | runtime, react, web                                  | compiler, builder, native, form-builder             |
-| `examples/shared`         | runtime, react, web                                  | compiler, builder, native, form-builder             |
-| `examples/web`            | runtime, react, web, shared                          | compiler, builder, native, form-builder             |
-| `examples/mobile-rn-expo` | runtime, react, native                               | compiler, builder, web, form-builder                |
-| `examples/preview`        | runtime, react, compiler, web, shared                | builder, native, form-builder                       |
-| `examples/mantine`        | runtime, react                                       | compiler, builder, web, native, form-builder        |
-| `examples/studio`         | runtime, react, compiler, builder, form-builder, web | native                                              |
-| `examples/engine-node`    | runtime, compiler                                    | all client packages                                 |
+Summary of the enforced rules:
 
-Any new workspace package without a row fails the test. Planted negative cases verify that upward edges and cross-renderer imports (`web` <-> `native`) fail with exact error messages.
+- **One-way package DAG:** Each package under `packages/*` may import only the lower rungs listed in its `allows` array (`runtime` has none; `compiler` and `react` allow `runtime`; `builder` allows `runtime` and `compiler`; `web` and `native` allow `runtime` and `react`; `form-builder` allows the authoring stack plus optional `@azx-pbc/axiom-web` peer; `axiom` allows `runtime`, `react`, and `web`). Every unlisted sibling (including `axiom` for lower packages) is forbidden.
+- **Examples are leaves:** Published packages under `packages/*` may never depend on any private `examples/*` workspace, and each example may import only the rungs listed in `tools/layer-policy.json`.
+- **Fail-closed registration:** Any new workspace package or example without an entry in `tools/layer-policy.json` fails `pnpm architecture:check` and `pnpm lint`. The gate's synthetic-fixture tests plant disallowed edges, including upward and ambiguous-name targets, and assert the exact refusal each produces.
 
 ### 3.2 Complementary gates
 
-- **`.oxlintrc.json` `no-restricted-imports`:** Blocks cross-layer source imports across runtime, compiler, react, builder, and client examples.
-- **`.oxlintrc.json` `import/no-cycle`:** Rejects dependency cycles across the workspace.
+- **`oxlint.config.ts` `no-restricted-imports`:** Derives one rule per workspace from `tools/layer-policy.json`, so every source import that crosses a layer (including a type-only one) fails `pnpm lint`.
+- **`oxlint.config.ts` `import/no-cycle`:** Rejects value and type-only dependency cycles across the workspace (`ignoreTypes: false`).
+- **`tools/check-layer-manifests.ts` (`pnpm architecture:check`):** Holds the manifest edges, the `sideEffects` shape and the `form-builder` default-component peers to the same policy, so a declared-but-never-imported edge cannot reach a consumer.
+- **`tools/import-time-effects.ts` (`pnpm side-effects:check`):** Parses every module the build emitted and fails a top-level statement that runs rather than declares, and a declaration whose initializer reaches the host (a timer, the console, `process`, `globalThis`, the clock, or the DOM) rather than the module's own bindings and the language's intrinsics. Constant tables computed from the module's own declarations are how these packages ship their data, so the claim is "no host at import", proven rather than assumed, and an immediately-invoked function, a local class construction, or a callback handed to a call is read while a stored function is not. A `bin`-only target that executes is a program and is exempt by construction; a target also published through `exports`, `main` or `module` remains a door and is checked.
 - **`tools/verify-client-bundle.ts` and `test/packaging/client-exclusion.test.ts`:** Confirm compiler and builder code (and source-map paths) never enter web or mobile bundles.
 - **`test/packaging/size-budget.test.ts`:** Verifies declared dependencies match actual imported modules.
 - **`test/packaging/package-surface.test.ts`:** Pins published dependency maps and export entries.
-- **`tools/release-preflight.ts` and `test/packaging/release-lane.test.ts`:** Verify lockstep versions, topological publish order, and changelog alignment.
+- **`tools/release-preflight.ts` and `test/release/preflight.test.ts`:** Verify lockstep versions, topological publish order, and changelog alignment.
 
 ### 3.3 Third-party and example boundaries
 
@@ -214,48 +202,7 @@ See [`extensibility.md`](./extensibility.md) for the live status (`open`, `close
 
 ### 4.1 Value types (closed primitive set)
 
-Applications cannot register custom wire primitives. The supported primitives are closed in `packages/runtime/src/model/types.ts`:
-
-```ts
-export type Primitive =
-  | 'string'
-  | 'boolean'
-  | 'integer'
-  | 'decimal'
-  | 'money'
-  | 'date'
-  | 'instant'
-  | 'time'
-  | 'media_ref'
-  | 'signature_ref'
-  | 'timeslot'
-  | 'quantity'
-  | 'duration'
-  | 'address'
-  | 'coordinate'
-  | 'record'
-  | 'array'; // 17
-
-export type ScalarPrimitive =
-  | 'string'
-  | 'boolean'
-  | 'integer'
-  | 'decimal'
-  | 'money'
-  | 'quantity'
-  | 'date'
-  | 'instant'; // 8
-
-export type ItemPrimitive =
-  | 'string'
-  | 'integer'
-  | 'decimal'
-  | 'money'
-  | 'date'
-  | 'media_ref'
-  | 'quantity'
-  | 'duration'; // 8
-```
+Applications cannot register custom wire primitives. The authoritative closed unions (`Primitive`, `ScalarPrimitive`, and `ItemPrimitive`) live in `packages/runtime/src/model/types.ts`, paired with `spec/metaschema/schema.v1.json` and the normative definitions in `spec/semantics/model-v1.md` §2.
 
 Why primitives are closed:
 
@@ -438,7 +385,7 @@ export type ShippedChangeVocabulary = InspectorChange;
 export type ShippedRuleContext = RuleContext;
 ```
 
-Your app supplies the outer editor shell (palette tray, canvas, inspector rail) in its own design system, keeping Axiom packages free of UI-kit dependencies (`test/packaging/extensibility.test.ts`). See `examples/studio/src/editor` for a complete reference shell. An opt-in turnkey `@azx-pbc/axiom-editor` package is tracked as a future follow-up (`spec/release/evidence.md`).
+Your app supplies the outer editor shell (palette tray, canvas, inspector rail) in its own design system, keeping Axiom packages free of UI-kit dependencies (`pnpm architecture:check`). See `examples/studio/src/editor` for a complete reference shell. An opt-in turnkey `@azx-pbc/axiom-editor` package is tracked as a future follow-up (`spec/release/evidence.md`).
 
 Authoring surface guidelines:
 
@@ -695,17 +642,16 @@ Explore `examples/web`, `examples/studio`, `examples/mobile-rn-expo`, `examples/
 
 ## 6. Standalone lowest-level proof
 
-`test/packaging/lowest-level.test.ts` proves that `@azx-pbc/axiom-runtime` works completely on its own:
+`pnpm e2e:packed` (`tools/packed-e2e.ts`) proves that `@azx-pbc/axiom-runtime` works completely on its own, in a consumer whose only dependency is the runtime tarball:
 
-1. Reads `spec/corpus/business-process/signup/artifact.json` and `vector.json` via `parseRestrictedJson`.
-2. Verifies artifact bytes against the fixture's `artifactSha256` pin.
-3. Validates the artifact with `readArtifact` and checks `schemaId` and `exprVersion`.
-4. Rejects a modified `exprVersion: 2` artifact.
-5. Validates inputs with `toEvaluationInput` and `toEvaluationEnv`, evaluates, and checks `report.schemaId`, `report.status`, and `report.reportHash` against the corpus pin.
-6. Rejects an undeclared submission key (`authority`) at the wire boundary.
-7. Parses its own import statements to confirm `@azx-pbc/axiom-runtime` is the only workspace dependency imported (no compiler, React, or native packages).
+1. Copies the committed `spec/corpus/business-process/signup` fixture beside the consumer and reads `artifact.json` and `vector.json` via `parseRestrictedJson`.
+2. Validates the artifact with `readArtifact` and checks `schemaId` and `exprVersion`.
+3. Rejects a modified `exprVersion: 2` artifact.
+4. Validates inputs with `toEvaluationInput` and `toEvaluationEnv`, evaluates, and checks `report.reportHash` against the corpus pin.
+5. Rejects a record naming an undeclared member (`authority`) at the wire boundary.
+6. Asserts that `node_modules/@azx-pbc` holds `axiom-runtime` alone and that `@azx-pbc/axiom-compiler` does not resolve.
 
-Run `pnpm exec vitest run test/packaging` to execute both `lowest-level.test.ts` and `layers.test.ts`.
+Run `pnpm e2e:packed` for that proof, `pnpm exec vitest run test/packaging` for `optional-peers.test.ts`, and `pnpm architecture:check` for the manifest half of the ladder.
 
 ## 7. Web primitive layer rationale (Radix vs. Base UI)
 

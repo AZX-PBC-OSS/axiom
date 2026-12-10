@@ -4,24 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 const read = (name: string): string => readFileSync(new URL(name, import.meta.url), 'utf8');
 
-/** The JSON fence in the getting-started page, which must be the document it names. */
-function docsFence(page: string): string {
-  const fenced = page.match(/```json\n([\s\S]*?)```/)?.[1];
-  if (fenced === undefined) throw new Error('the getting-started page has no JSON example');
-  return fenced;
-}
-
 describe('the schema examples', () => {
-  it('compiles the smallest form, which the getting-started page prints verbatim', () => {
+  it('compiles the smallest form', () => {
     const result = compile(read('./smallest.json'));
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
     expect(result.schema.fields).toHaveLength(1);
-    // The page a reader copies from cannot drift from the document the suite compiles.
-    const page = readFileSync(
-      new URL('../../docs/authoring/getting-started.md', import.meta.url),
-      'utf8',
-    );
-    expect(JSON.parse(docsFence(page))).toEqual(JSON.parse(read('./smallest.json')));
   });
 
   it('compiles the minimal form with no locale declaration', () => {

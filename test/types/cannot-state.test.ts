@@ -19,6 +19,7 @@ import type {
   AddressValue,
   CompiledExpression,
   CompiledSchema,
+  Control,
   CoordinateValue,
   DecimalString,
   EvaluationEnv,
@@ -39,6 +40,7 @@ import type {
   PreviewFieldExplanation,
   PreviewReportFacts,
 } from '@azx-pbc/axiom-react';
+import type { ControlComponent, ControlComponents } from '@azx-pbc/axiom-web';
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 
 /**
@@ -444,6 +446,26 @@ describe('the public types refuse the combinations the API exists to refuse', ()
     // The exhaustive switch in `verdictSummary` is the compile-time proof; this proves the
     // reviewed document still reaches the arm its value states.
     expect(verdictSummary(decision).startsWith('SUBMIT:')).toBe(true);
+  });
+
+  it('keys the control slot map to the closed control vocabulary', () => {
+    // A host's adapter is one component per control, keyed by the union the artifact may
+    // declare. The key equality refuses a missing or widened slot; the assignment separately
+    // proves that a complete host adapter remains valid. The renderer's indexed access also
+    // refuses a `Control` with no slot.
+    expectTypeOf<keyof ControlComponents>().toEqualTypeOf<Control | 'signature' | 'media'>();
+    expectTypeOf<Readonly<Record<Control, ControlComponent>>>().toExtend<ControlComponents>();
+
+    // The two capture hints are slots too, and nothing else is: a key outside that set must be
+    // an excess-property error, or the renderer would accept a slot it never reads.
+    const widened: ControlComponents = {
+      text: () => null,
+      signature: () => null,
+      // @ts-expect-error `ControlComponents` states one key per control plus the two capture hints; an undeclared key is not a slot
+      not_a_control: () => null,
+    };
+    // The object exists so the directive has a home; its compile-time rejection is the assertion.
+    expect(widened.text).toBeTypeOf('function');
   });
 
   it('keeps the decimal brand and the money value apart', () => {

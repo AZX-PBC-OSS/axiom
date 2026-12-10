@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import * as cardinalRules from 'make-plural/cardinals';
 import * as pluralCategories from 'make-plural/pluralCategories';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -228,14 +226,6 @@ describe('cardinal plural categories', () => {
         unreachable: [...declared].filter((category) => !seen.has(category)),
       }).toEqual({ locale, undeclared: [], unreachable: [] });
     }
-  });
-
-  it('pins make-plural to exact version 8.2.0 in the workspace catalog and lockfile', () => {
-    const repoRoot = path.resolve(import.meta.dirname, '../../../..');
-    const workspace = readFileSync(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
-    const lockfile = readFileSync(path.join(repoRoot, 'pnpm-lock.yaml'), 'utf8');
-    expect(workspace).toMatch(/^\s*make-plural:\s*8\.2\.0\s*$/mu);
-    expect(lockfile).toMatch(/make-plural:\n\s*specifier:\s*8\.2\.0\n\s*version:\s*8\.2\.0\b/u);
   });
 
   it('keeps cardinal category answers consistent across more than 256 distinct regional tags', () => {

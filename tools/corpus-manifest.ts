@@ -13,6 +13,11 @@
  * top-level member order and required set. Both languages assert the shape, so a member
  * added, renamed or reordered in the metaschema fails here rather than quietly invalidating
  * every committed `expectedReport`.
+ *
+ * The registry's own claims are only half of what this tool checks: `corpusProblems` composes them
+ * with the closed-vocabulary witnesses (`corpus-vocabulary.ts`) and the fixture directories'
+ * structural completeness (`corpus-fixtures.ts`), so the corpus is one gate rather than three
+ * passes a reader has to remember to run.
  */
 import { existsSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
@@ -32,6 +37,8 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { isEntryPoint, repoRootFrom, runTool } from './cli.js';
 import { CORPUS_ROOT, MANIFEST_PATH } from './corpus-paths.js';
+import { fixtureStructureProblems } from './corpus-fixtures.js';
+import { corpusVocabularyProblems } from './corpus-vocabulary.js';
 import {
   definedClausesIn,
   implementedClauses,
@@ -244,7 +251,10 @@ function isCompiledSchema(value: unknown): value is CompiledSchema {
   );
 }
 
-/** One vector's fixture: the artifact it evaluates, its request, and its authored document. */
+/**
+ * One vector's fixture: the artifact it evaluates, its request, its authored document, and the
+ * report it pins.
+ */
 export interface CorpusVectorFixture {
   readonly vectorId: string;
   readonly artifact: CompiledSchema;
@@ -252,6 +262,10 @@ export interface CorpusVectorFixture {
   readonly env: EvaluationEnv;
   /** The authored schema beside the artifact, when the vector keeps one. */
   readonly authored: string | undefined;
+  /** Every runtime diagnostic code the pinned report carries. */
+  readonly reportDiagnostics: readonly string[];
+  /** How many host tables the pinned report resolved. */
+  readonly reportLookups: number;
 }
 
 /** Whether `child` stays inside `parent` once both are resolved. */
@@ -286,12 +300,21 @@ export async function readCorpusFixture(
     throw new Error(`${directory}/${schemaName}: not a compiled artifact`);
   const authoredPath = path.join(directory, 'schema.json');
   const authored = existsSync(authoredPath) ? await readFile(authoredPath, 'utf8') : undefined;
+  const report = vector['expectedReport'];
+  if (!isRecord(report)) throw new Error(`${file}: expected an \`expectedReport\` object`);
+  const diagnostics = Array.isArray(report['diagnostics'])
+    ? report['diagnostics'].flatMap((entry) =>
+        isRecord(entry) && typeof entry['code'] === 'string' ? [entry['code']] : [],
+      )
+    : [];
   return {
     vectorId,
     artifact,
     input: toEvaluationInput(vector['input']),
     env: toEvaluationEnv(vector['env']),
     authored,
+    reportDiagnostics: diagnostics,
+    reportLookups: Array.isArray(report['lookups']) ? report['lookups'].length : 0,
   };
 }
 
@@ -478,6 +501,7 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
   const defined = await definedSemanticsClauses(root);
   const seenIds = new Set<string>();
   const seenPaths = new Set<string>();
+  const recordedDiagnostics = new Set<string>();
   const vectors: ManifestVector[] = [];
   for (const [index, entry] of parsed['vectors'].entries()) {
     const where = `${MANIFEST_PATH} vectors[${String(index)}]`;
@@ -538,11 +562,27 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
     if (hashSource === 'hand' && typeof entry['derivation'] !== 'string') {
       problems.push(`${id}: hashSource is 'hand' but the entry carries no executable derivation`);
     }
+    // A derivation is the body a `hand` entry replays. On any other provenance it is unused, and a
+    // replay equal to the report body would compare the report with itself.
+    if (hashSource !== 'hand' && Object.hasOwn(entry, 'derivation')) {
+      problems.push(
+        `${id}: hashSource is '${hashSource}' but the entry carries a \`hand\` derivation`,
+      );
+    }
     const witness = parseWitness(entry['witness'], id, problems);
     if (witness === undefined) continue;
     try {
       const fixture = await readCorpusFixture(root, relative);
+      for (const code of fixture.reportDiagnostics) recordedDiagnostics.add(code);
       problems.push(...witnessProblems(witness, fixture, id));
+      // A report that resolved a host table read a store the corpus cannot carry, so the oracle
+      // cannot derive it: only a `hand` derivation, which replays the committed body, can be the
+      // claim. Without this the vector would silently leave the independent claim.
+      if (fixture.reportLookups > 0 && hashSource !== 'hand') {
+        problems.push(
+          `${id}: its report resolved a host table, so its hashSource must be 'hand', not '${hashSource}'`,
+        );
+      }
     } catch (error) {
       problems.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
@@ -578,6 +618,7 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
     attributionRead.attribution.sentinels,
   );
   const uncovered: UncoveredEntry[] = [];
+  const excusedDiagnostics = new Set<string>();
   const uncoveredEntries = parsed['uncovered'];
   if (!Array.isArray(uncoveredEntries)) {
     problems.push(
@@ -613,6 +654,7 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
           if (!(RUNTIME_DIAGNOSTIC_CODES as readonly string[]).includes(code)) {
             problems.push(`${where}: names ${code}, which is not a runtime diagnostic code`);
           }
+          excusedDiagnostics.add(code);
         }
       }
       const test = entry['test'];
@@ -637,6 +679,7 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
       }
     }
   }
+  problems.push(...missingDiagnosticProblems(recordedDiagnostics, excusedDiagnostics));
   problems.push(...(await checkReportShape(root)));
   return {
     manifest: { corpusId: parsed['corpusId'], vectors, uncovered },
@@ -644,9 +687,44 @@ export async function inspectCorpusManifest(root: string): Promise<CorpusManifes
   };
 }
 
+/**
+ * The runtime diagnostic codes no vector records and no `uncovered` entry excuses.
+ *
+ * The runtime's diagnostic vocabulary is part of what a report or a refusal can state, so a code
+ * the corpus never carries is a surface the oracle is never held to. An `uncovered` entry's
+ * `diagnostics` list names the code the corpus offers instead — the rightful outcome for a code a
+ * report never carries, such as the projection error `SIGNATURE_COVER_EXCLUDED`. A mention in a
+ * `reason` does not count, so a code cannot be excused by accident.
+ */
+function missingDiagnosticProblems(
+  recorded: ReadonlySet<string>,
+  excused: ReadonlySet<string>,
+): readonly string[] {
+  return RUNTIME_DIAGNOSTIC_CODES.filter((code) => !recorded.has(code) && !excused.has(code)).map(
+    (code) =>
+      `${MANIFEST_PATH}: runtime diagnostic code ${code} is recorded by no vector and named by no uncovered entry`,
+  );
+}
+
 /** Every problem with the committed manifest, its vectors and the shape file. */
 export async function checkCorpusManifest(root: string): Promise<readonly string[]> {
   return (await inspectCorpusManifest(root)).problems;
+}
+
+/**
+ * Every problem with the committed corpus: its registry, its closed vocabularies and its
+ * fixture directories.
+ *
+ * The three passes answer different questions about the same tree — what is golden, what the
+ * format claims and what a fixture must carry — so they are composed here once instead of by
+ * every lane that gates the corpus.
+ */
+export async function corpusProblems(root: string): Promise<readonly string[]> {
+  return [
+    ...(await checkCorpusManifest(root)),
+    ...(await corpusVocabularyProblems(root)),
+    ...(await fixtureStructureProblems(root)),
+  ];
 }
 
 /** Every clause any document under the specification tree defines. */
@@ -716,15 +794,14 @@ if (isEntryPoint(moduleUrl)) {
       );
       const shape = projectReportShape(metaschema);
       await writeFile(path.join(repoRoot, REPORT_SHAPE_PATH), renderReportShape(shape), 'utf8');
-      const problems = await checkCorpusManifest(repoRoot);
       return {
         message: `${REPORT_SHAPE_PATH}: wrote ${String(shape.members.length)} members`,
-        problems,
+        problems: await corpusProblems(repoRoot),
       };
     },
     check: async () => ({
-      message: `${MANIFEST_PATH}: every vector is registered with its provenance, clauses and witness`,
-      problems: await checkCorpusManifest(repoRoot),
+      message: `${CORPUS_ROOT}: every vector is registered with its provenance and witness, every vocabulary member has a fixture, and every fixture is complete`,
+      problems: await corpusProblems(repoRoot),
     }),
   });
 }

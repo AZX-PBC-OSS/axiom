@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
@@ -9,6 +10,11 @@ import { defineConfig } from 'vitest/config';
  * `src`: without that fork the tests execute `dist` and every mutant survives untouched. The
  * fork is mutation-only on purpose; `pnpm test` keeps the packed-entry contract.
  *
+ * The aliases are derived from each package's own `exports` map rather than restated here. A new
+ * public door is then resolved to its source at the same commit that publishes it, and a door
+ * whose source file does not exist fails at config load instead of silently running `dist` for
+ * that subtree, where every mutant would survive unrecorded.
+ *
  * Coverage-based test selection runs only the tests that reached a mutated statement, so a
  * broad include is affordable per mutant but expensive once in the dry run. The suites below
  * are the unit-level ones that exercise `packages/runtime/src/{eval,expr}`; process-boundary
@@ -18,8 +24,93 @@ import { defineConfig } from 'vitest/config';
 
 const root = import.meta.dirname;
 
-const runtime = (entry: string): string => path.join(root, 'packages/runtime/src', entry);
-const compiler = (entry: string): string => path.join(root, 'packages/compiler/src', entry);
+/** The packages whose public doors the mutation lane resolves to source. */
+const SOURCE_PACKAGES = [
+  { directory: 'packages/runtime', name: '@azx-pbc/axiom-runtime' },
+  { directory: 'packages/compiler', name: '@azx-pbc/axiom-compiler' },
+] as const;
+
+/** One `resolve.alias` entry: an anchored specifier and the source it stands for. */
+interface SourceAlias {
+  readonly find: RegExp;
+  readonly replacement: string;
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** One package's `exports` map, read from the manifest that publishes it. */
+function exportsOf(directory: string): Readonly<Record<string, unknown>> {
+  const manifestPath = path.join(root, directory, 'package.json');
+  const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (!isRecord(parsed)) throw new Error(`${directory}/package.json is not a JSON object`);
+  const exports = parsed['exports'];
+  if (!isRecord(exports)) {
+    throw new Error(`${directory}/package.json states no exports map to derive aliases from`);
+  }
+  return exports;
+}
+
+/**
+ * The `default` condition's target for one door.
+ *
+ * The mutation lane executes one module instance, and `default` is the module a Node test
+ * resolves. A door that states no string target is refused rather than skipped: skipping it
+ * would leave that subtree running `dist`, which is the exact failure the alias list exists to
+ * prevent.
+ */
+function defaultTarget(directory: string, door: string, value: unknown): string {
+  if (typeof value === 'string') return value;
+  const target = isRecord(value) ? value['default'] : undefined;
+  if (typeof target === 'string') return target;
+  throw new Error(
+    `${directory}/package.json: exports[${JSON.stringify(door)}] states no string default target, so the mutation lane cannot resolve it to source`,
+  );
+}
+
+/**
+ * Every source alias one package's `exports` map publishes, longest door first.
+ *
+ * A door that resolves to a non-`.js` file is an asset (a stylesheet), not a module a test
+ * imports, so it has no alias. The longest door is placed first so `./messages/categories` is
+ * matched before `./messages`; each pattern is anchored, so the order only matters to a reader.
+ */
+function aliasesOf(packageDirectory: string, packageName: string): readonly SourceAlias[] {
+  const exports = exportsOf(packageDirectory);
+  const doors = Object.keys(exports)
+    .filter((door) => door !== './package.json')
+    .toSorted((left, right) => right.length - left.length);
+
+  const aliases: SourceAlias[] = [];
+  for (const door of doors) {
+    const target = defaultTarget(packageDirectory, door, exports[door]);
+    const withinPackage = target.replace(/^\.\//u, '');
+    // An asset door (a stylesheet) is not a module a test imports, so it has no alias.
+    if (!withinPackage.endsWith('.js')) continue;
+    if (!withinPackage.startsWith('dist/')) {
+      throw new Error(
+        `${packageDirectory}/package.json: exports[${JSON.stringify(door)}] resolves to ${target}, which is not an emitted \`dist/\` module the mutation lane can resolve to source`,
+      );
+    }
+    const source = path.join(
+      root,
+      packageDirectory,
+      `src/${withinPackage.slice('dist/'.length).replace(/\.js$/u, '.ts')}`,
+    );
+    if (!existsSync(source)) {
+      throw new Error(
+        `${packageDirectory}/package.json: exports[${JSON.stringify(door)}] resolves to ${target}, but ${path.relative(root, source)} does not exist; the mutation lane would run the stale dist for every suite that imports it`,
+      );
+    }
+    const specifier = door === '.' ? packageName : `${packageName}/${door.replace(/^\.\//u, '')}`;
+    aliases.push({
+      find: new RegExp(`^${specifier.replaceAll('/', '\\/')}$`),
+      replacement: source,
+    });
+  }
+  return aliases;
+}
 
 export default defineConfig({
   resolve: {
@@ -34,22 +125,9 @@ export default defineConfig({
         find: /^(\.\.?\/.*?)\/dist\/(.+)\.js$/,
         replacement: '$1/src/$2.ts',
       },
-      // The public subpaths in `packages/runtime/package.json`. A missing alias would silently
-      // run `dist` for that subtree; `test/packaging/mutation-alias.test.ts` fails when a new
-      // export has no alias here, so the list cannot drift.
-      {
-        find: /^@azx-pbc\/axiom-runtime\/messages\/categories$/,
-        replacement: runtime('expr/plural-categories.ts'),
-      },
-      { find: /^@azx-pbc\/axiom-runtime\/messages$/, replacement: runtime('expr/messages.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/docs$/, replacement: runtime('expr/builtin-docs.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/evaluate$/, replacement: runtime('evaluate.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/describe$/, replacement: runtime('describe/index.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/testing$/, replacement: runtime('testing.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/lookup$/, replacement: runtime('lookup/index.ts') },
-      { find: /^@azx-pbc\/axiom-runtime\/cache$/, replacement: runtime('cache/index.ts') },
-      { find: /^@azx-pbc\/axiom-runtime$/, replacement: runtime('index.ts') },
-      { find: /^@azx-pbc\/axiom-compiler$/, replacement: compiler('index.ts') },
+      // Every public door of the two packages a mutated module lives in, derived from the
+      // exports maps above.
+      ...SOURCE_PACKAGES.flatMap((entry) => aliasesOf(entry.directory, entry.name)),
     ],
   },
   test: {
@@ -88,7 +166,7 @@ export default defineConfig({
     exclude: [
       '**/node_modules/**',
       // A throughput suite: one case derives twelve item rules over thirty thousand rows and
-      // sets its own 60s ceiling. Its claims are asymptotic, not operator-level, and running it
+      // sets its own hang guard. Its claims are asymptotic, not operator-level, and running it
       // once per mutant would dominate the lane's cost without judging a mutant in `expr`.
       'packages/runtime/src/__tests__/scale.test.ts',
     ],

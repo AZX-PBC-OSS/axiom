@@ -93,7 +93,11 @@ export default {
     'examples/*/dist',
     'packages/*/dist',
     // Test artefacts written while a run is in flight: Stryker copies the tree before the tests
-    // start, and a Playwright artifact directory that is being rewritten makes that copy race.
+    // start, and a scratch directory that is being rewritten or removed makes that copy race.
+    '.ladder-*',
+    '.packed-consumer-*',
+    'examples/*/.packed-consumer-*',
+    '.optional-peers-*',
     'examples/*/test-results',
     'examples/*/playwright-report',
     '**/test-results',

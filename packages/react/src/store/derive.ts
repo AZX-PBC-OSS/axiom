@@ -18,10 +18,12 @@ import type { InputHints } from '../hints.js';
 import { renderFieldText } from '../render/value-text.js';
 import type { ValueDisplay } from '../render/value-text.js';
 import { bindingErrors } from './errors.js';
-import type { RowKeyFieldError } from '../field-error.js';
 import type { MissingMessageArgumentHandler } from './messages.js';
 import type { BindingVisibility, ShowErrorsPolicy } from './visibility.js';
 import { showsErrorOf, visibleErrorsOf } from './visibility.js';
+import type { BindingView } from './binding-view.js';
+
+export type { BindingView } from './binding-view.js';
 
 /**
  * The static placeholder text a host shows in place of a `masked` value.
@@ -71,28 +73,6 @@ function resolveMaskedText(maskedDisplay: MaskedDisplay | undefined, fieldId: st
   if (typeof maskedDisplay === 'string') return maskedDisplay;
   if (typeof maskedDisplay === 'function') return maskedDisplay(fieldId) ?? '';
   return Object.hasOwn(maskedDisplay, fieldId) ? (maskedDisplay[fieldId] ?? '') : '';
-}
-
-/** The session facts the engine does not own, per binding. */
-export interface BindingView {
-  /** Whether the user has visited this binding: a blur, or a deliberate write. */
-  readonly touched: boolean;
-  /** Whether an explicit blur recorded the visit, which the legacy `onBlur` mode reads. */
-  readonly blurred: boolean;
-  /** Whether the user deliberately wrote this binding. */
-  readonly changed: boolean;
-  /** Whether a submit has been attempted in this session. */
-  readonly submitted: boolean;
-  /** Whether a submission is in flight, the state `aria-busy` announces for a deferred binding. */
-  readonly submitting: boolean;
-  /** The last entry the session refused because it would break row identity. */
-  readonly refusal: RowKeyFieldError | undefined;
-  /** The failures this binding has already painted, which stay painted while they are true. */
-  readonly revealed: ReadonlySet<string>;
-  /** The value the device was delivered at the baseline, which `initialValue` reports. */
-  readonly initialValue: WireValue | undefined;
-  /** The value the *record* held at the baseline; `dirty` compares against this one. */
-  readonly initialHeld: WireValue | undefined;
 }
 
 /** The stable callbacks one binding's control is handed. */

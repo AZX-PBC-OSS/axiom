@@ -100,9 +100,9 @@ remove button's default accessible name was "Delete this check" while its visibl
   includes this project through the root `tsconfig.json` references.
   `src/__tests__/layout-story-coverage.test.ts` holds `Layouts` to all ten layout kinds,
   `src/__tests__/story-artifacts-freshness.test.ts` holds the layout and scale artifacts to
-  `axiom-cli` and verifies this README's story table against `storybook-static/index.json`, and
+  `axiom-cli`, and
   `test/packaging/client-exclusion.test.ts` guards Storybook against importing or bundling the
-  schema compiler.
+  schema compiler. The story-group table above is maintained by hand; it is not a gate.
 - **Review artifact:** `pnpm storybook:screenshots` writes
   `examples/storybook/reports/storybook/controls/*.png`: 33 control stories at rest plus the six states
   and the RTL / 320 px variants on `controls--text`. `reports/` and `storybook-static/` are

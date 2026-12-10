@@ -1,0 +1,100 @@
+{
+  "packages": {
+    "runtime": {
+      "level": 0,
+      "label": "value types, wire readers and evaluation",
+      "allows": []
+    },
+    "compiler": {
+      "level": 1,
+      "label": "the schema compiler",
+      "allows": ["runtime"]
+    },
+    "react": {
+      "level": 2,
+      "label": "the headless React bindings",
+      "allows": ["runtime"]
+    },
+    "builder": {
+      "level": 2,
+      "label": "the headless authoring store",
+      "allows": ["runtime", "compiler"]
+    },
+    "web": {
+      "level": 3,
+      "label": "the rendered web form",
+      "allows": ["runtime", "react"]
+    },
+    "native": {
+      "level": 3,
+      "label": "the rendered React Native form",
+      "allows": ["runtime", "react"]
+    },
+    "form-builder": {
+      "level": 4,
+      "label": "the rendered authoring UI",
+      "allows": ["runtime", "compiler", "builder", "react", "web"]
+    },
+    "axiom": {
+      "level": 5,
+      "label": "the batteries-included composition",
+      "allows": ["runtime", "react", "web"]
+    }
+  },
+  "examples": {
+    "shared": {
+      "level": 3,
+      "label": "the fixtures and the published renderer re-export",
+      "allows": ["runtime", "react", "web"]
+    },
+    "engine-node": {
+      "level": 4,
+      "label": "the Node engine demo",
+      "allows": ["runtime", "compiler"]
+    },
+    "mantine": {
+      "level": 4,
+      "label": "the Mantine host demo",
+      "allows": ["runtime", "react"]
+    },
+    "mobile-rn-expo": {
+      "level": 4,
+      "label": "the native demo",
+      "allows": ["runtime", "react", "native"]
+    },
+    "preview": {
+      "level": 4,
+      "label": "the preview demo",
+      "allows": ["runtime", "react", "compiler", "web", "shared"]
+    },
+    "web": {
+      "level": 4,
+      "label": "the web demo",
+      "allows": ["runtime", "react", "web", "shared"]
+    },
+    "studio": {
+      "level": 5,
+      "label": "the authoring studio demo",
+      "allows": ["runtime", "react", "compiler", "builder", "form-builder", "web"]
+    },
+    "storybook": {
+      "level": 5,
+      "label": "the component review app",
+      "allows": ["runtime", "react", "web", "builder", "form-builder", "shared"]
+    }
+  },
+  "optionalPeers": {
+    "packages/form-builder": ["@azx-pbc/axiom-web"]
+  },
+  "forbiddenDependencies": [
+    "^@radix-ui/",
+    "^lucide-react$",
+    "^@mantine/",
+    "^(?:@?tailwind|tailwindcss)",
+    "^@azx-pbc/axiom-ui$"
+  ],
+  "sideEffects": {
+    "withoutStylesheets": false,
+    "withStylesheets": ["*.css"]
+  }
+}

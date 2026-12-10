@@ -21,19 +21,29 @@ into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the
 for the mounted-device jsdom test lane and `examples/mobile-rn-expo/tsconfig.bench.json` adds
 Node types solely for the benchmark harness.
 
-`.oxlintrc.json` sets `correctness` at `error`, `denyWarnings`, `reportUnusedDisableDirectives`
+`oxlint.config.ts` sets `correctness` at `error`, `denyWarnings`, `reportUnusedDisableDirectives`
 at `error`, and type awareness; `biome` owns formatting. Never weaken a flag or a rule, and never
 spend an `any`, `as`, `@ts-ignore`, or disable directive where a boundary parse or a better type
-exists.
+exists. The layer ladder is stated once in `tools/layer-policy.json`: the lint config derives one
+`no-restricted-imports` override per workspace from it, and `tools/check-layer-manifests.ts`
+(`pnpm architecture:check`, run by `prelint`) holds every manifest's installing dependencies, its
+`sideEffects` shape and its default-component peers to the same policy, and
+`tools/import-time-effects.ts` (`pnpm side-effects:check`, in CI's static-checks and the release
+verify job) proves each `sideEffects` claim against the modules the build emitted: a module-scope
+statement may not run, and a module-scope declaration may not reach the host — a timer, the console,
+`process`, `globalThis`, the clock, the DOM — only the module's own bindings and the language's
+intrinsics.
 
 The `typescript` plugin must be named explicitly: listing `plugins` replaces oxlint's default set,
-of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all. Twenty
-TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`, `no-explicit-any`,
-`no-this-alias`, `no-duplicate-type-constituents`, `no-redundant-type-constituents`,
-`no-useless-default-assignment`, `await-thenable`, `no-floating-promises`, `no-misused-promises`,
-`only-throw-error`, `restrict-plus-operands`) and the nine type-aware families (`no-unsafe-*`,
-`no-deprecated`, `no-base-to-string`, `require-array-sort-compare`, `unbound-method`), which resolve
-types — `typeAware` is part of the gate, not an optimisation.
+of which `typescript` is a member, so an array without it runs no `typescript/*` rule at all.
+Twenty-one TypeScript rules run at `error`: the eleven idiom rules (`ban-ts-comment`,
+`no-explicit-any`, `no-this-alias`, `no-duplicate-type-constituents`,
+`no-redundant-type-constituents`, `no-useless-default-assignment`, `await-thenable`,
+`no-floating-promises`, `no-misused-promises`, `only-throw-error`, `restrict-plus-operands`), the
+nine type-aware families (`no-unsafe-*`, `no-deprecated`, `no-base-to-string`,
+`require-array-sort-compare`, `unbound-method`) which resolve types (`typeAware` is part of the
+gate, not an optimisation), and `consistent-type-imports` (with `disallowTypeAnnotations: true`)
+on production sources.
 
 Two deliberate relaxations narrow that gate, each scoped to files where the production floor is
 deliberately not applied. Test and spec files (`**/__tests__/**`, `*.test.*`, `*.spec.*`) and the
@@ -47,11 +57,13 @@ imports (`journeys.ts`, `contrast-audit.ts`, `serve.ts`, `inspection.ts`) match 
 hold the production floor, while the `*.spec.ts` journeys themselves are tests.
 `examples/*/metro.config.js` is CommonJS outside every TypeScript project
 (it would leak Node globals into the app to type it), so all nine families are off there; every
-other rule still runs.
+other rule still runs. The HTML-sink rules relax in the test narrowing for the same kind of reason:
+a suite assigns `innerHTML` to read what React serialised, which is the opposite direction from
+writing a record value as markup, and no production source may do the latter.
 
 ```sh
 pnpm typecheck   # tsc -b
-pnpm lint        # oxlint --deny-warnings
+pnpm lint        # oxlint --deny-warnings (prelint builds the stylesheets and the manifests gate)
 pnpm format:check
 pnpm test        # vitest
 ```
@@ -152,17 +164,21 @@ What the packages already delegate, and the licence each brings:
 
 What the release and CI lanes delegate, and the licence each brings:
 
-| Mechanism                         | Tool                                                                                                                                                                                                                                                                                                 |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release version comparison        | `semver` (ISC), root devDependency; replaces a hand-decoded `x.y.z` split                                                                                                                                                                                                                            |
-| CycloneDX SBOM from pnpm lockfile | `@cyclonedx/cdxgen` (Apache-2.0), root devDependency; reads `pnpm-lock.yaml`                                                                                                                                                                                                                         |
-| Workflow schema and contexts      | `actionlint` (MIT), run by `raven-actions/actionlint` pinned by SHA                                                                                                                                                                                                                                  |
-| Workflow security audit           | `zizmor` (MIT), run by `zizmorcore/zizmor-action` pinned by SHA                                                                                                                                                                                                                                      |
-| Dependency review at pull request | `actions/dependency-review-action` (MIT), pinned by SHA                                                                                                                                                                                                                                              |
-| Code scanning                     | `github/codeql-action` (MIT), pinned by SHA                                                                                                                                                                                                                                                          |
-| Mutation testing                  | `@stryker-mutator/core` + `vitest-runner` (Apache-2.0), root devDependency                                                                                                                                                                                                                           |
-| Shipped-bytes budget              | `size-limit` + `@size-limit/esbuild` + `@size-limit/file` (MIT), root devDependencies; bundles each published door and gzips it, replacing the hand-set byte ceilings                                                                                                                                |
-| React Compiler verification       | `babel-plugin-react-compiler` + `@babel/core` 7 (MIT), `packages/react` devDependencies; the same plugin the examples build with, run with its logger. The host is Babel 7, the major the pinned plugin is built and typed against; Babel 8 ships its own `@babel/traverse` types and cannot take it |
+| Mechanism                               | Tool                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Release version comparison              | `semver` (ISC), root devDependency; replaces a hand-decoded `x.y.z` split                                                                                                                                                                                                                            |
+| CycloneDX SBOM from pnpm lockfile       | `@cyclonedx/cdxgen` (Apache-2.0), root devDependency; reads `pnpm-lock.yaml`                                                                                                                                                                                                                         |
+| Workflow schema and contexts            | `actionlint` (MIT), run by `raven-actions/actionlint` pinned by SHA                                                                                                                                                                                                                                  |
+| Workflow security audit                 | `zizmor` (MIT), run by `zizmorcore/zizmor-action` pinned by SHA                                                                                                                                                                                                                                      |
+| Dependency review at pull request       | `actions/dependency-review-action` (MIT), pinned by SHA                                                                                                                                                                                                                                              |
+| Code scanning                           | `github/codeql-action` (MIT), pinned by SHA                                                                                                                                                                                                                                                          |
+| Mutation testing                        | `@stryker-mutator/core` + `vitest-runner` (Apache-2.0), root devDependency                                                                                                                                                                                                                           |
+| Shipped-bytes budget                    | `size-limit` + `@size-limit/esbuild` + `@size-limit/file` (MIT), root devDependencies; bundles each published door and gzips it, replacing the hand-set byte ceilings                                                                                                                                |
+| React Compiler verification             | `babel-plugin-react-compiler` + `@babel/core` 7 (MIT), `packages/react` devDependencies; the same plugin the examples build with, run with its logger. The host is Babel 7, the major the pinned plugin is built and typed against; Babel 8 ships its own `@babel/traverse` types and cannot take it |
+| Markdown structure for the doc gate     | `marked` (MIT), root devDependency, zero transitive dependencies; `tools/check-docs-links.ts` reads headings, links and images from its tokens, replacing a hand-rolled fence and HTML stripper                                                                                                      |
+| GitHub heading anchors                  | `github-slugger` (ISC), root devDependency, zero transitive dependencies; the anchor algorithm the rendered site publishes, so a link's fragment resolves to the heading a reader can click                                                                                                          |
+| HTML character references               | `entities` (BSD-2-Clause), root devDependency, zero transitive dependencies; decodes renderer-visible heading text and link destinations without a partial hand-written entity table                                                                                                                 |
+| Stylesheet structure for the build gate | `postcss` (MIT), root devDependency; `tools/build-package-styles.ts` reads real declarations and strips comment nodes before applying the published-sheet invariants, so comments and strings cannot impersonate CSS syntax                                                                          |
 
 A GitHub Action is a dependency: it is named here with its licence even though it never enters
 `pnpm-lock.yaml`, and it is pinned to a full SHA so the code that runs is the code that was
@@ -218,3 +234,13 @@ naming the package and file when a module's recorded `sourcesContent` no longer 
 on disk. `pnpm dist:check` runs the same freshness check as a standalone script, and
 `tools/packed-e2e.ts` applies it before packing the tarballs. Resolution for public-surface suites
 stays through the exports map, so the gate is freshness rather than an alias to source.
+
+A test verifies behaviour or a public contract, never repository text. Static invariants belong to
+the static toolchain — `pnpm lint`, `pnpm typecheck`, `pnpm architecture:check`, `pnpm deadcode:check`
+— and documentation accuracy to `pnpm docs:check` (relative links, images, heading anchors, the
+generated pages, the cases a documenting page states, and the shipped package READMEs) and
+`pnpm docs:snippets:check` (every documented snippet compiles against the packed
+tarballs and the README quickstart prints its documented line). A suite that reads a guide, scrapes a
+threshold or table out of Markdown, or scans sources for a naming or style convention is a meta-test:
+rewording the page turns it red while deleting the behaviour it claims to protect leaves it green,
+and the tool that already reads those bytes owns the check.

@@ -258,13 +258,34 @@ describe('the authoring format is chosen by extension', () => {
     expect(documentFormatOf('schema')).toBe('json');
   });
 
-  it('compiles the getting-started page’s YAML fence', () => {
-    const page = read('../../../../docs/authoring/getting-started.md');
-    const fence = page.match(/```yaml\n([\s\S]*?)```/)?.[1];
-    if (fence === undefined) throw new Error('the getting-started page has no YAML example');
-    expect(fence).toContain('#');
+  it('compiles a YAML document carrying comments', () => {
+    // The authoring spelling the getting-started page shows: a comment beside the members a
+    // reader edits, compiled through the same restriction walk as the equivalent JSON.
+    const fence = [
+      '# The smallest form: one field, one message, one rule.',
+      'schemaId: smallest',
+      'schemaVersion: 1',
+      'exprVersion: 1',
+      'fields:',
+      '  - fieldId: f_note # the only field',
+      '    primitive: string',
+      '    control: text',
+      'messages:',
+      '  validate.note:',
+      '    en: The note is longer than 200 characters.',
+      'rules:',
+      '  - ruleId: r_note_length',
+      '    kind: validate',
+      '    scope: field',
+      '    fieldId: f_note',
+      '    severity: block',
+      '    evaluateOn: client',
+      '    messageKey: validate.note',
+      '    expr: len(f_note) <= 200',
+    ].join('\n');
     const result = compileYaml(fence);
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
     expect(result.schema.schemaId).toBe('smallest');
+    expect(result.schema.fields.map((field) => field.fieldId)).toEqual(['f_note']);
   });
 });

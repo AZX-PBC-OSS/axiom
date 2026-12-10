@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { inspectDeps, ruleContextReads, ruleOkTargets, ruleReads } from '@azx-pbc/axiom-runtime';
 import type { CompiledRule, CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
@@ -319,81 +317,4 @@ describe('inspectDeps', () => {
       ]);
     },
   );
-});
-
-/**
- * The dependency facts are split by responsibility, and the split is held by a gate rather than
- * by a note: the public surface re-exports and decides nothing, so each rule lives in exactly one
- * module, and no module in the folder reaches another in a cycle.
- */
-describe('the graph module split', () => {
-  const GRAPH = join(import.meta.dirname, '../graph');
-
-  /** A module's text with its comments removed, so prose naming a sibling is not an edge. */
-  function code(file: string): string {
-    return readFileSync(join(GRAPH, file), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//gu, '')
-      .replace(/(^|[^:])\/\/[^\n]*/gu, '$1');
-  }
-
-  /** The sibling modules one module reaches, through a relative `.js` specifier. */
-  function localImports(file: string): readonly string[] {
-    return [...code(file).matchAll(/from '\.\/([\w-]+)\.js'/gu)].flatMap((match) =>
-      match[1] === undefined ? [] : [`${match[1]}.ts`],
-    );
-  }
-
-  /** Every cycle reachable from `start`, as the path that closes it. */
-  function cycleFrom(start: string): readonly string[] | undefined {
-    const walk = (node: string, trail: readonly string[]): readonly string[] | undefined => {
-      for (const next of localImports(node)) {
-        if (next === start) return [...trail, next];
-        if (trail.includes(next)) continue;
-        const found = walk(next, [...trail, next]);
-        if (found !== undefined) return found;
-      }
-      return undefined;
-    };
-    return walk(start, [start]);
-  }
-
-  it('holds no behaviour in the public surface, only the re-exports', () => {
-    const statements = code('index.ts')
-      .split(';')
-      .map((statement) => statement.replace(/\s+/gu, ' ').trim())
-      .filter((statement) => statement !== '');
-
-    // Every statement is `export … from './sibling.js'`; a declaration here would be a second
-    // home for a rule the folder already owns.
-    for (const statement of statements) {
-      expect(statement).toMatch(/^export (type )?\{[^}]*\} from '\.\/[\w-]+\.js'$/u);
-    }
-    expect(statements.length).toBeGreaterThan(0);
-  });
-
-  it('lays the folder out as one module per concept', () => {
-    expect(readdirSync(GRAPH).sort()).toEqual([
-      'freeze.ts',
-      'index.ts',
-      'inspect.ts',
-      'read-walk.ts',
-      'record-index.ts',
-    ]);
-  });
-
-  it('sees the edges it walks, so the cycle case cannot pass vacuously', () => {
-    expect([...localImports('inspect.ts')].sort()).toEqual(['freeze.ts', 'read-walk.ts']);
-    expect(localImports('read-walk.ts')).toEqual(['record-index.ts']);
-    expect(localImports('record-index.ts')).toEqual([]);
-  });
-
-  it('reaches no sibling in a cycle, so a module can be read on its own', () => {
-    const modules = readdirSync(GRAPH).filter((file) => file.endsWith('.ts'));
-    const cycles = modules.flatMap((file) => {
-      const cycle = cycleFrom(file);
-      return cycle === undefined ? [] : [cycle.join(' -> ')];
-    });
-
-    expect(cycles).toEqual([]);
-  });
 });

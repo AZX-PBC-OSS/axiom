@@ -13,7 +13,7 @@ import { formElement } from './fixtures.js';
  * mutation — and excludes only style, layout and paint, which a DOM-free or jsdom root does not
  * perform.
  */
-export function mountFormInDom(controlCount: number): string {
+export function mountFormInDom(controlCount: number): void {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -21,7 +21,6 @@ export function mountFormInDom(controlCount: number): string {
     flushSync(() => {
       root.render(formElement(controlCount));
     });
-    return container.innerHTML;
   } finally {
     flushSync(() => {
       root.unmount();

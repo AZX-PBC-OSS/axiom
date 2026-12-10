@@ -6,8 +6,8 @@
  * being read from `package.json` because the runtime ships to browsers and Hermes: neither has a
  * filesystem to read a manifest from, and a build-time define would make the published tarball's
  * version depend on which bundler assembled it. The value is kept equal to all eight manifests by
- * release-please's generic `extra-files` updater (the `x-release-please-version` marker below) and
- * is asserted by `test/release/manifest-lockstep.test.ts`.
+ * release-please's generic `extra-files` updater (the `x-release-please-version` marker below), and
+ * `tools/release-preflight.ts` refuses a release whose constant disagrees with the tag.
  *
  * `compareVersions` is hand-rolled rather than delegating to `semver`, which is a root
  * devDependency: the runtime's device bundle may not grow a dependency that is not already one of

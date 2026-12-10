@@ -263,9 +263,9 @@ export interface HermesBuild {
  * The manifest is the registry, so the bundle cannot quietly run a different corpus than the
  * oracle verified: a vector added to it appears here, and one the manifest does not list is
  * rejected before the bundle is built. The one exclusion is a vector whose report resolved a
- * host table, which a bundle carrying no store cannot reproduce; `test/corpus/vector-parity.test.ts`
- * pins that set, so a further such vector fails a gate instead of disappearing from the device
- * leg unnoticed.
+ * host table, which a bundle carrying no store cannot reproduce; `pnpm corpus:manifest:check`
+ * requires every such vector to be a `hand` derivation, so the corpus states why the oracle does
+ * not derive it either.
  */
 async function readCorpusVectors(root: string): Promise<readonly CorpusCase[]> {
   const manifest = await readCorpusManifest(root);

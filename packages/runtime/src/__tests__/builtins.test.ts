@@ -59,6 +59,14 @@ describe('walking-skeleton builtin registry', () => {
     );
   });
 
+  it('answers no operator the callable registry does not declare', () => {
+    // `applyBuiltin` is reached from a compiled `call` node, whose `op` the compiler admits only
+    // from the built-in registry. A name the evaluator answers and that registry does not declare
+    // is therefore a call no document may write and no reference page can describe.
+    const declared = new Set<string>(BUILTIN_OPERATORS);
+    expect(IMPLEMENTED_OPERATORS.filter((name) => !declared.has(name))).toEqual([]);
+  });
+
   it('agrees with every operator enum in the closed metaschema', () => {
     // The metaschema duplicates the operator vocabulary so a document can be validated
     // without the runtime. These three assertions are the drift gate for that duplicate:

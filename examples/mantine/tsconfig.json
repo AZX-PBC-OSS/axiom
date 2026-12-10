@@ -4,6 +4,10 @@
   "compilerOptions": {
     "composite": true,
     "noEmit": true,
+    // `verify-bundle` runs under Node's type stripping, which resolves the `.ts` sibling exactly
+    // as written; the flag is the pair to that spelling and is legal because this project emits
+    // nothing.
+    "allowImportingTsExtensions": true,
     "isolatedDeclarations": false,
     "module": "preserve",
     "moduleResolution": "bundler",
@@ -12,5 +16,11 @@
     "types": ["node"],
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "bundle-policy.ts",
+    "verify-bundle.ts",
+    "vite.config.ts"
+  ]
 }

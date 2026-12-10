@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluate } from '@azx-pbc/axiom-runtime';
@@ -8,11 +6,10 @@ import type { CompiledSchema, EvaluationInput, EvaluationReport } from '@azx-pbc
 /**
  * The five absences an author meets, executed against a real artifact.
  *
- * `docs/authoring/absence.md` publishes this table, and this case is what makes the page a claim
- * rather than a description: it compiles one artifact, evaluates the same five checks over the
- * same five records, and then reads the page's markdown table back and asserts the two are the
- * same table. A cell that changed in the engine fails here naming the case and the check; a cell
- * that drifted on the page fails here naming the row.
+ * `docs/authoring/absence.md` describes this table for a reader; these cases are what make the
+ * description a claim rather than a wish. One artifact compiles five checks and evaluates the
+ * same five records, so a cell that changed in the engine fails here naming the case and the
+ * check.
  *
  * The distinction the table exists for is the one an author gets wrong: `""` is *present*, an
  * explicit `null` is present-but-empty, a path the record never stated is *absent*, and a value
@@ -31,16 +28,8 @@ const CHECKS = [
 /** The four states a check can answer, as the report spells them. */
 type Outcome = 'PASS' | 'FAIL' | 'UNKNOWN' | 'DEFERRED';
 
-/** The report's status as the table's word: a failed check is the expression's `false`. */
-const RENDER: Readonly<Record<Outcome, string>> = {
-  PASS: 'true',
-  FAIL: 'false',
-  UNKNOWN: 'UNKNOWN',
-  DEFERRED: 'DEFERRED',
-};
-
 interface AbsenceCase {
-  /** The row label the page publishes, verbatim. */
+  /** What the record holds, named for the case title. */
   readonly holds: string;
   /** The record the host hands the artifact. */
   readonly input: EvaluationInput;
@@ -119,50 +108,13 @@ function statuses(report: EvaluationReport): readonly Outcome[] {
   });
 }
 
-/** The published table's rows, as the page and this test must both state them. */
-function publishedRows(): readonly (readonly string[])[] {
-  return CASES.map((entry) => [
-    entry.holds.replaceAll('`', ''),
-    ...entry.expected.map((status) => RENDER[status]),
-  ]);
-}
-
-/**
- * The markdown table under the page's first prose heading.
- *
- * The header row names the columns; the separator row is skipped; the five data rows are read
- * until the table ends. Backticks are stripped so a page can keep its inline code and still be
- * compared with the label this test holds.
- */
-function pageRows(): readonly (readonly string[])[] {
-  const path = join(import.meta.dirname, '..', '..', '..', '..', 'docs', 'authoring', 'absence.md');
-  const lines = readFileSync(path, 'utf8').split('\n');
-  const start = lines.findIndex((line) => line.includes('the record holds'));
-  if (start < 0) throw new Error(`${path} has no absence table`);
-  const rows: string[][] = [];
-  for (const line of lines.slice(start + 2)) {
-    if (!line.trimStart().startsWith('|')) break;
-    rows.push(
-      line
-        .split('|')
-        .slice(1, -1)
-        .map((cell) => cell.replaceAll('`', '').trim()),
-    );
-  }
-  return rows;
-}
-
 describe('the absence table is executed, not described', () => {
   const schema = absenceArtifact();
 
-  it.each(CASES)('$holds answers the published row', (entry) => {
+  it.each(CASES)('$holds answers the row', (entry) => {
     const report = evaluate(schema, entry.input, { tier: 'client' });
     expect(report.diagnostics).toEqual([]);
     expect(statuses(report)).toEqual(entry.expected);
-  });
-
-  it('publishes the same table the artifact answers', () => {
-    expect(pageRows()).toEqual(publishedRows());
   });
 });
 

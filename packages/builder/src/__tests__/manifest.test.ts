@@ -7,12 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 /**
  * The leaf package's perimeter, proven from the manifest and the tarball.
  *
- * The builder is the fourth lockstep package, and its contract is its boundary: one export map
- * with `types` first and the browser condition before `default`, no `react-native` condition (it
- * renders nothing), no React dependency, exactly the compiler and the runtime beneath it, and a
- * tarball that carries `dist` and no build metadata. `pnpm packages:check` proves the manifest
- * with publint and attw; this case proves the facts those tools do not state, and that the packed
- * declarations reach neither React nor a Node built-in.
+ * The builder's contract is its boundary: one export map with `types` first and the browser
+ * condition before `default`, no `react-native` condition (it renders nothing), and a tarball that
+ * carries `dist` and no build metadata. The dependency edges and the `sideEffects` shape are
+ * `tools/check-layer-manifests.ts`'s; `pnpm packages:check` proves the manifest with publint and
+ * attw. This case proves the facts those gates do not state, and that the packed declarations
+ * reach neither React nor a Node built-in.
  */
 
 const packageRoot = join(import.meta.dirname, '..', '..');
@@ -32,13 +32,9 @@ interface Manifest {
   readonly name: string;
   readonly version: string;
   readonly license: string;
-  readonly sideEffects: boolean;
   readonly type: string;
   readonly files: readonly string[];
   readonly exports: Readonly<Record<string, string | Readonly<Record<string, string>>>>;
-  readonly dependencies: Readonly<Record<string, string>>;
-  readonly peerDependencies?: Readonly<Record<string, string>>;
-  readonly scripts: Readonly<Record<string, string>>;
 }
 
 function manifestOf(name: string): Manifest {
@@ -136,7 +132,6 @@ describe('the builder package perimeter', () => {
     for (const sibling of siblings.slice(1)) expect(manifest.version).toBe(sibling.version);
     expect(manifest.license).toBe('MIT');
     expect(manifest.type).toBe('module');
-    expect(manifest.sideEffects).toBe(false);
     expect(manifest.files).toEqual(['dist', 'LICENSE']);
   });
 
@@ -155,15 +150,6 @@ describe('the builder package perimeter', () => {
     // package specifier rather than guessing an install path.
     expect(manifest.exports['./package.json']).toBe('./package.json');
     expect(JSON.stringify(manifest.exports)).not.toContain('react-native');
-  });
-
-  it('depends on the compiler and the runtime and nothing else', () => {
-    expect(manifest.dependencies).toEqual({
-      '@azx-pbc/axiom-compiler': 'workspace:*',
-      '@azx-pbc/axiom-runtime': 'workspace:*',
-    });
-    expect(manifest.peerDependencies).toBeUndefined();
-    expect(manifest.scripts['check:publish']).toBe('publint && attw --pack . --profile esm-only');
   });
 
   it('packs its built surface and no build metadata', () => {

@@ -14,6 +14,6 @@ Every severity in `report.rich.json` is the runtime diagnostic catalogue's (see
 `packages/runtime/src/expr/diagnostics.ts`); the report contract test holds the pair together.
 
 The one report state no fixture carries is a gate that is not in force: `active: false` with no item
-verdicts. `spec/__tests__/metaschema-and-docs.test.ts` builds it from the fixture's own gate entry and
+verdicts. `spec/__tests__/metaschema.test.ts` builds it from the fixture's own gate entry and
 checks both arms of the contract — an inactive gate with items and an active gate without them are
 refused — so the branch is pinned where the fixture's illustrative story has no inactive gate to tell.

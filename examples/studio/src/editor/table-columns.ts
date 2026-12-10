@@ -5,6 +5,9 @@ import type {
   MemberFieldSpec,
 } from '@azx-pbc/axiom-builder';
 import type { GeneratedNames } from '../copy.js';
+import type { TableColumnType } from './column-types.js';
+
+export type { TableColumnType } from './column-types.js';
 
 /**
  * The vocabulary a table of rows is authored with.
@@ -16,9 +19,6 @@ import type { GeneratedNames } from '../copy.js';
  * control with no domain, a signature with no coverage) is not offered, because a column's
  * domain is the author's and this sheet is where it is stated.
  */
-
-/** One column kind an author can choose. */
-export type TableColumnType = 'text' | 'number' | 'money' | 'date' | 'boolean';
 
 /** One column while it is being authored, before the store has minted its id. */
 export interface TableColumnDraft {

@@ -30,47 +30,31 @@ Nothing in `src/` imports an Axiom component, an Axiom CSS class or an Axiom the
 ```sh
 pnpm --dir examples/mantine run dev
 pnpm --dir examples/mantine run build
-pnpm exec vitest run examples/mantine test/packaging/custom-ui-independence.test.ts
+pnpm --dir examples/mantine run verify-bundle
+pnpm exec vitest run examples/mantine
 pnpm exec tsc -b examples/mantine
 pnpm exec oxlint examples/mantine --deny-warnings
 ```
 
-The packaging case builds the page into a scratch directory, reads the emitted bytes and fails if
-the host's independence is not what this README states. The example's own suite drives the
-controls by role and accessible name in jsdom: no test reads a store or calls a hook directly.
+The bundle proof builds the page into a scratch directory, reads the emitted bytes and the
+bundler's module graph, and fails if the host's independence is not what this README states. The
+example's own suite drives the controls by role and accessible name in jsdom: no test reads a
+store or calls a hook directly.
 
 ## The bundle proof
 
-`test/packaging/custom-ui-independence.test.ts` asserts three facts:
+`pnpm --dir examples/mantine run verify-bundle` (`verify-bundle.ts`) runs a production Vite build
+into a scratch directory outside the repository, removes it on every exit path, and asserts:
 
-1. **The manifest.** `examples/mantine/package.json` declares `@azx-pbc/axiom-react` and
-   `@azx-pbc/axiom-runtime`, and none of `@azx-pbc/axiom-form-builder`, `@azx-pbc/axiom-ui`,
-   `@azx-pbc/axiom-web`, `@azx-pbc/example-shared`, any `@radix-ui/*` package or
-   `lucide-react`.
-2. **The bytes.** A production `vite build` into a temp output directory emits JavaScript and
-   CSS whose text names no `radix`, no `lucide`, no `axiom-form-builder` and no `--ax-` theme
-   token.
-3. **The module graph.** Every `@azx-pbc/` marker in the bundle, and every Axiom file the
-   bundler's module map read, is `axiom-react` or `axiom-runtime`.
+1. **The module graph.** Rollup's `chunk.modules` — the bundler's own list of every module it
+   read, which a minifier cannot drop — carries only `@azx-pbc/axiom-react` and
+   `@azx-pbc/axiom-runtime` among the Axiom packages.
+2. **The bytes.** The emitted JavaScript and CSS name no `axiom-form-builder`, no
+   `@azx-pbc/axiom-web` and no `--ax-` theme token, and the build emitted both JavaScript and CSS.
 
-The case reports the size it measured rather than asserting it: the number moves with Mantine's
-own release, and the contract is that Axiom contributes no CSS and no components to it. Measured
-on the committed artifact with Vite 8.3.8 and Mantine 9.8.2:
-
-| Asset        | Files | Size        | gzip        |
-| ------------ | ----- | ----------- | ----------- |
-| JavaScript   | 1     | 1,106,969 B | 325,358 B   |
-| CSS          | 1     | 284,619 B   | 40,525 B    |
-| `index.html` | 1     | 403 B       | 287 B (CLI) |
-
-The JavaScript carries React 19, Mantine, `dayjs`, the two headless Axiom packages and the
-committed artifact. The CSS is Mantine's component sheet; Axiom contributes no bytes. The CLI
-build emits the same 1,106,969-byte JavaScript and 284,619-byte CSS; its reporter rounds them to
-`1,106.96 kB` / `284.61 kB` and estimates the gzip sizes at `328.38 kB` / `40.29 kB`. The byte
-counts above are the packaging test's own measurement and gzip.
-
-The test's programmatic build states `NODE_ENV=production` itself: a Vitest process is `test`,
-and a development React build would make the number a different measurement.
+`examples/mantine/package.json` declares the two headless packages and nothing from Axiom's UI
+layer; `pnpm architecture:check` holds those Axiom edges to the layer policy, and the bundle proof
+refuses Radix or Lucide modules in the module graph even when the minified bytes never name them.
 
 ## The app on one screen
 

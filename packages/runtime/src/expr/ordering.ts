@@ -7,7 +7,7 @@ import {
   sameWireValue,
   wireMembers,
 } from '../model/values.js';
-import type { RuntimeValue } from './builtins.js';
+import type { RuntimeValue } from './runtime-value.js';
 import { asDecimalString, compareDecimalTexts } from './decimal.js';
 import { compareDurations } from '../model/duration.js';
 import { compareMoney, toMoneyValue } from './money.js';
@@ -39,11 +39,6 @@ export interface DomainedValue {
    * the domain their producer attached rather than fall back to structural equality.
    */
   readonly elementDomains?: readonly (LiteralDomain | undefined)[];
-}
-
-/** A value with no stated domain, for a caller that holds only the value. */
-export function domained(value: RuntimeValue): DomainedValue {
-  return { value, domain: undefined };
 }
 
 /** Whether one stated domain is the numeric pair `integer`/`decimal`. */

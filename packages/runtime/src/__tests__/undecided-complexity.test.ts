@@ -29,7 +29,10 @@ import type { CompiledSchema, EvaluationInput, ExprNode } from '@azx-pbc/axiom-r
  * The bound below is a blow-up guard, not a latency target: it sits ~17× above the healthy time
  * for the same record and every row count in the range, so a linear implementation clears it by a
  * wide margin on a loaded runner while the quadratic one misses it by 3×. The control case is the
- * same record with a held member, which is the measurement the bound was chosen from.
+ * same record with a held member, which is the measurement the bound was chosen from. It is
+ * charged in CPU milliseconds of this thread (`process.threadCpuUsage()`), so a runner that
+ * oversubscribes the core makes the case wait without charging the wait to the fold: the property
+ * is the work the derivation does, not the latency it sees.
  */
 
 const ROWS = 20_000;
@@ -110,22 +113,25 @@ function form(member: string): {
   };
 }
 
-function deriveMilliseconds(member: string): number {
+function deriveCpuMillis(member: string): number {
   const { compiled, input } = form(member);
-  const started = performance.now();
+  const started = process.threadCpuUsage();
   const state = describeFormState(compiled, input);
-  const elapsed = performance.now() - started;
-  // Both records keep every row, so a slowdown is never a short-circuit.
+  const spent = process.threadCpuUsage(started);
+  // Both records keep every row, so a slowdown is never a short-circuit, and the CPU figure is
+  // what the case asserts on: a measurement that read no time would clear the bound vacuously.
   expect(state.fields.length).toBeGreaterThan(0);
-  return elapsed;
+  const millis = (spent.user + spent.system) / 1000;
+  expect(millis).toBeGreaterThan(0);
+  return millis;
 }
 
 describe('an item rule over a large array derives readiness in linear time', () => {
   it('is fast when the member the rule reads is held', () => {
-    expect(deriveMilliseconds('f_qty')).toBeLessThan(5_000);
+    expect(deriveCpuMillis('f_qty')).toBeLessThan(5_000);
   }, 120_000);
 
   it('is fast when the member the rule reads is absent and a binding is recorded per row', () => {
-    expect(deriveMilliseconds('f_missing')).toBeLessThan(5_000);
+    expect(deriveCpuMillis('f_missing')).toBeLessThan(5_000);
   }, 120_000);
 });

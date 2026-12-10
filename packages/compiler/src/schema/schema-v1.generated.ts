@@ -4,7 +4,7 @@
 // added or renamed metaschema that was not regenerated fails it.
 //
 // Formatters and code linters are pointed away from this file (see biome.jsonc and
-// .oxlintrc.json): it is the metaschemas' own JSON Schema text, whose keywords such as
+// oxlint.config.ts): it is the metaschemas' own JSON Schema text, whose keywords such as
 // `if`/`then` are data rather than code. Type checking and the sync tests still cover it.
 
 import type { Schema } from '@cfworker/json-schema';

@@ -6,8 +6,8 @@ without a command beside it does not belong here.
 
 Measured on macOS (Apple M4 Max), Node 26, `pnpm` workspace, against the tree described under
 "Source of truth" below. Where an earlier number in a lane report disagrees with this page, this
-page is the later run. Every row below was run against that tree, in the order the ladder states,
-and each row reports the exit code it returned.
+page is the later run. Except where a row explicitly says its current run is incomplete, every row
+below was run against that tree, in the order the ladder states, and reports the exit code returned.
 
 ## Source of truth
 
@@ -24,36 +24,43 @@ build could have diverged from. That is the rule every other package already fol
 
 ## Gates
 
-| Command                                                | Exit | Result                                                                                  |
-| ------------------------------------------------------ | ---- | --------------------------------------------------------------------------------------- |
-| `pnpm typecheck`                                       | 0    | `tsc -b`, every package and example                                                     |
-| `pnpm lint`                                            | 0    | oxlint, `--deny-warnings`, type-aware                                                   |
-| `pnpm format:check`                                    | 0    | biome, whole repository                                                                 |
-| `pnpm dist:check`                                      | 0    | 8 built packages match their sources                                                    |
-| `pnpm test`                                            | 0    | root Vitest suite plus mounted native lane                                              |
-| `pnpm coverage`                                        | 0    | see the coverage block below                                                            |
-| `pnpm mutation`                                        | 0    | 149 mutants across 3 expression modules, 143 killed (95.97% total, break 95.9)          |
-| `pnpm deadcode:check`                                  | 0    | knip reports nothing                                                                    |
-| `pnpm metaschema:check`                                | 0    | generated schema and members modules match the spec byte for byte                       |
-| `pnpm docs:check`                                      | 0    | generated pages, 223 expression and 90 schema examples, 50 integration snippets         |
-| `pnpm expr-lock:check`                                 | 0    | all 266 sealed v1 answers unchanged                                                     |
-| `pnpm corpus:answers --check`                          | 0    | 267 artifacts and 266 vectors match this build                                          |
-| `python3 spec/corpus/tools/compute_golden_hash.py`     | 0    | 195 of 266 manifest vectors reproduced independently                                    |
-| `pnpm fuzz`                                            | 0    | 7 expression cases at 100,000 runs, 27 systematic cases at 10,000 runs                  |
-| `pnpm size:check`                                      | 0    | all 26 shipped-bytes doors inside their +3% seeds                                       |
-| `pnpm packages:check`                                  | 0    | publint and attw green on all eight packages                                            |
-| `pnpm --dir examples/studio build`                     | 0    | the Studio bundle builds                                                                |
-| `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`      | 0    | the Web bundle with external maps                                                       |
-| `pnpm --dir examples/web run verify-bundle`            | 0    | maps checked, packages allowed, no forbidden marker, eight screens carried              |
-| `pnpm --dir examples/web build`                        | 0    | the shipping bundle, map-free (`find dist -name '*.map'` prints nothing)                |
-| `pnpm --dir examples/mobile-rn-expo run export`        | 0    | iOS and Android Hermes bundles exported                                                 |
-| `pnpm --dir examples/mobile-rn-expo run export:verify` | 0    | the same export with `--source-maps external`                                           |
-| `pnpm --dir examples/mobile-rn-expo run verify-bundle` | 0    | maps checked, packages allowed, eight screens carried on both platforms                 |
-| `pnpm run storybook:build`                             | 0    | the built storybook                                                                     |
-| `pnpm run storybook:a11y`                              | 0    | 2 Playwright cases over every built story                                               |
-| `pnpm personas`                                        | 0    | 53 Playwright cases across the two served applications                                  |
-| `pnpm e2e`                                             | 0    | 137 Playwright cases over the built Web client and its API                              |
-| `pnpm e2e:packed`                                      | 0    | the packed consumer installs all eight tarballs, typechecks, builds, drives one journey |
+| Command                                                | Exit | Result                                                                                                                                                                                  |
+| ------------------------------------------------------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`                                       | 0    | `tsc -b`, every package and example                                                                                                                                                     |
+| `pnpm lint`                                            | 0    | oxlint, `--deny-warnings`, type-aware                                                                                                                                                   |
+| `pnpm architecture:check`                              | 0    | 8 packages and 8 examples match `tools/layer-policy.json`                                                                                                                               |
+| `pnpm side-effects:check`                              | 0    | 591 emitted modules are import-time silent; only the compiler's manifest-derived `bin` program is exempt                                                                                |
+| `pnpm arch:ladder`                                     | 0    | all five adoption-ladder consumer closures                                                                                                                                              |
+| `pnpm --dir examples/mantine run verify-bundle`        | 0    | both headless Axiom packages and no Axiom UI in the production module closure                                                                                                           |
+| `pnpm format:check`                                    | 0    | biome, whole repository                                                                                                                                                                 |
+| `pnpm dist:check`                                      | 0    | 8 built packages match their sources                                                                                                                                                    |
+| `pnpm test`                                            | 0    | root Vitest suite plus mounted native lane                                                                                                                                              |
+| `pnpm coverage`                                        | 0    | both passes: root 87.99 / 81.63 / 94.86 / 90.72 % and native 92.43 / 85.50 / 95.95 / 93.72 %, every floor met                                                                           |
+| `pnpm mutation`                                        | 0    | 149 mutants across 3 expression modules, 143 killed (95.97% total, break 95.9)                                                                                                          |
+| `pnpm deadcode:check`                                  | 0    | knip reports nothing                                                                                                                                                                    |
+| `pnpm dependencies:check`                              | 0    | 7 pinned dependencies resolve as verified and 1 forbidden name exists nowhere                                                                                                           |
+| `pnpm metaschema:check`                                | 0    | generated schema and members modules match the spec byte for byte                                                                                                                       |
+| `pnpm docs:check`                                      | 0    | generated pages, 223 expression and 90 schema examples, every embedded page case, 72 snippets, 203 pages of links, every shipped README's links, account, Node range and door inventory |
+| `pnpm docs:snippets:check`                             | 0    | 72 documented snippets compiled against 8 packed tarballs; quickstart printed `PASS PASS section`                                                                                       |
+| `pnpm expr-lock:check`                                 | 0    | all 267 sealed v1 answers unchanged                                                                                                                                                     |
+| `pnpm corpus:answers --check`                          | 0    | 268 artifacts and 267 vectors match this build                                                                                                                                          |
+| `pnpm corpus:manifest:check`                           | 0    | every vector registered with its provenance and witness, every vocabulary member witnessed, every fixture complete                                                                      |
+| `python3 spec/corpus/tools/compute_golden_hash.py`     | 0    | 196 of 267 manifest vectors reproduced independently                                                                                                                                    |
+| `pnpm fuzz`                                            | 0    | 7 expression cases at 100,000 runs, 27 systematic cases at 10,000 runs                                                                                                                  |
+| `pnpm size:check`                                      | 0    | all 26 shipped-bytes doors inside their +3% seeds                                                                                                                                       |
+| `pnpm packages:check`                                  | 0    | publint and attw green on all eight packages                                                                                                                                            |
+| `pnpm --dir examples/studio build`                     | 0    | the Studio bundle builds                                                                                                                                                                |
+| `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`      | 0    | the Web bundle with external maps                                                                                                                                                       |
+| `pnpm --dir examples/web run verify-bundle`            | 0    | maps checked, packages allowed, no forbidden marker, eight screens carried                                                                                                              |
+| `pnpm --dir examples/web build`                        | 0    | the shipping bundle, map-free (`find dist -name '*.map'` prints nothing)                                                                                                                |
+| `pnpm --dir examples/mobile-rn-expo run export`        | 0    | iOS and Android Hermes bundles exported                                                                                                                                                 |
+| `pnpm --dir examples/mobile-rn-expo run export:verify` | 0    | the same export with `--source-maps external`                                                                                                                                           |
+| `pnpm --dir examples/mobile-rn-expo run verify-bundle` | 0    | maps checked, packages allowed, eight screens carried on both platforms                                                                                                                 |
+| `pnpm run storybook:build`                             | 0    | the built storybook                                                                                                                                                                     |
+| `pnpm run storybook:a11y`                              | 0    | 2 Playwright cases over every built story                                                                                                                                               |
+| `pnpm personas`                                        | 0    | 53 Playwright cases across the two served applications                                                                                                                                  |
+| `pnpm e2e`                                             | 0    | 137 Playwright cases over the built Web client and its API                                                                                                                              |
+| `pnpm e2e:packed`                                      | 0    | the packed consumer installs all eight tarballs, typechecks, builds, drives one journey                                                                                                 |
 
 The order matters for two of them, and both were run as the workflow runs them. The Web
 verification reads source maps, and `examples/web/vite.config.ts` emits them only when
@@ -65,42 +72,54 @@ plain `export` fails with "carries no adjacent source map". The lane is therefor
 `.github/workflows/ci.yml` runs the last two. That failure was observed, and it is the gate
 working: an unmapped Hermes bundle is an absence claim nobody can check.
 
-The full-suite block from the last complete run, as printed:
+The full-suite block from the last complete run, as printed (the file and case counts move as
+suites are added or retired; the exit code is the claim):
 
 ```
- Test Files  892 passed (892)
-      Tests  18425 passed (18425)
+ Test Files  925 passed (925)
+      Tests  20495 passed (20495)
 ```
 
 The native lane runs after it, as `pnpm test` does:
 
 ```
- Test Files  8 passed (8)
-      Tests  140 passed (140)
+ Test Files  20 passed (20)
+      Tests  466 passed (466)
 ```
 
 Exit 0. The suite covers the runtime, compiler, React bindings, web renderer, native renderer,
 builder, form-builder, umbrella composition, all eight packages' packaging gates, the corpus, the
 security and robustness suites and the example applications.
 
-The coverage baseline measured on the 0.0.1 release tree (2026-11-28) and enforced by
-`vitest.config.ts` and `examples/mobile-rn-expo/vitest.config.mts`:
+The coverage measurement of record, printed by `pnpm coverage` on this tree, which
+`vitest.config.ts` and `examples/mobile-rn-expo/vitest.config.mts` enforce. Every row is that run:
+the root pass measured 925 files / 20,495 cases and the device lane 20 files / 466 cases, both
+exited 0, and each row below is that run's own report (the two lanes' summaries as printed, and the
+three per-package rows from the root pass's `coverage/lcov.info`). `package.json`'s `coverage`
+script invokes Vitest with default worker parallelism (matching CI's coverage lanes; the device
+lane runs serially via `fileParallelism: false`). Wall-clock duration still varies with host load
+(419.6 s / 55.4 s near idle vs. 971.5 s / 154.3 s under load on the same tree with identical
+percentages), and both stay well inside the 1800 s the release gate allows:
 
 | Scope                      | Statements | Branches | Functions | Lines  | Enforced floor (L / F / B / S) |
 | -------------------------- | ---------- | -------- | --------- | ------ | ------------------------------ |
-| Global (root pass)         | 87.57%     | 81.22%   | 94.50%    | 90.32% | 88.5 / 92.8 / 80.3 / 85.8      |
-| Native component lane      | 82.10%     | 73.12%   | 90.00%    | 83.43% | 76.7 / 87.7 / 66.2 / 75.5      |
-| `packages/runtime/src/**`  |            | 85.15%   | 98.08%    | 93.63% | 93.0 / 97.0 / 84.0             |
-| `packages/compiler/src/**` |            | 76.30%   | 89.36%    | 85.25% | 83.7 / 87.8 / 74.8             |
-| `packages/builder/src/**`  |            | 84.61%   | 96.71%    | 93.33% | 91.8 / 95.2 / 83.1             |
+| Global (root pass)         | 87.99%     | 81.63%   | 94.86%    | 90.72% | 88.5 / 92.8 / 80.3 / 85.8      |
+| Native component lane      | 92.43%     | 85.50%   | 95.95%    | 93.72% | 92.2 / 94.4 / 83.6 / 91.0      |
+| `packages/runtime/src/**`  |            | 85.18%   | 98.29%    | 93.77% | 93.0 / 97.0 / 84.0             |
+| `packages/compiler/src/**` |            | 75.03%   | 87.95%    | 84.19% | 83.7 / 87.8 / 74.8             |
+| `packages/builder/src/**`  |            | 86.43%   | 97.33%    | 94.36% | 91.8 / 95.2 / 83.1             |
 
 `pnpm coverage` runs a second pass immediately after the root pass (`examples/mobile-rn-expo/vitest.config.mts`)
-to measure the React Native component modules of `@azx-pbc/axiom-native` (`configurator.js`,
-`controls.js`, `fields.js`, `host.js`, `input-chain.js`, `theme.js`, `render/layout.js`, and
-`render/tree.js`), while pure native modules (`copy.js`, `render/native.js`) are measured in the
-root pass. The counters move by a few units between runs because the suite shuffles cases and the
-property tests draw fresh values; floors sit at least 1.5 points below the measured baseline
-(never lowered where an earlier floor was tighter).
+to measure the React Native component modules of `@azx-pbc/axiom-native` (`capture.js`,
+`configurator.js`, `controls.js`, `display.js`, `fields.js`, `host.js`, `input-chain.js`,
+`theme.js`, `render/layout.js`, `render/tree.js`, and `render/viewport.js`), while pure native
+modules (`copy.js`, `timeslot.js`, `render/native.js`) are measured in the root pass. The module
+set is `tools/native-coverage.ts`, which both configurations read, so the root lane's exclusions
+and the device lane's inclusions cannot drift apart. The counters move by a few units between runs
+because the suite shuffles cases and the property tests draw fresh values; every floor sits where
+`vitest.config.ts` states it — at least 1.5 points under the 0.0.1 release baseline it was derived
+from, never lowered where an earlier floor was tighter — and every row above clears it. The
+tightest is the compiler's functions floor, 0.15 points below this run's measurement.
 
 Bounded mutation testing (`pnpm mutation`, `stryker.config.mjs`) measures 149 mutants across
 `packages/runtime/src/expr/direction.ts` (90.91% total / 95.24% covered),
@@ -111,15 +130,16 @@ no-coverage for 95.97% total / 96.62% covered against `thresholds.break: 95.9`.
 ## Conformance
 
 - **Sealed answers.** `spec/release/expr-v1-answers.json` holds one expected report per vector.
-  It names 266 answers over 266 vectors, with 21 rebaselines and 12 removals, and
+  It names 267 answers over 267 vectors, with 22 rebaselines and 12 removals, and
   `pnpm expr-lock:check` prints "every sealed v1 answer is unchanged". `test/corpus/` proves every
   sealed answer reproduces from its committed artifact and that no rebaseline names a key the base
   lock does not hold.
-- **Independent oracle.** The Python implementation shares no code with the engine. 195 of 266
+- **Independent oracle.** The Python implementation shares no code with the engine. 196 of 267
   vectors are derived from their clauses alone; the other 71 are recorded with another provenance
-  and their reason, so the count is a floor rather than a claim about all 266. The vectors whose
-  report resolves a host table are `hand` derivations listed in `HOST_STORE_VECTORS`, and the
-  runtime reproduces all 266 through each fixture's own `dataset.json`.
+  and their reason, so the count is a floor rather than a claim about all 267. A vector whose
+  report resolves a host table is a `hand` derivation — `pnpm corpus:manifest:check` refuses any
+  other provenance for one, because the oracle models no store — and the runtime reproduces all 267
+  through each fixture's own `dataset.json`.
 - **Determinism.** The same artifact, record and environment produce a byte-identical report and
   `reportHash` in a second process (`test/robustness/evaluation-metamorphic.test.ts`), which is
   what lets a server re-evaluate a body instead of trusting it.
@@ -149,12 +169,14 @@ be the existence oracle `[ACCESS-1.3.3]` refuses.
 
 ## Language surface
 
-- 88 built-in operators, each with a reference page, a vector and (for the 195 above) an
+- 88 built-in operators, each with a reference page, a vector and (for the 196 above) an
   independent derivation. `docs:check` regenerates every reference page and the diagnostics
-  catalogue from the registries, re-executes 223 expression and 90 schema documented examples and
-  checks that 50 integration snippets are current; it fails if a page drifts from them by one byte.
-  `test/integration-docs.test.ts`, inside `pnpm test`, packs all eight packages and compiles
-  every snippet against them.
+  catalogue from the registries, re-executes 223 expression and 90 schema documented examples,
+  checks that 72 documented snippets are current, and resolves every relative link, image and
+  heading anchor across 203 pages; it fails if a page drifts from the registries by one byte.
+  `pnpm docs:snippets:check`, in its own CI lane, packs all eight packages and compiles every
+  snippet against the packed declarations, then runs the README quickstart and asserts the line it
+  prints.
 - Budgets, each a refusal rather than an OOM: AST nodes per rule and per pass, comprehension
   elements with a nested ledger, and a decision ceiling of 500,000 measured at 301 B/decision
   (a 100,000-row, 2-rule audit is 200,000 decisions and 60.2 MB and passes; 500,001 rows refuses
@@ -233,7 +255,7 @@ The module closure graph, measured on the 0.0.1 release tree (`pnpm exec tsx too
 | `door-form-provider`         | 1.97 MiB  | 502.2 KiB |
 | `door-create-empty`          | 3.15 MiB  | 748.7 KiB |
 
-The five adoption-ladder consumers (`test/packaging/ladder.test.ts`, which verifies Vite module
+The five adoption-ladder consumers (`tools/check-ladder-bundles.ts`, which verifies Vite module
 isolation across levels while `.size-limit.ts` enforces per-door gzipped byte ceilings) were
 measured on the 0.0.1 release tree (2026-11-28); all five levels moved within +3.9% of seed #4:
 
@@ -251,8 +273,9 @@ previous seed: option availability decided once per record, the access-filtered 
 the nine copy catalogues with their country and date tables and the pickers that read them. L3 is
 the published reference renderer, so it carries L2's growth plus those tables, and that is the
 same movement `.size-limit.ts` records door by door for `web-root` and `react-root`. A host that
-takes the runtime alone pays for the runtime alone; `test/packaging/custom-ui-independence.test.ts`
-proves a Mantine app carries no Axiom UI bytes.
+takes the runtime alone pays for the runtime alone; `pnpm --dir examples/mantine run verify-bundle`
+proves a Mantine app reaches the headless runtime and the React bindings and no Axiom UI, read from
+Rollup's module closure rather than from text in the emitted bytes.
 
 ## The laptop configurator, scenario by scenario
 
@@ -294,7 +317,7 @@ axe with the WCAG 2.2 A and AA tag list. The offline requirement is measured in 
 ## Accessibility
 
 - axe: zero violations over the filler persona journey and over every built story, both green in
-  this ticket's runs (`pnpm personas`, `pnpm run storybook:a11y`).
+  the recorded runs (`pnpm personas`, `pnpm run storybook:a11y`).
 - A hand-written invariant axe cannot express: every `aria-describedby`, `aria-errormessage`,
   `aria-labelledby` and `aria-controls` in every admitted control resolves inside the rendered
   tree (`test/a11y/ids.test.tsx`). axe does not check `aria-controls` at all.
@@ -310,10 +333,10 @@ axe with the WCAG 2.2 A and AA tag list. The offline requirement is measured in 
 
 - `test/runtime-entry-split.test.ts` pins `REVIEWED_EXPORTS`, so a type added to the runtime's
   root entry is a deliberate edit rather than an accident.
-- `test/packaging/package-surface.test.ts` pins each package's published surface, its README
-  links and its size ceiling; `test/package-entry-surface.test.ts` pins the doors by name.
-- All four files are green, 53 cases, in this run. No export was added by this ticket: it
-  re-seeded a measurement and repaired the gates, so the reviewed lists are unchanged.
+- `test/packaging/package-surface.test.ts` pins each package's published surface and size ceiling;
+  `test/package-entry-surface.test.ts` pins the doors by name, and `pnpm docs:check` holds the
+  shipped README links to the tarball and manifest.
+- The reviewed export lists are unchanged by the measurement re-seeding and gate repairs.
 
 ## What a published tarball carries
 
@@ -321,7 +344,7 @@ axe with the WCAG 2.2 A and AA tag list. The offline requirement is measured in 
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Packages at one version                          | 8, `@azx-pbc/axiom-{runtime,compiler,react,builder,web,native,form-builder}` and `@azx-pbc/axiom` |
 | Author and licence                               | `AZX, PBC`, MIT, the holder named in `LICENSE`, on every manifest                                 |
-| README links that leave the tarball              | 0, because relative links are absolute repository URLs (`test/packaging/package-surface.test.ts`) |
+| README links that leave the tarball              | 0; relative links name a shipped file or use an absolute repository URL (`pnpm docs:check`)       |
 | Source maps                                      | 519 maps, 10.1 MiB raw / 2.6 MiB gzip, `sourcesContent` embedded; 5.3 MiB of JavaScript           |
 | Dependency advisories inside a published package | 0 (`pnpm audit --prod` reaches `minimatch` only through the private Expo example)                 |
 | Accepted advisories                              | 5, all dev- or example-only, named in `auditConfig.ignoreGhsas` and `SECURITY.md`                 |

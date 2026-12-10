@@ -46,11 +46,11 @@ Each package in detail:
 - **`@azx-pbc/axiom-form-builder`:** Authoring UI surfaces (rule editor and reference picker). Depends on `@azx-pbc/axiom-builder`, `@azx-pbc/axiom-compiler`, `@azx-pbc/axiom-runtime`, and peer `react`. Leaves the outer editor shell (tray, canvas, inspector rail) to your app's own design system.
 - **`@azx-pbc/axiom`:** Convenience umbrella re-exporting `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime`. Does not depend on `@azx-pbc/axiom-web`, the compiler, or authoring packages, so importing it never pulls build-time code into browser bundles.
 
-`test/packaging/import-graph.test.ts` enforces this graph by parsing every production `.ts` and `.tsx` file under `packages/*/src` (including type-only imports) and checking all `package.json` manifests. It also verifies in isolated Node child processes that `@azx-pbc/axiom-builder` dispatches commands when `react` is unresolvable and `@azx-pbc/axiom-form-builder` imports cleanly when `@azx-pbc/axiom-web` is unresolvable. Test files are excluded so package tests can compile fixture schemas at test time.
+`tools/layer-policy.json` states this graph once. `oxlint.config.ts` derives one `no-restricted-imports` rule per workspace from it, so a production `.ts`/`.tsx` source that imports a sibling beside or above its rung (including a type-only import) fails `pnpm lint`, and `tools/check-layer-manifests.ts` holds every `package.json` manifest to the same list so a declared-but-never-imported edge cannot reach a consumer. Package and client-example test files are excluded so their suites can compile fixture schemas and exercise internal modules at test time; Studio tests retain the application's public-entry boundary. `test/packaging/optional-peers.test.ts` adds the two facts a static graph cannot prove, in isolated Node child processes: `@azx-pbc/axiom-builder` dispatches commands when `react` is unresolvable, and `@azx-pbc/axiom-form-builder` imports cleanly when `@azx-pbc/axiom-web` is unresolvable.
 
 ## Bundle sizes and concepts per rung
 
-The table below summarizes the adoption ladder levels verified by `test/packaging/ladder.test.ts` against Vite builds of each executable sample on this page.
+The table below summarizes the adoption ladder levels verified by `tools/check-ladder-bundles.ts` (`pnpm arch:ladder`) against Vite builds of each executable sample on this page.
 
 | Level | Concepts to learn                                                                           | Out of scope at this level                                                 |
 | ----- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -238,19 +238,19 @@ You can also mix levels: adopt L3 or L4 for standard fields and drop down to L2 
 
 ## Automated verification
 
-`test/packaging/ladder.test.ts` enforces every claim on this page:
+`pnpm arch:ladder` (`tools/check-ladder-bundles.ts`) enforces every claim on this page:
 
-1. Extracts the `ladder-l0` through `ladder-l4` code fences directly from this file and builds each with Vite against the built `dist` exports.
-2. Inspects emitted bundles and source maps to confirm required modules are present and forbidden higher-level, build-time, or design-system modules are absent.
-3. Logs the measured size for each level during test runs (shipped-byte ceilings are enforced separately by `pnpm size:check`).
-4. Verifies L3 bundles the reference renderer without the compiler, and confirms L4 contains only runtime and React bindings.
+1. Reads the `ladder-l0` through `ladder-l4` samples by their stable ids from `spec/corpus/integration/snippets.json`, which `tools/extract-doc-snippets.ts` generates from the fences on this page, and builds each with Vite against the built `dist` exports.
+2. Reads Rollup's `chunk.modules` assembly record to confirm the required packages are present and every higher-level, build-time, or design-system package is absent, and reads the emitted bytes for `--ax-`/`--ui-` token text on the rungs that ship no reference renderer.
+3. Requires the composition rung's graph to reach the headless pair, so the umbrella's re-exports are real, and forbids the renderer, compiler, and authoring packages.
 
-Manifest edges are separately checked by `test/packaging/layers.test.ts`, and `test/packaging/lowest-level.test.ts` verifies that importing only `@azx-pbc/axiom-runtime` reproduces the pinned corpus `reportHash` values.
+Manifest edges are separately checked by `tools/check-layer-manifests.ts`, and `pnpm e2e:packed` installs the runtime tarball alone and verifies the pinned corpus `reportHash` values.
 
 Run the packaging checks with:
 
 ```sh
 pnpm typecheck
+pnpm arch:ladder
 pnpm exec vitest run test/packaging
 pnpm exec oxlint
 ```
