@@ -1,6 +1,24 @@
+import type {
+  HostAbortSignal,
+  HostCaptureRequest,
+  HostMediaCaptureRequest,
+} from '@azx-pbc/axiom-react';
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
+
+/**
+ * The cancellation signal a capture request carries.
+ *
+ * The shape is the runtime's structural one, because the renderer compiles against the ES2022
+ * floor with no ambient host types; the value is always the platform's own controller signal, so
+ * it carries the same `aborted` state and notifies the same listeners as any other `AbortSignal`.
+ *
+ * A host that opens foreground UI registers an `'abort'` listener, dismisses the sheet or releases
+ * the hardware when it fires, and removes the listener on every exit. A host that ignores the
+ * member keeps the earlier behaviour: Axiom still drops a late answer.
+ */
+export type { HostAbortSignal };
 
 /**
  * How a host's request for the device's position ended.
@@ -33,78 +51,22 @@ export type HostPositionResult =
   | { readonly outcome: 'timed-out' };
 
 /**
- * The cancellation signal a capture request carries.
- *
- * The shape is structural on purpose: the renderer compiles against the ES2022 floor with no
- * ambient host types, so a bare `AbortSignal` would leave an unresolved name in the shipped
- * declarations. The value is the platform's own controller signal, so it carries the same
- * `aborted` state and notifies the same listeners as any other `AbortSignal`; a host whose own
- * code names the platform's wider type states that at its own boundary.
- *
- * A host that opens foreground UI registers an `'abort'` listener, dismisses the sheet or releases
- * the hardware when it fires, and removes the listener on every exit. A host that ignores the
- * member keeps the earlier behaviour: Axiom still drops a late answer.
- */
-export interface HostAbortSignal {
-  readonly aborted: boolean;
-  /** The reason the platform records for the abort, when it reports one. */
-  readonly reason?: unknown;
-  addEventListener(
-    type: 'abort',
-    listener: () => void,
-    options?: boolean | { readonly once?: boolean },
-  ): void;
-  removeEventListener(type: 'abort', listener: () => void, options?: boolean): void;
-}
-
-/**
  * The declared constraints a media capture action must honour before it stores anything.
  *
  * The adapter checks the reference it receives, and a host that opens a picker or camera can
  * honour the same declaration earlier: the picker can filter accepted types, and an oversize
  * capture can be refused before it crosses the network.
  */
-export interface MediaCaptureRequest {
-  /** The field's translated label, so a host sheet names what it is capturing for. */
-  readonly label?: string | undefined;
-  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number | undefined;
-  /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
-  readonly accept?: readonly string[] | undefined;
-  /** The declaration's lower byte bound, when it states one. */
-  readonly minBytes?: number | undefined;
-  /** The declaration's upper byte bound, when it states one. */
-  readonly maxBytes?: number | undefined;
-  /** Aborts when the capture stops mattering; check `aborted` before opening a picker. */
-  readonly signal?: HostAbortSignal | undefined;
-}
+export type MediaCaptureRequest = HostMediaCaptureRequest<HostAbortSignal>;
 
 /** The label and optional row key a signature capture action carries, so a host sheet can name the field. */
-export interface SignatureCaptureRequest {
-  readonly label?: string | undefined;
-  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the capture stops mattering; dismiss the signing sheet when it fires. */
-  readonly signal?: HostAbortSignal | undefined;
-}
+export type SignatureCaptureRequest = HostCaptureRequest<HostAbortSignal>;
 
 /** The label and optional row key a scan action carries, so a host scanner can name the code it is reading. */
-export interface BarcodeScanRequest {
-  readonly label?: string | undefined;
-  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the scan stops mattering; release the scanner when it fires. */
-  readonly signal?: HostAbortSignal | undefined;
-}
+export type BarcodeScanRequest = HostCaptureRequest<HostAbortSignal>;
 
 /** The label and optional row key a position capture action carries, so a host sheet can name the field. */
-export interface PositionCaptureRequest {
-  readonly label?: string | undefined;
-  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the capture stops mattering; stop the location request when it fires. */
-  readonly signal?: HostAbortSignal | undefined;
-}
+export type PositionCaptureRequest = HostCaptureRequest<HostAbortSignal>;
 
 /**
  * The capabilities a host brings to a document the device renderer cannot perform itself.

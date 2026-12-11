@@ -3,6 +3,7 @@ import {
   deriveIssueItems,
   fieldDomId,
   freeNaturalKey,
+  isReachableWizardStep,
   renderDisplayText,
   renderErrorDetail,
   renderErrorSummary,
@@ -210,14 +211,6 @@ function issueTargetId(issue: RenderErrorInput, idPrefix: string): string | unde
   if (issue.targetId !== undefined) return issue.targetId;
   if (issue.fieldId !== undefined) return fieldDomId(idPrefix, bindingKeyOf(issue.fieldId));
   return undefined;
-}
-
-/** Whether a wizard step may be navigated to directly from an error summary or focus helper. */
-function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: string): boolean {
-  const target = steps.find((step) => step.stepId === targetStepId);
-  if (target === undefined) return false;
-  if (target.status !== 'unvisited') return true;
-  return steps.slice(0, target.index).every((step) => step.problemCount === 0);
 }
 
 /** Ownership metadata carried from `ErrorSummary` into its painted `ErrorSummaryView`. */

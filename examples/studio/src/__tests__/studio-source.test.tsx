@@ -309,7 +309,7 @@ describe('the source panel', () => {
     expect(screen.getByRole('textbox', { name: 'Form text' })).toBe(sourceEditorElement());
   });
 
-  it('speaks the editor’s own words in the page’s locale, and swaps them with it', () => {
+  it('speaks the editor’s own words in the page’s locale, and swaps them with it', async () => {
     const session = openDraft(VALID);
     const es = studioCopy('es');
     const fr = studioCopy('fr');
@@ -330,23 +330,33 @@ describe('the source panel', () => {
     const fold = screen.getAllByTitle(es.source.chrome.foldLine)[0];
     if (fold === undefined) throw new Error('the editor draws no fold control');
     fireEvent.click(fold);
-    const placeholder = document.querySelector('.cm-foldPlaceholder');
+    // CodeMirror applies the fold on its own update cycle, so the placeholder is awaited rather
+    // than read synchronously; under loaded workers the click's commit lands after the tick.
+    const placeholder = await waitFor(() => {
+      const element = document.querySelector('.cm-foldPlaceholder');
+      expect(element).not.toBeNull();
+      return element;
+    });
     expect(placeholder?.getAttribute('aria-label')).toBe(es.source.chrome.foldedCode);
     expect(placeholder?.getAttribute('title')).toBe(es.source.chrome.unfold);
 
     rerender(panel(fr));
     expect(screen.getAllByTitle(fr.source.chrome.unfoldLine).length).toBeGreaterThan(0);
-    expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
-      fr.source.chrome.unfold,
-    );
+    await waitFor(() => {
+      expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
+        fr.source.chrome.unfold,
+      );
+    });
     expect(screen.queryAllByTitle(es.source.chrome.foldLine)).toHaveLength(0);
     expect(screen.queryAllByTitle(es.source.chrome.unfoldLine)).toHaveLength(0);
 
     rerender(panel(es));
     expect(screen.getAllByTitle(es.source.chrome.unfoldLine).length).toBeGreaterThan(0);
-    expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
-      es.source.chrome.unfold,
-    );
+    await waitFor(() => {
+      expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
+        es.source.chrome.unfold,
+      );
+    });
     expect(screen.queryAllByTitle(fr.source.chrome.unfoldLine)).toHaveLength(0);
   });
 

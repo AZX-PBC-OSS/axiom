@@ -118,6 +118,9 @@ export type {
   RenderWizardNode,
 } from './render/nodes.js';
 export { useWizard, useStep } from './useWizard.js';
+// The reachability rule both renderers' reveal helpers move a wizard cursor with, stated once so a
+// summary navigates the same way on a browser and on a device.
+export { isReachableWizardStep } from './wizard-reachability.js';
 export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from './useMessage.js';
 export type { FormatMessageHookOptions, LocaleAttributes } from './useMessage.js';
 export { formatValueFromDisplay, translateMessage } from './store/messages.js';
@@ -125,6 +128,16 @@ export { useForm, useFormHandle } from './useForm.js';
 export { useFormRuleTargets } from './useFormRuleTargets.js';
 export { useBindingAttempt } from './useBindingAttempt.js';
 export type { BindingAttempt } from './useBindingAttempt.js';
+export { useCaptureRequest } from './useCaptureRequest.js';
+// The capture vocabulary Web and Native both bind their host doors to, so the request a control
+// hands a host port and the controller that cancels it are stated once rather than per renderer.
+export type {
+  HostAbortController,
+  HostAbortControllerResult,
+  HostAbortSignal,
+  HostCaptureRequest,
+  HostMediaCaptureRequest,
+} from './capture.js';
 export { useFormState } from './useFormState.js';
 export { useFormValueDisplay, useOptionalFormValueDisplay } from './useFormValueDisplay.js';
 export { useWatch } from './useWatch.js';

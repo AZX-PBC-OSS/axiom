@@ -4,6 +4,13 @@ import {
   renderValueText,
   usesTimeslotHour12,
 } from '@azx-pbc/axiom-react';
+import {
+  COPY_LOCALES,
+  createMediaConstraint,
+  resolveCopyLocale,
+  sharedFormCopy,
+} from '@azx-pbc/axiom-react/copy';
+import type { SharedFormCopy } from '@azx-pbc/axiom-react/copy';
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
@@ -22,10 +29,10 @@ import { STUDIO_CHROME_LOCALES, studioCopy } from '../../examples/studio/src/cop
  *
  * - `@azx-pbc/axiom-web`'s `FormCopy` is the owner. All nine locales must carry every key, at
  *   the same function arity, and no locale may silently reuse the English sentence.
- * - The native example duplicates the sentences the reference renderer also paints, because a
- *   native bundle must not carry `react-dom`. Its shared keys are typed as shared here and held
- *   to the reference's arity and English text; its owned platform sentences are asserted absent
- *   from `FormCopy`, so a silent subset cannot hide behind "it is native".
+ * - The native example composes `@azx-pbc/axiom-react/copy` into its own catalogue rather than
+ *   restating it, so its shared keys must be the shared table's own function references. Its
+ *   owned platform sentences are asserted absent from `FormCopy`, so a silent subset cannot hide
+ *   behind "it is native".
  * - The Studio reads the preview's words from that same `FormCopy` (object identity, not "the
  *   English happens to match"), and keeps its table chrome in its own catalogue.
  *
@@ -403,6 +410,21 @@ const NATIVE_OWNED = [
   'cacheRefusal',
   'cachePublishRefusal',
 ] as const satisfies readonly (keyof HostCopy)[];
+
+/** One key of the shared table, which both catalogues must therefore state identically. */
+type SharedCopyKey = keyof SharedFormCopy & CopyKey;
+
+/**
+ * The shared keys both catalogues must hold by reference, not merely by sentence.
+ *
+ * Every shared sentence is one module-static function in `@azx-pbc/axiom-react/copy`, composed into
+ * each catalogue at module init, so a renderer that restated one would answer a different function
+ * for the same words. The two members excluded here are composed per renderer on purpose:
+ * `display` reads that renderer's numeric and date tables, and `mediaConstraint` is bound to them.
+ */
+const SHARED_FORM_KEYS: readonly SharedCopyKey[] = NATIVE_SHARED.filter(
+  (key): key is SharedCopyKey => key !== 'display' && key !== 'mediaConstraint',
+);
 
 /**
  * The sentences `FormCopy` states and the native example deliberately does not.
@@ -1080,6 +1102,63 @@ describe('the row noun in the display port', () => {
 
   it('uses the Russian few form for two rows', () => {
     expect(formCopy('ru').display(rows(2))).toBe('2 строки');
+  });
+});
+
+describe('the shared copy door', () => {
+  it('carries the same locales, in the same order, as both catalogues', () => {
+    expect([...COPY_LOCALES]).toEqual([...FORM_COPY_LOCALES]);
+    expect([...COPY_LOCALES]).toEqual([...HOST_COPY_LOCALES]);
+  });
+
+  it('states exactly the shared sentences the two catalogues hold in common', () => {
+    // The door's table is the authority both catalogues compose from: a member it adds or drops is
+    // a sentence stated twice, or stated nowhere, until this claim is restated with it.
+    for (const locale of FORM_COPY_LOCALES) {
+      expect(Object.keys(sharedFormCopy(locale)).sort(), locale).toEqual(
+        [...SHARED_FORM_KEYS].sort(),
+      );
+    }
+  });
+
+  it('is the one table both catalogues read for every shared sentence', () => {
+    for (const locale of FORM_COPY_LOCALES) {
+      const shared = sharedFormCopy(locale);
+      const reference = formCopy(locale);
+      const native = hostCopy(locale);
+      expect(Object.isFrozen(shared), `${locale}: frozen`).toBe(true);
+      for (const key of SHARED_FORM_KEYS) {
+        expect(reference[key], `${locale}:FormCopy:${key}`).toBe(shared[key]);
+        expect(native[key], `${locale}:HostCopy:${key}`).toBe(shared[key]);
+      }
+    }
+  });
+
+  it('resolves a host tag once, so both catalogues pick the same locale for it', () => {
+    for (const tag of ['PT', 'es_MX', '  fr  ', 'zh-Hant', 'ja', '', 'es-MX-x-private']) {
+      const resolved = resolveCopyLocale(tag);
+      expect(formCopy(tag), `web:${tag}`).toBe(formCopy(resolved));
+      expect(hostCopy(tag), `native:${tag}`).toBe(hostCopy(resolved));
+    }
+  });
+
+  it('binds every media constraint input to the caller’s formatters', () => {
+    const constraint = createMediaConstraint('en', {
+      formatBytes: (bytes, locale) => `${locale}:${String(bytes)}B`,
+      mediaTypeName: (locale, mediaType) => `${locale}:file:${mediaType}`,
+      mediaTypePlural: (locale, mediaType) => `${locale}:files:${mediaType}`,
+      mediaTypeSeparator: () => ' / ',
+    });
+
+    expect(constraint('Upload', 'accept', ['image/png', 'image/jpeg'], 'application/zip')).toBe(
+      'Upload takes en:files:image/png / en:files:image/jpeg. The file is en:file:application/zip.',
+    );
+    expect(constraint('Upload', 'minBytes', 100, 50)).toBe(
+      'Upload is en:50B; the minimum is en:100B.',
+    );
+    expect(constraint('Upload', 'maxBytes', 100, 150)).toBe(
+      'Upload is en:150B; the limit is en:100B.',
+    );
   });
 });
 

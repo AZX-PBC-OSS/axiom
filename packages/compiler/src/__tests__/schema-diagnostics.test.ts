@@ -3,7 +3,8 @@ import { checkSchema, closedShapeErrors, parseDocumentPath } from '@azx-pbc/axio
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { documentPath } from '../document-path.js';
 import { checkSchema as checkSchemaFromSource } from '../schema/check.js';
-import { propertyNameFoldVisits } from '../schema/measurement.js';
+import { collapseValidatorErrors } from '../schema/collapse.js';
+import { cascadeCollapseVisits, propertyNameFoldVisits } from '../schema/measurement.js';
 
 /**
  * One document mistake produces one diagnostic. The closed metaschema is validated
@@ -742,6 +743,22 @@ const AMBIGUOUS_ARRAY_FIELD = {
 
 const VALID_FIELD = { fieldId: 'f_ok', primitive: 'string', control: 'text' } as const;
 
+/**
+ * The cascade-collapse visits and diagnostics a document the validator must refuse produces.
+ *
+ * The visit count is a delta, so a case never depends on what ran before it in the suite.
+ */
+function rejectionCost(source: string): {
+  readonly visits: number;
+  readonly diagnostics: readonly SchemaDiagnostic[];
+} {
+  const before = cascadeCollapseVisits();
+  const result = checkSchemaFromSource(source);
+  const visits = cascadeCollapseVisits() - before;
+  expect(result.ok).toBe(false);
+  return { visits, diagnostics: result.ok ? [] : result.diagnostics };
+}
+
 describe('cascade collapse', () => {
   it('reports one actionable diagnostic for a single array mistake', () => {
     // The whole failure is a wrapper chain — root `properties`, `items`, `$ref`, `allOf`, `if`
@@ -838,6 +855,328 @@ describe('cascade collapse', () => {
         { path: '$.fields[0].control', keyword: 'enum' },
       ]),
     );
+  });
+
+  it('carries a refused member whose own spelling contains a quote', () => {
+    // The validator quotes a refused member by its own spelling. An embedded quote stays part
+    // of the indexed spelling, and the refusal still arrives once, at the member.
+    const diagnostic = only(
+      diagnosticsOf({ ...BASE, fields: [VALID_FIELD], rules: [], 'we"ird': true }),
+    );
+    expect(diagnostic.path).toBe('$["we\\"ird"]');
+    expect(diagnostic.keyword).toBe('unevaluatedProperties');
+    expect(diagnostic.detail).toContain('`we"ird`');
+    expect(diagnostic.detail).not.toContain('`we`');
+    expect(diagnostic.detail).toContain('is not a member of this object');
+  });
+
+  it('does not attribute a quote-containing member refusal to its prefix member', () => {
+    const diagnostics = collapseValidatorErrors(
+      [
+        {
+          instanceLocation: '#',
+          keyword: 'properties',
+          keywordLocation: '#/properties',
+          error: 'Property "we"ird" does not match schema.',
+        },
+        {
+          instanceLocation: '#',
+          keyword: 'unevaluatedProperties',
+          keywordLocation: '#/unevaluatedProperties',
+          error: 'Property "we" does not match unevaluated properties schema.',
+        },
+        {
+          instanceLocation: '#/we"ird',
+          keyword: 'false',
+          keywordLocation: '#/we"ird',
+          error: 'False boolean schema.',
+        },
+        {
+          instanceLocation: '#/we',
+          keyword: 'false',
+          keywordLocation: '#/we',
+          error: 'False boolean schema.',
+        },
+      ],
+      { properties: { 'we"ird': false }, unevaluatedProperties: false },
+    );
+
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics[0]).toMatchObject({
+      instanceLocation: '#/we"ird',
+      keyword: 'properties',
+      error: 'Property "we"ird" does not match schema.',
+    });
+    expect(diagnostics[1]).toMatchObject({
+      instanceLocation: '#/we',
+      keyword: 'unevaluatedProperties',
+      error: 'Property "we" does not match unevaluated properties schema.',
+    });
+  });
+
+  it.each([
+    'Unrecognized refusal for "extra" with an unmatched "',
+    'Property "noise" with an unmatched " before "extra".',
+  ])('keeps a false leaf diagnostic from an unrecognized wrapper message', (error) => {
+    const diagnostics = collapseValidatorErrors(
+      [
+        {
+          instanceLocation: '#',
+          keyword: 'unevaluatedProperties',
+          keywordLocation: '#/unevaluatedProperties',
+          error,
+        },
+        {
+          instanceLocation: '#/extra',
+          keyword: 'false',
+          keywordLocation: '#/extra',
+          error: 'False boolean schema.',
+        },
+      ],
+      { unevaluatedProperties: false },
+    );
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      instanceLocation: '#/extra',
+      keyword: 'unevaluatedProperties',
+      error,
+    });
+  });
+
+  it('keeps an unrecognized member wrapper through a selected union', () => {
+    const error = 'Property "noise" with an unmatched " before "extra".';
+    const diagnostics = collapseValidatorErrors(
+      [
+        {
+          instanceLocation: '#',
+          keyword: 'oneOf',
+          keywordLocation: '#/oneOf',
+          error: 'Instance does not match exactly one schema.',
+        },
+        {
+          instanceLocation: '#',
+          keyword: 'type',
+          keywordLocation: '#/oneOf/0/type',
+          error: 'Instance type is not string.',
+        },
+        {
+          instanceLocation: '#',
+          keyword: 'properties',
+          keywordLocation: '#/oneOf/1/properties',
+          error,
+        },
+        {
+          instanceLocation: '#/extra',
+          keyword: 'false',
+          keywordLocation: '#/extra',
+          error: 'False boolean schema.',
+        },
+      ],
+      {
+        oneOf: [{ type: 'string' }, { type: 'object', properties: { extra: false } }],
+      },
+    );
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      instanceLocation: '#/extra',
+      keyword: 'properties',
+      keywordLocation: '#/oneOf/1/properties',
+      error,
+    });
+  });
+
+  it('collapses quoted unknown member names in linear work', () => {
+    const documentWithQuotedUnknownMembers = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        rules: [],
+        ...Object.fromEntries(
+          Array.from({ length: count }, (_, index) => [`unknown_${String(index)}"`, true]),
+        ),
+      });
+
+    const small = rejectionCost(documentWithQuotedUnknownMembers(100));
+    const large = rejectionCost(documentWithQuotedUnknownMembers(400));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from({ length: count }, (_, index) => {
+        const name = `unknown_${String(index)}"`;
+        return `$[${JSON.stringify(name)}]:unevaluatedProperties`;
+      });
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(100));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(400));
+    expect(small.visits).toBeGreaterThan(0);
+    // A quote in a member's spelling must not send every leaf back through every wrapper.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+  });
+
+  it('collapses a member name with many quotes in linear work', () => {
+    const documentWithQuotes = (
+      count: number,
+    ): { readonly source: string; readonly path: string } => {
+      const name = `unknown_${'"'.repeat(count)}`;
+      return {
+        source: JSON.stringify({ ...BASE, fields: [VALID_FIELD], rules: [], [name]: true }),
+        path: `$[${JSON.stringify(name)}]`,
+      };
+    };
+
+    const smallDocument = documentWithQuotes(100);
+    const small = rejectionCost(smallDocument.source);
+    const largeDocument = documentWithQuotes(400);
+    const large = rejectionCost(largeDocument.source);
+
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual([
+      `${smallDocument.path}:unevaluatedProperties`,
+    ]);
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual([
+      `${largeDocument.path}:unevaluatedProperties`,
+    ]);
+    expect(small.visits).toBeGreaterThan(0);
+    // The member's own spelling is input, so its quote count must not create quadratic indexing.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+  });
+
+  it('collapses many failing containers in linear work', () => {
+    const documentWithBadControls = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: Array.from({ length: count }, (_, index) => ({
+          fieldId: `f_${String(index).padStart(4, '0')}`,
+          primitive: 'string',
+          control: 'bogus',
+        })),
+        rules: [],
+      });
+
+    const small = rejectionCost(documentWithBadControls(100));
+    const large = rejectionCost(documentWithBadControls(400));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from({ length: count }, (_, index) => `$.fields[${String(index)}].control:enum`);
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(100));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(400));
+    expect(small.visits).toBeGreaterThan(0);
+    // Four times the failing containers must stay linear (~4x visits), not quadratic (~16x).
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+    // Walking four hundred failing containers is the scenario, not the collapse's cost, and it
+    // takes several times longer under V8 coverage, so the budget absorbs the instrumentation.
+  }, 15_000);
+
+  it('collapses many failing unions in linear work', () => {
+    const documentWithAmbiguousArrays = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: Array.from({ length: count }, (_, index) => ({
+          ...AMBIGUOUS_ARRAY_FIELD,
+          fieldId: `f_${String(index).padStart(4, '0')}`,
+        })),
+        rules: [],
+      });
+
+    const small = rejectionCost(documentWithAmbiguousArrays(100));
+    const large = rejectionCost(documentWithAmbiguousArrays(400));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from({ length: count }, (_, index) => `$.fields[${String(index)}]:oneOf`);
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(100));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(400));
+    expect(small.visits).toBeGreaterThan(0);
+    // Every field's ambiguous array fails one union, so four times the fields is four times the
+    // union work. Indexing branch membership once per collapse is what keeps it from being the
+    // union count times the whole error list.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+  }, 15_000);
+
+  it('collapses many instances of one failing union in linear work', () => {
+    const documentWithAmbiguousSources = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: Array.from({ length: count }, (_, index) => ({
+          ...VALID_FIELD,
+          fieldId: `f_${String(index).padStart(4, '0')}`,
+          optionSource: { kind: 'zzz' },
+        })),
+        rules: [],
+      });
+
+    const small = rejectionCost(documentWithAmbiguousSources(100));
+    const large = rejectionCost(documentWithAmbiguousSources(400));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from({ length: count }, (_, index) => `$.fields[${String(index)}].optionSource:oneOf`);
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(100));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(400));
+    expect(small.visits).toBeGreaterThan(0);
+    // Every field fails the same union schema at its own instance location, so the branch reasons
+    // one field produced must not be walked for the union its siblings failed.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+  }, 15_000);
+
+  it('collapses many members refused under one selected union in linear work', () => {
+    const documentWithUnknownOperatorMembers = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: [
+          {
+            ...VALID_FIELD,
+            visibleWhen: {
+              kind: 'call',
+              op: 'present',
+              args: [{ kind: 'path', path: 'f_ok' }],
+              ...Object.fromEntries(
+                Array.from({ length: count }, (_, index) => [`bogus_${String(index)}`, true]),
+              ),
+            },
+          },
+        ],
+        rules: [],
+      });
+
+    const small = rejectionCost(documentWithUnknownOperatorMembers(100));
+    const large = rejectionCost(documentWithUnknownOperatorMembers(400));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from(
+        { length: count },
+        (_, index) => `$.fields[0].visibleWhen.bogus_${String(index)}:unevaluatedProperties`,
+      );
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(100));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(400));
+    expect(small.visits).toBeGreaterThan(0);
+    // The union selects its object branch, so every one of its refused members follows that
+    // branch. Indexing the wrappers by the member each names keeps that linear in the members.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
+  }, 15_000);
+
+  it('collapses many unknown properties on one object in linear work', () => {
+    const documentWithUnknownMembers = (count: number): string =>
+      JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        rules: [],
+        ...Object.fromEntries(
+          Array.from({ length: count }, (_, index) => [`unknown_${String(index)}`, true]),
+        ),
+      });
+
+    const small = rejectionCost(documentWithUnknownMembers(200));
+    const large = rejectionCost(documentWithUnknownMembers(800));
+
+    const shape = (count: number): readonly string[] =>
+      Array.from(
+        { length: count },
+        (_, index) => `$.unknown_${String(index)}:unevaluatedProperties`,
+      );
+    expect(small.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(200));
+    expect(large.diagnostics.map(({ path, keyword }) => `${path}:${keyword}`)).toEqual(shape(800));
+    expect(small.visits).toBeGreaterThan(0);
+    // Four times the unknown members must stay linear (~4x visits), not quadratic (~16x): the
+    // wrappers that named them are indexed once rather than rescanned for every `false` leaf.
+    expect(large.visits).toBeLessThanOrEqual(small.visits * 5);
   });
 });
 
@@ -1097,6 +1436,23 @@ describe('union diagnostics', () => {
     expect(diagnostic.path).toBe('$.rules[0].expr');
     expect(diagnostic.keyword).toBe('required');
     expect(diagnostic.detail).toContain('path');
+  });
+
+  it('keeps branch decisions local to each instance of a shared union', () => {
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [
+        { ...VALID_FIELD, fieldId: 'f_node', visibleWhen: { kind: 'path' } },
+        { ...VALID_FIELD, fieldId: 'f_ambiguous', visibleWhen: 42 },
+      ],
+      rules: [],
+    });
+
+    expect(diagnostics.map(({ path, keyword }) => ({ path, keyword }))).toEqual([
+      { path: '$.fields[0].visibleWhen', keyword: 'required' },
+      { path: '$.fields[1].visibleWhen', keyword: 'oneOf' },
+    ]);
+    expect(diagnostics[0]?.detail).toContain('path');
   });
 });
 

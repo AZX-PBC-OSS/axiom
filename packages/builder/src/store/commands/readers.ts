@@ -4,6 +4,7 @@ import {
   CURRENCY_CODE_PATTERN,
   IDENTIFIER_PATTERN,
   ITEM_PRIMITIVES as RUNTIME_ITEM_PRIMITIVES,
+  RULE_KINDS as RUNTIME_RULE_KINDS,
   UNIT_CODE_PATTERN,
   isItemPrimitive,
   isRecord,
@@ -1068,17 +1069,8 @@ export function readItemDeclaration(
   return { primitive, ...domain };
 }
 
-/** The rule kinds the metaschema's `rule.kind` enumerates, as this module reads them. */
-export const RULE_KINDS: readonly AuthoringRuleKind[] = [
-  'validate',
-  'visible',
-  'required',
-  'enabled',
-  'compute',
-  'defaultCompute',
-  'gate',
-  'screen',
-];
+/** The rule kinds the metaschema's `rule.kind` enumerates, from the runtime vocabulary. */
+export const RULE_KINDS: readonly AuthoringRuleKind[] = RUNTIME_RULE_KINDS;
 
 export const RULE_SCOPES: readonly ('field' | 'record' | 'array' | 'item')[] = [
   'field',

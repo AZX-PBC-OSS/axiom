@@ -9,6 +9,7 @@ import type {
   Outcome,
   Primitive,
   QuantityValue,
+  RuleKind,
   ScalarWireValue,
   SuggestedRowKey,
   WireValue,
@@ -40,16 +41,13 @@ import { assertNever } from '@azx-pbc/axiom-runtime';
 /** A path into the document's `layout` tree: the index of each child from the root. */
 export type LayoutPath = readonly number[];
 
-/** The rule kinds a command authors: every kind the metaschema's `rule.kind` enumerates. */
-export type AuthoringRuleKind =
-  | 'validate'
-  | 'visible'
-  | 'required'
-  | 'enabled'
-  | 'compute'
-  | 'defaultCompute'
-  | 'gate'
-  | 'screen';
+/**
+ * The rule kinds a command authors: every kind the metaschema's `rule.kind` enumerates.
+ *
+ * The runtime's tuple is the one authority for the vocabulary, so a ninth kind is one edit
+ * there and this name follows it.
+ */
+export type AuthoringRuleKind = RuleKind;
 
 /** One option a field declares at the moment it is added, with its literal label. */
 export interface AddOptionSpec {

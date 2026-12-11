@@ -6,6 +6,7 @@ import { closestNames } from '../expr/suggest.js';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
 import { collapseValidatorErrors } from './collapse.js';
 import type { SchemaDiagnostic } from './diagnostic.js';
+import { quotedMemberSpellings } from './member-message.js';
 import { refusedMemberDetail, refusedMembersDetail, refusalOwnerOf } from './member-wording.js';
 import { IDENTIFIER_PATTERN, metaschemaAt, pointerSegments } from './pointer.js';
 import { noteMetaschemaValidation } from './measurement.js';
@@ -236,11 +237,6 @@ function refusedNotMembers(error: OutputUnit, document: unknown): string | undef
   return owner === undefined ? undefined : refusedMembersDetail(members, owner);
 }
 
-/** The first double-quoted name in a validator message. */
-function firstQuotedName(error: OutputUnit): string | undefined {
-  return /"([^"]*)"/.exec(error.error)?.[1];
-}
-
 /** The two raw numbers a relation-shaped validator message states, in order. */
 function relationPair(error: OutputUnit, relation: string): readonly [string, string] | undefined {
   const match = new RegExp(`^(.*) ${relation} (.*)\\.$`).exec(error.error);
@@ -259,7 +255,7 @@ function countPair(error: OutputUnit, relation: '<' | '>'): readonly [string, st
 
 /** The member a closed object refused, from the message or the instance path that names it. */
 function refusedMemberName(error: OutputUnit): string | undefined {
-  const quoted = firstQuotedName(error);
+  const quoted = quotedMemberSpellings(error.error)[0];
   if (quoted !== undefined) return quoted;
   const segments = pointerSegments(error.instanceLocation);
   return segments[segments.length - 1];

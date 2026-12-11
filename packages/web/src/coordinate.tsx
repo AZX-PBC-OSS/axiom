@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement, ReactNode } from 'react';
-import { useBindingAttempt } from '@azx-pbc/axiom-react';
+import { useCaptureRequest } from '@azx-pbc/axiom-react';
 import {
   AxiomDecimal,
   DECIMAL_TEXT_PATTERN,
@@ -12,6 +12,7 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { useHostCopy } from './copy.js';
+import { browserCaptureController } from './capture-controller.js';
 import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';
 import { useHostActions, useLocale } from './host.js';
@@ -116,7 +117,6 @@ function draftOf(value: WireValue | undefined): CoordinateDraft {
 /** The coordinator's own state, including every way a host request may end. */
 type CaptureState =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'requesting' }
   | {
       readonly kind: 'granted';
       readonly accuracy: string | undefined;
@@ -219,7 +219,6 @@ export function CoordinateEditor({
   const published = draftOf(value);
   const [draft, setDraft] = useState<CoordinateDraft | undefined>(undefined);
   const [state, setState] = useState<CaptureState>(IDLE);
-  const triggerRef = usePendingTriggerFocus(state.kind === 'requesting');
   /**
    * The point the reader has typed, advanced by every manual edit.
    *
@@ -229,11 +228,22 @@ export function CoordinateEditor({
    * announce a capture over it.
    */
   const manualEditVersion = useRef(0);
-  const asyncBinding = useBindingAttempt(sessionWriter, () => {
-    manualEditVersion.current += 1;
-    setDraft(undefined);
-    setState(IDLE);
+  const captureRequest = useCaptureRequest({
+    writer: sessionWriter,
+    retire: () => {
+      // A fix that belonged to the replaced session describes a point the reader has not edited,
+      // so it may neither write nor announce a capture over the fresh record.
+      manualEditVersion.current += 1;
+      setDraft(undefined);
+      setState(IDLE);
+    },
+    createController: browserCaptureController,
   });
+  const { pending } = captureRequest;
+  // The request in flight is the hook's fact, and the outcome state holds only what the host has
+  // already answered, so the two can never disagree about whether the button is waiting.
+  const phase = pending ? 'requesting' : state.kind;
+  const triggerRef = usePendingTriggerFocus(pending);
   const shown = draft ?? published;
   const latitudeParse = parseCoordinateMember(shown.latitude, LATITUDE_LOW, LATITUDE_HIGH);
   const longitudeParse = parseCoordinateMember(shown.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
@@ -256,7 +266,7 @@ export function CoordinateEditor({
     // A manual edit is a new point; a captured radius describes the old one and cannot travel.
     // A request that is still outstanding stays outstanding: its button must not look ready for
     // a second request while the first is unanswered, even though its answer is now stale.
-    setState((current) => (current.kind === 'requesting' ? current : IDLE));
+    setState(IDLE);
     const latitude = parseCoordinateMember(next.latitude, LATITUDE_LOW, LATITUDE_HIGH);
     const longitude = parseCoordinateMember(next.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
     if (latitude.kind === 'value' && longitude.kind === 'value') {
@@ -287,9 +297,7 @@ export function CoordinateEditor({
     if (complete !== undefined && sameWireValue(complete, value)) setDraft(undefined);
     onBlur();
   };
-  const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
+  const settle = (result: HostPositionResult, editVersion: number): void => {
     if (editVersion !== manualEditVersion.current) {
       // The reader typed the point while this request was pending. The request is over, so the
       // control stops claiming to wait, and its fix cannot replace the typed answer.
@@ -346,9 +354,7 @@ export function CoordinateEditor({
         return;
     }
   };
-  const failure = (error: unknown, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
+  const failure = (error: unknown, editVersion: number): void => {
     if (editVersion !== manualEditVersion.current) {
       setState(IDLE);
       return;
@@ -361,26 +367,21 @@ export function CoordinateEditor({
   };
   const capture = (): void => {
     if (capturePosition === undefined) return;
-    const controller = new AbortController();
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin(() => controller.abort());
-    setState({ kind: 'requesting' });
-    // The action is host code on the other side of a boundary: a synchronous throw and a
-    // rejected promise are the same failure, and neither may escape an event handler unhandled.
-    try {
-      void capturePosition(fieldId, {
-        label,
-        ...(rowKey === undefined ? {} : { rowKey }),
-        signal: controller.signal,
-      }).then(
-        (result) => settle(result, editVersion, attempt),
-        (error: unknown) => failure(error, editVersion, attempt),
-      );
-    } catch (error) {
-      failure(error, editVersion, attempt);
-    }
+    captureRequest.start({
+      invoke: (signal) =>
+        capturePosition(fieldId, {
+          label,
+          ...(rowKey === undefined ? {} : { rowKey }),
+          signal,
+        }),
+      onSuccess: (result) => settle(result, editVersion),
+      onError: (error: unknown) => failure(error, editVersion),
+      onUnavailable: () => setState({ kind: 'failed', sentence: copy.positionFailed() }),
+    });
   };
   const status = ((): ReactNode => {
+    if (pending) return <p className="ax-hint">{copy.positionRequesting()}</p>;
     switch (state.kind) {
       case 'idle':
         // A page with no capture port states the manual path alone: promising "use your current
@@ -390,8 +391,6 @@ export function CoordinateEditor({
             {capturePosition === undefined ? copy.positionManualHint() : copy.positionIdleHint()}
           </p>
         );
-      case 'requesting':
-        return <p className="ax-hint">{copy.positionRequesting()}</p>;
       case 'denied':
         return <p className="ax-hint">{copy.positionDenied()}</p>;
       case 'unavailable':
@@ -457,8 +456,8 @@ export function CoordinateEditor({
             type="button"
             className="ax-button ax-button--secondary"
             onClick={capture}
-            disabled={disabled || state.kind === 'requesting'}
-            aria-busy={state.kind === 'requesting' ? true : undefined}
+            disabled={disabled || pending}
+            aria-busy={pending ? true : undefined}
           >
             {copy.positionCapture(label)}
           </button>
@@ -468,7 +467,7 @@ export function CoordinateEditor({
         className="ax-position-status"
         role="status"
         aria-live="polite"
-        data-position-status={state.kind}
+        data-position-status={phase}
       >
         {status}
       </div>

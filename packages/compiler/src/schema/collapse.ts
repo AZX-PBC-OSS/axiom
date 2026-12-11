@@ -20,19 +20,18 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OutputUnit, Schema } from '@cfworker/json-schema';
 import { boundedDiagnosticLabel } from '../expr/values/code-points.js';
+import {
+  hasRecognizedMemberMessage,
+  PROPERTY_NAME_PREFIX,
+  PROPERTY_NAME_SUFFIX,
+  quotedMemberSpellings,
+} from './member-message.js';
 import { IDENTIFIER_PATTERN, metaschemaAt } from './pointer.js';
-import { notePropertyNameFoldVisit } from './measurement.js';
+import { noteCascadeCollapseVisit, notePropertyNameFoldVisit } from './measurement.js';
 import { SCHEMA_V1 } from './schema-v1.generated.js';
 import type { LocatedError } from './located.js';
-import {
-  isPrefix,
-  locate,
-  locationKey,
-  memberIndex,
-  parentLocationKey,
-  sameLocation,
-} from './located.js';
-import { applyUnionDecisions, decideUnions } from './unions.js';
+import { locate, locationKey, memberIndex, parentLocationKey } from './located.js';
+import { suppressUnionRejections } from './unions.js';
 
 /**
  * The keywords that restate a failure their own subschemas already reported. A validator
@@ -58,9 +57,6 @@ const PASS_THROUGH_KEYWORDS: ReadonlySet<string> = new Set([
   'unevaluatedProperties',
   'unevaluatedItems',
 ]);
-
-const PROPERTY_NAME_PREFIX = 'Property name "';
-const PROPERTY_NAME_SUFFIX = '" does not match schema.';
 
 function extractPropertyName(error: string): string | undefined {
   if (!error.startsWith(PROPERTY_NAME_PREFIX) || !error.endsWith(PROPERTY_NAME_SUFFIX)) {
@@ -106,6 +102,64 @@ function recordChildSlot(
 }
 
 /**
+ * One member's wrapper: the first that named it, and the first that named it by a keyword other
+ * than `unevaluatedProperties`.
+ */
+interface MemberWrapperSlot {
+  readonly first: OutputUnit;
+  nonUnevaluated: OutputUnit | undefined;
+}
+
+/**
+ * The member-refusing wrappers of every object, by the object's location and the spellings its
+ * messages named. A parent with an unrecognized message shape retains the exact scan as a fallback.
+ */
+interface MemberWrapperIndex {
+  readonly all: ReadonlyMap<string, readonly OutputUnit[]>;
+  readonly byMember: ReadonlyMap<string, ReadonlyMap<string, MemberWrapperSlot>>;
+  readonly fallbackParents: ReadonlySet<string>;
+}
+
+/**
+ * The member-refusing wrappers split by the member spellings their messages match.
+ *
+ * One object can refuse thousands of members at once, and every `false` leaf beneath it asks
+ * which wrapper named its member, so each message is read into its spellings once per collapse
+ * rather than rescanned for every leaf.
+ */
+function indexMemberWrappers(
+  members: ReadonlyMap<string, readonly OutputUnit[]>,
+): MemberWrapperIndex {
+  const index = new Map<string, Map<string, MemberWrapperSlot>>();
+  const fallbackParents = new Set<string>();
+  for (const [parentKey, wrappers] of members) {
+    const byMember = new Map<string, MemberWrapperSlot>();
+    for (const wrapper of wrappers) {
+      noteCascadeCollapseVisit();
+      if (!hasRecognizedMemberMessage(wrapper)) {
+        fallbackParents.add(parentKey);
+        continue;
+      }
+      const isUnevaluated = wrapper.keyword === 'unevaluatedProperties';
+      for (const spelling of quotedMemberSpellings(wrapper.error)) {
+        noteCascadeCollapseVisit();
+        const slot = byMember.get(spelling);
+        if (slot === undefined) {
+          byMember.set(spelling, {
+            first: wrapper,
+            nonUnevaluated: isUnevaluated ? undefined : wrapper,
+          });
+          continue;
+        }
+        if (slot.nonUnevaluated === undefined && !isUnevaluated) slot.nonUnevaluated = wrapper;
+      }
+    }
+    index.set(parentKey, byMember);
+  }
+  return { all: members, byMember: index, fallbackParents };
+}
+
+/**
  * Every reason with each `propertyNames` child folded into its container: the container is
  * kept, with the child's own refusal appended so the message still names what the name missed,
  * and the property-name location is dropped.
@@ -115,7 +169,7 @@ function recordChildSlot(
  */
 function foldPropertyNames(
   located: readonly LocatedError[],
-  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  wrappers: MemberWrapperIndex,
   schema: Schema,
 ): readonly LocatedError[] {
   // Precompute each unique `(parentKey, keywordLocation)` prefix and bucket key once so
@@ -210,7 +264,7 @@ function foldPropertyNames(
       folded.push({ unit: { ...entry.unit, error: ownerError }, at: entry.at });
       continue;
     }
-    const childCause = causeOf(child.unit, child.at, members, schema, 'member name');
+    const childCause = causeOf(child.unit, child.at, wrappers, schema, 'member name');
     folded.push({
       unit: { ...entry.unit, error: `${ownerError} ${childCause.error}` },
       at: entry.at,
@@ -219,23 +273,37 @@ function foldPropertyNames(
   return folded;
 }
 
-function findMemberWrapper(
-  members: ReadonlyMap<string, readonly OutputUnit[]>,
-  parentKey: string,
+/** The exact member match and precedence an unrecognized message shape retains. */
+function scanMemberWrappers(
+  wrappers: readonly OutputUnit[],
   rawMember: string,
 ): OutputUnit | undefined {
-  // The validator quotes the member's own spelling, not its JSON escape, so the name is
-  // matched as it appears in the document (`Property "extra" does not match ...`).
-  // Prefer a non-`unevaluatedProperties` wrapper so a genuine `properties: false` refusal never
-  // depends on validator emission order.
   const quoted = `"${rawMember}"`;
   let fallback: OutputUnit | undefined;
-  for (const candidate of members.get(parentKey) ?? []) {
+  for (const candidate of wrappers) {
+    noteCascadeCollapseVisit();
     if (!candidate.error.includes(quoted)) continue;
     if (candidate.keyword !== 'unevaluatedProperties') return candidate;
     fallback ??= candidate;
   }
   return fallback;
+}
+
+/**
+ * The wrapper that refused one member of one object: the first that is not
+ * `unevaluatedProperties`, so a genuine `properties: false` refusal never depends on validator
+ * emission order, and otherwise the first that named the member.
+ */
+function findMemberWrapper(
+  wrappers: MemberWrapperIndex,
+  parentKey: string,
+  rawMember: string,
+): OutputUnit | undefined {
+  if (wrappers.fallbackParents.has(parentKey)) {
+    return scanMemberWrappers(wrappers.all.get(parentKey) ?? [], rawMember);
+  }
+  const slot = wrappers.byMember.get(parentKey)?.get(rawMember);
+  return slot === undefined ? undefined : (slot.nonUnevaluated ?? slot.first);
 }
 
 /**
@@ -246,7 +314,7 @@ function findMemberWrapper(
 function causeOf(
   unit: OutputUnit,
   at: readonly string[],
-  members: ReadonlyMap<string, readonly OutputUnit[]>,
+  wrappers: MemberWrapperIndex,
   schema: Schema,
   subject: 'value' | 'member name' = 'value',
 ): OutputUnit {
@@ -272,7 +340,7 @@ function causeOf(
   if (unit.keyword !== 'false') return unit;
   const rawMember = at[at.length - 1] ?? '';
   const member = `"${rawMember}"`;
-  const container = findMemberWrapper(members, parentLocationKey(at), rawMember);
+  const container = findMemberWrapper(wrappers, parentLocationKey(at), rawMember);
   if (container === undefined) return unit;
   const boundedMember = boundedDiagnosticLabel(rawMember);
   const error =
@@ -294,9 +362,9 @@ function causeOf(
 function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonly OutputUnit[] {
   const located = locate(errors);
   const members = memberIndex(located);
-  const adjusted = foldPropertyNames(located, members, schema);
-  const decisions = decideUnions(adjusted, schema);
-  const independent = applyUnionDecisions(adjusted, decisions);
+  const wrappers = indexMemberWrappers(members);
+  const adjusted = foldPropertyNames(located, wrappers, schema);
+  const independent = suppressUnionRejections(adjusted, schema);
   // Precompute members declared (not forbidden with `false`) by failing `properties` subschemas.
   // In Draft 2020-12 `allOf`/`if`/`then` + sibling `unevaluatedProperties: false`, a failing
   // `then` discards its `properties` annotations and causes `unevaluatedProperties` to emit
@@ -320,27 +388,26 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
   // A `false` leaf carries the innermost member refusal; it counts as a cause even though the
   // wrapper at the same location names it in prose.
   const causes = independent.filter(({ unit }) => !PASS_THROUGH_KEYWORDS.has(unit.keyword));
+  const causeLocations = indexCauseLocations(causes);
   const kept = independent.filter((entry) => {
+    noteCascadeCollapseVisit();
     const { unit, at } = entry;
+    const key = locationKey(at);
     if (PASS_THROUGH_KEYWORDS.has(unit.keyword)) {
-      return !causes.some((cause) => isPrefix(at, cause.at));
+      return !causeLocations.atOrBeneath.has(key);
     }
     // A `false` leaf is redundant once another cause sits beside it or any reason — another
     // `false` included — sits beneath it. Union rejection already removed the leaves of a
     // branch the instance could not belong to.
     if (unit.keyword === 'false') {
-      const beside = causes.some(
-        (cause) => cause !== entry && cause.unit.keyword !== 'false' && sameLocation(at, cause.at),
-      );
-      const beneath = causes.some(
-        (cause) => cause !== entry && isPrefix(at, cause.at) && !sameLocation(at, cause.at),
-      );
+      const beside = causeLocations.nonFalseAt.has(key);
+      const beneath = causeLocations.strictlyBeneath.has(key);
       if (beside || beneath) return false;
       const rawMember = at[at.length - 1];
       if (rawMember !== undefined) {
         const parentKey = parentLocationKey(at);
         if (declaredByFailingProperties.get(parentKey)?.has(rawMember)) {
-          const wrapper = findMemberWrapper(members, parentKey, rawMember);
+          const wrapper = findMemberWrapper(wrappers, parentKey, rawMember);
           // `findMemberWrapper` prefers a specific wrapper over `unevaluatedProperties`,
           // distinguishing a cascade from a genuine `properties: false` member refusal.
           if (wrapper?.keyword === 'unevaluatedProperties') return false;
@@ -350,7 +417,36 @@ function collapseCascade(errors: readonly OutputUnit[], schema: Schema): readonl
     }
     return true;
   });
-  return kept.map(({ unit, at }) => causeOf(unit, at, members, schema));
+  return kept.map(({ unit, at }) => causeOf(unit, at, wrappers, schema));
+}
+
+/**
+ * The cause locations the kept reasons are decided against, indexed once per collapse.
+ *
+ * Three questions are asked of the cause list for every reason a collapse keeps: whether a
+ * cause sits at or beneath a location, whether one sits strictly beneath it, and whether a
+ * cause that is not a `false` leaf shares it. Answering them from three sets is what keeps one
+ * wide failure linear in its reasons rather than quadratic.
+ */
+function indexCauseLocations(causes: readonly LocatedError[]): {
+  readonly atOrBeneath: ReadonlySet<string>;
+  readonly strictlyBeneath: ReadonlySet<string>;
+  readonly nonFalseAt: ReadonlySet<string>;
+} {
+  const atOrBeneath = new Set<string>();
+  const strictlyBeneath = new Set<string>();
+  const nonFalseAt = new Set<string>();
+  for (const cause of causes) {
+    noteCascadeCollapseVisit();
+    const at = cause.at;
+    for (let length = 0; length <= at.length; length += 1) {
+      const key = locationKey(at.slice(0, length));
+      atOrBeneath.add(key);
+      if (length < at.length) strictlyBeneath.add(key);
+    }
+    if (cause.unit.keyword !== 'false') nonFalseAt.add(locationKey(at));
+  }
+  return { atOrBeneath, strictlyBeneath, nonFalseAt };
 }
 
 /**
