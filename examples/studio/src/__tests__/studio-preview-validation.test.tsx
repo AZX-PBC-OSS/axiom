@@ -400,6 +400,49 @@ describe('the preview’s test submission', () => {
 });
 
 describe('the preview’s authored controls', () => {
+  it('keeps a natural-key row and its focused input mounted while that key is typed', async () => {
+    const user = userEvent.setup();
+    const written = new Map<string, WireValue | undefined>();
+    const container = mount(
+      {
+        schemaId: 'preview_row_identity',
+        schemaVersion: 1,
+        ...ENGLISH,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            labelKey: 'field.f_rows',
+            rowKey: { mode: 'natural', fieldId: 'f_key' },
+            fields: [
+              { fieldId: 'f_key', primitive: 'string', control: 'text', labelKey: 'field.f_key' },
+            ],
+          },
+        ],
+        layout: [{ kind: 'field', fieldId: 'f_rows' }],
+        messages: {
+          'field.f_rows': { en: 'Jobs' },
+          'field.f_key': { en: 'Job' },
+        },
+      },
+      { f_rows: [{ f_key: 'job-1' }] },
+      (fieldId, value) => written.set(fieldId, value),
+    );
+
+    const row = within(container).getByRole('listitem');
+    const keyInput = within(row).getByLabelText('Job');
+
+    // Each keystroke rewrites the row's committed key; the mounted row and input must not move.
+    await user.type(keyInput, 'abc');
+
+    expect(within(container).getByRole('listitem')).toBe(row);
+    expect(within(row).getByLabelText('Job')).toBe(keyInput);
+    expect(document.activeElement).toBe(keyInput);
+    expect(keyInput).toHaveProperty('value', 'job-1abc');
+    // The whole committed array reached the host with the renamed row.
+    expect(written.get('f_rows')).toEqual([{ f_key: 'job-1abc' }]);
+  });
+
   it('paints every tray question shape as an interactive control and writes through it', () => {
     const fieldItems = TRAY_ITEMS.filter((item): item is TrayFieldItem => item.kind === 'field');
     const session = openSession(
