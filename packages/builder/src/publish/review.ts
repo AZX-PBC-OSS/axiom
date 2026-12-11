@@ -16,11 +16,10 @@ import { diffAgainstCompiled } from './diff.js';
  *
  * The panel needs three answers about one draft: does it build, what would publishing it change,
  * and does its evidence support publishing. Each of the builder's older entries compiled the
- * draft for its own answer, so a Studio paid three compiles per edit. This entry compiles once —
- * through `buildDocument`, with the draft's own pinned tables — and derives the diff from that
- * artifact. `compilePreview` remains a compile of its own, because it compiles a single-locale
- * fallback the strict build cannot use; a host that shows a preview and a review therefore pays
- * two compiles, not three.
+ * draft for its own answer, so a Studio paid three compiles per edit. This entry compiles once
+ * through `buildDocument`, with the draft's own pinned tables, and derives the diff from that
+ * artifact. `compilePreview` reuses it on the single-locale, dataset-free fast path; a locale
+ * fallback or table declarations still require a compile of the preview's own source.
  */
 export interface ReviewDocumentOptions extends BuildDocumentOptions {
   /** The artifact the host serves, so the review can say what publishing the draft would change. */

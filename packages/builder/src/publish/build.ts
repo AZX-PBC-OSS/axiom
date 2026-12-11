@@ -5,6 +5,7 @@ import { serializeDocument } from '../schema/document.js';
 import type { AuthoringDocument } from '../schema/document.js';
 import type { DatasetInput } from '../schema/dataset-input.js';
 import { withDatasetDeclarations } from '../schema/dataset-input.js';
+import { heldCompile, holdPreviewArtifact } from '../preview/held.js';
 
 /**
  * The strict build of one draft, with the tables its rules read.
@@ -15,6 +16,13 @@ import { withDatasetDeclarations } from '../schema/dataset-input.js';
  * host did not supply is the compiler's own `DATASET_DECLARATION_MISSING`, naming the table, so
  * the author is told which one to hand over rather than reading a compile that could not check
  * their rule.
+ *
+ * A default server build with the compiler's own producer and no table declarations is the
+ * compile a dispatch's gate and a store's opening diagnostics run, so it reads that artifact from
+ * the one-slot hold rather than compiling the same source a second time, and files its own when
+ * it compiles one. Any non-default build (the client tier, another producer, or a document whose
+ * pinned tables reach the artifact) is a different artifact, so it neither reads nor fills the
+ * slot.
  */
 export interface BuildDocumentOptions {
   /** The tier the artifact is for; a server artifact is the default, as `compile` states it. */
@@ -40,9 +48,25 @@ export function buildDocument(
 ): CompileResult {
   const resolved = withDatasetDeclarations(document, options.datasets, options.tables);
   if (!resolved.ok) return { ok: false, diagnostics: [resolved.diagnostic], warnings: [] };
-  return compile(serializeDocument(document), {
+  const source = serializeDocument(document);
+  // The default build is the one compile a preview, a dispatch's gate and a store's opening
+  // diagnostics also run: the server tier, the compiler's own producer, and no declaration the
+  // artifact would then pin. Only that build may answer from the hold or fill it.
+  const isDefaultBuild =
+    (options.target ?? 'server') === 'server' &&
+    options.producerVersion === undefined &&
+    resolved.declarations.length === 0;
+  if (isDefaultBuild) {
+    const held = heldCompile(document, source);
+    if (held !== undefined) return held;
+  }
+  const compiled = compile(source, {
     ...(options.target === undefined ? {} : { target: options.target }),
     ...(options.producerVersion === undefined ? {} : { producerVersion: options.producerVersion }),
     ...(resolved.declarations.length === 0 ? {} : { datasets: resolved.declarations }),
   });
+  if (isDefaultBuild && compiled.ok) {
+    holdPreviewArtifact(document, { source, schema: compiled.schema, result: compiled });
+  }
+  return compiled;
 }

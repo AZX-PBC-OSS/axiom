@@ -539,9 +539,15 @@ export function compilePreview(
   // compile (for example, on the single-locale fast path). A caller cannot supply one: a hash and
   // a locale are assertions beside a schema, not facts derived from it, so nothing cheaper than
   // the compile itself can prove a supplied artifact is this draft's.
+  //
+  // A compile that reads table declarations is not the compile the held artifact came from, and
+  // nothing in the hold proves the two artifacts agree, so it compiles its own.
   const held = heldPreviewArtifact(document);
   const reusable =
-    held !== undefined && held.source === source && previewSource() === source
+    held !== undefined &&
+    held.source === source &&
+    resolved.declarations.length === 0 &&
+    previewSource() === source
       ? held.schema
       : undefined;
   let artifact: CompiledSchema;

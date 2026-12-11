@@ -1,5 +1,5 @@
 import {
-  checkSchema,
+  compile,
   compileInspected,
   inspectSchemaDocument,
   layoutShapeContext,
@@ -11,6 +11,7 @@ import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { AuthoringDocument } from '../schema/document.js';
 import { serializeDocument } from '../schema/document.js';
 import type { HeldPreviewArtifact } from '../preview/held.js';
+import { heldCompile, holdPreviewArtifact } from '../preview/held.js';
 import { noteCandidateCompile } from './measurement.js';
 import type { AuthoringRefusal } from './refusals.js';
 import { authoringRefusal, closedShapeRefusal } from './refusals.js';
@@ -184,7 +185,11 @@ export function checkCandidate(document: AuthoringDocument): CandidateCheck {
   noteCandidateCompile();
   const checked = compileInspected(inspection);
   if (checked.ok) {
-    return { ok: true, diagnostics: [], artifact: { source, schema: checked.schema } };
+    return {
+      ok: true,
+      diagnostics: [],
+      artifact: { source, schema: checked.schema, result: checked },
+    };
   }
   const refusal = firstHardRefusal(checked.diagnostics);
   if (refusal !== undefined) return { ok: false, refusal };
@@ -192,13 +197,27 @@ export function checkCandidate(document: AuthoringDocument): CandidateCheck {
 }
 
 /**
- * The diagnostics a starting document reports.
+ * The diagnostics a starting document reports, and the artifact it files for the state it opens.
  *
  * A caller may hand the store a document it did not build; the state must describe what a build
- * would say about it, so this reads the compile's whole verdict — including a hard reason, which
+ * would say about it, so this reads the compile's whole verdict, including a hard reason, which
  * the caller sees here rather than only on the first dispatch that is refused.
+ *
+ * The compile is the default one a build runs, which is also the one a preview runs when it needs
+ * no locale fallback: the server tier, the compiler's own producer, no table declarations. An
+ * accepted draft files its artifact in the one-slot hold, so the preview and the build of the
+ * state this store opens evaluate the verdict computed here; a draft whose own source the hold
+ * already answers for reuses it rather than compiling again. A refused draft states its
+ * diagnostics and files nothing, so a hold an earlier document owns keeps answering for that
+ * document.
  */
 export function initialDiagnostics(document: AuthoringDocument): readonly SchemaDiagnostic[] {
-  const checked = checkSchema(serializeDocument(document));
-  return checked.ok ? [] : checked.diagnostics;
+  const source = serializeDocument(document);
+  // A verdict held for this exact draft is the one this open would compute, so the state reports
+  // no diagnostics and keeps that verdict for the preview and the build of the state it opens.
+  if (heldCompile(document, source) !== undefined) return [];
+  const checked = compile(source);
+  if (!checked.ok) return checked.diagnostics;
+  holdPreviewArtifact(document, { source, schema: checked.schema, result: checked });
+  return [];
 }

@@ -266,7 +266,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a live preview, your studio pays two compiles per edit instead of three.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. Running `compilePreview` alongside it adds no compile for a single-locale, dataset-free draft: the builder holds the one artifact the dispatch's check produced, and the review, the default build and the preview all reuse it. A preview that needs a locale fallback, and a build for another tier, producer or set of table declarations, still compiles its own.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';
