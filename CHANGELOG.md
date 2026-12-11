@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.18](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.17...v0.0.18) (2026-12-11)
+
+
+### Added
+
+* share capture contracts, nine-locale copy door, portable lint floor, and linear cascade collapse ([#90](https://github.com/AZX-PBC-OSS/axiom/issues/90)) ([ed7de7a](https://github.com/AZX-PBC-OSS/axiom/commit/ed7de7a5e62b99e68dd87704c0fb56b34aeb983a))
+
 ## [0.0.17](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.16...v0.0.17) (2026-12-11)
 
 
