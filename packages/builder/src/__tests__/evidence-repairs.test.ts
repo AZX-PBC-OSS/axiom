@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compile, parseScenarioSuite, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
 import {
   createAuthoringStore,
   createEmptySchema,
@@ -9,6 +10,7 @@ import {
   serializeDocument,
 } from '@azx-pbc/axiom-builder';
 import type { AuthoringCommand, AuthoringStore } from '@azx-pbc/axiom-builder';
+import { assignmentsOf } from '../../src/evidence/cases.js';
 
 /**
  * The evidence a declared gap asks an author to write, for every rule kind.
@@ -248,6 +250,12 @@ describe('the assertion a declared gap asks for, by rule kind', () => {
       { caseId: 'r_compute_firing', expected: 2, values: { f_int: 1 } },
       { caseId: 'r_compute_non_firing', expected: 'UNKNOWN', values: {} },
     ]);
+    // The walk reaches the non-firing branch first and still states the case in the gap's own
+    // order: the branches a repair asks for decide the order, not the order they were found in.
+    expect(byRule.get('r_validate')?.testCases).toEqual([
+      { caseId: 'r_validate_firing', expected: 'FAIL', values: { f_int: 0 } },
+      { caseId: 'r_validate_non_firing', expected: 'PASS', values: { f_int: 1 } },
+    ]);
     expect(byRule.get('r_default')?.assertions).toEqual([
       { kind: 'rule', ruleId: 'r_default', expected: 1 },
       { kind: 'rule', ruleId: 'r_default', expected: 'UNKNOWN' },
@@ -403,6 +411,34 @@ describe('a partial evidence set asks only for the branch it leaves', () => {
       dispatchOk(store, { kind: 'addRuleTestCase', ruleId: 'r_slot_present', testCase });
     }
     expect(compileStore(store).declaredEvidence.gaps).toEqual([]);
+  });
+
+  it('numbers a new case past an id the rule already embeds', () => {
+    const store = emptyStore();
+    dispatchOk(store, {
+      kind: 'addField',
+      field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'text' },
+    });
+    dispatchOk(store, {
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_note',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_note',
+        message: 'A note is required',
+        expression: { mode: 'advanced', source: 'present(f_note)' },
+        // A hand-edited vector took the id the firing branch would mint, so the repair has to
+        // move past it rather than overwrite the author's case.
+        testCases: [{ caseId: 'r_note_firing', values: { f_note: 'x' }, expected: 'PASS' }],
+      },
+    });
+
+    const compiled = compileStore(store);
+    const repairs = declaredEvidenceRepairs(compiled.declaredEvidence, compiled.schema);
+    expect(repairs[0]?.testCases).toEqual([
+      { caseId: 'r_note_firing_2', expected: 'FAIL', values: {} },
+    ]);
   });
 
   it('asks for the firing branch when only a non-firing case is declared', () => {
@@ -658,5 +694,153 @@ describe('a gate-verdict assertion is answered with the rule assertions that cre
         compiled.schema,
       ),
     ).toEqual([]);
+  });
+});
+
+/**
+ * A candidate map that records which field lists the search reads.
+ *
+ * Laziness is a promise about work not done: a walk that stops early must not read the candidate
+ * lists the phases it never reached would have read. Counting the reads through the map the test
+ * supplies is the only observation of that promise, and it survives a refactor that caches a
+ * list it has already read.
+ */
+class RecordingCandidates extends Map<string, readonly (WireValue | undefined)[]> {
+  readonly read: string[] = [];
+
+  override get(fieldId: string): readonly (WireValue | undefined)[] | undefined {
+    this.read.push(fieldId);
+    return super.get(fieldId);
+  }
+}
+
+/** The leaf shape the search varies, derived so the test cannot restate a private type. */
+type SearchLeaf = Parameters<typeof assignmentsOf>[0][number];
+
+function searchLeaf(fieldId: string): SearchLeaf {
+  return { field: { fieldId, primitive: 'integer' }, path: [fieldId] };
+}
+
+/** A record's identity whatever order the phases built its keys in. */
+function identityOf(values: Readonly<Record<string, WireValue>>): string {
+  return JSON.stringify(
+    Object.keys(values)
+      .sort()
+      .map((key) => [key, values[key]]),
+  );
+}
+
+describe('the values search streams its phases in one deterministic order', () => {
+  it('tries the empty record, the preferred values, singles, pairs, then the small product', () => {
+    const leaves = [searchLeaf('f_a'), searchLeaf('f_b'), searchLeaf('f_c')];
+    const candidates = new Map([
+      ['f_a', [1, 2]],
+      ['f_b', [3, 4]],
+      ['f_c', [5, 6]],
+    ]);
+
+    expect([...assignmentsOf(leaves, candidates)]).toEqual([
+      {},
+      { f_a: 1, f_b: 3, f_c: 5 },
+      { f_a: 2, f_b: 3, f_c: 5 },
+      { f_a: 1, f_b: 4, f_c: 5 },
+      { f_a: 1, f_b: 3, f_c: 6 },
+      { f_a: 2, f_b: 4, f_c: 5 },
+      { f_a: 2, f_b: 3, f_c: 6 },
+      { f_a: 1, f_b: 4, f_c: 6 },
+      { f_a: 2, f_b: 4, f_c: 6 },
+    ]);
+  });
+
+  it('orders new product assignments with the first leaf outermost', () => {
+    const leaves = [searchLeaf('f_a'), searchLeaf('f_b'), searchLeaf('f_c')];
+    const candidates = new Map([
+      ['f_a', [1, 2, 3]],
+      ['f_b', [4, 5, 6]],
+      ['f_c', [7, 8, 9]],
+    ]);
+
+    // Singles and pairs leave at least one preferred value, so this selects the assignments only
+    // the three-leaf product can reach. Their order pins the recursion, not just its membership.
+    const productOnly = [...assignmentsOf(leaves, candidates)].filter(
+      (values) =>
+        Object.keys(values).length === 3 &&
+        values['f_a'] !== 1 &&
+        values['f_b'] !== 4 &&
+        values['f_c'] !== 7,
+    );
+    expect(productOnly).toEqual([
+      { f_a: 2, f_b: 5, f_c: 8 },
+      { f_a: 2, f_b: 5, f_c: 9 },
+      { f_a: 2, f_b: 6, f_c: 8 },
+      { f_a: 2, f_b: 6, f_c: 9 },
+      { f_a: 3, f_b: 5, f_c: 8 },
+      { f_a: 3, f_b: 5, f_c: 9 },
+      { f_a: 3, f_b: 6, f_c: 8 },
+      { f_a: 3, f_b: 6, f_c: 9 },
+    ]);
+  });
+
+  it('limits pair and product phases to the first four candidates per leaf', () => {
+    const leaves = [searchLeaf('f_a'), searchLeaf('f_b'), searchLeaf('f_c')];
+    const candidates = new Map(
+      leaves.map((leaf, index) => [
+        leaf.field.fieldId,
+        [1, 2, 3, 4, 5].map((value) => value + index * 10),
+      ]),
+    );
+
+    const productOnly = [...assignmentsOf(leaves, candidates)].filter(
+      (values) =>
+        Object.keys(values).length === 3 &&
+        values['f_a'] !== 1 &&
+        values['f_b'] !== 11 &&
+        values['f_c'] !== 21,
+    );
+    expect(productOnly).toHaveLength(27);
+    expect(productOnly).toContainEqual({ f_a: 4, f_b: 14, f_c: 24 });
+    expect(
+      productOnly.every(
+        (values) => values['f_a'] !== 5 && values['f_b'] !== 15 && values['f_c'] !== 25,
+      ),
+    ).toBe(true);
+
+    const pairs = [...assignmentsOf(leaves.slice(0, 2), candidates)].filter(
+      (values) => Object.keys(values).length === 2 && values['f_a'] !== 1 && values['f_b'] !== 11,
+    );
+    expect(pairs).toHaveLength(9);
+    expect(pairs.every((values) => values['f_a'] !== 5 && values['f_b'] !== 15)).toBe(true);
+  });
+
+  it('spends its 512-evaluation budget on distinct assignments only, and stops there', () => {
+    const leaves = Array.from({ length: 20 }, (_, index) => searchLeaf(`f_${String(index)}`));
+    // Every leaf offers the absent value and the same two values, so most of the 1,772 raw
+    // assignments the phases produce restate one already yielded. The 801 distinct ones exceed
+    // the budget, so a budget that counted duplicates would stop short of 512 and a walk that
+    // ran past the budget would yield more.
+    const candidates = new Map(leaves.map((leaf) => [leaf.field.fieldId, [undefined, 1, 2]]));
+
+    const yielded = [...assignmentsOf(leaves, candidates)];
+    expect(yielded).toHaveLength(512);
+    expect(new Set(yielded.map(identityOf)).size).toBe(512);
+  });
+
+  it('reads no candidate list beyond the assignments the walk asked for', () => {
+    const leaves = [searchLeaf('f_a'), searchLeaf('f_b'), searchLeaf('f_c')];
+    const candidates = new RecordingCandidates(
+      leaves.map((leaf) => [leaf.field.fieldId, [1, 2, 3, 4]]),
+    );
+    const iterator = assignmentsOf(leaves, candidates);
+
+    expect(iterator.next().value).toEqual({});
+    // The empty record needs no candidate list at all.
+    expect(candidates.read).toEqual([]);
+
+    expect(iterator.next().value).toEqual({ f_a: 1, f_b: 1, f_c: 1 });
+    // The all-preferred record reads each list once; an eager search would already have read
+    // them again for the single, pair and product phases it had yet to do.
+    expect(candidates.read).toEqual(['f_a', 'f_b', 'f_c']);
+
+    expect(iterator.next().value).toEqual({ f_a: 2, f_b: 1, f_c: 1 });
   });
 });

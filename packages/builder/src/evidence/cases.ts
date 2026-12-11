@@ -52,10 +52,16 @@ interface SynthesizedCase {
   readonly values: CaseValues;
 }
 
+/** One branch a repair needs, with the case ID the authoring document will name it by. */
+export interface WantedBranch {
+  readonly branch: EvidenceBranch;
+  readonly caseId: string;
+}
+
 /** The case for one branch, or the reason no case writes that branch. */
-export type CaseSearch =
-  | { readonly ok: true; readonly testCase: SynthesizedCase }
-  | { readonly ok: false; readonly reason: string };
+export type BranchSearch =
+  | { readonly ok: true; readonly branch: EvidenceBranch; readonly testCase: SynthesizedCase }
+  | { readonly ok: false; readonly branch: EvidenceBranch; readonly reason: string };
 
 /** One declared field a case can vary, with the top-level path it travels under. */
 interface LeafField {
@@ -64,7 +70,7 @@ interface LeafField {
   readonly path: readonly string[];
 }
 
-/** The number of evaluations one rule's search may spend before it states its budget. */
+/** The distinct assignments one rule's search may evaluate before it states its budget. */
 const MAX_EVALUATIONS = 512;
 
 /** The number of leaves whose values the search enumerates in full; beyond it, singly and pairwise. */
@@ -115,6 +121,54 @@ function leafFields(
     leaves.push({ field, path });
   }
   return leaves;
+}
+
+/**
+ * The schema-wide facts one repair walk reuses across every rule it visits.
+ *
+ * Every member is derived from the schema alone, so a walk that repairs twenty rules derives it
+ * once instead of once per missing branch. Nothing outlives the call that built it: the context
+ * is the walk's workspace, not a cache.
+ */
+export interface SynthesisContext {
+  readonly schema: CompiledSchema;
+  readonly leaves: readonly LeafField[];
+  /** The writer that owns each field, so a rule over a produced value searches its inputs. */
+  readonly writers: ReadonlyMap<string, CompiledRule>;
+  /** The rule an ID names, so a `rule_ok` reference resolves without a scan. */
+  readonly rulesById: ReadonlyMap<string, CompiledRule>;
+  /**
+   * Every rule's expressions, computed only when a gate or a screen repair reads them.
+   *
+   * A gate or a screen decides through the rules its items and conditions name, so its literals
+   * and the fields an `is_email` call reads belong to those rules too. Reading only the composing
+   * rule's own expression would miss the valid address its item delegates to another rule.
+   */
+  readonly allRuleExpressions: () => readonly ExprNode[];
+}
+
+/** The schema-wide context a repair walk computes once and hands to every rule it repairs. */
+export function synthesisContext(schema: CompiledSchema): SynthesisContext {
+  const rules = schema.rules ?? [];
+  const writers = new Map<string, CompiledRule>();
+  const rulesById = new Map<string, CompiledRule>();
+  for (const rule of rules) {
+    // A rule ID names its first declaration; a later duplicate cannot take the name.
+    if (!rulesById.has(rule.ruleId)) rulesById.set(rule.ruleId, rule);
+    if (rule.kind !== 'compute' && rule.kind !== 'defaultCompute') continue;
+    if (rule.fieldId !== undefined) writers.set(rule.fieldId, rule);
+  }
+  let all: readonly ExprNode[] | undefined;
+  return {
+    schema,
+    leaves: leafFields(schema.fields, writerOwnedFieldIds(schema)),
+    writers,
+    rulesById,
+    allRuleExpressions: () => {
+      all ??= rules.flatMap(ruleExpressionsOf);
+      return all;
+    },
+  };
 }
 
 /** One expression's path operands and calls, without a second walk per question. */
@@ -255,17 +309,8 @@ function foldsOtherRules(facts: ExpressionFacts): boolean {
  * transitively, so a validate over a computed total searches the inputs the writer reads rather
  * than declaring the total impossible to vary.
  */
-function dependencyLeaves(
-  schema: CompiledSchema,
-  rule: CompiledRule,
-  leaves: readonly LeafField[],
-): readonly LeafField[] {
-  const rules = schema.rules ?? [];
-  const writers = new Map<string, CompiledRule>();
-  for (const candidate of rules) {
-    if (candidate.kind !== 'compute' && candidate.kind !== 'defaultCompute') continue;
-    if (candidate.fieldId !== undefined) writers.set(candidate.fieldId, candidate);
-  }
+function dependencyLeaves(context: SynthesisContext, rule: CompiledRule): readonly LeafField[] {
+  const { leaves, writers, rulesById } = context;
   const facts = expressionFacts(ruleExpressionsOf(rule));
   if (rule.kind === 'gate' || rule.kind === 'screen' || foldsOtherRules(facts)) return leaves;
   const wanted = new Set<string>();
@@ -286,7 +331,7 @@ function dependencyLeaves(
       if (writer !== undefined) visitRule(writer, next);
     }
     for (const id of referencedRuleIds(currentFacts)) {
-      const referenced = rules.find((candidate) => candidate.ruleId === id);
+      const referenced = rulesById.get(id);
       if (referenced !== undefined) visitRule(referenced, next);
     }
   };
@@ -501,71 +546,99 @@ function valuesKey(values: Readonly<Record<string, WireValue>>): string {
 }
 
 /**
- * The values assignments the search tries, simplest first.
+ * The values assignments the phases produce, simplest first, duplicates included.
  *
  * The empty record and the all-preferred record come first because they are the two cases an
  * author would write by hand. Every single-field variation follows: one field is almost always
  * what moves a rule from one branch to the other. A pair and, for a small rule, the whole
- * cross-product follow where a conjunction needs two operands set together. The order is the
- * search's budget: the first assignment that reaches the branch is the case it writes, so the
- * simplest values that prove the branch win.
+ * cross-product follow where a conjunction needs two operands set together. Every phase is lazy,
+ * so an assignment is built only when the walk asks for it and a walk that stops early never
+ * computes the rest.
  */
-function assignmentsOf(
+function* phaseAssignments(
   leaves: readonly LeafField[],
   candidates: ReadonlyMap<string, readonly (WireValue | undefined)[]>,
-): readonly Readonly<Record<string, WireValue>>[] {
-  const assignments: Readonly<Record<string, WireValue>>[] = [];
-  const seen = new Set<string>();
-  const push = (values: Readonly<Record<string, WireValue>>): void => {
-    if (assignments.length >= MAX_EVALUATIONS) return;
-    const key = valuesKey(values);
-    if (seen.has(key)) return;
-    seen.add(key);
-    assignments.push(values);
-  };
-  push({});
+): Generator<CaseValues> {
+  yield {};
   let base: Record<string, WireValue> = {};
   for (const leaf of leaves) {
     const preferred = candidates.get(leaf.field.fieldId)?.[0];
     if (preferred !== undefined) base = withLeaf(base, leaf.path, preferred);
   }
-  push(base);
+  yield base;
 
   for (const leaf of leaves) {
     for (const value of candidates.get(leaf.field.fieldId) ?? []) {
-      push(withLeaf(base, leaf.path, value));
+      yield withLeaf(base, leaf.path, value);
     }
   }
 
   for (let first = 0; first < leaves.length; first += 1) {
+    const left = leaves[first];
+    if (left === undefined) continue;
+    const leftValues = candidates.get(left.field.fieldId) ?? [];
+    const leftCount = Math.min(4, leftValues.length);
     for (let second = first + 1; second < leaves.length; second += 1) {
-      const left = leaves[first];
       const right = leaves[second];
-      if (left === undefined || right === undefined) continue;
-      const leftValues = (candidates.get(left.field.fieldId) ?? []).slice(0, 4);
-      const rightValues = (candidates.get(right.field.fieldId) ?? []).slice(0, 4);
-      for (const leftValue of leftValues) {
-        for (const rightValue of rightValues) {
-          push(withLeaf(withLeaf(base, left.path, leftValue), right.path, rightValue));
+      if (right === undefined) continue;
+      const rightValues = candidates.get(right.field.fieldId) ?? [];
+      const rightCount = Math.min(4, rightValues.length);
+      for (let leftIndex = 0; leftIndex < leftCount; leftIndex += 1) {
+        for (let rightIndex = 0; rightIndex < rightCount; rightIndex += 1) {
+          yield withLeaf(
+            withLeaf(base, left.path, leftValues[leftIndex]),
+            right.path,
+            rightValues[rightIndex],
+          );
         }
       }
     }
   }
 
   if (leaves.length > 0 && leaves.length <= FULL_PRODUCT_LEAVES) {
-    let product: Record<string, WireValue>[] = [{}];
-    for (const leaf of leaves) {
-      const next: Record<string, WireValue>[] = [];
-      for (const values of product) {
-        for (const value of (candidates.get(leaf.field.fieldId) ?? []).slice(0, 4)) {
-          next.push(withLeaf(values, leaf.path, value));
-        }
-      }
-      product = next.slice(0, MAX_EVALUATIONS);
-    }
-    for (const values of product) push(values);
+    yield* crossProduct({}, leaves, candidates, 0);
   }
-  return assignments;
+}
+
+/** Every combination of the first four candidate values of every leaf, leaf 0 slowest. */
+function* crossProduct(
+  values: CaseValues,
+  leaves: readonly LeafField[],
+  candidates: ReadonlyMap<string, readonly (WireValue | undefined)[]>,
+  index: number,
+): Generator<CaseValues> {
+  const leaf = leaves[index];
+  if (leaf === undefined) {
+    yield values;
+    return;
+  }
+  const list = candidates.get(leaf.field.fieldId) ?? [];
+  const count = Math.min(4, list.length);
+  for (let position = 0; position < count; position += 1) {
+    yield* crossProduct(withLeaf(values, leaf.path, list[position]), leaves, candidates, index + 1);
+  }
+}
+
+/**
+ * The values assignments the search tries, simplest first, each yielded once.
+ *
+ * The order is the search's budget: the first assignment that reaches a branch is the case it
+ * writes, so the simplest values that prove the branch win. A duplicate spends no budget, so a
+ * rule with many equivalent spellings of one value cannot starve the values that differ, and the
+ * walk stops at `MAX_EVALUATIONS` distinct assignments.
+ */
+export function* assignmentsOf(
+  leaves: readonly LeafField[],
+  candidates: ReadonlyMap<string, readonly (WireValue | undefined)[]>,
+): Generator<CaseValues> {
+  const seen = new Set<string>();
+  for (const values of phaseAssignments(leaves, candidates)) {
+    const key = valuesKey(values);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    yield values;
+    if (seen.size >= MAX_EVALUATIONS) return;
+  }
 }
 
 /** What one evaluation decided about the rule, and the expectation that states it. */
@@ -649,40 +722,59 @@ function impossibleReason(
 }
 
 /**
- * The case that proves one branch of one rule, or the reason no case does.
+ * The cases that prove the branches a repair needs, found in one walk over the assignments.
  *
- * `caseId` is the caller's: an authoring document identifies one vector by it, and the repair
- * walk owns the naming so a second click cannot mint a second id for the same branch.
+ * Neither the assignments nor an observation depend on which branch is sought, so a two-branch
+ * rule walks them once and reads each assignment's verdict once, keeping the first assignment
+ * that decides each needed branch and stopping when every one is found. Walking per branch
+ * instead would evaluate the same values twice and spend up to twice the evaluation budget.
+ *
+ * The results come back in `wanted` order, so a repair states its branches exactly as the gap
+ * names them. `caseId` is the caller's: an authoring document identifies one vector by it, and
+ * the repair walk owns the naming so a second click cannot mint a second id for the same branch.
  */
-export function synthesizeRuleCase(
-  schema: CompiledSchema,
+export function synthesizeRuleBranches(
+  context: SynthesisContext,
   rule: CompiledRule,
-  branch: EvidenceBranch,
-  caseId: string,
-): CaseSearch {
-  const leaves = leafFields(schema.fields, writerOwnedFieldIds(schema));
-  const dependencies = dependencyLeaves(schema, rule, leaves);
-  // A gate or a screen decides through the rules its items and conditions name, so its literals
-  // and the fields an `is_email` call reads belong to those rules too. Reading only the composing
-  // rule's own expression would miss the valid address its item delegates to another rule.
+  wanted: readonly WantedBranch[],
+): readonly BranchSearch[] {
+  if (wanted.length === 0) return [];
+  const caseIds = new Map(wanted.map((want) => [want.branch, want.caseId]));
+  const dependencies = dependencyLeaves(context, rule);
   const ownExpressions = ruleExpressionsOf(rule);
   const expressions =
     rule.kind === 'gate' || rule.kind === 'screen'
-      ? [...ownExpressions, ...(schema.rules ?? []).flatMap(ruleExpressionsOf)]
+      ? [...ownExpressions, ...context.allRuleExpressions()]
       : ownExpressions;
   const literals = literalValues(expressions);
-  const emailFields = emailFieldsOf(expressions, leaves);
+  const emailFields = emailFieldsOf(expressions, context.leaves);
   const candidates = new Map(
     dependencies.map((leaf) => [
       leaf.field.fieldId,
       candidateValues(leaf.field, literals, emailFields),
     ]),
   );
+  const found = new Map<EvidenceBranch, SynthesizedCase>();
   for (const values of assignmentsOf(dependencies, candidates)) {
-    const observed = observeRule(schema, rule, values);
+    const observed = observeRule(context.schema, rule, values);
     if (observed === undefined) continue;
-    if (firingBranch(rule.kind, observed.observation) !== (branch === 'firing')) continue;
-    return { ok: true, testCase: { caseId, expected: observed.expected, values } };
+    // An observation that decides neither branch (an undecided rule) writes no case: the
+    // expectation a case states has to be the branch it proves.
+    const firing = firingBranch(rule.kind, observed.observation);
+    if (firing === undefined) continue;
+    const branch: EvidenceBranch = firing ? 'firing' : 'non_firing';
+    const caseId = caseIds.get(branch);
+    if (caseId === undefined || found.has(branch)) continue;
+    found.set(branch, { caseId, expected: observed.expected, values });
+    if (found.size === caseIds.size) break;
   }
-  return { ok: false, reason: impossibleReason(schema, rule, dependencies, branch, expressions) };
+  return wanted.map((want) => {
+    const testCase = found.get(want.branch);
+    if (testCase !== undefined) return { ok: true, branch: want.branch, testCase };
+    return {
+      ok: false,
+      branch: want.branch,
+      reason: impossibleReason(context.schema, rule, dependencies, want.branch, expressions),
+    };
+  });
 }

@@ -1,8 +1,8 @@
 import type { DeclaredEvidence, DeclaredGap, ObservedOnly } from '@azx-pbc/axiom-compiler';
 import type { CompiledRule, CompiledSchema, RuleKind, WireValue } from '@azx-pbc/axiom-runtime';
 import { isRecord, unreachableBranchOf } from '@azx-pbc/axiom-runtime';
-import { synthesizeRuleCase } from './cases.js';
-import type { EvidenceBranch } from './cases.js';
+import { synthesisContext, synthesizeRuleBranches } from './cases.js';
+import type { EvidenceBranch, SynthesisContext } from './cases.js';
 
 /**
  * What a publish gap asks an author to write, in the form the suite or the rule states it.
@@ -82,15 +82,13 @@ export interface NotCausalRepair {
   readonly repair: string;
 }
 
-type Branch = 'firing' | 'non_firing';
-
 /** The observed-only entries of a verification or a stored report. */
 export interface VerifiedEvidence {
   readonly observedOnly: readonly ObservedOnly[];
 }
 
 /** The branches publishing still needs for one rule. */
-function missingBranches(gap: DeclaredGap, rule: CompiledRule): readonly Branch[] {
+function missingBranches(gap: DeclaredGap, rule: CompiledRule): readonly EvidenceBranch[] {
   if (gap.kind === 'unreadable_expectation') return [];
   if (gap.kind === 'no_firing') return ['firing'];
   if (gap.kind === 'no_non_firing') return ['non_firing'];
@@ -103,7 +101,7 @@ function missingBranches(gap: DeclaredGap, rule: CompiledRule): readonly Branch[
 }
 
 /** One rule's term in a repair sentence. */
-function branchText(kind: RuleKind, branch: Branch): string {
+function branchText(kind: RuleKind, branch: EvidenceBranch): string {
   if (kind === 'gate')
     return branch === 'firing' ? 'a `FAIL` gate verdict' : 'a `PASS` gate verdict';
   return `a case where the \`${kind}\` rule ${branch === 'firing' ? 'fires' : 'does not fire'}`;
@@ -137,7 +135,7 @@ function caseText(testCase: SuggestedCase): string {
 /** The sentence that asks for the cases a search proved. */
 function casesText(
   rule: CompiledRule,
-  branches: readonly Branch[],
+  branches: readonly EvidenceBranch[],
   testCases: readonly SuggestedCase[],
   path: string,
 ): string {
@@ -159,27 +157,26 @@ function suiteHint(kind: RuleKind): string {
 }
 
 function ruleRepair(
-  schema: CompiledSchema,
+  context: SynthesisContext,
   rule: CompiledRule,
   gap: DeclaredGap,
-  branches: readonly Branch[],
+  branches: readonly EvidenceBranch[],
 ): EvidenceRepair {
   const assertions: EvidenceAssertion[] = [];
   const testCases: SuggestedCase[] = [];
-  const proved: Branch[] = [];
+  const proved: EvidenceBranch[] = [];
   const unprovable: string[] = [];
-  const used = caseIdsOf(rule);
 
   if (gap.kind !== 'unreadable_expectation') {
-    for (const branch of branches) {
-      const caseId = caseIdFor(rule, branch, used);
-      const search = synthesizeRuleCase(schema, rule, branch, caseId);
+    const used = caseIdsOf(rule);
+    // The two base ids differ, so naming one branch's case cannot shift the other's name.
+    const wanted = branches.map((branch) => ({ branch, caseId: caseIdFor(rule, branch, used) }));
+    for (const search of synthesizeRuleBranches(context, rule, wanted)) {
       if (!search.ok) {
         unprovable.push(search.reason);
         continue;
       }
-      used.add(caseId);
-      proved.push(branch);
+      proved.push(search.branch);
       testCases.push(search.testCase);
       // The suite assertion states the value the same evaluation produced, so a host that
       // writes either form of the evidence writes the branch the rule actually decides.
@@ -224,11 +221,11 @@ function ruleRepair(
 }
 
 /** One declared gap turned into the evidence that closes it, or `undefined` when it names no rule. */
-function repairOf(gap: DeclaredGap, schema: CompiledSchema): EvidenceRepair | undefined {
+function repairOf(gap: DeclaredGap, context: SynthesisContext): EvidenceRepair | undefined {
   if (gap.ruleId === undefined) return undefined;
-  const rule = (schema.rules ?? []).find((declared) => declared.ruleId === gap.ruleId);
+  const rule = context.rulesById.get(gap.ruleId);
   if (rule === undefined) return undefined;
-  return ruleRepair(schema, rule, gap, missingBranches(gap, rule));
+  return ruleRepair(context, rule, gap, missingBranches(gap, rule));
 }
 
 /**
@@ -243,8 +240,11 @@ export function declaredEvidenceRepairs(
   evidence: DeclaredEvidence,
   schema: CompiledSchema,
 ): readonly EvidenceRepair[] {
+  // One walk, one context: the schema-wide facts every repair in this answer reads are derived
+  // once rather than once per missing branch of every rule.
+  const context = synthesisContext(schema);
   return evidence.gaps.flatMap((gap) => {
-    const repair = repairOf(gap, schema);
+    const repair = repairOf(gap, context);
     return repair === undefined ? [] : [repair];
   });
 }

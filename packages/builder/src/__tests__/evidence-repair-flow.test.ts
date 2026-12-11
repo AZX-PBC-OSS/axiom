@@ -19,12 +19,15 @@ import type { AuthoringCommand, AuthoringStore, EvidenceRepair } from '@azx-pbc/
  * ones under which the rule actually decides the branch, and its `expected` must be that decision
  * read back from the artifact rather than a value invented for the branch. These cases take the
  * first gallery template — the one the bug report reproduced in — ask the builder for its repairs,
- * and dispatch each case through `addRuleTestCase` exactly as the Studio does. The verdict they
- * assert is the publisher's, derived by `verifyPublishReadiness` over the executed cases.
+ * and dispatch each repair's cases as one `dispatchAll` batch, exactly as the Studio's
+ * `addEvidenceCases` does. The verdict they assert is the publisher's, derived by
+ * `verifyPublishReadiness` over the executed cases.
  *
  * The flow is measured before and after every click because the reported defect was a repair that
  * *increased* the problem count: a case that could not hold is worse than no case, and a counter
- * that falls while the rule stays unproved is the author's only repair spent for nothing.
+ * that falls while the rule stays unproved is the author's only repair spent for nothing. One
+ * compile per document state answers the whole measurement, so the flow's cost is the flow's
+ * work rather than the test's.
  */
 const INTAKE_SCHEMA = fileURLToPath(
   new URL('../../../../spec/corpus/business-process/intake-request/schema.json', import.meta.url),
@@ -45,13 +48,37 @@ function compileStore(store: AuthoringStore) {
   return compiled;
 }
 
-function verifyStore(store: AuthoringStore): PublishVerification {
-  return verifyPublishReadiness(compileStore(store).schema);
-}
-
 /** The verdict's gaps, or none: the `ready` branch states no gap member. */
 function gapsOf(verification: PublishVerification) {
   return verification.ready ? [] : verification.gaps;
+}
+
+/** One compile of the store's document, with everything the panel and the test read from it. */
+interface PanelState {
+  readonly compiled: ReturnType<typeof compileStore>;
+  readonly verification: PublishVerification;
+  readonly repairs: readonly EvidenceRepair[];
+}
+
+/** The publish panel's whole view of one document state, derived from one compile. */
+function panelStateOf(store: AuthoringStore): PanelState {
+  const compiled = compileStore(store);
+  return {
+    compiled,
+    verification: verifyPublishReadiness(compiled.schema),
+    repairs: declaredEvidenceRepairs(compiled.declaredEvidence, compiled.schema),
+  };
+}
+
+/** How many repairs still offer the button, and how many rules the compile leaves unproved. */
+function countOf(state: PanelState): {
+  readonly unproved: number;
+  readonly offered: number;
+} {
+  return {
+    unproved: state.compiled.declaredEvidence.gaps.length,
+    offered: state.repairs.filter((repair) => repair.testCases.length > 0).length,
+  };
 }
 
 function dispatchOk(store: AuthoringStore, command: AuthoringCommand): void {
@@ -63,75 +90,71 @@ function dispatchOk(store: AuthoringStore, command: AuthoringCommand): void {
   }
 }
 
-/** One click of "Add these cases": every case the repair names, in the order it names them. */
+/** One click of "Add these cases": every case the repair names, in one atomic batch. */
 function click(store: AuthoringStore, repair: EvidenceRepair): void {
-  for (const suggested of repair.testCases) {
-    dispatchOk(store, {
-      kind: 'addRuleTestCase',
-      ruleId: repair.ruleId,
-      testCase: {
-        caseId: suggested.caseId,
-        expected: suggested.expected,
-        values: suggested.values,
-      },
-    });
+  if (repair.testCases.length === 0) return;
+  const commands: readonly AuthoringCommand[] = repair.testCases.map((suggested) => ({
+    kind: 'addRuleTestCase',
+    ruleId: repair.ruleId,
+    testCase: {
+      caseId: suggested.caseId,
+      expected: suggested.expected,
+      values: suggested.values,
+    },
+  }));
+  const outcome = store.dispatchAll(commands);
+  if (!outcome.ok) {
+    throw new Error(
+      `addRuleTestCase was refused: ${outcome.refusal.path} ${outcome.refusal.detail}`,
+    );
   }
-}
-
-/** How many repairs still offer the button, and how many cases they would write. */
-function repairCounts(store: AuthoringStore): {
-  readonly unproved: number;
-  readonly offered: number;
-} {
-  const compiled = compileStore(store);
-  const repairs = declaredEvidenceRepairs(compiled.declaredEvidence, compiled.schema);
-  return {
-    unproved: compiled.declaredEvidence.gaps.length,
-    offered: repairs.filter((repair) => repair.testCases.length > 0).length,
-  };
 }
 
 describe('the first template can be proved from its own publish panel', () => {
   it('writes cases that hold, and every repair closes a gap rather than opening one', () => {
     const store = templateStore();
-    const compiled = compileStore(store);
-    const repairs = declaredEvidenceRepairs(compiled.declaredEvidence, compiled.schema);
+    const start = panelStateOf(store);
+    const repairs = start.repairs;
 
     // The template reports one declared gap per rule, and every rule is one the repair can prove.
-    expect(compiled.declaredEvidence.gaps).toHaveLength(10);
+    expect(start.compiled.declaredEvidence.gaps).toHaveLength(10);
     expect(repairs).toHaveLength(10);
     expect(repairs.every((repair) => repair.testCases.length > 0)).toBe(true);
 
-    let problems = gapsOf(verifyStore(store)).length;
+    let before = countOf(start);
+    let problems = gapsOf(start.verification).length;
+    let current = start;
     expect(problems).toBeGreaterThan(0);
-    expect(verifyStore(store).ready).toBe(false);
+    expect(before.unproved).toBeGreaterThan(0);
+    expect(start.verification.ready).toBe(false);
 
     for (const repair of repairs) {
-      const before = repairCounts(store);
       click(store, repair);
-      const after = repairCounts(store);
-      const verification = verifyStore(store);
-      const now = gapsOf(verification).length;
+      const now = panelStateOf(store);
+      const after = countOf(now);
+      const remaining = gapsOf(now.verification).length;
 
       // A case that cannot hold would add a failed-vector gap. A repair must never do that, and
       // it must never leave the rule as unproved as it found it while taking the button away.
-      expect(verification.vectors.flatMap((vector) => (vector.verdict.ok ? [] : [vector]))).toEqual(
-        [],
-      );
-      expect(now).toBeLessThanOrEqual(problems);
+      expect(
+        now.verification.vectors.flatMap((vector) => (vector.verdict.ok ? [] : [vector])),
+      ).toEqual([]);
+      expect(remaining).toBeLessThanOrEqual(problems);
       expect(after.offered).toBeLessThanOrEqual(before.offered);
       // The button may only disappear when the rule it repaired is no longer unproved: taking
       // the author's one repair away while the rule stays unproved is the reported defect.
       if (after.offered < before.offered) expect(after.unproved).toBeLessThan(before.unproved);
-      problems = now;
+      before = after;
+      problems = remaining;
+      current = now;
     }
 
-    const verification = verifyStore(store);
-    expect(verification.ready).toBe(true);
-    expect(gapsOf(verification)).toEqual([]);
+    const settled = current;
+    expect(settled.verification.ready).toBe(true);
+    expect(gapsOf(settled.verification)).toEqual([]);
     // The Tests panel and the Publish section read one summary: same cases, same failures,
     // nothing pending and nothing unverified.
-    expect(evidenceSummary(compileStore(store).schema, verification)).toEqual({
+    expect(evidenceSummary(settled.compiled.schema, settled.verification)).toEqual({
       cases: 16,
       failed: 0,
       pending: 0,
@@ -142,12 +165,11 @@ describe('the first template can be proved from its own publish panel', () => {
 
   it('writes each case twice without writing it twice', () => {
     const store = templateStore();
-    const compiled = compileStore(store);
-    const repairs = declaredEvidenceRepairs(compiled.declaredEvidence, compiled.schema);
-    for (const repair of repairs) click(store, repair);
+    const start = panelStateOf(store);
+    for (const repair of start.repairs) click(store, repair);
 
     const settled = serializeDocument(store.getState().document);
-    for (const repair of repairs) {
+    for (const repair of start.repairs) {
       for (const suggested of repair.testCases) {
         const outcome = store.dispatch({
           kind: 'addRuleTestCase',
@@ -163,9 +185,9 @@ describe('the first template can be proved from its own publish panel', () => {
     }
 
     expect(serializeDocument(store.getState().document)).toBe(settled);
-    const recompiled = compileStore(store);
-    expect(declaredEvidenceRepairs(recompiled.declaredEvidence, recompiled.schema)).toEqual([]);
-    expect(verifyStore(store).ready).toBe(true);
+    const after = panelStateOf(store);
+    expect(after.repairs).toEqual([]);
+    expect(after.verification.ready).toBe(true);
   });
 
   it('does not claim all tests passed when an existing case fails', () => {
