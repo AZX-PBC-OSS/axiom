@@ -24,7 +24,12 @@ Node types solely for the benchmark harness.
 `oxlint.config.ts` sets `correctness` at `error`, `denyWarnings`, `reportUnusedDisableDirectives`
 at `error`, and type awareness; `biome` owns formatting. Never weaken a flag or a rule, and never
 spend an `any`, `as`, `@ts-ignore`, or disable directive where a boundary parse or a better type
-exists. The layer ladder is stated once in `tools/layer-policy.json`: the lint config derives one
+exists. `import/no-nodejs-modules` runs at `error` across every published package and Hermes tool
+(relaxed only on `packages/compiler/src/cli.ts` and `packages/compiler/src/cli/**`, which import
+Node built-ins explicitly), and those portable sources inherit one shared floor of 20 banned globals
+and 4 restricted clock properties composed through `withHtmlSinks`, so an override that restricts
+properties can never clobber the HTML-sink bans; there are zero per-file global exemptions. The
+layer ladder is stated once in `tools/layer-policy.json`: the lint config derives one
 `no-restricted-imports` override per workspace from it, and `tools/check-layer-manifests.ts`
 (`pnpm architecture:check`, run by `prelint`) holds every manifest's installing dependencies, its
 `sideEffects` shape and its default-component peers to the same policy, and
@@ -99,9 +104,9 @@ pnpm test        # vitest
   subpath doors where platform bundle cost or asset separation requires them (for example,
   `@azx-pbc/axiom-runtime` publishes `./evaluate`, `./lookup`, `./cache`, `./messages`,
   `./messages/categories`, `./docs`, and `./testing` so Metro/Hermes consumers load only the graph
-  they need, pinned by `test/runtime-entry-split.test.ts`; stylesheet and copy doors follow the same
-  rule). Use `import type` / `export type` explicitly; no cycles, no barrel re-exporting a sibling's
-  internals. Rich behaviour behind a small interface.
+  they need, pinned by `test/runtime-entry-split.test.ts`; the `@azx-pbc/axiom-react/copy` door and
+  the stylesheet doors follow the same rule). Use `import type` / `export type` explicitly; no
+  cycles, no barrel re-exporting a sibling's internals. Rich behaviour behind a small interface.
 - **Full-word names.** `is`/`has`/`can` for predicates, `to`/`from` for conversions. Comments carry
   the non-obvious _why_ — a constraint, an invariant, a deliberate trade-off — never the edit, the
   ticket, or the review.
@@ -189,6 +194,11 @@ What stays hand-rolled, and why:
 - **The Expr v1 parser** — it must stay inside the compiled-AST contract and produce this
   language's own refusals and suggestions; a general parser generator adds a build-time
   grammar to maintain and puts the diagnostic surface behind its error-recovery model.
+- **The bounded `matches` preflight**: a host `RegExp` engine has no deadline, so the runtime
+  refuses the classic exponential shapes with a static scan, preflights every call against a
+  computed work ceiling, and refuses oversized subjects before the engine runs. The gates,
+  their trade-offs and the falsifiable exit are recorded in
+  [ADR 0004: Bounded regex preflight](./docs/adr/0004-regex-work-bounds.md).
 - **RFC 8785 canonical JSON text** — `canonicalize` (Apache-2.0) was the adopted library, but
   its 5.x line calls `String.prototype.isWellFormed`, an ES2024 method the ES2023 / Hermes V1
   floor does not provide, and its object walk reads prototype methods an inherited `toJSON`

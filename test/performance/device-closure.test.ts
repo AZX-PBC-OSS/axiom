@@ -27,15 +27,21 @@ async function closureOf(
 }
 
 describe('the device closure a published door promises', () => {
-  it('reaches the workspace package its entry imports', async () => {
+  // V8 coverage instrumentation multiplies the graph walk's cost, so the bound is the loaded-lane
+  // figure, not the bare run's, and the two independent walks overlap instead of queueing.
+  it('reaches the workspace package its entry imports', { timeout: 15_000 }, async () => {
     // `packages/compiler/dist/cli.js` imports `@azx-pbc/axiom-runtime`, `.../lookup` and
     // `.../messages/categories`; `packages/react/dist/index.js` imports
     // `@azx-pbc/axiom-runtime`. Each closure must cross the workspace boundary.
-    for (const [packageDirectory, entryModule] of [
-      ['compiler', 'dist/cli.js'],
-      ['react', 'dist/index.js'],
-    ] as const) {
-      const graph = await closureOf(packageDirectory, entryModule);
+    const [compilerGraph, reactGraph] = await Promise.all([
+      closureOf('compiler', 'dist/cli.js'),
+      closureOf('react', 'dist/index.js'),
+    ]);
+    const closures = [
+      { packageDirectory: 'compiler', entryModule: 'dist/cli.js', graph: compilerGraph },
+      { packageDirectory: 'react', entryModule: 'dist/index.js', graph: reactGraph },
+    ] as const;
+    for (const { packageDirectory, entryModule, graph } of closures) {
       const foreign = graph.filter((file) => !file.includes(`/packages/${packageDirectory}/`));
       expect(
         foreign,
