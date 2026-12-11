@@ -170,6 +170,57 @@ describe('a discarded candidate', () => {
   });
 });
 
+describe('a candidate read of rows', () => {
+  it('mints no row identity, so an abandoned render leaves nothing behind', () => {
+    const store = open();
+    const committed = store.getArrayView('f_rows');
+    const retained = store.retainedBindings().rowRefs;
+    expect(retained).toBe(committed.rows.length);
+
+    // A render that narrows access and is then discarded: its rows carry an identity derived from
+    // the address they hold, and not one handle is minted for it.
+    const candidate = store.preview({ access: [{ fieldId: 'f_rows', access: 'read_only' }] });
+    const previewed = store.getCandidateArrayView(candidate, 'f_rows');
+    expect(previewed.rows.map((row) => row.rowKey)).toEqual(
+      committed.rows.map((row) => row.rowKey),
+    );
+    expect(store.retainedBindings().rowRefs).toBe(retained);
+    // The committed rows still publish the identities they already had.
+    expect(store.getArrayView('f_rows')).toBe(committed);
+  });
+
+  it('keeps a control’s identity when a candidate’s newly addressable row is later renamed', () => {
+    const store = new FormStore(
+      {
+        compiled: HOOKS_SCHEMA,
+        initialValues: HOOKS_VALUES,
+        access: HOOKS_ACCESS.map((entry) =>
+          entry.fieldId === 'f_row_key' ? { ...entry, access: 'masked' as const } : entry,
+        ),
+      },
+      'test',
+    );
+    expect(store.getArrayView('f_rows').rows).toEqual([]);
+    const access = HOOKS_ACCESS.map((entry) =>
+      entry.fieldId === 'f_row_key' ? { ...entry, access: 'read_write' as const } : entry,
+    );
+
+    const candidate = store.preview({ access });
+    expect(store.getCandidateArrayView(candidate, 'f_rows').rows).not.toEqual([]);
+    expect(store.getCandidateFieldProps(candidate, 'f_row_value', 'r0').value).toBe('value-0');
+    expect(store.retainedBindings().rowRefs).toBe(0);
+    expect(store.commit(candidate)).toBe(true);
+    store.publish();
+
+    // The committed list mints the identity its candidate could not. The control must pick up that
+    // same lifetime now, rather than retaining its address fallback until the first key edit.
+    expect(store.getArrayView('f_rows').rows).not.toEqual([]);
+    const mounted = store.getFieldProps('f_row_value', 'r0');
+    store.setValueFor('f_row_key', 'r0')('renamed');
+    expect(store.getFieldProps('f_row_value', 'renamed').renderKey).toBe(mounted.renderKey);
+  });
+});
+
 describe('owned snapshots', () => {
   it('deep-freezes each derived failure, not only the array that carries it', () => {
     const store = open();

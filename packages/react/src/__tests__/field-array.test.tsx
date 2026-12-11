@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { FormProvider, useField, useFieldArray, useFormState } from '@azx-pbc/axiom-react';
-import type { FieldArray, PublishTrace } from '@azx-pbc/axiom-react';
+import type { FieldArray, FieldProps, PublishTrace } from '@azx-pbc/axiom-react';
 import {
   ADVANCED_ACCESS,
   ADVANCED_SCHEMA,
@@ -24,11 +24,22 @@ interface CaptureLog {
   readonly renders: Map<string, number>;
   readonly traces: PublishTrace[];
   readonly writes: Map<string, (value: WireValue) => void>;
+  /** The writer of each row's natural key, keyed by the address the row held when it was read. */
+  readonly keys: Map<string, (value: WireValue) => void>;
+  /** The props of each value-identified row's own element binding. */
+  readonly tags: Map<string, FieldProps>;
   readonly arrays: Map<string, FieldArray>;
 }
 
 function createLog(): CaptureLog {
-  return { renders: new Map(), traces: [], writes: new Map(), arrays: new Map() };
+  return {
+    renders: new Map(),
+    traces: [],
+    writes: new Map(),
+    keys: new Map(),
+    tags: new Map(),
+    arrays: new Map(),
+  };
 }
 
 function count(log: CaptureLog, key: string): void {
@@ -47,11 +58,27 @@ function RowReader({
   readonly log: CaptureLog;
 }): ReactElement {
   const field = useField('f_row_value', rowKey);
+  const key = useField('f_row_id', rowKey);
   count(log, rowKey);
   log.writes.set(rowKey, field.setValue);
+  log.keys.set(rowKey, key.setValue);
   return (
     <span data-testid={`row-${rowKey}`}>{typeof field.value === 'string' ? field.value : ''}</span>
   );
+}
+
+/** One row of a value-identified array: the element's own value is its key. */
+function TagReader({
+  rowKey,
+  log,
+}: {
+  readonly rowKey: string;
+  readonly log: CaptureLog;
+}): ReactElement {
+  const field = useField('f_tags', rowKey);
+  count(log, `tag:${rowKey}`);
+  log.tags.set(rowKey, field);
+  return <span data-testid={`tag-${rowKey}`} />;
 }
 
 /** The list binds the array once and each row binds itself, which is the contract under test. */
@@ -82,9 +109,11 @@ function ListReader({
       </span>
       {fieldId === 'f_rows'
         ? array.rows.map((row) => (
-            <RowReader key={row.bindingKey} rowKey={String(row.rowKey)} log={log} />
+            <RowReader key={row.renderKey} rowKey={String(row.rowKey)} log={log} />
           ))
-        : array.rows.map((row) => <span key={row.bindingKey}>{String(row.rowKey)}</span>)}
+        : array.rows.map((row) => (
+            <TagReader key={row.renderKey} rowKey={String(row.rowKey)} log={log} />
+          ))}
     </div>
   );
 }
@@ -174,6 +203,30 @@ describe.each([false, true])('array render isolation (strict=%s)', (strict) => {
       log.writes.get(EDITED)?.('once');
     });
     expect(rendersOf(log, EDITED) - before).toBe(1);
+  });
+
+  it('republishes a renamed row at its new address while the row stays mounted', () => {
+    const log = createLog();
+    render(<Harness log={log} strict={false} />);
+    const before = array(log).rows.find((row) => String(row.rowKey) === EDITED);
+    if (before === undefined) throw new Error('the edited row never rendered');
+    const listBefore = rendersOf(log, '$list:f_rows');
+
+    act(() => {
+      log.keys.get(EDITED)?.('renamed');
+    });
+
+    const after = array(log).rows.find((row) => String(row.rowKey) === 'renamed');
+    if (after === undefined) throw new Error('the renamed row is not in the list');
+    // A key edit moves the address the row publishes, so the list has to paint it once — and the
+    // identity a host keys the row with, and the control inside it, do not move with the address.
+    expect(after).not.toBe(before);
+    expect(after.renderKey).toBe(before.renderKey);
+    expect(after.bindingKey).toBe('f_rows@string:renamed');
+    expect(rendersOf(log, '$list:f_rows')).toBeGreaterThan(listBefore);
+    expect(lastTrace(log).arrays).toEqual(['f_rows']);
+    expect(order()).toContain('renamed');
+    expect(order()).not.toContain(EDITED);
   });
 });
 
@@ -266,6 +319,28 @@ describe('structural operations', () => {
       array(log, 'f_tags').moveRow('three', 0);
     });
     expect(order('f_tags')).toBe('three,two');
+  });
+
+  it('keeps a value-identified row mounted while its own value becomes its new key', () => {
+    const log = createLog();
+    render(<Harness log={log} strict={false} />);
+    const before = array(log, 'f_tags').rows[0];
+    const control = log.tags.get('one');
+    if (before === undefined || control === undefined) throw new Error('the tag never rendered');
+
+    act(() => {
+      control.setValue('uno');
+    });
+
+    const after = array(log, 'f_tags').rows[0];
+    if (after === undefined) throw new Error('the tag is gone');
+    // The element *is* the key, so writing it moves the row's address while the row it names — and
+    // the control the user is typing in — stays the one that is mounted.
+    expect(after.rowKey).toBe('uno');
+    expect(after.renderKey).toBe(before.renderKey);
+    expect(log.tags.get('uno')?.renderKey).toBe(control.renderKey);
+    expect(log.tags.get('uno')?.setValue).toBe(control.setValue);
+    expect(order('f_tags')).toBe('uno,two');
   });
 
   it('refuses an element the array’s item declaration cannot carry', () => {

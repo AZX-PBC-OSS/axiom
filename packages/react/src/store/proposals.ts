@@ -1,5 +1,5 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import type { EngineOperation, EngineOutcome, FieldRef, FormBlocker } from '@azx-pbc/axiom-runtime';
+import type { EngineOperation, FieldRef, FormBlocker } from '@azx-pbc/axiom-runtime';
 import type { SessionCandidate, SessionCandidateDelta } from '../session-engine.js';
 
 /**
@@ -84,18 +84,6 @@ export interface ProposalRefusal {
 }
 
 /**
- * What one user write answered: the engine's outcome, and whether the session staged it.
- *
- * A staged write answers `queued` rather than `committed`, because the record has not taken it:
- * applying the proposal is the only thing that writes it. The flag is what keeps a staged write
- * from recording provenance, dirty and touched marks the user has not committed to.
- */
-export interface UserWriteOutcome {
-  readonly outcome: EngineOutcome;
-  readonly staged: boolean;
-}
-
-/**
  * Whether a blocker offers a user an alternative that would clear it.
  *
  * Only the two arms authored with `suggests` can: a rule's alternatives and an unavailable
@@ -154,6 +142,34 @@ export function editedBinding(operations: readonly EngineOperation[]): FieldRef 
     }
   }
   return binding;
+}
+
+/**
+ * The bindings one operation writes as the user, which the session owns from then on.
+ *
+ * A structural operation is a row's arrival or departure rather than a value the session wrote,
+ * and a context, environment or access change owns no binding at all, so neither records one.
+ * This is the one answer to "which binding did this operation write, as a user": the store
+ * records provenance for it, and the rename fold needs the same list in the same order to say
+ * where each written binding ended up.
+ */
+export function userWriteRefs(operation: EngineOperation): readonly FieldRef[] {
+  switch (operation.kind) {
+    case 'value':
+    case 'null':
+    case 'remove':
+      return operation.origin === 'user' ? [operation.ref] : [];
+    case 'context':
+    case 'env':
+    case 'access':
+    case 'append':
+    case 'insert':
+    case 'removeRow':
+    case 'move':
+      return [];
+    default:
+      return assertNever(operation);
+  }
 }
 
 /**

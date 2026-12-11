@@ -124,7 +124,7 @@ function RowOptions({ log }: { readonly log: ChoiceLog }): ReactElement {
   return (
     <>
       {array.rows.map((row) => (
-        <ChoiceReader key={row.bindingKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
+        <ChoiceReader key={row.renderKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
       ))}
     </>
   );
@@ -295,6 +295,75 @@ describe('a host-loaded option domain', () => {
     expect(rowRequests).toHaveLength(1);
     expect(rowRequests[0]?.rowKey).toBe('r2');
     expect(rowRequests[0]?.dependsOn).toEqual({ f_row_kind: 'a' });
+  });
+
+  it('aborts the request it made for the old key and reloads under the new one', async () => {
+    const requests: OptionRequest[] = [];
+    const pending: {
+      readonly rowKey: string | number | undefined;
+      readonly signal: OptionRequest['signal'];
+      readonly settle: () => void;
+    }[] = [];
+    const source = {
+      s_row_choice: (request: OptionRequest) => {
+        requests.push(request);
+        return new Promise<OptionPage>((resolve) => {
+          pending.push({
+            rowKey: request.rowKey,
+            signal: request.signal,
+            settle: () => {
+              resolve(page(CHOICE_ITEMS['a'] ?? []));
+            },
+          });
+        });
+      },
+    };
+    /** The first two rows, each read at the address the list publishes for it. */
+    function TwoRows({ log }: { readonly log: ChoiceLog }): ReactElement {
+      const array = useFieldArray('f_rows');
+      return (
+        <>
+          {array.rows.slice(0, 2).map((row) => (
+            <ChoiceReader
+              key={row.renderKey}
+              fieldId="f_row_choice"
+              rowKey={row.rowKey}
+              log={log}
+            />
+          ))}
+        </>
+      );
+    }
+    const log = createLog();
+    render(
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={ADVANCED_ACCESS}
+        optionSources={source}
+      >
+        <Driver log={log} />
+        <TwoRows log={log} />
+      </FormProvider>,
+    );
+    await settle();
+    expect(requests.map((request) => request.rowKey)).toEqual(['r0', 'r1']);
+
+    act(() => write(log, 'f_row_id', 'renamed', 'r0'));
+    await settle();
+
+    // The row's option list is keyed by the row's committed address, so the edit answers it with
+    // a request under the new key, cancels the one it can no longer answer, and leaves the other
+    // row's list alone.
+    expect(pending[0]?.signal.aborted).toBe(true);
+    expect(requests.map((request) => request.rowKey)).toEqual(['r0', 'r1', 'renamed']);
+
+    await act(async () => {
+      pending[0]?.settle();
+      for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+    });
+    // The late answer is discarded: the renamed row's list still holds nothing.
+    expect(listOf(log, 'f_row_choice', 'renamed').items).toEqual([]);
   });
 });
 

@@ -10,8 +10,15 @@ import { StrictMode, useEffect } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WireValue } from '@azx-pbc/axiom-runtime';
-import { FormProvider, useBufferedInput, useField, useFieldArray } from '@azx-pbc/axiom-react';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import {
+  FormProvider,
+  useBufferedInput,
+  useField,
+  useFieldArray,
+  useForm,
+} from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
 
 afterEach(cleanup);
@@ -384,5 +391,229 @@ describe('callbacks a host captured earlier', () => {
       </Provider>,
     );
     expect(textOf('touched')).toBe('false');
+  });
+});
+
+/**
+ * A natural key is user text too, so a control edits it as a buffer.
+ *
+ * The row's committed address moves on every keystroke that forms a complete key. What the user is
+ * still typing belongs to the mounted control, not to the address, so it survives the move — and
+ * a control that is genuinely replaced (another row, a re-appended key, a reset) starts clean.
+ */
+const KEYED_SCHEMA: CompiledSchema = {
+  schemaId: 'react_buffered_natural_keys',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+    {
+      fieldId: 'f_items',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_no' },
+      fields: [
+        { fieldId: 'f_no', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' },
+      ],
+    },
+  ],
+  rules: [],
+};
+
+const KEYED_ACCESS = [
+  { fieldId: 'f_total', access: 'read_write' },
+  { fieldId: 'f_items', access: 'read_write' },
+  { fieldId: 'f_no', access: 'read_write' },
+  { fieldId: 'f_amount', access: 'read_write' },
+] as const;
+
+const KEYED_VALUES: Readonly<Record<string, WireValue>> = {
+  f_total: '10',
+  f_items: [
+    { f_no: 1, f_amount: '10' },
+    { f_no: 2, f_amount: '20' },
+  ],
+};
+
+/** The one handle the page's `useForm()` handed back, keyed so no prop is mutated. */
+interface KeyedLog {
+  readonly handles: Map<string, FormHandle>;
+}
+
+/** A buffered control of one row member, addressed by the row it is rendered in. */
+function KeyedControl({
+  label,
+  fieldId,
+  rowKey,
+  format,
+}: {
+  readonly label: string;
+  readonly fieldId: string;
+  readonly rowKey: string | number;
+  readonly format: 'integer' | 'decimal';
+}): ReactElement {
+  const input = useBufferedInput(fieldId, { kind: format }, rowKey);
+  return (
+    <input
+      aria-label={label}
+      value={input.text}
+      onChange={(event) => input.setText(event.target.value)}
+    />
+  );
+}
+
+/** The list a host renders: rows keyed by the identity that survives a key edit. */
+function KeyedRows(): ReactElement {
+  const array = useFieldArray('f_items');
+  return (
+    <div>
+      {array.rows.map((row) => (
+        <div key={row.renderKey} data-render-key={row.renderKey}>
+          <KeyedControl
+            label={`key-${String(row.renderKey)}`}
+            fieldId="f_no"
+            rowKey={row.rowKey}
+            format="integer"
+          />
+          <KeyedControl
+            label={`amount-${String(row.renderKey)}`}
+            fieldId="f_amount"
+            rowKey={row.rowKey}
+            format="decimal"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function KeyedHandle({ log }: { readonly log: KeyedLog }): ReactElement {
+  log.handles.set('current', useForm());
+  return <span />;
+}
+
+function KeyedPage({ log }: { readonly log: KeyedLog }): ReactElement {
+  return (
+    <FormProvider compiled={KEYED_SCHEMA} initialValues={KEYED_VALUES} access={KEYED_ACCESS}>
+      <KeyedHandle log={log} />
+      <KeyedRows />
+    </FormProvider>
+  );
+}
+
+function mountKeyed(): KeyedLog {
+  const log: KeyedLog = { handles: new Map() };
+  render(<KeyedPage log={log} />);
+  return log;
+}
+
+function renderKeys(): readonly string[] {
+  return [...document.querySelectorAll('[data-render-key]')].map(
+    (element) => element.getAttribute('data-render-key') ?? '',
+  );
+}
+
+describe('a buffered edit of a natural key', () => {
+  it('keeps every keystroke while the row’s address moves under it', () => {
+    mountKeyed();
+    const [first, second] = renderKeys();
+    if (first === undefined || second === undefined) throw new Error('two rows never rendered');
+
+    typeInto(`key-${first}`, '1');
+    typeInto(`amount-${second}`, '2.');
+    typeInto(`key-${first}`, '12');
+    typeInto(`key-${first}`, '123');
+
+    // The same row, one address further along: its draft is the text the user typed, and the
+    // sibling's partial entry was never touched by the rename next door.
+    expect(renderKeys()).toEqual([first, second]);
+    expect(inputOf(`key-${first}`).value).toBe('123');
+    expect(inputOf(`amount-${second}`).value).toBe('2.');
+  });
+
+  it('keeps a partial negative entry until it becomes a key', () => {
+    mountKeyed();
+    const [first] = renderKeys();
+    if (first === undefined) throw new Error('no row rendered');
+
+    typeInto(`key-${first}`, '-');
+    expect(inputOf(`key-${first}`).value).toBe('-');
+
+    typeInto(`key-${first}`, '-5');
+    expect(renderKeys()[0]).toBe(first);
+    expect(inputOf(`key-${first}`).value).toBe('-5');
+  });
+
+  it('starts a re-appended key from its committed value, not the removed row’s draft', () => {
+    const log = mountKeyed();
+    const [first] = renderKeys();
+    if (first === undefined) throw new Error('no row rendered');
+    typeInto(`key-${first}`, '9');
+
+    const handle = log.handles.get('current');
+    if (handle === undefined) throw new Error('the handle never rendered');
+    act(() => {
+      handle.batch([
+        { kind: 'removeRow', fieldId: 'f_items', rowKey: 9, origin: 'user' },
+        { kind: 'append', fieldId: 'f_items', value: { f_no: 9, f_amount: '10' }, origin: 'user' },
+      ]);
+    });
+
+    const reAppended = renderKeys()[1];
+    if (reAppended === undefined) throw new Error('the re-appended row never rendered');
+    expect(reAppended).not.toBe(first);
+    expect(inputOf(`key-${reAppended}`).value).toBe('9');
+  });
+
+  it('keeps a top-level input mounted across reset while clearing its partial draft', () => {
+    function TopLevel(): ReactElement {
+      const input = useBufferedInput('f_total', { kind: 'decimal' });
+      return (
+        <input
+          aria-label="top-level"
+          value={input.text}
+          onChange={(event) => input.setText(event.target.value)}
+        />
+      );
+    }
+    const log: KeyedLog = { handles: new Map() };
+    render(
+      <FormProvider compiled={KEYED_SCHEMA} initialValues={KEYED_VALUES} access={KEYED_ACCESS}>
+        <KeyedHandle log={log} />
+        <TopLevel />
+        <KeyedRows />
+      </FormProvider>,
+    );
+    const mounted = inputOf('top-level');
+    typeInto('top-level', '3.');
+    expect(mounted.value).toBe('3.');
+
+    const handle = log.handles.get('current');
+    if (handle === undefined) throw new Error('the handle never rendered');
+    act(() => {
+      handle.reset();
+    });
+
+    // The control is the same mounted element — a top-level binding's identity survives a reset —
+    // and the partial entry it held is gone with the session that was typing it.
+    expect(inputOf('top-level')).toBe(mounted);
+    expect(inputOf('top-level').value).toBe('10');
+  });
+
+  it('clears a row’s partial draft on reset by minting the row anew', () => {
+    const log = mountKeyed();
+    const [first] = renderKeys();
+    if (first === undefined) throw new Error('no row rendered');
+    typeInto(`key-${first}`, '4.');
+
+    const handle = log.handles.get('current');
+    if (handle === undefined) throw new Error('the handle never rendered');
+    act(() => {
+      handle.reset();
+    });
+
+    const after = renderKeys();
+    expect(after[0]).not.toBe(first);
+    expect(inputOf(`key-${String(after[0])}`).value).toBe('1');
   });
 });

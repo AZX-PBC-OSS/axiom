@@ -147,7 +147,7 @@ function ArrayReader({
     <div>
       {array.rows.map((row) => (
         <RowReader
-          key={row.rowKey}
+          key={row.renderKey}
           fieldId={memberId}
           rowKey={String(row.rowKey)}
           counts={counts}

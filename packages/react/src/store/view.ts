@@ -194,6 +194,71 @@ export class SessionView {
     return this.views.size;
   }
 
+  /**
+   * Carries every fact one binding owns to the address its row now holds.
+   *
+   * Editing a natural key in place does not make a row a different row: what the user typed in
+   * it, the blur it recorded and the value it held at the session's baseline all belong to it at
+   * its new address. The moved reference is stored rather than the one issued before the rename,
+   * because `revealCandidates` re-reads the engine through it.
+   *
+   * A refused entry is dropped on both ends instead: it named a key the record would not take, so
+   * it describes neither the row that moved nor the address it moved to. The derived view is
+   * dropped too, so both bindings re-derive from their new facts.
+   *
+   * Two phases, so a batch that swaps two keys cannot have one migration overwrite the other.
+   */
+  migrate(migrations: readonly { readonly from: FieldRef; readonly to: FieldRef }[]): void {
+    const moves = migrations.map((migration) => ({
+      from: bindingKey(migration.from.fieldId, migration.from.rowKey),
+      to: bindingKey(migration.to.fieldId, migration.to.rowKey),
+      ref: migration.to,
+    }));
+    for (const move of moves) {
+      this.refusals.delete(move.from);
+      this.refusals.delete(move.to);
+      this.views.delete(move.from);
+      this.views.delete(move.to);
+    }
+    this.migrateRefs(this.touched, moves);
+    this.migrateRefs(this.edited, moves);
+    this.migrateRefs(this.changed, moves);
+    this.migrateRevealed(moves);
+    this.migrateBaselines(moves);
+  }
+
+  private migrateRefs(target: Map<string, FieldRef>, moves: readonly BindingMove[]): void {
+    const moved: { readonly to: string; readonly ref: FieldRef }[] = [];
+    for (const move of moves) {
+      if (!target.has(move.from)) continue;
+      target.delete(move.from);
+      moved.push({ to: move.to, ref: move.ref });
+    }
+    for (const entry of moved) target.set(entry.to, entry.ref);
+  }
+
+  private migrateRevealed(moves: readonly BindingMove[]): void {
+    const moved: { readonly to: string; readonly entry: RevealedEntry }[] = [];
+    for (const move of moves) {
+      const entry = this.revealed.get(move.from);
+      if (entry === undefined) continue;
+      this.revealed.delete(move.from);
+      moved.push({ to: move.to, entry: { ref: move.ref, keys: entry.keys } });
+    }
+    for (const entry of moved) this.revealed.set(entry.to, entry.entry);
+  }
+
+  private migrateBaselines(moves: readonly BindingMove[]): void {
+    const moved: { readonly to: string; readonly baseline: Baseline }[] = [];
+    for (const move of moves) {
+      const baseline = this.baselines.get(move.from);
+      if (baseline === undefined) continue;
+      this.baselines.delete(move.from);
+      moved.push({ to: move.to, baseline });
+    }
+    for (const entry of moved) this.baselines.set(entry.to, entry.baseline);
+  }
+
   /** How many bindings are recorded as touched, so a churned list can count what it left. */
   touchedCount(): number {
     return this.touched.size;
@@ -266,6 +331,13 @@ const NO_BASELINE: Baseline = Object.freeze({ visible: undefined, held: undefine
 interface RevealedEntry {
   readonly ref: FieldRef;
   readonly keys: ReadonlySet<string>;
+}
+
+/** One binding moving to the address its row now holds. */
+interface BindingMove {
+  readonly from: string;
+  readonly to: string;
+  readonly ref: FieldRef;
 }
 
 /** The shared empty reveal set, so a binding with nothing painted keeps one identity. */

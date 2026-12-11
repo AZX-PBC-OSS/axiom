@@ -311,7 +311,7 @@ function RowsReader({
   return (
     <ul>
       {list.rows.map((entry) => (
-        <li key={entry.bindingKey}>
+        <li key={entry.renderKey}>
           <FieldReader fieldId={memberFieldId} rowKey={entry.rowKey} log={log} />
         </li>
       ))}

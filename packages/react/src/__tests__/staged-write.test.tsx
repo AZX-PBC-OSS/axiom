@@ -971,6 +971,129 @@ describe('a structural write', () => {
   });
 });
 
+/**
+ * A rename previewed before it commits.
+ *
+ * Confirming a change set is the host's own act, so the rows it would move stay exactly where they
+ * are until the host accepts it — including the per-binding facts a mounted control is holding.
+ */
+const RENAME_SCHEMA: CompiledSchema = {
+  schemaId: 'react_staged_rename_fixture',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    { fieldId: 'f_qty', primitive: 'integer', control: 'integer' },
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_value', primitive: 'string', control: 'text' },
+      ],
+    },
+  ],
+  rules: [
+    {
+      ruleId: 'r_qty',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_qty',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'm.qty',
+      expr: atLeast(path('f_qty'), integer(0)),
+      suggests: [
+        {
+          labelKey: 'm.alt.qty',
+          operations: [{ kind: 'value', ref: { fieldId: 'f_qty' }, value: integer(0) }],
+        },
+      ],
+    },
+  ],
+};
+
+const RENAME_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_qty', access: 'read_write' },
+  { fieldId: 'f_rows', access: 'read_write' },
+  { fieldId: 'f_row_key', access: 'read_write' },
+  { fieldId: 'f_row_value', access: 'read_write' },
+];
+
+/** The batch a host previews: rename the row, and a write that makes the confirmation necessary. */
+const RENAME_BATCH: readonly EngineOperation[] = [
+  { kind: 'value', ref: { fieldId: 'f_row_key', rowKey: 'r0' }, value: 'moved', origin: 'user' },
+  { kind: 'value', ref: { fieldId: 'f_qty' }, value: -1, origin: 'user' },
+];
+
+describe('a staged write that renames a row', () => {
+  function openRenameStore(): { readonly store: FormStore; readonly proposals: WriteProposal[] } {
+    const store = new FormStore(
+      {
+        compiled: RENAME_SCHEMA,
+        initialValues: { f_qty: 1, f_rows: [{ f_row_key: 'r0', f_row_value: 'one' }] },
+        access: RENAME_ACCESS,
+      },
+      'staged',
+    );
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    // The row collects the facts a mounted control would give it before the host previews.
+    store.setValueFor('f_row_value', 'r0')('mine');
+    store.blurFor('f_row_value', 'r0')();
+    return { store, proposals };
+  }
+
+  it.each(['discard', 'stage'] as const)('moves nothing when the host %ss it', (outcome) => {
+    const { store, proposals } = openRenameStore();
+    const before = store.getArrayView('f_rows').rows;
+    // Read the row the way a mounted control does, so the count below measures what the staged
+    // write moved rather than what this test's own read derived.
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+    const retained = store.retainedBindings();
+
+    store.handle().batch(RENAME_BATCH);
+    expect(proposals).toHaveLength(1);
+    expect(store.getArrayView('f_rows').rows).toEqual(before);
+    expect(store.retainedBindings()).toEqual(retained);
+
+    const [proposal] = proposals;
+    if (proposal === undefined) throw new Error('the rename was not staged');
+    if (outcome === 'discard') act(() => store.handle().discardProposal(proposal));
+
+    // Neither previewing nor declining is a commit: the row keeps its address, its identity and
+    // every fact the session held for it.
+    expect(store.getArrayView('f_rows').rows).toEqual(before);
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBe('mine');
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+    expect(store.retainedBindings()).toEqual(retained);
+  });
+
+  it('moves the row once, keeping its identity and what the user typed, when the host accepts', () => {
+    const { store, proposals } = openRenameStore();
+    const before = store.getArrayView('f_rows').rows[0];
+    if (before === undefined) throw new Error('the row never rendered');
+
+    store.handle().batch(RENAME_BATCH);
+    const [proposal] = proposals;
+    if (proposal === undefined) throw new Error('the rename was not staged');
+    expect(store.handle().applyProposal(proposal).outcome).toBe('committed');
+
+    const after = store.getArrayView('f_rows').rows[0];
+    if (after === undefined) throw new Error('the row is gone');
+    expect(after.rowKey).toBe('moved');
+    expect(after.renderKey).toBe(before.renderKey);
+    expect(store.getFieldProps('f_row_value', 'moved').value).toBe('mine');
+    expect(store.getFieldProps('f_row_value', 'moved').touched).toBe(true);
+    // The visit recorded before the rename is reported at the row's committed address, and the
+    // address it left names nothing.
+    expect(store.handle().getState().touchedFields).toContain('f_row_value@string:moved');
+    expect(store.handle().getState().touchedFields).not.toContain('f_row_value@string:r0');
+  });
+});
+
 describe('writes the host issues outside a control', () => {
   it('owns the binding reference it reports after the caller reuses its input', () => {
     const store = new FormStore(

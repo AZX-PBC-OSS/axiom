@@ -17,8 +17,8 @@ interface Snapshot {
  * The per-binding `FieldProps` cache.
  *
  * It holds no facts of its own: the engine's per-binding state is the record, and this adds the
- * session view and the host's display rules to it. An entry is replaced only when the engine's
- * state object, the view or the display options change, and then only if the derivation states
+ * session view, the host's display rules and the row's mounted identity to it. An entry is
+ * replaced only when one of those inputs changes, and then only if the derivation states
  * something different — which is what keeps a candidate session's fresh state objects from
  * re-rendering every control after an access change.
  */
@@ -27,21 +27,26 @@ export class FieldSnapshots {
   private candidate: { readonly owner: object; readonly values: Map<string, Snapshot> } | undefined;
   private signatures = 0;
 
-  /** The props of one binding, derived only when one of its three inputs changed. */
+  /** The props of one binding, derived only when one of its published inputs changed. */
   read(
     owner: object,
     committed: boolean,
     key: string,
+    renderKey: string,
     state: EngineFieldState,
     view: BindingView,
     display: DisplayOptions,
     visibility: BindingVisibility,
-    describe: () => Omit<DeriveContext, 'state' | 'view' | 'display' | 'visibility' | 'signature'>,
+    describe: () => Omit<
+      DeriveContext,
+      'state' | 'view' | 'display' | 'visibility' | 'signature' | 'renderKey'
+    >,
   ): FieldProps {
     const values = committed ? this.committed : this.candidateValues(owner);
     const cached = values.get(key);
     if (
       cached !== undefined &&
+      cached.props.renderKey === renderKey &&
       cached.state === state &&
       cached.view === view &&
       cached.display === display &&
@@ -52,6 +57,7 @@ export class FieldSnapshots {
     this.signatures += 1;
     const derived = deriveFieldProps({
       ...describe(),
+      renderKey,
       state,
       view,
       display,

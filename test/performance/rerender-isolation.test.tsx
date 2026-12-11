@@ -247,7 +247,7 @@ const RepeatingRowsObserver = memo(function RepeatingRowsObserver({
   return (
     <div data-testid="units-list">
       {array.rows.map((row) => (
-        <div key={row.bindingKey} data-row-key={String(row.rowKey)}>
+        <div key={row.renderKey} data-row-key={String(row.rowKey)}>
           <RowMemberObserver fieldId="f_unit_code" rowKey={row.rowKey} tracker={tracker} />
           <RowMemberObserver fieldId="f_unit_reading" rowKey={row.rowKey} tracker={tracker} />
           <RowMemberObserver fieldId="f_unit_note" rowKey={row.rowKey} tracker={tracker} />

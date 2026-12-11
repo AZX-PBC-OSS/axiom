@@ -7,7 +7,6 @@ import {
   startBuffer,
 } from './store/buffer-state.js';
 import type { BufferState } from './store/buffer-state.js';
-import { bindingKey } from './store/bindings.js';
 import { formatContractOf, parseEntry } from './store/parse-print.js';
 import type {
   BufferedFormat,
@@ -52,7 +51,10 @@ export interface BufferedInput {
 
 /** The buffer one binding owns, held beside the binding it was started for. */
 interface HeldBuffer {
-  readonly key: string;
+  /** The control the entry was typed in, which an in-place key edit does not move. */
+  readonly renderKey: string;
+  /** The writer behind that control, which a reset or a re-bind replaces. */
+  readonly writer: (value: WireValue) => void;
   readonly state: BufferState;
 }
 
@@ -70,17 +72,28 @@ interface BufferStore {
    * Forgets an entry that names another binding, so leaving a binding abandons the entry typed
    * for it and coming back starts from that binding's committed value.
    */
-  readonly retire: (key: string) => void;
+  readonly retire: (scope: BufferScope) => void;
   /** Keeps an entry for the binding the control currently names. */
   readonly put: (held: HeldBuffer) => void;
 }
 
+/** The control one buffer belongs to: its mounted lifetime, and the writer behind it. */
+interface BufferScope {
+  readonly renderKey: string;
+  readonly writer: (value: WireValue) => void;
+}
+
+/** Whether a held entry was typed in the control this render names. */
+function sameScope(held: HeldBuffer | null, scope: BufferScope): boolean {
+  return held !== null && held.renderKey === scope.renderKey && held.writer === scope.writer;
+}
+
 function createBufferStore(
-  key: string,
+  scope: BufferScope,
   value: WireValue | undefined,
   contract: FormatContract,
 ): BufferStore {
-  let held: HeldBuffer | null = { key, state: startBuffer(value, contract) };
+  let held: HeldBuffer | null = { ...scope, state: startBuffer(value, contract) };
   const listeners = new Set<() => void>();
   return {
     subscribe: (listener) => {
@@ -90,10 +103,11 @@ function createBufferStore(
       };
     },
     snapshot: () => held,
-    retire: (nextKey) => {
+    retire: (nextScope) => {
       // A keystroke may have landed in the new binding before this commit's effect ran; the
-      // entry it wrote already names `nextKey` and is the one to keep.
-      if (held === null || held.key === nextKey) return;
+      // entry it wrote already names `nextScope` and is the one to keep.
+      if (sameScope(held, nextScope)) return;
+      if (held === null) return;
       held = null;
       for (const listener of listeners) listener();
     },
@@ -148,24 +162,32 @@ export function useBufferedInput(
 ): BufferedInput {
   const field = useField(fieldId, rowKey);
   const contract = formatContractOf(field.descriptor, format, options?.locale, options?.separators);
-  const key = bindingKey(fieldId, rowKey);
-  const [store] = useState(() => createBufferStore(key, field.value, contract));
+  // The draft belongs to the mounted control, not to the row's committed address: editing a
+  // natural key republishes the binding under a new key on every keystroke, and the digits the
+  // user has typed so far are still theirs. A re-bound control (another field or row), a reset
+  // and a remove-then-append all mint a fresh `renderKey` or a fresh writer, which retires it.
+  const renderKey = field.renderKey;
+  const writer = field.setValue;
+  const [store] = useState(() => createBufferStore({ renderKey, writer }, field.value, contract));
   const held = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   // The binding itself answers whether the held entry is still the one to show. A changed
   // binding is a fresh start derived during render, so no state is written while rendering.
-  const state = held !== null && held.key === key ? held.state : startBuffer(field.value, contract);
+  const state =
+    held !== null && sameScope(held, { renderKey, writer })
+      ? held.state
+      : startBuffer(field.value, contract);
   // The entry the previous binding owned is retired once the changed binding commits, so
   // returning to it shows its committed value rather than the abandoned entry. The render above
   // already shows the current binding from its committed value; this keeps the stored entry
   // consistent with it.
   useEffect(() => {
-    store.retire(key);
-  }, [store, key]);
+    store.retire({ renderKey, writer });
+  }, [store, renderKey, writer]);
   // Call-time reads for the callbacks below. A submit handler a host captured on an earlier
   // render acts on the entry and the committed value as they stand when invoked, not on the
   // render that created the callback, so the callbacks read the store and this record
   // instead of closing over the render. The writers ride in the same record, while the
-  // binding key still scopes each callback: one captured for another binding commits nothing.
+  // control's scope still bounds each callback: one captured for another binding commits nothing.
   const callTime = {
     committed: field.value,
     contract,
@@ -180,14 +202,14 @@ export function useBufferedInput(
   const parsed = bufferParse(state, field.value, contract);
   const commit = useCallback((): void => {
     const current = store.snapshot();
-    if (current === null || current.key !== key) return;
+    if (current === null || !sameScope(current, { renderKey, writer })) return;
     const { committed, contract: currentContract, writeValue } = latest.current;
     const currentText = bufferText(current.state, committed, currentContract);
     const entry = parseEntry(currentText, currentContract);
     if (entry.kind !== 'value' || !entryDirty(entry, committed)) return;
     writeValue(entry.value);
-    store.put({ key, state: editBuffer(currentText, entry.value, currentContract) });
-  }, [store, key]);
+    store.put({ renderKey, writer, state: editBuffer(currentText, entry.value, currentContract) });
+  }, [store, renderKey, writer]);
   return {
     text,
     dirty: entryDirty(parsed, field.value),
@@ -203,12 +225,12 @@ export function useBufferedInput(
           // The value the write installed is the buffer's new baseline, so a later external
           // update is a change to a clean buffer and replaces the text rather than being
           // invisible until the next blur writes the stale entry back.
-          store.put({ key, state: editBuffer(next, entry.value, currentContract) });
+          store.put({ renderKey, writer, state: editBuffer(next, entry.value, currentContract) });
           return;
         }
-        store.put({ key, state: editBuffer(next, committed, currentContract) });
+        store.put({ renderKey, writer, state: editBuffer(next, committed, currentContract) });
       },
-      [store, key],
+      [store, renderKey, writer],
     ),
     commit,
     onBlur: useCallback((): void => {
@@ -220,7 +242,7 @@ export function useBufferedInput(
     }, [commit]),
     reset: useCallback((): void => {
       const { committed, contract: currentContract } = latest.current;
-      store.put({ key, state: startBuffer(committed, currentContract) });
-    }, [store, key]),
+      store.put({ renderKey, writer, state: startBuffer(committed, currentContract) });
+    }, [store, renderKey, writer]),
   };
 }

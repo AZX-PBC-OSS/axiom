@@ -6,14 +6,31 @@ import { bindingKey } from './bindings.js';
 /**
  * One row of an array binding, addressed by the identity the engine holds for it.
  *
- * The object is reused for as long as the row exists at any position, so a reorder changes the
- * order of the list and the identities of its entries, not the entries themselves. A React
- * `key`, a memo boundary and the engine's own row baseline therefore all agree across a move.
+ * The object is reused while the row's committed address holds, so a reorder changes only the
+ * order of the list, not its entries. An in-place key edit publishes a fresh object at the new
+ * address. A React `key`, a memo boundary and the engine's own row baseline therefore all agree
+ * across a move.
+ *
+ * `renderKey` is the object's whole reason to exist: editing a natural key in place changes
+ * `rowKey` and `bindingKey` on every keystroke, while `renderKey` stays put, so the row and the
+ * controls inside it stay mounted. A fresh `RowRef` is published when the committed address
+ * moves, because `rowKey`, `bindingKey`, `rowName` and `a11y.controlId` must track it.
  */
 export interface RowRef {
   readonly rowKey: string | number;
   /** `fieldId@<wire-typed row key>`: the key a row control binds under. */
   readonly bindingKey: string;
+  /**
+   * The row's mounted lifetime, for a React `key` and a memo boundary.
+   *
+   * Session-owned and never a key a host may read or store: it stays identical across reorders and
+   * across an in-place edit of the row's own key, and it is fresh for a row that arrives (an
+   * append, a re-appended key, a replaced-in row) or after a `reset()`. The one exception to its
+   * opacity is a row a preview derived that committed state has not minted — a row a staged
+   * structural change would add — which states the address it was shown at until the commit mints
+   * its identity.
+   */
+  readonly renderKey: string;
   /**
    * The row's own name, when its key is authored text rather than an id the host minted.
    *
@@ -54,12 +71,23 @@ const NO_MUTATIONS: FieldArrayMutations = Object.freeze({
   replace: false,
 });
 
+/**
+ * Whether two ordered row lists state the same structure.
+ *
+ * Both halves are compared: a move keeps every `renderKey` and reorders the `bindingKey`s, while
+ * an in-place rename keeps every `renderKey` and replaces one `bindingKey`. Either way the list
+ * holds something new to paint, and an edit that moved neither leaves it alone.
+ */
 function sameRowOrder(left: readonly RowRef[], right: readonly RowRef[]): boolean {
   return (
     left.length === right.length &&
     left.every((row, index) => {
       const other = right[index];
-      return other !== undefined && other.bindingKey === row.bindingKey;
+      return (
+        other !== undefined &&
+        other.renderKey === row.renderKey &&
+        other.bindingKey === row.bindingKey
+      );
     })
   );
 }
@@ -117,20 +145,54 @@ export class ArrayWriters {
 }
 
 /**
- * The committed array views, and the per-row identities behind them.
+ * One live row's session identity, and the committed `RowRef` derived from it.
  *
- * A candidate read keeps its own map until the commit boundary adopts it, so a render React
- * discards cannot replace the view a committed subscriber last read.
+ * A handle is the single fact behind both identities a row publishes: its own `RowRef` and the
+ * `renderKey` every control inside it carries. `rowKey` is retargeted by an in-place rename, and
+ * `cachedRef` is invalidated with it, so a handle and the object derived from it cannot drift.
  */
+interface RowHandle {
+  /** The monotonic ordinal this session minted for the row; the only part `renderKey` spells. */
+  readonly id: number;
+  /** The key committed state addresses now, which an in-place rename moves. */
+  rowKey: string | number;
+  /** The frozen object this handle published, dropped when the address moves. */
+  cachedRef: RowRef | undefined;
+}
+
+/** The committed array views, and the per-row handles behind them. */
 export class ArrayBindings {
   private readonly committed = new Map<string, FieldArrayView>();
-  private readonly rows = new Map<string, RowRef>();
+  /** One table: the handles and the objects they publish cannot describe different rows. */
+  private readonly handles = new Map<string, RowHandle>();
   private candidate:
     | { readonly owner: object; readonly views: Map<string, FieldArrayView> }
     | undefined;
+  /**
+   * The ordinal the next fresh row is handed.
+   *
+   * Monotonic for the life of the session and never rewound, not even by `clear()`: a `reset()`
+   * or a re-appended key must mint an identity no earlier row published, or React would reuse the
+   * mounted state of a row that is gone.
+   */
+  private nextHandleId = 0;
 
-  /** The view of one array field, reusing every row object the ordered identity still holds. */
-  read(owner: object, committed: boolean, engine: SessionEngine, fieldId: string): FieldArrayView {
+  /**
+   * The view of one array field, reusing every row object the ordered identity still holds.
+   *
+   * `committed` states whether this read is committed state — which view map it may write, and
+   * whether it may prune rows the record dropped. `mints` states whether the session owns the rows
+   * this read names: a render of the session's own engine does, even before its candidate commits,
+   * so a preview of what the committed record already holds cannot hand the list a second set of
+   * identities to reconcile against. A preview derived on a different engine mints nothing.
+   */
+  read(
+    owner: object,
+    committed: boolean,
+    mints: boolean,
+    engine: SessionEngine,
+    fieldId: string,
+  ): FieldArrayView {
     const keys = engine
       .getFormState()
       .fields.find((field) => field.fieldId === fieldId)?.addressableRows;
@@ -138,9 +200,10 @@ export class ArrayBindings {
     const mutations = mutationsOf(state.access, state.enabled, keys?.length ?? 0);
     const views = committed ? this.committed : this.candidateViews(owner);
     const previous = views.get(fieldId) ?? this.committed.get(fieldId);
-    const rows = committed
-      ? this.committedRowsOf(fieldId, keys ?? [], state.rowAddressing)
-      : this.rowObjectsOf(fieldId, keys ?? [], state.rowAddressing);
+    if (committed) this.pruneRows(fieldId, keys ?? []);
+    const rows = Object.freeze(
+      (keys ?? []).map((rowKey) => this.rowRefOf(fieldId, rowKey, state.rowAddressing, mints)),
+    );
     if (
       previous !== undefined &&
       sameRowOrder(previous.rows, rows) &&
@@ -154,23 +217,65 @@ export class ArrayBindings {
   }
 
   /**
-   * Drops one row's identity object. A row that left the array is never rendered again, and the
-   * object it was given holds its key; a row that returns is handed a fresh one.
+   * The `renderKey` of one control bound to a row, from the same handle the row object uses.
+   *
+   * `mints` says whether this read may hand the row a new identity: a render of the session's own
+   * engine may, a preview derived from a narrower record may reuse a handle or state the address.
    */
-  retireRow(fieldId: string, rowKey: string | number | undefined): void {
+  renderKeyOf(
+    arrayFieldId: string,
+    fieldId: string,
+    rowKey: string | number,
+    idPrefix: string,
+    mints: boolean,
+  ): string {
+    const handle = this.handleFor(arrayFieldId, rowKey, mints);
+    return handle === undefined
+      ? `${idPrefix}:${bindingKey(fieldId, rowKey)}`
+      : `${idPrefix}:${fieldId}#${String(handle.id)}`;
+  }
+
+  /** Drops one row's identity. A row that left is never rendered again; one that returns is new. */
+  retireRow(arrayFieldId: string, rowKey: string | number | undefined): void {
     if (rowKey === undefined) return;
-    this.rows.delete(bindingKey(fieldId, rowKey));
+    this.handles.delete(bindingKey(arrayFieldId, rowKey));
+  }
+
+  /**
+   * Retargets every renamed row's handle in two phases, so a batch that swaps two keys is safe.
+   *
+   * The ordinal and the row object's identity are preserved — the row is the same row at a new
+   * address — while the cached `RowRef` is dropped so the address it publishes is rebuilt.
+   */
+  renameRows(
+    arrayFieldId: string,
+    renames: readonly {
+      readonly fromRowKey: string | number;
+      readonly toRowKey: string | number;
+    }[],
+  ): void {
+    const moved: { readonly handle: RowHandle; readonly toKey: string }[] = [];
+    for (const rename of renames) {
+      const fromKey = bindingKey(arrayFieldId, rename.fromRowKey);
+      const handle = this.handles.get(fromKey);
+      if (handle === undefined) continue;
+      this.handles.delete(fromKey);
+      handle.rowKey = rename.toRowKey;
+      handle.cachedRef = undefined;
+      moved.push({ handle, toKey: bindingKey(arrayFieldId, rename.toRowKey) });
+    }
+    for (const entry of moved) this.handles.set(entry.toKey, entry.handle);
   }
 
   /** How many row identities are retained, so a churned list can be counted. */
   retainedRows(): number {
-    return this.rows.size;
+    return this.handles.size;
   }
 
   /** Drops every row identity and view; a reset starts from the new record's rows. */
   clear(): void {
     this.committed.clear();
-    this.rows.clear();
+    this.handles.clear();
     this.candidate = undefined;
   }
 
@@ -196,51 +301,56 @@ export class ArrayBindings {
     this.candidate?.views.delete(fieldId);
   }
 
-  private row(
+  /** The handle of one row, minting it when the caller may, and never otherwise. */
+  private handleFor(
+    arrayFieldId: string,
+    rowKey: string | number,
+    mints: boolean,
+  ): RowHandle | undefined {
+    const key = bindingKey(arrayFieldId, rowKey);
+    const existing = this.handles.get(key);
+    if (existing !== undefined) return existing;
+    if (!mints) return undefined;
+    this.nextHandleId += 1;
+    const handle: RowHandle = { id: this.nextHandleId, rowKey, cachedRef: undefined };
+    this.handles.set(key, handle);
+    return handle;
+  }
+
+  /** The `RowRef` one row publishes, rebuilt when the address it states moves. */
+  private rowRefOf(
     fieldId: string,
     rowKey: string | number,
     addressing: RowAddressing | undefined,
+    mints: boolean,
   ): RowRef {
     const key = bindingKey(fieldId, rowKey);
-    const cached = this.rows.get(key);
-    if (cached !== undefined) return cached;
+    const handle = this.handleFor(fieldId, rowKey, mints);
+    if (handle?.cachedRef !== undefined) return handle.cachedRef;
     const rowName = addressing === 'natural' || addressing === 'value' ? String(rowKey) : undefined;
     const row: RowRef = Object.freeze({
       rowKey,
       bindingKey: key,
+      renderKey: handle === undefined ? `${fieldId}:${key}` : `${fieldId}#${String(handle.id)}`,
       ...(rowName === undefined ? {} : { rowName }),
     });
-    this.rows.set(key, row);
+    if (handle !== undefined) handle.cachedRef = row;
     return row;
   }
 
   /**
-   * The row objects one field's committed keys name, with the identities of rows it no longer
-   * holds dropped first. A list that appends and removes rows must not keep one `RowRef` per row
-   * it has ever shown.
+   * Drops the handles of rows this field no longer holds. A list that appends and removes rows
+   * must not keep one handle per row it has ever shown.
    *
    * Only a committed read prunes: a candidate render may be discarded, and the row it dropped
    * from its own tree was never actually removed from the list a committed subscriber shows.
    */
-  private committedRowsOf(
-    fieldId: string,
-    keys: readonly (string | number)[],
-    addressing: RowAddressing | undefined,
-  ): readonly RowRef[] {
+  private pruneRows(fieldId: string, keys: readonly (string | number)[]): void {
     const live = new Set(keys.map((rowKey) => bindingKey(fieldId, rowKey)));
     const prefix = `${fieldId}@`;
-    for (const key of this.rows.keys()) {
-      if (key.startsWith(prefix) && !live.has(key)) this.rows.delete(key);
+    for (const key of this.handles.keys()) {
+      if (key.startsWith(prefix) && !live.has(key)) this.handles.delete(key);
     }
-    return this.rowObjectsOf(fieldId, keys, addressing);
-  }
-
-  private rowObjectsOf(
-    fieldId: string,
-    keys: readonly (string | number)[],
-    addressing: RowAddressing | undefined,
-  ): readonly RowRef[] {
-    return Object.freeze(keys.map((rowKey) => this.row(fieldId, rowKey, addressing)));
   }
 
   private candidateViews(owner: object): Map<string, FieldArrayView> {

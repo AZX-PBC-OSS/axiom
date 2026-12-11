@@ -143,6 +143,21 @@ describe('a row subscription whose row leaves and returns', () => {
     expect(store.subscriptionCount('f_row_value', 'r0')).toBe(1);
     expect(store.getFieldProps('f_row_value', 'r0').value).toBe(TYPED);
   });
+
+  it('reads a dormant row without minting it a new identity', () => {
+    const store = new FormStore(
+      { compiled: SCHEMA, initialValues: VALUES, access: ACCESS },
+      'test',
+    );
+    store.subscribe('f_row_value', 'r0', () => undefined);
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBe('row-value');
+
+    store.setValueFor('f_rows')([]);
+    expect(store.retainedBindings().rowRefs).toBe(0);
+
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBeUndefined();
+    expect(store.retainedBindings().rowRefs).toBe(0);
+  });
 });
 
 describe('a control left mounted on a removed row', () => {
