@@ -47,7 +47,9 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
     './testing',
   ],
   compiler: ['.', './testing'],
-  react: ['.'],
+  // `./copy` is the nine-locale sentence catalogue both renderers compose, published as its own
+  // door so a Metro or browser bundle that wants it pays for neither React nor a renderer.
+  react: ['.', './copy'],
   builder: ['.'],
   // The reference web renderer publishes its module and the two stylesheets a host imports.
   // The sheets are assets: no declaration, no `types` condition, and `ASSET_DOORS` names them.

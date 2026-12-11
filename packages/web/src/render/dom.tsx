@@ -3,6 +3,7 @@ import {
   fieldDomId,
   FormErrorBoundary,
   freeNaturalKey,
+  isReachableWizardStep,
   renderDisplayText,
   renderErrorDetail,
   renderErrorSummary,
@@ -34,7 +35,6 @@ import type {
   RenderTranslate,
   RowRef,
   ValueDisplay,
-  WizardStep,
 } from '@azx-pbc/axiom-react';
 import { directionOf, fieldKey } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
@@ -111,14 +111,6 @@ function revealAndFocusTarget(targetId: string): boolean {
   element.dispatchEvent(new CustomEvent(REVEAL_TARGET_EVENT, { bubbles: true, detail }));
   if (detail.expanded) return true;
   return focusResolvedTarget(element);
-}
-
-/** Whether a wizard step may be navigated to directly from an error summary or reveal helper. */
-function isReachableWizardStep(steps: readonly WizardStep[], targetStepId: string): boolean {
-  const target = steps.find((step) => step.stepId === targetStepId);
-  if (target === undefined) return false;
-  if (target.status !== 'unvisited') return true;
-  return steps.slice(0, target.index).every((step) => step.problemCount === 0);
 }
 
 /**

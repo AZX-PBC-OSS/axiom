@@ -118,6 +118,9 @@ export type {
   RenderWizardNode,
 } from './render/nodes.js';
 export { useWizard, useStep } from './useWizard.js';
+// The reachability rule both renderers' reveal helpers move a wizard cursor with, stated once so a
+// summary navigates the same way on a browser and on a device.
+export { isReachableWizardStep } from './wizard-reachability.js';
 export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from './useMessage.js';
 export type { FormatMessageHookOptions, LocaleAttributes } from './useMessage.js';
 export { formatValueFromDisplay, translateMessage } from './store/messages.js';

@@ -52,8 +52,9 @@ import {
   useState,
 } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
+import type { RestatedBufferReason } from '@azx-pbc/axiom-react/copy';
 import { formCopy, useFormCopy, useHostCopy } from './copy.js';
-import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
+import type { FormCopy, HostCopy } from './copy.js';
 import { browserCaptureController } from './capture-controller.js';
 import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';
@@ -4829,7 +4830,7 @@ type DurationParse =
   | { readonly kind: 'value'; readonly amount: number }
   | {
       readonly kind: 'invalid';
-      readonly reason: BufferRefusalReason | WebBufferReason;
+      readonly reason: BufferRefusalReason | RestatedBufferReason;
       readonly params?: Readonly<Record<string, string | number>>;
     };
 
@@ -5242,7 +5243,9 @@ function integerBoundsOf(
  * Only the three reasons that talk about whole numbers are restated; a neutral decimal reason
  * passes through unchanged.
  */
-function percentageReasonOf(reason: BufferRefusalReason): BufferRefusalReason | WebBufferReason {
+function percentageReasonOf(
+  reason: BufferRefusalReason,
+): BufferRefusalReason | RestatedBufferReason {
   if (reason === 'buffer.integer.digits') return 'buffer.percentage.digits';
   if (reason === 'buffer.integer.no_point') return 'buffer.percentage.no_point';
   if (reason === 'buffer.integer.not_safe') return 'buffer.percentage.not_safe';
@@ -5250,7 +5253,7 @@ function percentageReasonOf(reason: BufferRefusalReason): BufferRefusalReason | 
 }
 
 /** An over-scale refusal restated for a quantity, whose parser key names the money family. */
-function quantityReasonOf(reason: BufferRefusalReason): BufferRefusalReason | WebBufferReason {
+function quantityReasonOf(reason: BufferRefusalReason): BufferRefusalReason | RestatedBufferReason {
   if (reason === 'buffer.money.scale_exceeded') return 'buffer.quantity.scale_exceeded';
   return reason;
 }

@@ -69,6 +69,12 @@ const checks = [
   },
   { name: 'react-root', path: 'packages/react/dist/index.js', gzip: true, limit: '195 kB' },
   {
+    name: 'react-copy',
+    path: 'packages/react/dist/copy.js',
+    gzip: true,
+    limit: '25 kB',
+  },
+  {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
     gzip: true,

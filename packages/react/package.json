@@ -37,6 +37,12 @@
       "browser": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./copy": {
+      "types": "./dist/copy.d.ts",
+      "react-native": "./dist/copy.js",
+      "browser": "./dist/copy.js",
+      "default": "./dist/copy.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

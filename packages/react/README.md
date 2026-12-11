@@ -153,6 +153,11 @@ Imperative updates (`setAccess`, `setContext`, `setEnv`) persist across re-rende
 
 Passing `onWriteProposed` enables staged writes for configurator workflows. If a user edit introduces a blocker that offers alternatives, the write is staged and sent to `onWriteProposed` instead of committing immediately. You can also call `form.propose(operations)` directly. Commit a proposal with `form.applyProposal(proposal)` or cancel it with `form.discardProposal(proposal)`. Only one proposal can be pending at a time: a newer qualifying write supersedes the previous one (`PROPOSAL_SUPERSEDED`), and applying an outdated proposal fails with `STALE_BASIS`. `useFormState().pendingProposal` exposes only the `sequence` and `binding` of a pending proposal.
 
+## Subpath exports
+
+- `@azx-pbc/axiom-react`: the hooks, providers, render helpers, and types listed above.
+- `@azx-pbc/axiom-react/copy`: the nine-locale sentences every renderer states (`COPY_LOCALES`, `CopyLocale`, `resolveCopyLocale`, `sharedFormCopy`, `SharedFormCopy`), plus `createMediaConstraint` and the plural and signature mechanics a renderer's own `display` reads. It imports no React, DOM, or React Native module, and the package root does not re-export it, so a bundle that never states a sentence pays nothing for the catalogue.
+
 ## Arrays and row keys
 
 `useFieldArray(fieldId)` returns an ordered `rows` list whose `RowRef` objects keep stable references across reorders. Typing inside one row re-renders only that row's `useField` hook, not the whole list. `mutations` indicates which operations (`append`, `insert`, `remove`, `move`, `replace`) are currently permitted.
@@ -236,6 +241,8 @@ Stale responses arriving after a newer request or after unmount are discarded au
 `useGate(gateId?)` reads the named gate (or primary gate), returning `undefined` if the schema declares no gates. `open` is a UI display helper.
 
 `useWizard(initialStepId?)` shares one session-level step cursor across all components under `FormProvider`, keeping headers, sidebars, and footers in sync. `visibleStepIds`, `nextVisibleStepId`, and `previousVisibleStepId` automatically skip hidden steps. `useStep(stepId)` returns `{ visible: false, index: -1 }` for undeclared step ids so step lists degrade gracefully against older schemas.
+
+`isReachableWizardStep(steps, targetStepId)` is the rule a summary link or reveal helper applies before it moves the cursor: the current step and any already-visited step are always reachable, an unvisited step only while every earlier step has no problem, and a step the visible flow does not show never. Both reference renderers call it, so a summary navigates the same way on Web and Native.
 
 ## Previews over an opaque draft
 

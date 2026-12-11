@@ -21,6 +21,7 @@ import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
+import * as reactCopyDoor from '@azx-pbc/axiom-react/copy';
 import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
   ExplainFieldOptions as ReactExplainFieldOptions,
@@ -201,6 +202,7 @@ const REACT_ROOT_EXPORTS = [
   'formatValueFromDisplay',
   'freeNaturalKey',
   'getInputHints',
+  'isReachableWizardStep',
   'parseBindingKey',
   'renderDisplayText',
   'renderErrorDetail',
@@ -249,6 +251,24 @@ const REACT_ROOT_EXPORTS = [
   'useWizard',
   'usesTimeslotHour12',
   'validateTimeslotClockProjection',
+] as const;
+
+/**
+ * The copy door, reviewed as a closed set.
+ *
+ * `@azx-pbc/axiom-react/copy` exists so a renderer states its nine-locale sentences once. Every
+ * name on it is a compatibility surface a renderer binds to, so the door is pinned by name: a
+ * helper that only the shared tables use stays a member of its module, and the package root keeps
+ * stating no part of it (the root is loaded by every host, and the catalogue is not).
+ */
+const REACT_COPY_EXPORTS = [
+  'COPY_LOCALES',
+  'countForm',
+  'countedText',
+  'createMediaConstraint',
+  'resolveCopyLocale',
+  'sharedFormCopy',
+  'signedTimeText',
 ] as const;
 
 /**
@@ -714,6 +734,48 @@ describe('the react host door', () => {
 
   it('planted extra export: a helper added to the door is reported by name', () => {
     expect(unexpectedNames([...REACT_ROOT_EXPORTS, 'slug'], REACT_ROOT_EXPORTS)).toEqual(['slug']);
+  });
+});
+
+describe('the react copy door', () => {
+  it('publishes exactly the reviewed copy exports', () => {
+    expect(Object.keys(reactCopyDoor).sort()).toEqual([...REACT_COPY_EXPORTS]);
+  });
+
+  it('resolves the tags a renderer asks about, and refuses the ones it does not carry', () => {
+    expect([...reactCopyDoor.COPY_LOCALES]).toEqual([
+      'en',
+      'es',
+      'pt',
+      'fr',
+      'ar',
+      'de',
+      'it',
+      'ru',
+      'zh',
+    ]);
+    expect(reactCopyDoor.resolveCopyLocale('PT')).toBe('pt');
+    expect(reactCopyDoor.resolveCopyLocale('es_MX')).toBe('es');
+    expect(reactCopyDoor.resolveCopyLocale('  de  ')).toBe('de');
+    expect(reactCopyDoor.resolveCopyLocale('ja')).toBeUndefined();
+    expect(reactCopyDoor.resolveCopyLocale('')).toBeUndefined();
+    expect(reactCopyDoor.resolveCopyLocale(undefined)).toBeUndefined();
+  });
+
+  it('answers one frozen sentence table per locale', () => {
+    for (const locale of reactCopyDoor.COPY_LOCALES) {
+      const copy = reactCopyDoor.sharedFormCopy(locale);
+      expect(Object.isFrozen(copy), `${locale} is frozen`).toBe(true);
+      expect(reactCopyDoor.sharedFormCopy(locale), `${locale} is a singleton`).toBe(copy);
+      expect(copy.required('Amount'), `${locale} states its own words`).not.toBe('');
+    }
+    expect(reactCopyDoor.sharedFormCopy('es').required('Amount')).not.toBe(
+      reactCopyDoor.sharedFormCopy('en').required('Amount'),
+    );
+  });
+
+  it('planted extra export: a helper added to the copy door is reported by name', () => {
+    expect(unexpectedNames([...REACT_COPY_EXPORTS, 'slug'], REACT_COPY_EXPORTS)).toEqual(['slug']);
   });
 });
 

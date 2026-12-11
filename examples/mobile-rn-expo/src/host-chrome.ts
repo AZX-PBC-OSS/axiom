@@ -1,4 +1,4 @@
-import { HOST_COPY_LOCALES } from '@azx-pbc/axiom-native/copy';
+import { resolveCopyLocale } from '@azx-pbc/axiom-react/copy';
 import type { HostCopyLocale } from '@azx-pbc/axiom-native';
 
 /**
@@ -108,23 +108,14 @@ const CHROME: Readonly<Record<HostCopyLocale, HostChrome>> = {
 };
 
 /**
- * The language subtag a host tag names.
+ * The language subtag a host tag names, read through the shared resolver.
  *
- * The nine tags and the rule are `hostCopyLocale`'s, which `@azx-pbc/axiom-native` keeps out of
- * its public doors; a tag this table does not carry reads English, exactly as `hostCopy` does.
+ * The nine tags are the package catalogue's, and `resolveCopyLocale` is the rule both renderers
+ * apply, so `PT`, `es_MX` and `  es  ` read their language here exactly as `hostCopy` does. A tag
+ * the nine do not carry reads English, which is the same fallback the catalogue takes.
  */
 function chromeLocale(locale: string | undefined): HostCopyLocale {
-  if (locale === undefined) return 'en';
-  const base =
-    locale
-      .trim()
-      .toLowerCase()
-      .split(/[-_]/u)
-      .find((segment) => segment !== '') ?? '';
-  for (const carried of HOST_COPY_LOCALES) {
-    if (carried === base) return carried;
-  }
-  return 'en';
+  return resolveCopyLocale(locale) ?? 'en';
 }
 
 /** The shell's sentences in the language the screen is showing. */
