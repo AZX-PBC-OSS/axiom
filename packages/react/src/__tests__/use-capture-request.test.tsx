@@ -246,6 +246,71 @@ describe('a capture that could not start reports it instead of waiting', () => {
     expect(controllers).toHaveLength(1);
     expect(harness.capture().pending).toBe(true);
   });
+
+  it('rethrows a synchronous createController failure without stranding the control', async () => {
+    const controllers: AbortController[] = [];
+    const failure = new Error('controller factory failed');
+    let fail = true;
+    const harness = mountCapture({
+      retire: () => {},
+      createController: () => {
+        if (fail) throw failure;
+        return recordingFactory(controllers)();
+      },
+    });
+    const first = heldRequest();
+
+    expect(() => {
+      start(harness.capture(), first.request);
+    }).toThrow(failure);
+    expect(harness.capture().pending).toBe(false);
+
+    fail = false;
+    const second = heldRequest();
+    start(harness.capture(), second.request);
+    expect(controllers).toHaveLength(1);
+    expect(harness.capture().pending).toBe(true);
+
+    await act(async () => {
+      second.resolve(9);
+      await Promise.resolve();
+    });
+    expect(second.onSuccess).toHaveBeenCalledWith(9);
+    expect(harness.capture().pending).toBe(false);
+  });
+
+  it('rethrows a synchronous onStart failure, releases its attempt, and allows a later start', async () => {
+    const controllers: AbortController[] = [];
+    const harness = mountCapture({
+      retire: () => {},
+      createController: recordingFactory(controllers),
+    });
+    const failure = new Error('failed to reset prior control error');
+    const first = heldRequest({
+      onStart: () => {
+        throw failure;
+      },
+    });
+
+    expect(() => {
+      start(harness.capture(), first.request);
+    }).toThrow(failure);
+    expect(harness.capture().pending).toBe(false);
+
+    const second = heldRequest();
+    start(harness.capture(), second.request);
+    expect(controllers).toHaveLength(2);
+    // Releasing the failed attempt kept the next start from aborting a capture that never began.
+    expect(controllers[0]?.signal.aborted).toBe(false);
+    expect(harness.capture().pending).toBe(true);
+
+    await act(async () => {
+      second.resolve(9);
+      await Promise.resolve();
+    });
+    expect(second.onSuccess).toHaveBeenCalledWith(9);
+    expect(harness.capture().pending).toBe(false);
+  });
 });
 
 describe('a host boundary that fails settles the capture either way', () => {
@@ -385,6 +450,53 @@ describe('an answer the control no longer owns lands nowhere', () => {
     expect(controllers[0]?.signal.aborted).toBe(false);
     expect(harness.capture().pending).toBe(true);
   });
+
+  it.each(['resolve', 'reject'] as const)(
+    'does not let a superseded attempt (%s) clear a newer attempt on the next binding',
+    async (settlement) => {
+      const controllers: AbortController[] = [];
+      const harness = mountCapture({
+        retire: () => {},
+        createController: recordingFactory(controllers),
+      });
+      const first = heldRequest();
+      start(harness.capture(), first.request);
+
+      harness.rebindWriter('record-b');
+      expect(controllers[0]?.signal.aborted).toBe(true);
+
+      const second = heldRequest();
+      start(harness.capture(), second.request);
+      expect(controllers).toHaveLength(2);
+      expect(harness.capture().pending).toBe(true);
+
+      await act(async () => {
+        if (settlement === 'resolve') first.resolve(1);
+        else first.reject(new Error('stale capture failed'));
+        await Promise.resolve();
+      });
+
+      expect(first.onSuccess).not.toHaveBeenCalled();
+      expect(first.onError).not.toHaveBeenCalled();
+      expect(harness.capture().pending).toBe(true);
+
+      // The in-flight guard still protects the newer attempt after the stale one settled.
+      const duplicate = heldRequest();
+      start(harness.capture(), duplicate.request);
+      expect(controllers).toHaveLength(2);
+      expect(controllers[1]?.signal.aborted).toBe(false);
+      expect(duplicate.onSuccess).not.toHaveBeenCalled();
+
+      await act(async () => {
+        second.resolve(2);
+        await Promise.resolve();
+      });
+
+      expect(second.onSuccess).toHaveBeenCalledWith(2);
+      expect(second.onError).not.toHaveBeenCalled();
+      expect(harness.capture().pending).toBe(false);
+    },
+  );
 });
 
 describe('a settled capture releases the cancellation it no longer needs', () => {

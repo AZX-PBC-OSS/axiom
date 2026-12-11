@@ -760,6 +760,8 @@ describe('the react copy door', () => {
     expect(reactCopyDoor.resolveCopyLocale('ja')).toBeUndefined();
     expect(reactCopyDoor.resolveCopyLocale('')).toBeUndefined();
     expect(reactCopyDoor.resolveCopyLocale(undefined)).toBeUndefined();
+    expect(reactCopyDoor.resolveCopyLocale(null as unknown as string)).toBeUndefined();
+    expect(reactCopyDoor.resolveCopyLocale(42 as unknown as string)).toBeUndefined();
   });
 
   it('answers one frozen sentence table per locale', () => {

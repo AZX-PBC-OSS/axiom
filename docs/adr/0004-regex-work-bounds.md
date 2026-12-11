@@ -37,9 +37,9 @@ an error or silently answering.
 
 **One dialect.** The compiled pattern always carries the `u` flag, so `\p{L}`, `\p{Script=Han}` and
 an astral character are one expression each and the answer never depends on the host locale. The
-only other flags the language admits are `i`, `m` and `s`; `g`, `y` and `d` describe state or
-indices a boolean test has no use for. Authored flags are canonicalised into a canonical order
-(`EXPR-14.1.12`), so `im` and `mi` are one pattern downstream.
+only other flags the language admits are `i`, `m` and `s`, with no duplicates (`EXPR-14.1.12`);
+`g`, `y` and `d` describe state or indices a boolean test has no use for. The runtime canonicalises
+admitted flags into `ims` order so `im` and `mi` share one cache key downstream.
 
 **A bounded subject.** A subject longer than `REGEX_SUBJECT_LIMIT` (4,096) code points is refused
 before the engine runs, with a detail that states the measured length and the limit

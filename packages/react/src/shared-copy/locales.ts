@@ -31,7 +31,7 @@ function isCopyLocale(tag: string): tag is CopyLocale {
  * tag answers the same on Node, in a browser and on Hermes.
  */
 export function resolveCopyLocale(tag: string | undefined): CopyLocale | undefined {
-  if (tag === undefined) return undefined;
+  if (typeof tag !== 'string') return undefined;
   const language = tag
     .trim()
     .toLowerCase()

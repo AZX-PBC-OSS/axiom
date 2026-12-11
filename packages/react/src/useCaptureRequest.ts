@@ -73,15 +73,36 @@ export function useCaptureRequest<TSignal extends HostAbortSignal>(
   const start: StartCapture<TSignal> = (request) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    const created = options.createController();
+    let created: HostAbortControllerResult<TSignal>;
+    try {
+      created = options.createController();
+    } catch (error) {
+      inFlight.current = false;
+      throw error;
+    }
     if (created.outcome === 'unavailable') {
       inFlight.current = false;
       request.onUnavailable();
       return;
     }
     const { controller } = created;
-    const attempt = binding.begin(() => controller.abort());
-    request.onStart?.();
+    let attempt: number;
+    try {
+      attempt = binding.begin(() => controller.abort());
+    } catch (error) {
+      inFlight.current = false;
+      throw error;
+    }
+    const { onStart } = request;
+    if (onStart !== undefined) {
+      try {
+        onStart();
+      } catch (error) {
+        binding.finish(attempt);
+        inFlight.current = false;
+        throw error;
+      }
+    }
     setPending(true);
     // A settlement belongs to the mounted binding and its current epoch, or it is dropped whole:
     // a superseded answer must write neither the record nor a failure, and must not clear the

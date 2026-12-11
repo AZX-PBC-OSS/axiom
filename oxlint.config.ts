@@ -402,13 +402,14 @@ const config: OxlintConfig = {
       rules: { 'no-console': 'off' },
     },
     {
-      // The two Hermes-inlined tool modules and the native example's Hermes client replay
+      // The three Hermes-inlined tool modules and the native example's Hermes client replay
       // (`examples/mobile-rn-expo/e2e/replay.ts`) are bundled for Hermes V1 and Node parity, so
       // the full browser-safe floor applies to them as to package sources: no Node built-ins, no
       // compiler/builder, no host renderers, no host globals, no clocks, and no DOM sinks.
       files: [
         'tools/hermes-corpus.ts',
         'tools/doc-examples.ts',
+        'tools/schema-expectation.ts',
         'examples/mobile-rn-expo/e2e/**/*.{ts,tsx,mts,cts,js,jsx}',
       ],
       rules: {

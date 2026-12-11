@@ -348,6 +348,7 @@ const NODE_BUILTIN_FIXTURES = [
   'packages/axiom/src/node-builtin.ts',
   'tools/hermes-corpus.ts',
   'tools/doc-examples.ts',
+  'tools/schema-expectation.ts',
   'examples/mobile-rn-expo/e2e/replay.ts',
 ] as const;
 
@@ -374,11 +375,16 @@ const PORTABLE_GLOBAL_NAMES = [
   'performance',
 ] as const;
 
+type ExpectedRuleCode =
+  | 'eslint(no-restricted-globals)'
+  | 'eslint(no-restricted-properties)'
+  | 'import(no-nodejs-modules)';
+
 /** Asserts that each fixture produced the requested rule, independently of other diagnostics. */
 function expectRuleForEachFile(
   result: LintRun,
   files: readonly string[],
-  code: 'no-restricted-globals' | 'no-restricted-properties',
+  code: ExpectedRuleCode,
 ): void {
   expect(result.exitCode).not.toBe(0);
   const diagnostics: unknown = JSON.parse(result.output);
@@ -387,7 +393,7 @@ function expectRuleForEachFile(
       diagnostics: expect.arrayContaining(
         files.map((filename) =>
           expect.objectContaining({
-            code: `eslint(${code})`,
+            code,
             filename: expect.stringContaining(filename),
           }),
         ),
@@ -415,12 +421,11 @@ describe('the real oxlint CLI entry point with oxlint.config.ts', () => {
           expect(runOxlint(cwd, [cliEntry]).exitCode).toBe(0);
         }
 
-        const rejected = runOxlint(cwd, NODE_BUILTIN_FIXTURES);
-        expect(rejected.exitCode).not.toBe(0);
-        for (const fixture of NODE_BUILTIN_FIXTURES) {
-          expect(rejected.output, fixture).toContain(fixture);
-        }
-        expect(rejected.output).toContain('import(no-nodejs-modules)');
+        expectRuleForEachFile(
+          runOxlint(cwd, NODE_BUILTIN_FIXTURES, 'json'),
+          NODE_BUILTIN_FIXTURES,
+          'import(no-nodejs-modules)',
+        );
       },
     );
   });
@@ -498,6 +503,7 @@ describe('the real oxlint CLI entry point with oxlint.config.ts', () => {
       ),
     );
     fixtures['tools/hermes-corpus.ts'] = 'export const value = WeakRef;\n';
+    fixtures['tools/schema-expectation.ts'] = 'export const value = WeakRef;\n';
     fixtures['packages/native/src/defer.ts'] =
       'declare function setTimeout(callback: () => void, delayMs: number): unknown;\nexport function defer(callback: () => void): unknown {\n  return setTimeout(callback, 0);\n}\n';
     const rejectedFiles = Object.keys(fixtures).filter(
@@ -509,7 +515,7 @@ describe('the real oxlint CLI entry point with oxlint.config.ts', () => {
       expectRuleForEachFile(
         runOxlint(cwd, rejectedFiles, 'json'),
         rejectedFiles,
-        'no-restricted-globals',
+        'eslint(no-restricted-globals)',
       );
     });
   });
@@ -529,12 +535,13 @@ describe('the real oxlint CLI entry point with oxlint.config.ts', () => {
       ),
     );
     fixtures['tools/hermes-corpus.ts'] = sources[3];
+    fixtures['tools/schema-expectation.ts'] = sources[3];
     const rejectedFiles = Object.keys(fixtures);
 
     withScratch(fixtures, (cwd) => {
       const rejected = runOxlint(cwd, rejectedFiles, 'json');
       expect(rejected.exitCode).not.toBe(0);
-      expectRuleForEachFile(rejected, rejectedFiles, 'no-restricted-properties');
+      expectRuleForEachFile(rejected, rejectedFiles, 'eslint(no-restricted-properties)');
     });
   });
 

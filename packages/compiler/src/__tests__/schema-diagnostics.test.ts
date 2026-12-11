@@ -865,6 +865,8 @@ describe('cascade collapse', () => {
     );
     expect(diagnostic.path).toBe('$["we\\"ird"]');
     expect(diagnostic.keyword).toBe('unevaluatedProperties');
+    expect(diagnostic.detail).toContain('`we"ird`');
+    expect(diagnostic.detail).not.toContain('`we`');
     expect(diagnostic.detail).toContain('is not a member of this object');
   });
 
