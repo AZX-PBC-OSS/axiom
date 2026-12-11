@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-form-builder",
-  "version": "0.0.16",
+  "version": "0.0.17",
   "description": "The rule builder, rule list, condition and validation editors and the reference picker over the headless authoring store, plus the tray, canvas and inspector vocabulary a host's shell maps to its own commands.",
   "license": "MIT",
   "author": "AZX, PBC",
