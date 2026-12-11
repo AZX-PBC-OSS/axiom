@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { rootNativeExclusions } from './tools/native-coverage.js';
+import { assertNativeCoverageModules, rootNativeExclusions } from './tools/native-coverage.js';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
@@ -26,6 +26,12 @@ const coverageInclude = publishedPackages.map((entry) => `${entry.directory}/dis
 // Sharded coverage runs write partial Vitest blobs combined later by `--merge-reports`.
 // Coverage floors apply to complete runs (unsharded or merged), never to an individual shard.
 const isSharded = process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
+const isCoverage = process.argv.some(
+  (arg) => arg === '--coverage' || arg.startsWith('--coverage.'),
+);
+if (isCoverage) {
+  assertNativeCoverageModules(import.meta.dirname);
+}
 
 // Workspace packages resolve through their package.json `exports` against the
 // build output that `pretest` refreshes, so tests import the same entry points

@@ -233,6 +233,8 @@ describe('the seal outside the pass', () => {
     expect(report.diagnostics).toHaveLength(98);
     expect(sealsPerformed() - beforeSeal).toBe(1);
     // Asking again for the same committed body is a cache hit, not a second seal.
+    const again = engine.report();
+    expect(again).toBe(report);
     expect(sealsPerformed() - beforeSeal).toBe(1);
   });
 

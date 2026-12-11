@@ -26,7 +26,7 @@
     "prearch:ladder": "tsc -b",
     "deadcode:check": "knip --no-progress",
     "dependencies:check": "tsx tools/check-dependency-pins.ts",
-    "dist:check": "tsx tools/check-dist-freshness.ts && tsx tools/build-package-styles.ts --check",
+    "dist:check": "tsx tools/check-dist-freshness.ts && tsx tools/build-package-styles.ts --check && tsx tools/native-coverage.ts",
     "docs:check": "tsx tools/gen-expr-docs.ts --check && tsx tools/extract-doc-examples.ts --check && tsx tools/extract-doc-snippets.ts --check && tsx tools/check-docs-links.ts",
     "docs:gen": "tsx tools/gen-expr-docs.ts && tsx tools/extract-doc-examples.ts && tsx tools/extract-doc-snippets.ts",
     "docs:snippets:check": "tsx tools/check-doc-snippets.ts",

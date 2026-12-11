@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { deviceNativeIncludes } from '../../tools/native-coverage.js';
+import { assertNativeCoverageModules, deviceNativeIncludes } from '../../tools/native-coverage.js';
 import { workspacePackagePattern } from '../../tools/workspace-packages.js';
 
 const require = createRequire(import.meta.url);
@@ -52,6 +53,13 @@ const workspaceDependencies = workspaceDependencyNames(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 );
 const inline = [workspacePackagePattern(workspaceDependencies)];
+
+const isCoverage = process.argv.some(
+  (arg) => arg === '--coverage' || arg.startsWith('--coverage.'),
+);
+if (isCoverage) {
+  assertNativeCoverageModules(path.resolve(import.meta.dirname, '../..'));
+}
 
 export default defineConfig({
   resolve: {
