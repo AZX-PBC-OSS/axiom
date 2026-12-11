@@ -3,6 +3,23 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.17](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.16...v0.0.17) (2026-12-11)
+
+
+### Added
+
+* **lint:** enable all nine type-aware oxlint families across non-test code ([#79](https://github.com/AZX-PBC-OSS/axiom/issues/79)) ([22c5ec7](https://github.com/AZX-PBC-OSS/axiom/commit/22c5ec7b1ea9558543dfa094f4d576660e4800ea))
+* **react,web,native:** expose stable session-owned renderKey across natural-key edits ([#89](https://github.com/AZX-PBC-OSS/axiom/issues/89)) ([e3b6ea0](https://github.com/AZX-PBC-OSS/axiom/commit/e3b6ea09d5e9c71fee72dacd77c8007813734015))
+* **react,web:** expose validate-warning operand fields and focusable descendant reveal ([#84](https://github.com/AZX-PBC-OSS/axiom/issues/84)) ([c1213e6](https://github.com/AZX-PBC-OSS/axiom/commit/c1213e64c3182ad5970ba477f3bff082cf2e8237))
+* **runtime,react,builder:** expose opt-in pre-override defaultCompute sideband evidence ([#86](https://github.com/AZX-PBC-OSS/axiom/issues/86)) ([20fbcb3](https://github.com/AZX-PBC-OSS/axiom/commit/20fbcb363ae33ec88fd9b7a8d39c186e78d74f59))
+* **runtime,react:** withhold absent redacted references and expose export-aligned rowIdentity ([#82](https://github.com/AZX-PBC-OSS/axiom/issues/82)) ([bcf87c8](https://github.com/AZX-PBC-OSS/axiom/commit/bcf87c8734dab922be0e34dd1c7216a29d125400))
+
+
+### Fixed
+
+* **deps:** resolve css-what advisories via transitive override ([#83](https://github.com/AZX-PBC-OSS/axiom/issues/83)) ([16d09c1](https://github.com/AZX-PBC-OSS/axiom/commit/16d09c11f253a5e656c1f10f3a18031e0163bc34))
+* **runtime:** protect held write_only bindings and unseen rows in submission reconciliation ([#87](https://github.com/AZX-PBC-OSS/axiom/issues/87)) ([e2b12ae](https://github.com/AZX-PBC-OSS/axiom/commit/e2b12ae68c22d2358b3f7031a8bbbf1a5e9e3233))
+
 ## [0.0.16](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.15...v0.0.16) (2026-12-09)
 
 
