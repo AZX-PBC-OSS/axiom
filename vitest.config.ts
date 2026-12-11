@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { rootNativeExclusions } from './tools/native-coverage.js';
+import { assertNativeCoverageModules, rootNativeExclusions } from './tools/native-coverage.js';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
@@ -26,6 +26,12 @@ const coverageInclude = publishedPackages.map((entry) => `${entry.directory}/dis
 // Sharded coverage runs write partial Vitest blobs combined later by `--merge-reports`.
 // Coverage floors apply to complete runs (unsharded or merged), never to an individual shard.
 const isSharded = process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='));
+const isCoverage = process.argv.some(
+  (arg) => arg === '--coverage' || arg.startsWith('--coverage.'),
+);
+if (isCoverage) {
+  assertNativeCoverageModules(import.meta.dirname);
+}
 
 // Workspace packages resolve through their package.json `exports` against the
 // build output that `pretest` refreshes, so tests import the same entry points
@@ -129,7 +135,7 @@ export default defineConfig({
         // Native UI modules and their internal helpers execute in the mounted device lane owned
         // by `examples/mobile-rn-expo/vitest.config.mts`, where `react-native` resolves through
         // `react-native-web`. `pnpm coverage` runs that native pass right after this one with
-        // dedicated thresholds over these eleven modules, while the pure native modules
+        // dedicated thresholds over these eighteen modules, while the pure native modules
         // (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here. `capture.js` and
         // `display.js` are internal helpers reached only through mounted components, so they are
         // measured in the device lane rather than this one. The list is `tools/native-coverage.ts`,

@@ -10,16 +10,10 @@ import {
 import type { AuthoringStore, DatasetStore } from '@azx-pbc/axiom-builder';
 
 /**
- * Five invariants the two stores state in prose and do not hold.
+ * Cross-cutting dispatch contracts shared by the schema and dataset stores.
  *
- * Each case fails against the tree it was written on. The store's own comments are the authority
- * quoted: `store.ts` says a dispatch that states no edit "retain[s] the cursor, history and
- * subscribers rather than adding an undo step that cannot change the document"; `dataset-store.ts`
- * says one table store carries "the same dispatch/undo/redo contract as the schema store";
- * `subscribe` is the whole notification surface for a plain-DOM or Vue binding, so a change a
- * commit made has to reach every listener that registered for it; and `apply.ts` prunes a rule's
- * and an option's minted text when the edit leaves it unnamed, which is the rule a removal of the
- * declaration itself has to follow too.
+ * The cases exercise no-edit identity and history, structural sharing, catalogue pruning,
+ * subscriber delivery, and retained-history reporting through the public store surfaces.
  */
 
 function schemaDraft(): AuthoringStore {
@@ -109,6 +103,46 @@ describe('a dispatch that states the value already there is not an edit', () => 
 
     expect(store.history()).toHaveLength(steps);
     expect(store.getState()).toBe(before);
+  });
+});
+
+describe('an edit retains the subtrees it does not touch', () => {
+  it('shares sibling declarations, layout, rules and catalogue entries across command groups', () => {
+    const store = twoFieldDraft();
+    const rule = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_visible',
+        kind: 'visible',
+        scope: 'field',
+        fieldId: 'f_a',
+        expression: { mode: 'advanced', source: 'true' },
+      },
+    });
+    if (!rule.ok) throw new Error(rule.refusal.detail);
+    const before = store.getState().document;
+
+    const edited = store.dispatch({
+      kind: 'editField',
+      fieldId: 'f_a',
+      field: { control: 'textarea' },
+    });
+    if (!edited.ok) throw new Error(edited.refusal.detail);
+    const afterEdit = store.getState().document;
+    expect(afterEdit.fields[0]).not.toBe(before.fields[0]);
+    expect(afterEdit.fields[1]).toBe(before.fields[1]);
+    expect(afterEdit.layout).toBe(before.layout);
+    expect(afterEdit.rules).toBe(before.rules);
+    expect(afterEdit.messages).toBe(before.messages);
+
+    const titled = store.dispatch({ kind: 'setDocumentTitle', text: 'A shared document' });
+    if (!titled.ok) throw new Error(titled.refusal.detail);
+    const afterTitle = store.getState().document;
+    expect(afterTitle.messages).not.toBe(afterEdit.messages);
+    expect(afterTitle.messages['field.f_b']).toBe(afterEdit.messages['field.f_b']);
+    expect(afterTitle.fields).toBe(afterEdit.fields);
+    expect(afterTitle.layout).toBe(afterEdit.layout);
+    expect(afterTitle.rules).toBe(afterEdit.rules);
   });
 });
 

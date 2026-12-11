@@ -173,7 +173,7 @@ See [`extensibility.md`](./extensibility.md) for the complete seam matrix and [`
 
 **Per-level test coverage:** level 0 (`pnpm e2e:packed`), level 1 (`test/usability/first-integration.test.ts`), level 2 (`test/corpus/vector-parity.test.ts`, `test/assurance`), level 3 (`test/a11y/*`, `packages/react/src/__tests__/react-compiler.test.ts`), level 4 (`packages/web/src/__tests__/`, `pnpm arch:ladder`), level 5 (`@azx-pbc/axiom-native`, `packages/native/src/__tests__/`, `examples/mobile-rn-expo`), level 6 (`test/property/builder-roundtrip.test.ts`), level 7 (`examples/studio` and its Playwright journeys), level 8 (persona suites). Dependency directions are enforced by `tools/check-layer-manifests.ts`.
 
-**Control slot scope:** `ControlComponents` keys by `Control | 'signature' | 'media'` (`packages/web/src/controls.tsx`). Apps can override declared controls, cannot claim undeclared controls, and currently cannot override computed or masked field rendering.
+**Control slot scope:** `ControlComponents` keys by `Control | 'signature' | 'media'` (`packages/web/src/controls/shared.tsx`). Apps can override declared controls, cannot claim undeclared controls, and currently cannot override computed or masked field rendering.
 
 ## 6. Usability and polish
 

@@ -101,7 +101,6 @@ These internal module splits are tracked for future cleanup without affecting pu
 
 - `packages/react/src/form-store.ts`: split out `store/submit.ts` (submission lifecycle and failing bindings) and `store/chrome.ts` (memoized layout and gate views).
 - `packages/runtime/src/eval/engine/ops.ts`: split out `engine/declarations.ts` (declaration index and path I/O) and `engine/session-writes.ts` (session write tracking).
-- `packages/builder/src/store/apply.ts`: split out `store/layout-edit.ts` (shared layout path updates for `appendLayoutChild` and `setGroupColumnsIn`) and `i18n/mint.ts` (message key generation and catalog writes).
 - Diagnostic locations: populate `SchemaDiagnostic.instancePath` consistently across semantic walkers instead of combining rendered `path` strings with `parseDocumentPath`.
 - Preview handle: build the `compilePreview` engine wrapper from an explicit allow-list instead of spreading `...engine` with `Omit`, keeping newly added internal runtime methods hidden by default.
 
