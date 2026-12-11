@@ -173,7 +173,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
     for (const array of input.arrays) {
       if (!isUnder(array.path, writtenPath)) continue;
       const arrayFieldId = array.fieldId;
-      const surviving = boundaryRowKeys(array, writtenPath, value, facts);
+      const surviving = rowKeysIn(array, writtenPath, value, facts);
       const table = tableOf(arrayFieldId);
       for (const [token, lineage] of [...table]) {
         const renamed = rowKeyToken(lineage.originKey) !== token;
@@ -254,6 +254,19 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
   }
 
   const addressed = addressedIn(committedRows);
+  // A rename whose new address is withheld still happened in the record. It cannot migrate a
+  // mounted control to an address the projection does not carry, but its old address must be
+  // retired: otherwise a later row appended under that key inherits the renamed row's identity.
+  for (const [arrayFieldId, table] of tables) {
+    const addresses = addressed(arrayFieldId);
+    for (const lineage of table.values()) {
+      if (!lineage.alive || lineage.fresh) continue;
+      if (rowKeyToken(lineage.originKey) === rowKeyToken(lineage.currentKey)) continue;
+      if (!addresses.has(rowKeyToken(lineage.currentKey))) {
+        retired.push({ arrayFieldId, rowKey: lineage.originKey });
+      }
+    }
+  }
   // `userWrites` is the batch's own user writes in issue order, so each one's lineage is the entry
   // captured when that write was reached. A reference that names no row — the container a
   // structural replacement stands in for — has no lineage to carry.
@@ -293,14 +306,15 @@ export function sealedArrayIds(
 }
 
 /**
- * The row keys one array holds immediately after a container write, indexed by wire-typed token.
+ * The row keys one array holds in a value, indexed by wire-typed token.
  *
  * Natural and value keys are carried by the written elements. Assigned ids are not: a positional
  * assigned-row write keeps the engine's manifest, so `undefined` says its surviving ids cannot be
  * read from the value and its unchanged lineages must be left alone. A missing or non-array value
- * is a known empty container for every addressing mode.
+ * is a known empty container for every addressing mode. An empty `writtenPath` reads the array
+ * from a whole record, which also gives the transition fold the pre-commit rows access withholds.
  */
-function boundaryRowKeys(
+export function rowKeysIn(
   array: ArrayDeclaration,
   writtenPath: readonly string[],
   value: WireValue | undefined,

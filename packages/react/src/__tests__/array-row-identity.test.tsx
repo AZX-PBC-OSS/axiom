@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormProvider, useField, useFieldArray, useForm } from '@azx-pbc/axiom-react';
 import type { FieldArray, FieldProps, FormHandle, RowRef } from '@azx-pbc/axiom-react';
+import { FormStore } from '../form-store.js';
 
 afterEach(cleanup);
 
@@ -34,6 +35,7 @@ const SCHEMA: CompiledSchema = {
       fields: [
         { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
         { fieldId: 'f_row_value', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_flag', primitive: 'string', control: 'text' },
       ],
     },
   ],
@@ -56,6 +58,34 @@ const SCHEMA: CompiledSchema = {
         ],
       },
     },
+    {
+      // A rule of its own, on a member of its own, so a case that needs a second failure to
+      // reason about does not restate what `r_row_ok` says about `f_row_value`.
+      ruleId: 'r_row_flag',
+      kind: 'validate',
+      scope: 'item',
+      fieldId: 'f_rows',
+      targetFieldId: 'f_row_flag',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.row_flag',
+      expr: {
+        kind: 'compare',
+        op: '==',
+        args: [
+          { kind: 'path', path: '$it.f_row_flag' },
+          // The value is the flag's operand, so a row whose value the host clears is a row whose
+          // rule no longer has an answer to judge the flag against.
+          {
+            kind: 'coalesce',
+            args: [
+              { kind: 'path', path: '$it.f_row_value' },
+              { kind: 'literal', domain: 'string', value: 'unset' },
+            ],
+          },
+        ],
+      },
+    },
   ],
 };
 
@@ -63,13 +93,14 @@ const ACCESS = [
   { fieldId: 'f_rows', access: 'read_write' },
   { fieldId: 'f_row_key', access: 'read_write' },
   { fieldId: 'f_row_value', access: 'read_write' },
+  { fieldId: 'f_row_flag', access: 'read_write' },
 ] as const;
 
 const INITIAL: Readonly<Record<string, WireValue>> = {
   f_rows: [
-    { f_row_key: 'r0', f_row_value: 'bad' },
-    { f_row_key: 'r1', f_row_value: 'ok' },
-    { f_row_key: 'r2', f_row_value: 'also-bad' },
+    { f_row_key: 'r0', f_row_value: 'bad', f_row_flag: 'no' },
+    { f_row_key: 'r1', f_row_value: 'ok', f_row_flag: 'ok' },
+    { f_row_key: 'r2', f_row_value: 'also-bad', f_row_flag: 'also-bad' },
   ],
 };
 
@@ -131,11 +162,14 @@ function Rows({
   fieldId = 'f_rows',
   keyFieldId = 'f_row_key',
   valueFieldId = 'f_row_value',
+  flagFieldId,
 }: {
   readonly log: Log;
   readonly fieldId?: string;
   readonly keyFieldId?: string;
   readonly valueFieldId?: string;
+  /** A second member the fixture's own rules read, rendered only when the schema declares one. */
+  readonly flagFieldId?: string;
 }): ReactElement {
   const list = useFieldArray(fieldId);
   log.lists.set('current', list);
@@ -145,6 +179,9 @@ function Rows({
         <li key={row.renderKey} data-render-key={row.renderKey}>
           <RowReader fieldId={keyFieldId} rowKey={row.rowKey} log={log} />
           <RowReader fieldId={valueFieldId} rowKey={row.rowKey} log={log} />
+          {flagFieldId === undefined ? null : (
+            <RowReader fieldId={flagFieldId} rowKey={row.rowKey} log={log} />
+          )}
         </li>
       ))}
     </ul>
@@ -156,7 +193,7 @@ function mount(values: Readonly<Record<string, WireValue>> = INITIAL): Log {
   render(
     <FormProvider compiled={SCHEMA} initialValues={values} access={ACCESS}>
       <HandleReader log={log} />
-      <Rows log={log} />
+      <Rows log={log} flagFieldId="f_row_flag" />
     </FormProvider>,
   );
   return log;
@@ -394,6 +431,28 @@ describe('a row-scoped identity across an in-place key edit', () => {
     expect(after.touched).toBe(true);
     expect(after.dirty).toBe(false);
     expect(after.showError).toBe(false);
+  });
+
+  it('carries a painted failure to the address its row moved to', () => {
+    const log = mount();
+    // `r0` disagrees with its own value, and visiting the flag paints that disagreement.
+    act(() => {
+      controlOf(log, 'f_row_flag', 'r0').onBlur();
+    });
+    expect(controlOf(log, 'f_row_flag', 'r0').showError).toBe(true);
+
+    act(() => {
+      // The host clears the value the rule compares the flag against, so the rule is undecided
+      // again: `touched` alone would hide the sentence the user has already read.
+      handleOf(log).batch([
+        { kind: 'null', ref: { fieldId: 'f_row_value', rowKey: 'r0' }, origin: 'system' },
+      ]);
+    });
+    expect(controlOf(log, 'f_row_flag', 'r0').showError).toBe(true);
+
+    rename(log, 'r0', 'renamed');
+    // The paint is the row's own, so the address it is published under moves with the row.
+    expect(controlOf(log, 'f_row_flag', 'renamed').showError).toBe(true);
   });
 
   it('carries one user write chain through a rename and reports its provenance at the new key', () => {
@@ -800,6 +859,190 @@ describe('a compound batch', () => {
     expect(rowRef(log, 'r1').renderKey).toBe(kept.renderKey);
     expect(rowRef(log, 'r0').renderKey).not.toBe(sealed.renderKey);
     expect(failing(log)).toEqual(['r2']);
+  });
+
+  it('does not revive a renamed row’s old identity when its key is appended after an access boundary', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: { f_rows: [{ f_row_key: 'r0', f_row_value: 'opening' }] },
+        overlay: { accessVersion: 0, defaultAccess: 'read_write', rules: [] },
+      },
+      'test',
+    );
+    const before = store.getArrayView('f_rows').rows[0];
+    if (before === undefined) throw new Error('the opening row never rendered');
+    store.setValueFor('f_row_value', 'r0')('mine');
+    store.blurFor('f_row_value', 'r0')();
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+
+    const renamed = store.handle().batch([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_row_key', rowKey: 'r0' },
+        value: 'renamed',
+        origin: 'user',
+      },
+      {
+        kind: 'access',
+        overlay: {
+          accessVersion: 2,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_rows', access: 'hidden' }],
+        },
+      },
+    ]);
+    expect(renamed).toMatchObject({ outcome: 'committed' });
+    expect(
+      store.handle().batch([
+        {
+          kind: 'access',
+          overlay: { accessVersion: 3, defaultAccess: 'read_write', rules: [] },
+        },
+      ]).outcome,
+    ).toBe('committed');
+
+    store.arrayControls('f_rows').append({ f_row_key: 'r0', f_row_value: 'fresh' });
+
+    const appended = store.getArrayView('f_rows').rows.find((row) => row.rowKey === 'r0');
+    // Hiding the renamed row made the final committed projection unaddressable, but it did not
+    // undo the rename. Retiring its old handle stops a later row at the old key inheriting it.
+    expect(appended?.renderKey).not.toBe(before.renderKey);
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(false);
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBe('fresh');
+  });
+
+  it('does not reuse a hidden row’s identity when a container boundary replaces it while unsubscribed', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: { f_rows: [{ f_row_key: 'r0', f_row_value: 'opening' }] },
+        overlay: { accessVersion: 0, defaultAccess: 'read_write', rules: [] },
+      },
+      'test',
+    );
+    const before = store.getArrayView('f_rows').rows[0];
+    if (before === undefined) throw new Error('the opening row never rendered');
+    store.setValueFor('f_row_value', 'r0')('mine');
+    store.blurFor('f_row_value', 'r0')();
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+
+    // No array subscription prunes the handle when access hides the list. The committed container
+    // write itself therefore has to remember and retire the row it replaces.
+    store.handle().batch([
+      {
+        kind: 'access',
+        overlay: {
+          accessVersion: 2,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_rows', access: 'hidden' }],
+        },
+      },
+    ]);
+    const replaced = store.handle().batch([
+      { kind: 'value', ref: { fieldId: 'f_rows' }, value: [], origin: 'system' },
+      {
+        kind: 'append',
+        fieldId: 'f_rows',
+        value: { f_row_key: 'r0', f_row_value: 'fresh' },
+        origin: 'system',
+      },
+    ]);
+    expect(replaced).toMatchObject({ outcome: 'committed' });
+    store.handle().batch([
+      {
+        kind: 'access',
+        overlay: { accessVersion: 3, defaultAccess: 'read_write', rules: [] },
+      },
+    ]);
+
+    const appended = store.getArrayView('f_rows').rows.find((row) => row.rowKey === 'r0');
+    expect(appended?.renderKey).not.toBe(before.renderKey);
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(false);
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBe('fresh');
+  });
+
+  it('keeps surviving rows through an enclosing record write and restarts a dropped key', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'react_row_identity_enclosing_record',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_section',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_rows',
+              primitive: 'array',
+              rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+              fields: [
+                { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+                { fieldId: 'f_row_value', primitive: 'string', control: 'text' },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [],
+    };
+    const access = [
+      { fieldId: 'f_section', access: 'read_write' },
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_row_key', access: 'read_write' },
+      { fieldId: 'f_row_value', access: 'read_write' },
+    ] as const;
+    const log = createLog();
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{
+          f_section: {
+            f_rows: [
+              { f_row_key: 'r0', f_row_value: 'zero' },
+              { f_row_key: 'r1', f_row_value: 'one' },
+            ],
+          },
+        }}
+        access={access}
+      >
+        <HandleReader log={log} />
+        <Rows log={log} />
+      </FormProvider>,
+    );
+    const surviving = rowRef(log, 'r0');
+    const dropped = rowRef(log, 'r1');
+    act(() => {
+      controlOf(log, 'f_row_value', 'r0').setValue('mine');
+      controlOf(log, 'f_row_value', 'r0').onBlur();
+    });
+
+    act(() => {
+      handleOf(log).setValue('f_section', {
+        f_rows: [{ f_row_key: 'r0', f_row_value: 'zero' }],
+      });
+    });
+
+    // The enclosing record replaced the array, not just the array control's own value. A key
+    // that survives keeps its mounted identity, baseline and visit; the dropped key leaves.
+    expect(rowRef(log, 'r0').renderKey).toBe(surviving.renderKey);
+    expect(rowOf(log, 'r0').dirty).toBe(false);
+    expect(rowOf(log, 'r0').touched).toBe(true);
+    expect(listOf(log).rows.map((row) => row.rowKey)).toEqual(['r0']);
+
+    act(() => {
+      handleOf(log).setValue('f_section', {
+        f_rows: [
+          { f_row_key: 'r0', f_row_value: 'zero' },
+          { f_row_key: 'r1', f_row_value: 'fresh' },
+        ],
+      });
+    });
+
+    expect(rowRef(log, 'r0').renderKey).toBe(surviving.renderKey);
+    expect(rowRef(log, 'r1').renderKey).not.toBe(dropped.renderKey);
+    expect(rowOf(log, 'r1').touched).toBe(false);
+    expect(rowOf(log, 'r1').dirty).toBe(true);
   });
 
   it('mints a fresh identity for a whole-row natural-record write that changes its key', () => {

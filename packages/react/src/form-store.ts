@@ -59,7 +59,7 @@ import { gateViewOf, sameGateView } from './store/gates.js';
 import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
-import { foldRowTransitions, sealedArrayIds } from './store/row-renames.js';
+import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
 import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
 import {
   fieldsByIdOf,
@@ -1904,7 +1904,7 @@ export class FormStore {
     candidate: SessionCandidate,
     userWrites: readonly FieldRef[],
   ): CommittedWrite {
-    const priorRows = this.rowAddresses(this.affectedArrays(candidate.operations));
+    const priorRows = this.priorRowAddresses(this.affectedArrays(candidate.operations));
     const priorForm = this.session.engine.getFormState();
     const before = this.valuesBefore(userWrites);
     const committed = this.optionLifecycle.commitCandidate(
@@ -2299,7 +2299,7 @@ export class FormStore {
     operations: readonly EngineOperation[],
     userWrites: readonly FieldRef[],
   ): CommittedWrite {
-    const priorRows = this.rowAddresses(this.affectedArrays(operations));
+    const priorRows = this.priorRowAddresses(this.affectedArrays(operations));
     const priorForm = this.session.engine.getFormState();
     const before = this.valuesBefore(userWrites);
     const outcome = this.session.engine.batch(operations);
@@ -2673,6 +2673,41 @@ export class FormStore {
     const rows = new Map<string, readonly (string | number)[]>();
     for (const fieldId of fieldIds) {
       rows.set(fieldId, this.session.engine.getField(fieldId).addressableRows ?? []);
+    }
+    return rows;
+  }
+
+  /**
+   * Every row a batch starts with, including one whose key the current access answer withholds.
+   *
+   * A list can have minted a handle before it unsubscribes or becomes hidden. Reading only the
+   * addressable projection would forget that row before a hidden container write retires it, so a
+   * later row at the same key would inherit its mounted identity. The session's own record and
+   * assigned-row manifest retain the keys without publishing them through the access projection.
+   */
+  private priorRowAddresses(
+    fieldIds: readonly string[],
+  ): ReadonlyMap<string, readonly (string | number)[]> {
+    const engine = this.session.engine;
+    const rows = new Map<string, readonly (string | number)[]>();
+    for (const fieldId of fieldIds) {
+      const state = engine.getField(fieldId);
+      if (state.rowAddressing !== 'unsupported') {
+        rows.set(fieldId, state.addressableRows ?? []);
+        continue;
+      }
+      // `unsupported` also publishes an empty key list, so an actually empty readable list takes
+      // the allocation-free branch above; only a withheld or unreconciled one reads the record.
+      const declaration = this.arrayDeclarations.find((array) => array.fieldId === fieldId);
+      if (declaration === undefined) {
+        rows.set(fieldId, []);
+        continue;
+      }
+      const fromValues = rowKeysIn(declaration, [], engine.values(), this.facts);
+      rows.set(
+        fieldId,
+        fromValues === undefined ? (engine.rowManifest()[fieldId] ?? []) : [...fromValues.values()],
+      );
     }
     return rows;
   }
