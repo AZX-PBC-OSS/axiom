@@ -34,12 +34,10 @@ export interface RestrictedPattern {
 /** Policy inputs shared by `oxlint.config.ts` when deriving per-workspace overrides. */
 export interface WorkspaceLintOptions {
   readonly browserSafePackages: ReadonlySet<string>;
-  readonly browserGlobals: readonly RestrictedGlobal[];
-  readonly nativeGlobals: readonly RestrictedGlobal[];
+  readonly portableGlobals: readonly RestrictedGlobal[];
   readonly clockProperties: readonly RestrictedProperty[];
   readonly extraSourceGlobs: Readonly<Record<string, readonly string[]>>;
   readonly testFiles: readonly string[];
-  readonly nodeBuiltinNames: readonly string[];
   readonly withHtmlSinks: (additional?: readonly RestrictedProperty[]) => Rules;
 }
 
@@ -56,11 +54,6 @@ function sourceGlobs(
   const extensions = '{ts,tsx,mts,cts,mjs,cjs,js,jsx}';
   const extra = extraSourceGlobs[entry.directory] ?? [];
   return [`${entry.directory}/src/**/*.${extensions}`, ...extra];
-}
-
-/** A node-built-in ban, with the message the refusal prints. */
-export function nodeBuiltins(names: readonly string[], message: string): RestrictedPattern {
-  return { regex: '^node:', group: names, message };
 }
 
 /** A ban on any relative path that reaches into a workspace package's shipped sources. */
@@ -186,13 +179,12 @@ export function buildWorkspaceOverrides(
     const key = rungKeyOf(entry.directory);
     const patterns: RestrictedPattern[] = [];
     const rules: Rules = {};
+    // A published package ships to a consumer's browser or device, so its sources may never
+    // import a Node built-in; only the compiler's bin entry and its `cli/` modules may, and the
+    // terminal CLI override relaxes exactly those. Examples run their own Node servers and tools,
+    // so they are outside this ban.
+    if (entry.kind === 'package') rules['import/no-nodejs-modules'] = 'error';
     if (options.browserSafePackages.has(key)) {
-      patterns.push(
-        nodeBuiltins(
-          options.nodeBuiltinNames,
-          'This source runs unmodified in browsers and on Hermes, so Node built-ins are unavailable. Only packages/compiler/src/cli.ts may touch Node.',
-        ),
-      );
       // A host renderer would make one build Web-only or native-only. The bindings may import
       // React itself but render nothing; every other browser-safe package may not reach React at
       // all, because that would make the runtime or the compiler a React consumer.
@@ -204,23 +196,19 @@ export function buildWorkspaceOverrides(
             : 'The runtime, the compiler and the authoring store are target-neutral; a host renderer would make one build Web-only or native-only.',
         ),
       );
-      Object.assign(rules, noRestrictedGlobals(options.browserGlobals));
+      Object.assign(rules, noRestrictedGlobals(options.portableGlobals));
       Object.assign(rules, options.withHtmlSinks(options.clockProperties));
     } else if (key === 'native') {
-      patterns.push(
-        nodeBuiltins(
-          options.nodeBuiltinNames,
-          '@azx-pbc/axiom-native runs on Hermes and must not import Node built-ins.',
-        ),
-      );
       patterns.push(
         hostRenderers(
           ['react-dom'],
           '@azx-pbc/axiom-native renders React Native components and must not import react-dom.',
         ),
       );
-      Object.assign(rules, noRestrictedGlobals(options.nativeGlobals));
-      Object.assign(rules, options.withHtmlSinks());
+      // The renderer shares the portable floor with the engine's sources: the host supplies every
+      // capability it needs, so a clock, a DOM global or a Node global would be a hidden dependency.
+      Object.assign(rules, noRestrictedGlobals(options.portableGlobals));
+      Object.assign(rules, options.withHtmlSinks(options.clockProperties));
     } else {
       Object.assign(rules, options.withHtmlSinks());
     }

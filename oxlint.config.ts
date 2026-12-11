@@ -9,7 +9,6 @@ import {
   layerPattern,
   noRestrictedGlobals,
   noRestrictedImports,
-  nodeBuiltins,
   packageNameByRung,
   relativePackagesPattern,
   rungRule,
@@ -21,13 +20,19 @@ import type { WorkspaceEntry } from './tools/layer-policy.ts';
 /**
  * The repository's lint gate.
  *
- * Two things live here that a JSON config cannot express. The first is the workspace ladder:
+ * Three contracts live here that a JSON config cannot express. The first is the workspace ladder:
  * `tools/layer-policy.json` states which sibling package each workspace may depend on, and this
  * file derives one `no-restricted-imports` override per workspace from it, so a source import that
  * crosses a layer fails before the compiler runs. The manifest half of the same policy is
  * `tools/check-layer-manifests.ts`, which a declared-but-never-imported edge cannot escape.
  *
- * The second is the HTML-sink contract. A record value is text, and the render layer hands it to
+ * The second is the portable floor: every published package's sources run for a consumer, so
+ * `import/no-nodejs-modules` rejects a Node built-in across all of them, and the engine's sources,
+ * the native renderer, the CLI and the Hermes tools share one list of twenty globals and four
+ * clock properties. Only the compiler's bin entry and its `cli/` modules relax the built-in ban,
+ * because they are the process boundary itself.
+ *
+ * The third is the HTML-sink contract. A record value is text, and the render layer hands it to
  * React as a child; no source may write it through `dangerouslySetInnerHTML`, `innerHTML` or a
  * sibling DOM API. `withHtmlSinks` composes those bans into every override that also restricts
  * properties, so a browser-safe floor cannot accidentally replace the sink rule with a narrower
@@ -113,66 +118,8 @@ const CLOCK_PROPERTIES: readonly RestrictedProperty[] = [
   },
 ];
 
-/** `node:*` stops at the first slash, so the regex covers prefixed subpaths; `group` names bare. */
-const NODE_BUILTIN_NAMES: readonly string[] = [
-  '_http_*',
-  '_tls_*',
-  'assert',
-  'assert/*',
-  'async_hooks',
-  'buffer',
-  'child_process',
-  'cluster',
-  'console',
-  'constants',
-  'crypto',
-  'dgram',
-  'diagnostics_channel',
-  'dns',
-  'dns/*',
-  'domain',
-  'events',
-  'fs',
-  'fs/*',
-  'http',
-  'http2',
-  'https',
-  'inspector',
-  'inspector/*',
-  'module',
-  'net',
-  'os',
-  'path',
-  'path/*',
-  'perf_hooks',
-  'process',
-  'punycode',
-  'querystring',
-  'readline',
-  'readline/*',
-  'repl',
-  'sqlite',
-  'stream',
-  'stream/*',
-  'string_decoder',
-  'sys',
-  'timers',
-  'timers/*',
-  'tls',
-  'trace_events',
-  'tty',
-  'url',
-  'util',
-  'util/*',
-  'v8',
-  'vm',
-  'wasi',
-  'worker_threads',
-  'zlib',
-];
-
-/** The globals the engine's browser-safe and Hermes-bound sources may never read. */
-const BROWSER_GLOBALS: readonly RestrictedGlobal[] = [
+/** The globals the engine's and the renderers' portable sources may never read. */
+const PORTABLE_GLOBALS: readonly RestrictedGlobal[] = [
   {
     name: 'Intl',
     message: 'The runtime carries its own CLDR data; the host locale database is not consulted.',
@@ -193,7 +140,7 @@ const BROWSER_GLOBALS: readonly RestrictedGlobal[] = [
   {
     name: 'process',
     message:
-      'Node globals are unavailable; only packages/compiler/src/cli.ts may read the environment.',
+      'Node globals are unavailable; the CLI reads the environment through an explicit `node:process` import.',
   },
   {
     name: 'Buffer',
@@ -268,37 +215,6 @@ const BROWSER_GLOBALS: readonly RestrictedGlobal[] = [
   },
 ];
 
-/** The React Native renderer's globals: host capabilities are passed through `HostActions`. */
-const NATIVE_GLOBALS: readonly RestrictedGlobal[] = [
-  {
-    name: 'Intl',
-    message:
-      'The native renderer carries its own nine-locale copy and CLDR data; Intl is not consulted.',
-  },
-  { name: 'Date', message: 'Clocks are not available in the renderer; pass instants in.' },
-  { name: 'window', message: 'DOM globals are unavailable in React Native.' },
-  { name: 'document', message: 'DOM globals are unavailable in React Native.' },
-  { name: 'process', message: 'Node globals are unavailable in React Native.' },
-  { name: 'Buffer', message: 'Node globals are unavailable in React Native.' },
-  {
-    name: 'crypto',
-    message: 'Identifiers are minted by the host; the renderer never calls a random source.',
-  },
-  { name: 'localStorage', message: 'Storage belongs to the host.' },
-  { name: 'navigator', message: 'Host capabilities are passed through HostActions.' },
-  {
-    name: 'globalThis',
-    message: 'Name the value you need directly instead of reading globalThis.',
-  },
-  { name: 'global', message: 'Name the value you need directly instead of reading global.' },
-  { name: 'Function', message: 'Dynamic code evaluation is unavailable.' },
-];
-
-/** The CLI's globals: it may read `process`, and every other banned browser global stays banned. */
-const CLI_GLOBALS: readonly RestrictedGlobal[] = BROWSER_GLOBALS.filter(
-  (entry) => entry.name !== 'process',
-);
-
 /** The package sources whose only execution targets are browsers and Hermes. */
 const BROWSER_SAFE_PACKAGES: ReadonlySet<string> = new Set([
   'runtime',
@@ -363,12 +279,10 @@ const workspaceOverrides: OxlintOverride[] = buildWorkspaceOverrides(
   workspace.entries,
   {
     browserSafePackages: BROWSER_SAFE_PACKAGES,
-    browserGlobals: BROWSER_GLOBALS,
-    nativeGlobals: NATIVE_GLOBALS,
+    portableGlobals: PORTABLE_GLOBALS,
     clockProperties: CLOCK_PROPERTIES,
     extraSourceGlobs: EXTRA_SOURCE_GLOBS,
     testFiles: TEST_FILES,
-    nodeBuiltinNames: NODE_BUILTIN_NAMES,
     withHtmlSinks,
   },
 );
@@ -498,11 +412,8 @@ const config: OxlintConfig = {
         'examples/mobile-rn-expo/e2e/**/*.{ts,tsx,mts,cts,js,jsx}',
       ],
       rules: {
+        'import/no-nodejs-modules': 'error',
         ...noRestrictedImports([
-          nodeBuiltins(
-            NODE_BUILTIN_NAMES,
-            'This source runs unmodified in browsers and on Hermes, so Node built-ins are unavailable. Only packages/compiler/src/cli.ts may touch Node.',
-          ),
           {
             group: [
               workspaceNameOf('compiler'),
@@ -518,20 +429,20 @@ const config: OxlintConfig = {
             'These modules run on every target; a host renderer would make one build Web-only or native-only.',
           ),
         ]),
-        ...noRestrictedGlobals(BROWSER_GLOBALS),
+        ...noRestrictedGlobals(PORTABLE_GLOBALS),
         ...withHtmlSinks(CLOCK_PROPERTIES),
       },
     },
     ...workspaceOverrides,
     {
       // The bin entry and its `cli/` modules are the only sources that run only in Node, so
-      // importing built-ins is their job. The narrowing is exactly that and no wider: the host
-      // conditions and the compiler's own subpaths stay banned (the CLI is not a client and
-      // cannot import itself), and every banned global except `process` stays banned. An
-      // override that switched the rule off would let `react-native`, `globalThis` or `crypto`
-      // into the one subtree whose whole purpose is the Node boundary.
+      // importing built-ins is their job: this is the one override that relaxes the Node built-in
+      // ban, and it does so only here. The host conditions and the compiler's own subpaths stay
+      // banned (the CLI is not a client and cannot import itself), and the portable global floor
+      // stays in force because every `process` read comes from an explicit `node:process` import.
       files: ['packages/compiler/src/cli.ts', 'packages/compiler/src/cli/**/*.ts'],
       rules: {
+        'import/no-nodejs-modules': 'off',
         ...noRestrictedImports([
           layerPattern(
             rungRule(layerPolicy, workspaceEntry('packages/compiler')),
@@ -546,7 +457,6 @@ const config: OxlintConfig = {
             'The CLI imports workspace packages through their published entries, not relative paths into packages/.',
           ),
         ]),
-        ...noRestrictedGlobals(CLI_GLOBALS),
       },
     },
     {
