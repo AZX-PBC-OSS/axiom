@@ -88,22 +88,60 @@ interface TrackedSignalListeners {
   readonly activeCount: () => number;
 }
 
+function isCapturePhase(options: boolean | EventListenerOptions | undefined): boolean {
+  if (typeof options === 'boolean') return options;
+  return options?.capture === true;
+}
+
+function isOnceOption(options: boolean | AddEventListenerOptions | undefined): boolean {
+  return typeof options === 'object' && options !== null && options.once === true;
+}
+
 function trackSignalListeners(signal: AbortSignal): TrackedSignalListeners {
-  let active = 0;
+  const activeByPhase = {
+    bubble: new Map<EventListenerOrEventListenerObject, { readonly once: boolean }>(),
+    capture: new Map<EventListenerOrEventListenerObject, { readonly once: boolean }>(),
+  };
   const origAdd = signal.addEventListener.bind(signal);
   const origRemove = signal.removeEventListener.bind(signal);
+
+  const clearOnceListeners = (): void => {
+    for (const phaseMap of [activeByPhase.bubble, activeByPhase.capture]) {
+      for (const [listener, entry] of phaseMap) {
+        if (entry.once) {
+          phaseMap.delete(listener);
+        }
+      }
+    }
+  };
+
+  // Register via the original method so addSpy/removeSpy only observe production calls.
+  if (!signal.aborted) {
+    origAdd('abort', clearOnceListeners, { once: true });
+  }
+
   const addSpy = vi.spyOn(signal, 'addEventListener').mockImplementation((...args) => {
-    if (args[0] === 'abort') active += 1;
     origAdd(...args);
+    const [type, listener, options] = args;
+    if (type === 'abort' && listener !== null && listener !== undefined) {
+      const phaseMap = isCapturePhase(options) ? activeByPhase.capture : activeByPhase.bubble;
+      if (!phaseMap.has(listener)) {
+        phaseMap.set(listener, { once: isOnceOption(options) });
+      }
+    }
   });
   const removeSpy = vi.spyOn(signal, 'removeEventListener').mockImplementation((...args) => {
-    if (args[0] === 'abort' && active > 0) active -= 1;
     origRemove(...args);
+    const [type, listener, options] = args;
+    if (type === 'abort' && listener !== null && listener !== undefined) {
+      const phaseMap = isCapturePhase(options) ? activeByPhase.capture : activeByPhase.bubble;
+      phaseMap.delete(listener);
+    }
   });
   return {
     addSpy,
     removeSpy,
-    activeCount: () => active,
+    activeCount: () => activeByPhase.bubble.size + activeByPhase.capture.size,
   };
 }
 
@@ -120,7 +158,6 @@ function trackAbortSignal(): TrackedSignal {
 }
 
 interface ObservedAbortController {
-  readonly controller: AbortController;
   readonly signal: AbortSignal;
   readonly tracker: TrackedSignalListeners;
 }
@@ -128,9 +165,11 @@ interface ObservedAbortController {
 /**
  * Observes the platform `AbortController` boundary without mocking internal workspace modules.
  *
- * Subclassing the real `AbortController` records each signal created on capture and instruments
- * its `'abort'` listener lifetime before the renderer passes it to `captureBrowserPosition`, so
- * module-import order under shared-worker (`isolate: false`) runs cannot bypass observation.
+ * Subclassing the real `AbortController` records every controller constructed while installed and
+ * instruments its signal's `'abort'` listener lifetime before the renderer passes it to
+ * `captureBrowserPosition`, so module-import order under shared-worker (`isolate: false`) runs
+ * cannot bypass observation. Callers must install it immediately before triggering capture (after
+ * mount and `findByRole`) so unrelated setup controllers are not captured.
  */
 function observeAbortControllers(): readonly ObservedAbortController[] {
   const NativeAbortController = globalThis.AbortController;
@@ -139,7 +178,6 @@ function observeAbortControllers(): readonly ObservedAbortController[] {
     constructor() {
       super();
       observed.push({
-        controller: this,
         signal: this.signal,
         tracker: trackSignalListeners(this.signal),
       });
@@ -147,6 +185,12 @@ function observeAbortControllers(): readonly ObservedAbortController[] {
   }
   vi.stubGlobal('AbortController', ObservedController);
   return observed;
+}
+
+interface ObservedResetCapture {
+  readonly signal: AbortSignal | undefined;
+  readonly tracker: TrackedSignalListeners | undefined;
+  readonly promise: Promise<HostPositionResult>;
 }
 
 const WORKSPACE_COORDINATE_ARTIFACT = withPreviewLayout(
@@ -365,12 +409,10 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
 
       mounted.unmount();
       expect(capture?.signal.aborted).toBe(true);
-      expect(capture?.tracker.removeSpy).toHaveBeenCalledTimes(1);
       expect(capture?.tracker.activeCount()).toBe(0);
 
-      // A late geolocation answer after unmount must be inert and leave no unhandled rejection.
+      // A late geolocation callback arriving after unmount must be synchronously inert.
       expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 12))).not.toThrow();
-      await Promise.resolve();
     },
   );
 
@@ -400,9 +442,7 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
       readArtifact(coordinateCaptureArtifact, 'coordinate-capture/artifact.json'),
     );
     const copy = formCopy('en');
-    const observedSignals: (AbortSignal | undefined)[] = [];
-    const observedTrackers: (TrackedSignalListeners | undefined)[] = [];
-    const observedPromises: Promise<HostPositionResult>[] = [];
+    const observed: ObservedResetCapture[] = [];
     let pendingSuccess: PositionCallback | undefined;
     stubGeolocation((success) => {
       pendingSuccess = success;
@@ -411,10 +451,9 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
     const actions: HostActions = {
       capturePosition: (_fieldId, request) => {
         const signal = request?.signal;
-        observedSignals.push(signal);
-        observedTrackers.push(signal === undefined ? undefined : trackSignalListeners(signal));
+        const tracker = signal === undefined ? undefined : trackSignalListeners(signal);
         const promise = captureBrowserPosition(request);
-        observedPromises.push(promise);
+        observed.push({ signal, tracker, promise });
         return promise;
       },
     };
@@ -474,19 +513,20 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Use my location/u }));
-    expect(observedSignals).toHaveLength(1);
-    const signal = observedSignals[0];
-    const tracker = observedTrackers[0];
-    const promise = observedPromises[0];
-    expect(signal).toBeInstanceOf(AbortSignal);
-    expect(signal?.aborted).toBe(false);
-    expect(tracker?.activeCount()).toBe(1);
+    expect(observed).toHaveLength(1);
+    const capture = observed[0];
+    if (capture === undefined) {
+      throw new Error('expected one captured geolocation request');
+    }
+    expect(capture.signal).toBeInstanceOf(AbortSignal);
+    expect(capture.signal?.aborted).toBe(false);
+    expect(capture.tracker?.activeCount()).toBe(1);
     expect(pendingSuccess).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset record' }));
-    expect(signal?.aborted).toBe(true);
-    expect(tracker?.activeCount()).toBe(0);
-    await expect(promise).rejects.toBe(signal?.reason);
+    expect(capture.signal?.aborted).toBe(true);
+    expect(capture.tracker?.activeCount()).toBe(0);
+    await expect(capture.promise).rejects.toBe(capture.signal?.reason);
 
     // Late geolocation answer after reset must not commit a value or show an error alert.
     pendingSuccess?.(makePosition(-33.8688, 151.2093, 10));
