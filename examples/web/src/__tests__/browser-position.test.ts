@@ -2,7 +2,7 @@
 import { FormProvider, seededIdFactory, useFormHandle, useWatch } from '@azx-pbc/axiom-react';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
-import type { HostActions, HostPositionResult, PositionCaptureRequest } from '@azx-pbc/axiom-web';
+import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-web';
 import { readArtifact } from '@azx-pbc/example-shared/fixtures';
 import type { FixtureSource } from '@azx-pbc/example-shared/fixtures';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -11,38 +11,11 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import coordinateCaptureArtifact from '../../../../spec/corpus/business-process/coordinate-capture/artifact.json';
 import coordinateCaptureVector from '../../../../spec/corpus/business-process/coordinate-capture/vector.json';
+import { captureBrowserPosition } from '../browser-position';
 import { ControlsFixture } from '../controls-fixture';
 import { withPreviewLayout } from '../form-support';
 import { Workspace } from '../workspace';
 import { clearHostState } from './open-fixture';
-
-interface CaptureObservationHook {
-  readonly before?: (request: PositionCaptureRequest | undefined) => void;
-  readonly after?: (
-    request: PositionCaptureRequest | undefined,
-    promise: Promise<HostPositionResult>,
-  ) => void;
-}
-
-const { captureHookRef } = vi.hoisted(() => {
-  const ref: { current: CaptureObservationHook | undefined } = { current: undefined };
-  return { captureHookRef: ref };
-});
-
-vi.mock(import('../browser-position'), async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    captureBrowserPosition: (request?: PositionCaptureRequest) => {
-      captureHookRef.current?.before?.(request);
-      const promise = actual.captureBrowserPosition(request);
-      captureHookRef.current?.after?.(request, promise);
-      return promise;
-    },
-  };
-});
-
-import { captureBrowserPosition } from '../browser-position';
 
 /**
  * Geolocation capture cancellation and listener lifetime for the web reference adapter.
@@ -146,27 +119,34 @@ function trackAbortSignal(): TrackedSignal {
   };
 }
 
-interface ObservedCapture {
-  readonly signals: readonly (AbortSignal | undefined)[];
-  readonly trackers: readonly (TrackedSignalListeners | undefined)[];
-  readonly promises: readonly Promise<HostPositionResult>[];
+interface ObservedAbortController {
+  readonly controller: AbortController;
+  readonly signal: AbortSignal;
+  readonly tracker: TrackedSignalListeners;
 }
 
-function observeProductionCaptures(): ObservedCapture {
-  const signals: (AbortSignal | undefined)[] = [];
-  const trackers: (TrackedSignalListeners | undefined)[] = [];
-  const promises: Promise<HostPositionResult>[] = [];
-  captureHookRef.current = {
-    before: (request) => {
-      const signal = request?.signal;
-      signals.push(signal);
-      trackers.push(signal === undefined ? undefined : trackSignalListeners(signal));
-    },
-    after: (_request, promise) => {
-      promises.push(promise);
-    },
-  };
-  return { signals, trackers, promises };
+/**
+ * Observes the platform `AbortController` boundary without mocking internal workspace modules.
+ *
+ * Subclassing the real `AbortController` records each signal created on capture and instruments
+ * its `'abort'` listener lifetime before the renderer passes it to `captureBrowserPosition`, so
+ * module-import order under shared-worker (`isolate: false`) runs cannot bypass observation.
+ */
+function observeAbortControllers(): readonly ObservedAbortController[] {
+  const NativeAbortController = globalThis.AbortController;
+  const observed: ObservedAbortController[] = [];
+  class ObservedController extends NativeAbortController {
+    constructor() {
+      super();
+      observed.push({
+        controller: this,
+        signal: this.signal,
+        tracker: trackSignalListeners(this.signal),
+      });
+    }
+  }
+  vi.stubGlobal('AbortController', ObservedController);
+  return observed;
 }
 
 const WORKSPACE_COORDINATE_ARTIFACT = withPreviewLayout(
@@ -186,11 +166,11 @@ const COORDINATE_FIXTURE_SOURCE: FixtureSource = {
 };
 
 afterEach(() => {
-  captureHookRef.current = undefined;
   cleanup();
   restoreGeolocation();
-  clearHostState(['coordinate-capture']);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  clearHostState(['coordinate-capture']);
 });
 
 describe('captureBrowserPosition', () => {
@@ -367,27 +347,30 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
       stubGeolocation((success) => {
         pendingSuccess = success;
       });
-      const observed = observeProductionCaptures();
 
       const mounted = mount();
       const trigger = await screen.findByRole('button', {
         name: /Use my location|Update location/u,
       });
+      const observed = observeAbortControllers();
       fireEvent.click(trigger);
 
       expect(pendingSuccess).toBeDefined();
-      expect(observed.signals).toHaveLength(1);
-      const signal = observed.signals[0];
-      const tracker = observed.trackers[0];
-      const promise = observed.promises[0];
-      expect(signal).toBeInstanceOf(AbortSignal);
-      expect(signal?.aborted).toBe(false);
-      expect(tracker?.activeCount()).toBe(1);
+      expect(observed).toHaveLength(1);
+      const capture = observed[0];
+      expect(capture?.signal).toBeInstanceOf(AbortSignal);
+      expect(capture?.signal.aborted).toBe(false);
+      expect(capture?.tracker.addSpy).toHaveBeenCalledTimes(1);
+      expect(capture?.tracker.activeCount()).toBe(1);
 
       mounted.unmount();
-      expect(signal?.aborted).toBe(true);
-      expect(tracker?.activeCount()).toBe(0);
-      await expect(promise).rejects.toBe(signal?.reason);
+      expect(capture?.signal.aborted).toBe(true);
+      expect(capture?.tracker.removeSpy).toHaveBeenCalledTimes(1);
+      expect(capture?.tracker.activeCount()).toBe(0);
+
+      // A late geolocation answer after unmount must be inert and leave no unhandled rejection.
+      expect(() => pendingSuccess?.(makePosition(-33.8688, 151.2093, 12))).not.toThrow();
+      await Promise.resolve();
     },
   );
 
@@ -397,16 +380,19 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
     stubGeolocation(() => {
       throw thrown;
     });
-    const observed = observeProductionCaptures();
 
     render(createElement(ControlsFixture));
     const trigger = await screen.findByRole('button', { name: /Use my location/u });
+    const observed = observeAbortControllers();
     fireEvent.click(trigger);
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(formCopy('en').positionFailed());
     expect(alert.textContent).toContain(thrown.message);
-    expect(observed.trackers[0]?.activeCount()).toBe(0);
+    expect(observed).toHaveLength(1);
+    expect(observed[0]?.tracker.addSpy).toHaveBeenCalledTimes(1);
+    expect(observed[0]?.tracker.removeSpy).toHaveBeenCalledTimes(1);
+    expect(observed[0]?.tracker.activeCount()).toBe(0);
   });
 
   it('aborts an in-flight captureBrowserPosition on form reset with zero late write and zero alert', async () => {
@@ -414,14 +400,23 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
       readArtifact(coordinateCaptureArtifact, 'coordinate-capture/artifact.json'),
     );
     const copy = formCopy('en');
-    const observed = observeProductionCaptures();
+    const observedSignals: (AbortSignal | undefined)[] = [];
+    const observedTrackers: (TrackedSignalListeners | undefined)[] = [];
+    const observedPromises: Promise<HostPositionResult>[] = [];
     let pendingSuccess: PositionCallback | undefined;
     stubGeolocation((success) => {
       pendingSuccess = success;
     });
 
     const actions: HostActions = {
-      capturePosition: (_fieldId, request) => captureBrowserPosition(request),
+      capturePosition: (_fieldId, request) => {
+        const signal = request?.signal;
+        observedSignals.push(signal);
+        observedTrackers.push(signal === undefined ? undefined : trackSignalListeners(signal));
+        const promise = captureBrowserPosition(request);
+        observedPromises.push(promise);
+        return promise;
+      },
     };
 
     const firstFieldId = artifact.fields[0]?.fieldId;
@@ -479,10 +474,10 @@ describe('ControlsFixture, SubmitPanel, and CoordinateEditor cancellation wiring
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Use my location/u }));
-    expect(observed.signals).toHaveLength(1);
-    const signal = observed.signals[0];
-    const tracker = observed.trackers[0];
-    const promise = observed.promises[0];
+    expect(observedSignals).toHaveLength(1);
+    const signal = observedSignals[0];
+    const tracker = observedTrackers[0];
+    const promise = observedPromises[0];
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(signal?.aborted).toBe(false);
     expect(tracker?.activeCount()).toBe(1);
