@@ -34,7 +34,7 @@ const ENTRIES: Readonly<Record<EntryName, string>> = {
 };
 
 const EVALUATION_MODULE = path.join(SOURCE_ROOT, 'eval/evaluate.ts');
-const ENGINE_MODULE = path.join(SOURCE_ROOT, 'eval/engine/index.ts');
+const ENGINE_DIRECTORY = `${path.join(SOURCE_ROOT, 'eval/engine')}${path.sep}`;
 const UPCAST_MODULE = path.join(SOURCE_ROOT, 'eval/evolution/upcast.ts');
 const SELECT_MODULE = path.join(SOURCE_ROOT, 'eval/evolution/select.ts');
 const PRESENTATION_MODULE = path.join(SOURCE_ROOT, 'eval/presentation.ts');
@@ -99,6 +99,18 @@ function pluralRegistryModules(modules: readonly string[]): readonly string[] {
 }
 
 /**
+ * Every module the bundle carries from the stateful session's subtree.
+ *
+ * The engine is a directory, not one file: `createEngine` and every helper it reaches (the
+ * candidate key, the candidate store, and the derived-fact caches). A host on the narrow door
+ * must pay for none of them, and pinning the directory is what keeps a future engine module from
+ * arriving there as one more silent import.
+ */
+function engineModules(modules: readonly string[]): readonly string[] {
+  return modules.filter((module) => module.startsWith(ENGINE_DIRECTORY));
+}
+
+/**
  * One module the runtime bundled that the whitelist does not name.
  *
  * The runtime's own source is the entry; the declared dependencies are the only packages it may
@@ -158,9 +170,13 @@ describe('runtime entry split', () => {
     // server that calls it must verify what the body claims. It was omitted when the door did no
     // verification, and keeping the omission now would be a smaller bundle bought with trust.
     expect(includesModule(narrow, SIGNATURE_MODULE)).toBe(true);
+    // Pairing the positive and the empty assertion keeps the exclusion non-vacuous: the root
+    // really reaches the subtree, so an empty result means the door excluded it rather than that
+    // the directory named nothing.
+    expect(engineModules(root).length).toBeGreaterThan(0);
+    expect(engineModules(narrow)).toEqual([]);
     // These are the omissions `packages/runtime/README.md` names for the narrow entry.
     for (const excluded of [
-      ENGINE_MODULE,
       UPCAST_MODULE,
       SELECT_MODULE,
       PRESENTATION_MODULE,
