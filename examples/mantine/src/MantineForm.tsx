@@ -417,9 +417,10 @@ function readoutId(label: string): string {
 /**
  * A repeating record: one row per committed identity, edited through its own binding.
  *
- * The `key` is `row.bindingKey` — the engine's identity — never the array index. An index key is
- * how an edit lands on a different row after a removal, and it is the one row mistake this
- * example exists to demonstrate in the guide.
+ * The `key` is `row.renderKey` — the row's mounted lifetime — never the array index and never
+ * `row.bindingKey`. An index key is how an edit lands on a different row after a removal, and
+ * `bindingKey` is rewritten on every keystroke of the row's own natural key, so keying on it
+ * remounts the row mid-typing.
  */
 function RecordsView({
   node,
@@ -472,7 +473,7 @@ function RecordsView({
           </Table.Thead>
           <Table.Tbody>
             {rows.rows.map((row) => (
-              <Table.Tr key={row.bindingKey} data-testid={`row-${String(row.rowKey)}`}>
+              <Table.Tr key={row.renderKey} data-testid={`row-${String(row.rowKey)}`}>
                 {node.members.map((member) => (
                   <Table.Td key={member.nodeId}>
                     <MemberControl member={member} rowKey={row.rowKey} translate={translate} />

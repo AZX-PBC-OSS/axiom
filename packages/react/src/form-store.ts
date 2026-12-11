@@ -59,6 +59,8 @@ import { gateViewOf, sameGateView } from './store/gates.js';
 import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
+import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
+import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
 import {
   fieldsByIdOf,
   findLayoutNode,
@@ -79,21 +81,12 @@ import {
   isStructuralOperation,
   isUserEdit,
   offersAlternatives,
+  userWriteRefs,
 } from './store/proposals.js';
-import type {
-  Proposal,
-  ProposalRefusal,
-  UserWriteOutcome,
-  WriteProposal,
-} from './store/proposals.js';
+import type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals.js';
 import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
 import { heldValuesOf, SessionView } from './store/view.js';
-import {
-  declarationFor,
-  FieldWriters,
-  itemDeclarationFor,
-  writeRefusalError,
-} from './store/writes.js';
+import { declarationFor, itemDeclarationFor, RowBound, writeRefusalError } from './store/writes.js';
 import { compiledPresentation, previewPresentation, sessionSourceOf } from './session-source.js';
 import type { SessionMount, SessionPresentation, SessionSource } from './session-source.js';
 import type {
@@ -338,6 +331,8 @@ export interface RetainedBindings {
   readonly snapshots: number;
   readonly values: number;
   readonly writers: number;
+  /** The non-throwing writers a control's `trySetValue` family is drawn from. */
+  readonly attemptWriters: number;
   readonly views: number;
   readonly rowRefs: number;
   /** Bindings recorded as touched, and as written, for the session's dirty/touched answer. */
@@ -367,6 +362,21 @@ interface AttemptedWrite {
   readonly staged?: true;
 }
 
+/**
+ * One committed change set, and where the bindings its caller named ended up.
+ *
+ * `userWrites` is aligned with the references the caller passed, one entry each: an in-place edit
+ * of a row's natural key moves the binding the write was issued for, and a row the batch removed
+ * leaves no binding to record against.
+ */
+interface CommittedWrite {
+  readonly outcome: EngineOutcome;
+  readonly userWrites: readonly (FieldRef | undefined)[];
+  /** The value each user write started from, aligned with `userWrites`. */
+  readonly before: readonly (ValueState | undefined)[];
+  /** Whether the session staged the write for confirmation instead of committing it. */
+  readonly staged: boolean;
+}
 interface SummaryCache {
   readonly form: SessionFormState;
   readonly submitCount: number;
@@ -409,6 +419,10 @@ export class FormStore {
   /** The artifact or draft every derivation reads, and the one engine door a session opens. */
   readonly source: SessionSource;
   private readonly facts: ReadonlyMap<string, FieldFacts>;
+  /** Every array the artifact declares, so a whole-value write knows which rows it sealed. */
+  private readonly arrayDeclarations: readonly ArrayDeclaration[];
+  /** Each array's member fields, so one moved row's facts are reached without walking the artifact. */
+  private readonly membersByArray: ReadonlyMap<string, readonly string[]>;
   /** Every rule's declared reads, from the source: an artifact's inspection, or a draft's own. */
   private readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
   private readonly initialValues: Readonly<Record<string, WireValue>>;
@@ -421,7 +435,7 @@ export class FormStore {
   private readonly warningSubscriptions = new Set<() => void>();
   private readonly snapshots = new FieldSnapshots();
   private readonly watched = new ValueSnapshots();
-  private readonly writers = new FieldWriters();
+  private readonly writers = new RowBound<BindingWriters>();
   private readonly arrays = new ArrayBindings();
   private readonly arraySubscriptions = new ArraySubscriptions();
   private readonly arrayWriters = new ArrayWriters();
@@ -463,7 +477,7 @@ export class FormStore {
   /** One structurally-shared visibility answer per binding, so unchanged facts keep its identity. */
   private readonly visibilityMemo = new Map<string, VisibilityEntry>();
   /** The non-throwing write callbacks of each binding, built beside `writers` so both stay stable. */
-  private readonly attemptWriters = new Map<string, TryBindingWriters>();
+  private readonly attemptWriters = new RowBound<TryBindingWriters>();
   /**
    * The published props of each base snapshot, keyed by the snapshot they extend.
    *
@@ -617,6 +631,8 @@ export class FormStore {
     const presentation = this.presentationOf(config);
     this.sliceMemo = { presentation, slices: new Map() };
     this.facts = fieldFacts(this.source.fields);
+    this.arrayDeclarations = arrayDeclarationsOf(this.facts);
+    this.membersByArray = membersByArrayOf(this.facts);
     this.ruleReads = this.source.ruleReads;
     this.hostOverrides = config;
     this.optionPages = new OptionPages(
@@ -832,6 +848,7 @@ export class FormStore {
       snapshots: this.snapshots.retained(),
       values: this.watched.retained(),
       writers: this.writers.retained(),
+      attemptWriters: this.attemptWriters.retained(),
       views: this.view.retained(),
       rowRefs: this.arrays.retainedRows(),
       touched: this.view.touchedCount(),
@@ -1062,9 +1079,14 @@ export class FormStore {
       // A committed read returns the view it already holds while the structure holds, so a
       // changed identity is exactly what a list subscriber must be told about.
       const previous = this.arrays.current(fieldId);
-      return (
-        this.arrays.read(this.session.candidate, true, this.session.engine, fieldId) !== previous
+      const next = this.arrays.read(
+        this.session.candidate,
+        true,
+        true,
+        this.session.engine,
+        fieldId,
       );
+      return next !== previous;
     });
     this.publishForm();
     this.publishWarnings();
@@ -1492,7 +1514,16 @@ export class FormStore {
         fieldId,
       );
     }
-    return this.arrays.read(session.candidate, session === this.session, session.engine, fieldId);
+    // A render of the session's own engine names the rows the session holds, so it mints their
+    // identities even before its candidate commits. A preview derived on another engine only
+    // reports what is already known.
+    return this.arrays.read(
+      session.candidate,
+      session === this.session,
+      session.engine === this.session.engine,
+      session.engine,
+      fieldId,
+    );
   }
 
   /**
@@ -1840,13 +1871,12 @@ export class FormStore {
    */
   private apply(operations: readonly EngineOperation[]): EngineOutcome {
     const userWrote = operations.flatMap(userWriteRefs);
-    const before = this.valuesBefore(userWrote);
-    const written = this.writeThrough(operations);
+    const written = this.writeThrough(operations, userWrote);
     // A staged write committed nothing: the provenance and the marks belong to the host's
     // acceptance, so the attempt that asked for one records none of them.
     if (written.staged || written.outcome.outcome === 'refused') return written.outcome;
     this.syncCommittedInputs(operations);
-    this.recordUserWrites(userWrote, before);
+    this.recordUserWrites(written.userWrites, written.before);
     if (operations.some(isUserEdit)) this.clearStatedVerdict();
     if (operations.some(isRecordOperation)) this.recordDirty = true;
     this.reconcileCommittedOptions(true);
@@ -1870,7 +1900,13 @@ export class FormStore {
   }
 
   /** Commits one candidate derived either directly on the committed engine or on a shadow engine. */
-  private commitDerivedCandidate(candidate: SessionCandidate): EngineOutcome {
+  private commitDerivedCandidate(
+    candidate: SessionCandidate,
+    userWrites: readonly FieldRef[],
+  ): CommittedWrite {
+    const priorRows = this.priorRowAddresses(this.affectedArrays(candidate.operations));
+    const priorForm = this.session.engine.getFormState();
+    const before = this.valuesBefore(userWrites);
     const committed = this.optionLifecycle.commitCandidate(
       candidate,
       this.session.engine,
@@ -1878,10 +1914,20 @@ export class FormStore {
     );
     switch (committed.kind) {
       case 'stale':
-        return committed.outcome;
+        return { outcome: committed.outcome, staged: false, userWrites, before: [] };
       case 'direct':
-        if (committed.outcome.outcome === 'committed') this.committedEngineMutation += 1;
-        return committed.outcome;
+        if (committed.outcome.outcome !== 'committed') {
+          return { outcome: committed.outcome, staged: false, userWrites, before: [] };
+        }
+        this.committedEngineMutation += 1;
+        return this.committedWrite(
+          committed.outcome,
+          candidate.operations,
+          userWrites,
+          priorRows,
+          priorForm,
+          before,
+        );
       case 'shadow':
         this.session = this.newSession(
           committed.engine,
@@ -1891,7 +1937,14 @@ export class FormStore {
           this.hostOverrides,
         );
         this.committedEngineMutation += 1;
-        return committed.outcome;
+        return this.committedWrite(
+          committed.outcome,
+          candidate.operations,
+          userWrites,
+          priorRows,
+          priorForm,
+          before,
+        );
       default:
         return assertNever(committed);
     }
@@ -1938,10 +1991,10 @@ export class FormStore {
     const operations = proposal.candidate.operations;
     const userWrote =
       this.proposalUserWrites.get(proposal.candidate) ?? operations.flatMap(userWriteRefs);
-    const before = this.valuesBefore(userWrote);
     // The engine judges the candidate's session and basis, so a proposal derived before the
     // committed state moved is refused whole rather than applied over the newer state.
-    const outcome = this.commitDerivedCandidate(proposal.candidate);
+    const committed = this.commitDerivedCandidate(proposal.candidate, userWrote);
+    const outcome = committed.outcome;
     // The apply is the end of the confirmation, whether the engine took it or refused it: a
     // refused proposal is stale, and keeping it pending would offer a host an answer the record
     // can no longer take.
@@ -1953,7 +2006,7 @@ export class FormStore {
     // A candidate that moved an input moved it in the engine too; keep the store's own copy in
     // step so the next re-open replays the accepted input rather than the one it replaced.
     this.syncCommittedInputs(operations);
-    this.recordUserWrites(userWrote, before);
+    this.recordUserWrites(committed.userWrites, committed.before);
     if (operations.some(isUserEdit)) this.clearStatedVerdict();
     // A structural operation or whole-array value replace moves the rows a refusal was about.
     // The kind test is total over the operation union, so a new operation kind fails typecheck.
@@ -2173,37 +2226,28 @@ export class FormStore {
    * one, the write is previewed first: a change set that adds a blocker offering alternatives is
    * staged and reported instead of committed, and one that adds none commits the very state the
    * preview derived, so the previewed report, manifest and row keys are the committed ones.
+   *
+   * `userWrites` is what the caller will record provenance for; the answer states where each of
+   * those bindings ended up, because a committed batch may move a row's address.
    */
   private writeThrough(
     operations: readonly EngineOperation[],
-    userWrote?: readonly FieldRef[],
-  ): UserWriteOutcome {
+    userWrites: readonly FieldRef[] = [],
+  ): CommittedWrite {
     const intercept = this.writeInterceptor;
-    if (intercept === undefined) {
-      const outcome = this.session.engine.batch(operations);
-      if (outcome.outcome === 'committed') {
-        this.committedEngineMutation += 1;
-        this.retirePending();
-      }
-      return { outcome, staged: false };
-    }
+    if (intercept === undefined) return this.commitOperations(operations, userWrites);
     const binding = editedBinding(operations);
-    if (binding === undefined) {
-      const outcome = this.session.engine.batch(operations);
-      if (outcome.outcome === 'committed') {
-        this.committedEngineMutation += 1;
-        this.retirePending();
-      }
-      return { outcome, staged: false };
-    }
+    if (binding === undefined) return this.commitOperations(operations, userWrites);
     const proposed = this.proposeWithFilteredOptions(operations);
-    if (proposed.outcome === 'refused') return { outcome: proposed, staged: false };
+    if (proposed.outcome === 'refused') {
+      return { outcome: proposed, staged: false, userWrites, before: [] };
+    }
     if (!proposed.addedBlockers.some(offersAlternatives)) {
-      const outcome = this.commitDerivedCandidate(proposed.candidate);
+      const committed = this.commitDerivedCandidate(proposed.candidate, userWrites);
       // A narrower write the host did not ask about still moves committed state, so a proposal
       // the user was confirming is no longer the write it confirmed.
-      if (outcome.outcome === 'committed') this.retirePending();
-      return { outcome, staged: false };
+      if (committed.outcome.outcome === 'committed') this.retirePending();
+      return committed;
     }
     const candidateBinding = editedBinding(proposed.candidate.operations);
     if (candidateBinding === undefined) {
@@ -2225,11 +2269,14 @@ export class FormStore {
       binding: candidateBinding,
       sequence: this.nextProposalSequence,
     });
-    // Ordinary operations use the candidate's owned refs. The optional high-level write is a
-    // store-private control ref, used when assigned-row operations erase the container spelling.
+    // Ordinary operations use the candidate's owned, frozen refs, so a caller that reuses the
+    // object it passed cannot lend the proposal a different binding. The optional high-level write
+    // is a store-private control ref, used when assigned-row operations erase the container
+    // spelling and the candidate names no user write of its own.
+    const candidateWrites = proposed.candidate.operations.flatMap(userWriteRefs);
     this.proposalUserWrites.set(
       proposed.candidate,
-      userWrote ?? proposed.candidate.operations.flatMap(userWriteRefs),
+      candidateWrites.length > 0 ? candidateWrites : userWrites,
     );
     // One proposal is pending at a time: the newer write replaces the one it supersedes, and the
     // summary states the replacement so a host repaints the confirmation it is now answering.
@@ -2239,16 +2286,77 @@ export class FormStore {
     return STAGED;
   }
 
+  /**
+   * Hands one change set to the committed engine, and moves the session's row facts with it.
+   *
+   * The rows each affected array addresses are read before the batch, because the answer the
+   * batch commits no longer states them: a rename is only visible as a difference between the
+   * two. Everything downstream of the commit — what was touched, what was typed, which writers a
+   * mounted control captured, where a user write's provenance belongs — is keyed by the row's
+   * address, so it is carried across before anything reads it.
+   */
+  private commitOperations(
+    operations: readonly EngineOperation[],
+    userWrites: readonly FieldRef[],
+  ): CommittedWrite {
+    const priorRows = this.priorRowAddresses(this.affectedArrays(operations));
+    const priorForm = this.session.engine.getFormState();
+    const before = this.valuesBefore(userWrites);
+    const outcome = this.session.engine.batch(operations);
+    if (outcome.outcome !== 'committed') {
+      return { outcome, staged: false, userWrites, before: [] };
+    }
+    this.committedEngineMutation += 1;
+    this.retirePending();
+    return this.committedWrite(outcome, operations, userWrites, priorRows, priorForm, before);
+  }
+
+  /** States one committed write, including the before values read through each write's lineage. */
+  private committedWrite(
+    outcome: EngineOutcome,
+    operations: readonly EngineOperation[],
+    userWrites: readonly FieldRef[],
+    priorRows: ReadonlyMap<string, readonly (string | number)[]>,
+    priorForm: SessionFormState,
+    before: readonly (ValueState | undefined)[],
+  ): CommittedWrite {
+    const transitions = this.moveRows(operations, userWrites, priorRows);
+    return {
+      outcome,
+      staged: false,
+      userWrites: transitions.userWrites,
+      before: before.map((value, index) => {
+        const prior = transitions.priorUserWrites[index];
+        // A fresh row had no binding when the batch opened, which is an absent before value rather
+        // than a failed lookup. Its committed member write therefore moves that binding's value.
+        if (prior === undefined) return ABSENT_VALUE;
+        const original = userWrites[index];
+        if (
+          value !== undefined &&
+          original !== undefined &&
+          prior.fieldId === original.fieldId &&
+          prior.rowKey === original.rowKey
+        ) {
+          return value;
+        }
+        // The write's key may have belonged to another row when the batch opened. Once its lineage
+        // moved, only the origin reference reads the value this row actually started with.
+        return valueStateAt(priorForm, prior);
+      }),
+    };
+  }
+
   /** One binding's value before a write, so the write can tell whether the value moved. */
   private valuesBefore(refs: readonly FieldRef[]): readonly (ValueState | undefined)[] {
+    let reachable: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+    const rows = (): ReadonlyMap<string, ReadonlySet<string>> =>
+      (reachable ??= this.addressableRows());
     return refs.map((ref) => {
-      try {
-        return this.session.engine.getField(ref.fieldId, ref.rowKey).value;
-      } catch {
-        // A reference the engine will refuse is not a binding it can answer for; the write's own
-        // refusal is that answer, not this capture's.
-        return undefined;
-      }
+      // Undeclared targets are refused by engine.batch (ACCESS_DENIED), and rows a batch
+      // has not addressed yet are resolved through their lineage after the commit.
+      if (!this.facts.has(ref.fieldId)) return undefined;
+      if (ref.rowKey !== undefined && !this.addresses(ref, rows)) return undefined;
+      return this.session.engine.getField(ref.fieldId, ref.rowKey).value;
     });
   }
 
@@ -2257,10 +2365,13 @@ export class FormStore {
    * the visit a deliberate write is, and the refusal the write answers.
    */
   private recordUserWrites(
-    userWrote: readonly FieldRef[],
+    userWrote: readonly (FieldRef | undefined)[],
     before: readonly (ValueState | undefined)[],
   ): void {
     for (const [index, ref] of userWrote.entries()) {
+      // A write whose row the same batch removed has no committed binding to record against: the
+      // row, its provenance and its visit all left the record together.
+      if (ref === undefined) continue;
       const key = bindingKey(ref.fieldId, ref.rowKey);
       this.userWrites.add(key);
       // A write through `handle.setValue` is a write to the same binding a control writes, so
@@ -2433,15 +2544,197 @@ export class FormStore {
    * keeping the key would only grow the set until a reopen happened to prune it.
    */
   private retireBinding(key: string, ref: FieldRef): void {
+    this.forgetBinding(key);
+    // A row member has no rows of its own; the container is the table its row's identity lives in.
+    const containerId = this.facts.get(ref.fieldId)?.arrayContainerId ?? ref.fieldId;
+    this.arrays.retireRow(containerId, ref.rowKey);
+  }
+
+  /** Drops every per-binding cache entry one binding key owns. */
+  private forgetBinding(key: string): void {
+    this.writers.retire(key);
+    this.attemptWriters.retire(key);
+    this.invalidateDerived(key);
+    this.view.retire(key);
+    this.userWrites.delete(key);
+  }
+
+  /**
+   * Drops the props and values derived for one binding, leaving its callbacks and its visit facts.
+   *
+   * A rename invalidates both the address a binding left and the one it arrives at — a swap would
+   * otherwise leave one row painting the other's committed ids — while the callbacks and the
+   * session facts (`SessionView.migrate`) are the row's own and travel with it.
+   */
+  private invalidateDerived(key: string): void {
     this.snapshots.retire(key);
     this.watched.retire(key);
-    this.writers.retire(key);
-    this.attemptWriters.delete(key);
     this.announceMemo.delete(key);
-    this.view.retire(key);
     this.visibilityMemo.delete(key);
-    this.arrays.retireRow(ref.fieldId, ref.rowKey);
-    this.userWrites.delete(key);
+  }
+
+  /**
+   * Carries the session's row-scoped facts across a committed batch.
+   *
+   * Only the facts that follow the row move. A subscription is React's: it re-binds when the list
+   * publishes the renamed row, and a published visibility baseline is re-read then too. A mounted
+   * option list is re-keyed by its own basis, so it aborts the request it made for the old address
+   * and loads the new one. Migrating any of the three here would leave a second registration, a
+   * second baseline or a page whose request nothing owns.
+   */
+  private applyRowTransitions(transitions: RowTransitions): void {
+    // Explicit retirement first: a key this batch removed may be the key another lineage moved
+    // into, and the arriving row must not be handed the leaving row's facts.
+    for (const row of transitions.retired) {
+      for (const fieldId of this.rowBindingIds(row.arrayFieldId)) {
+        this.forgetBinding(bindingKey(fieldId, row.rowKey));
+      }
+      this.arrays.retireRow(row.arrayFieldId, row.rowKey);
+    }
+    const byArray = groupRenames(transitions.renames);
+    for (const [arrayFieldId, renames] of byArray) {
+      this.arrays.renameRows(arrayFieldId, renames);
+      const moves = bindingMoves(this.rowBindingIds(arrayFieldId), renames);
+      this.view.migrate(moves.map((move) => ({ from: move.from, to: move.to })));
+      const migrations = moves.map((move) => ({
+        from: move.fromKey,
+        to: move.toKey,
+        rowKey: move.toRowKey,
+      }));
+      this.writers.migrate(migrations);
+      this.attemptWriters.migrate(migrations);
+      migrateSet(this.userWrites, moves);
+      for (const move of moves) {
+        this.invalidateDerived(move.fromKey);
+        this.invalidateDerived(move.toKey);
+      }
+    }
+  }
+
+  /** The array itself and every member field it holds, as the bindings one row move covers. */
+  private rowBindingIds(arrayFieldId: string): readonly string[] {
+    return [arrayFieldId, ...(this.membersByArray.get(arrayFieldId) ?? [])];
+  }
+
+  /**
+   * The arrays one change set can move rows in.
+   *
+   * A row addressed operation names its container. A whole-value write names a field instead, and
+   * seals every array below the path it replaces — those arrays' rows have to be read before the
+   * batch too, or the boundary could not tell a surviving key from a new one.
+   */
+  private affectedArrays(operations: readonly EngineOperation[]): readonly string[] {
+    const arrays = new Set<string>();
+    for (const operation of operations) {
+      switch (operation.kind) {
+        case 'value':
+        case 'null':
+        case 'remove': {
+          const fieldId = operation.ref.fieldId;
+          this.addContainerOf(arrays, fieldId);
+          if (operation.ref.rowKey === undefined) {
+            const writtenPath = this.facts.get(fieldId)?.path ?? [fieldId];
+            for (const array of sealedArrayIds(this.arrayDeclarations, writtenPath)) {
+              arrays.add(array);
+            }
+          }
+          continue;
+        }
+        case 'append':
+        case 'insert':
+        case 'removeRow':
+        case 'move':
+          this.addContainerOf(arrays, operation.fieldId);
+          continue;
+        case 'context':
+        case 'env':
+        case 'access':
+          continue;
+        default:
+          assertNever(operation);
+      }
+    }
+    return [...arrays];
+  }
+
+  private addContainerOf(arrays: Set<string>, fieldId: string): void {
+    const facts = this.facts.get(fieldId);
+    if (facts === undefined) return;
+    if (facts.arrayContainerId !== undefined) {
+      arrays.add(facts.arrayContainerId);
+      return;
+    }
+    if (facts.field.primitive === 'array') arrays.add(fieldId);
+  }
+
+  /** The rows each array addresses right now, by the keys its declaration states. */
+  private rowAddresses(
+    fieldIds: readonly string[],
+  ): ReadonlyMap<string, readonly (string | number)[]> {
+    const rows = new Map<string, readonly (string | number)[]>();
+    for (const fieldId of fieldIds) {
+      rows.set(fieldId, this.session.engine.getField(fieldId).addressableRows ?? []);
+    }
+    return rows;
+  }
+
+  /**
+   * Every row a batch starts with, including one whose key the current access answer withholds.
+   *
+   * A list can have minted a handle before it unsubscribes or becomes hidden. Reading only the
+   * addressable projection would forget that row before a hidden container write retires it, so a
+   * later row at the same key would inherit its mounted identity. The session's own record and
+   * assigned-row manifest retain the keys without publishing them through the access projection.
+   */
+  private priorRowAddresses(
+    fieldIds: readonly string[],
+  ): ReadonlyMap<string, readonly (string | number)[]> {
+    const engine = this.session.engine;
+    const rows = new Map<string, readonly (string | number)[]>();
+    for (const fieldId of fieldIds) {
+      const state = engine.getField(fieldId);
+      if (state.rowAddressing !== 'unsupported') {
+        rows.set(fieldId, state.addressableRows ?? []);
+        continue;
+      }
+      // `unsupported` also publishes an empty key list, so an actually empty readable list takes
+      // the allocation-free branch above; only a withheld or unreconciled one reads the record.
+      const declaration = this.arrayDeclarations.find((array) => array.fieldId === fieldId);
+      if (declaration === undefined) {
+        rows.set(fieldId, []);
+        continue;
+      }
+      const fromValues = rowKeysIn(declaration, [], engine.values(), this.facts);
+      rows.set(
+        fieldId,
+        fromValues === undefined ? (engine.rowManifest()[fieldId] ?? []) : [...fromValues.values()],
+      );
+    }
+    return rows;
+  }
+
+  /**
+   * Folds one committed batch into the session's row facts, and states where its writes landed.
+   *
+   * The fold reads the rows either side of the commit, which is the only record of which row used
+   * to be under which key.
+   */
+  private moveRows(
+    operations: readonly EngineOperation[],
+    userWrites: readonly FieldRef[],
+    priorRows: ReadonlyMap<string, readonly (string | number)[]>,
+  ): RowTransitions {
+    const committedRows = this.rowAddresses([...priorRows.keys()]);
+    const transitions = foldRowTransitions({
+      arrays: this.arrayDeclarations,
+      facts: this.facts,
+      priorRows,
+      committedRows,
+      operations,
+      userWrites,
+    });
+    this.applyRowTransitions(transitions);
+    return transitions;
   }
 
   /**
@@ -2532,10 +2825,12 @@ export class FormStore {
   ): FieldProps {
     const view = this.view.viewFor(key, this.submitCount > 0);
     const visibility = this.visibilityOf(session.engine, state, fieldId, rowKey, view.revealed);
+    const renderKey = this.renderKeyOf(session, facts, fieldId, rowKey);
     return this.snapshots.read(
       session.candidate,
       session === this.session,
       key,
+      renderKey,
       state,
       view,
       session.display,
@@ -2545,6 +2840,37 @@ export class FormStore {
         bindingKey: key,
         writers: this.writersOf(fieldId, rowKey),
       }),
+    );
+  }
+
+  /**
+   * The mounted lifetime of one binding's control, which survives an in-place key edit.
+   *
+   * A top-level binding is named by the provider's prefix and the field, so it keeps its control —
+   * and the DOM node under it — across a `reset()` that replaces the writer behind it. A row
+   * binding takes the ordinal of the row's handle, so the row and its controls stay mounted while
+   * the committed address moves under them. A read of another engine — a preview of a change set —
+   * states the identity it did not create, so a render React discards leaves nothing behind.
+   */
+  private renderKeyOf(
+    session: Session,
+    facts: FieldFacts,
+    fieldId: string,
+    rowKey: string | number | undefined,
+  ): string {
+    const idPrefix = session.display.idPrefix;
+    if (rowKey === undefined) return `${idPrefix}:${fieldId}`;
+    // A dormant read names no live row, so it must not create the very handle a later row would
+    // inherit. The memoised address index keeps this check to one form walk per committed pass.
+    const mints =
+      session.engine === this.session.engine &&
+      this.addresses({ fieldId, rowKey }, () => this.addressableRows());
+    return this.arrays.renderKeyOf(
+      facts.arrayContainerId ?? fieldId,
+      fieldId,
+      rowKey,
+      idPrefix,
+      mints,
     );
   }
 
@@ -2613,32 +2939,38 @@ export class FormStore {
 
   private writersOf(fieldId: string, rowKey: string | number | undefined): BindingWriters {
     const key = bindingKey(fieldId, rowKey);
-    const writers = this.writers.for(key, () => {
-      const ref = bindingRef(fieldId, rowKey);
-      return {
-        // A control's writers answer nothing: whether the session staged the write is the
-        // handle's and the host's question, never a control's.
-        setValue: (value) => {
-          this.write(ref, 'value', value);
-        },
-        setNull: () => {
-          this.write(ref, 'null');
-        },
-        removeValue: () => {
-          this.write(ref, 'remove');
-        },
-        onBlur: () => this.blur(fieldId, rowKey),
-      };
-    });
-    if (!this.attemptWriters.has(key)) {
-      const ref = bindingRef(fieldId, rowKey);
-      this.attemptWriters.set(key, {
-        trySetValue: (value) => this.attemptWrite(ref, 'value', value).outcome,
-        trySetNull: () => this.attemptWrite(ref, 'null').outcome,
-        tryRemoveValue: () => this.attemptWrite(ref, 'remove').outcome,
-      });
-    }
+    const writers = this.writers.for(key, rowKey, (address) => ({
+      // A control's writers answer nothing: whether the session staged the write is the
+      // handle's and the host's question, never a control's. The row address is read when the
+      // callback runs, so a natural-key edit that moves the row under this control does not turn
+      // the next keystroke into a write to where the row used to be.
+      setValue: (value) => {
+        this.write(this.refOf(fieldId, address), 'value', value);
+      },
+      setNull: () => {
+        this.write(this.refOf(fieldId, address), 'null');
+      },
+      removeValue: () => {
+        this.write(this.refOf(fieldId, address), 'remove');
+      },
+      onBlur: () => {
+        const ref = this.refOf(fieldId, address);
+        this.blur(ref.fieldId, ref.rowKey);
+      },
+    }));
+    this.attemptWriters.for(key, rowKey, (address) => ({
+      trySetValue: (value) =>
+        this.attemptWrite(this.refOf(fieldId, address), 'value', value).outcome,
+      trySetNull: () => this.attemptWrite(this.refOf(fieldId, address), 'null').outcome,
+      tryRemoveValue: () => this.attemptWrite(this.refOf(fieldId, address), 'remove').outcome,
+    }));
     return writers;
+  }
+
+  /** The reference one binding's callbacks write to, as the row stands when they run. */
+  private refOf(fieldId: string, address: () => string | number | undefined): FieldRef {
+    const rowKey = address();
+    return rowKey === undefined ? { fieldId } : { fieldId, rowKey };
   }
 
   /** The stable non-throwing write callbacks for one binding; built beside `writersOf`. */
@@ -2735,12 +3067,11 @@ export class FormStore {
       if (assigned) {
         // An assigned array's rows carry ids no positional replacement can invent, so a container
         // that changes the row count is expressed with the structural operations that mint them.
-        return this.attemptWriteAssignedArray(facts.field.fieldId, parsed, ref, state);
+        return this.attemptWriteAssignedArray(facts.field.fieldId, parsed, ref);
       }
       return this.finishAttempt(
         ref,
-        state,
-        this.writeThrough([{ kind: 'value', ref, value: parsed, origin: 'user' }]),
+        this.writeThrough([{ kind: 'value', ref, value: parsed, origin: 'user' }], [ref]),
       );
     }
     if (assigned) {
@@ -2748,13 +3079,14 @@ export class FormStore {
         facts.field.fieldId,
         kind === 'null' ? null : undefined,
         ref,
-        state,
       );
     }
     return this.finishAttempt(
       ref,
-      state,
-      this.writeThrough([{ kind: kind === 'null' ? 'null' : 'remove', ref, origin: 'user' }]),
+      this.writeThrough(
+        [{ kind: kind === 'null' ? 'null' : 'remove', ref, origin: 'user' }],
+        [ref],
+      ),
     );
   }
 
@@ -2767,11 +3099,7 @@ export class FormStore {
    * A commit records the provenance the engine cannot state — this binding holds a value the
    * user typed — and clears the refusal the write answered.
    */
-  private finishAttempt(
-    ref: FieldRef,
-    state: EngineFieldState,
-    written: UserWriteOutcome,
-  ): AttemptedWrite {
+  private finishAttempt(ref: FieldRef, written: CommittedWrite): AttemptedWrite {
     const { outcome } = written;
     if (outcome.outcome === 'refused') {
       if (outcome.code === 'ROW_KEY_DUPLICATE') {
@@ -2802,7 +3130,7 @@ export class FormStore {
     // dirty mark nor a visit the user has made.
     if (written.staged) return { outcome, staged: true };
     this.clearStatedVerdict();
-    this.recordUserWrites([ref], [state.value]);
+    this.recordUserWrites(written.userWrites, written.before);
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
     this.snapshotChanged();
@@ -2820,13 +3148,12 @@ export class FormStore {
     fieldId: string,
     value: WireValue | null | undefined,
     ref: FieldRef,
-    state: EngineFieldState,
   ): AttemptedWrite {
     const current = this.session.engine.getField(fieldId).addressableRows ?? [];
     const removed: EngineOperation[] = current.map(
       (rowKey) => ({ kind: 'removeRow', fieldId, rowKey, origin: 'user' }) as const,
     );
-    let written: UserWriteOutcome;
+    let written: CommittedWrite;
     if (value === undefined || value === null) {
       // Removing the rows first retires their manifest. The final operation then preserves the
       // distinction the wire contract makes between an authored null and an absent container.
@@ -2862,7 +3189,7 @@ export class FormStore {
     if (written.staged) return { outcome: written.outcome, staged: true };
     if (written.outcome.outcome === 'refused') return { outcome: written.outcome };
     this.clearStatedVerdict();
-    this.recordUserWrites([ref], [state.value]);
+    this.recordUserWrites(written.userWrites, written.before);
     this.view.clearRefusals();
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
@@ -3291,6 +3618,15 @@ function sameValueState(left: ValueState, right: ValueState): boolean {
   return true;
 }
 
+/** The value one binding held in a retained pre-commit form, including a row's original key. */
+function valueStateAt(form: SessionFormState, ref: FieldRef | undefined): ValueState | undefined {
+  if (ref === undefined) return undefined;
+  const field = form.fields.find((entry) => entry.fieldId === ref.fieldId);
+  const rowKey = ref.rowKey;
+  if (rowKey === undefined) return field?.value;
+  return field?.rows?.find((row) => rowKeyToken(row.rowKey) === rowKeyToken(rowKey))?.value;
+}
+
 /**
  * One binding's value after a write, or `undefined` when committed state no longer addresses it.
  *
@@ -3314,15 +3650,20 @@ function writeKey(ref: FieldRef): string {
 /** The empty reveal set, shared so a retired row's entry is cleared without an allocation. */
 const EMPTY_REVEALED: ReadonlySet<string> = Object.freeze(new Set<string>());
 
+/** The before value of a binding the batch itself introduced. */
+const ABSENT_VALUE: ValueState = Object.freeze({ kind: 'absent' });
+
 /**
  * What a staged write answers: the record has not taken it, and nothing was refused.
  *
  * `queued` is the outcome union's "not applied yet" arm, which is exactly the fact: applying the
  * proposal is the only thing that writes it.
  */
-const STAGED: UserWriteOutcome = Object.freeze({
+const STAGED: CommittedWrite = Object.freeze({
   outcome: Object.freeze({ outcome: 'queued' as const }),
   staged: true,
+  userWrites: [],
+  before: [],
 });
 
 /** Whether an engine operation mutates record values or array rows (as opposed to session inputs). */
@@ -3345,29 +3686,80 @@ function isRecordOperation(operation: EngineOperation): boolean {
   }
 }
 
-/**
- * The bindings one operation writes as the user, which the session owns from then on.
- *
- * A structural operation is a row's arrival or departure rather than a value the session wrote,
- * and a context, environment or access change owns no binding at all, so neither records one.
- */
-function userWriteRefs(operation: EngineOperation): readonly FieldRef[] {
-  switch (operation.kind) {
-    case 'value':
-    case 'null':
-    case 'remove':
-      return operation.origin === 'user' ? [operation.ref] : [];
-    case 'context':
-    case 'env':
-    case 'access':
-    case 'append':
-    case 'insert':
-    case 'removeRow':
-    case 'move':
-      return [];
-    default:
-      return assertNever(operation);
+/** One binding moving to the address its row now holds, as its two keys and its two references. */
+interface RenameMove {
+  readonly fromKey: string;
+  readonly toKey: string;
+  readonly from: FieldRef;
+  readonly to: FieldRef;
+  readonly toRowKey: string | number;
+}
+
+/** Every array the artifact declares, with the record path its value lives at. */
+function arrayDeclarationsOf(facts: ReadonlyMap<string, FieldFacts>): readonly ArrayDeclaration[] {
+  const declarations: ArrayDeclaration[] = [];
+  for (const [fieldId, entry] of facts) {
+    if (entry.field.primitive === 'array' && entry.arrayContainerId === undefined) {
+      declarations.push({ fieldId, path: entry.path });
+    }
   }
+  return Object.freeze(declarations);
+}
+
+/** Each array's member fields, indexed once so one moved row's bindings need no artifact walk. */
+function membersByArrayOf(
+  facts: ReadonlyMap<string, FieldFacts>,
+): ReadonlyMap<string, readonly string[]> {
+  const members = new Map<string, string[]>();
+  for (const [fieldId, entry] of facts) {
+    const containerId = entry.arrayContainerId;
+    if (containerId === undefined) continue;
+    const list = members.get(containerId);
+    if (list === undefined) members.set(containerId, [fieldId]);
+    else list.push(fieldId);
+  }
+  return new Map([...members].map(([fieldId, list]) => [fieldId, Object.freeze(list)] as const));
+}
+
+/** One array's renames, in the order the fold stated them. */
+function groupRenames(renames: readonly RowRename[]): ReadonlyMap<string, readonly RowRename[]> {
+  const byArray = new Map<string, RowRename[]>();
+  for (const rename of renames) {
+    const list = byArray.get(rename.arrayFieldId);
+    if (list === undefined) byArray.set(rename.arrayFieldId, [rename]);
+    else list.push(rename);
+  }
+  return byArray;
+}
+
+/** Every binding one array's renames move: the array itself and each member field it holds. */
+function bindingMoves(
+  fieldIds: readonly string[],
+  renames: readonly RowRename[],
+): readonly RenameMove[] {
+  const moves: RenameMove[] = [];
+  for (const rename of renames) {
+    for (const fieldId of fieldIds) {
+      moves.push({
+        fromKey: bindingKey(fieldId, rename.fromRowKey),
+        toKey: bindingKey(fieldId, rename.toRowKey),
+        from: bindingRef(fieldId, rename.fromRowKey),
+        to: bindingRef(fieldId, rename.toRowKey),
+        toRowKey: rename.toRowKey,
+      });
+    }
+  }
+  return moves;
+}
+
+/** Moves the members one batch of renames carried, in two phases so a swap is safe. */
+function migrateSet(keys: Set<string>, moves: readonly RenameMove[]): void {
+  const moved: string[] = [];
+  for (const move of moves) {
+    if (!keys.delete(move.fromKey)) continue;
+    moved.push(move.toKey);
+  }
+  for (const key of moved) keys.add(key);
 }
 
 /**

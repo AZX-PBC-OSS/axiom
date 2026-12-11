@@ -83,6 +83,7 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       snapshots: 0,
       values: 0,
       writers: 0,
+      attemptWriters: 0,
       views: 0,
       rowRefs: 0,
       touched: 0,
@@ -129,6 +130,7 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       snapshots: 0,
       values: 0,
       writers: 0,
+      attemptWriters: 0,
       views: 0,
       rowRefs: 0,
       touched: 0,
@@ -136,4 +138,102 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       written: 0,
     });
   });
+
+  it.each(['replace', 'null', 'remove'] as const)(
+    'retires rows dropped by a container %s without an array subscription',
+    (kind) => {
+      const store = new FormStore(
+        {
+          compiled: SCHEMA,
+          initialValues: {
+            f_rows: [
+              { f_row_key: 'r0', f_row_value: 'zero' },
+              { f_row_key: 'r1', f_row_value: 'one' },
+            ],
+          },
+          access: ACCESS,
+        },
+        'test',
+      );
+      store.getArrayView('f_rows');
+      store.getFieldProps('f_row_value', 'r0');
+      store.getFieldProps('f_row_value', 'r1');
+      store.getValueState('f_row_value', 'r0');
+      store.getValueState('f_row_value', 'r1');
+      expect(store.retainedBindings()).toMatchObject({
+        snapshots: 2,
+        values: 2,
+        writers: 2,
+        attemptWriters: 2,
+        views: 2,
+        rowRefs: 2,
+      });
+
+      // No field or array listener runs a publish-time prune. The committed transition itself has
+      // to retire both dropped rows, leaving only the container's own session facts behind.
+      if (kind === 'replace') store.arrayControls('f_rows').replace([]);
+      else if (kind === 'null') store.handle().setNull('f_rows');
+      else store.handle().removeValue('f_rows');
+
+      expect(store.retainedBindings()).toEqual({
+        snapshots: 0,
+        values: 0,
+        writers: 0,
+        attemptWriters: 0,
+        views: 1,
+        rowRefs: 0,
+        touched: 0,
+        changed: 1,
+        written: 1,
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'lets go of every fact a renamed row collected before removal (array subscribed: %s)',
+    (arraySubscribed) => {
+      const store = new FormStore(
+        {
+          compiled: SCHEMA,
+          initialValues: { f_rows: [] } satisfies Readonly<Record<string, WireValue>>,
+          access: ACCESS,
+        },
+        'test',
+      );
+      const array = store.arrayControls('f_rows');
+      if (arraySubscribed) store.subscribeArray('f_rows', () => undefined);
+
+      for (let cycle = 0; cycle < 100; cycle += 1) {
+        const [key] = keysOf(cycle);
+        array.append({ f_row_key: key, f_row_value: `value-${key}` });
+        const release = store.subscribe('f_row_value', key, () => undefined);
+        store.getFieldProps('f_row_value', key);
+        store.setValueFor('f_row_value', key)(`edited-${key}`);
+        store.blurFor('f_row_value', key)();
+
+        // The row's own key member is rewritten in place; every fact the session holds under the
+        // old address has to travel with it, not be orphaned by it.
+        const renamed = `${key}~`;
+        store.setValueFor('f_row_key', key)(renamed);
+        expect(store.getFieldProps('f_row_value', renamed).touched).toBe(true);
+
+        // Release the field too: the committed transition, not a publish-time subscriber prune,
+        // owns this retirement in both arms.
+        release();
+        array.remove(renamed);
+      }
+
+      expect(store.retainedBindings()).toEqual({
+        snapshots: 0,
+        values: 0,
+        writers: 0,
+        attemptWriters: 0,
+        views: 0,
+        rowRefs: 0,
+        touched: 0,
+        changed: 0,
+        written: 0,
+      });
+    },
+  );
 });

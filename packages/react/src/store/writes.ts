@@ -1,6 +1,5 @@
 import { AxiomError, wireDeclarationOf, WriteRefusedError } from '@azx-pbc/axiom-runtime';
 import type { SessionRefusal, WireDeclaration } from '@azx-pbc/axiom-runtime';
-import type { BindingWriters } from './derive.js';
 import type { FieldFacts } from './fields.js';
 
 /**
@@ -71,39 +70,90 @@ export function writeRefusalError(refusal: SessionRefusal, cause?: unknown): Err
   }
 }
 
+/** The row key a callback writes to now, or `undefined` for a field binding. */
+type BoundRowKey = string | number | undefined;
+
 /**
- * The stable callbacks one binding is handed.
+ * One binding's stable callbacks, and the row address they resolve.
  *
- * The identity is owned here rather than derived during a render, so a control may pass
- * `setValue` to a memoised child or an effect dependency and never see it change.
+ * The address is a cell of its own rather than a field beside the callbacks, because the callbacks
+ * close over it: a callback written as `{ callbacks: build(() => entry.rowKey) }` would read the
+ * entry before it exists.
  */
-export class FieldWriters {
-  private readonly writers = new Map<string, BindingWriters>();
+interface BoundEntry<T> {
+  readonly row: { rowKey: BoundRowKey };
+  readonly callbacks: T;
+}
+
+/** One binding moving to the address its row now holds. */
+export interface CallbackMigration {
+  readonly from: string;
+  readonly to: string;
+  readonly rowKey: string | number;
+}
+
+/**
+ * The stable callbacks one binding is handed, keyed by binding.
+ *
+ * The identity is owned here rather than derived during a render, so a control may pass `setValue`
+ * to a memoised child or an effect dependency and never see it change. What can change is the
+ * address behind it: editing a row's natural key in place republishes the row under a new binding
+ * key on every keystroke, while the mounted control keeps the callback it captured. Each callback
+ * therefore closes over an accessor this table retargets, so it writes to the row it is mounted in
+ * rather than to where that row used to be.
+ */
+export class RowBound<T> {
+  private readonly entries = new Map<string, BoundEntry<T>>();
 
   /** The same object on every call for one binding key. */
-  for(key: string, build: () => BindingWriters): BindingWriters {
-    const cached = this.writers.get(key);
-    if (cached !== undefined) return cached;
-    const writers = build();
-    this.writers.set(key, writers);
-    return writers;
+  for(key: string, rowKey: BoundRowKey, build: (rowKey: () => BoundRowKey) => T): T {
+    const cached = this.entries.get(key);
+    if (cached !== undefined) return cached.callbacks;
+    const row = { rowKey };
+    const callbacks = build(() => row.rowKey);
+    this.entries.set(key, { row, callbacks });
+    return callbacks;
+  }
+
+  /** The callbacks one binding key holds, or `undefined` before they were built. */
+  get(key: string): T | undefined {
+    return this.entries.get(key)?.callbacks;
   }
 
   /**
-   * Drops one binding's callbacks. A removed row's writers close over its reference; the next
+   * Drops one binding's callbacks. A removed row's callbacks close over its reference; the next
    * control bound at that key builds its own.
    */
   retire(key: string): void {
-    this.writers.delete(key);
+    this.entries.delete(key);
+  }
+
+  /**
+   * Retargets the callbacks whose binding moved, in two phases so a batch that swaps two keys is
+   * safe.
+   *
+   * The objects are moved, never rebuilt: a control that captured `setValue` for a natural-key row
+   * keeps calling the session through the row it typed in, and the row's address is what moved.
+   */
+  migrate(migrations: readonly CallbackMigration[]): void {
+    const moved: { readonly entry: BoundEntry<T>; readonly to: string }[] = [];
+    for (const migration of migrations) {
+      const entry = this.entries.get(migration.from);
+      if (entry === undefined) continue;
+      this.entries.delete(migration.from);
+      entry.row.rowKey = migration.rowKey;
+      moved.push({ entry, to: migration.to });
+    }
+    for (const entry of moved) this.entries.set(entry.to, entry.entry);
   }
 
   /** How many bindings currently hold callbacks, so a churned list can be counted. */
   retained(): number {
-    return this.writers.size;
+    return this.entries.size;
   }
 
   /** Drops every callback; a reset starts a session whose bindings have written nothing. */
   clear(): void {
-    this.writers.clear();
+    this.entries.clear();
   }
 }

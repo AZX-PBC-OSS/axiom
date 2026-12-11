@@ -31,6 +31,35 @@ const VALUES: Readonly<Record<string, WireValue>> = { f_secret: 'stored-secret' 
 
 const TYPED = 'typed-secret';
 
+/** The same provenance question one level in, where a write's binding can also be renamed. */
+const ROW_SCHEMA: CompiledSchema = {
+  schemaId: 'react_session_write_provenance_row',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+      ],
+    },
+  ],
+  rules: [],
+};
+
+const ROW_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_rows', access: 'read_write' },
+  { fieldId: 'f_row_key', access: 'read_write' },
+  { fieldId: 'f_row_secret', access: 'write_only' },
+];
+
+const ROW_VALUES: Readonly<Record<string, WireValue>> = {
+  f_rows: [{ f_row_key: 'r0', f_row_secret: 'stored-secret' }],
+};
+
 describe('a host claim the user then writes at', () => {
   it('keeps the typed value when the host stops declaring the session write', () => {
     const store = new FormStore(
@@ -89,6 +118,38 @@ describe('a host claim the user then writes at', () => {
 
     store.configure({ access: ACCESS });
     expect(store.getFieldProps('f_secret').value).toBe(TYPED);
+  });
+
+  it('keeps a user write after the row it belongs to is renamed and the host claim retracted', () => {
+    const store = new FormStore(
+      {
+        compiled: ROW_SCHEMA,
+        initialValues: ROW_VALUES,
+        access: ROW_ACCESS,
+        sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'r0' }],
+      },
+      'test',
+    );
+    expect(store.getFieldProps('f_row_secret', 'r0').value).toBe('stored-secret');
+
+    store.setValueFor('f_row_secret', 'r0')(TYPED);
+    store.setValueFor('f_row_key', 'r0')('renamed');
+    // The write is the user's, and the row it belongs to moved: the store's record of that
+    // write has to move with it, or the re-open below re-withholds a value the user typed.
+    expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
+
+    // The host re-declares its claim at the address the row now holds. `writesFor` weighs the
+    // engine's replayed writes against the claims the session held before this render, so the
+    // claim has to name the new address before retracting it can drop anything.
+    store.configure({
+      access: ROW_ACCESS,
+      sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'renamed' }],
+    });
+    expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
+
+    // Retracting that claim retires what the host declared, not what the user wrote.
+    store.configure({ access: ROW_ACCESS });
+    expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
   });
 
   it('retires a user write when the session is reset', () => {

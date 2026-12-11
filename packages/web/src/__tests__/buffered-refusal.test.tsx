@@ -513,3 +513,98 @@ describe('every control family that can be refused', () => {
     for (const id of ids) expect(container.querySelector(`[id="${id}"]`)).not.toBeNull();
   });
 });
+
+/** A repeating record named by a cell, with one buffered amount per row to answer. */
+function roomAmounts(): CompiledSchema {
+  return {
+    schemaId: 'refusal_row_rename',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rooms',
+        primitive: 'array',
+        labelKey: 'l.value',
+        rowKey: { mode: 'natural', fieldId: 'f_room_code' },
+        fields: [
+          { fieldId: 'f_room_code', primitive: 'string', control: 'text', labelKey: 'l.value' },
+          { fieldId: 'f_amount', primitive: 'integer', control: 'integer', labelKey: 'l.value' },
+        ],
+      },
+    ],
+    rules: [],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_rooms', colSpan: 1 }],
+      },
+    ],
+    messages: MESSAGES,
+  };
+}
+
+/**
+ * A refusal belongs to the control the reader is in, not to the row's committed address.
+ *
+ * Renaming the row in place moves the key every sibling binds under. A refusal that went with
+ * the old key would either vanish under the reader or follow a binding it never described; the
+ * entry it was reported beside stays the control it is, and the next answer clears it.
+ */
+describe('a refused entry in a row renamed in place', () => {
+  it('keeps the refusal beside the same entry and clears it on the next answer', () => {
+    const compiled = roomAmounts();
+    const handle: HandleRef = { current: undefined };
+    const { container } = render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_rooms: [{ f_room_code: 'row_1', f_amount: 0 }] }}
+        idPrefix="refusal-rename"
+        idFactory={seededIdFactory('refusal-rename')}
+      >
+        <RenderedForm fields={compiled.fields} translate={(key) => key} />
+        <Capture targetRef={handle} />
+      </FormProvider>,
+    );
+    const row = container.querySelector<HTMLElement>('[data-row="row_1"]');
+    if (row === null) throw new Error('the row is not painted');
+    const amount = row.querySelector<HTMLInputElement>('[data-binding="f_amount"] input');
+    const keyEntry = row.querySelector<HTMLInputElement>('[data-binding="f_room_code"] input');
+    if (amount === null || keyEntry === null) throw new Error('the row paints no entry to answer');
+
+    // Access is revoked for the amount alone, between the render that offers it and the answer.
+    act(() => {
+      if (handle.current === undefined) throw new Error('the session handle was not captured');
+      handle.current.setAccess({
+        accessVersion: 2,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_amount', access: 'read_only' }],
+      });
+      fireEvent.change(amount, { target: { value: '42' } });
+    });
+    expectPaintedRefusal(container);
+    expect(amount.value).toBe('0');
+
+    // The reader renames the row. The entry the refusal is beside is the same element, addressed
+    // by a new key, and the refusal still describes it.
+    act(() => {
+      handle.current?.setAccess(READ_WRITE);
+    });
+    fireEvent.change(keyEntry, { target: { value: 'row_1a' } });
+    expect(container.querySelector('[data-row="row_1a"]')).toBe(row);
+    expect(row.querySelector('[data-binding="f_amount"] input')).toBe(amount);
+    expectPaintedRefusal(container);
+    expect((amount.getAttribute('aria-describedby') ?? '').split(' ')).toContain(
+      refusal(container).id,
+    );
+
+    // Answering it clears it: one accepted write, no refusal left, and the row keeps its new key.
+    fireEvent.change(amount, { target: { value: '43' } });
+    expect(container.querySelector('[data-write="refused"]')).toBeNull();
+    expect(amount.getAttribute('aria-invalid')).toBe('false');
+    expect(handle.current?.getValues()).toEqual({
+      f_rooms: [{ f_room_code: 'row_1a', f_amount: 43 }],
+    });
+  });
+});

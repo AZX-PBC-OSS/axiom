@@ -59,8 +59,10 @@ function encodeIdComponent(value: string): string {
  * The identifier a binding renders its failure text into.
  *
  * Derived from `bindingKey`, so a field and each of its rows have distinct ids without the host
- * inventing a convention, and stable across a write because the binding is. A control names it in
- * `aria-describedby` (or `aria-errormessage`) and renders the text it reveals under this id.
+ * inventing a convention. It tracks the committed address, deliberately: an in-place edit of a
+ * natural key moves the id, so `fieldDomId(prefix, bindingKey) === a11y.controlId` stays exact and
+ * a summary's `href` still points at the control the failure is on. The element stays mounted
+ * across that move because a control is keyed by `renderKey`, not by this id.
  *
  * `@` separates the role from the key because it is always `%40` inside an encoded component, and
  * a row key is user text: a row called `r1.error` must not own the id that carries row `r1`'s
@@ -154,6 +156,26 @@ export interface FieldProps {
   readonly rowKey?: string | number;
   /** `fieldId`, or `fieldId@<wire-typed row key>`; the key every cache and summary uses. */
   readonly bindingKey: string;
+  /**
+   * The mounted lifetime of this control for a React `key`, a memo boundary and a local draft.
+   *
+   * Session-owned. It separates the two identities a binding has: `bindingKey`,
+   * `a11y.controlId` and `rowKey` track the committed wire address, which an in-place edit of a
+   * natural key moves on every keystroke, while this tracks the mounted control, which must not
+   * move with it. Key a control with `key={field.renderKey}`: a control re-keyed on the address
+   * remounts mid-typing, losing focus and the character the user just typed.
+   *
+   * A top-level binding's value is constant for the session — a top-level `reset()` keeps the same
+   * control mounted while the writer behind it changes — and moves when the binding itself does
+   * (another field, another provider prefix). A row binding's value stays put across a reorder and
+   * across an in-place edit of the row's own key, and is fresh for a row that arrives: an append,
+   * a re-appended key, a row a `replace()` added, or any row of a session that was `reset()`.
+   *
+   * A host keys with it and never reads or stores it: it is not an engine address, DOM id,
+   * persistence id or submitted value, and the only one that spells an address is the temporary
+   * identity a preview gives a row committed state has not minted yet.
+   */
+  readonly renderKey: string;
   /** The artifact's declaration, which a formatting layer reads. */
   readonly descriptor: CompiledField;
   /** The submitted value, or `undefined` when absent or withheld by access. */

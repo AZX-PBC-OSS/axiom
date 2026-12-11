@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { fieldKey } from '@azx-pbc/axiom-runtime';
@@ -434,6 +435,9 @@ const MARK_LABELS: Readonly<Record<string, string>> = {
   'l.kitchen': 'Kitchen',
   'l.kitchen_note': 'Kitchen note',
   'l.kitchen_items': 'Kitchen items',
+  'l.room': 'Room',
+  'l.room_code': 'Room code',
+  'l.room_name': 'Room name',
   'l.qty': 'Quantity',
   'm.score_low': 'The score must be at least 3.',
   'm.qty_low': 'A quantity must be at least one.',
@@ -498,6 +502,7 @@ function mountSummary(
     readonly optionSources?: Readonly<Record<string, () => Promise<OptionPage>>>;
     readonly components?: ControlComponents;
     readonly locale?: string;
+    readonly captureHandle?: ((handle: FormHandle) => void) | undefined;
   } = {},
 ): HTMLElement {
   const access = options.access ?? 'read_write';
@@ -514,6 +519,9 @@ function mountSummary(
       {...(options.optionSources === undefined ? {} : { optionSources: options.optionSources })}
     >
       <FormCopyContext.Provider value={copy}>
+        {options.captureHandle === undefined ? null : (
+          <SummaryHandleReader capture={options.captureHandle} />
+        )}
         <ErrorSummary fields={schema.fields} translate={labelOf} />
         <RenderedForm
           fields={schema.fields}
@@ -525,6 +533,19 @@ function mountSummary(
     </FormProvider>,
   );
   return container;
+}
+
+/** Reads the session behind a mounted summary without replacing any of its real composition. */
+function SummaryHandleReader({
+  capture,
+}: {
+  readonly capture: (handle: FormHandle) => void;
+}): null {
+  const handle = useForm();
+  useLayoutEffect(() => {
+    capture(handle);
+  }, [capture, handle]);
+  return null;
 }
 
 /** The element the summary's one link names. */
@@ -1289,6 +1310,93 @@ describe('the summary states what kind of obstacle it announces', () => {
     expect(rowLine.querySelector('a')?.getAttribute('href')).toBe(`#${rowInputId}`);
     const target = document.getElementById(rowInputId);
     expect(target?.closest('[data-row]')?.getAttribute('data-row')).toBe('aa');
+  });
+});
+
+describe('the summary follows a row renamed in place', () => {
+  /** One repeating record whose rows are named by a cell, with a required sibling. */
+  const ROOMS: readonly CompiledField[] = [
+    {
+      fieldId: 'f_rooms',
+      primitive: 'array',
+      labelKey: 'l.room',
+      rowKey: { mode: 'natural', fieldId: 'f_room_code' },
+      fields: [
+        { fieldId: 'f_room_code', primitive: 'string', control: 'text', labelKey: 'l.room_code' },
+        { fieldId: 'f_room_name', primitive: 'string', control: 'text', labelKey: 'l.room_name' },
+      ],
+    },
+  ];
+
+  /** The id one member of one row states, given the key that row holds. */
+  function idOf(fieldId: string, rowKey: string): string {
+    return fieldDomId(PREFIX, fieldKey({ fieldId, rowKey }));
+  }
+
+  it('re-addresses the summary, the label and the failure at the committed key', () => {
+    let handle: FormHandle | undefined;
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_renamed_row',
+        fields: ROOMS,
+        layout: sectionOf(['f_rooms']),
+        rules: [requiredRule('f_room_name')],
+      }),
+      {
+        initialValues: {
+          f_rooms: [
+            { f_room_code: 'row_1', f_room_name: null },
+            { f_room_code: 'row_2', f_room_name: 'garage' },
+          ],
+        },
+        showErrors: 'always',
+        captureHandle: (next) => {
+          handle = next;
+        },
+      },
+    );
+
+    const failingBefore = idOf('f_room_name', 'row_1');
+    const entry = document.getElementById(failingBefore);
+    if (entry === null) throw new Error('the failing entry is not painted');
+    // The announcement names the same element the reader is in, so a repair starts there.
+    expect(linkedTarget()).toBe(entry);
+
+    // Rename the row in place: every committed id for that row moves, and the element does not.
+    const keyEntry = document.getElementById(idOf('f_room_code', 'row_1'));
+    if (!(keyEntry instanceof HTMLInputElement)) throw new Error('no key entry');
+    fireEvent.change(keyEntry, { target: { value: 'row_1a' } });
+
+    const failingAfter = idOf('f_room_name', 'row_1a');
+    expect(handle?.getState().firstErrorBindingKey).toBe(
+      fieldKey({ fieldId: 'f_room_name', rowKey: 'row_1a' }),
+    );
+    expect(document.getElementById(failingBefore)).toBeNull();
+    expect(document.getElementById(idOf('f_room_code', 'row_1'))).toBeNull();
+    // The same element under its new id: the control the failure is about did not remount.
+    expect(document.getElementById(failingAfter)).toBe(entry);
+    // The summary's target is `fieldDomId(idPrefix, firstErrorBindingKey)`, the binding key the
+    // session reports as the first blocker, so the link states that answer.
+    expect(linkedTarget()).toBe(entry);
+    const link = document.querySelector('[data-error-summary] li a');
+    expect(link?.getAttribute('href')).toBe(`#${failingAfter}`);
+    // Every relation the control states is the one the new id answers: nothing points at the id
+    // the row no longer holds.
+    expect(document.querySelector(`label[for="${failingAfter}"]`)).not.toBeNull();
+    const described = (entry.getAttribute('aria-describedby') ?? '').split(' ');
+    const errorIdAfter = fieldErrorId(
+      PREFIX,
+      fieldKey({ fieldId: 'f_room_name', rowKey: 'row_1a' }),
+    );
+    expect(described).toContain(errorIdAfter);
+    expect(document.getElementById(errorIdAfter)?.textContent).toBe(labelOf('m.required'));
+    expect(
+      document.getElementById(
+        fieldErrorId(PREFIX, fieldKey({ fieldId: 'f_room_name', rowKey: 'row_1' })),
+      ),
+    ).toBeNull();
+    // The untouched sibling keeps both the id and the element it was painted into.
+    expect(document.getElementById(idOf('f_room_name', 'row_2'))).not.toBeNull();
   });
 });
 

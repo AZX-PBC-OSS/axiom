@@ -5,6 +5,7 @@ import { FormProvider, renderLayout, useField, useForm } from '@azx-pbc/axiom-re
 import type { RenderControlNode } from '@azx-pbc/axiom-react';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { App } from '../App';
@@ -222,6 +223,41 @@ describe('a Mantine control bound to an Axiom binding', () => {
     });
     expect(screen.queryByTestId('row-row_1')).toBeNull();
     expect(screen.getByTestId('row-row_2')).toBeTruthy();
+  });
+
+  it('keeps a natural-key row and its focused input mounted while that key is typed', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const row = screen.getByTestId('row-row_1');
+    const keyInput = within(row).getByRole('textbox', { name: /Code/ });
+
+    // Each keystroke rewrites the row's committed key; the mounted row and input must not move.
+    await user.type(keyInput, 'abc');
+
+    expect(screen.getByTestId('row-row_1abc')).toBe(row);
+    expect(within(row).getByRole('textbox', { name: /Code/ })).toBe(keyInput);
+    expect(document.activeElement).toBe(keyInput);
+    expect(keyInput).toHaveProperty('value', 'row_1abc');
+    // The rename retired no session state: the row's quantity still feeds the computed readout.
+    expect(screen.getByTestId('readout-total-quantity').textContent).toBe('1');
+  });
+
+  it('keeps a newly added row and its focused input mounted while its key is typed', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Add line' }));
+    const row = await screen.findByTestId('row-row_2');
+    const keyInput = within(row).getByRole('textbox', { name: /Code/ });
+
+    await user.type(keyInput, 'xyz');
+
+    expect(screen.getByTestId('row-row_2xyz')).toBe(row);
+    expect(within(row).getByRole('textbox', { name: /Code/ })).toBe(keyInput);
+    expect(document.activeElement).toBe(keyInput);
+    expect(keyInput).toHaveProperty('value', 'row_2xyz');
+    expect(screen.getByTestId('readout-total-quantity').textContent).toBe('2');
   });
 
   it('refuses a submit with the blocker sentence, then accepts it and issues a receipt', async () => {
@@ -460,6 +496,86 @@ describe('a barcode control', () => {
     await Promise.resolve();
     expect(screen.getByTestId('binding-f_asset_code').textContent).toBe('OLD-1');
     expect(screen.getByTestId('binding-f_other').textContent).toBe('OTHER-2');
+  });
+
+  it('commits a scan to the row renamed while its scanner was open', async () => {
+    const compiled = compile(
+      JSON.stringify({
+        schemaId: 's_mantine_row_barcode',
+        schemaVersion: 1,
+        exprVersion: 1,
+        locales: ['en'],
+        defaultLocale: 'en',
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_row_code' },
+            labelKey: 'l.rows',
+            fields: [
+              {
+                fieldId: 'f_row_code',
+                primitive: 'string',
+                control: 'text',
+                labelKey: 'l.row_code',
+              },
+              {
+                fieldId: 'f_asset_code',
+                primitive: 'string',
+                control: 'barcode',
+                labelKey: 'l.asset_code',
+              },
+            ],
+          },
+        ],
+        rules: [],
+        layout: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+        messages: {
+          'form.title': { en: 'Assets' },
+          'l.rows': { en: 'Rooms' },
+          'l.row_code': { en: 'Room code' },
+          'l.asset_code': { en: 'Asset barcode' },
+        },
+      }),
+    );
+    if (!compiled.ok) throw new Error('row barcode schema failed to compile');
+    const pending = Promise.withResolvers<string | undefined>();
+    const user = userEvent.setup();
+    render(
+      <MantineProvider>
+        <BarcodeScanContext value={() => pending.promise}>
+          <FormProvider
+            compiled={compiled.schema}
+            initialValues={{ f_rows: [{ f_row_code: 'row_1', f_asset_code: 'OLD-1' }] }}
+            access={[
+              { fieldId: 'f_rows', access: 'read_write' },
+              { fieldId: 'f_row_code', access: 'read_write' },
+              { fieldId: 'f_asset_code', access: 'read_write' },
+            ]}
+          >
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>,
+    );
+    const row = screen.getByTestId('row-row_1');
+    const barcodeInput = within(row).getByRole('textbox', { name: 'Asset barcode' });
+    const scan = within(row).getByRole('button', { name: 'Scan barcode for Asset barcode' });
+    await user.click(scan);
+    expect(scan).toHaveProperty('disabled', true);
+
+    await user.type(within(row).getByRole('textbox', { name: 'Room code' }), 'abc');
+
+    expect(screen.getByTestId('row-row_1abc')).toBe(row);
+    expect(within(row).getByRole('textbox', { name: 'Asset barcode' })).toBe(barcodeInput);
+    expect(within(row).getByRole('button', { name: 'Scan barcode for Asset barcode' })).toBe(scan);
+    expect(scan).toHaveProperty('disabled', true);
+
+    pending.resolve('SCANNED-1');
+    await waitFor(() => {
+      expect(barcodeInput).toHaveProperty('value', 'SCANNED-1');
+    });
+    expect(scan).toHaveProperty('disabled', false);
   });
 
   it('states a scan the page could not answer, and keeps the manual entry', async () => {

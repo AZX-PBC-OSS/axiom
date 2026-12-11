@@ -114,7 +114,7 @@ function Screen(): ReactElement {
   return createElement(
     'ul',
     null,
-    array.rows.map((row) => createElement('li', { key: row.bindingKey }, String(row.rowKey))),
+    array.rows.map((row) => createElement('li', { key: row.renderKey }, String(row.rowKey))),
   );
 }
 
@@ -123,7 +123,7 @@ function RowMembers(): ReactElement {
   return createElement(
     'ul',
     null,
-    array.rows.map((row) => createElement(RowMember, { key: row.bindingKey, rowKey: row.rowKey })),
+    array.rows.map((row) => createElement(RowMember, { key: row.renderKey, rowKey: row.rowKey })),
   );
 }
 

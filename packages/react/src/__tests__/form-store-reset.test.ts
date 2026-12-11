@@ -56,6 +56,7 @@ describe('FormStore.reset', () => {
       snapshots: 0,
       values: 0,
       writers: 0,
+      attemptWriters: 0,
       views: 0,
       rowRefs: 0,
       touched: 0,
@@ -65,6 +66,34 @@ describe('FormStore.reset', () => {
     // A fresh read derives from the record, never from the session that held the sentinel.
     expect(JSON.stringify(store.getFieldProps('f_secret'))).not.toContain(SENTINEL);
     expect(store.getFieldProps('f_secret').value).toBe('opening');
+  });
+
+  it('keeps a top-level control mounted across the reset and mints its rows anew', () => {
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        access: ADVANCED_ACCESS,
+      },
+      'test',
+    );
+    const topBefore = store.getFieldProps('f_line');
+    const rowsBefore = new Map(
+      store.getArrayView('f_rows').rows.map((row) => [row.rowKey, row.renderKey]),
+    );
+    expect(rowsBefore.size).toBeGreaterThan(0);
+
+    store.reset();
+
+    const topAfter = store.getFieldProps('f_line');
+    // The declaration is the same control in a new session: a reset replaces the writer behind it
+    // and keeps the element the user is looking at mounted.
+    expect(topAfter.renderKey).toBe(topBefore.renderKey);
+    expect(topAfter.setValue).not.toBe(topBefore.setValue);
+    // A row instance is not: the record it was shown from is gone, so every row is a new row.
+    for (const row of store.getArrayView('f_rows').rows) {
+      expect(row.renderKey, String(row.rowKey)).not.toBe(rowsBefore.get(row.rowKey));
+    }
   });
 
   it('retires the stated refusal and keeps the sequence it counted', async () => {

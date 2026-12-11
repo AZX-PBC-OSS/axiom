@@ -173,7 +173,7 @@ function ArrayControl({ fieldId }: { readonly fieldId: string }): ReactElement {
       <legend>{fieldId}</legend>
       <ul>
         {array.rows.map((row) => (
-          <RowControl key={row.bindingKey} fieldId="f_row_value" rowKey={row.rowKey} />
+          <RowControl key={row.renderKey} fieldId="f_row_value" rowKey={row.rowKey} />
         ))}
       </ul>
     </fieldset>

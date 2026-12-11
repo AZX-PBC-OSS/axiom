@@ -1,4 +1,5 @@
 import {
+  errorKey,
   renderDisplayText,
   renderFieldText,
   renderValueText,
@@ -37,7 +38,14 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, OptionItem, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Image,
   Platform,
@@ -322,7 +330,7 @@ function ControlBody({
   const visibleErrors = visibleErrorsOf(field);
   const errorItems: readonly ResolvedErrorItem[] = visibleErrors.flatMap((error) => {
     const text = errorTextOf(error, label, translate, copy, rowName);
-    return text === undefined ? [] : [{ key: errorKeyOf(error), text }];
+    return text === undefined ? [] : [{ key: errorKey(error), text }];
   });
   const errorHint =
     errorItems.length === 0 ? undefined : errorItems.map((item) => item.text).join(' ');
@@ -393,6 +401,7 @@ function ControlBody({
         />
       ) : (
         <Entry
+          key={field.renderKey}
           node={node}
           field={field}
           plan={plan}
@@ -449,14 +458,15 @@ interface WriteRefusalState {
 function useWriteGuard(field: FieldProps, label: string): WriteGuard {
   const copy = useHostCopy();
   const [held, setHeld] = useState<WriteRefusalState | undefined>(undefined);
-  // Scope refusal state to the binding and session writer so `handle.reset()` or a rebind retires
-  // any earlier refusal immediately without needing an effect-driven extra render.
+  // Scope refusal state to the control's mounted identity and session writer so `handle.reset()`
+  // or a rebind retires any earlier refusal immediately without an effect-driven extra render,
+  // while an in-place natural-key rename leaves the sentence where the reader is looking.
   const refusal =
-    held !== undefined && held.key === field.bindingKey && held.writer === field.setValue
+    held !== undefined && held.key === field.renderKey && held.writer === field.setValue
       ? held.sentence
       : undefined;
   const recordRefusal = (sentence: string): void => {
-    setHeld({ key: field.bindingKey, writer: field.setValue, sentence });
+    setHeld({ key: field.renderKey, writer: field.setValue, sentence });
   };
   const report = (error: unknown): void => {
     if (error instanceof WriteRefusedError) {
@@ -721,10 +731,10 @@ function Entry({
           />
         );
       case 'signature':
-        // Rebinding retires the old entry's pending ceremony through its unmount guard.
+        // A rename keeps this entry mounted; the session's `renderKey` retires it, not the address.
         return (
           <SignatureEntry
-            key={field.bindingKey}
+            key={field.renderKey}
             field={field}
             a11y={a11y}
             styles={styles}
@@ -733,10 +743,10 @@ function Entry({
           />
         );
       case 'media':
-        // Rebinding retires the old entry's pending capture through its unmount guard.
+        // A rename keeps this entry mounted; the session's `renderKey` retires it, not the address.
         return (
           <MediaEntry
-            key={field.bindingKey}
+            key={field.renderKey}
             node={node}
             field={field}
             a11y={a11y}
@@ -747,10 +757,10 @@ function Entry({
           />
         );
       case 'barcode':
-        // Rebinding retires the old entry's pending scan through its unmount guard.
+        // A rename keeps this entry mounted; the session's `renderKey` retires it, not the address.
         return (
           <BarcodeEntry
-            key={field.bindingKey}
+            key={field.renderKey}
             node={node}
             field={field}
             a11y={a11y}
@@ -762,10 +772,10 @@ function Entry({
           />
         );
       case 'position':
-        // Rebinding retires the old entry's pending reading through its unmount guard.
+        // A rename keeps this entry mounted; the session's `renderKey` retires it, not the address.
         return (
           <PositionEntry
-            key={field.bindingKey}
+            key={field.renderKey}
             field={field}
             a11y={a11y}
             write={write}
@@ -1795,12 +1805,13 @@ function MediaRowListCore({
   const { mediaSrc } = useHostActions();
   const display = useHostValueDisplay();
   const [refusal, setRefusal] = useState<MediaRemovalRefusal | undefined>(undefined);
-  // The rows are the session's identities where the container has them, so a removal keeps every
-  // surviving row's element. A row-bound or otherwise unaddressed list has no identity to read, so
-  // it keeps the keys it allocated for the list it committed (`useUnaddressedRowKeys`).
+  // The rows are the session's mounted identities where the container has them, so a removal
+  // keeps every surviving row's element and an in-place rename does not re-key the list. A
+  // row-bound or otherwise unaddressed list has no identity to read, so it keeps the keys it
+  // allocated for the list it committed (`useUnaddressedRowKeys`).
   const arrayRows = array?.rows ?? [];
   const keys =
-    arrayRows.length === items.length ? arrayRows.map((row) => row.bindingKey) : unaddressed.keys;
+    arrayRows.length === items.length ? arrayRows.map((row) => row.renderKey) : unaddressed.keys;
   const rows = mediaRowKeys(items, keys);
   if (rows.length === 0) return <ReadOnlyValue field={field} styles={styles} />;
   const removeRow = (index: number, canonical: string): void => {
@@ -1953,6 +1964,12 @@ function MediaEntryCore({
     setPending(false);
     setFailure(undefined);
   });
+  // A picker outlives the render that opened it. An outer natural-key rename keeps this control
+  // and its writer mounted but moves the row address a call-time read must name.
+  const latestField = useRef(field);
+  useLayoutEffect(() => {
+    latestField.current = field;
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const isArray = node.declaration.primitive === 'array';
   // A capture is a write, so the trigger is offered exactly where a write would be accepted.
@@ -2018,7 +2035,7 @@ function MediaEntryCore({
           // the whole answer here. This read is live, not this render's `field`: an access answer
           // can turn while the capture is in flight, and the publish that states it has not
           // necessarily reached the render that started the capture.
-          const current = latestMediaItems(form, field);
+          const current = latestMediaItems(form, latestField.current);
           if (current === undefined) return;
           if (array !== undefined) {
             // The engine appends the row it holds, so every row already in the list keeps the
@@ -2518,7 +2535,7 @@ function PositionEntry({
   const published = coordinateDraftOf(field.value);
   const activeDraft =
     scopedDraft !== undefined &&
-    scopedDraft.key === field.bindingKey &&
+    scopedDraft.key === field.renderKey &&
     scopedDraft.sessionWriter === field.setValue &&
     sameWireValue(scopedDraft.baseValue, field.value)
       ? scopedDraft
@@ -2555,7 +2572,7 @@ function PositionEntry({
       const record: WireRecord = { latitude: nextLat.value, longitude: nextLng.value };
       setFailure(undefined);
       setScopedDraft({
-        key: field.bindingKey,
+        key: field.renderKey,
         sessionWriter: field.setValue,
         baseValue: record,
         draft: next,
@@ -2573,7 +2590,7 @@ function PositionEntry({
       // Clear a previously complete coordinate when either member becomes incomplete so the
       // committed record and the inputs on screen stay in agreement, matching AddressEntry.
       setScopedDraft({
-        key: field.bindingKey,
+        key: field.renderKey,
         sessionWriter: field.setValue,
         baseValue: null,
         draft: next,
@@ -2583,7 +2600,7 @@ function PositionEntry({
       return;
     }
     setScopedDraft({
-      key: field.bindingKey,
+      key: field.renderKey,
       sessionWriter: field.setValue,
       baseValue: field.value,
       draft: next,
@@ -3451,7 +3468,7 @@ function QuantityEntry({
   const committed = quantityOf(field.value);
   const [draft, setDraft] = useState<QuantityEntryDraft | undefined>(undefined);
   const scoped =
-    draft?.key === field.bindingKey && draft.sessionWriter === field.setValue ? draft : undefined;
+    draft?.key === field.renderKey && draft.sessionWriter === field.setValue ? draft : undefined;
   const entry = scoped?.text;
   const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
   const failure = parsed?.kind === 'invalid' ? parsed : undefined;
@@ -3485,7 +3502,7 @@ function QuantityEntry({
       scoped.unit === undefined
         ? undefined
         : {
-            key: field.bindingKey,
+            key: field.renderKey,
             sessionWriter: field.setValue,
             text: undefined,
             unit: scoped.unit,
@@ -3505,7 +3522,7 @@ function QuantityEntry({
           value={text}
           onChangeText={(next) => {
             setDraft({
-              key: field.bindingKey,
+              key: field.renderKey,
               sessionWriter: field.setValue,
               text: next,
               unit: scoped?.unit,
@@ -3549,7 +3566,7 @@ function QuantityEntry({
                         ? undefined
                         : committed?.value;
                   setDraft({
-                    key: field.bindingKey,
+                    key: field.renderKey,
                     sessionWriter: field.setValue,
                     text: entry,
                     unit: candidate,
@@ -3666,7 +3683,7 @@ function DurationEntry({
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const [draft, setDraft] = useState<DurationDraft | undefined>(undefined);
   const text =
-    draft !== undefined && draft.key === field.bindingKey && draft.sessionWriter === field.setValue
+    draft !== undefined && draft.key === field.renderKey && draft.sessionWriter === field.setValue
       ? draft.text
       : committed === undefined
         ? ''
@@ -3696,11 +3713,11 @@ function DurationEntry({
       setDraft(
         raw === String(next.amount)
           ? undefined
-          : { key: field.bindingKey, text: raw, sessionWriter: field.setValue },
+          : { key: field.renderKey, text: raw, sessionWriter: field.setValue },
       );
       return;
     }
-    setDraft({ key: field.bindingKey, text: raw, sessionWriter: field.setValue });
+    setDraft({ key: field.renderKey, text: raw, sessionWriter: field.setValue });
   };
   return (
     <>
@@ -4094,7 +4111,7 @@ function TemporalEntry({
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const [draft, setDraft] = useState<TemporalDraft | undefined>(undefined);
   const scoped =
-    draft !== undefined && draft.key === field.bindingKey && draft.sessionWriter === field.setValue
+    draft !== undefined && draft.key === field.renderKey && draft.sessionWriter === field.setValue
       ? draft
       : undefined;
   const committed = typeof field.value === 'string' ? field.value : '';
@@ -4128,12 +4145,12 @@ function TemporalEntry({
       setDraft(
         raw === next.value
           ? undefined
-          : { key: field.bindingKey, sessionWriter: field.setValue, text: raw, blurred: false },
+          : { key: field.renderKey, sessionWriter: field.setValue, text: raw, blurred: false },
       );
       return;
     }
     setDraft({
-      key: field.bindingKey,
+      key: field.renderKey,
       sessionWriter: field.setValue,
       text: raw,
       blurred: false,
@@ -4152,7 +4169,7 @@ function TemporalEntry({
       return;
     }
     setDraft({
-      key: field.bindingKey,
+      key: field.renderKey,
       sessionWriter: field.setValue,
       text,
       blurred: true,
@@ -4409,35 +4426,6 @@ function Errors({
       ))}
     </View>
   );
-}
-
-/**
- * One failure's own identity inside its binding, for a React key.
- *
- * Derived per rule, gate item or binding fact, so it never names two different errors; a new
- * failure above an old one therefore moves the old text's node rather than reusing it, which is
- * what keeps the announced reason attached to the right control.
- */
-function errorKeyOf(error: FieldProps['errors'][number]): string {
-  switch (error.kind) {
-    case 'validate':
-    case 'deferred':
-      return `${error.kind}:${error.ruleId}:${error.messageKey}`;
-    case 'required':
-      return `required:${error.fieldId}@${String(error.rowKey ?? '')}`;
-    case 'cardinality':
-      return `cardinality:${error.bound}`;
-    case 'invalid-value':
-      return `invalid-value:${error.code}`;
-    case 'access':
-      return `access:${error.access}`;
-    case 'gate':
-      return `gate:${error.gateId}:${error.itemId}:${error.messageKey}`;
-    case 'screen':
-      return `screen:${error.screenId}:${error.outcome}`;
-    case 'row-key':
-      return `row-key:${error.code}:${String(error.rowKey)}`;
-  }
 }
 
 /**

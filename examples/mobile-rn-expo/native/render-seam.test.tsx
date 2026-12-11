@@ -1,11 +1,29 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
+import type { ReactElement } from 'react';
 import { compile } from '@azx-pbc/axiom-compiler';
-import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
-import type { RenderNode } from '@azx-pbc/axiom-react';
+import { FormProvider, renderLayout, seededIdFactory, useFormHandle } from '@azx-pbc/axiom-react';
+import type { FormHandle, RenderControlNode, RenderNode } from '@azx-pbc/axiom-react';
 import { isRecord } from '@azx-pbc/axiom-runtime';
-import type { CompiledSchema, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
-import { HostCopyContext, LayoutTree, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import type {
+  CompiledField,
+  CompiledSchema,
+  FieldAccess,
+  WireRecord,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
+import {
+  Control,
+  ErrorSummary,
+  FormFocusProvider,
+  HostActionsContext,
+  HostCopyContext,
+  LayoutTree,
+  RenderedForm,
+  hostCopy,
+} from '@azx-pbc/axiom-native';
+import type { HostAbortSignal, HostActions } from '@azx-pbc/axiom-native';
 
 /**
  * Cross-adapter render-contract seam proofs on the mounted React Native tree.
@@ -19,6 +37,9 @@ import { HostCopyContext, LayoutTree, RenderedForm, hostCopy } from '@azx-pbc/ax
  * - F4: undecided summary readouts, summary fields and read-only values paint the shared dash
  *   instead of blank text, while withheld values paint no dash.
  * - F5: container headings carry `accessibilityLevel` through to `h2`..`h6` on web-mapped targets.
+ * - Rows and the controls inside them mount on the session's `renderKey`, so an in-place
+ *   natural-key edit keeps every element (and its local draft, focus and host capture) where it
+ *   was while the committed `testID`, focus registration and summary shortcut follow the new key.
  */
 
 beforeEach(() => {
@@ -642,5 +663,713 @@ describe('F5: mounted native headings forward RenderNode.level through accessibi
       { tag: 'H4', label: 'Deep heading', level: '4' },
       { tag: 'H4', label: 'Procedure', level: '4' },
     ]);
+  });
+});
+
+/** The catalogue labels both row fixtures below declare, shared so one `translate` reads both. */
+const ROW_LABELS: Readonly<Record<string, string>> = {
+  'l.section': 'Assessment',
+  'l.site': 'Site',
+  'l.lines': 'Lines',
+  'l.code': 'Code',
+  'l.note': 'Note',
+  'l.count': 'Count',
+  'l.duration': 'Duration',
+  'l.location': 'Location',
+  'l.start': 'Start',
+  'l.barcode': 'Barcode',
+  'l.photos': 'Photos',
+  'l.signature': 'Signature',
+  'l.rooms': 'Rooms',
+  'l.number': 'Room number',
+};
+
+const rowTranslate = translateFrom(ROW_LABELS);
+
+function rowMessages(keys: readonly string[]): Readonly<Record<string, { readonly en: string }>> {
+  return Object.fromEntries(keys.map((key) => [key, { en: ROW_LABELS[key] ?? key }]));
+}
+
+const MEDIA: WireRecord = {
+  id: 'm_existing',
+  sha256: 'a'.repeat(64),
+  mime: 'image/jpeg',
+  byteSize: 4096,
+  status: 'READY',
+  tags: [],
+};
+
+/**
+ * One natural-key row holding a required member and the four drafting controls covered below.
+ *
+ * Editing `f_code` in place rewrites the row's committed `rowKey`/`bindingKey` on every
+ * keystroke, so this record is where a row re-keyed on the address would remount mid-typing.
+ * `f_note` is required and unanswered, so the announced summary holds a row-scoped shortcut whose
+ * focus target is the row's own committed key.
+ */
+const ROW_DOCUMENT = compileOrThrow({
+  schemaId: 's_native_row_identity',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [
+    { fieldId: 'f_site', primitive: 'string', control: 'text', labelKey: 'l.site' },
+    {
+      fieldId: 'f_lines',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_code' },
+      labelKey: 'l.lines',
+      fields: [
+        { fieldId: 'f_code', primitive: 'string', control: 'text', labelKey: 'l.code' },
+        {
+          fieldId: 'f_note',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          labelKey: 'l.note',
+        },
+        {
+          fieldId: 'f_count',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['kg', 'lb'],
+          scale: 1,
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_duration',
+          primitive: 'duration',
+          control: 'duration',
+          unit: 'minutes',
+          labelKey: 'l.duration',
+        },
+        { fieldId: 'f_location', primitive: 'coordinate', control: 'map', labelKey: 'l.location' },
+        { fieldId: 'f_start', primitive: 'time', control: 'time', labelKey: 'l.start' },
+        { fieldId: 'f_barcode', primitive: 'string', control: 'barcode', labelKey: 'l.barcode' },
+        {
+          fieldId: 'f_photos',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+          labelKey: 'l.photos',
+        },
+        {
+          fieldId: 'f_signature',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_site'],
+          labelKey: 'l.signature',
+        },
+      ],
+    },
+  ],
+  rules: [],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: [
+        { kind: 'field', fieldId: 'f_site', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_lines', colSpan: 1 },
+      ],
+    },
+  ],
+  messages: rowMessages([
+    'l.section',
+    'l.site',
+    'l.lines',
+    'l.code',
+    'l.note',
+    'l.count',
+    'l.duration',
+    'l.location',
+    'l.start',
+    'l.barcode',
+    'l.photos',
+    'l.signature',
+  ]),
+});
+
+/**
+ * The same shape with an integer natural key, so the row keys on the wire are numbers.
+ *
+ * The Add row button mints a text placeholder (`row_1`), which an integer key cannot hold, so this
+ * list is only ever renamed in place.
+ */
+const INTEGER_KEY_DOCUMENT = compileOrThrow({
+  schemaId: 's_native_integer_row_identity',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [
+    {
+      fieldId: 'f_rooms',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_number' },
+      labelKey: 'l.rooms',
+      fields: [
+        { fieldId: 'f_number', primitive: 'integer', control: 'integer', labelKey: 'l.number' },
+      ],
+    },
+  ],
+  rules: [],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_rooms', colSpan: 1 }],
+    },
+  ],
+  messages: rowMessages(['l.section', 'l.rooms', 'l.number']),
+});
+
+/** Publishes the session's handle to a suite that calls `reset()` from outside the tree. */
+function HandleBridge({ publish }: { readonly publish: (handle: FormHandle) => void }): null {
+  const handle = useFormHandle();
+  useLayoutEffect(() => {
+    publish(handle);
+  }, [handle, publish]);
+  return null;
+}
+
+/** Every declared field, including the members nested inside a repeating record. */
+function declaredFieldIds(fields: readonly CompiledField[]): readonly string[] {
+  return fields.flatMap((field) => [field.fieldId, ...declaredFieldIds(field.fields ?? [])]);
+}
+
+interface FormSurfaceProps {
+  readonly schema: CompiledSchema;
+  readonly values: Readonly<Record<string, WireValue>>;
+  readonly idPrefix: string;
+  readonly host?: HostActions | undefined;
+  readonly onHandle?: ((handle: FormHandle) => void) | undefined;
+}
+
+/** One document opened as a real session, with the announced summary beside the form it targets. */
+function FormSurface({ schema, values, idPrefix, host, onHandle }: FormSurfaceProps): ReactElement {
+  const form = (
+    <FormProvider
+      compiled={schema}
+      initialValues={values}
+      access={accessOf(declaredFieldIds(schema.fields))}
+      idPrefix={idPrefix}
+      idFactory={seededIdFactory(idPrefix)}
+      showErrors="touched"
+    >
+      <FormFocusProvider>
+        <ErrorSummary translate={rowTranslate} />
+        <RenderedForm fields={schema.fields} translate={rowTranslate} />
+      </FormFocusProvider>
+      {onHandle === undefined ? null : <HandleBridge publish={onHandle} />}
+    </FormProvider>
+  );
+  return host === undefined ? (
+    form
+  ) : (
+    <HostActionsContext.Provider value={host}>{form}</HostActionsContext.Provider>
+  );
+}
+
+/** One member node from the row fixture, for a host that reuses a Control across rows. */
+function rowControlNode(fieldId: string): RenderControlNode {
+  const [records] = renderLayout({
+    layout: [{ kind: 'field', nodeId: 'selected', fieldId: 'f_lines', colSpan: 1, visible: true }],
+    fields: ROW_DOCUMENT.fields,
+    translate: rowTranslate,
+  });
+  if (records?.kind !== 'records') throw new Error('the row fixture paints no rows');
+  const member = records.members.find((node) => node.kind === 'field' && node.fieldId === fieldId);
+  if (member?.kind !== 'field') throw new Error(`the row fixture paints no ${fieldId} control`);
+  return member;
+}
+
+/** A single row member, rebound in place as a host-controlled reader moves between rows. */
+function RowControlSurface({
+  fieldId,
+  rowKey,
+}: {
+  readonly fieldId: string;
+  readonly rowKey: string;
+}): ReactElement {
+  return (
+    <FormProvider
+      compiled={ROW_DOCUMENT}
+      initialValues={{ f_lines: [{ f_code: 'kitchen' }, { f_code: 'garage' }] }}
+      access={accessOf(declaredFieldIds(ROW_DOCUMENT.fields))}
+      idPrefix="row-control-switch"
+      idFactory={seededIdFactory('row-control-switch')}
+      showErrors="touched"
+    >
+      <Control node={rowControlNode(fieldId)} rowKey={rowKey} translate={rowTranslate} />
+    </FormProvider>
+  );
+}
+
+/** The painted control region for one member of one row. */
+function controlIn(rowKey: string | number, fieldId: string): HTMLElement {
+  return screen.getByTestId(`control:${fieldId}:${String(rowKey)}`);
+}
+
+/** The text entry inside one member's painted control. */
+function entryIn(rowKey: string | number, fieldId: string): HTMLInputElement {
+  const input = controlIn(rowKey, fieldId).querySelector('input');
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error(`${fieldId} in row ${String(rowKey)} paints no text entry`);
+  }
+  return input;
+}
+
+/** One coordinate member entry, which the composite control gives its own test id. */
+function coordinateIn(rowKey: string | number, member: 'latitude' | 'longitude'): HTMLInputElement {
+  const input = screen.getByTestId(`coordinate:f_location:${String(rowKey)}:${member}`);
+  if (!(input instanceof HTMLInputElement)) throw new Error(`no ${member} entry`);
+  return input;
+}
+
+/** The entry a drafting control owns in one row. */
+function draftEntryIn(rowKey: string, fieldId: string): HTMLInputElement {
+  return fieldId === 'f_location' ? coordinateIn(rowKey, 'latitude') : entryIn(rowKey, fieldId);
+}
+
+/** The signature the host is asked for, recorded at the request boundary. */
+interface SignatureRequest {
+  readonly fieldId: string;
+  readonly rowKey: string | number | undefined;
+  readonly signal: HostAbortSignal | undefined;
+}
+
+interface SignatureHost {
+  readonly actions: HostActions;
+  readonly requests: () => readonly SignatureRequest[];
+  /** Answers the pending signature, as a signing sheet that closed without a failure does. */
+  readonly settle: () => Promise<void>;
+}
+
+function signatureHost(): SignatureHost {
+  const answer = Promise.withResolvers<string | undefined>();
+  const requests: SignatureRequest[] = [];
+  return {
+    actions: {
+      captureSignature: (fieldId, request) => {
+        requests.push({ fieldId, rowKey: request?.rowKey, signal: request?.signal });
+        return answer.promise;
+      },
+    },
+    requests: () => requests,
+    settle: async () => {
+      answer.resolve(undefined);
+      await answer.promise;
+    },
+  };
+}
+
+/** Types one whole value into an entry, as the platform dispatches it on a change. */
+function typeInto(entry: HTMLInputElement, value: string): void {
+  fireEvent.change(entry, { target: { value } });
+}
+
+describe('rows and controls mount on the session render key', () => {
+  it('keeps a string natural-key row and its entry mounted and focused across in-place edits', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }, { f_code: 'garage' }] }}
+        idPrefix="row-identity"
+      />,
+    );
+    const entry = entryIn('kitchen', 'f_code');
+    const control = controlIn('kitchen', 'f_code');
+    const sibling = entryIn('garage', 'f_code');
+    entry.focus();
+
+    for (const next of ['kitchen9', 'kitchen99']) {
+      typeInto(entry, next);
+      // The committed address moved: the row's test id, its accessible name and the control's test
+      // id all name the new key.
+      expect(screen.getByTestId(`row:f_lines:${next}`).getAttribute('aria-label')).toBe(next);
+      expect(controlIn(next, 'f_code')).toBe(control);
+      // The elements did not: the same entry node is still the one holding focus.
+      expect(entryIn(next, 'f_code')).toBe(entry);
+      expect(document.activeElement).toBe(entry);
+    }
+
+    expect(screen.queryByTestId('row:f_lines:kitchen')).toBeNull();
+    expect(screen.queryByTestId('row:f_lines:kitchen9')).toBeNull();
+    expect(entryIn('garage', 'f_code')).toBe(sibling);
+  });
+
+  it('keeps a newly appended natural-key row mounted while its authored key is typed', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-append"
+      />,
+    );
+    fireEvent.click(screen.getByLabelText('Add row'));
+
+    // Appending moves focus into the new row's first member, which is the key itself.
+    const added = entryIn('row_1', 'f_code');
+    expect(document.activeElement).toBe(added);
+
+    for (const next of ['pantry', 'pantry9']) {
+      typeInto(added, next);
+      expect(entryIn(next, 'f_code')).toBe(added);
+      expect(document.activeElement).toBe(added);
+    }
+
+    expect(screen.queryByTestId('row:f_lines:row_1')).toBeNull();
+    expect(screen.queryByTestId('row:f_lines:pantry')).toBeNull();
+  });
+
+  it('keeps an integer natural-key row mounted while its digits are typed', () => {
+    render(
+      <FormSurface
+        schema={INTEGER_KEY_DOCUMENT}
+        values={{ f_rooms: [{ f_number: 1 }] }}
+        idPrefix="row-identity-integer"
+      />,
+    );
+    const entry = entryIn(1, 'f_number');
+    entry.focus();
+
+    for (const next of ['12', '123']) {
+      typeInto(entry, next);
+      expect(screen.getByTestId(`row:f_rooms:${next}`)).toBeDefined();
+      expect(entryIn(next, 'f_number')).toBe(entry);
+      expect(document.activeElement).toBe(entry);
+    }
+
+    expect(screen.queryByTestId('row:f_rooms:1')).toBeNull();
+    expect(entryIn(123, 'f_number').value).toBe('123');
+  });
+
+  it('points the summary shortcut at the renamed row without remounting the control it focuses', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }, { f_code: 'garage', f_note: 'checked' }] }}
+        idPrefix="row-identity-summary"
+      />,
+    );
+    const note = entryIn('kitchen', 'f_note');
+    const code = entryIn('kitchen', 'f_code');
+
+    const shortcut = (name: RegExp): HTMLElement =>
+      within(screen.getByRole('status')).getByRole('button', { name });
+    fireEvent.click(shortcut(/in kitchen still needs an answer/u));
+    expect(document.activeElement).toBe(note);
+
+    typeInto(code, 'kitchenA');
+
+    // The registration and the summary's target both moved to the committed key: the shortcut still
+    // names and reaches the same mounted entry under its new key.
+    expect(entryIn('kitchenA', 'f_note')).toBe(note);
+    fireEvent.click(shortcut(/in kitchenA still needs an answer/u));
+    expect(document.activeElement).toBe(note);
+  });
+
+  it('keeps an inline required failure text node mounted across a natural-key rename', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-error-node"
+      />,
+    );
+    const note = entryIn('kitchen', 'f_note');
+    const code = entryIn('kitchen', 'f_code');
+    fireEvent.blur(note);
+
+    const failure = within(controlIn('kitchen', 'f_note')).getByText(/required/iu);
+    typeInto(code, 'kitchenA');
+
+    const failureAfter = within(controlIn('kitchenA', 'f_note')).getByText(/required/iu);
+    expect(failureAfter).toBe(failure);
+  });
+
+  it('uses the renamed row key for move and remove focus restoration', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }, { f_code: 'garage' }] }}
+        idPrefix="row-identity-structural-focus"
+      />,
+    );
+    typeInto(entryIn('kitchen', 'f_code'), 'kitchenA');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move kitchenA down' }));
+    expect(screen.getByText('kitchenA is now at position 2 of 2.')).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move kitchenA up' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row kitchenA' }));
+    expect(screen.queryByTestId('row:f_lines:kitchenA')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove row garage' }));
+  });
+});
+
+describe('row-local drafts and host work follow the mounted row lifetime', () => {
+  it.each([
+    { fieldId: 'f_count', draft: '-' },
+    { fieldId: 'f_duration', draft: '1.5' },
+    { fieldId: 'f_location', draft: '12.' },
+    { fieldId: 'f_start', draft: '09:3' },
+  ] as const)(
+    'abandons the $fieldId draft when its control leaves a row and returns',
+    ({ fieldId, draft }) => {
+      const view = render(<RowControlSurface fieldId={fieldId} rowKey="kitchen" />);
+      typeInto(draftEntryIn('kitchen', fieldId), draft);
+      expect(draftEntryIn('kitchen', fieldId).value).toBe(draft);
+
+      view.rerender(<RowControlSurface fieldId={fieldId} rowKey="garage" />);
+      expect(draftEntryIn('garage', fieldId).value).toBe('');
+      view.rerender(<RowControlSurface fieldId={fieldId} rowKey="kitchen" />);
+      expect(draftEntryIn('kitchen', fieldId).value).toBe('');
+    },
+  );
+
+  it('abandons a write refusal when its control leaves a row and returns', () => {
+    const view = render(<RowControlSurface fieldId="f_code" rowKey="kitchen" />);
+    typeInto(entryIn('kitchen', 'f_code'), '');
+    expect(within(controlIn('kitchen', 'f_code')).getByRole('alert')).toBeDefined();
+
+    view.rerender(<RowControlSurface fieldId="f_code" rowKey="garage" />);
+    expect(within(controlIn('garage', 'f_code')).queryByRole('alert')).toBeNull();
+    view.rerender(<RowControlSurface fieldId="f_code" rowKey="kitchen" />);
+    expect(within(controlIn('kitchen', 'f_code')).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps every sibling member draft while the row key is edited', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-drafts"
+      />,
+    );
+    const code = entryIn('kitchen', 'f_code');
+    const count = entryIn('kitchen', 'f_count');
+    const duration = entryIn('kitchen', 'f_duration');
+    const latitude = coordinateIn('kitchen', 'latitude');
+    const start = entryIn('kitchen', 'f_start');
+
+    // Each entry holds keystrokes the wire cannot take yet: a lone sign, a fractional duration,
+    // half a coordinate, and a partial time.
+    typeInto(count, '-');
+    typeInto(duration, '1.5');
+    typeInto(latitude, '12.');
+    typeInto(start, '09:3');
+    expect(count.value).toBe('-');
+    expect(duration.value).toBe('1.5');
+    expect(latitude.value).toBe('12.');
+    expect(start.value).toBe('09:3');
+
+    typeInto(code, 'kitchenA');
+
+    expect(entryIn('kitchenA', 'f_count')).toBe(count);
+    expect(count.value).toBe('-');
+    expect(entryIn('kitchenA', 'f_duration')).toBe(duration);
+    expect(duration.value).toBe('1.5');
+    expect(coordinateIn('kitchenA', 'latitude')).toBe(latitude);
+    expect(latitude.value).toBe('12.');
+    expect(entryIn('kitchenA', 'f_start')).toBe(start);
+    expect(start.value).toBe('09:3');
+  });
+
+  it('keeps a signature capture the row asked for in flight while the row key is edited', async () => {
+    const host = signatureHost();
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-capture"
+        host={host.actions}
+      />,
+    );
+    const captured = controlIn('kitchen', 'f_signature');
+    const button = within(captured).getByRole('button');
+    fireEvent.click(button);
+
+    expect(host.requests()).toHaveLength(1);
+    const request = host.requests()[0];
+    expect(request?.fieldId).toBe('f_signature');
+    expect(request?.rowKey).toBe('kitchen');
+    expect(request?.signal?.aborted).toBe(false);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    typeInto(entryIn('kitchen', 'f_code'), 'kitchenA');
+
+    // The capture belongs to the row, not to the key it was started under: no second request, the
+    // signal stays live and the control stays mounted and busy.
+    expect(host.requests()).toHaveLength(1);
+    expect(controlIn('kitchenA', 'f_signature')).toBe(captured);
+    expect(within(captured).getByRole('button')).toBe(button);
+    expect(request?.signal?.aborted).toBe(false);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => {
+      await host.settle();
+    });
+    // The answer still belongs to the mounted binding: the entry returns to rest, with no failure.
+    expect(button.getAttribute('aria-busy')).not.toBe('true');
+    expect(within(captured).queryByRole('alert')).toBeNull();
+  });
+
+  it('appends a media-list answer to the row renamed while its picker was open', async () => {
+    const concurrent: WireRecord = { ...MEDIA, id: 'm_concurrent' };
+    const captured: WireRecord = { ...MEDIA, id: 'm_captured' };
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    const requests: (HostAbortSignal | undefined)[] = [];
+    let handle: FormHandle | undefined;
+    const host: HostActions = {
+      captureMedia: (_fieldId, request) => {
+        requests.push(request?.signal);
+        return pending.promise;
+      },
+    };
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen', f_photos: [MEDIA] }] }}
+        idPrefix="row-identity-media-list"
+        host={host}
+        onHandle={(next) => {
+          handle = next;
+        }}
+      />,
+    );
+    const control = controlIn('kitchen', 'f_photos');
+    const attach = within(control).getByRole('button', { name: /Attach file/u });
+    fireEvent.click(attach);
+
+    typeInto(entryIn('kitchen', 'f_code'), 'kitchenA');
+    expect(controlIn('kitchenA', 'f_photos')).toBe(control);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.aborted).toBe(false);
+    expect(within(control).getByRole('button', { name: /Attach file/u })).toBe(attach);
+
+    act(() => {
+      // A host write under the new address must survive the picker answer as well.
+      handle?.setValue('f_photos', [MEDIA, concurrent], 'kitchenA');
+    });
+    await act(async () => {
+      pending.resolve(captured);
+      await pending.promise;
+    });
+
+    expect(handle?.getValues()['f_lines']).toEqual([
+      { f_code: 'kitchenA', f_photos: [MEDIA, concurrent, captured] },
+    ]);
+    expect(within(control).getAllByRole('button', { name: /^Remove /u })).toHaveLength(3);
+  });
+
+  it('commits a barcode scan to the row renamed while its scanner was open', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const requests: (HostAbortSignal | undefined)[] = [];
+    const host: HostActions = {
+      scanBarcode: (_fieldId, request) => {
+        requests.push(request?.signal);
+        return pending.promise;
+      },
+    };
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-barcode"
+        host={host}
+      />,
+    );
+    const control = controlIn('kitchen', 'f_barcode');
+    const scan = within(control).getByRole('button', { name: /Scan barcode/u });
+    fireEvent.click(scan);
+
+    typeInto(entryIn('kitchen', 'f_code'), 'kitchenA');
+    expect(controlIn('kitchenA', 'f_barcode')).toBe(control);
+    expect(within(control).getByRole('button', { name: /Scan barcode/u })).toBe(scan);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.aborted).toBe(false);
+
+    await act(async () => {
+      pending.resolve('SCANNED-1');
+      await pending.promise;
+    });
+
+    expect(entryIn('kitchenA', 'f_barcode').value).toBe('SCANNED-1');
+    expect(requests[0]?.aborted).toBe(false);
+  });
+
+  it('clears every surviving draft and cancels the capture when the session resets', async () => {
+    const host = signatureHost();
+    let handle: FormHandle | undefined;
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-reset"
+        host={host.actions}
+        onHandle={(next) => {
+          handle = next;
+        }}
+      />,
+    );
+    const count = entryIn('kitchen', 'f_count');
+    const duration = entryIn('kitchen', 'f_duration');
+    const latitude = coordinateIn('kitchen', 'latitude');
+    const start = entryIn('kitchen', 'f_start');
+    typeInto(count, '-');
+    typeInto(duration, '1.5');
+    typeInto(latitude, '12.');
+    typeInto(start, '09:3');
+    fireEvent.click(within(controlIn('kitchen', 'f_signature')).getByRole('button'));
+    typeInto(entryIn('kitchen', 'f_code'), 'kitchenA');
+
+    expect(host.requests()[0]?.signal?.aborted).toBe(false);
+    expect(entryIn('kitchenA', 'f_count').value).toBe('-');
+
+    await act(async () => {
+      handle?.reset();
+    });
+
+    // The record is back at its initial key, and the reset minted fresh mounted identities: the
+    // drafts and the capture belonged to the record that is gone.
+    expect(host.requests()[0]?.signal?.aborted).toBe(true);
+    expect(entryIn('kitchen', 'f_count')).not.toBe(count);
+    expect(entryIn('kitchen', 'f_count').value).toBe('');
+    expect(entryIn('kitchen', 'f_duration')).not.toBe(duration);
+    expect(entryIn('kitchen', 'f_duration').value).toBe('');
+    expect(coordinateIn('kitchen', 'latitude')).not.toBe(latitude);
+    expect(coordinateIn('kitchen', 'latitude').value).toBe('');
+    expect(entryIn('kitchen', 'f_start')).not.toBe(start);
+    expect(entryIn('kitchen', 'f_start').value).toBe('');
+    expect(
+      within(controlIn('kitchen', 'f_signature')).getByRole('button').getAttribute('aria-busy'),
+    ).not.toBe('true');
+    expect(within(controlIn('kitchen', 'f_signature')).queryByRole('alert')).toBeNull();
+  });
+
+  it('does not carry a draft into the row that replaces the one it was typed in', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-replace"
+      />,
+    );
+    const count = entryIn('kitchen', 'f_count');
+    typeInto(count, '-');
+    expect(count.value).toBe('-');
+
+    fireEvent.click(screen.getByLabelText('Remove row kitchen'));
+    fireEvent.click(screen.getByLabelText('Add row'));
+
+    const replacement = entryIn('row_1', 'f_count');
+    expect(replacement).not.toBe(count);
+    expect(replacement.value).toBe('');
   });
 });

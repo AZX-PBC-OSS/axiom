@@ -20,8 +20,14 @@ import {
   useFieldArray,
   useForm,
 } from '@azx-pbc/axiom-react';
-import type { AsyncOptionList, OptionRequest } from '@azx-pbc/axiom-react';
-import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES, SLOT } from './advanced-fixture.js';
+import type { AsyncOptionList, FormHandle, OptionRequest } from '@azx-pbc/axiom-react';
+import {
+  ADVANCED_ACCESS,
+  ADVANCED_SCHEMA,
+  ADVANCED_VALUES,
+  advancedRows,
+  SLOT,
+} from './advanced-fixture.js';
 
 afterEach(cleanup);
 
@@ -38,6 +44,38 @@ const CHOICE_ITEMS: Readonly<Record<string, readonly OptionItem[]>> = {
 
 function page(items: readonly OptionItem[]): OptionPage {
   return { items, nextCursor: null };
+}
+
+interface PendingRowRequest {
+  readonly signal: OptionRequest['signal'];
+  readonly settle: () => void;
+}
+
+/** A row-choice source whose answers each test settles at the point it chooses. */
+function pendingRowChoices(): {
+  readonly requests: OptionRequest[];
+  readonly pending: PendingRowRequest[];
+  readonly source: Record<string, (request: OptionRequest) => Promise<OptionPage>>;
+} {
+  const requests: OptionRequest[] = [];
+  const pending: PendingRowRequest[] = [];
+  return {
+    requests,
+    pending,
+    source: {
+      s_row_choice: (request) => {
+        requests.push(request);
+        return new Promise<OptionPage>((resolve) => {
+          pending.push({
+            signal: request.signal,
+            settle: () => {
+              resolve(page(CHOICE_ITEMS['a'] ?? []));
+            },
+          });
+        });
+      },
+    },
+  };
 }
 
 interface Loaders {
@@ -72,11 +110,12 @@ interface ChoiceLog {
     string,
     (fieldId: string, value: WireValue, rowKey?: string | number) => void
   >;
+  readonly batches: Map<string, FormHandle['batch']>;
   readonly moves: Map<string, (rowKey: string | number, toIndex: number) => void>;
 }
 
 function createLog(): ChoiceLog {
-  return { lists: new Map(), writes: new Map(), moves: new Map() };
+  return { lists: new Map(), writes: new Map(), batches: new Map(), moves: new Map() };
 }
 
 function ChoiceReader({
@@ -115,6 +154,7 @@ function Driver({ log }: { readonly log: ChoiceLog }): ReactElement {
   log.writes.set('form', (fieldId, value, rowKey) => {
     form.setValue(fieldId, value, rowKey);
   });
+  log.batches.set('form', form.batch);
   return <span />;
 }
 
@@ -124,7 +164,7 @@ function RowOptions({ log }: { readonly log: ChoiceLog }): ReactElement {
   return (
     <>
       {array.rows.map((row) => (
-        <ChoiceReader key={row.bindingKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
+        <ChoiceReader key={row.renderKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
       ))}
     </>
   );
@@ -295,6 +335,107 @@ describe('a host-loaded option domain', () => {
     expect(rowRequests).toHaveLength(1);
     expect(rowRequests[0]?.rowKey).toBe('r2');
     expect(rowRequests[0]?.dependsOn).toEqual({ f_row_kind: 'a' });
+  });
+
+  it('aborts the request it made for the old key and reloads under the new one', async () => {
+    const { requests, pending, source } = pendingRowChoices();
+    /** The first two rows, each read at the address the list publishes for it. */
+    function TwoRows({ log }: { readonly log: ChoiceLog }): ReactElement {
+      const array = useFieldArray('f_rows');
+      return (
+        <>
+          {array.rows.slice(0, 2).map((row) => (
+            <ChoiceReader
+              key={row.renderKey}
+              fieldId="f_row_choice"
+              rowKey={row.rowKey}
+              log={log}
+            />
+          ))}
+        </>
+      );
+    }
+    const log = createLog();
+    render(
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={ADVANCED_ACCESS}
+        optionSources={source}
+      >
+        <Driver log={log} />
+        <TwoRows log={log} />
+      </FormProvider>,
+    );
+    await settle();
+    expect(requests.map((request) => request.rowKey)).toEqual(['r0', 'r1']);
+
+    act(() => write(log, 'f_row_id', 'renamed', 'r0'));
+    await settle();
+
+    // The row's option list is keyed by the row's committed address, so the edit answers it with
+    // a request under the new key, cancels the one it can no longer answer, and leaves the other
+    // row's list alone.
+    expect(pending[0]?.signal.aborted).toBe(true);
+    expect(requests.map((request) => request.rowKey)).toEqual(['r0', 'r1', 'renamed']);
+
+    await act(async () => {
+      pending[0]?.settle();
+      for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+    });
+    // The late answer is discarded: the renamed row's list still holds nothing.
+    expect(listOf(log, 'f_row_choice', 'renamed').items).toEqual([]);
+  });
+
+  it('aborts the old row’s request when the same key is removed and appended in one batch', async () => {
+    const { requests, pending, source } = pendingRowChoices();
+    const log = createLog();
+    render(
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={{ ...ADVANCED_VALUES, f_rows: advancedRows(2) }}
+        access={ADVANCED_ACCESS}
+        optionSources={source}
+      >
+        <Driver log={log} />
+        <RowOptions log={log} />
+      </FormProvider>,
+    );
+    await settle();
+    const [originalRow] = advancedRows(1);
+    const originalRequest = pending[0];
+    if (originalRow === undefined || originalRequest === undefined) {
+      throw new Error('the first row never requested its options');
+    }
+
+    const batch = log.batches.get('form');
+    act(() => {
+      batch?.([
+        { kind: 'removeRow', fieldId: 'f_rows', rowKey: 'r0', origin: 'user' },
+        { kind: 'append', fieldId: 'f_rows', value: originalRow, origin: 'user' },
+      ]);
+    });
+    await settle();
+
+    // The key spells the same address, but this is a new mounted row. Its predecessor's request
+    // must not answer for it, and the new row asks its own question even though the basis matches.
+    expect(originalRequest.signal.aborted).toBe(true);
+    expect(requests.filter((request) => request.rowKey === 'r0')).toHaveLength(2);
+    const replacementRequest = pending.at(-1);
+    await act(async () => {
+      originalRequest.settle();
+      for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+    });
+    expect(listOf(log, 'f_row_choice', 'r0').items).toEqual([]);
+
+    await act(async () => {
+      replacementRequest?.settle();
+      for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+    });
+    expect(listOf(log, 'f_row_choice', 'r0').items.map((item) => item.value)).toEqual([
+      'a-first',
+      'a-second',
+    ]);
   });
 });
 

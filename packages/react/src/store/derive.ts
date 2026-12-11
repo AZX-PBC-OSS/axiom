@@ -88,6 +88,8 @@ export interface DeriveContext {
   readonly state: EngineFieldState;
   readonly descriptor: CompiledField;
   readonly bindingKey: string;
+  /** The mounted lifetime of this control, which a row's identity survives a key edit with. */
+  readonly renderKey: string;
   readonly view: BindingView;
   readonly display: DisplayOptions;
   readonly visibility: BindingVisibility;
@@ -134,6 +136,7 @@ export function deriveFieldProps(context: DeriveContext): FieldProps {
     fieldId: state.fieldId,
     ...(state.rowKey === undefined ? {} : { rowKey: state.rowKey }),
     bindingKey: context.bindingKey,
+    renderKey: context.renderKey,
     descriptor: context.descriptor,
     value,
     text: renderFieldText(
@@ -266,6 +269,7 @@ export function sameFieldProps(left: FieldProps, right: FieldProps): boolean {
     left.fieldId === right.fieldId &&
     left.rowKey === right.rowKey &&
     left.bindingKey === right.bindingKey &&
+    left.renderKey === right.renderKey &&
     left.descriptor === right.descriptor &&
     sameWireValue(left.value, right.value) &&
     left.text === right.text &&

@@ -1229,11 +1229,13 @@ function firstFieldMemberId(members: RenderRecordsNode['members']): string | und
 /**
  * A repeating record: one row per committed identity, each member bound by its row key.
  *
- * The rows are the session's own identities, so an edit in one row re-renders that row and the
- * list does not move. A row the container permits removing gets a control that names the row's
- * own key, because a position is not an identity once a row has been removed. A structural
- * refusal is painted rather than thrown out of the handler, and a successful append, move, or
- * removal moves accessibility focus and announces the updated list state.
+ * A row element mounts on the session's `renderKey`, while its `testID`, accessible name and the
+ * focus maps below stay on the committed `rowKey`: editing a natural key in place rewrites that
+ * key on every keystroke, and a row re-keyed on it would remount and drop the reader's focus
+ * mid-typing. A row the container permits removing gets a control that names the row's own key,
+ * because a position is not an identity once a row has been removed. A structural refusal is
+ * painted rather than thrown out of the handler, and a successful append, move, or removal moves
+ * accessibility focus and announces the updated list state.
  */
 function RecordsView({
   node,
@@ -1384,7 +1386,7 @@ function RecordsView({
         const canMoveDown = index < array.rows.length - 1;
         return (
           <View
-            key={row.bindingKey}
+            key={row.renderKey}
             accessibilityLabel={rowName}
             testID={`row:${node.fieldId}:${String(row.rowKey)}`}
           >

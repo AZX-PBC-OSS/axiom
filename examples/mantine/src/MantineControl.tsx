@@ -373,7 +373,7 @@ export function MantineControl({
       // Rebinding retires the old entry's pending scan through its unmount guard.
       return (
         <BarcodeControl
-          key={field.bindingKey}
+          key={field.renderKey}
           node={node}
           field={field}
           shared={shared}

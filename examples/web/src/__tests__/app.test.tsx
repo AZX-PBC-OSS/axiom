@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { LayoutNode, LayoutNodeView } from '@azx-pbc/axiom-runtime';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -317,6 +317,63 @@ describe('the served application', () => {
     );
     expect(screen.getByRole('button', { name: 'Submit' }).getAttribute('disabled')).not.toBeNull();
     expect(screen.queryByTestId('report')).toBeNull();
+  });
+
+  it('keeps the reader in a renamed row when a sibling is removed', () => {
+    render(<App />);
+    openFixture('home-inspection');
+    for (const step of ['Safety checks', 'Measures']) goToStep(step);
+
+    const measures = (): readonly HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>('[data-records="f_measures"] [data-row]'),
+    ];
+    const kitchen = measures()[0];
+    if (kitchen === undefined) throw new Error('no first measure row');
+    const key = kitchen.querySelector<HTMLInputElement>('[data-binding="f_measure_label"] input');
+    if (key === null) throw new Error('no measure label input');
+    key.focus();
+    fireEvent.change(key, { target: { value: 'lounge' } });
+
+    // The row is the row it was: renaming it moved its committed key, not its element or caret.
+    expect(measures()[0]).toBe(kitchen);
+    expect(document.activeElement).toBe(key);
+
+    const garage = measures()[1];
+    if (garage === undefined) throw new Error('no second measure row');
+    fireEvent.click(within(garage).getByRole('button', { name: /Remove row/u }));
+
+    // The reader is returned to the row they were working in — found by the row, not by the key
+    // it held when they arrived, which the rename has since moved.
+    expect(measures()).toHaveLength(1);
+    expect(document.activeElement).toBe(key);
+  });
+
+  it('keeps focus inside the list when the reader removes the row they renamed', () => {
+    render(<App />);
+    openFixture('home-inspection');
+    for (const step of ['Safety checks', 'Measures']) goToStep(step);
+
+    const measures = (): readonly HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>('[data-records="f_measures"] [data-row]'),
+    ];
+    const kitchen = measures()[0];
+    const garage = measures()[1];
+    if (kitchen === undefined || garage === undefined)
+      throw new Error('the measures are not painted');
+    const key = kitchen.querySelector<HTMLInputElement>('[data-binding="f_measure_label"] input');
+    if (key === null) throw new Error('no measure label input');
+    key.focus();
+    fireEvent.change(key, { target: { value: 'lounge' } });
+    expect(document.activeElement).toBe(key);
+
+    fireEvent.click(within(kitchen).getByRole('button', { name: /Remove row/u }));
+
+    // That row's control is gone, so focus moves into the list that remains rather than to the
+    // body, and the surviving row kept its own element.
+    expect(measures()).toHaveLength(1);
+    expect(measures()[0]).toBe(garage);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(garage.contains(document.activeElement)).toBe(true);
   });
 
   it('keeps control ID references intact when a natural row key contains whitespace', () => {

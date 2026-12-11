@@ -629,11 +629,7 @@ function RecordsView(props: {
             const removeName = assigned ? String(index + 1) : String(row.rowKey);
             const headingKey = assigned ? '' : String(row.rowKey);
             return (
-              <li
-                className="studio-records__row"
-                key={row.bindingKey}
-                data-row={String(row.rowKey)}
-              >
+              <li className="studio-records__row" key={row.renderKey} data-row={String(row.rowKey)}>
                 <div role="group" aria-labelledby={labelId}>
                   <span id={labelId} className="ax-sr-only">
                     {copy.form.rowHeading(index + 1, headingKey)}

@@ -180,7 +180,10 @@ export function signatureCaptureWith(
       const written = form.batch([
         {
           kind: 'value',
-          ref: { fieldId },
+          ref: {
+            fieldId,
+            ...(request?.rowKey === undefined ? {} : { rowKey: request.rowKey }),
+          },
           value: toWireValue(outcome.signature, '$.signature', wireDeclarationOf(declaration)),
           origin: 'system',
         },

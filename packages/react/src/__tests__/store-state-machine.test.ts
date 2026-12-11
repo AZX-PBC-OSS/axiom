@@ -83,14 +83,57 @@ describe('the FormStore state machine', () => {
           let touched = new Set(store.getFormSummary().touchedFields);
           for (const op of ops) {
             const before = snapshotOf(store);
+            const firstBefore = store.getArrayView('f_rows').rows[0];
             const previous = touched;
             await applyOperation(store, op);
             checkAfter(store, op, before);
+
+            const firstAfter = store.getArrayView('f_rows').rows[0];
+            if (op.kind === 'renameFirst' && firstBefore !== undefined) {
+              expect(
+                firstAfter?.renderKey,
+                `renameFirst changed renderKey while renaming ${String(firstBefore.rowKey)} to ${op.key}`,
+              ).toBe(firstBefore.renderKey);
+            }
 
             const current = store.getFormSummary().touchedFields;
             const currentSet = new Set(current);
             if (op.kind === 'reset') {
               expect(current, 'reset did not start a new touched set').toEqual([]);
+            } else if (
+              op.kind === 'removeFirst' &&
+              firstBefore !== undefined &&
+              !store
+                .getArrayView('f_rows')
+                .rows.some((row) => row.renderKey === firstBefore.renderKey)
+            ) {
+              const retiredSuffix = `@string:${String(firstBefore.rowKey)}`;
+              for (const key of previous) {
+                if (key.endsWith(retiredSuffix)) {
+                  expect(
+                    currentSet.has(key),
+                    `removeFirst retained retired touched key ${key}`,
+                  ).toBe(false);
+                  continue;
+                }
+                expect(currentSet.has(key), `touched lost ${key} after ${op.kind}`).toBe(true);
+              }
+            } else if (
+              op.kind === 'renameFirst' &&
+              firstBefore !== undefined &&
+              firstAfter !== undefined &&
+              firstAfter.rowKey !== firstBefore.rowKey
+            ) {
+              const fromSuffix = `@string:${String(firstBefore.rowKey)}`;
+              const toSuffix = `@string:${String(firstAfter.rowKey)}`;
+              for (const key of previous) {
+                const expected = key.endsWith(fromSuffix)
+                  ? `${key.slice(0, -fromSuffix.length)}${toSuffix}`
+                  : key;
+                expect(currentSet.has(expected), `touched lost ${expected} after ${op.kind}`).toBe(
+                  true,
+                );
+              }
             } else {
               for (const key of previous) {
                 expect(currentSet.has(key), `touched lost ${key} after ${op.kind}`).toBe(true);

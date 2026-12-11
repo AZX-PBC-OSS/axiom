@@ -59,7 +59,7 @@ export function errorKey(error: FieldError): string {
     case 'deferred':
       return `${error.kind}:${error.ruleId}:${error.messageKey}`;
     case 'required':
-      return `required:${error.fieldId}@${String(error.rowKey ?? '')}`;
+      return `required:${error.fieldId}`;
     case 'cardinality':
       return `cardinality:${error.bound}`;
     case 'invalid-value':
@@ -71,7 +71,7 @@ export function errorKey(error: FieldError): string {
     case 'screen':
       return `screen:${error.screenId}:${error.outcome}`;
     case 'row-key':
-      return `row-key:${error.code}:${String(error.rowKey)}`;
+      return `row-key:${error.code}`;
   }
 }
 

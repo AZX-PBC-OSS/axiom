@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FormProvider, seededIdFactory, useFieldArray, useWizard } from '@azx-pbc/axiom-react';
@@ -121,19 +121,19 @@ function mount(): void {
 }
 
 /** Every row element, in painted order. */
-function rows(): readonly Element[] {
-  return [...document.querySelectorAll(ROWS)];
+function rows(): readonly HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(ROWS)];
 }
 
 /** One row's element, by the natural key the record holds. */
-function rowNode(rowKey: string): Element {
-  const node = document.querySelector(`${RECORDS} [data-row="${rowKey}"]`);
+function rowNode(rowKey: string): HTMLElement {
+  const node = document.querySelector<HTMLElement>(`${RECORDS} [data-row="${rowKey}"]`);
   if (node === null) throw new Error(`row ${rowKey} is not painted`);
   return node;
 }
 
 /** The first text box inside a row, focused, so a move can be tracked by the element itself. */
-function focusFirstControl(row: Element): HTMLInputElement {
+function focusFirstControl(row: HTMLElement): HTMLInputElement {
   const input = row.querySelector('input');
   if (!(input instanceof HTMLInputElement)) throw new Error('the row has no input');
   input.focus();
@@ -176,5 +176,71 @@ describe('the row list across a reorder', () => {
     expect(after[1]?.getAttribute('data-row')).toBe('middle');
     expect(after[2]).toBe(garage);
     expect(document.activeElement).toBe(focused);
+  });
+});
+
+/** One row's Remove action, the way a pointer reaches it. */
+function removeRow(row: HTMLElement): void {
+  fireEvent.click(within(row).getByRole('button', { name: /Remove row/u }));
+}
+
+/**
+ * Renaming a row is an edit inside the row, and the row keeps its place in the reader's work.
+ *
+ * The key cell is where the row's address is authored: every keystroke in it commits a new row
+ * key, and every control in the row binds under that key. The row the reader is in is still the
+ * row they are in, so the element is the same element, the caret is in the same cell, and a
+ * removal elsewhere returns them to that cell rather than to a row that no longer exists under
+ * the key it was focused with.
+ */
+describe('a row renamed in place', () => {
+  it('keeps the row and its caret while its own key is edited', () => {
+    mount();
+    const kitchen = rowNode('kitchen');
+    const input = focusFirstControl(kitchen);
+
+    for (const value of ['kitchen 2', 'kitchen 2 a']) {
+      fireEvent.change(input, { target: { value } });
+      expect(rowNode(value)).toBe(kitchen);
+      expect(document.activeElement).toBe(input);
+      // The row's committed key is what `data-row` states, and it is the key just typed.
+      expect(kitchen.getAttribute('data-row')).toBe(value);
+    }
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('returns focus to the renamed row when a sibling is removed', () => {
+    mount();
+    const kitchen = rowNode('kitchen');
+    const garage = rowNode('garage');
+    const input = focusFirstControl(kitchen);
+    fireEvent.change(input, { target: { value: 'garden' } });
+    expect(rowNode('garden')).toBe(kitchen);
+
+    // Removing the row the reader is *not* in leaves them where they were working: the row they
+    // renamed, found by its mounted identity rather than by the key it was focused under.
+    removeRow(garage);
+
+    expect(rows()).toHaveLength(1);
+    expect(document.activeElement).toBe(input);
+    expect(kitchen.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves focus on the surviving row when the renamed row itself is removed', () => {
+    mount();
+    const kitchen = rowNode('kitchen');
+    const garage = rowNode('garage');
+    const input = focusFirstControl(kitchen);
+    fireEvent.change(input, { target: { value: 'garden' } });
+    expect(document.activeElement).toBe(input);
+
+    // The reader removes the row they are in: that control is gone, so focus moves into the list
+    // that remains rather than falling to the body.
+    removeRow(kitchen);
+
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toBe(garage);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(garage.contains(document.activeElement)).toBe(true);
   });
 });

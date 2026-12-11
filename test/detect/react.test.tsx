@@ -265,7 +265,7 @@ describe('a repeating record', () => {
       return e(
         'div',
         null,
-        array.rows.map((row) => e(Row, { key: row.bindingKey, rowKey: row.rowKey })),
+        array.rows.map((row) => e(Row, { key: row.renderKey, rowKey: row.rowKey })),
         e(
           'button',
           {
@@ -467,7 +467,7 @@ describe('a server render', () => {
     return e(
       'div',
       null,
-      array.rows.map((row) => e(Row, { key: row.bindingKey, rowKey: row.rowKey })),
+      array.rows.map((row) => e(Row, { key: row.renderKey, rowKey: row.rowKey })),
     );
   }
   function Page(): Node {
