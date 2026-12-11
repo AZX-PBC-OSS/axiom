@@ -5,8 +5,8 @@ import {
   renderValueText,
   translateMessage,
   useAsyncOptions,
-  useBindingAttempt,
   useBufferedInput,
+  useCaptureRequest,
   useField,
   useFieldArray,
   useForm,
@@ -39,6 +39,7 @@ import type {
   FormBlocker,
   OptionItem,
   UnavailableOption,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import {
@@ -53,6 +54,7 @@ import {
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { formCopy, useFormCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
+import { browserCaptureController } from './capture-controller.js';
 import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';
 import { useHostActions, useLocale } from './host.js';
@@ -1443,14 +1445,13 @@ function SignatureEntry({
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
   const [failure, setFailure] = useState<string | undefined>(undefined);
-  const [pending, setPending] = useState(false);
-  const triggerRef = usePendingTriggerFocus(pending);
-  const inFlight = useRef(false);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    setPending(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => setFailure(undefined),
+    createController: browserCaptureController,
   });
+  const { pending } = captureRequest;
+  const triggerRef = usePendingTriggerFocus(pending);
   // `maySign` is the runtime's one gate for whether this binding may capture a signature: visible,
   // enabled, `read_write` access, `signature_ref` declaration, and no writer owning the value.
   if (!field.maySign) return <SignatureValue field={field} id={id} control={control} />;
@@ -1472,43 +1473,24 @@ function SignatureEntry({
       </>
     );
   }
-  const settle = (detail: string | undefined, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setPending(false);
-    setFailure(detail);
-  };
-  const fail = (error: unknown, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setPending(false);
+  const fail = (error: unknown): void => {
     setFailure(
       error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
     );
   };
   const capture = (): void => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const controller = new AbortController();
-    const attempt = asyncBinding.begin(() => controller.abort());
-    // The action is host code on the other side of a boundary: a synchronous throw and a
-    // rejected promise are the same failure, and neither may escape an event handler unhandled.
-    try {
-      void captureSignature(field.fieldId, {
-        label,
-        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-        signal: controller.signal,
-      }).then(
-        (detail) => settle(detail, attempt),
-        (error: unknown) => fail(error, attempt),
-      );
-    } catch (error) {
-      fail(error, attempt);
-    }
+    captureRequest.start({
+      invoke: (signal) =>
+        captureSignature(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: setFailure,
+      onError: fail,
+      onUnavailable: () => setFailure(copy.signerFailed()),
+    });
   };
   return (
     <>
@@ -2556,6 +2538,8 @@ type MediaFailure =
     }
   | { readonly kind: 'remove'; readonly detail: string }
   | { readonly kind: 'write' }
+  // A capture the runtime could not start, before any host work existed to fail.
+  | { readonly kind: 'start' }
   | { readonly kind: 'detail'; readonly detail: string };
 
 /** The catalogue sentence one capture failure states, and the host detail kept apart from it. */
@@ -2589,6 +2573,8 @@ function mediaFailureText(
       return { sentence: copy.rowRemoveFailed(), detail: failure.detail };
     case 'write':
       return { sentence: copy.writeRefused() };
+    case 'start':
+      return { sentence: copy.mediaFailed() };
     case 'detail':
       return { sentence: copy.mediaFailed(), detail: failure.detail };
   }
@@ -2670,14 +2656,13 @@ function MediaEntry({
   const locale = useLocale();
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
-  const [pending, setPending] = useState(false);
-  const triggerRef = usePendingTriggerFocus(pending);
-  const inFlight = useRef(false);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    setPending(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => setFailure(undefined),
+    createController: browserCaptureController,
   });
+  const { pending } = captureRequest;
+  const triggerRef = usePendingTriggerFocus(pending);
   const value = field.value;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const hasValue = value !== undefined && value !== null;
@@ -2688,52 +2673,32 @@ function MediaEntry({
   const src = value === undefined || value === null ? undefined : mediaSrcOf(mediaSrc, value);
   const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined, field.rowKey);
   const bounds: MediaBounds = { accept, minBytes, maxBytes };
-  const capture = (): void => {
-    if (captureMedia === undefined || inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const controller = new AbortController();
-    const attempt = asyncBinding.begin(() => controller.abort());
-    try {
-      void captureMedia(field.fieldId, {
-        label,
-        ...(accept === undefined ? {} : { accept }),
-        ...(minBytes === undefined ? {} : { minBytes }),
-        ...(maxBytes === undefined ? {} : { maxBytes }),
-        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-        signal: controller.signal,
-      }).then(
-        (reference) => {
-          // A picker can outlive the control or record that opened it. Its answer belongs to
-          // neither a later binding nor a reset session.
-          if (!asyncBinding.owns(attempt)) return;
-          asyncBinding.finish(attempt);
-          inFlight.current = false;
-          setPending(false);
-          if (reference === undefined) return;
-          const refused = mediaOutsideDeclared(reference, bounds);
-          if (refused !== undefined) {
-            setFailure(refused);
-            return;
-          }
-          setFailure(writeTo(field, reference).kind === 'accepted' ? undefined : { kind: 'write' });
-        },
-        (error: unknown) => {
-          if (!asyncBinding.owns(attempt)) return;
-          asyncBinding.finish(attempt);
-          inFlight.current = false;
-          setPending(false);
-          setFailure(mediaCaptureFailure(error, bounds));
-        },
-      );
-    } catch (error) {
-      if (!asyncBinding.owns(attempt)) return;
-      asyncBinding.finish(attempt);
-      inFlight.current = false;
-      setPending(false);
-      setFailure(mediaCaptureFailure(error, bounds));
+  const acceptCaptured = (reference: WireRecord | undefined): void => {
+    if (reference === undefined) return;
+    const refused = mediaOutsideDeclared(reference, bounds);
+    if (refused !== undefined) {
+      setFailure(refused);
+      return;
     }
+    setFailure(writeTo(field, reference).kind === 'accepted' ? undefined : { kind: 'write' });
+  };
+  const capture = (): void => {
+    if (captureMedia === undefined) return;
+    captureRequest.start({
+      invoke: (signal) =>
+        captureMedia(field.fieldId, {
+          label,
+          ...(accept === undefined ? {} : { accept }),
+          ...(minBytes === undefined ? {} : { minBytes }),
+          ...(maxBytes === undefined ? {} : { maxBytes }),
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: acceptCaptured,
+      onError: (error: unknown) => setFailure(mediaCaptureFailure(error, bounds)),
+      onUnavailable: () => setFailure({ kind: 'start' }),
+    });
   };
   const refusalId = `${id}-media-refusal`;
   // An id may be stated only when its element is rendered: the persistent error region is named
@@ -2886,14 +2851,13 @@ function MediaListEntryCore({
   const form = useForm();
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
-  const [pending, setPending] = useState(false);
-  const triggerRef = usePendingTriggerFocus(pending);
-  const inFlight = useRef(false);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    setPending(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => setFailure(undefined),
+    createController: browserCaptureController,
   });
+  const { pending } = captureRequest;
+  const triggerRef = usePendingTriggerFocus(pending);
   // A picker outlives the render that opened it. An outer natural-key rename keeps this control
   // and its writer mounted but moves the row address a call-time read must name.
   const latestField = useRef(field);
@@ -2985,49 +2949,30 @@ function MediaListEntryCore({
     }
   };
   const capture = (): void => {
-    if (captureMedia === undefined || inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const controller = new AbortController();
-    const attempt = asyncBinding.begin(() => controller.abort());
-    try {
-      void captureMedia(field.fieldId, {
-        label,
-        ...(accept === undefined ? {} : { accept }),
-        ...(minBytes === undefined ? {} : { minBytes }),
-        ...(maxBytes === undefined ? {} : { maxBytes }),
-        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-        signal: controller.signal,
-      }).then(
-        (reference) => {
-          if (!asyncBinding.owns(attempt)) return;
-          asyncBinding.finish(attempt);
-          inFlight.current = false;
-          setPending(false);
-          if (reference === undefined) return;
-          const refused = mediaOutsideDeclared(reference, bounds);
-          if (refused !== undefined) {
-            setFailure(refused);
-            return;
-          }
-          appendCaptured(reference);
-        },
-        (error: unknown) => {
-          if (!asyncBinding.owns(attempt)) return;
-          asyncBinding.finish(attempt);
-          inFlight.current = false;
-          setPending(false);
-          setFailure(mediaCaptureFailure(error, bounds));
-        },
-      );
-    } catch (error) {
-      if (!asyncBinding.owns(attempt)) return;
-      asyncBinding.finish(attempt);
-      inFlight.current = false;
-      setPending(false);
-      setFailure(mediaCaptureFailure(error, bounds));
-    }
+    if (captureMedia === undefined) return;
+    captureRequest.start({
+      invoke: (signal) =>
+        captureMedia(field.fieldId, {
+          label,
+          ...(accept === undefined ? {} : { accept }),
+          ...(minBytes === undefined ? {} : { minBytes }),
+          ...(maxBytes === undefined ? {} : { maxBytes }),
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: (reference) => {
+        if (reference === undefined) return;
+        const refused = mediaOutsideDeclared(reference, bounds);
+        if (refused !== undefined) {
+          setFailure(refused);
+          return;
+        }
+        appendCaptured(reference);
+      },
+      onError: (error: unknown) => setFailure(mediaCaptureFailure(error, bounds)),
+      onUnavailable: () => setFailure({ kind: 'start' }),
+    });
   };
   // An id may be stated only when its element is rendered: the persistent error region is named
   // only when the failure is painted, the description only when declared, and the deferral note
@@ -3676,10 +3621,9 @@ type BarcodeFailure = { readonly kind: 'scan'; readonly detail?: string };
  * the decoded string, and the adapter writes it through the same path a keystroke uses.
  *
  * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
- * promise are the same failure, and neither may escape an event handler unhandled. The guards
- * are refs rather than state because none may wait for a render: a second trigger that arrives
- * while one scan is in flight is ignored, a settlement after unmount touches neither state nor
- * record, and a settlement after a newer manual edit cannot replace that answer or its recovery.
+ * promise are the same failure, and neither may escape an event handler unhandled. The shared
+ * capture request suppresses a second trigger while one scan is in flight, and a settlement
+ * after a newer manual edit cannot replace that answer or its recovery.
  */
 function BarcodeEntry({
   node,
@@ -3696,16 +3640,19 @@ function BarcodeEntry({
   const copy = useHostCopy();
   const write = useFieldWrite(field);
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
-  const [scanning, setScanning] = useState(false);
-  const triggerRef = usePendingTriggerFocus(scanning);
-  const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    manualEditVersion.current += 1;
-    setScanning(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => {
+      // A scan that belonged to a replaced binding describes a record that is no longer on
+      // screen, so its answer may neither write nor report a failure over the new one.
+      manualEditVersion.current += 1;
+      setFailure(undefined);
+    },
+    createController: browserCaptureController,
   });
+  const scanning = captureRequest.pending;
+  const triggerRef = usePendingTriggerFocus(scanning);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   // A scan is a write, so it is offered exactly where a write would be accepted: `mayWrite`,
   // which admits an empty `write_only` value that an equality against `read_write` hid.
@@ -3721,54 +3668,41 @@ function BarcodeEntry({
     setFailure(undefined);
     write(value);
   };
-  const settle = (scanned: unknown, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
-    // a string is a decoded code; in particular, null must not become the authored empty value.
-    if (scanned !== undefined && typeof scanned !== 'string') {
-      fail(scanned, editVersion, attempt);
-      return;
-    }
-    inFlight.current = false;
-    setScanning(false);
-    // The reader's newer manual answer owns the field. The old scan still clears its pending
-    // state, but neither its value nor its failure may replace what the reader has since typed.
-    if (editVersion !== manualEditVersion.current) return;
-    // A cancel keeps the code the reader already has; only a decode replaces it.
-    if (scanned === undefined || scanned === '') return;
-    commit(scanned);
-  };
-  const fail = (error: unknown, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setScanning(false);
+  const fail = (error: unknown, editVersion: number): void => {
     if (editVersion !== manualEditVersion.current) return;
     setFailure({
       kind: 'scan',
       ...(error instanceof Error && error.message !== '' ? { detail: error.message } : {}),
     });
   };
-  const scan = (): void => {
-    if (scanBarcode === undefined || inFlight.current) return;
-    inFlight.current = true;
-    setScanning(true);
-    const controller = new AbortController();
-    const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin(() => controller.abort());
-    try {
-      void scanBarcode(field.fieldId, {
-        label,
-        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-        signal: controller.signal,
-      }).then(
-        (scanned) => settle(scanned, editVersion, attempt),
-        (error: unknown) => fail(error, editVersion, attempt),
-      );
-    } catch (error) {
-      fail(error, editVersion, attempt);
+  const settle = (scanned: unknown, editVersion: number): void => {
+    // The reader's newer manual answer owns the field, so neither this value nor its failure may
+    // replace what the reader has since typed.
+    if (editVersion !== manualEditVersion.current) return;
+    // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
+    // a string is a decoded code; in particular, null must not become the authored empty value.
+    if (scanned !== undefined && typeof scanned !== 'string') {
+      fail(scanned, editVersion);
+      return;
     }
+    // A cancel keeps the code the reader already has; only a decode replaces it.
+    if (scanned === undefined || scanned === '') return;
+    commit(scanned);
+  };
+  const scan = (): void => {
+    if (scanBarcode === undefined) return;
+    const editVersion = manualEditVersion.current;
+    captureRequest.start({
+      invoke: (signal) =>
+        scanBarcode(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onSuccess: (scanned) => settle(scanned, editVersion),
+      onError: (error: unknown) => fail(error, editVersion),
+      onUnavailable: () => setFailure({ kind: 'scan' }),
+    });
   };
   const entry = (
     <input

@@ -5,8 +5,8 @@ import {
   renderValueText,
   translateMessage,
   useAsyncOptions,
-  useBindingAttempt,
   useBufferedInput,
+  useCaptureRequest,
   useField,
   useFieldArray,
   useFields,
@@ -72,14 +72,7 @@ import { createHostAbortController } from './capture.js';
 import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
 import { isWireArray } from './wire-value.js';
-import type {
-  BarcodeScanRequest,
-  HostActions,
-  HostPositionResult,
-  MediaCaptureRequest,
-  PositionCaptureRequest,
-  SignatureCaptureRequest,
-} from './host.js';
+import type { HostActions, HostPositionResult } from './host.js';
 
 /**
  * One control, painted with React Native primitives.
@@ -1447,10 +1440,9 @@ function OptionPagesStatus({
  * than a button that could only fail.
  *
  * The signer is host code on the other side of a boundary, so a synchronous throw and a rejected
- * promise are the same failure, and neither may escape a press handler unhandled. The guards are
- * refs rather than state because none may wait for a render: a second press while the signer's
- * sheet is open is ignored, so two ceremonies can never race over one attestation, and a
- * settlement after the control is gone touches neither its state nor the record.
+ * promise are the same failure, and neither may escape a press handler unhandled. The shared
+ * capture request ignores a second press while the signer's sheet is open, so two ceremonies can
+ * never race over one attestation, and a settlement after the control is gone writes nothing.
  */
 function SignatureEntry({
   field,
@@ -1468,14 +1460,13 @@ function SignatureEntry({
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
   const focusControlRef = useFocusableControl(field.fieldId, rowKey);
-  const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
-  const inFlight = useRef(false);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    setPending(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => setFailure(undefined),
+    createController: createHostAbortController,
   });
+  const { pending } = captureRequest;
   // `maySign` is the runtime's single gate for signature capture: visible, enabled, `read_write`,
   // `signature_ref`, and not writer-owned.
   if (!field.maySign) return <ReadOnlyValue field={field} styles={styles} />;
@@ -1488,47 +1479,24 @@ function SignatureEntry({
       </>
     );
   }
-  const settle = (detail: string | undefined, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setPending(false);
-    setFailure(detail);
-  };
-  const fail = (error: unknown, attempt: number): void => {
-    settle(
+  const fail = (error: unknown): void => {
+    setFailure(
       error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
-      attempt,
     );
   };
   const capture = (): void => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const created = createHostAbortController();
-    if (created.outcome === 'unavailable') {
-      // A device that cannot cancel a capture must not open one: state the localized refusal.
-      inFlight.current = false;
-      setPending(false);
-      setFailure(copy.signerFailed());
-      return;
-    }
-    const { controller } = created;
-    const attempt = asyncBinding.begin(() => controller.abort());
-    const request: SignatureCaptureRequest = {
-      label,
-      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-      signal: controller.signal,
-    };
-    try {
-      void captureSignature(field.fieldId, request).then(
-        (detail) => settle(detail, attempt),
-        (error: unknown) => fail(error, attempt),
-      );
-    } catch (error) {
-      fail(error, attempt);
-    }
+    captureRequest.start({
+      invoke: (signal) =>
+        captureSignature(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: setFailure,
+      onError: fail,
+      onUnavailable: () => setFailure(copy.signerFailed()),
+    });
   };
   return (
     <>
@@ -1887,25 +1855,6 @@ function MediaRowListCore({
 }
 
 /**
- * Invokes the host's `captureMedia` port outside the component body so both synchronous throws
- * and asynchronous rejections settle through one error callback while keeping `MediaEntry`
- * React Compiler eligible with zero bailouts.
- */
-function invokeMediaCapture(
-  captureMedia: NonNullable<HostActions['captureMedia']>,
-  fieldId: string,
-  request: MediaCaptureRequest,
-  onSuccess: (reference: WireRecord | undefined) => void,
-  onError: (error: unknown) => void,
-): void {
-  try {
-    void captureMedia(fieldId, request).then(onSuccess, onError);
-  } catch (error) {
-    onError(error);
-  }
-}
-
-/**
  * A captured media reference (or list of references), driven by the host's `captureMedia` port.
  *
  * Without a host capture action, the control paints the stored value read-only rather than
@@ -1956,14 +1905,13 @@ function MediaEntryCore({
   const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
   const focusControlRef = useFocusableControl(field.fieldId, rowKey);
-  const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
-  const inFlightRef = useRef(false);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlightRef.current = false;
-    setPending(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => setFailure(undefined),
+    createController: createHostAbortController,
   });
+  const { pending } = captureRequest;
   // A picker outlives the render that opened it. An outer natural-key rename keeps this control
   // and its writer mounted but moves the row address a call-time read must name.
   const latestField = useRef(field);
@@ -1990,38 +1938,20 @@ function MediaEntryCore({
     return <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />;
 
   const capture = (): void => {
-    if (captureMedia === undefined || inFlightRef.current || pending) return;
-    inFlightRef.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const created = createHostAbortController();
-    if (created.outcome === 'unavailable') {
-      // A device that cannot cancel a capture must not open one: state the localized refusal.
-      inFlightRef.current = false;
-      setPending(false);
-      setFailure({ kind: 'failed', sentence: copy.mediaFailed() });
-      return;
-    }
-    const { controller } = created;
-    const attempt = asyncBinding.begin(() => controller.abort());
+    if (captureMedia === undefined) return;
     const { accept, minBytes, maxBytes } = node.declaration;
-    const request: MediaCaptureRequest = {
-      label,
-      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-      ...(accept === undefined ? {} : { accept }),
-      ...(minBytes === undefined ? {} : { minBytes }),
-      ...(maxBytes === undefined ? {} : { maxBytes }),
-      signal: controller.signal,
-    };
-    invokeMediaCapture(
-      captureMedia,
-      field.fieldId,
-      request,
-      (reference) => {
-        if (!asyncBinding.owns(attempt)) return;
-        asyncBinding.finish(attempt);
-        inFlightRef.current = false;
-        setPending(false);
+    captureRequest.start({
+      invoke: (signal) =>
+        captureMedia(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          ...(accept === undefined ? {} : { accept }),
+          ...(minBytes === undefined ? {} : { minBytes }),
+          ...(maxBytes === undefined ? {} : { maxBytes }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: (reference) => {
         if (reference === undefined) return;
         const constraint = mediaConstraintRefusal(reference, label, node.declaration, copy);
         if (constraint !== undefined) {
@@ -2053,14 +1983,9 @@ function MediaEntryCore({
           write(reference);
         }
       },
-      (error) => {
-        if (!asyncBinding.owns(attempt)) return;
-        asyncBinding.finish(attempt);
-        inFlightRef.current = false;
-        setPending(false);
-        setFailure(mediaFailureOf(error, copy));
-      },
-    );
+      onError: (error: unknown) => setFailure(mediaFailureOf(error, copy)),
+      onUnavailable: () => setFailure({ kind: 'failed', sentence: copy.mediaFailed() }),
+    });
   };
 
   return (
@@ -2133,25 +2058,6 @@ interface BarcodeFailure {
 }
 
 /**
- * Invokes the host's `scanBarcode` port outside the component body so both synchronous throws and
- * asynchronous rejections settle through one error callback while keeping `BarcodeEntry` React
- * Compiler eligible with zero bailouts.
- */
-function invokeBarcodeScan(
-  scanBarcode: NonNullable<HostActions['scanBarcode']>,
-  fieldId: string,
-  request: BarcodeScanRequest,
-  onSuccess: (scanned: unknown) => void,
-  onError: (error: unknown) => void,
-): void {
-  try {
-    void scanBarcode(fieldId, request).then(onSuccess, onError);
-  } catch (error) {
-    onError(error);
-  }
-}
-
-/**
  * A barcode entry: the manual code, plus the host's scan action when the host has one.
  *
  * The text entry is the control, not a fallback: a device with no scanner, a denied camera or a
@@ -2160,11 +2066,9 @@ function invokeBarcodeScan(
  * string, and the adapter writes it through the same path a keystroke uses.
  *
  * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
- * promise are the same failure, and neither may escape a press handler unhandled. The guards are
- * refs rather than state because none may wait for a render: a second trigger that arrives while
- * one scan is in flight is ignored, a settlement after the control is gone touches neither the
- * state nor the record, and a settlement after a newer manual edit cannot replace that answer or
- * its recovery.
+ * promise are the same failure, and neither may escape a press handler unhandled. The shared
+ * capture request suppresses a second trigger while one scan is in flight, and a settlement after
+ * a newer manual edit cannot replace that answer or its recovery.
  */
 function BarcodeEntry({
   node,
@@ -2187,16 +2091,19 @@ function BarcodeEntry({
 }): ReactElement {
   const { scanBarcode } = useHostActions();
   const copy = useHostCopy();
-  const [scanning, setScanning] = useState(false);
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
-  const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    manualEditVersion.current += 1;
-    setScanning(false);
-    setFailure(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => {
+      // A scan that belonged to a replaced binding describes a record that is no longer on
+      // screen, so its answer may neither write nor report a failure over the new one.
+      manualEditVersion.current += 1;
+      setFailure(undefined);
+    },
+    createController: createHostAbortController,
   });
+  const scanning = captureRequest.pending;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const failureId = `${field.a11y.errorId}-barcode`;
@@ -2216,36 +2123,18 @@ function BarcodeEntry({
   // binding, a read-only or disabled one, or a value the record withholds from replacement.
   const canScan = scanBarcode !== undefined && field.mayWrite;
   const scan = (): void => {
-    if (scanBarcode === undefined || inFlight.current) return;
-    inFlight.current = true;
-    setScanning(true);
-    const created = createHostAbortController();
-    if (created.outcome === 'unavailable') {
-      // A device that cannot cancel a scan must not open one: state the localized refusal.
-      inFlight.current = false;
-      setScanning(false);
-      setFailure({});
-      return;
-    }
-    const { controller } = created;
+    if (scanBarcode === undefined) return;
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin(() => controller.abort());
-    const request: BarcodeScanRequest = {
-      label,
-      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-      signal: controller.signal,
-    };
-    invokeBarcodeScan(
-      scanBarcode,
-      field.fieldId,
-      request,
-      (scanned) => {
-        if (!asyncBinding.owns(attempt)) return;
-        asyncBinding.finish(attempt);
-        inFlight.current = false;
-        setScanning(false);
-        // A newer manual answer owns the field. The old scan still settles its pending state, but
-        // neither its value nor its failure may replace what the reader has since typed.
+    captureRequest.start({
+      invoke: (signal) =>
+        scanBarcode(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onSuccess: (scanned) => {
+        // A newer manual answer owns the field, so neither this value nor its failure may replace
+        // what the reader has since typed.
         if (editVersion !== manualEditVersion.current) return;
         // The host is a runtime boundary too: JavaScript can answer outside the promise's type.
         // Only a string is a decoded code, and in particular `null` must not become the authored
@@ -2259,16 +2148,14 @@ function BarcodeEntry({
         write(scanned);
         setFailure(undefined);
       },
-      (error) => {
-        if (!asyncBinding.owns(attempt)) return;
-        asyncBinding.finish(attempt);
-        inFlight.current = false;
-        setScanning(false);
+      onError: (error: unknown) => {
         if (editVersion !== manualEditVersion.current) return;
         const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
         setFailure(detail === undefined ? {} : { detail });
       },
-    );
+      // A device that cannot cancel a scan must not open one: state the localized refusal.
+      onUnavailable: () => setFailure({}),
+    });
   };
   return (
     <>
@@ -2516,18 +2403,21 @@ function PositionEntry({
 }): ReactElement {
   const { capturePosition } = useHostActions();
   const copy = useHostCopy();
-  const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const [scopedDraft, setScopedDraft] = useState<ScopedCoordinateDraft | undefined>(undefined);
-  const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const asyncBinding = useBindingAttempt(field.setValue, () => {
-    inFlight.current = false;
-    manualEditVersion.current += 1;
-    setPending(false);
-    setFailure(undefined);
-    setScopedDraft(undefined);
+  const captureRequest = useCaptureRequest({
+    writer: field.setValue,
+    retire: () => {
+      // A fix that belonged to the replaced session describes a point the reader has not edited,
+      // so it may neither write nor announce a capture over the fresh record.
+      manualEditVersion.current += 1;
+      setFailure(undefined);
+      setScopedDraft(undefined);
+    },
+    createController: createHostAbortController,
   });
+  const { pending } = captureRequest;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
 
   if (!field.mayWrite) return <ReadOnlyValue field={field} styles={styles} />;
@@ -2624,19 +2514,11 @@ function PositionEntry({
     write(null);
   };
 
-  const fail = (sentence: string, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setPending(false);
+  const fail = (sentence: string, editVersion: number): void => {
     if (editVersion !== manualEditVersion.current) return;
     setFailure(sentence);
   };
-  const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
-    if (!asyncBinding.owns(attempt)) return;
-    asyncBinding.finish(attempt);
-    inFlight.current = false;
-    setPending(false);
+  const settle = (result: HostPositionResult, editVersion: number): void => {
     if (editVersion !== manualEditVersion.current) return;
     switch (result.outcome) {
       case 'granted': {
@@ -2665,36 +2547,21 @@ function PositionEntry({
   };
 
   const capture = (): void => {
-    if (inFlight.current || capturePosition === undefined) return;
-    inFlight.current = true;
-    setPending(true);
-    setFailure(undefined);
-    const created = createHostAbortController();
-    if (created.outcome === 'unavailable') {
-      // A device that cannot cancel a position request must not open one: state the localized refusal.
-      inFlight.current = false;
-      setPending(false);
-      setFailure(copy.positionFailed());
-      return;
-    }
-    const { controller } = created;
+    if (capturePosition === undefined) return;
     const editVersion = manualEditVersion.current;
-    const attempt = asyncBinding.begin(() => controller.abort());
-    const request: PositionCaptureRequest = {
-      label,
-      ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
-      signal: controller.signal,
-    };
-    try {
-      void capturePosition(field.fieldId, request).then(
-        (result) => settle(result, editVersion, attempt),
-        () => {
-          fail(copy.positionFailed(), editVersion, attempt);
-        },
-      );
-    } catch {
-      fail(copy.positionFailed(), editVersion, attempt);
-    }
+    captureRequest.start({
+      invoke: (signal) =>
+        capturePosition(field.fieldId, {
+          label,
+          ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+          signal,
+        }),
+      onStart: () => setFailure(undefined),
+      onSuccess: (result) => settle(result, editVersion),
+      onError: () => fail(copy.positionFailed(), editVersion),
+      // A device that cannot cancel a position request must not open one.
+      onUnavailable: () => setFailure(copy.positionFailed()),
+    });
   };
 
   const memberAccessibleLabel = (memberName: string): string =>

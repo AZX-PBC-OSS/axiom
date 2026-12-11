@@ -1,3 +1,4 @@
+import type { HostCaptureRequest, HostMediaCaptureRequest } from '@azx-pbc/axiom-react';
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
@@ -33,47 +34,16 @@ export type HostPositionResult =
  * oversize file can be refused before it crosses the network. Passing the declaration keeps the
  * two checks one contract rather than two guesses.
  */
-export interface MediaCaptureRequest {
-  /** The field's translated label, so a host panel names what it is capturing for. */
-  readonly label?: string | undefined;
-  /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
-  readonly accept?: readonly string[] | undefined;
-  /** The declaration's lower byte bound, when it states one. */
-  readonly minBytes?: number | undefined;
-  /** The declaration's upper byte bound, when it states one. */
-  readonly maxBytes?: number | undefined;
-  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the capture stops mattering; check `aborted` before opening a picker. */
-  readonly signal?: AbortSignal | undefined;
-}
+export type MediaCaptureRequest = HostMediaCaptureRequest<AbortSignal>;
 
 /** The context a capture action passes, so a host dialog can name the field and row it signs for. */
-export interface SignatureCaptureRequest {
-  readonly label?: string | undefined;
-  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the capture stops mattering; dismiss the signing dialog when it fires. */
-  readonly signal?: AbortSignal | undefined;
-}
+export type SignatureCaptureRequest = HostCaptureRequest<AbortSignal>;
 
 /** The context a scan action passes, so a host scanner can name the field and row it reads for. */
-export interface BarcodeScanRequest {
-  readonly label?: string | undefined;
-  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the scan stops mattering; release the scanner when it fires. */
-  readonly signal?: AbortSignal | undefined;
-}
+export type BarcodeScanRequest = HostCaptureRequest<AbortSignal>;
 
 /** The context a position capture passes, so a host prompt can name the field and row it reads for. */
-export interface PositionCaptureRequest {
-  readonly label?: string | undefined;
-  /** The repeating-row key when this field sits inside a repeating record; omitted at top level. */
-  readonly rowKey?: string | number | undefined;
-  /** Aborts when the capture stops mattering; stop the location request when it fires. */
-  readonly signal?: AbortSignal | undefined;
-}
+export type PositionCaptureRequest = HostCaptureRequest<AbortSignal>;
 
 /**
  * The capabilities a host brings to a document the device cannot perform itself.

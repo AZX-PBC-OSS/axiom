@@ -1,15 +1,5 @@
+import type { HostAbortController, HostAbortControllerResult } from '@azx-pbc/axiom-react';
 import type { HostAbortSignal } from './host.js';
-
-/** The cancellable controller one native capture hands its host. */
-interface HostAbortController {
-  readonly signal: HostAbortSignal;
-  abort: () => void;
-}
-
-/** The outcome of asking the host runtime for a capture cancellation controller. */
-export type HostAbortControllerResult =
-  | { readonly outcome: 'ready'; readonly controller: HostAbortController }
-  | { readonly outcome: 'unavailable' };
 
 /**
  * The platform's `AbortController`, which React Native provides but a bare Hermes runtime need not.
@@ -17,7 +7,7 @@ export type HostAbortControllerResult =
  * Declared here rather than imported so the renderer keeps its ES2022 floor and no DOM types: the
  * value is the platform's own object, never a hand-rolled stand-in for it.
  */
-declare const AbortController: (new () => HostAbortController) | undefined;
+declare const AbortController: (new () => HostAbortController<HostAbortSignal>) | undefined;
 
 /**
  * The controller a host capture request carries its signal from, or an unavailable outcome when
@@ -27,7 +17,7 @@ declare const AbortController: (new () => HostAbortController) | undefined;
  * opens a scanner, camera or permission sheet rather than launching foreground work nothing can
  * stop.
  */
-export function createHostAbortController(): HostAbortControllerResult {
+export function createHostAbortController(): HostAbortControllerResult<HostAbortSignal> {
   if (typeof AbortController !== 'function') {
     return { outcome: 'unavailable' };
   }

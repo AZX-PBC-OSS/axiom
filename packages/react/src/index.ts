@@ -125,6 +125,16 @@ export { useForm, useFormHandle } from './useForm.js';
 export { useFormRuleTargets } from './useFormRuleTargets.js';
 export { useBindingAttempt } from './useBindingAttempt.js';
 export type { BindingAttempt } from './useBindingAttempt.js';
+export { useCaptureRequest } from './useCaptureRequest.js';
+// The capture vocabulary Web and Native both bind their host doors to, so the request a control
+// hands a host port and the controller that cancels it are stated once rather than per renderer.
+export type {
+  HostAbortController,
+  HostAbortControllerResult,
+  HostAbortSignal,
+  HostCaptureRequest,
+  HostMediaCaptureRequest,
+} from './capture.js';
 export { useFormState } from './useFormState.js';
 export { useFormValueDisplay, useOptionalFormValueDisplay } from './useFormValueDisplay.js';
 export { useWatch } from './useWatch.js';

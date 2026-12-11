@@ -214,6 +214,7 @@ const REACT_ROOT_EXPORTS = [
   'useAsyncOptions',
   'useBindingAttempt',
   'useBufferedInput',
+  'useCaptureRequest',
   'useClaimVerdictAnnouncement',
   'useDirection',
   'useField',

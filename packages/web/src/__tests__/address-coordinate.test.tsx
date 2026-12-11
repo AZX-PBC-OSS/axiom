@@ -322,6 +322,30 @@ describe('an address editor', () => {
 });
 
 describe('a coordinate editor', () => {
+  it('starts one position request when the trigger is pressed twice before the pending flush', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const capturePosition = vi.fn(
+      (_fieldId: string, _request?: PositionCaptureRequest): Promise<HostPositionResult> =>
+        pending.promise,
+    );
+    mount({ field: COORDINATE, actions: { capturePosition } });
+    const trigger = screen.getByRole('button', { name: /Use my location/ });
+
+    // A reader can double-press the trigger in one tick. Both presses reach the handler before
+    // React paints the disabled button, so the control's own in-flight guard is the only thing
+    // that can refuse the second permission prompt.
+    act(() => {
+      fireEvent.click(trigger);
+      fireEvent.click(trigger);
+    });
+
+    expect(capturePosition).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Requesting your location…')).toBeDefined();
+
+    pending.resolve({ outcome: 'denied' });
+    await screen.findByText(/Location permission was denied/);
+  });
+
   it('states a denial in words and leaves the manual entries working', async () => {
     const container = mount({
       field: COORDINATE,
