@@ -41,7 +41,15 @@ import type {
   UnavailableOption,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { formCopy, useFormCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
@@ -510,9 +518,10 @@ export function Control({ node, rowKey, translate }: ControlProps): ReactElement
   if (!field.visible) return null;
   return (
     <ControlBinding
-      // A binding's local drafts and refusal belong to its control id. Reusing the public Control
-      // for another field or row starts a fresh subtree instead of reviving them on a later visit.
-      key={field.a11y.controlId}
+      // A binding's local drafts and refusal belong to its mounted control. Reusing the public
+      // Control for another field or row starts a fresh subtree instead of reviving them on a
+      // later visit, while renaming the row in place keeps this subtree — and the caret in it.
+      key={field.renderKey}
       node={node}
       field={field}
       {...(rowKey === undefined ? {} : { rowKey })}
@@ -1015,7 +1024,7 @@ function Entry({
       // Rebinding retires the old entry's pending scan through its unmount guard.
       return (
         <BarcodeEntry
-          key={field.bindingKey}
+          key={field.renderKey}
           node={node}
           field={field}
           shared={shared}
@@ -1254,7 +1263,7 @@ function Entry({
     case 'media':
       return (
         <MediaEntry
-          key={field.bindingKey}
+          key={field.renderKey}
           field={field}
           id={id}
           translate={translate}
@@ -1266,7 +1275,7 @@ function Entry({
     case 'signature':
       return (
         <SignatureEntry
-          key={field.bindingKey}
+          key={field.renderKey}
           field={field}
           id={id}
           control={node.control}
@@ -2884,6 +2893,12 @@ function MediaListEntryCore({
     setPending(false);
     setFailure(undefined);
   });
+  // A picker outlives the render that opened it. An outer natural-key rename keeps this control
+  // and its writer mounted but moves the row address a call-time read must name.
+  const latestField = useRef(field);
+  useLayoutEffect(() => {
+    latestField.current = field;
+  });
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   // The rows are the session's identities where the container has them, so a removal keeps every
   // surviving row's player. A row-bound or otherwise unaddressed list has no identity to read, so
@@ -2891,7 +2906,7 @@ function MediaListEntryCore({
   const arrayRows = array?.rows ?? [];
   const unaddressed = useUnaddressedRowKeys(values);
   const keys =
-    arrayRows.length === values.length ? arrayRows.map((row) => row.bindingKey) : unaddressed.keys;
+    arrayRows.length === values.length ? arrayRows.map((row) => row.renderKey) : unaddressed.keys;
   const rows = mediaRows(values, keys);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   // An append needs a list the reader can see. A redacted list is not one: appending would replace
@@ -2906,7 +2921,7 @@ function MediaListEntryCore({
   // structural operation, so a write that landed while the picker was open survives it, and the
   // rows already on screen keep their identities instead of being re-minted under new keys.
   const appendCaptured = (reference: WireValue): void => {
-    const current = latestMediaItems(form, field);
+    const current = latestMediaItems(form, latestField.current);
     if (current === undefined) return;
     try {
       if (array === undefined) {
@@ -2937,7 +2952,7 @@ function MediaListEntryCore({
       // reads it: a write that landed while the row was on screen survives this removal. Its keys
       // are planned against this render's list, so a list that already moved is committed without
       // a plan and re-derives its keys rather than naming a row that is not the one removed.
-      const current = latestMediaItems(form, field);
+      const current = latestMediaItems(form, latestField.current);
       if (current === undefined) return;
       // A concurrent insertion or removal can move the value this button named away from its
       // rendered position. Remove that value, not whichever attachment now holds the position.
@@ -3940,7 +3955,7 @@ function ListEntry({
   if (node.declaration.items?.primitive === 'media_ref') {
     return (
       <MediaListEntry
-        key={field.bindingKey}
+        key={field.renderKey}
         field={field}
         id={shared.id}
         translate={translate}

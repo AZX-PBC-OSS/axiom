@@ -2054,7 +2054,7 @@ function RowMediaPreview({
     <>
       {array.rows.map((row) => (
         <MediaPreview
-          key={row.bindingKey}
+          key={row.renderKey}
           fieldId={fieldId}
           rowKey={row.rowKey}
           online={online}

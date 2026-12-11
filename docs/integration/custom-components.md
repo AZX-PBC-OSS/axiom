@@ -171,7 +171,7 @@ const row = rows.rows[0];
 
 Always bind the child member's `fieldId`, since binding the parent array's `fieldId` returns the entire array value.
 
-Use `row.bindingKey` as the React `key` prop for each rendered row, never the array index. `bindingKey` stays stable across insertions and deletions so React preserves focus and component state accurately.
+Use `row.renderKey` as the React `key` prop for each rendered row, never the array index and never `row.bindingKey`. `renderKey` names the row's mounted lifetime: it stays put across a reorder and across an in-place edit of the row's own key, so React keeps the row, its controls and their focus. `bindingKey` is the row's committed address — editing a natural key rewrites it on every keystroke, and keying on it remounts the row mid-typing.
 
 When appending a row to a natural-keyed array, include a unique value for the natural key field along with any default child fields:
 
@@ -289,7 +289,7 @@ Treat `FormProvider`'s internal engine as ephemeral UI state: persist your recor
 
 **2. Calling `String(field.value)` directly.** `field.value` holds the raw wire union, where money is an object, multi-selects are arrays, and empty fields are `null` or `undefined`. Use `field.text` for string display, or `useFieldValue` when your custom control needs the typed domain value (money, timeslot, record, or media reference). When `field.mayWrite` is `false` (computed totals, signatures, masked fields), render static text instead of an editable control.
 
-**3. Keying repeating rows by array index.** All rows in an array share the same child `fieldId` values, distinguished only by `rowKey`. Always use `row.bindingKey` as the React `key` and pass `row.rowKey` to every child control. Using the array index causes React to reuse DOM state for the wrong row after deletions, and omitting the natural key when calling `rows.append()` causes the engine to reject the row.
+**3. Keying repeating rows by array index or by `bindingKey`.** All rows in an array share the same child `fieldId` values, distinguished only by `rowKey`. Always use `row.renderKey` as the React `key` and pass `row.rowKey` to every child control. Using the array index causes React to reuse DOM state for the wrong row after deletions, keying on `bindingKey` remounts a row on every keystroke of its own natural key, and omitting the natural key when calling `rows.append()` causes the engine to reject the row.
 
 ## 8. Testing your adapter
 

@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { goToStep, openFixture, readiness, submitControl } from './journeys.js';
+import type { ElementHandle, Locator, Page } from '@playwright/test';
+import {
+  enterFixture,
+  goToStep,
+  openFixture,
+  readiness,
+  rowKeys,
+  saveDraft,
+  submitControl,
+} from './journeys.js';
 
 /**
  * **A repeating record's identity is stated, never guessed.**
@@ -59,5 +68,110 @@ test.describe('row identity', () => {
     await expect(rows).toHaveCount(3);
     await expect(readiness(page)).toBeVisible();
     await expect(page.locator('[data-render-tree]')).toHaveCount(1);
+  });
+});
+
+/** The element a locator resolves is the same DOM node the handle was taken from. */
+async function expectSameNode(locator: Locator, handle: ElementHandle | null): Promise<void> {
+  expect(await locator.evaluate((node, previous) => node === previous, handle)).toBe(true);
+}
+
+/** The committed keys one row holds after each keystroke of a word typed a character at a time. */
+function typedKeys(word: string): readonly string[] {
+  return word.split('').map((_, index) => word.slice(0, index + 1));
+}
+
+/**
+ * Typing a natural key in the real browser is an edit inside the row, not a replacement of it.
+ *
+ * Every keystroke commits a new row key, and the row's siblings and the controls inside it bind
+ * under that key. Driving a real Chromium keyboard (rather than one complete `fill`) is what
+ * proves the assembled stack — engine, session, React bindings, DOM adapter and the served
+ * application — keeps the row and the caret mounted across each intermediate key, and that what
+ * the host stores is the whole word rather than the prefix before focus fell off.
+ */
+test.describe('typing a natural key in place', () => {
+  async function openMeasures(page: Page): Promise<void> {
+    await openFixture(page, 'home-inspection');
+    await goToStep(page, 'Safety checks');
+    await goToStep(page, 'Measures');
+  }
+
+  test('keeps the row and its caret across every keystroke of a replaced key', async ({ page }) => {
+    await openMeasures(page);
+
+    const measures = page.locator('[data-records="f_measures"] [data-row]');
+    await expect(measures.first()).toHaveAttribute('data-row', 'kitchen');
+    const row = measures.first();
+    const rowHandle = await row.elementHandle();
+    const entry = row.locator('[data-binding="f_measure_label"] input');
+    const entryHandle = await entry.elementHandle();
+
+    await entry.click();
+    await entry.selectText();
+    for (const key of typedKeys('lounge')) {
+      await page.keyboard.press(key.slice(-1));
+      // One row states the key the browser just committed, and it is the same element.
+      const renamed = page.locator(`[data-records="f_measures"] [data-row="${key}"]`);
+      await expect(renamed).toHaveCount(1);
+      await expectSameNode(renamed, rowHandle);
+      const focused = renamed.locator('[data-binding="f_measure_label"] input');
+      await expect(focused).toBeFocused();
+      await expectSameNode(focused, entryHandle);
+    }
+
+    expect(await rowKeys(page, 'f_measures')).toEqual(['lounge', 'garage']);
+
+    // What the host stores is the whole committed key: a reload has no session left to hide a
+    // truncated one behind.
+    await saveDraft(page);
+    await page.reload();
+    await enterFixture(page, 'home-inspection');
+    await expect(page.locator('[data-render-tree]')).toBeVisible();
+    await goToStep(page, 'Safety checks');
+    await goToStep(page, 'Measures');
+    expect(await rowKeys(page, 'f_measures')).toEqual(['lounge', 'garage']);
+  });
+
+  test('keeps a row the reader appended and types its own key', async ({ page }) => {
+    await openMeasures(page);
+
+    const measures = page.locator('[data-records="f_measures"] [data-row]');
+    await expect(measures).toHaveCount(2);
+    await page
+      .locator('[data-records="f_measures"]')
+      .getByRole('button', { name: 'Add row' })
+      .click();
+    await expect(measures).toHaveCount(3);
+
+    // The added row carries the placeholder key the adapter minted, and focus moved into it.
+    const added = page.locator('[data-records="f_measures"] [data-row="row_1"]');
+    await expect(added).toHaveCount(1);
+    const rowHandle = await added.elementHandle();
+    const entry = added.locator('[data-binding="f_measure_label"] input');
+    const entryHandle = await entry.elementHandle();
+    await expect(entry).toBeFocused();
+    await entry.selectText();
+
+    for (const key of typedKeys('loft')) {
+      await page.keyboard.press(key.slice(-1));
+      const renamed = page.locator(`[data-records="f_measures"] [data-row="${key}"]`);
+      await expect(renamed).toHaveCount(1);
+      await expectSameNode(renamed, rowHandle);
+      const focused = renamed.locator('[data-binding="f_measure_label"] input');
+      await expect(focused).toBeFocused();
+      await expectSameNode(focused, entryHandle);
+    }
+
+    expect(await rowKeys(page, 'f_measures')).toEqual(['kitchen', 'garage', 'loft']);
+
+    // The appended row's complete key is host state too, not only a painted attribute.
+    await saveDraft(page);
+    await page.reload();
+    await enterFixture(page, 'home-inspection');
+    await expect(page.locator('[data-render-tree]')).toBeVisible();
+    await goToStep(page, 'Safety checks');
+    await goToStep(page, 'Measures');
+    expect(await rowKeys(page, 'f_measures')).toEqual(['kitchen', 'garage', 'loft']);
   });
 });

@@ -2,7 +2,7 @@
 import { FormProvider, seededIdFactory, useFormHandle } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type { CompiledSchema, Control, WireRecord } from '@azx-pbc/axiom-runtime';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
@@ -303,8 +303,11 @@ describe('a capture request carries a cancellation signal', () => {
     mounted.reset();
 
     expect(firstSignal?.aborted).toBe(true);
-    // The control's resting state is restored before the host is told: the trigger waits again.
+    // The control's resting state is restored before the host is told: the trigger waits again,
+    // and it is the same element, because a top-level binding's mounted identity survives a
+    // top-level reset even though the writer behind it is a new one.
     expect(trigger).toHaveProperty('disabled', false);
+    expect(screen.getByRole('button', { name: surface.trigger })).toBe(trigger);
 
     // Starting a new capture after reset hands the host a fresh live signal rather than the
     // aborted one from before the reset.
@@ -379,4 +382,209 @@ describe('a capture request carries a cancellation signal', () => {
       expect(requests[0]?.aborted).toBe(false);
     },
   );
+});
+
+/** A repeating record whose rows are named by a cell and each carry a scannable code. */
+function roomScanSchema(): CompiledSchema {
+  return {
+    schemaId: 'capture_row_rename',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rooms',
+        primitive: 'array',
+        labelKey: 'l.rooms',
+        rowKey: { mode: 'natural', fieldId: 'f_room_code' },
+        fields: [
+          { fieldId: 'f_room_code', primitive: 'string', control: 'text', labelKey: 'l.code' },
+          { fieldId: 'f_scan', primitive: 'string', control: 'barcode', labelKey: 'l.scan' },
+        ],
+      },
+    ],
+    rules: [],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.rooms',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_rooms', colSpan: 1 }],
+      },
+    ],
+  };
+}
+
+/** A natural-key row carrying a media list whose capture appends to the latest committed list. */
+function roomMediaListSchema(): CompiledSchema {
+  return {
+    schemaId: 'capture_list_row_rename',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rooms',
+        primitive: 'array',
+        labelKey: 'l.rooms',
+        rowKey: { mode: 'natural', fieldId: 'f_room_code' },
+        fields: [
+          { fieldId: 'f_room_code', primitive: 'string', control: 'text', labelKey: 'l.code' },
+          {
+            fieldId: 'f_photos',
+            primitive: 'array',
+            control: 'tags',
+            labelKey: 'l.photos',
+            rowKey: { mode: 'assigned' },
+            items: { primitive: 'media_ref' },
+          },
+        ],
+      },
+    ],
+    rules: [],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.rooms',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_rooms', colSpan: 1 }],
+      },
+    ],
+  };
+}
+
+/**
+ * A row keeps the capture it started when the reader renames that same row.
+ *
+ * A scan is host work on the other side of a boundary: the row's committed key moves on every
+ * keystroke in its key cell, and if the row remounted the scan would be aborted mid-flight and
+ * its answer dropped. The row's mounted identity is what the capture belongs to.
+ */
+describe('a row-scoped capture across an in-place rename', () => {
+  it('keeps the scan, its request and its answer when its own row is renamed', async () => {
+    const schema = roomScanSchema();
+    const requests: (AbortSignal | undefined)[] = [];
+    const pending = Promise.withResolvers<string | undefined>();
+    const actions: HostActions = {
+      scanBarcode: (_fieldId, request) => {
+        requests.push(request?.signal);
+        return pending.promise;
+      },
+    };
+    const { container } = render(
+      <HostActionsContext.Provider value={actions}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{
+            f_rooms: [
+              { f_room_code: 'row_1', f_scan: '' },
+              { f_room_code: 'row_2', f_scan: '' },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_rooms', access: 'read_write' },
+            { fieldId: 'f_room_code', access: 'read_write' },
+            { fieldId: 'f_scan', access: 'read_write' },
+          ]}
+          idPrefix="capture-rename"
+          idFactory={seededIdFactory('capture-rename')}
+        >
+          <RenderedForm fields={schema.fields} translate={(key) => key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const row = container.querySelector<HTMLElement>('[data-row="row_1"]');
+    if (row === null) throw new Error('the first row is not painted');
+    const trigger = within(row).getByRole('button', { name: /Scan barcode/u });
+    fireEvent.click(trigger);
+
+    const signal = requests[0];
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(false);
+
+    // The reader renames the row the scan belongs to, in place, while the host is still working.
+    const keyEntry = row.querySelector<HTMLInputElement>('[data-binding="f_room_code"] input');
+    if (keyEntry === null) throw new Error('the row paints no key entry');
+    fireEvent.change(keyEntry, { target: { value: 'row_1a' } });
+
+    expect(container.querySelector('[data-row="row_1a"]')).toBe(row);
+    // Still the same request, its signal still live, and still the button the reader pressed.
+    expect(requests).toHaveLength(1);
+    expect(signal?.aborted).toBe(false);
+    expect(within(row).getByRole('button', { name: /Scan barcode/u })).toBe(trigger);
+
+    await act(async () => {
+      pending.resolve('SCANNED-1');
+      await pending.promise;
+    });
+
+    // The answer lands in the row that asked, under the key it holds now.
+    expect(row.querySelector<HTMLInputElement>('[data-binding="f_scan"] input')?.value).toBe(
+      'SCANNED-1',
+    );
+    expect(container.querySelector('[data-write="refused"]')).toBeNull();
+  });
+
+  it('appends a media-list answer to the row renamed while its picker was open', async () => {
+    const schema = roomMediaListSchema();
+    const captured: WireRecord = { ...MEDIA, id: 'm_late_2' };
+    const concurrent: WireRecord = { ...MEDIA, id: 'm_concurrent' };
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    const requests: (AbortSignal | undefined)[] = [];
+    let handle: FormHandle | undefined;
+    const { container } = render(
+      <HostActionsContext.Provider
+        value={{
+          captureMedia: (_fieldId, request) => {
+            requests.push(request?.signal);
+            return pending.promise;
+          },
+        }}
+      >
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_rooms: [{ f_room_code: 'row_1', f_photos: [MEDIA] }] }}
+          access={[
+            { fieldId: 'f_rooms', access: 'read_write' },
+            { fieldId: 'f_room_code', access: 'read_write' },
+            { fieldId: 'f_photos', access: 'read_write' },
+          ]}
+          idPrefix="capture-list-rename"
+          idFactory={seededIdFactory('capture-list-rename')}
+        >
+          <RenderedForm fields={schema.fields} translate={(key) => key} />
+          <HandleBridge
+            publish={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const row = container.querySelector<HTMLElement>('[data-row="row_1"]');
+    if (row === null) throw new Error('the row is not painted');
+    const trigger = within(row).getByRole('button', { name: /Attach/u });
+    fireEvent.click(trigger);
+    const keyEntry = row.querySelector<HTMLInputElement>('[data-binding="f_room_code"] input');
+    if (keyEntry === null) throw new Error('the row paints no key entry');
+    fireEvent.change(keyEntry, { target: { value: 'row_1a' } });
+
+    expect(container.querySelector('[data-row="row_1a"]')).toBe(row);
+    act(() => {
+      // Another host write lands under the new address while the picker is still open.
+      handle?.setValue('f_photos', [MEDIA, concurrent], 'row_1a');
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.aborted).toBe(false);
+    expect(within(row).getByRole('button', { name: /Attach/u })).toBe(trigger);
+
+    await act(async () => {
+      pending.resolve(captured);
+      await pending.promise;
+    });
+
+    // Appending reads the list at its current row address, then writes through the stable writer.
+    expect(handle?.getValues()).toEqual({
+      f_rooms: [{ f_room_code: 'row_1a', f_photos: [MEDIA, concurrent, captured] }],
+    });
+    expect(row.querySelectorAll('.ax-media-item')).toHaveLength(3);
+  });
 });

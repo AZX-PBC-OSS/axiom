@@ -32,6 +32,7 @@ import type {
   RenderRecordNode,
   RenderRecordsNode,
   RenderTranslate,
+  RowRef,
   ValueDisplay,
   WizardStep,
 } from '@azx-pbc/axiom-react';
@@ -733,10 +734,11 @@ type RowFocusTarget =
        * The control the reader was using in a row that survives the removal.
        *
        * Deleting a different row must not take the reader out of the row they are editing. The
-       * binding is the member's stable id; the row key addresses which row still holds it.
+       * binding is the member's stable id; the render key addresses which row still holds it, so
+       * a row renamed since the reader focused it is still found.
        */
       readonly kind: 'control';
-      readonly rowKey: string | number;
+      readonly renderKey: string;
       readonly binding: string;
     };
 
@@ -896,9 +898,17 @@ function RecordsView({
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
   const addButton = useRef<HTMLButtonElement | null>(null);
   const rowsList = useRef<HTMLUListElement | null>(null);
+  // Each painted row's element under the identity a rename does not move, plus the reverse answer
+  // a focus event needs: the row element the reader landed in states which identity that is. The
+  // reverse map is weak because a removed row's element goes with it; the forward map is swept by
+  // the ref callback that registered it.
+  const rowElements = useRef(new Map<string, HTMLLIElement>());
+  const renderKeyByRow = useRef(new WeakMap<HTMLElement, string>());
   // The row and control the reader was editing. A Remove button is a control the pointer uses,
-  // not the row being edited, so focus entering one does not move this place.
-  const lastEdited = useRef<{ readonly rowKey: string; readonly binding: string } | undefined>(
+  // not the row being edited, so focus entering one does not move this place. The row is named
+  // by its render key rather than its committed key: renaming the row the reader is in moves the
+  // latter on every keystroke, and the place to come back to is the row, not the keys it held.
+  const lastEdited = useRef<{ readonly renderKey: string; readonly binding: string } | undefined>(
     undefined,
   );
   useEffect(() => {
@@ -918,10 +928,7 @@ function RecordsView({
       return;
     }
     if (focusTarget.kind === 'control') {
-      const rows = rowsList.current?.querySelectorAll<HTMLElement>('[data-row]');
-      const row = [...(rows ?? [])].find(
-        (entry) => entry.getAttribute('data-row') === String(focusTarget.rowKey),
-      );
+      const row = rowElements.current.get(focusTarget.renderKey);
       const binding = row?.querySelector<HTMLElement>(`[data-binding="${focusTarget.binding}"]`);
       const control = binding?.querySelector<HTMLElement>(
         'input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
@@ -930,8 +937,9 @@ function RecordsView({
         control.focus({ preventScroll: true });
         return;
       }
-      // The row survived but its control cannot take focus; leave the reader on a control that
-      // is still in this list rather than on the body.
+      // The row survived but its control cannot take focus — or the row the reader was in was
+      // replaced, so the identity they were in names no element any more; leave them on a control
+      // that is still in this list rather than on the body.
       const fallback = rowsList.current?.querySelector<HTMLButtonElement>(
         '.ax-actions button:not(:disabled)',
       );
@@ -959,12 +967,12 @@ function RecordsView({
     const target = removeButtons.current.get(String(focusTarget.rowKey));
     if (target !== undefined) target.focus();
   }, [focusTarget, copy]);
-  const removeRow = (rowKey: string | number, index: number): void => {
+  const removeRow = (row: RowRef, index: number): void => {
     const next = array.rows[index + 1] ?? array.rows[index - 1];
     const editing = lastEdited.current;
     setRefusal(undefined);
     try {
-      array.remove(rowKey);
+      array.remove(row.rowKey);
     } catch (error) {
       setRefusal({
         sentence: copy.rowRemoveFailed(),
@@ -973,9 +981,9 @@ function RecordsView({
       return;
     }
     setStatus(copy.rowRemoved(array.rows.length - 1));
-    if (editing !== undefined && String(editing.rowKey) !== String(rowKey)) {
+    if (editing !== undefined && editing.renderKey !== row.renderKey) {
       // A different row was removed: the reader keeps their place in the row they were using.
-      setFocusTarget({ kind: 'control', rowKey: editing.rowKey, binding: editing.binding });
+      setFocusTarget({ kind: 'control', renderKey: editing.renderKey, binding: editing.binding });
       return;
     }
     // The removed row is the one they were editing, so its own control is gone; the next row's
@@ -1024,9 +1032,18 @@ function RecordsView({
     const row = target.closest<HTMLElement>('[data-row]');
     const binding = target.closest<HTMLElement>('[data-binding]')?.getAttribute('data-binding');
     if (row === null || binding === null || binding === undefined) return;
-    const rowKey = row.getAttribute('data-row');
-    if (rowKey === null) return;
-    lastEdited.current = { rowKey, binding };
+    const renderKey = renderKeyByRow.current.get(row);
+    if (renderKey === undefined) return;
+    lastEdited.current = { renderKey, binding };
+  };
+  /** Register one painted row element, and forget it when it leaves. */
+  const registerRow = (renderKey: string, element: HTMLLIElement | null): void => {
+    if (element === null) {
+      rowElements.current.delete(renderKey);
+      return;
+    }
+    rowElements.current.set(renderKey, element);
+    renderKeyByRow.current.set(element, renderKey);
   };
   const appendRow = (): void => {
     setRefusal(undefined);
@@ -1070,7 +1087,12 @@ function RecordsView({
             // a `freeNaturalKey` placeholder announce their position without leaking the key.
             const headingKey = row.rowName !== undefined && row.rowName === rowName ? rowName : '';
             return (
-              <li key={row.bindingKey} className="ax-row" data-row={String(row.rowKey)}>
+              <li
+                key={row.renderKey}
+                className="ax-row"
+                data-row={String(row.rowKey)}
+                ref={(element) => registerRow(row.renderKey, element)}
+              >
                 <div role="group" aria-labelledby={labelId}>
                   <span id={labelId} className="ax-visually-hidden axiom-visually-hidden">
                     {rowLabelOf(headingKey, index, copy)}
@@ -1120,7 +1142,7 @@ function RecordsView({
                             if (element === null) removeButtons.current.delete(key);
                             else removeButtons.current.set(key, element);
                           }}
-                          onClick={() => removeRow(row.rowKey, index)}
+                          onClick={() => removeRow(row, index)}
                         >
                           {copy.removeRow(rowName)}
                         </button>

@@ -7,7 +7,12 @@ import { HostActionsContext } from '@azx-pbc/axiom-web';
 import { admitFixture } from '@azx-pbc/example-shared/fixtures';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
-import type { AccessEntry, CompiledField, FieldAccess } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessEntry,
+  CompiledField,
+  CompiledSchema,
+  FieldAccess,
+} from '@azx-pbc/axiom-runtime';
 import { signatureCaptureWith, visitFields } from '../form-support';
 import { chromeFor } from '../host-copy';
 import { captureServedSignature } from '../served';
@@ -233,6 +238,65 @@ describe('the capture transport', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(url)).toBe('/api/fixtures/request-info/signature');
     expect(JSON.parse(String(init?.body))).toEqual({ values: { f_visit_rating: 5 } });
+  });
+
+  it('writes a captured signature to the repeating row the request names', async () => {
+    const base = requestInfo();
+    if (base.kind !== 'ready') throw new Error('request-info was not admitted');
+    const artifact: CompiledSchema = {
+      ...base.artifact,
+      schemaId: 'signature_row_capture',
+      fields: [
+        {
+          fieldId: 'f_signoffs',
+          primitive: 'array',
+          labelKey: 'l.signoffs',
+          rowKey: { mode: 'natural', fieldId: 'f_signer_id' },
+          fields: [
+            { fieldId: 'f_signer_id', primitive: 'string', control: 'text', labelKey: 'l.signer' },
+            {
+              fieldId: 'f_signature',
+              primitive: 'signature_ref',
+              control: 'signature_capture',
+              labelKey: 'l.signature',
+            },
+          ],
+        },
+      ],
+      layout: [],
+    };
+    const fixture = { ...base, name: 'signature-row', artifact };
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={artifact}
+        initialValues={{ f_signoffs: [{ f_signer_id: 'row-alpha' }] }}
+        idFactory={seededIdFactory('signature-row-capture')}
+        access={accessOf(artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    const form = capturedForm;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+      ),
+    );
+    const capture = signatureCaptureWith(form, fixture, 'default', async () => ({ id: 'm_row_1' }));
+
+    expect(
+      await capture('f_signature', { label: 'Signature', rowKey: 'row-alpha' }),
+    ).toBeUndefined();
+    expect(form.getValues()).toEqual({
+      f_signoffs: [{ f_signer_id: 'row-alpha', f_signature: SIGNATURE }],
+    });
   });
 
   it('maps HTTP status refusals and transport faults to localized human copy without raw status numbers', async () => {
