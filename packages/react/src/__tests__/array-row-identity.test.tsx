@@ -4,7 +4,14 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
-import { FormProvider, useField, useFieldArray, useForm } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  errorKey,
+  seededIdFactory,
+  useField,
+  useFieldArray,
+  useForm,
+} from '@azx-pbc/axiom-react';
 import type { FieldArray, FieldProps, FormHandle, RowRef } from '@azx-pbc/axiom-react';
 import { FormStore } from '../form-store.js';
 
@@ -455,6 +462,91 @@ describe('a row-scoped identity across an in-place key edit', () => {
     expect(controlOf(log, 'f_row_flag', 'renamed').showError).toBe(true);
   });
 
+  it('keeps a sticky-revealed required failure revealed with the same errorKey across a rename', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'react_row_identity_sticky_required',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_note', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_note_required',
+          kind: 'required',
+          scope: 'item',
+          fieldId: 'f_rows',
+          targetFieldId: 'f_note',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          messageKey: 'm.required',
+        },
+      ],
+    };
+    const access = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_row_key', access: 'read_write' },
+      { fieldId: 'f_note', access: 'read_write' },
+    ] as const;
+    const log = createLog();
+    function NoteRows(): ReactElement {
+      const list = useFieldArray('f_rows');
+      log.lists.set('f_rows', list);
+      return (
+        <div>
+          {list.rows.map((row) => (
+            <div key={row.renderKey}>
+              <RowReader fieldId="f_row_key" rowKey={row.rowKey} log={log} />
+              <RowReader fieldId="f_note" rowKey={row.rowKey} log={log} />
+            </div>
+          ))}
+        </div>
+      );
+    }
+    const page = (showErrors: 'touched' | 'submit'): ReactElement => (
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_rows: [{ f_row_key: 'r0', f_note: null }] }}
+        access={access}
+        showErrors={showErrors}
+      >
+        <HandleReader log={log} />
+        <NoteRows />
+      </FormProvider>
+    );
+    const view = render(page('touched'));
+
+    act(() => {
+      controlOf(log, 'f_note', 'r0').onBlur();
+    });
+    const beforeField = controlOf(log, 'f_note', 'r0');
+    expect(beforeField.showError).toBe(true);
+    const [beforeError] = beforeField.errors;
+    if (beforeError === undefined) throw new Error('expected required error before rename');
+
+    // Switch to submit policy without submitting so only sticky-revealed failures stay painted.
+    view.rerender(page('submit'));
+    expect(controlOf(log, 'f_note', 'r0').showError).toBe(true);
+
+    act(() => {
+      controlOf(log, 'f_row_key', 'r0').setValue('renamed');
+    });
+
+    const afterField = controlOf(log, 'f_note', 'renamed');
+    expect(afterField.showError).toBe(true);
+    const [afterError] = afterField.errors;
+    if (afterError === undefined) throw new Error('expected required error after rename');
+    expect(errorKey(afterError)).toBe(errorKey(beforeError));
+  });
+
   it('carries one user write chain through a rename and reports its provenance at the new key', () => {
     const log = mount();
     const value = controlOf(log, 'f_row_value', 'r1');
@@ -585,6 +677,47 @@ describe('a compound batch', () => {
     expect(rowOf(log, 'fresh').value).toBe('mine');
     expect(rowOf(log, 'fresh').touched).toBe(true);
     expect(handleOf(log).getState().touchedFields).toContain('f_row_value@string:fresh');
+  });
+
+  it('marks a member write to an assigned row inserted earlier in the same change set', () => {
+    const assignedSchema: CompiledSchema = {
+      schemaId: 'react_row_identity_assigned_insert',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_qty', primitive: 'integer', control: 'integer' }],
+        },
+      ],
+      rules: [],
+    };
+    const store = new FormStore(
+      {
+        compiled: assignedSchema,
+        initialValues: { f_rows: [{ f_qty: 1 }, { f_qty: 2 }] },
+        access: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_qty', access: 'read_write' },
+        ],
+        idFactory: seededIdFactory('test'),
+      },
+      'test',
+    );
+    // Insert mints the third id from the seeded factory so the same change set can write to it.
+    const proposal = store.handle().propose([
+      { kind: 'insert', fieldId: 'f_rows', index: 0, value: { f_qty: 5 }, origin: 'user' },
+      { kind: 'value', ref: { fieldId: 'f_qty', rowKey: 'test_3' }, value: 7, origin: 'user' },
+    ]);
+    expect(proposal.outcome).toBe('proposed');
+    if (proposal.outcome !== 'proposed') return;
+    const applied = store.handle().applyProposal(proposal);
+    expect(applied.outcome).toBe('committed');
+    expect(store.getFieldProps('f_qty', 'test_3').value).toBe(7);
+    expect(store.getFieldProps('f_qty', 'test_3').touched).toBe(true);
+    expect(store.handle().getState().touchedFields).toContain('f_qty@string:test_3');
   });
 
   it('marks a member write to a row a container replacement introduced earlier in the batch', () => {
@@ -859,6 +992,57 @@ describe('a compound batch', () => {
     expect(rowRef(log, 'r1').renderKey).toBe(kept.renderKey);
     expect(rowRef(log, 'r0').renderKey).not.toBe(sealed.renderKey);
     expect(failing(log)).toEqual(['r2']);
+  });
+
+  it('keeps a renamed row’s identity and visit when a whole-list replace preserves its new key', () => {
+    const store = new FormStore(
+      { compiled: SCHEMA, initialValues: INITIAL, access: ACCESS },
+      'test',
+    );
+    const before = store.getFieldProps('f_row_value', 'r0').renderKey;
+    store.setValueFor('f_row_value', 'r0')('mine');
+    store.blurFor('f_row_value', 'r0')();
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+
+    const outcome = store.handle().batch([
+      { kind: 'value', ref: { fieldId: 'f_row_key', rowKey: 'r0' }, value: 'x', origin: 'user' },
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_rows' },
+        value: [
+          { f_row_key: 'x', f_row_value: 'mine', f_row_flag: 'no' },
+          { f_row_key: 'r1', f_row_value: 'ok', f_row_flag: 'ok' },
+        ],
+        origin: 'user',
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    expect(store.handle().getField('f_rows').addressableRows).toEqual(['x', 'r1']);
+    expect(store.getFieldProps('f_row_value', 'x').renderKey).toBe(before);
+    expect(store.getFieldProps('f_row_value', 'x').touched).toBe(true);
+    expect(store.handle().getState().touchedFields).toContain('f_row_value@string:x');
+    expect(store.handle().getState().touchedFields).not.toContain('f_row_value@string:r0');
+  });
+
+  it('returns clean refusals without throwing for undeclared fields and unaddressed rows', () => {
+    const store = new FormStore(
+      { compiled: SCHEMA, initialValues: INITIAL, access: ACCESS },
+      'test',
+    );
+    const undeclared = store
+      .handle()
+      .batch([{ kind: 'value', ref: { fieldId: 'f_nonexistent' }, value: 'x', origin: 'user' }]);
+    expect(undeclared).toMatchObject({ outcome: 'refused', code: 'ACCESS_DENIED' });
+
+    const unaddressed = store.handle().batch([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_row_value', rowKey: 'missing' },
+        value: 'x',
+        origin: 'user',
+      },
+    ]);
+    expect(unaddressed).toMatchObject({ outcome: 'refused' });
   });
 
   it('does not revive a renamed row’s old identity when its key is appended after an access boundary', () => {

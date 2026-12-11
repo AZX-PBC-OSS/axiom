@@ -105,6 +105,12 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
   const tables = new Map<string, Map<string, Lineage>>();
   const retired: RetiredRow[] = [];
   /**
+   * Arrays that received an unkeyed row introduction (such as an assigned-row append, insert, or
+   * positional container write), so any unseen row key referenced later in the same batch is
+   * treated as newly created rather than pre-existing.
+   */
+  const unkeyedIntroduced = new Set<string>();
+  /**
    * The lineage each user write was issued against, in issue order.
    *
    * Resolved here rather than at the end, because a write recorded against `a` before the same
@@ -152,7 +158,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
   const move = (arrayFieldId: string, from: string | number, to: string | number): void => {
     const table = tableOf(arrayFieldId);
     const origin = rowKeyToken(from);
-    const lineage = lineageAt(arrayFieldId, from);
+    const lineage = lineageAt(arrayFieldId, from, unkeyedIntroduced.has(arrayFieldId));
     if (origin !== rowKeyToken(to)) {
       table.delete(origin);
       lineage.currentKey = to;
@@ -168,7 +174,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
     if (!lineage.fresh) retired.push({ arrayFieldId, rowKey: lineage.originKey });
   };
 
-  /** Seals rows a container write replaced, including any row renamed earlier in the batch. */
+  /** Seals rows a container write dropped, keeping lineages whose current key survives the write. */
   const seal = (writtenPath: readonly string[], value: WireValue | undefined): void => {
     for (const array of input.arrays) {
       if (!isUnder(array.path, writtenPath)) continue;
@@ -176,10 +182,10 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       const surviving = rowKeysIn(array, writtenPath, value, facts);
       const table = tableOf(arrayFieldId);
       for (const [token, lineage] of [...table]) {
-        const renamed = rowKeyToken(lineage.originKey) !== token;
-        // An equal key surviving an ordinary replace keeps its identity. A row absent at this
-        // boundary does not, even when a later operation in the batch re-appends the same key.
-        if (!renamed && (surviving === undefined || surviving.has(token))) continue;
+        // Survival depends on the lineage's current key at this boundary, regardless of whether
+        // it moved earlier in the batch. A row absent here is retired even when a later operation
+        // re-appends the same key.
+        if (surviving === undefined || surviving.has(token)) continue;
         lineage.alive = false;
         table.delete(token);
         if (!lineage.fresh) retired.push({ arrayFieldId, rowKey: lineage.originKey });
@@ -189,6 +195,8 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       // retires the new row as though it had been mounted before the batch.
       if (surviving !== undefined) {
         for (const rowKey of surviving.values()) lineageAt(arrayFieldId, rowKey, true);
+      } else {
+        unkeyedIntroduced.add(arrayFieldId);
       }
     }
   };
@@ -197,9 +205,12 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
     for (const ref of userWriteRefs(operation)) {
       // Materialise the lineage now if this write is the row's first mention, so a rename later in
       // the same batch carries the row this write was issued against.
-      wrote.push(
-        ref.rowKey === undefined ? undefined : lineageAt(containerOf(ref.fieldId), ref.rowKey),
-      );
+      if (ref.rowKey === undefined) {
+        wrote.push(undefined);
+      } else {
+        const arrayFieldId = containerOf(ref.fieldId);
+        wrote.push(lineageAt(arrayFieldId, ref.rowKey, unkeyedIntroduced.has(arrayFieldId)));
+      }
     }
     switch (operation.kind) {
       case 'value': {
@@ -211,7 +222,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
         const arrayFieldId = containerOf(ref.fieldId);
         // The write names this row, so its identity has to exist even when no earlier operation
         // did: a later rename in the same batch moves the row the user just typed in.
-        lineageAt(arrayFieldId, ref.rowKey);
+        lineageAt(arrayFieldId, ref.rowKey, unkeyedIntroduced.has(arrayFieldId));
         const renamed = renamedBy(facts, ref.fieldId, ref.rowKey, operation.value);
         if (renamed === undefined) continue;
         if (isWholeNaturalRecord(facts, ref.fieldId)) {
@@ -227,14 +238,19 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       case 'null':
       case 'remove': {
         const ref = operation.ref;
-        if (ref.rowKey === undefined) seal(pathOf(facts, ref.fieldId), undefined);
-        else lineageAt(containerOf(ref.fieldId), ref.rowKey);
+        if (ref.rowKey === undefined) {
+          seal(pathOf(facts, ref.fieldId), undefined);
+        } else {
+          const arrayFieldId = containerOf(ref.fieldId);
+          lineageAt(arrayFieldId, ref.rowKey, unkeyedIntroduced.has(arrayFieldId));
+        }
         continue;
       }
       case 'append':
       case 'insert': {
         const appended = appendedKey(facts, operation.fieldId, operation.value);
         if (appended !== undefined) lineageAt(operation.fieldId, appended, true);
+        else unkeyedIntroduced.add(operation.fieldId);
         continue;
       }
       case 'removeRow':

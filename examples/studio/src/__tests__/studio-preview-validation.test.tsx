@@ -443,6 +443,63 @@ describe('the preview’s authored controls', () => {
     expect(written.get('f_rows')).toEqual([{ f_key: 'job-1abc' }]);
   });
 
+  it('keeps an inline required failure span mounted across a natural-key rename', async () => {
+    const user = userEvent.setup();
+    const container = mount(
+      {
+        schemaId: 'preview_row_required_span',
+        schemaVersion: 1,
+        ...ENGLISH,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            labelKey: 'field.f_rows',
+            rowKey: { mode: 'natural', fieldId: 'f_key' },
+            fields: [
+              { fieldId: 'f_key', primitive: 'string', control: 'text', labelKey: 'field.f_key' },
+              {
+                fieldId: 'f_note',
+                primitive: 'string',
+                control: 'text',
+                labelKey: 'field.f_note',
+              },
+            ],
+          },
+        ],
+        rules: [
+          {
+            ruleId: 'r_note_required',
+            kind: 'required',
+            scope: 'item',
+            fieldId: 'f_rows',
+            targetFieldId: 'f_note',
+            evaluateOn: 'client',
+            messageKey: 'rule.note_required',
+            expr: 'true',
+          },
+        ],
+        layout: [{ kind: 'field', fieldId: 'f_rows' }],
+        messages: {
+          'field.f_rows': { en: 'Jobs' },
+          'field.f_key': { en: 'Job' },
+          'field.f_note': { en: 'Note' },
+          'rule.note_required': { en: 'Note is required.' },
+        },
+      },
+      { f_rows: [{ f_key: 'job-1', f_note: null }] },
+    );
+
+    const rowsList = within(container).getByRole('list', { name: 'Jobs' });
+    const row = within(rowsList).getByRole('listitem');
+    const failureBefore = within(row).getByText('Note is required.');
+    const keyInput = within(row).getByLabelText('Job');
+
+    await user.type(keyInput, 'a');
+
+    expect(within(row).getByText('Note is required.')).toBe(failureBefore);
+  });
+
   it('paints every tray question shape as an interactive control and writes through it', () => {
     const fieldItems = TRAY_ITEMS.filter((item): item is TrayFieldItem => item.kind === 'field');
     const session = openSession(

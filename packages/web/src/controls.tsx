@@ -1021,7 +1021,8 @@ function Entry({
     case 'text':
       return <TextEntry node={node} field={field} shared={shared} />;
     case 'barcode':
-      // Rebinding retires the old entry's pending scan through its unmount guard.
+      // Switching bindings retires the old entry's pending scan through its unmount guard while an
+      // in-place rename stays mounted.
       return (
         <BarcodeEntry
           key={field.renderKey}

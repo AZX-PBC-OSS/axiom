@@ -34,6 +34,7 @@ export type StoreOp =
   | { readonly kind: 'insert'; readonly index: number; readonly key: string; readonly note: string }
   | { readonly kind: 'removeFirst' }
   | { readonly kind: 'moveFirst'; readonly toIndex: number }
+  | { readonly kind: 'renameFirst'; readonly key: string }
   | { readonly kind: 'reset' }
   | { readonly kind: 'access'; readonly access: AccessState }
   | { readonly kind: 'submit' };
@@ -65,6 +66,10 @@ export const storeOpArbitrary: fc.Arbitrary<StoreOp> = fc.oneof(
   }),
   fc.record({ kind: fc.constant('removeFirst' as const) }),
   fc.record({ kind: fc.constant('moveFirst' as const), toIndex: fc.integer({ min: 0, max: 3 }) }),
+  fc.record({
+    kind: fc.constant('renameFirst' as const),
+    key: fc.oneof(fc.constant(''), KEY),
+  }),
   fc.record({ kind: fc.constant('reset' as const) }),
   fc.record({
     kind: fc.constant('access' as const),
@@ -219,6 +224,11 @@ export async function applyOperation(store: FormStore, op: StoreOp): Promise<voi
         }
         return;
       }
+      case 'renameFirst': {
+        const [first] = store.getArrayView('f_rows').rows;
+        if (first !== undefined) store.setValueFor('f_key', first.rowKey)(op.key);
+        return;
+      }
       case 'reset':
         handle.reset();
         return;
@@ -303,7 +313,12 @@ export function checkAfter(
       isRequested || targetText === memberText(before[target]),
       `operation ${op.kind} left ${target} at neither the requested nor the previous value`,
     ).toBe(true);
-  } else if (op.kind === 'append' || op.kind === 'insert' || op.kind === 'removeFirst') {
+  } else if (
+    op.kind === 'append' ||
+    op.kind === 'insert' ||
+    op.kind === 'removeFirst' ||
+    op.kind === 'renameFirst'
+  ) {
     for (const field of SCALARS) {
       expect(memberText(after[field]), `operation ${op.kind} moved ${field}`).toBe(
         memberText(before[field]),

@@ -120,7 +120,7 @@ export function FieldRows(props: {
       array.rows.map((row) =>
         e(
           'li',
-          { key: row.bindingKey, 'data-row': String(row.rowKey) },
+          { key: row.renderKey, 'data-row': String(row.rowKey) },
           e(TextField, {
             fieldId: props.valueMember,
             rowKey: row.rowKey,

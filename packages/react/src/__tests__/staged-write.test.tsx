@@ -1046,25 +1046,33 @@ describe('a staged write that renames a row', () => {
     return { store, proposals };
   }
 
-  it.each(['discard', 'stage'] as const)('moves nothing when the host %ss it', (outcome) => {
+  it('moves nothing while staged or after the host declines it', () => {
     const { store, proposals } = openRenameStore();
     const before = store.getArrayView('f_rows').rows;
-    // Read the row the way a mounted control does, so the count below measures what the staged
-    // write moved rather than what this test's own read derived.
+    // Read the row and form state the way a mounted control does, so the count below measures what
+    // the staged write moved rather than what this test's own reads derived.
     expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+    expect(store.handle().getState().pendingProposal).toBeUndefined();
     const retained = store.retainedBindings();
 
     store.handle().batch(RENAME_BATCH);
     expect(proposals).toHaveLength(1);
-    expect(store.getArrayView('f_rows').rows).toEqual(before);
-    expect(store.retainedBindings()).toEqual(retained);
-
     const [proposal] = proposals;
     if (proposal === undefined) throw new Error('the rename was not staged');
-    if (outcome === 'discard') act(() => store.handle().discardProposal(proposal));
+    expect(store.handle().getState().pendingProposal).toEqual({
+      sequence: proposal.sequence,
+      binding: proposal.binding,
+    });
+    expect(store.getArrayView('f_rows').rows).toEqual(before);
+    expect(store.getFieldProps('f_row_value', 'r0').value).toBe('mine');
+    expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);
+    expect(store.retainedBindings()).toEqual(retained);
+
+    store.handle().discardProposal(proposal);
 
     // Neither previewing nor declining is a commit: the row keeps its address, its identity and
     // every fact the session held for it.
+    expect(store.handle().getState().pendingProposal).toBeUndefined();
     expect(store.getArrayView('f_rows').rows).toEqual(before);
     expect(store.getFieldProps('f_row_value', 'r0').value).toBe('mine');
     expect(store.getFieldProps('f_row_value', 'r0').touched).toBe(true);

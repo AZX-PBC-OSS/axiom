@@ -1074,6 +1074,25 @@ describe('rows and controls mount on the session render key', () => {
     expect(document.activeElement).toBe(note);
   });
 
+  it('keeps an inline required failure text node mounted across a natural-key rename', () => {
+    render(
+      <FormSurface
+        schema={ROW_DOCUMENT}
+        values={{ f_lines: [{ f_code: 'kitchen' }] }}
+        idPrefix="row-identity-error-node"
+      />,
+    );
+    const note = entryIn('kitchen', 'f_note');
+    const code = entryIn('kitchen', 'f_code');
+    fireEvent.blur(note);
+
+    const failure = within(controlIn('kitchen', 'f_note')).getByText(/required/iu);
+    typeInto(code, 'kitchenA');
+
+    const failureAfter = within(controlIn('kitchenA', 'f_note')).getByText(/required/iu);
+    expect(failureAfter).toBe(failure);
+  });
+
   it('uses the renamed row key for move and remove focus restoration', () => {
     render(
       <FormSurface

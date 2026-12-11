@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { userEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledField, CompiledSchema, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledField,
+  CompiledRule,
+  CompiledSchema,
+  WireRecord,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
@@ -428,6 +434,95 @@ describe('a natural-key row keeps its identity while its own key is edited', () 
       { f_room_code: 'kitchen', f_note: 'west' },
       { f_room_code: 'kitche', f_note: 'east' },
     ]);
+  });
+
+  it('keeps an inline required failure node mounted inside its live region across a rename', () => {
+    const requiredNote: CompiledRule = {
+      ruleId: 'r_note_req',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_note',
+      evaluateOn: 'client',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+      messageKey: 'm.required',
+    };
+    const naturalBase = naturalRecordsSchema(TEXT_KEY);
+    const naturalWithRequired: CompiledSchema = {
+      ...naturalBase,
+      schemaId: 'robust_live_region_natural',
+      rules: [requiredNote],
+      messages: {
+        ...naturalBase.messages,
+        'm.required': { en: message('This answer is required.') },
+      },
+    };
+    const assignedWithRequired: CompiledSchema = {
+      ...naturalWithRequired,
+      schemaId: 'robust_live_region_assigned',
+      fields: [
+        {
+          fieldId: 'f_rooms',
+          primitive: 'array',
+          control: 'multiselect',
+          labelKey: 'l.rooms',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            TEXT_KEY,
+            { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+          ],
+        },
+      ],
+    };
+    const mountRequired = (schema: CompiledSchema): HTMLElement =>
+      render(
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_rooms: [{ f_room_code: 'row_1', f_note: null }] }}
+          access={[
+            { fieldId: 'f_rooms', access: 'read_write' },
+            { fieldId: 'f_room_code', access: 'read_write' },
+            { fieldId: 'f_note', access: 'read_write' },
+          ]}
+          idPrefix={`robust-live-${schema.schemaId}`}
+          idFactory={seededIdFactory(`robust-live-${schema.schemaId}`)}
+          showErrors="always"
+        >
+          <FormCopyContext.Provider value={formCopy('en')}>
+            <RenderedForm fields={schema.fields} translate={(key) => key} />
+          </FormCopyContext.Provider>
+        </FormProvider>,
+      ).container;
+
+    // Control: editing a cell that does not rename an assigned row keeps the failure element.
+    const assigned = mountRequired(assignedWithRequired);
+    const assignedFailure = assigned.querySelector('[data-binding="f_note"] .ax-error');
+    const assignedCode = assigned.querySelector<HTMLInputElement>(
+      '[data-binding="f_room_code"] input',
+    );
+    if (assignedFailure === null || assignedCode === null) {
+      throw new Error('assigned fixture did not paint the code input and failure');
+    }
+    fireEvent.change(assignedCode, { target: { value: 'renamed' } });
+    expect(assigned.querySelector('[data-binding="f_note"] .ax-error')).toBe(assignedFailure);
+    cleanup();
+
+    // Natural-key rename: both the polite live region and the failure paragraph stay mounted so
+    // assistive technology does not re-announce an unchanged error on every keystroke.
+    const natural = mountRequired(naturalWithRequired);
+    const region = natural.querySelector('[data-binding="f_note"] [aria-live="polite"]');
+    const failure = natural.querySelector('[data-binding="f_note"] .ax-error');
+    const keyInput = natural.querySelector<HTMLInputElement>('[data-binding="f_room_code"] input');
+    if (region === null || failure === null || keyInput === null) {
+      throw new Error('natural fixture did not paint the live region, failure, and key input');
+    }
+    fireEvent.change(keyInput, { target: { value: 'row_1a' } });
+
+    const regionAfter = natural.querySelector('[data-binding="f_note"] [aria-live="polite"]');
+    const failureAfter = natural.querySelector('[data-binding="f_note"] .ax-error');
+    expect(regionAfter).toBe(region);
+    expect(failureAfter?.textContent).toBe(failure.textContent);
+    expect(failure.textContent).not.toBe('');
+    expect(failureAfter).toBe(failure);
   });
 });
 

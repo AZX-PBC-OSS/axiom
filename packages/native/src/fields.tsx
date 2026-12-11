@@ -1,4 +1,5 @@
 import {
+  errorKey,
   renderDisplayText,
   renderFieldText,
   renderValueText,
@@ -329,7 +330,7 @@ function ControlBody({
   const visibleErrors = visibleErrorsOf(field);
   const errorItems: readonly ResolvedErrorItem[] = visibleErrors.flatMap((error) => {
     const text = errorTextOf(error, label, translate, copy, rowName);
-    return text === undefined ? [] : [{ key: errorKeyOf(error), text }];
+    return text === undefined ? [] : [{ key: errorKey(error), text }];
   });
   const errorHint =
     errorItems.length === 0 ? undefined : errorItems.map((item) => item.text).join(' ');
@@ -4425,35 +4426,6 @@ function Errors({
       ))}
     </View>
   );
-}
-
-/**
- * One failure's own identity inside its binding, for a React key.
- *
- * Derived per rule, gate item or binding fact, so it never names two different errors; a new
- * failure above an old one therefore moves the old text's node rather than reusing it, which is
- * what keeps the announced reason attached to the right control.
- */
-function errorKeyOf(error: FieldProps['errors'][number]): string {
-  switch (error.kind) {
-    case 'validate':
-    case 'deferred':
-      return `${error.kind}:${error.ruleId}:${error.messageKey}`;
-    case 'required':
-      return `required:${error.fieldId}@${String(error.rowKey ?? '')}`;
-    case 'cardinality':
-      return `cardinality:${error.bound}`;
-    case 'invalid-value':
-      return `invalid-value:${error.code}`;
-    case 'access':
-      return `access:${error.access}`;
-    case 'gate':
-      return `gate:${error.gateId}:${error.itemId}:${error.messageKey}`;
-    case 'screen':
-      return `screen:${error.screenId}:${error.outcome}`;
-    case 'row-key':
-      return `row-key:${error.code}:${String(error.rowKey)}`;
-  }
 }
 
 /**

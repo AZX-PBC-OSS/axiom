@@ -2348,14 +2348,15 @@ export class FormStore {
 
   /** One binding's value before a write, so the write can tell whether the value moved. */
   private valuesBefore(refs: readonly FieldRef[]): readonly (ValueState | undefined)[] {
+    let reachable: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+    const rows = (): ReadonlyMap<string, ReadonlySet<string>> =>
+      (reachable ??= this.addressableRows());
     return refs.map((ref) => {
-      try {
-        return this.session.engine.getField(ref.fieldId, ref.rowKey).value;
-      } catch {
-        // A row the batch has not addressed yet is resolved through its lineage after the commit.
-        // Any other missing reference is the write's own refusal, not this capture's answer.
-        return undefined;
-      }
+      // Undeclared targets are refused by engine.batch (ACCESS_DENIED), and rows a batch
+      // has not addressed yet are resolved through their lineage after the commit.
+      if (!this.facts.has(ref.fieldId)) return undefined;
+      if (ref.rowKey !== undefined && !this.addresses(ref, rows)) return undefined;
+      return this.session.engine.getField(ref.fieldId, ref.rowKey).value;
     });
   }
 
