@@ -436,7 +436,7 @@
     {
       "id": "docs/architecture/layers.md#1",
       "file": "docs/architecture/layers.md",
-      "line": 86,
+      "line": 87,
       "language": "tsx",
       "reactNative": false,
       "source": "import { FormCopyContext, formCopy } from '@azx-pbc/axiom-web';\nimport type { ReactElement, ReactNode } from 'react';\n\nexport function CopyProvider(props: {\n  readonly locale: string;\n  readonly children: ReactNode;\n}): ReactElement {\n  return (\n    <FormCopyContext.Provider value={formCopy(props.locale)}>\n      {props.children}\n    </FormCopyContext.Provider>\n  );\n}"
@@ -444,7 +444,7 @@
     {
       "id": "docs/architecture/layers.md#2",
       "file": "docs/architecture/layers.md",
-      "line": 223,
+      "line": 225,
       "language": "ts",
       "reactNative": false,
       "source": "import type {\n  DatasetColumn,\n  LookupResolution,\n  ScalarWireValue,\n  SetResolution,\n  WireRecord,\n} from '@azx-pbc/axiom-runtime';\n\nexport interface EvaluationEnv {\n  readonly tier?: 'client' | 'server'; // default 'client' (fail-closed)\n  readonly accessVersion?: number; // must agree with an overlay, if one is supplied\n  readonly recordDate?: string; // the clock substitute: a civil date, never Date.now()\n  readonly capabilities?: readonly string[]; // has_cap membership, never access\n  readonly lookup?: LookupPort; // the dataset resolution port\n}\n\nexport interface LookupPort {\n  contains(tableId: string, value: ScalarWireValue, recordDate?: string): SetResolution;\n  resolve(tableId: string, keys: readonly ScalarWireValue[], asOf?: string): LookupResolution;\n  decide(tableId: string, inputs: WireRecord, asOf?: string): LookupResolution;\n  decideKeys(tableId: string, keys: readonly ScalarWireValue[], asOf?: string): LookupResolution;\n  columns?(tableId: string): readonly DatasetColumn[] | undefined;\n}\n\nexport interface DigestBearingPort {\n  tableDigest(tableId: string, tableVersion: number): string | undefined;\n}"
@@ -452,7 +452,7 @@
     {
       "id": "docs/architecture/layers.md#3",
       "file": "docs/architecture/layers.md",
-      "line": 263,
+      "line": 265,
       "language": "ts",
       "reactNative": false,
       "source": "import type { FormProviderProps } from '@azx-pbc/axiom-react';\n\nexport type ProviderProps = FormProviderProps;"
@@ -460,7 +460,7 @@
     {
       "id": "docs/architecture/layers.md#4",
       "file": "docs/architecture/layers.md",
-      "line": 282,
+      "line": 284,
       "language": "ts",
       "reactNative": false,
       "source": "import type { Control, FieldOption, WireValue } from '@azx-pbc/axiom-runtime';\nimport type {\n  FieldError,\n  FieldProps,\n  RenderHeadingLevel,\n  RenderNode,\n  RenderTranslate,\n} from '@azx-pbc/axiom-react';\nimport type { ControlConstraints, LayoutComponent } from '@azx-pbc/axiom-web';\nimport type { ReactElement, ReactNode } from 'react';\n\nexport interface ControlComponentProps {\n  readonly controlId: string;\n  readonly descriptionId: string | undefined;\n  readonly errorId: string;\n  readonly field: FieldProps;\n  readonly value: WireValue | undefined;\n  readonly setValue: (value: WireValue) => void;\n  readonly error: FieldError | undefined;\n  readonly required: boolean;\n  readonly disabled: boolean;\n  readonly readOnly: boolean;\n  readonly locale: string | undefined;\n  readonly options: readonly FieldOption[] | undefined;\n  readonly constraints: ControlConstraints;\n}\n\nexport type ControlComponent = (props: ControlComponentProps) => ReactElement | null;\nexport type ControlComponents = Partial<Record<Control | 'signature' | 'media', ControlComponent>>;\n\nexport type ContainerKind = Exclude<RenderNode['kind'], 'field'>;\nexport interface LayoutSlotProps {\n  readonly node: Exclude<RenderNode, { readonly kind: 'field' }>;\n  readonly translate: RenderTranslate;\n  readonly level: RenderHeadingLevel;\n  readonly children: ReactNode;\n}\nexport type LayoutComponents = Partial<Record<ContainerKind, LayoutComponent>>;"
@@ -468,7 +468,7 @@
     {
       "id": "docs/architecture/layers.md#5",
       "file": "docs/architecture/layers.md",
-      "line": 325,
+      "line": 327,
       "language": "tsx",
       "reactNative": false,
       "source": "import type { ReactElement } from 'react';\nimport { FormProvider } from '@azx-pbc/axiom-react';\nimport type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';\nimport { FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';\nimport type { ControlComponentProps, LayoutSlotProps } from '@azx-pbc/axiom-web';\n\ndeclare function translate(key: string): string;\ndeclare function MyDatePicker(props: ControlComponentProps): ReactElement | null;\ndeclare function MySection(props: LayoutSlotProps): ReactElement | null;\n\nexport function Page(props: {\n  readonly compiled: CompiledSchema;\n  readonly record: WireRecord;\n  readonly access: readonly AccessEntry[];\n}): ReactElement {\n  const copy = formCopy('en');\n  return (\n    <FormCopyContext.Provider value={copy}>\n      <FormProvider\n        compiled={props.compiled}\n        initialValues={props.record}\n        access={props.access}\n        valueDisplay={copy.display}\n      >\n        <RenderedForm\n          fields={props.compiled.fields}\n          translate={translate}\n          components={{ date: MyDatePicker }}\n          layout={{ section: MySection }}\n        />\n      </FormProvider>\n    </FormCopyContext.Provider>\n  );\n}"
@@ -476,7 +476,7 @@
     {
       "id": "docs/architecture/layers.md#6",
       "file": "docs/architecture/layers.md",
-      "line": 384,
+      "line": 386,
       "language": "ts",
       "reactNative": false,
       "source": "import type { InspectorChange } from '@azx-pbc/axiom-form-builder';\nimport type { RuleContext } from '@azx-pbc/axiom-form-builder';\n\nexport type ShippedChangeVocabulary = InspectorChange;\nexport type ShippedRuleContext = RuleContext;"
@@ -484,7 +484,7 @@
     {
       "id": "docs/architecture/layers.md#7",
       "file": "docs/architecture/layers.md",
-      "line": 410,
+      "line": 412,
       "language": "ts",
       "reactNative": false,
       "source": "import {\n  parseRestrictedJson,\n  readArtifact,\n  sha256HexOfBytes,\n  utf8BytesOf,\n} from '@azx-pbc/axiom-runtime';\n\ndeclare const storedSha256: string;\n\nconst bytes = await fetch('/artifact.json').then((r) => r.text());\nconst admission = readArtifact(parseRestrictedJson(bytes));\nif (!admission.ok) throw new Error(`${admission.refusal.path}: ${admission.refusal.detail}`);\n\n// Verify the stored digest pin with the runtime SHA-256 helper.\nif (sha256HexOfBytes(utf8BytesOf(bytes)) !== storedSha256) throw new Error('artifact moved');"
@@ -492,7 +492,7 @@
     {
       "id": "docs/architecture/layers.md#8",
       "file": "docs/architecture/layers.md",
-      "line": 430,
+      "line": 432,
       "language": "ts",
       "reactNative": false,
       "source": "import { compile } from '@azx-pbc/axiom-compiler';\n\ndeclare const documentText: string;\ndeclare function writeFile(path: string, text: string): Promise<void>;\n\nconst result = compile(documentText);\nif (!result.ok) {\n  for (const diagnostic of result.diagnostics) {\n    console.error(`${diagnostic.code} at ${diagnostic.path}: ${diagnostic.detail}`);\n  }\n} else {\n  await writeFile('artifact.json', JSON.stringify(result.schema, null, 2));\n}"
@@ -500,7 +500,7 @@
     {
       "id": "docs/architecture/layers.md#9",
       "file": "docs/architecture/layers.md",
-      "line": 448,
+      "line": 450,
       "language": "ts",
       "reactNative": false,
       "source": "import { submissionVerdict, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';\nimport type { CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';\nimport { evaluate } from '@azx-pbc/axiom-runtime/evaluate';\nimport { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';\nimport type { LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';\n\ndeclare const compiled: CompiledSchema;\ndeclare const values: WireRecord;\ndeclare const context: Readonly<Record<string, unknown>>;\ndeclare const recordDate: string;\ndeclare const tables: readonly LookupTableDocument[];\ndeclare const api: { save(values: Readonly<Record<string, unknown>>): Promise<void> };\n\nconst lookup = new MemoryLookupStore(tables);\nconst input = toEvaluationInput({ values, context });\nconst env = toEvaluationEnv({ tier: 'client', recordDate }, lookup);\n\nconst report = evaluate(compiled, input, env);\n// Pass user submission body and backend authority facts separately.\nconst decision = submissionVerdict(\n  compiled,\n  { values },\n  { tier: 'client', recordDate },\n  { context, lookup },\n);\nif (decision.outcome === 'SUBMIT') await api.save(decision.values);"
@@ -508,7 +508,7 @@
     {
       "id": "docs/architecture/layers.md#10",
       "file": "docs/architecture/layers.md",
-      "line": 479,
+      "line": 481,
       "language": "tsx",
       "reactNative": false,
       "source": "import { FormProvider, useField, useFieldValue } from '@azx-pbc/axiom-react';\nimport type { FieldError } from '@azx-pbc/axiom-react';\nimport type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';\n\ninterface Props {\n  readonly compiled: CompiledSchema;\n  readonly record: Readonly<Record<string, WireValue>>;\n  readonly access: readonly AccessEntry[];\n}\n\n/** Application-provided message formatter for field validation errors. */\ndeclare function errorText(error: FieldError): string;\n\nfunction Note() {\n  const field = useField('f_note');\n  const value = useFieldValue('f_note');\n  const text = value.kind === 'text' ? value.text : '';\n  return (\n    <>\n      <label htmlFor={field.a11y.controlId}>Note</label>\n      <input\n        id={field.a11y.controlId}\n        value={text}\n        readOnly={!field.mayWrite}\n        aria-invalid={field.a11y.invalid}\n        aria-describedby={field.a11y.descriptionId}\n        onChange={(event) => field.setValue(event.currentTarget.value)}\n        onBlur={field.onBlur}\n      />\n      {field.visibleErrors.map((error, index) => (\n        <p key={index} role=\"alert\">\n          {errorText(error)}\n        </p>\n      ))}\n    </>\n  );\n}\n\nexport function Page({ compiled, record, access }: Props) {\n  return (\n    <FormProvider\n      compiled={compiled}\n      initialValues={record}\n      access={access}\n      valueDisplay={(value) => (typeof value === 'boolean' ? (value ? 'Yes' : 'No') : undefined)}\n    >\n      <Note />\n    </FormProvider>\n  );\n}"
@@ -516,7 +516,7 @@
     {
       "id": "docs/architecture/layers.md#11",
       "file": "docs/architecture/layers.md",
-      "line": 534,
+      "line": 536,
       "language": "tsx",
       "reactNative": false,
       "source": "import type { ReactElement } from 'react';\nimport { FormProvider } from '@azx-pbc/axiom-react';\nimport type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';\nimport { FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';\n\ndeclare function translate(key: string): string;\n\nexport function Page(props: {\n  readonly compiled: CompiledSchema;\n  readonly record: WireRecord;\n  readonly access: readonly AccessEntry[];\n}): ReactElement {\n  const copy = formCopy('en');\n  return (\n    <FormCopyContext.Provider value={copy}>\n      <FormProvider\n        compiled={props.compiled}\n        initialValues={props.record}\n        access={props.access}\n        valueDisplay={copy.display}\n      >\n        <RenderedForm fields={props.compiled.fields} translate={translate} />\n      </FormProvider>\n    </FormCopyContext.Provider>\n  );\n}"
@@ -524,7 +524,7 @@
     {
       "id": "docs/architecture/layers.md#12",
       "file": "docs/architecture/layers.md",
-      "line": 571,
+      "line": 573,
       "language": "ts",
       "reactNative": false,
       "source": "import {\n  createAuthoringStore,\n  createEmptySchema,\n  type AuthoringCommand,\n} from '@azx-pbc/axiom-builder';\n\nconst store = createAuthoringStore(\n  createEmptySchema({ schemaId: 's_draft', defaultLocale: 'en', locales: ['en'] }),\n);\nstore.subscribe(() => {\n  console.log(store.getState().document.schemaId, store.getState().canUndo);\n});\n\nfunction addText(): void {\n  const command: AuthoringCommand = {\n    kind: 'addField',\n    field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'textarea' },\n  };\n  const outcome = store.dispatch(command, { actor: 'author-17', at: new Date().toISOString() });\n  if (!outcome.ok) console.error(outcome.refusal.code, outcome.refusal.repair);\n}"
@@ -532,7 +532,7 @@
     {
       "id": "docs/architecture/layers.md#13",
       "file": "docs/architecture/layers.md",
-      "line": 599,
+      "line": 601,
       "language": "tsx",
       "reactNative": false,
       "source": "import { useState } from 'react';\nimport type { ReactElement } from 'react';\nimport type { AuthoringCommand } from '@azx-pbc/axiom-builder';\nimport { RuleBuilder, RuleList, defaultRuleTemplateDraft } from '@azx-pbc/axiom-form-builder';\nimport type {\n  EmittedRule,\n  InspectorChange,\n  ReadableRule,\n  RuleContext,\n  RuleTemplateDraft,\n} from '@azx-pbc/axiom-form-builder';\n\ndeclare function commandFor(change: InspectorChange): AuthoringCommand;\ndeclare function commandForEmittedRule(rule: EmittedRule): AuthoringCommand;\n\nexport function Checks(props: {\n  readonly context: RuleContext;\n  readonly rules: readonly ReadableRule[];\n  readonly onCommand: (command: AuthoringCommand) => void;\n}): ReactElement {\n  const [draft, setDraft] = useState<RuleTemplateDraft>(() =>\n    defaultRuleTemplateDraft('require', props.context),\n  );\n  return (\n    <>\n      <RuleList\n        rules={props.rules}\n        context={props.context}\n        onRemove={(ruleId) => props.onCommand({ kind: 'removeRule', ruleId })}\n      />\n      <RuleBuilder\n        value={draft}\n        context={props.context}\n        onChange={setDraft}\n        onCommit={(rule) => props.onCommand(commandForEmittedRule(rule))}\n      />\n    </>\n  );\n}"

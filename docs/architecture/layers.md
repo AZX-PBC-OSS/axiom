@@ -53,7 +53,8 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 
 `packages/native` publishes `"."`, `./copy`, `./projection`, and `./package.json` (`sideEffects: false`). Peers: `react`, `react-native` (`>=0.78.0`, optional `expo >=53.0.0`). Dependencies: `@azx-pbc/axiom-react`, `@azx-pbc/axiom-runtime`.
 
-- `src/fields.tsx`: every React Native control in `CONTROLS`.
+- `src/fields.tsx`: the door re-exporting `Control`.
+- `src/fields/`: one module per control family behind that door (shared styles, accessibility relations and the write guard, option helpers, and the choice, list/rank, capture and composite/buffered groups), with `control.tsx` planning and dispatching.
 - `src/controls.ts`: `ControlComponentsContext`, `useControlComponents`, `ControlComponents`, `ControlComponentProps`.
 - `src/input-chain.ts`: return-key focus chaining across `TextInput` controls.
 - `src/render/tree.tsx`, `src/render/layout.ts`: `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError` (the themed, localized fallback a host passes as `FormProvider`'s `renderError`), and `LayoutComponentsContext`.
@@ -137,7 +138,8 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 | Module               | Contents                                                                                                                                                                               |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `index.ts`           | Root export: `RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, `NativeConfigurator`, contexts, theming, projection                                                              |
-| `fields.tsx`         | `Control` and every React Native control in `CONTROLS`                                                                                                                                 |
+| `fields.tsx`         | Facade re-exporting `Control`                                                                                                                                                          |
+| `fields/`            | Per family: `shared`, `options-shared`, `choice`, `list-rank`, `capture`, `composite-buffered`, `control`                                                                              |
 | `controls.ts`        | `ControlComponentsContext`, `useControlComponents`, `ControlComponents`, `ControlComponentProps`, `ControlConstraints`                                                                 |
 | `input-chain.ts`     | Return-key focus chain across mounted `TextInput` controls                                                                                                                             |
 | `render/tree.tsx`    | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError`, sections, wizard, repeating records, summary cards                                                              |
