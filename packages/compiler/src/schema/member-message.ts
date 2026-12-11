@@ -27,31 +27,16 @@ export function hasRecognizedMemberMessage(wrapper: OutputUnit): boolean {
 }
 
 /**
- * Every member spelling a message matches.
+ * The member spelling a validator's single-member message matches.
  *
- * A member is named by writing its own spelling between two quotes, so a message that names one
- * member has that member between its first and last quote whatever its spelling contains, and a
- * message that names several puts one name between each non-overlapping neighbouring pair. Reading only those
- * keeps the index linear in the names a message writes rather than in the length of a spelling an
- * author chose, so a member named with a hundred quotes cannot inflate it. A caller that must
- * also read messages with other affixes keeps its own exact substring scan.
+ * The validator writes the member's own spelling between the message's first and last quote, so
+ * embedded quotes stay part of the name. Reading only the outer pair is important: treating each
+ * neighbouring pair as another member would also associate `Property "we"ird" ...` with `we`,
+ * which could steal that member's own refusal. The outer read is linear in the message length,
+ * and a caller that must read other affixes keeps its own exact substring scan.
  */
 export function quotedMemberSpellings(error: string): readonly string[] {
-  const quotes: number[] = [];
-  for (let at = error.indexOf('"'); at !== -1; at = error.indexOf('"', at + 1)) {
-    quotes.push(at);
-  }
-  const first = quotes[0];
-  const last = quotes[quotes.length - 1];
-  if (first === undefined || last === undefined || last === first) return [];
-  const spellings: string[] = [error.slice(first + 1, last)];
-  const whole = spellings[0];
-  for (let index = 0; index + 1 < quotes.length; index += 2) {
-    const open = quotes[index];
-    const close = quotes[index + 1];
-    if (open === undefined || close === undefined) continue;
-    const spelling = error.slice(open + 1, close);
-    if (spelling !== whole) spellings.push(spelling);
-  }
-  return spellings;
+  const first = error.indexOf('"');
+  const last = error.lastIndexOf('"');
+  return first === -1 || last === first ? [] : [error.slice(first + 1, last)];
 }

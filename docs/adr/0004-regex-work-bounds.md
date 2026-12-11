@@ -46,12 +46,22 @@ before the engine runs, with a detail that states the measured length and the li
 (`EXPR-14.1.14`). The answer is never a silent `false` and never a timeout.
 
 **A static ambiguity scan.** `unsafePattern` walks the pattern source the way the parser will,
-tracking escapes and character classes so `[{]` is not read as a group, and refuses the three
-families an author writes by accident and an engine cannot escape (`EXPR-14.1.13`):
+tracking escapes and character classes so `[{]` is not read as a group, and refuses the shapes an
+author writes by accident and an engine cannot escape. `EXPR-14.1.13` requires two of them:
 
 - a repeated group whose body contains a variable quantifier, `(a+)+`, `(\w*)*`, `(a?)+`;
-- a repeated group whose alternation has a branch that can match another branch's prefix, `(a|ab)+`;
+- a repeated group whose alternation has a branch that can match another branch's prefix, `(a|ab)+`.
+
+The scan refuses a third shape the clause does not name:
+
 - a run of adjacent variable quantifiers whose operands can match the same text, `a?a?`, `\d*\d*`.
+
+A run of overlapping variable quantifiers partitions the same text more than one way with no group
+to carry the repetition, and each added quantifier multiplies the splits the engine tries, so the
+scan refuses it beside the two the clause states. That is a conservative runtime addition rather
+than a spec reading: the clause does not name the shape, and a computed pattern would otherwise
+reach the engine with only the work ceiling left to refuse it. Writing the third family into
+`EXPR-14.1.13` is a change for that document's owner; this record states what the runtime does.
 
 The compiler runs the same scan on a literal pattern at compile time
 (`packages/compiler/src/expr/typecheck/strings.ts`). When the scan proves one of these ambiguities,

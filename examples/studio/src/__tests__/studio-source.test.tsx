@@ -342,17 +342,21 @@ describe('the source panel', () => {
 
     rerender(panel(fr));
     expect(screen.getAllByTitle(fr.source.chrome.unfoldLine).length).toBeGreaterThan(0);
-    expect(
-      await waitFor(() => document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')),
-    ).toBe(fr.source.chrome.unfold);
+    await waitFor(() => {
+      expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
+        fr.source.chrome.unfold,
+      );
+    });
     expect(screen.queryAllByTitle(es.source.chrome.foldLine)).toHaveLength(0);
     expect(screen.queryAllByTitle(es.source.chrome.unfoldLine)).toHaveLength(0);
 
     rerender(panel(es));
     expect(screen.getAllByTitle(es.source.chrome.unfoldLine).length).toBeGreaterThan(0);
-    expect(
-      await waitFor(() => document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')),
-    ).toBe(es.source.chrome.unfold);
+    await waitFor(() => {
+      expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
+        es.source.chrome.unfold,
+      );
+    });
     expect(screen.queryAllByTitle(fr.source.chrome.unfoldLine)).toHaveLength(0);
   });
 

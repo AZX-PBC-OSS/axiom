@@ -868,6 +868,50 @@ describe('cascade collapse', () => {
     expect(diagnostic.detail).toContain('is not a member of this object');
   });
 
+  it('does not attribute a quote-containing member refusal to its prefix member', () => {
+    const diagnostics = collapseValidatorErrors(
+      [
+        {
+          instanceLocation: '#',
+          keyword: 'properties',
+          keywordLocation: '#/properties',
+          error: 'Property "we"ird" does not match schema.',
+        },
+        {
+          instanceLocation: '#',
+          keyword: 'unevaluatedProperties',
+          keywordLocation: '#/unevaluatedProperties',
+          error: 'Property "we" does not match unevaluated properties schema.',
+        },
+        {
+          instanceLocation: '#/we"ird',
+          keyword: 'false',
+          keywordLocation: '#/we"ird',
+          error: 'False boolean schema.',
+        },
+        {
+          instanceLocation: '#/we',
+          keyword: 'false',
+          keywordLocation: '#/we',
+          error: 'False boolean schema.',
+        },
+      ],
+      { properties: { 'we"ird': false }, unevaluatedProperties: false },
+    );
+
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics[0]).toMatchObject({
+      instanceLocation: '#/we"ird',
+      keyword: 'properties',
+      error: 'Property "we"ird" does not match schema.',
+    });
+    expect(diagnostics[1]).toMatchObject({
+      instanceLocation: '#/we',
+      keyword: 'unevaluatedProperties',
+      error: 'Property "we" does not match unevaluated properties schema.',
+    });
+  });
+
   it.each([
     'Unrecognized refusal for "extra" with an unmatched "',
     'Property "noise" with an unmatched " before "extra".',
