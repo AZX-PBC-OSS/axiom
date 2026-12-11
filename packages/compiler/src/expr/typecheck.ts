@@ -10,6 +10,8 @@ import { ExpressionCompileError } from './diagnostics.js';
 import { analyseExpression } from './lint.js';
 import type { LintFinding } from './lint.js';
 import { closestNames } from './suggest.js';
+import type { LeafCandidate } from './suggest.js';
+import { recordLeafCandidates } from './typecheck/candidates.js';
 import { callType } from './typecheck/calls.js';
 import { compareType } from './typecheck/comparison.js';
 import {
@@ -62,6 +64,13 @@ interface CheckerIndex {
   readonly arraysById: ReadonlyMap<string, CompiledField>;
   readonly contextRoots: ReadonlyMap<string, ContextRoot>;
   readonly datasets: ReadonlyMap<string, DatasetDeclaration>;
+  /**
+   * The record members a bare unknown identifier could have meant, walked on first use.
+   *
+   * A compile whose expressions all resolve never pays for the walk, and one that refuses a
+   * misspelt name pays for it once per declarations object rather than once per refusal.
+   */
+  readonly recordLeafCandidates: readonly LeafCandidate[];
 }
 
 const INDEX_BY_DECLARATIONS = new WeakMap<ExpressionDeclarations, CheckerIndex>();
@@ -91,7 +100,19 @@ function checkerIndex(declarations: ExpressionDeclarations): CheckerIndex {
   const datasets = new Map(
     (declarations.datasets ?? []).map((dataset) => [dataset.tableId, dataset]),
   );
-  const index: CheckerIndex = { fields, arraysById, contextRoots, datasets };
+  let leafCandidates: readonly LeafCandidate[] | undefined;
+  const index: CheckerIndex = {
+    fields,
+    arraysById,
+    contextRoots,
+    datasets,
+    get recordLeafCandidates() {
+      // Read from the same map path resolution uses, so a suggestion always names a read the
+      // checker can resolve.
+      leafCandidates ??= recordLeafCandidates([...fields.values()]);
+      return leafCandidates;
+    },
+  };
   INDEX_BY_DECLARATIONS.set(declarations, index);
   return index;
 }
@@ -105,6 +126,8 @@ class Checker implements CheckContext {
   readonly fields: ReadonlyMap<string, CompiledField>;
   readonly contextRoots: ReadonlyMap<string, ContextRoot>;
   readonly datasets: ReadonlyMap<string, DatasetDeclaration>;
+  /** The declaration index this expression's maps and suggestion candidates come from. */
+  private readonly declarationIndex: CheckerIndex;
   private scopedBindings: ReadonlyMap<string, StaticType> = new Map();
   /** Where a fold that is legal but undecided on an empty list is recorded. */
   private readonly onUndecidedFold: ((finding: UndecidedFold) => void) | undefined;
@@ -135,6 +158,7 @@ class Checker implements CheckContext {
     // built once per compilation rather than once per expression slot: a 500-field document
     // with 500 rules otherwise rebuilds every index 500 times.
     const index = checkerIndex(declarations);
+    this.declarationIndex = index;
     this.fields = index.fields;
     this.contextRoots = index.contextRoots;
     this.datasets = index.datasets;
@@ -272,6 +296,10 @@ class Checker implements CheckContext {
 
   reportUndecidedFold(finding: UndecidedFold): void {
     this.onUndecidedFold?.(finding);
+  }
+
+  recordLeafCandidates(): readonly LeafCandidate[] {
+    return this.declarationIndex.recordLeafCandidates;
   }
 }
 

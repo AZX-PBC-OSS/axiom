@@ -5,6 +5,7 @@ import type {
   ExprNode,
 } from '@azx-pbc/axiom-runtime';
 import type { ExpressionCompileError } from '../diagnostics.js';
+import type { LeafCandidate } from '../suggest.js';
 import type { StaticType } from './types.js';
 import type { UndecidedFold } from './undecided-fold.js';
 
@@ -35,6 +36,14 @@ export interface CheckContext {
   fieldAtPath(path: string): CompiledField | undefined;
   /** Record a fold that compiles but decides nothing when its list is empty. */
   reportUndecidedFold(finding: UndecidedFold): void;
+  /**
+   * Every record member a bare unknown identifier could have meant, read through the declared
+   * records.
+   *
+   * The walk is a read of the declarations the checker already holds, so it answers the same
+   * paths for every expression of one compilation and is computed once for them.
+   */
+  recordLeafCandidates(): readonly LeafCandidate[];
   /**
    * Whether this build admits `matches`. A false value refuses every call rather than only the
    * literal-pattern forms, because the operator itself is what the build disables.

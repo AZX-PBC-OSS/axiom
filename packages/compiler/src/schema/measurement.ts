@@ -59,3 +59,23 @@ export function notePropertyNameFoldVisit(): void {
 export function propertyNameFoldVisits(): number {
   return propertyNameFoldVisitCount;
 }
+
+/**
+ * The reasons, wrappers, member spellings, union branches and union reasons the cascade collapse
+ * visited.
+ *
+ * A measurement hook, never an input. The collapse indexes its causes, its member-refusing
+ * wrappers and its failing unions once, so one wide failure costs visits linear in the reasons it
+ * produced; counting them is how a test states that without a wall-clock assertion.
+ */
+let cascadeCollapseVisitCount = 0;
+
+/** Records one reason, wrapper, member spelling, union branch or union reason a collapse visited. */
+export function noteCascadeCollapseVisit(): void {
+  cascadeCollapseVisitCount += 1;
+}
+
+/** The visits the cascade collapse made since the process started. */
+export function cascadeCollapseVisits(): number {
+  return cascadeCollapseVisitCount;
+}

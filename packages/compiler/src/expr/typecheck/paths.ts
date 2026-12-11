@@ -14,8 +14,8 @@ import {
   MAX_SUGGESTION_LENGTH,
   spreadsheetSuggestions,
 } from '../suggest.js';
-import type { LeafCandidate } from '../suggest.js';
 import { boundedDiagnosticLabel } from '../values/code-points.js';
+import { itemRowCandidates } from './candidates.js';
 import type { CheckContext } from './context.js';
 import type { StaticType } from './types.js';
 import { primitiveType, staticTypeOf, staticTypeOfDomain, typeName } from './types.js';
@@ -34,36 +34,6 @@ function lowerPathToLen(node: PathNode, targetPath: string): StaticType {
   return primitiveType('integer');
 }
 
-/** The members a bare name could have meant, read through the record that holds them. */
-function nestedRecordCandidates(
-  fields: readonly CompiledField[],
-  prefix = '',
-): readonly LeafCandidate[] {
-  const candidates: LeafCandidate[] = [];
-  for (const field of fields) {
-    const path = prefix === '' ? field.fieldId : `${prefix}.${field.fieldId}`;
-    // A root field is offered by its own id; a nested member is only reachable through its
-    // container, so the suggestion is the whole path even though the typo is in the leaf.
-    if (prefix !== '') candidates.push({ leaf: field.fieldId, suggestion: path });
-    // An array's row members are not read through the array path: the row is reached through
-    // `$it` inside an item rule, which `itemRowCandidates` offers instead.
-    if (field.primitive === 'record') {
-      candidates.push(...nestedRecordCandidates(field.fields ?? [], path));
-    }
-  }
-  return candidates;
-}
-
-/** The row members a bare name could have meant inside an item-scoped rule. */
-function itemRowCandidates(ctx: CheckContext): readonly LeafCandidate[] {
-  const row = ctx.bindings().get('$it');
-  if (row?.kind !== 'record') return [];
-  return row.fields.map((field) => ({
-    leaf: field.fieldId,
-    suggestion: `$it.${field.fieldId}`,
-  }));
-}
-
 /**
  * The declared names a bare unknown segment could have meant: root ids, members reached
  * through a record, and, inside an item rule, members of the row through `$it`.
@@ -74,8 +44,8 @@ function fieldSuggestions(ctx: CheckContext, name: string): readonly string[] {
     ...new Set([
       ...spreadsheetSuggestions(name),
       ...closestNames(name, [...ctx.fields.keys()]),
-      ...closestByLeaf(name, nestedRecordCandidates([...ctx.fields.values()])),
-      ...closestByLeaf(name, itemRowCandidates(ctx)),
+      ...closestByLeaf(name, ctx.recordLeafCandidates()),
+      ...closestByLeaf(name, itemRowCandidates(ctx.bindings().get('$it'))),
     ]),
   ].slice(0, 3);
 }

@@ -59,7 +59,7 @@ export function parentLocationKey(at: readonly string[]): string {
 }
 
 /** Whether `prefix` names the same location as, or an ancestor of, `at`. */
-export function isPrefix(prefix: readonly string[], at: readonly string[]): boolean {
+function isPrefix(prefix: readonly string[], at: readonly string[]): boolean {
   if (prefix.length > at.length) return false;
   return prefix.every((segment, index) => segment === at[index]);
 }
@@ -68,9 +68,16 @@ export function sameLocation(left: readonly string[], right: readonly string[]):
   return left.length === right.length && isPrefix(left, right);
 }
 
-/** Whether `at` is strictly below `ancestor`. */
-export function isStrictDescendant(ancestor: readonly string[], at: readonly string[]): boolean {
-  return !sameLocation(ancestor, at) && isPrefix(ancestor, at);
+/**
+ * Every instance location from the root down to `at`, serialised, so a question about which
+ * locations enclose `at` is a set of lookups rather than a walk over the located reasons.
+ */
+export function locationPrefixKeys(at: readonly string[]): readonly string[] {
+  const keys: string[] = [];
+  for (let length = 0; length <= at.length; length += 1) {
+    keys.push(locationKey(at.slice(0, length)));
+  }
+  return keys;
 }
 
 /**

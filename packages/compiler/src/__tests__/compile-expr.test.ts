@@ -343,6 +343,87 @@ describe('static typing', () => {
     expect(nested.diagnostics[0]?.suggestions).toContain('f_address.f_street');
   });
 
+  it('suggests a member two records deep by its whole path', () => {
+    // A record may hold a record, and the walk that finds the deep member runs once per
+    // declarations object: the suggestion is still the read that reaches the member.
+    const recordsOnly: ExpressionDeclarations = {
+      fields: [
+        {
+          fieldId: 'f_party',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_address',
+              primitive: 'record',
+              fields: [{ fieldId: 'f_postcode', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+      ],
+    };
+    const result = compileExpr('f_postcod', recordsOnly);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics[0]?.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(result.diagnostics[0]?.suggestions).toContain('f_party.f_address.f_postcode');
+  });
+
+  it('keeps row suggestions local when a nested comprehension rebinds `$it`', () => {
+    const result = compile(
+      JSON.stringify({
+        schemaId: 'nested_row_suggestions',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_outer',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            fields: [
+              { fieldId: 'f_outer_value', primitive: 'integer', control: 'integer' },
+              {
+                fieldId: 'f_children',
+                primitive: 'array',
+                rowKey: { mode: 'assigned' },
+                fields: [{ fieldId: 'f_value', primitive: 'integer', control: 'integer' }],
+              },
+            ],
+          },
+        ],
+        messages: { m_outer: { en: 'Outer' }, m_inner: { en: 'Inner' } },
+        rules: [
+          {
+            ruleId: 'r_outer',
+            kind: 'validate',
+            scope: 'item',
+            fieldId: 'f_outer',
+            severity: 'warn',
+            evaluateOn: 'client',
+            messageKey: 'm_outer',
+            expr: 'f_outer_vale > 0',
+          },
+          {
+            ruleId: 'r_inner',
+            kind: 'validate',
+            scope: 'record',
+            severity: 'warn',
+            evaluateOn: 'client',
+            messageKey: 'm_inner',
+            expr: 'sum(x in f_outer: sum(y in $it.f_children: f_vale)) > 0',
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const outer = result.diagnostics.find(({ path }) => path === '$.rules[0].expr');
+    const inner = result.diagnostics.find(({ path }) => path === '$.rules[1].expr');
+    expect(outer?.suggestions).toContain('$it.f_outer_value');
+    expect(inner?.suggestions).toContain('$it.f_value');
+    expect(inner?.suggestions).not.toContain('$it.f_outer_value');
+  });
+
   it('suggests the closest declared name for a misspelled identifier', () => {
     const field = failure('f_adress.f_street');
     expect(field.diagnostics[0]?.code).toBe('UNKNOWN_IDENTIFIER');
