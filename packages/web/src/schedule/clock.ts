@@ -50,7 +50,9 @@ export interface ProjectedTimeslot {
 export function isTimeslotValue(value: unknown): value is TimeslotValue {
   if (!isRecord(value)) return false;
   return (
+    // An empty `slotId` is not an identifier, matching the wire's refusal and Native's read.
     typeof value['slotId'] === 'string' &&
+    value['slotId'] !== '' &&
     typeof value['localDate'] === 'string' &&
     typeof value['start'] === 'string' &&
     typeof value['end'] === 'string'
