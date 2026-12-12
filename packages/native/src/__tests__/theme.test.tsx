@@ -10,25 +10,25 @@ import type {
   NativeThemePair,
   NativeThemeProviderProps,
 } from '../index.js';
+import {
+  NativeThemeProvider,
+  createNativeTheme,
+  darkTheme,
+  theme,
+  useNativeTheme,
+} from '../theme.js';
 
 const platform = vi.hoisted(() => ({
   useColorScheme: vi.fn<() => 'light' | 'dark' | null | undefined>(() => 'light'),
 }));
 
-// A worker keeps one mock registry across the files it runs when isolation is off, so the mock is
-// registered against a reset module graph and removed in `afterAll`: a later file in the same
-// worker gets the real `react-native`, and this one gets the platform answer it is proving.
+vi.mock('react-native', () => ({
+  useColorScheme: platform.useColorScheme,
+}));
+
 afterAll(() => {
   vi.doUnmock('react-native');
-  vi.resetModules();
 });
-
-vi.resetModules();
-vi.doMock('react-native', () => ({ useColorScheme: platform.useColorScheme }));
-
-const { NativeThemeProvider, createNativeTheme, darkTheme, theme, useNativeTheme } = await import(
-  '../theme.js'
-);
 
 const SEMANTIC_COLOR_KEYS = [
   'ok',

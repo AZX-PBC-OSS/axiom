@@ -194,9 +194,12 @@ describe('the signature pad’s own fill', () => {
     vi.stubGlobal('matchMedia', () => query);
 
     const host = themedHost('auto');
-    render(<SignatureCapture name="Signature" store={async () => undefined} />, {
-      container: host,
-    });
+    const { unmount } = render(
+      <SignatureCapture name="Signature" store={async () => undefined} />,
+      {
+        container: host,
+      },
+    );
     expect(record.fills.at(-1)).toBe('#ffffff');
 
     // The system turns dark: no attribute changes, only the media query's answer.
@@ -206,6 +209,9 @@ describe('the signature pad’s own fill', () => {
     await waitFor(() => {
       expect(record.fills.at(-1)).toBe('#161618');
     });
+
+    unmount();
+    expect(listeners.size).toBe(0);
   });
 
   it('stops watching the theme once the pad unmounts', async () => {
@@ -214,6 +220,7 @@ describe('the signature pad’s own fill', () => {
       configurable: true,
       value: () => recordingContext(record),
     });
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
     const host = themedHost('dark');
     const { unmount } = render(
       <SignatureCapture name="Signature" store={async () => undefined} />,
@@ -223,6 +230,7 @@ describe('the signature pad’s own fill', () => {
     );
     const beforeUnmount = record.fills.length;
     unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
     // The pad's observer is released with it, so the delivery that follows the change carries no
     // repaint. The barrier rules out a late fill rather than reading the count before delivery.
     await changeScheme(host, () => {

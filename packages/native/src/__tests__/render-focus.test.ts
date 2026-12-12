@@ -1,4 +1,13 @@
+import { AccessibilityInfo } from 'react-native';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInputChain } from '../input-chain.js';
+import {
+  announceUpdate,
+  canFocusView,
+  focusTarget,
+  focusableHandle,
+  movesAccessibilityFocus,
+} from '../render/focus.js';
 
 /**
  * Focus and announcement across React Native's platform boundary.
@@ -15,26 +24,16 @@ const platform = vi.hoisted(() => ({
   announceForAccessibility: vi.fn<(message: string) => void>(),
 }));
 
-// A worker keeps one mock registry across the files it runs when isolation is off, so the mock is
-// registered against a reset module graph and removed in `afterAll`: a later file in the same
-// worker gets the real `react-native`, and this one gets the accessibility bridge it is proving.
-afterAll(() => {
-  vi.doUnmock('react-native');
-  vi.resetModules();
-});
-
-vi.resetModules();
-vi.doMock('react-native', () => ({
+vi.mock('react-native', () => ({
   AccessibilityInfo: {
     sendAccessibilityEvent: platform.sendAccessibilityEvent,
     announceForAccessibility: platform.announceForAccessibility,
   },
 }));
 
-const { AccessibilityInfo } = await import('react-native');
-const { announceUpdate, canFocusView, focusTarget, focusableHandle, movesAccessibilityFocus } =
-  await import('../render/focus.js');
-const { createInputChain } = await import('../input-chain.js');
+afterAll(() => {
+  vi.doUnmock('react-native');
+});
 
 /**
  * A mounted native view, as the renderer hands one back through a host ref.

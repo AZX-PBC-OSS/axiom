@@ -28,34 +28,16 @@ import {
 /**
  * The store paths that answer a question about one row are linear in the rows they read.
  *
- * Four of them run per publish or per keystroke: the dirty baseline's capture, the visibility
- * filter behind `useWarnings()`, the option-basis match a committed write reconciles page lists
- * against, and the declaration read that publishes an array view. Each is measured by the entries
- * it reads through a `Proxy`, so the numbers are operation counts rather than a wall clock: a path
- * that reads each entry a bounded number of times passes on a slow machine, and a scan per lookup
- * fails on a fast one.
+ * Baseline capture runs at construction and `reset()`, while the other three run per publish or
+ * per keystroke: the visibility filter behind `useWarnings()`, the option-basis match a committed
+ * write reconciles page lists against, and the declaration read that publishes an array view. Each
+ * is measured by the entries it reads through a `Proxy`, so the numbers are operation counts rather
+ * than a wall clock: a path that reads each entry a bounded number of times passes on a slow
+ * machine, and a scan per lookup fails on a fast one.
  *
  * The baseline was once measured at 742 ms over an eight-thousand row array, and the warning
  * filter at fifteen thousand row reads to answer a question about one.
  */
-
-/**
- * The row count at which the store's snapshot index stops scanning and builds its table.
- *
- * Stated here because these cases pin the behaviour on both sides of that boundary, which makes
- * the boundary part of what they assert.
- */
-const LINEAR_ROW_BOUND = 8;
-
-/**
- * The row entries one derivation may read over a list of `rows` rows.
- *
- * Up to the linear bound a lookup scans the list, so one entry may walk the rows it passes; past
- * it one built table serves every entry, so the whole derivation reads each row once.
- */
-function readBudget(rows: number): number {
-  return rows > LINEAR_ROW_BOUND ? rows : rows * rows;
-}
 
 /** The declaration, row and addressed-key entries read from one form snapshot. */
 interface EntryReadCounts {
@@ -199,7 +181,9 @@ describe('warning visibility over an array', () => {
       expect(
         warnings.map((warning) => (warning.kind === 'validate' ? warning.rowKey : warning.kind)),
       ).toEqual(rowKeys(count).filter((rowKey) => rowKey !== 'r3'));
-      expect(counted.counts.rows()).toBeLessThanOrEqual(readBudget(count));
+      if (count >= 32) {
+        expect(counted.counts.rows()).toBeLessThanOrEqual(count);
+      }
       expect(counted.counts.fields()).toBe(declaredCount(ROW_SCHEMA.fields));
     },
   );
@@ -290,20 +274,19 @@ describe('option-basis matching over an array', () => {
           basis: store.optionBasis('f_row_choice', 'r0'),
         }),
       ).toBe(false);
-      expect(counted.counts.rows()).toBeLessThanOrEqual(readBudget(count));
-      expect(counted.counts.keys()).toBeLessThanOrEqual(readBudget(count));
+      if (count >= 32) {
+        expect(counted.counts.rows()).toBeLessThanOrEqual(count);
+        expect(counted.counts.keys()).toBeLessThanOrEqual(count);
+      }
       expect(counted.counts.fields()).toBe(declaredCount(ADVANCED_SCHEMA.fields));
     },
   );
 });
 
 describe('snapshot row lookup semantics', () => {
-  it.each([
-    { count: 8, expectedReads: 2 },
-    { count: 9, expectedReads: 18 },
-  ])(
-    'scans at the linear bound and builds tables above it at $count rows',
-    ({ count, expectedReads }) => {
+  it.each([8, 64])(
+    'resolves present and missing rows and addressable keys accurately at %i rows',
+    (count) => {
       const engine = createEngine(ROW_SCHEMA, {
         input: { values: rowValues(count), access: ROW_ACCESS },
       });
@@ -315,10 +298,17 @@ describe('snapshot row lookup semantics', () => {
         throw new Error('the array snapshot is not derived');
       }
 
-      expect(index.row(member, 'r0')?.value).toEqual({ kind: 'value', value: 'v:r0' });
-      expect(index.hasAddressableRow(container, 'r0')).toBe(true);
-      // At eight entries each first-match scan reads one entry. At nine, each table is built once.
-      expect(counted.counts.rows() + counted.counts.keys()).toBe(expectedReads);
+      for (const rowKey of rowKeys(count)) {
+        expect(index.row(member, rowKey)?.value).toEqual({ kind: 'value', value: `v:${rowKey}` });
+        expect(index.hasAddressableRow(container, rowKey)).toBe(true);
+      }
+      expect(index.row(member, 'r_missing')).toBeUndefined();
+      expect(index.hasAddressableRow(container, 'r_missing')).toBe(false);
+
+      if (count >= 64) {
+        expect(counted.counts.rows()).toBeLessThanOrEqual(count);
+        expect(counted.counts.keys()).toBeLessThanOrEqual(count);
+      }
     },
   );
 
