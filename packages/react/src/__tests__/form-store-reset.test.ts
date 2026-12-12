@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AxiomError, createCancellationPort, createEngine } from '@azx-pbc/axiom-runtime';
 import type { AccessEntry, CompiledSchema, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
@@ -30,6 +30,46 @@ const SCHEMA: CompiledSchema = {
 const ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_secret', access: 'read_write' }];
 
 const SENTINEL = 'SENTINEL-WRITE-ONLY-RESET';
+
+/**
+ * An artifact whose two advisory rules read host-supplied limits, so the same record states other
+ * warnings under other limits: the shape a preview with a moved context derives.
+ */
+const WARNING_SCHEMA: CompiledSchema = {
+  schemaId: 'react_form_store_reset_warnings',
+  schemaVersion: 1,
+  exprVersion: 1,
+  context: {
+    roots: [
+      { path: 'soft', primitive: 'decimal', nullability: 'required' },
+      { path: 'hard', primitive: 'decimal', nullability: 'required' },
+    ],
+  },
+  fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
+  rules: [
+    {
+      ruleId: 'r_amount_soft',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_amount',
+      severity: 'warn',
+      evaluateOn: 'client',
+      messageKey: 'validate.amount_soft',
+      expr: {
+        kind: 'compare',
+        op: '<=',
+        args: [
+          { kind: 'path', path: 'f_amount' },
+          { kind: 'path', path: 'context.soft' },
+        ],
+      },
+    },
+  ],
+};
+
+const WARNING_ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_amount', access: 'read_write' }];
+const WARNING_LIMITS: Readonly<Record<string, unknown>> = { soft: '5', hard: '100' };
+const WARNING_VALUES: Readonly<Record<string, WireValue>> = { f_amount: '20' };
 
 describe('FormStore.reset', () => {
   it('drops every per-binding cache, so no typed value survives the session', () => {
@@ -66,6 +106,56 @@ describe('FormStore.reset', () => {
     // A fresh read derives from the record, never from the session that held the sentinel.
     expect(JSON.stringify(store.getFieldProps('f_secret'))).not.toContain(SENTINEL);
     expect(store.getFieldProps('f_secret').value).toBe('opening');
+  });
+
+  it('keeps a layout subscription live across the reset and re-derives its views from the new session', () => {
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        access: ADVANCED_ACCESS,
+      },
+      'test',
+    );
+    let notified = 0;
+    const release = store.subscribeLayout(() => {
+      notified += 1;
+    });
+
+    const views = store.layoutViews(undefined);
+    store.reset();
+
+    // The mounted consumer keeps its registration across the reset and hears the new session.
+    expect(notified).toBe(1);
+    expect(store.layoutViews(undefined)).not.toBe(views);
+    store.handle().setValue('f_line', '7');
+    expect(notified).toBe(2);
+
+    release();
+    store.handle().setValue('f_line', '8');
+    expect(notified).toBe(2);
+  });
+
+  it('re-derives warnings after the reset without announcing the list a live region already holds', () => {
+    const store = new FormStore(
+      {
+        compiled: WARNING_SCHEMA,
+        initialValues: WARNING_VALUES,
+        access: WARNING_ACCESS,
+        context: WARNING_LIMITS,
+      },
+      'test',
+    );
+    const listener = vi.fn();
+    store.subscribeWarnings(listener);
+    const warnings = store.getWarnings();
+    expect(warnings).toHaveLength(1);
+
+    store.reset();
+
+    // The rebuild states the same warning, so the identity a live region holds is kept.
+    expect(store.getWarnings()).toBe(warnings);
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('keeps a top-level control mounted across the reset and mints its rows anew', () => {

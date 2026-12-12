@@ -11,7 +11,6 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
-  CompiledSchema,
   EngineFieldDeps,
   EngineFieldState,
   EngineOperation,
@@ -20,7 +19,6 @@ import type {
   ExplainFieldOptions,
   FieldRef,
   FormBlocker,
-  FormFieldState,
   IdFactory,
   LastPass,
   LayoutNodeView,
@@ -35,6 +33,8 @@ import type {
 import type { FieldError } from './field-error.js';
 import type { FieldProps, PublishedFieldProps } from './field-props.js';
 import { bindingKey, bindingRef } from './store/bindings.js';
+import { createSessionChrome } from './store/chrome.js';
+import type { SessionChrome } from './store/chrome.js';
 import type { BindingWriters, DisplayOptions, MaskedDisplay } from './store/derive.js';
 import { sameFieldErrors } from './store/derive.js';
 import { fieldFacts, fieldFactsOf, validateInitialValues } from './store/fields.js';
@@ -43,8 +43,8 @@ import { bindingErrors } from './store/errors.js';
 import { buildFormSummary, sameFormSummary } from './store/form-channel.js';
 import type { FormSummary } from './store/form-channel.js';
 import type { MissingMessageArgumentHandler } from './store/messages.js';
-import { deriveFormWarnings, sameFormWarnings } from './store/warnings.js';
-import type { FormWarning } from './store/warnings.js';
+import { createWarningsChannel } from './store/warnings.js';
+import type { CommittedWarningsReader, FormWarning, WarningsChannel } from './store/warnings.js';
 import { DEFAULT_POLICY, errorKey, incompleteRulesOf, sameIdSet } from './store/visibility.js';
 import type { BindingVisibility } from './store/visibility.js';
 import { isWireArray } from './store/wire-value.js';
@@ -55,21 +55,13 @@ import {
   sameInputs,
   sameOverrides,
 } from './store/inputs.js';
-import { gateViewOf, sameGateView } from './store/gates.js';
 import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
 import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
 import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
-import {
-  findLayoutNode,
-  findLayoutSection,
-  layoutSliceOf,
-  sameLayoutSlice,
-  sameLayoutViews,
-} from './store/layout.js';
 import type { LayoutSlice } from './store/layout.js';
-import { createFormStateIndex, fieldsByIdOf } from './store/form-state-index.js';
+import { createFormStateIndex } from './store/form-state-index.js';
 import type { FormStateIndex } from './store/form-state-index.js';
 import { createOptionLifecycle } from './store/option-lifecycle.js';
 import type { OptionLifecycle } from './store/option-lifecycle.js';
@@ -88,7 +80,7 @@ import type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals
 import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
 import { heldValuesOf, SessionView } from './store/view.js';
 import { declarationFor, itemDeclarationFor, RowBound, writeRefusalError } from './store/writes.js';
-import { compiledPresentation, previewPresentation, sessionSourceOf } from './session-source.js';
+import { sessionSourceOf } from './session-source.js';
 import type { SessionMount, SessionPresentation, SessionSource } from './session-source.js';
 import type {
   SessionCandidate,
@@ -98,7 +90,6 @@ import type {
   SessionFormState,
   SessionReport,
 } from './session-engine.js';
-import type { PreviewFormSource } from './preview.js';
 import type { ValueDisplay } from './render/value-text.js';
 
 export type { FieldProps, PublishedFieldProps } from './field-props.js';
@@ -433,7 +424,12 @@ export class FormStore {
   /** Last published effective visibility per subscribed binding key, so only flips notify. */
   private readonly publishedVisible = new Map<string, boolean>();
   private readonly formSubscriptions = new Set<() => void>();
-  private readonly warningSubscriptions = new Set<() => void>();
+  /** The presentation-keyed chrome channel: words, layout, gates and the layout subscriptions. */
+  private readonly chrome: SessionChrome;
+  /** The change-only warnings channel and the caches behind it. */
+  private readonly warningsChannel: WarningsChannel;
+  /** Reads the committed session's warnings, for the channel's subscribe and publish. */
+  private readonly committedWarnings: CommittedWarningsReader = () => this.warningsOf(this.session);
   private readonly snapshots = new FieldSnapshots();
   private readonly watched = new ValueSnapshots();
   private readonly writers = new RowBound<BindingWriters>();
@@ -442,38 +438,6 @@ export class FormStore {
   private readonly arrayWriters = new ArrayWriters();
   private readonly optionPages: OptionPages;
   private readonly optionLifecycle: OptionLifecycle;
-  /**
-   * The last chrome pass one committed state and one presentation evaluated.
-   *
-   * Two identities, not one: a locale switch keeps the engine and its derived state while it
-   * replaces the words and the layout apology, so a cache keyed by the form alone would repaint
-   * the chrome in the language the session just stopped showing.
-   */
-  private layoutCache:
-    | {
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly views: readonly LayoutNodeView[];
-      }
-    | undefined;
-  /** The declaration index shared by reads of one form, keyed by that form's identity. */
-  private fieldIndex:
-    | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
-    | undefined;
-  /**
-   * One slice per layout node and section id, per presentation the session has painted with.
-   *
-   * The keys are artifact identifiers, so the map is bounded by the artifact's chrome rather than
-   * by a session; the group is the one presentation whose words those slices state, so a locale
-   * switch starts a fresh group instead of reusing text the session no longer shows.
-   */
-  private sliceMemo: {
-    readonly presentation: SessionPresentation;
-    readonly slices: Map<string, LayoutSlice>;
-  };
-  /** One view per declared gate id: bounded by the artifact, like `sliceMemo`. */
-  private readonly gateMemo = new Map<string, GateView>();
-  private readonly layoutSubscriptions = new Set<() => void>();
   private readonly view = new SessionView();
   /** One structurally-shared visibility answer per binding, so unchanged facts keep its identity. */
   private readonly visibilityMemo = new Map<string, VisibilityEntry>();
@@ -490,13 +454,6 @@ export class FormStore {
   /** The last paint list each binding stated, reused while the same failures hold. */
   private readonly announceMemo = new Map<string, readonly FieldError[]>();
   private session: Session;
-  /** The presentation derived for one mount object, so a repeated render reuses its identity. */
-  private presentationMemo:
-    | {
-        readonly mount: CompiledSchema | PreviewFormSource;
-        readonly presentation: SessionPresentation;
-      }
-    | undefined;
   private previewed: FormCandidate | undefined;
   /** The unresolved inputs `previewed` was derived from, so StrictMode replays reuse it. */
   private previewedBaseInputs: SessionInputs | undefined;
@@ -531,22 +488,6 @@ export class FormStore {
   private inFlight: Promise<void> | null = null;
   private mounted = true;
   private published: FormSummary | undefined;
-  private publishedWarnings: readonly FormWarning[] | undefined;
-  private warningsCache:
-    | {
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly warnings: readonly FormWarning[];
-      }
-    | undefined;
-  private candidateWarningsCache:
-    | {
-        readonly owner: FormCandidate;
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly warnings: readonly FormWarning[];
-      }
-    | undefined;
   private summary: SummaryCache | undefined;
   private candidateSummary:
     | { readonly owner: FormCandidate; readonly cache: SummaryCache }
@@ -626,12 +567,13 @@ export class FormStore {
   constructor(config: FormStoreConfig, idPrefix: string) {
     this.idPrefix = idPrefix;
     this.source = sessionSourceOf(config);
+    this.facts = fieldFacts(this.source.fields);
+    this.chrome = createSessionChrome({ source: this.source, facts: this.facts });
+    this.warningsChannel = createWarningsChannel();
     // One derivation for the opening, memoised for the mount it names: the first render hands
     // back this same presentation, so the session adopts nothing and publishes nothing until the
     // host actually recompiles its draft.
-    const presentation = this.presentationOf(config);
-    this.sliceMemo = { presentation, slices: new Map() };
-    this.facts = fieldFacts(this.source.fields);
+    const presentation = this.chrome.presentationOf(config);
     this.arrayDeclarations = arrayDeclarationsOf(this.facts);
     this.membersByArray = membersByArrayOf(this.facts);
     this.ruleReads = this.source.ruleReads;
@@ -778,13 +720,7 @@ export class FormStore {
 
   /** Registers `listener` on the change-only warnings channel; the returned release is idempotent. */
   subscribeWarnings(listener: () => void): () => void {
-    if (this.warningSubscriptions.size === 0 && this.publishedWarnings === undefined) {
-      this.publishedWarnings = this.warningsOf(this.session);
-    }
-    this.warningSubscriptions.add(listener);
-    return (): void => {
-      this.warningSubscriptions.delete(listener);
-    };
+    return this.warningsChannel.subscribe(listener, this.committedWarnings);
   }
 
   /**
@@ -897,7 +833,8 @@ export class FormStore {
   ): FormCandidate {
     const baseInputs = this.effective(overrides);
     const shown = display ?? this.session.display;
-    const painted = mount === undefined ? this.session.presentation : this.presentationOf(mount);
+    const painted =
+      mount === undefined ? this.session.presentation : this.chrome.presentationOf(mount);
     if (
       this.previewed !== undefined &&
       this.previewedBaseInputs !== undefined &&
@@ -979,14 +916,7 @@ export class FormStore {
       this.summary = cache.pendingProposal === this.pendingProposal ? cache : undefined;
       this.candidateSummary = undefined;
     }
-    if (this.candidateWarningsCache?.owner === candidate) {
-      this.warningsCache = {
-        form: this.candidateWarningsCache.form,
-        presentation: this.candidateWarningsCache.presentation,
-        warnings: this.candidateWarningsCache.warnings,
-      };
-      this.candidateWarningsCache = undefined;
-    }
+    this.warningsChannel.adoptCandidate(candidate);
     const committedEngine = candidate.engine;
     const committedInputs =
       candidate.engine !== previousEngine
@@ -997,9 +927,9 @@ export class FormStore {
       !sameInputs(committedInputs, previousInputs) ||
       !sameDisplay(candidate.display, this.session.display) ||
       candidate.presentation !== this.session.presentation;
-    // Both chrome caches are keyed by the presentation they state, so a locale switch is a miss
-    // rather than a stale hit: the render that derived this candidate already painted through
-    // its own presentation, and the next reader finds that entry or rebuilds it.
+    // The chrome channel's caches are keyed by the presentation they state, so a locale switch is
+    // a miss rather than a stale hit: the render that derived this candidate already painted
+    // through its own presentation, and the next reader finds that entry or rebuilds it.
     this.session = {
       engine: committedEngine,
       inputs: committedInputs,
@@ -1092,7 +1022,7 @@ export class FormStore {
     });
     this.publishForm();
     this.publishWarnings();
-    for (const listener of [...this.layoutSubscriptions]) listener();
+    this.chrome.publishLayout();
     this.publishOptionBasis();
     // The counts belong to the pass this publish delivered. A publish that ran no pass — a
     // blur, a summary-only change, a reconfigure — reports none rather than repeating the
@@ -1252,12 +1182,8 @@ export class FormStore {
     this.arrays.clear();
     this.visibilityMemo.clear();
     this.publishedVisible.clear();
-    this.sliceMemo.slices.clear();
-    this.gateMemo.clear();
-    this.layoutCache = undefined;
-    this.fieldIndex = undefined;
-    this.warningsCache = undefined;
-    this.candidateWarningsCache = undefined;
+    this.chrome.clearDerived();
+    this.warningsChannel.clearDerived();
   }
 
   /** The stable write callback for one binding; the same function on every call. */
@@ -1423,43 +1349,17 @@ export class FormStore {
 
   /** The layout chrome committed state renders, or the candidate's when it is current. */
   layoutViews(candidate: FormCandidate | undefined): readonly LayoutNodeView[] {
-    const session = this.sessionFor(candidate);
-    const form = session.engine.getFormState();
-    if (this.layoutCache?.form === form && this.layoutCache.presentation === session.presentation)
-      return this.layoutCache.views;
-    const input = evaluationInputOf(
-      session.inputs,
-      session.engine.values(),
-      session.engine.sessionWrites(),
-    );
-    const views = session.presentation.evaluateLayout(input, session.inputs.env);
-    const previous = this.layoutCache?.views;
-    // An edit that moves no chrome keeps the array a `useLayout` consumer already rendered.
-    const chosen = previous !== undefined && sameLayoutViews(previous, views) ? previous : views;
-    this.layoutCache = { form, presentation: session.presentation, views: chosen };
-    return chosen;
+    return this.chrome.layoutViews(this.sessionFor(candidate));
   }
 
   /** One layout node's slice, by the node id the artifact states. */
   layoutNode(candidate: FormCandidate | undefined, nodeId: string): LayoutSlice {
-    const node = findLayoutNode(this.layoutViews(candidate), nodeId);
-    if (node === undefined) {
-      throw new Error(
-        `@azx-pbc/axiom-react: layout node ${JSON.stringify(nodeId)} is not declared by schema ${this.source.schemaId}`,
-      );
-    }
-    return this.layoutSliceOf(candidate, `node\u0000${nodeId}`, node);
+    return this.chrome.layoutNode(this.sessionFor(candidate), nodeId);
   }
 
   /** One layout section's slice, by the anchor its `sectionId` states. */
   layoutSection(candidate: FormCandidate | undefined, sectionId: string): LayoutSlice {
-    const node = findLayoutSection(this.layoutViews(candidate), sectionId);
-    if (node === undefined) {
-      throw new Error(
-        `@azx-pbc/axiom-react: layout section ${JSON.stringify(sectionId)} is not declared by schema ${this.source.schemaId}`,
-      );
-    }
-    return this.layoutSliceOf(candidate, `section\u0000${sectionId}`, node);
+    return this.chrome.layoutSection(this.sessionFor(candidate), sectionId);
   }
 
   /**
@@ -1471,31 +1371,17 @@ export class FormStore {
    * keeps the shared cursor off a page no move can leave.
    */
   declaresStep(stepId: string | undefined): boolean {
-    if (stepId === undefined) return false;
-    return this.layoutViews(undefined).some(
-      (node) => node.kind === 'wizard' && node.children.some((step) => step.stepId === stepId),
-    );
+    return this.chrome.declaresStep(this.session, stepId);
   }
 
   /** One gate's state: the named one, or the artifact's primary gate when none is named. */
   gateView(candidate: FormCandidate | undefined, gateId: string | undefined): GateView | undefined {
-    const named = gateId ?? this.source.primaryGateId;
-    if (named === undefined) return undefined;
-    const form = this.sessionFor(candidate).engine.getFormState();
-    const next = gateViewOf(this.source, form, gateId);
-    if (next === undefined) return undefined;
-    const previous = this.gateMemo.get(named);
-    if (previous !== undefined && sameGateView(previous, next)) return previous;
-    this.gateMemo.set(named, next);
-    return next;
+    return this.chrome.gateView(this.sessionFor(candidate), gateId);
   }
 
   /** Registers a listener for every publish that may move chrome; the release is idempotent. */
   subscribeLayout(listener: () => void): () => void {
-    this.layoutSubscriptions.add(listener);
-    return (): void => {
-      this.layoutSubscriptions.delete(listener);
-    };
+    return this.chrome.subscribeLayout(listener);
   }
 
   /**
@@ -1539,7 +1425,7 @@ export class FormStore {
     engine: SessionEngine,
     fieldId: string,
   ): readonly (string | number)[] | undefined {
-    return this.fieldsById(engine.getFormState()).get(fieldId)?.addressableRows;
+    return this.chrome.fieldsById(engine.getFormState()).get(fieldId)?.addressableRows;
   }
 
   /**
@@ -1599,71 +1485,6 @@ export class FormStore {
     // A replaced list moved or removed the rows a refusal was about.
     this.view.clearRefusals();
     this.snapshotChanged();
-  }
-
-  /**
-   * The presentation one mount states, derived once per mount object.
-   *
-   * A host recompiles its draft for another request and hands over a new handle: the words and
-   * the layout apology are that handle's, while the behaviour `sameMount` checked is unchanged.
-   * Deriving per handle rather than per render keeps the answer identity-stable, so a render that
-   * names the same handle again adopts nothing and publishes nothing.
-   */
-  private presentationOf(mount: SessionMount): SessionPresentation {
-    const key = 'preview' in mount ? mount.preview : mount.compiled;
-    if (this.presentationMemo?.mount === key) return this.presentationMemo.presentation;
-    const presentation =
-      'preview' in mount
-        ? previewPresentation(mount.preview)
-        : compiledPresentation(mount.compiled);
-    this.presentationMemo = { mount: key, presentation };
-    return presentation;
-  }
-
-  /** The slice map one presentation paints into, replaced when the session starts painting anew. */
-  private slicesFor(presentation: SessionPresentation): Map<string, LayoutSlice> {
-    if (this.sliceMemo.presentation === presentation) return this.sliceMemo.slices;
-    this.sliceMemo = { presentation, slices: new Map() };
-    return this.sliceMemo.slices;
-  }
-
-  /** One node's slice, reusing the previous object while every fact it states holds. */
-  private layoutSliceOf(
-    candidate: FormCandidate | undefined,
-    key: string,
-    node: LayoutNodeView,
-  ): LayoutSlice {
-    const session = this.sessionFor(candidate);
-    const form = session.engine.getFormState();
-    const next = layoutSliceOf(
-      node,
-      session.presentation,
-      session.engine,
-      form,
-      this.facts,
-      this.fieldsById(form),
-      session.display.onMissingArgument,
-    );
-    const slices = this.slicesFor(session.presentation);
-    const previous = slices.get(key);
-    if (previous !== undefined && sameLayoutSlice(previous, next)) return previous;
-    slices.set(key, next);
-    return next;
-  }
-
-  /**
-   * The declaration list indexed by field, shared by every read one publish makes of its form.
-   *
-   * A slice needs the `SessionFormState` entry of each field it places and an array view needs
-   * the rows its container addresses, so indexing once per form keeps a host that reads many of
-   * them from paying one pass per read.
-   */
-  private fieldsById(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
-    const cached = this.fieldIndex;
-    if (cached !== undefined && cached.form === form) return cached.byId;
-    const byId = fieldsByIdOf(form);
-    this.fieldIndex = { form, byId };
-    return byId;
   }
 
   /** The session a read answers from: the candidate while it is current, else committed state. */
@@ -2812,7 +2633,7 @@ export class FormStore {
   ): boolean {
     fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     if (rowKey === undefined) {
-      const field = this.fieldsById(session.engine.getFormState()).get(fieldId);
+      const field = this.chrome.fieldsById(session.engine.getFormState()).get(fieldId);
       if (field !== undefined) return field.visible;
     }
     return this.engineStateOf(session, fieldId, rowKey).visible;
@@ -3409,42 +3230,14 @@ export class FormStore {
 
   private warningsOf(session: Session): readonly FormWarning[] {
     const form = session.engine.getFormState();
-    const committed = session === this.session;
-    const cached = committed
-      ? this.warningsCache
-      : this.candidateWarningsCache?.owner === session.candidate
-        ? this.candidateWarningsCache
-        : undefined;
-    if (
-      cached !== undefined &&
-      cached.form === form &&
-      cached.presentation === session.presentation
-    ) {
-      return cached.warnings;
-    }
-    const built = deriveFormWarnings(form, session.presentation, this.fieldsById(form));
-    const previous =
-      cached?.warnings ?? (committed ? this.publishedWarnings : this.warningsCache?.warnings);
-    const warnings = previous !== undefined && sameFormWarnings(previous, built) ? previous : built;
-    if (committed) {
-      this.warningsCache = { form, presentation: session.presentation, warnings };
-    } else {
-      this.candidateWarningsCache = {
-        owner: session.candidate,
-        form,
-        presentation: session.presentation,
-        warnings,
-      };
-    }
-    return warnings;
+    const byId = this.chrome.fieldsById(form);
+    return session === this.session
+      ? this.warningsChannel.read(form, session.presentation, byId)
+      : this.warningsChannel.read(form, session.presentation, byId, session.candidate);
   }
 
   private publishWarnings(): void {
-    if (this.warningSubscriptions.size === 0) return;
-    const warnings = this.warningsOf(this.session);
-    if (this.publishedWarnings !== undefined && warnings === this.publishedWarnings) return;
-    this.publishedWarnings = warnings;
-    for (const listener of [...this.warningSubscriptions]) listener();
+    this.warningsChannel.publish(this.committedWarnings);
   }
 
   /**
