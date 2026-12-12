@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.20](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.19...v0.0.20) (2026-12-12)
+
+
+### Fixed
+
+* **mobile-rn-expo:** flush PressResponder passive effect before pressing re-enabled controls ([#99](https://github.com/AZX-PBC-OSS/axiom/issues/99)) ([86e7ae5](https://github.com/AZX-PBC-OSS/axiom/commit/86e7ae57141ac5cc2d66e185e1157b7586c8513c))
+
 ## [0.0.19](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.18...v0.0.19) (2026-12-12)
 
 
