@@ -7,9 +7,9 @@
  * the runtime its scanner, and 28 lines of UTF-16 arithmetic are not worth widening a published
  * semver surface for.
  *
- * Co-owned mirror of `packages/compiler/src/ingest/utf8.ts`: keep byte tiers, surrogate handling,
- * and 1-based crossing offsets identical across both files so the compiler and runtime enforce the
- * same UTF-8 bounds.
+ * Co-owned mirror of the compiler's `ingest/utf8.ts` scanner: keep byte tiers, surrogate handling,
+ * and 1-based crossing offsets identical across both modules so the compiler and runtime enforce
+ * the same UTF-8 bounds.
  */
 
 /**
