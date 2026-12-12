@@ -315,6 +315,29 @@ function openBlocked(values: Readonly<Record<string, WireValue>> = {}): FormStor
   );
 }
 
+describe('submission deduplication', () => {
+  it('shares the active attempt with a submit started by its invalid handler', async () => {
+    const store = openBlocked();
+    let first: Promise<void> | undefined;
+    let nested: Promise<void> | undefined;
+    let invalidCalls = 0;
+    const onInvalid = (): void => {
+      invalidCalls += 1;
+      if (invalidCalls === 1) {
+        nested = store.handle().handleSubmit(() => undefined, onInvalid);
+      }
+    };
+
+    first = store.handle().handleSubmit(() => undefined, onInvalid);
+    await first;
+    await nested;
+
+    expect(nested).toBe(first);
+    expect(invalidCalls).toBe(1);
+    expect(store.getFormSummary().submitCount).toBe(1);
+  });
+});
+
 describe('the refused-verdict announcement', () => {
   it('states nothing until a submit is refused, and states each repeated refusal afresh', async () => {
     const store = openBlocked();

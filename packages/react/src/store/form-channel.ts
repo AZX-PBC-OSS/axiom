@@ -18,6 +18,7 @@ import {
   sameSuggestions,
   sameWireParams,
 } from './derive.js';
+import type { SubmissionState } from './submit.js';
 import type { ShowErrorsPolicy } from './visibility.js';
 import { ruleBlockComplete, visibleErrorsOf } from './visibility.js';
 import type { BindingVisibility } from './visibility.js';
@@ -186,12 +187,8 @@ export interface FormChannelInput {
   readonly form: SessionFormState;
   readonly facts: ReadonlyMap<string, FieldFacts>;
   readonly view: SessionView;
-  readonly submitCount: number;
-  readonly isSubmitting: boolean;
-  readonly submitSucceeded: boolean;
-  /** Whether the session is announcing a refused submit, and how many it has stated. */
-  readonly verdictStated: boolean;
-  readonly verdictSequence: number;
+  /** The session's submission facts, owned by the store's submission lifecycle. */
+  readonly submission: SubmissionState;
   /** The host's reveal policy: which decided failures are painted now. */
   readonly reveal: ShowErrorsPolicy;
   /** Every rule's declared reads, for the incomplete-operand question. */
@@ -213,7 +210,7 @@ export interface FormChannelInput {
  * an array has no bindable value of its own, so its rows answer instead.
  */
 export function buildFormSummary(input: FormChannelInput): FormSummary {
-  const submitted = input.submitCount > 0;
+  const submitted = input.submission.submitCount > 0;
   const walk = walkBindings(input, submitted);
   const errors = [...walk.errors];
   const visibleErrors = [...walk.visibleErrors];
@@ -283,11 +280,11 @@ export function buildFormSummary(input: FormChannelInput): FormSummary {
     touchedFields: Object.freeze(walk.touchedFields),
     isValid: !errors.some((error) => error.blocking) && !unprojectedFailure,
     isSubmitted: submitted,
-    isSubmitting: input.isSubmitting,
-    isSubmitSuccessful: input.submitSucceeded,
-    submitCount: input.submitCount,
-    verdictStated: input.verdictStated,
-    verdictSequence: input.verdictSequence,
+    isSubmitting: input.submission.isSubmitting,
+    isSubmitSuccessful: input.submission.submitSucceeded,
+    submitCount: input.submission.submitCount,
+    verdictStated: input.submission.verdictStated,
+    verdictSequence: input.submission.verdictSequence,
     errors: Object.freeze(errors),
     visibleBlockingErrors: Object.freeze(visibleErrors),
     visibleBlockers: Object.freeze(visibleBlockers),

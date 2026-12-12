@@ -215,7 +215,7 @@ interface CandidateWarningCache extends WarningCache {
  * this module clear of the store's candidate shape. An abandoned render's identity is simply
  * never adopted.
  */
-export type CandidateRenderOwner = object;
+type CandidateRenderOwner = object;
 
 /**
  * The change-only warnings channel of one session.

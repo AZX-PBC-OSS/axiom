@@ -27,6 +27,9 @@ export const DEFAULT_POLICY: ShowErrorsPolicy = 'touched';
 /** The empty set every binding without a missing operand shares, so identity is stable. */
 const EMPTY: ReadonlySet<string> = Object.freeze(new Set<string>());
 
+/** The empty set every binding that has painted no failure shares. */
+const EMPTY_REVEALED: ReadonlySet<string> = Object.freeze(new Set<string>());
+
 /**
  * What one binding's visibility derivation needs besides the engine's own state.
  *
@@ -177,7 +180,7 @@ export function showsErrorOf(visible: readonly FieldError[]): boolean {
  * never a question for the user, and a read this derivation cannot address (a row member read
  * by a field-scope rule) is not treated as missing rather than guessed at.
  */
-export function incompleteRulesOf(
+function incompleteRulesOf(
   engine: SessionEngine,
   facts: ReadonlyMap<string, FieldFacts>,
   ruleReads: ReadonlyMap<string, readonly FieldRef[]>,
@@ -275,9 +278,192 @@ function isEmptyValue(state: EngineFieldState): boolean {
 }
 
 /** Whether one set of rule ids states the same members as another. */
-export function sameIdSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+function sameIdSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
   if (left === right) return true;
   if (left.size !== right.size) return false;
   for (const value of left) if (!right.has(value)) return false;
   return true;
+}
+
+/**
+ * What one visibility derivation reads besides the binding's own engine state.
+ *
+ * The facts and the rule read sets are the artifact's, fixed for the session. The answered
+ * predicate is the session's visit history, read live because it moves on every blur and every
+ * deliberate write.
+ */
+export interface VisibilityMemoConfig {
+  readonly facts: ReadonlyMap<string, FieldFacts>;
+  readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
+  /** Whether the user has supplied this binding: a blur, or a deliberate write. */
+  readonly isAnswered: (key: string) => boolean;
+}
+
+/** One binding's memoised visibility answer and the facts it was derived from. */
+interface VisibilityEntry {
+  readonly state: EngineFieldState;
+  readonly incompleteRules: ReadonlySet<string>;
+  readonly revealedErrors: ReadonlySet<string>;
+  readonly visibility: BindingVisibility;
+}
+
+/**
+ * Every binding's visibility answer, structurally shared while the facts it states hold.
+ */
+export interface VisibilityMemo {
+  /**
+   * One binding's answer, reused while its state, its painted failures and its missing operands
+   * all say the same thing.
+   *
+   * The incomplete-rule set is derived from the current state of every field the binding's rules
+   * read, so a write to a sibling can change it without replacing this binding's engine state.
+   * The memo therefore compares the sets by value and reuses the previous object, which keeps a
+   * publish from re-deriving props whose painted answer did not move.
+   */
+  read(
+    engine: SessionEngine,
+    state: EngineFieldState,
+    fieldId: string,
+    rowKey: string | number | undefined,
+    revealedErrors: ReadonlySet<string>,
+  ): BindingVisibility;
+  /** Drops one binding's answer, for an address a rename or a removal left behind. */
+  delete(key: string): void;
+  /** Drops every answer, for a session that just ended. */
+  clear(): void;
+}
+
+/** Opens the visibility memo of one session. */
+export function createVisibilityMemo(config: VisibilityMemoConfig): VisibilityMemo {
+  const { facts, ruleReads, isAnswered } = config;
+  const entries = new Map<string, VisibilityEntry>();
+
+  function read(
+    engine: SessionEngine,
+    state: EngineFieldState,
+    fieldId: string,
+    rowKey: string | number | undefined,
+    revealedErrors: ReadonlySet<string>,
+  ): BindingVisibility {
+    const key = bindingKey(fieldId, rowKey);
+    const incompleteRules = incompleteRulesOf(engine, facts, ruleReads, state, rowKey, isAnswered);
+    const cached = entries.get(key);
+    if (
+      cached !== undefined &&
+      cached.state === state &&
+      cached.revealedErrors === revealedErrors &&
+      sameIdSet(cached.incompleteRules, incompleteRules)
+    ) {
+      return cached.visibility;
+    }
+    const visibility: BindingVisibility = Object.freeze({
+      // Reuse the cached set when its members are equal, so the memo's own identity comparison
+      // can succeed on the next derivation.
+      incompleteRules:
+        cached !== undefined && sameIdSet(cached.incompleteRules, incompleteRules)
+          ? cached.incompleteRules
+          : Object.freeze(incompleteRules),
+      revealedErrors,
+    });
+    entries.set(key, {
+      state,
+      incompleteRules: visibility.incompleteRules,
+      revealedErrors,
+      visibility,
+    });
+    return visibility;
+  }
+
+  function del(key: string): void {
+    entries.delete(key);
+  }
+
+  function clear(): void {
+    entries.clear();
+  }
+
+  return { read, delete: del, clear };
+}
+
+/**
+ * The per-binding session facts a reveal reconciliation reads.
+ *
+ * It is `SessionView`'s reveal surface stated structurally, so this module owns the reconciliation
+ * without importing the view that owns the facts, and without the view importing it back.
+ */
+interface RevealView {
+  /**
+   * The bindings a reconciliation must revisit: everything the user has answered and everything
+   * already painted. A binding outside both sets cannot start painting a failure without one of
+   * those facts changing first.
+   */
+  revealCandidates(): readonly { readonly key: string; readonly ref: FieldRef }[];
+  /** The failures one binding has already painted, or the shared empty set. */
+  revealedOf(key: string): ReadonlySet<string>;
+  /** One binding's session facts, the `touched` answer among them. */
+  viewFor(key: string, submitted: boolean): BindingView;
+  /** Replaces one binding's painted-failure set, keeping its identity while its members hold. */
+  setRevealed(ref: FieldRef, keys: ReadonlySet<string>): void;
+}
+
+/** Everything one reveal reconciliation reads. */
+export interface RevealReconciliation {
+  readonly engine: SessionEngine;
+  readonly memo: VisibilityMemo;
+  readonly reveal: RevealView;
+  /** The session's reveal policy. Only `touched` latches a failure the user has seen. */
+  readonly policy: ShowErrorsPolicy;
+  /** Whether a submit has been attempted in this session. */
+  readonly submitted: boolean;
+}
+
+/**
+ * Brings the sticky reveal sets in line with committed state.
+ *
+ * A failure that is still true keeps its key even when the operand question that would decide
+ * whether to paint it changed: a sentence the user has already seen must not flicker away. A
+ * failure that is no longer true loses its key, so a later, different failure is judged by the
+ * policy afresh rather than inheriting the old paint. The other policies paint from the current
+ * state alone and hold no history this could reconcile.
+ */
+export function reconcileReveal(input: RevealReconciliation): void {
+  if (input.policy !== 'touched') return;
+  const { engine, memo, reveal, submitted } = input;
+  for (const { key, ref } of reveal.revealCandidates()) {
+    let state: EngineFieldState;
+    try {
+      state = engine.getField(ref.fieldId, ref.rowKey);
+    } catch {
+      // The row was removed by the commit this publish is delivering. Its registration is
+      // retired by the publish loop, and a row that returns is a new row with no history.
+      reveal.setRevealed(ref, EMPTY_REVEALED);
+      continue;
+    }
+    const current = bindingErrors(state).errors;
+    const previous = reveal.revealedOf(key);
+    const next = new Set<string>();
+    if (state.visible) {
+      const view = reveal.viewFor(key, submitted);
+      const visibility = memo.read(engine, state, ref.fieldId, ref.rowKey, previous);
+      for (const error of current) {
+        // Only a blocking failure is something the session latches: a warning is painted
+        // whenever it exists and needs no history, and access diagnostics are not failures.
+        if (!error.blocking) continue;
+        const failureKey = errorKey(error);
+        // A key that survives is sticky: the failure is still true even if its operands no
+        // longer make it answerable.
+        if (previous.has(failureKey)) {
+          next.add(failureKey);
+          continue;
+        }
+        // A new failure is painted only once the policy lets it be: the binding has been
+        // visited and every operand the rule reads has been supplied.
+        const undecided =
+          error.kind === 'validate' &&
+          (error.status !== 'FAIL' || visibility.incompleteRules.has(error.ruleId));
+        if (view.touched && !undecided) next.add(failureKey);
+      }
+    }
+    reveal.setRevealed(ref, next);
+  }
 }

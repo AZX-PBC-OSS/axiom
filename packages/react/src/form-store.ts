@@ -39,14 +39,13 @@ import type { BindingWriters, DisplayOptions, MaskedDisplay } from './store/deri
 import { sameFieldErrors } from './store/derive.js';
 import { fieldFacts, fieldFactsOf, validateInitialValues } from './store/fields.js';
 import type { FieldFacts } from './store/fields.js';
-import { bindingErrors } from './store/errors.js';
 import { buildFormSummary, sameFormSummary } from './store/form-channel.js';
 import type { FormSummary } from './store/form-channel.js';
 import type { MissingMessageArgumentHandler } from './store/messages.js';
 import { createWarningsChannel } from './store/warnings.js';
 import type { CommittedWarningsReader, FormWarning, WarningsChannel } from './store/warnings.js';
-import { DEFAULT_POLICY, errorKey, incompleteRulesOf, sameIdSet } from './store/visibility.js';
-import type { BindingVisibility } from './store/visibility.js';
+import { DEFAULT_POLICY, createVisibilityMemo, reconcileReveal } from './store/visibility.js';
+import type { VisibilityMemo } from './store/visibility.js';
 import { isWireArray } from './store/wire-value.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionInputs } from './store/inputs.js';
 import {
@@ -78,6 +77,8 @@ import {
 } from './store/proposals.js';
 import type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals.js';
 import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
+import { createSubmissionLifecycle, failingBindingsOf } from './store/submit.js';
+import type { SubmissionLifecycle, SubmissionState } from './store/submit.js';
 import { heldValuesOf, SessionView } from './store/view.js';
 import { declarationFor, itemDeclarationFor, RowBound, writeRefusalError } from './store/writes.js';
 import { sessionSourceOf } from './session-source.js';
@@ -371,24 +372,11 @@ interface CommittedWrite {
 }
 interface SummaryCache {
   readonly form: SessionFormState;
-  readonly submitCount: number;
-  readonly isSubmitting: boolean;
-  /** Whether the last settled submission called `onValid` and it returned without throwing. */
-  readonly submitSucceeded: boolean;
-  /** Whether the session is announcing a refused submit, and how many it has stated. */
-  readonly verdictStated: boolean;
-  readonly verdictSequence: number;
+  /** The submission facts the cached summary states, compared by identity. */
+  readonly submission: SubmissionState;
   readonly epoch: number;
   readonly pendingProposal: WriteProposal | undefined;
   readonly summary: FormSummary;
-}
-
-/** One binding's memoised visibility answer and the facts it was derived from. */
-interface VisibilityEntry {
-  readonly state: EngineFieldState;
-  readonly incompleteRules: ReadonlySet<string>;
-  readonly revealedErrors: ReadonlySet<string>;
-  readonly visibility: BindingVisibility;
 }
 
 /**
@@ -439,8 +427,10 @@ export class FormStore {
   private readonly optionPages: OptionPages;
   private readonly optionLifecycle: OptionLifecycle;
   private readonly view = new SessionView();
-  /** One structurally-shared visibility answer per binding, so unchanged facts keep its identity. */
-  private readonly visibilityMemo = new Map<string, VisibilityEntry>();
+  /** Every binding's structurally-shared visibility answer, owned by its own memo. */
+  private readonly visibility: VisibilityMemo;
+  /** The submission state machine: counters, the refusal sequence and the in-flight attempt. */
+  private readonly submission: SubmissionLifecycle;
   /** The non-throwing write callbacks of each binding, built beside `writers` so both stay stable. */
   private readonly attemptWriters = new RowBound<TryBindingWriters>();
   /**
@@ -476,16 +466,6 @@ export class FormStore {
   /** Inputs an event handler installed, which stay in force while the props name none. */
   private imperativeContext: Readonly<Record<string, unknown>> | undefined;
   private imperativeEnv: EvaluationEnv | undefined;
-  private submitCount = 0;
-  private isSubmitting = false;
-  /** Whether the last settled submission reached `onValid` and it returned without throwing. */
-  private submitSucceeded = false;
-  /** Whether a refused submit is still being announced, and the monotonic count behind it. */
-  private verdictStated = false;
-  private verdictSequence = 0;
-  /** High-water mark of refused-verdict sequences already claimed by a live region; survives reset. */
-  private claimedVerdictSequence = 0;
-  private inFlight: Promise<void> | null = null;
   private mounted = true;
   private published: FormSummary | undefined;
   private summary: SummaryCache | undefined;
@@ -577,6 +557,12 @@ export class FormStore {
     this.arrayDeclarations = arrayDeclarationsOf(this.facts);
     this.membersByArray = membersByArrayOf(this.facts);
     this.ruleReads = this.source.ruleReads;
+    this.visibility = createVisibilityMemo({
+      facts: this.facts,
+      ruleReads: this.ruleReads,
+      isAnswered: (key) => this.view.isAnswered(key),
+    });
+    this.submission = createSubmissionLifecycle();
     this.hostOverrides = config;
     this.optionPages = new OptionPages(
       config.optionSources ?? {},
@@ -730,9 +716,7 @@ export class FormStore {
    * advancing the high-water mark without publishing. Survives `reset()`, matching `verdictSequence`.
    */
   claimVerdictAnnouncement(sequence: number): boolean {
-    if (!Number.isSafeInteger(sequence) || sequence <= this.claimedVerdictSequence) return false;
-    this.claimedVerdictSequence = sequence;
-    return true;
+    return this.submission.claimVerdictAnnouncement(sequence);
   }
 
   /** The form-level summary as one candidate derived it. */
@@ -1151,12 +1135,9 @@ export class FormStore {
     // typed a `write_only` value belong to the session that opened before this one.
     this.userWrites.clear();
     this.clearCaches();
-    this.submitCount = 0;
-    this.isSubmitting = false;
-    this.submitSucceeded = false;
     // The record a refusal was about is gone, so the announcement is too. The sequence keeps
     // counting: the next refused submit of the new record must still read as a fresh one.
-    this.verdictStated = false;
+    this.submission.reset();
     this.retirePending();
     this.previewed = undefined;
     this.previewedBaseInputs = undefined;
@@ -1180,7 +1161,7 @@ export class FormStore {
     this.attemptWriters.clear();
     this.announceMemo.clear();
     this.arrays.clear();
-    this.visibilityMemo.clear();
+    this.visibility.clear();
     this.publishedVisible.clear();
     this.chrome.clearDerived();
     this.warningsChannel.clearDerived();
@@ -1463,7 +1444,7 @@ export class FormStore {
     // The rows a refusal was about may have moved or gone, so every refusal is stale now, and
     // so is the verdict a refused submit stated: the shape the sentence described has changed.
     this.view.clearRefusals();
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
     this.snapshotChanged();
@@ -1715,7 +1696,7 @@ export class FormStore {
     if (written.staged || written.outcome.outcome === 'refused') return written.outcome;
     this.syncCommittedInputs(operations);
     this.recordUserWrites(written.userWrites, written.before);
-    if (operations.some(isUserEdit)) this.clearStatedVerdict();
+    if (operations.some(isUserEdit)) this.submission.clearVerdict();
     if (operations.some(isRecordOperation)) this.recordDirty = true;
     this.reconcileCommittedOptions(true);
     this.snapshotChanged();
@@ -1845,7 +1826,7 @@ export class FormStore {
     // step so the next re-open replays the accepted input rather than the one it replaced.
     this.syncCommittedInputs(operations);
     this.recordUserWrites(committed.userWrites, committed.before);
-    if (operations.some(isUserEdit)) this.clearStatedVerdict();
+    if (operations.some(isUserEdit)) this.submission.clearVerdict();
     // A structural operation or whole-array value replace moves the rows a refusal was about.
     // The kind test is total over the operation union, so a new operation kind fails typecheck.
     if (
@@ -2242,14 +2223,7 @@ export class FormStore {
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    if (this.inFlight !== null) return this.inFlight;
-    const run = this.runSubmit(onValid, onInvalid, options);
-    this.inFlight = run;
-    const clear = (): void => {
-      if (this.inFlight === run) this.inFlight = null;
-    };
-    void run.then(clear, clear);
-    return run;
+    return this.submission.runShared(() => this.runSubmit(onValid, onInvalid, options));
   }
 
   private async runSubmit(
@@ -2259,12 +2233,7 @@ export class FormStore {
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    this.submitCount += 1;
-    this.isSubmitting = true;
-    // RHF's `isSubmitSuccessful` answers the *last* attempt: a new attempt clears it before it
-    // has decided, so a control that renders it cannot show the previous success beside this
-    // attempt's failure.
-    this.submitSucceeded = false;
+    this.submission.begin();
     // The one time a deferred check is genuinely in flight: the submission may settle it.
     this.view.setSubmitting(true);
     this.snapshotEpoch += 1;
@@ -2275,10 +2244,10 @@ export class FormStore {
       if (summary.verdict !== 'SUBMIT') {
         // The attempt is refused, which is what a live region announces. Stating it before the
         // touched marks keeps them from reading as an edit that retired the announcement.
-        this.stateRefusedVerdict();
+        this.submission.refuse();
         // Only the bindings that actually stop the submission are marked touched: a control
         // the user never visited must not be revealed as failed by someone else's submit.
-        this.view.markTouchedAll(this.failingBindings());
+        this.view.markTouchedAll(failingBindingsOf(this.session.engine, this.facts));
         this.snapshotChanged();
         await onInvalid?.(summary.errors, summary.blockers);
         return;
@@ -2293,7 +2262,7 @@ export class FormStore {
         // Only the export is guarded. A handler's own throw is the handler's, and a non-Axiom
         // failure here is a bug rather than a refusal the host could answer.
         if (!(error instanceof AxiomError)) throw error;
-        this.stateRefusedVerdict();
+        this.submission.refuse();
         if (options?.onExportRefused === undefined) throw error;
         // The host's handler answers the refusal, and a throw from it is the host's own failure.
         options.onExportRefused(error);
@@ -2302,8 +2271,8 @@ export class FormStore {
       // Validation and export have answered any earlier refusal before host code runs. A
       // handler's own failure is not a record refusal and must not leave that sentence stated.
       // The sequence does not move: nothing new is being announced.
-      if (this.verdictStated) {
-        this.clearStatedVerdict();
+      if (this.submission.state().verdictStated) {
+        this.submission.clearVerdict();
         this.snapshotEpoch += 1;
         // A pending host handler must not hold the old announcement on screen after the record
         // passed. Only the form fact moved; the submitting publish already settled the fields.
@@ -2313,33 +2282,14 @@ export class FormStore {
       // Reached only when the projection was exported and the host's handler returned: a
       // signature-covered refusal or a throwing handler is not a success, and the `finally`
       // below still clears `isSubmitting`.
-      this.submitSucceeded = true;
+      this.submission.succeed();
       this.snapshotEpoch += 1;
     } finally {
-      this.isSubmitting = false;
+      this.submission.finish();
       this.view.setSubmitting(false);
       this.snapshotEpoch += 1;
       if (this.mounted) this.publish();
     }
-  }
-
-  /**
-   * States that this attempt was refused, so a live region announces it.
-   *
-   * The sequence is monotonic for the whole session, so a second refused submit of an unchanged
-   * record is still a fresh announcement even though no other summary fact moved.
-   */
-  private stateRefusedVerdict(): void {
-    this.verdictStated = true;
-    this.verdictSequence += 1;
-  }
-
-  /**
-   * Retires the announcement after a user edit or when validation and export reach `onValid`.
-   * The sequence keeps counting for the same reason `reset()` leaves it alone.
-   */
-  private clearStatedVerdict(): void {
-    this.verdictStated = false;
   }
 
   /**
@@ -2412,7 +2362,7 @@ export class FormStore {
     this.snapshots.retire(key);
     this.watched.retire(key);
     this.announceMemo.delete(key);
-    this.visibilityMemo.delete(key);
+    this.visibility.delete(key);
   }
 
   /**
@@ -2580,30 +2530,6 @@ export class FormStore {
   }
 
   /**
-   * The binding keys a failed submit names: a blocking error or an unsatisfied requirement.
-   *
-   * The answer is read from the engine's committed state rather than from derived props,
-   * deliberately: `propsOf` primes the published-snapshot cache, and a binding whose props a
-   * submit had just changed would then look unchanged to the `publish` that follows, so a
-   * control the user had already visited never heard that its failure was now revealed.
-   */
-  private failingBindings(): readonly FieldRef[] {
-    const refs = new Map<string, FieldRef>();
-    const consider = (fieldId: string, rowKey: string | number | undefined): void => {
-      const state = this.session.engine.getField(fieldId, rowKey);
-      if (state.visible && bindingErrors(state).invalid) {
-        refs.set(bindingKey(fieldId, rowKey), bindingRef(fieldId, rowKey));
-      }
-    };
-    for (const field of this.session.engine.getFormState().fields) {
-      const itemMember = this.facts.get(field.fieldId)?.arrayContainerId !== undefined;
-      if (!itemMember) consider(field.fieldId, undefined);
-      for (const row of field.rows ?? []) consider(field.fieldId, row.rowKey);
-    }
-    return [...refs.values()];
-  }
-
-  /**
    * One binding's engine state, with the refusal kept for a key the store never registered.
    *
    * A binding the store keeps registered after its row left is read through the absent arm: a
@@ -2665,8 +2591,8 @@ export class FormStore {
     fieldId: string,
     rowKey: string | number | undefined,
   ): FieldProps {
-    const view = this.view.viewFor(key, this.submitCount > 0);
-    const visibility = this.visibilityOf(session.engine, state, fieldId, rowKey, view.revealed);
+    const view = this.view.viewFor(key, this.submission.state().submitCount > 0);
+    const visibility = this.visibility.read(session.engine, state, fieldId, rowKey, view.revealed);
     const renderKey = this.renderKeyOf(session, facts, fieldId, rowKey);
     return this.snapshots.read(
       session.candidate,
@@ -2971,7 +2897,7 @@ export class FormStore {
     // A staged write is the host's to accept: the record has not taken it, so it is neither a
     // dirty mark nor a visit the user has made.
     if (written.staged) return { outcome, staged: true };
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordUserWrites(written.userWrites, written.before);
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
@@ -3030,7 +2956,7 @@ export class FormStore {
     }
     if (written.staged) return { outcome: written.outcome, staged: true };
     if (written.outcome.outcome === 'refused') return { outcome: written.outcome };
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordUserWrites(written.userWrites, written.before);
     this.view.clearRefusals();
     this.recordDirty = true;
@@ -3054,110 +2980,24 @@ export class FormStore {
   }
 
   /**
-   * One binding's visibility answer, structurally shared while the facts it states hold.
+   * Brings the sticky reveal sets in line with committed state.
    *
-   * The incomplete-rule set is derived from the current state of every field the binding's rules
-   * read, so a write to a sibling can change it without replacing this binding's engine state.
-   * The memo therefore compares the sets by value and reuses the previous object, which keeps a
-   * publish from re-deriving props whose painted answer did not move.
-   */
-  private visibilityOf(
-    engine: SessionEngine,
-    state: EngineFieldState,
-    fieldId: string,
-    rowKey: string | number | undefined,
-    revealedErrors: ReadonlySet<string>,
-  ): BindingVisibility {
-    const key = bindingKey(fieldId, rowKey);
-    const incompleteRules = incompleteRulesOf(
-      engine,
-      this.facts,
-      this.ruleReads,
-      state,
-      rowKey,
-      (answeredKey) => this.view.isAnswered(answeredKey),
-    );
-    const cached = this.visibilityMemo.get(key);
-    if (
-      cached !== undefined &&
-      cached.state === state &&
-      cached.revealedErrors === revealedErrors &&
-      sameIdSet(cached.incompleteRules, incompleteRules)
-    ) {
-      return cached.visibility;
-    }
-    const visibility: BindingVisibility = Object.freeze({
-      // Reuse the cached set when its members are equal, so the memo's own identity comparison
-      // can succeed on the next derivation.
-      incompleteRules:
-        cached !== undefined && sameIdSet(cached.incompleteRules, incompleteRules)
-          ? cached.incompleteRules
-          : Object.freeze(incompleteRules),
-      revealedErrors,
-    });
-    this.visibilityMemo.set(key, {
-      state,
-      incompleteRules: visibility.incompleteRules,
-      revealedErrors,
-      visibility,
-    });
-    return visibility;
-  }
-
-  /**
-   * Brings the sticky reveal set in line with committed state.
-   *
-   * A failure that is still true keeps its key even when the operand question that would decide
-   * whether to paint it changed: a sentence the user has already seen must not flicker away.
-   * A failure that is no longer true loses its key, so a later, different failure is judged by
-   * the policy afresh rather than inheriting the old paint.
+   * Session history is reconciled at the first moment committed state is read as a whole, before
+   * any subscriber derives, so a control never paints a failure the record has corrected.
    */
   private reconcileReveal(): void {
-    const policy = this.session.display.reveal;
-    if (policy !== 'touched') return;
-    const submitted = this.submitCount > 0;
-    const engine = this.session.engine;
-    for (const { key, ref } of this.view.revealCandidates()) {
-      let state: EngineFieldState;
-      try {
-        state = engine.getField(ref.fieldId, ref.rowKey);
-      } catch {
-        // The row was removed by the commit this publish is delivering. Its registration is
-        // retired below by the publish loop, and a row that returns is a new row with no history.
-        this.view.setRevealed(ref, EMPTY_REVEALED);
-        continue;
-      }
-      const current = bindingErrors(state).errors;
-      const previous = this.view.revealedOf(key);
-      const next = new Set<string>();
-      if (state.visible) {
-        const view = this.view.viewFor(key, submitted);
-        const visibility = this.visibilityOf(engine, state, ref.fieldId, ref.rowKey, previous);
-        for (const error of current) {
-          // Only a blocking failure is something the session latches: a warning is painted
-          // whenever it exists and needs no history, and access diagnostics are not failures.
-          if (!error.blocking) continue;
-          const failureKey = errorKey(error);
-          // A key that survives is sticky: the failure is still true even if its operands no
-          // longer make it answerable.
-          if (previous.has(failureKey)) {
-            next.add(failureKey);
-            continue;
-          }
-          // A new failure is painted only once the policy lets it be: the binding has been
-          // visited and every operand the rule reads has been supplied.
-          const undecided =
-            error.kind === 'validate' &&
-            (error.status !== 'FAIL' || visibility.incompleteRules.has(error.ruleId));
-          if (view.touched && !undecided) next.add(failureKey);
-        }
-      }
-      this.view.setRevealed(ref, next);
-    }
+    reconcileReveal({
+      engine: this.session.engine,
+      memo: this.visibility,
+      reveal: this.view,
+      policy: this.session.display.reveal,
+      submitted: this.submission.state().submitCount > 0,
+    });
   }
 
   private summaryOf(session: Session): FormSummary {
     const form = session.engine.getFormState();
+    const submission = this.submission.state();
     const committed = session === this.session;
     const cached = committed
       ? this.summary
@@ -3167,11 +3007,7 @@ export class FormStore {
     if (
       cached !== undefined &&
       cached.form === form &&
-      cached.submitCount === this.submitCount &&
-      cached.isSubmitting === this.isSubmitting &&
-      cached.submitSucceeded === this.submitSucceeded &&
-      cached.verdictStated === this.verdictStated &&
-      cached.verdictSequence === this.verdictSequence &&
+      cached.submission === submission &&
       cached.epoch === this.snapshotEpoch &&
       cached.pendingProposal === this.pendingProposal
     ) {
@@ -3182,16 +3018,12 @@ export class FormStore {
       form,
       facts: this.facts,
       view: this.view,
-      submitCount: this.submitCount,
-      isSubmitting: this.isSubmitting,
-      submitSucceeded: this.submitSucceeded,
-      verdictStated: this.verdictStated,
-      verdictSequence: this.verdictSequence,
+      submission,
       reveal: session.display.reveal,
       ruleReads: this.ruleReads,
       pendingProposal: this.pendingProposal,
       visibilityOf: (fieldId, rowKey) =>
-        this.visibilityOf(
+        this.visibility.read(
           session.engine,
           session.engine.getField(fieldId, rowKey),
           fieldId,
@@ -3206,11 +3038,7 @@ export class FormStore {
       previous !== undefined && sameFormSummary(previous.summary, built) ? previous.summary : built;
     const next: SummaryCache = {
       form,
-      submitCount: this.submitCount,
-      isSubmitting: this.isSubmitting,
-      submitSucceeded: this.submitSucceeded,
-      verdictStated: this.verdictStated,
-      verdictSequence: this.verdictSequence,
+      submission,
       epoch: this.snapshotEpoch,
       pendingProposal: this.pendingProposal,
       summary,
@@ -3459,9 +3287,6 @@ function valueAfter(engine: SessionEngine, ref: FieldRef): ValueState | undefine
 function writeKey(ref: FieldRef): string {
   return bindingKey(ref.fieldId, ref.rowKey);
 }
-
-/** The empty reveal set, shared so a retired row's entry is cleared without an allocation. */
-const EMPTY_REVEALED: ReadonlySet<string> = Object.freeze(new Set<string>());
 
 /** The before value of a binding the batch itself introduced. */
 const ABSENT_VALUE: ValueState = Object.freeze({ kind: 'absent' });
