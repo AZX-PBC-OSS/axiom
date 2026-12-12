@@ -321,15 +321,16 @@ describe('the source panel', () => {
     );
     const { rerender } = render(panel(es));
     // The fold gutter is the library control that carries a visible name; an editor that kept the
-    // library's English here would be the one surface the page's locale never reaches.
-    expect(screen.getAllByTitle(es.source.chrome.foldLine).length).toBeGreaterThan(0);
+    // library's English here would be the one surface the page's locale never reaches. CodeMirror
+    // parses and decorates the gutter on its own update cycle, so the first control is awaited
+    // rather than read synchronously; under loaded workers that commit can land a tick late.
+    const [fold] = await screen.findAllByTitle(es.source.chrome.foldLine);
+    if (fold === undefined) throw new Error('the editor draws no fold control');
 
     // Folding a block exercises the other words the same catalogue supplies: the control that now
     // unfolds, and the placeholder the folded range collapses to. Because the folded block is
     // still folded after the switch below, the second half also proves the locale change
     // reconfigures the live view rather than recreating it.
-    const fold = screen.getAllByTitle(es.source.chrome.foldLine)[0];
-    if (fold === undefined) throw new Error('the editor draws no fold control');
     fireEvent.click(fold);
     // CodeMirror applies the fold on its own update cycle, so the placeholder is awaited rather
     // than read synchronously; under loaded workers the click's commit lands after the tick.
@@ -342,7 +343,7 @@ describe('the source panel', () => {
     expect(placeholder?.getAttribute('title')).toBe(es.source.chrome.unfold);
 
     rerender(panel(fr));
-    expect(screen.getAllByTitle(fr.source.chrome.unfoldLine).length).toBeGreaterThan(0);
+    expect((await screen.findAllByTitle(fr.source.chrome.unfoldLine)).length).toBeGreaterThan(0);
     await waitFor(() => {
       expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
         fr.source.chrome.unfold,
@@ -352,7 +353,7 @@ describe('the source panel', () => {
     expect(screen.queryAllByTitle(es.source.chrome.unfoldLine)).toHaveLength(0);
 
     rerender(panel(es));
-    expect(screen.getAllByTitle(es.source.chrome.unfoldLine).length).toBeGreaterThan(0);
+    expect((await screen.findAllByTitle(es.source.chrome.unfoldLine)).length).toBeGreaterThan(0);
     await waitFor(() => {
       expect(document.querySelector('.cm-foldPlaceholder')?.getAttribute('title')).toBe(
         es.source.chrome.unfold,
