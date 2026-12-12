@@ -1,10 +1,10 @@
 /**
  * Measurement hooks for the preview's compile.
  *
- * A preview compiles the draft's single-locale source once, unless the store's candidate gate
- * already compiled that exact document and filed its artifact. The count is how a test states
- * that, as a count rather than a stopwatch. The spelling follows the runtime's `wireValidations`
- * and `restrictedCanonicalizations`.
+ * A preview compiles the draft's single-locale source once, unless the one-slot hold already
+ * carries that exact document's default compile. The count is how a test states that, as a count
+ * rather than a stopwatch. The spelling follows the runtime's `wireValidations` and
+ * `restrictedCanonicalizations`.
  */
 let compiles = 0;
 

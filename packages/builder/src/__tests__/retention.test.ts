@@ -29,10 +29,11 @@ import type { HeldPreviewArtifact, HeldPreviewSlot } from '../../dist/preview/he
  * serialised for the two-hundredth time. Two different reasons never become one object.
  *
  * The other retention surface here is the preview's artifact hold. A dispatch compiles its
- * candidate and files that artifact for the preview of the state it committed; the hold keeps one
- * slot rather than one entry per document. The chain retains every document, so a per-document
+ * candidate and files that artifact, with the whole verdict that produced it, for the preview,
+ * the store's opening diagnostics and a default build of the state it committed; the hold keeps
+ * one slot rather than one entry per document. The chain retains every document, so a per-document
  * hold costs one compiled artifact per step — the leak the last cases state as an artifact count
- * and a byte budget rather than a description.
+ * and a byte budget rather than a description, over every member the slot actually retains.
  */
 
 /** A diagnostic whose `detail` read is counted, to measure how often its key is computed. */
@@ -224,7 +225,14 @@ interface Retention {
 
 function bytesOf(slot: HeldPreviewArtifact): number {
   const measure = (text: string): number => new TextEncoder().encode(text).length;
-  return measure(slot.source) + measure(JSON.stringify(slot.schema));
+  const result = slot.result;
+  const schemaBytes = measure(JSON.stringify(slot.schema));
+  if (result === undefined) return measure(slot.source) + schemaBytes;
+  // The hold keeps the whole compile, not only the artifact it evaluated. Every member beside the
+  // schema is retained and measured; the schema itself is the same object the slot names, so it is
+  // counted once here rather than a second time through `result.schema`.
+  const { schema: _schema, ...beside } = result;
+  return measure(slot.source) + schemaBytes + measure(JSON.stringify(beside));
 }
 
 function retentionOf(slots: readonly HeldPreviewSlot[]): Retention {
@@ -245,7 +253,7 @@ function oneArtifactOf(document: AuthoringDocument): number {
   const compiled = compile(source);
   if (!compiled.ok)
     throw new Error(compiled.diagnostics[0]?.detail ?? 'the fixture did not compile');
-  return bytesOf({ source, schema: compiled.schema });
+  return bytesOf({ source, schema: compiled.schema, result: compiled });
 }
 
 /**

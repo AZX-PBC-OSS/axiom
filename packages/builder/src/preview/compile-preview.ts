@@ -34,7 +34,7 @@ import { serializeDocument } from '../schema/document.js';
 import { translationGaps } from '../i18n/gaps.js';
 import { documentTextLocale } from '../i18n/text-locale.js';
 import { notePreviewCompile } from './measurement.js';
-import { heldPreviewArtifact } from './held.js';
+import { heldPreviewArtifact, holdPreviewArtifact } from './held.js';
 import type {
   PreviewCandidate,
   PreviewCandidateDelta,
@@ -539,11 +539,13 @@ export function compilePreview(
   // compile (for example, on the single-locale fast path). A caller cannot supply one: a hash and
   // a locale are assertions beside a schema, not facts derived from it, so nothing cheaper than
   // the compile itself can prove a supplied artifact is this draft's.
+  //
+  // A compile that reads table declarations is not the compile the held artifact came from, and
+  // nothing in the hold proves the two artifacts agree, so it compiles its own.
+  const sameSource = resolved.declarations.length === 0 && previewSource() === source;
   const held = heldPreviewArtifact(document);
   const reusable =
-    held !== undefined && held.source === source && previewSource() === source
-      ? held.schema
-      : undefined;
+    sameSource && held !== undefined && held.source === source ? held.schema : undefined;
   let artifact: CompiledSchema;
   if (reusable !== undefined) {
     artifact = reusable;
@@ -555,6 +557,9 @@ export function compilePreview(
     );
     if (!compiled.ok) {
       return { ok: false, previewOnly: true, diagnostics: compiled.diagnostics };
+    }
+    if (sameSource) {
+      holdPreviewArtifact(document, { source, schema: compiled.schema, result: compiled });
     }
     artifact = compiled.schema;
   }

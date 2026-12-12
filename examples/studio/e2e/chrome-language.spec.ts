@@ -125,4 +125,77 @@ test.describe('the studio speaking Spanish', () => {
     await expect(page.locator('[data-language="es"]')).toHaveText('ES');
     await expect(page.locator('[data-refusal="draft"]')).toHaveCount(0);
   });
+
+  test('keeps entered values and language-bar focus when switching locale in Feedback survey', async ({
+    page,
+  }) => {
+    await openFixture(page, 'Feedback survey (4 languages)');
+    await pageTab(page, 'Preview').click();
+
+    await page.getByLabel('How was your experience?', { exact: true }).selectOption('2');
+    const comment = page.getByLabel('What went wrong?', { exact: true });
+    await comment.fill('The follow-up was slow.');
+
+    await page
+      .getByRole('navigation', { name: 'Language', exact: true })
+      .getByRole('button', { name: 'es', exact: true })
+      .click();
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    await expect(page.getByLabel('¿Qué salió mal?', { exact: true })).toHaveValue(
+      'The follow-up was slow.',
+    );
+    // The language bar repaints its accessible name to Spanish in place while keeping focus.
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Idioma', exact: true })
+        .getByRole('button', { name: 'es', exact: true }),
+    ).toBeFocused();
+  });
+
+  test('repaints repeating-record status in Spanish without stealing language-bar focus', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Admin Studio' })).toBeVisible();
+    await page.locator('[data-fixture="site_audit"]').click();
+    await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
+
+    // Add a repeating table so the preview mounts RecordsView with row status announcements.
+    await page.getByRole('button', { name: 'Table of rows', exact: true }).click();
+    await page.getByRole('button', { name: 'Add table', exact: true }).click();
+    await expect(page.locator('[data-question-row="f_table_of_rows"]')).toBeVisible();
+
+    // Add Spanish and translate the table heading so the preview paints in Spanish on switch.
+    await pageTab(page, 'Translations').click();
+    await page.getByLabel('Add a language', { exact: true }).fill('es');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('[data-language="es"]')).toHaveText('ES');
+    const tableLabel = page.locator(
+      '[data-message-key="field.f_table_of_rows"][data-locale="es"] input',
+    );
+    await tableLabel.fill('Tabla de filas');
+    await tableLabel.press('Enter');
+
+    await pageTab(page, 'Preview').click();
+    await page
+      .locator('[data-records]')
+      .getByRole('button', { name: 'Add row', exact: true })
+      .click();
+    await expect(page.locator('[data-rows-status]')).toHaveText('1 row in the table.');
+
+    await page
+      .getByRole('navigation', { name: 'Language', exact: true })
+      .getByRole('button', { name: 'es', exact: true })
+      .click();
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    await expect(page.locator('[data-studio-preview="live"]')).toHaveAttribute('lang', 'es');
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Idioma', exact: true })
+        .getByRole('button', { name: 'es', exact: true }),
+    ).toBeFocused();
+    await expect(page.locator('[data-rows-status]')).toHaveText('1 fila en la tabla.');
+  });
 });

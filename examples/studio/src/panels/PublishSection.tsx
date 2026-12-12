@@ -9,7 +9,7 @@ import type {
   PublishedDiffResult,
   SuggestedCase,
 } from '@azx-pbc/axiom-builder';
-import { declaredEvidenceRepairs, evidenceSummary, reviewDocument } from '@azx-pbc/axiom-builder';
+import { declaredEvidenceRepairs, evidenceSummary } from '@azx-pbc/axiom-builder';
 import type { CompileResult, ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
@@ -60,6 +60,14 @@ export interface PublishReviewInput {
   readonly hostPublished: PublishedSnapshot | undefined;
   readonly publishIdentity: PublishedEditionBadge | undefined;
   readonly evidence: readonly ScenarioSuiteDocument[];
+  /**
+   * Whether this render paints the Publish tab, and so asks for the evidence walk's repairs.
+   *
+   * The walk synthesises candidate records for every missing rule branch, which no other panel
+   * reads: the header's readiness badge, the checklist and `bumpAndPublish` all read
+   * `verifyPublishReadiness`. Asking for it while the tab is hidden is work nobody sees.
+   */
+  readonly includeEvidenceRepairs: boolean;
   readonly machineText: MachineTextEvidence;
   readonly translation: TranslationWork;
   readonly session: DraftSession;
@@ -109,6 +117,7 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
     hostPublished,
     publishIdentity,
     evidence,
+    includeEvidenceRepairs,
     machineText,
     translation,
     session,
@@ -119,8 +128,8 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
 
   // One strict build answers the checklist, the revision diff and the publish gate; the evidence
   // verdict is asked separately so a captured suite re-runs without recompiling the document. It
-  // is held stable while only the evidence changes, and it is the gate's input alone: the preview
-  // compiles the draft for itself, because a draft missing a translation has no strict artifact.
+  // is held stable while only the evidence changes. The preview reuses the artifact on the
+  // single-locale, dataset-free fast path; a draft missing a translation compiles a fallback.
   const review = useMemo(
     () =>
       reviewedDocument(document, {
@@ -156,10 +165,10 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
 
   const evidenceRepairs = useMemo(
     () =>
-      review.build.ok
+      includeEvidenceRepairs && review.build.ok
         ? declaredEvidenceRepairs(review.build.declaredEvidence, review.build.schema)
         : [],
-    [review.build],
+    [includeEvidenceRepairs, review.build],
   );
 
   const publishAttempt: PublishAttempt = (() => {
@@ -238,8 +247,10 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
           ? 'blocked'
           : 'ready';
 
+  // Share the hook's one-slot review when the published baseline is unchanged. A successful
+  // publish moves that baseline, so the next render derives a new diff from the same held build.
   const reviewOf = (source: AuthoringDocument): DocumentReview =>
-    reviewDocument(source, {
+    reviewedDocument(source, {
       ...(publishedSchema === undefined ? {} : { published: publishedSchema }),
       tables: STUDIO_TABLES,
     });

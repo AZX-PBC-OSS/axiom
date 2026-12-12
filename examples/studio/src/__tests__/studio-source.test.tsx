@@ -687,6 +687,35 @@ describe('the source panel', () => {
     expect(sourceEditorText()).toBe(sourceText(session.getState().document, 'json'));
   });
 
+  it('keeps the applied status while the format re-spells the draft it applied', async () => {
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+    await replaceSourceEditorText(
+      sourceText(VALID, 'json').replace('"en": "Note"', '"en": "Applied note"'),
+    );
+    fireEvent.click(action('Apply changes'));
+    expect(session.getState().document.messages['field.f_note']?.['en']).toBe('Applied note');
+    expect(status().getAttribute('data-source-status')).toBe('applied');
+
+    fireEvent.change(screen.getByLabelText('Read the text as'), { target: { value: 'yaml' } });
+
+    // The switch re-spells what was just applied rather than turning it into unsaved work.
+    expect(sourceEditorText()).toBe(sourceText(session.getState().document, 'yaml'));
+    expect(status().getAttribute('data-source-status')).toBe('applied');
+  });
+
+  it('reloads the draft in the spelling the editor is reading', async () => {
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+    fireEvent.change(screen.getByLabelText('Read the text as'), { target: { value: 'yaml' } });
+    await replaceSourceEditorText('not: the draft\n');
+    fireEvent.click(action('Discard my edits'));
+
+    // The reload writes the draft as the active format spells it, from the one clean
+    // serialization the panel already holds rather than a second pass over the document.
+    expect(sourceEditorText()).toBe(sourceText(session.getState().document, 'yaml'));
+  });
+
   it('applies an unfinished expression and states the strict build’s verdict', async () => {
     const session = openDraft(VALID);
     const { container } = render(<Harness session={session} />);

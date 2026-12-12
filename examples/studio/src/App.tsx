@@ -309,6 +309,7 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
     hostPublished,
     publishIdentity: persistence.publishIdentity,
     evidence,
+    includeEvidenceRepairs: workspace.tab === 'publish',
     machineText: commands.machineText,
     translation: commands.translation,
     session,
@@ -433,8 +434,16 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
           notice={<RefusalNotice name="draft" refusal={refusal} />}
         >
           <LocalePicker locales={declared} locale={locale} onPick={props.onLocale} />
+          {/*
+            Keyed by the draft alone, deliberately not by `locale`. A language change repaints the
+            mounted form in place: the same controls, the values entered against them and the
+            principal under inspection survive, while `<PreviewFormProvider>`'s own key
+            (`sourceHash:datasetHash:principal`) decides when the session itself must restart. The
+            draft's hash stays in this key because a different document is a different set of
+            declarations, so the pane (and the principal it demonstrates) starts over.
+          */}
           <StudioPreview
-            key={`${documentHash}:${locale}`}
+            key={documentHash}
             document={document}
             fallback={previewFallback}
             initialValues={previewValues}

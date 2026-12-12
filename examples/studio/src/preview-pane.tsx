@@ -290,6 +290,10 @@ function LiveSurface(props: {
     >
       {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
       <PreviewSummary
+        // Transient reading state (suggestion refusal and applied-suggestion focus) resets on a
+        // locale repaint, while the mounted form controls below keep their DOM nodes, focus, and
+        // values and derive localized copy at render time.
+        key={`summary:${props.locale}`}
         locale={props.locale}
         fields={fields}
         summaryId={summaryId}
@@ -297,7 +301,9 @@ function LiveSurface(props: {
       />
       <LayoutTree fields={fields} locale={props.locale} onValueChange={props.onValueChange} />
       {props.children}
-      <PreviewSubmit locale={props.locale} summaryId={summaryId} />
+      {/* The confirmation a test submission states is written in the language it was given, so
+          it is keyed with the summary above rather than translated under the reader. */}
+      <PreviewSubmit key={`submit:${props.locale}`} locale={props.locale} summaryId={summaryId} />
     </div>
   );
 }
@@ -498,21 +504,22 @@ function PreviewSuggestions(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const form = useFormHandle();
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
+  const refusal = refused ? copy.form.writeRefused() : undefined;
   const headingId = `${props.summaryId}-suggestions-heading`;
   const apply = (suggestion: EvaluatedSuggestion): void => {
     const operations = toEngineOperations(suggestion.operations, 'user');
     const proposal = form.propose(operations);
     if (proposal.outcome !== 'proposed') {
-      setRefusal(copy.form.writeRefused());
+      setRefused(true);
       return;
     }
     const outcome = form.applyProposal(proposal);
     if (outcome.outcome !== 'committed') {
-      setRefusal(copy.form.writeRefused());
+      setRefused(true);
       return;
     }
-    setRefusal(undefined);
+    setRefused(false);
     const values = form.getValues();
     for (const fieldId of affectedTopLevelFieldIdsOf(suggestion.operations, props.owners)) {
       props.onValueChange(fieldId, values[fieldId]);
@@ -668,18 +675,18 @@ function PreviewSubmit(props: {
   const idPrefix = useIdPrefix();
   const translate = usePreviewTranslate(props.locale);
   const summary = useFormState();
-  const [note, setNote] = useState<string | undefined>(undefined);
+  const [submitted, setSubmitted] = useState(false);
   // A confirmation belongs to the record it describes: the note is read only while the verdict
   // still allows a submission, so an edit that blocks the form cannot leave a success beside the
   // reasons it is refused.
-  const confirmation = summary.verdict === 'SUBMIT' ? (note ?? '') : '';
+  const confirmation = summary.verdict === 'SUBMIT' && submitted ? copy.preview.submitPassed : '';
   const submit = (): void => {
     void form.handleSubmit(
       () => {
-        setNote(copy.preview.submitPassed);
+        setSubmitted(true);
       },
       (_errors, blockers) => {
-        setNote(undefined);
+        setSubmitted(false);
         // A declared media, scale or option-availability blocker has no binding-error projection,
         // so an aria-invalid search cannot find its control. Read the same targets as the alert.
         const fieldTarget = blockerErrorsOf({

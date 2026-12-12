@@ -428,7 +428,8 @@ function SignaturePreviewInput(props: {
   const copy = useStudioCopy();
   const fields = useFields();
   const form = useFormHandle();
-  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
+  const failure = refused ? copy.form.writeRefused() : undefined;
   const failureId = `${props.element.id}@signature`;
   const describedBy =
     [props.element['aria-describedby'], failure === undefined ? undefined : failureId]
@@ -449,18 +450,18 @@ function SignaturePreviewInput(props: {
       signedAt: new Date().toISOString(),
     });
     if (value === undefined) {
-      setFailure(copy.form.writeRefused());
+      setRefused(true);
       return;
     }
     const written = attempt(() => form.batch([{ kind: 'value', ref, value, origin: 'system' }]));
     const committed = written.ok && written.value.outcome !== 'refused';
-    setFailure(committed ? undefined : copy.form.writeRefused());
+    setRefused(!committed);
     if (committed) props.onValueChange(props.field.fieldId, value);
   };
   const clear = (): void => {
     const written = attempt(() => form.batch([{ kind: 'remove', ref, origin: 'system' }]));
     const committed = written.ok && written.value.outcome !== 'refused';
-    setFailure(committed ? undefined : copy.form.writeRefused());
+    setRefused(!committed);
     if (committed) props.onValueChange(props.field.fieldId, undefined);
   };
   return (
@@ -582,14 +583,15 @@ export function PreviewField(props: {
   const field = useField(props.fieldId, props.rowKey);
   const format = useFormatMessage(props.locale);
   const copy = useStudioCopy();
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
+  const refusal = refused ? copy.form.writeRefused() : undefined;
   const refusalId = `${field.a11y.controlId}@refused`;
   const write = (value: WireValue | undefined): boolean => {
     const written = attempt(() => {
       if (value === undefined) field.removeValue();
       else field.setValue(value);
     });
-    setRefusal(written.ok ? undefined : copy.form.writeRefused());
+    setRefused(!written.ok);
     if (!written.ok) return false;
     props.onValueChange(field.fieldId, value);
     return true;
@@ -939,7 +941,8 @@ function BufferedPreviewInput(props: {
   const value = props.field.value;
   const readOnly = props.field.readOnly;
   const onValueChange = props.onValueChange;
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
+  const refusal = refused ? copy.form.writeRefused() : undefined;
   useEffect(() => {
     if (!readOnly) onValueChange(props.field.fieldId, value);
   }, [props.field.fieldId, value, readOnly, onValueChange]);
@@ -958,7 +961,7 @@ function BufferedPreviewInput(props: {
   // rather than the record: it is reported beside the control the entry belongs to.
   const guard = (action: () => void): boolean => {
     const written = attempt(action);
-    setRefusal(written.ok ? undefined : copy.form.writeRefused());
+    setRefused(!written.ok);
     return written.ok;
   };
   return (

@@ -45,7 +45,12 @@ import { compileMessages } from './compile/messages.js';
 import { declaredEvidenceOf } from './publish/readiness.js';
 import type { CompiledRuleEntry } from './compile/rules.js';
 import { clientStub, compileRule } from './compile/rules.js';
-import type { CompileFailure, CompileOptions, CompileResult } from './compile/types.js';
+import type {
+  CompileFailure,
+  CompileOptions,
+  CompileResult,
+  CompileSuccess,
+} from './compile/types.js';
 import { nonTextSourceDetail } from './ingest/document.js';
 import { compileLayout } from './layout/compile.js';
 import { layoutShapeContext } from './layout/context.js';
@@ -369,7 +374,7 @@ function compileInspectedDocument(
       warnings: compilation.warnings,
     };
   }
-  return {
+  return freezeCompileSuccess({
     ok: true,
     schema: compiledSchema,
     deps: inspection.report,
@@ -383,7 +388,32 @@ function compileInspectedDocument(
       declared.origins,
     ),
     declarationOrigins: declared.origins,
-  };
+  });
+}
+
+/**
+ * Freezes a successful compile wrapper and its mutable collections in place.
+ *
+ * `schema` and `deps` are already deeply frozen by `inspectDeps`. Freezing the wrapper and its
+ * metadata collections keeps a shared `CompileSuccess` safe to return across callers without
+ * defensive cloning or breaking reference identity.
+ */
+function freezeCompileSuccess(result: CompileSuccess): CompileSuccess {
+  for (const warning of result.warnings) {
+    Object.freeze(warning.suggestions);
+    Object.freeze(warning);
+  }
+  Object.freeze(result.warnings);
+  for (const gap of result.declaredEvidence.gaps) {
+    Object.freeze(gap);
+  }
+  Object.freeze(result.declaredEvidence.gaps);
+  Object.freeze(result.declaredEvidence);
+  for (const origin of result.declarationOrigins) {
+    Object.freeze(origin);
+  }
+  Object.freeze(result.declarationOrigins);
+  return Object.freeze(result);
 }
 
 /** The declaration index of the first rule a dependency problem names. */

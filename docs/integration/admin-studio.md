@@ -266,7 +266,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a live preview, your studio pays two compiles per edit instead of three.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. For the same unmutated `document` object of a single-locale, dataset-free draft under default build options, the builder's one-slot hold shares a single default compile across store open, committed dispatch, default `buildDocument` or `reviewDocument`, and `compilePreview` in any order. Stepping through undo or redo to an older draft recompiles once and shares that compile across preview and review. A preview that needs a locale fallback, and a build for another tier, producer, or set of table declarations, still compiles its own.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';
@@ -420,7 +420,7 @@ Publishing requires passing two sequential checks:
 1. **`compile`** verifies the schema is valid and complete.
 2. **`verifyPublishReadiness`** runs all embedded `testCases` and attached scenario suites, confirming that every rule has executed evidence for each reachable branch. A total predicate has only one reachable branch, and an unambiguous field consequence can supply that evidence; deferred or ambiguous outcomes do not count. Because the studio and `axiom-cli test` call the exact same verifier, their verdicts always match.
 
-Authors can add test cases directly through `addRule` or `addRuleTestCase`. To display actionable guidance in your UI, pass `built.declaredEvidence` to `declaredEvidenceRepairs` and pass the verification result to `notCausalRepairs`. For gates, note that `expect.gates` status assertions are marked `not_causal`, and `expect.gateItems` only proves an individual item; `notCausalRepairs` guides authors to add `expect.rules` assertions that credit the gate itself:
+Authors can add test cases directly through `addRule` or `addRuleTestCase`. To display actionable guidance in your UI, pass `built.declaredEvidence` to `declaredEvidenceRepairs` and pass the verification result to `notCausalRepairs`. The repair walk evaluates candidate records against every missing branch, so run it when the panel that shows it is open rather than on every edit. For gates, note that `expect.gates` status assertions are marked `not_causal`, and `expect.gateItems` only proves an individual item; `notCausalRepairs` guides authors to add `expect.rules` assertions that credit the gate itself:
 
 ```typescript
 import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
