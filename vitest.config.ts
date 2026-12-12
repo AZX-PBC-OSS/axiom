@@ -43,17 +43,6 @@ export default defineConfig({
     // (unlike `vmThreads`, where cross-realm `Object.prototype` breaks strict prototype checks).
     pool: 'threads',
     environment: 'node',
-    // A hang guard, not a latency budget. No case in this suite asserts how long work takes, and
-    // the cases that need the room are the ones doing the repository's real work: a Studio case
-    // mounts the whole authoring application and compiles a four-language document, and the
-    // builder's history cases replay two hundred edits. That tail runs 2 to 8 seconds in this
-    // lane, so the five-second default expires on the load beside a case rather than on the case,
-    // and the lane failed on a different file in each of three consecutive runs. Thirty seconds
-    // sits far above every observed duration, so a real hang still fails. Latency budgets belong
-    // to `test/performance`, which asserts them; a per-case wall clock here never did, and could
-    // not while two workers share the host. The device lane declares the same bound for the same
-    // reason.
-    testTimeout: 30_000,
     restoreMocks: true,
     // `restoreMocks` only covers spies. A `vi.stubGlobal` or `vi.stubEnv` a case forgets is a
     // leak the next case inherits; these two undo both after every case, so the leak fails
