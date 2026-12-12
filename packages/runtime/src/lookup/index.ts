@@ -39,6 +39,9 @@ export type {
 
 export type { DatasetInstallationProblem, MemoryLookupStoreRefusal } from './install.js';
 export { datasetInstallationProblems } from './install.js';
+// The authoritative dataset bounds, shared with the compiler so the two doors cannot drift apart.
+export type { DatasetLimits } from './limits.js';
+export { DATASET_LIMITS } from './limits.js';
 // The closed dataset contract's own reader: a browser or Hermes host parses untrusted table text
 // and narrows an unknown value without reaching for the compiler, and the store admits through
 // the same reader.

@@ -4,6 +4,10 @@
  * Shared by the scenario CSV front-end and the dataset JSON/CSV front-ends so every input-byte
  * and cell-byte bound measures UTF-8 identically, stops at the first crossing, and avoids
  * allocating a full encoded copy of an oversized document.
+ *
+ * Co-owned mirror of `packages/runtime/src/lookup/utf8.ts`: keep byte tiers, surrogate handling,
+ * and 1-based crossing offsets identical across both files so the compiler and runtime enforce the
+ * same UTF-8 bounds.
  */
 
 /** Where a text first passes a byte limit. */

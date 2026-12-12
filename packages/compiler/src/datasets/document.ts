@@ -21,6 +21,7 @@ import type {
   DatasetColumn,
   LookupRow,
   LookupTableDocument,
+  WireDeclaration,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { isUnknownArray } from '../document-read.js';
@@ -142,8 +143,10 @@ function checkColumn(value: unknown): DatasetColumn {
     ...(units === undefined
       ? {}
       : {
-          units: listAt(value, 'units').map((unit) =>
-            typeof unit === 'string' ? unit : refuseDocument('a unit code is not text'),
+          units: Object.freeze(
+            listAt(value, 'units').map((unit) =>
+              typeof unit === 'string' ? unit : refuseDocument('a unit code is not text'),
+            ),
           ),
         }),
     ...(scale === undefined ? {} : { scale: numberAt(value, 'scale') }),
@@ -270,9 +273,9 @@ function diagnostic(
  * a date that does not exist, or an instant without its fixed millisecond would otherwise
  * be indexed under a key no caller can reproduce.
  */
-function cellDiagnostic(value: unknown, column: DatasetColumn): string | undefined {
+function cellDiagnostic(value: unknown, declaration: WireDeclaration): string | undefined {
   try {
-    toWireValue(value, '$', wireDeclarationOfColumn(column));
+    toWireValue(value, '$', declaration);
     return undefined;
   } catch (cause) {
     if (!(cause instanceof AxiomError)) throw cause;
@@ -330,8 +333,12 @@ function tableDiagnostics(table: LookupTableDocument): readonly DatasetDiagnosti
   if (table.kind === 'set') return diagnostics;
 
   const columns = table.columns ?? [];
-  const keyColumns = columns.filter((column) => column.role === 'key');
-  const outputColumns = columns.filter((column) => column.role === 'output');
+  const keyColumns = columns
+    .filter((column) => column.role === 'key')
+    .map((column) => ({ column, declaration: wireDeclarationOfColumn(column) }));
+  const outputColumns = columns
+    .filter((column) => column.role === 'output')
+    .map((column) => ({ column, declaration: wireDeclarationOfColumn(column) }));
   if (keyColumns.length === 0) {
     diagnostics.push(
       diagnostic(
@@ -357,7 +364,9 @@ function tableDiagnostics(table: LookupTableDocument): readonly DatasetDiagnosti
 
   const rowIds = new Set<string>();
   const firstRowForKey = new Map<string, number>();
-  const declaredOutputs = outputColumns.map((column) => column.columnId).sort(compareCodePoints);
+  const declaredOutputs = outputColumns
+    .map(({ column }) => column.columnId)
+    .sort(compareCodePoints);
   (table.rows ?? []).forEach((row, index) => {
     const rowNumber = index + 1;
     const at = `$.rows[${String(index)}]`;
@@ -382,8 +391,8 @@ function tableDiagnostics(table: LookupTableDocument): readonly DatasetDiagnosti
         ),
       );
     }
-    keyColumns.forEach((column, keyIndex) => {
-      const detail = cellDiagnostic(row.key[keyIndex], column);
+    keyColumns.forEach(({ column, declaration }, keyIndex) => {
+      const detail = cellDiagnostic(row.key[keyIndex], declaration);
       if (detail !== undefined) {
         diagnostics.push(
           diagnostic(
@@ -454,9 +463,9 @@ function tableDiagnostics(table: LookupTableDocument): readonly DatasetDiagnosti
           ),
         );
       }
-      for (const column of outputColumns) {
+      for (const { column, declaration } of outputColumns) {
         if (!Object.hasOwn(row.output, column.columnId)) continue;
-        const detail = cellDiagnostic(row.output[column.columnId], column);
+        const detail = cellDiagnostic(row.output[column.columnId], declaration);
         if (detail !== undefined) {
           diagnostics.push(
             diagnostic(
