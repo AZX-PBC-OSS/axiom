@@ -536,6 +536,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'toAccessEntry',
     'toAccessOverlay',
     'toContextRootKey',
+    'toContextRoots',
     'toCoordinateValue',
     'toDurationValue',
     'toEngineOperations',

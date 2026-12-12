@@ -111,6 +111,14 @@ describe('the Hermes corpus bundle', () => {
     expect(report.walkingSkeleton.reportHash).toBe(golden.expectedReportHash);
     expect(report.walkingSkeleton.reportJson).toBe(golden.expectedReport);
     expect(report.utf8).toEqual(UTF8_VECTORS);
+    // The device converts the carried nested context through the helper a host calls. The flat
+    // record is stated here rather than derived from the bundle, so a conversion that drifted on
+    // either engine fails instead of agreeing with itself.
+    expect(report.contextRoots).toEqual({
+      'policy.exposure_cap': 5_000_000,
+      'subject.region': 'US',
+      applicant: { name: 'Aroha', tags: ['vip'] },
+    });
     // Portuguese puts 0 in `one`; a locale-blind engine cannot produce this. The same case
     // states the European rule beside it, which a language-only lookup would get wrong.
     expect(report.plural).toContainEqual({ locale: 'pt', count: '0', category: 'one' });
