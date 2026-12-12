@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-builder",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "description": "A framework-free, browser-safe document builder: commands over immutable snapshots, the compiler's own refusals for what cannot be a draft, translation gaps, and a compile preview that exposes no artifact.",
   "license": "MIT",
   "author": "AZX, PBC",
