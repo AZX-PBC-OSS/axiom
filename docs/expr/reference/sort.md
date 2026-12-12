@@ -5,7 +5,7 @@
 Returns a stably sorted copy of `xs` in canonical ascending order (numeric for numbers, code-point order for strings, chronological for dates and instants).
 
 - **Signature:** `sort(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.14`
 

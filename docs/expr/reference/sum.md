@@ -5,7 +5,7 @@
 Returns the exact total of all elements in a list. An empty list of numbers returns decimal `"0"`. An empty list of money, quantities, or durations returns `UNKNOWN` because it has no currency or unit.
 
 - **Signature:** `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration; sum(x in xs: expr) -> decimal | money | quantity | duration`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined, preventing partial totals.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial total.
 - **Errors raised:** `ENGINE_ERROR`, `UNDECIDED_AGGREGATE`
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.1.5`, `EXPR-10.2.2`, `EXPR-10.2.3`, `EXPR-10.2.4`
 

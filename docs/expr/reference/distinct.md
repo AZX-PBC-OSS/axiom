@@ -5,7 +5,7 @@
 Returns a copy of a primitive list keeping only the first occurrence of each distinct value in input order. Uses Expr v1 value equality (`decimal "1"` and `1` are equal; strings and numbers are distinct).
 
 - **Signature:** `distinct(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.16`
 

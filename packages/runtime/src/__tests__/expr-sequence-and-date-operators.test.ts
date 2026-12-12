@@ -100,6 +100,24 @@ describe('date components', () => {
     expect(run('year(f_date) == 2026', {}).kind).toBe('outcome');
     expect(run('year(f_date) == 2026', {})).toMatchObject({ outcome: 'UNKNOWN' });
   });
+
+  it.each(['year', 'month', 'day', 'weekday'] as const)(
+    '%s propagates a redacted date as DEFERRED and lifts the empty value to UNKNOWN',
+    (op) => {
+      const compiled = compileExpr(`${op}(f_date)`, DECLARATIONS);
+      if (!compiled.ok) {
+        throw new Error(
+          `\`${op}(f_date)\` was refused: ${compiled.diagnostics[0]?.code ?? 'unknown'}`,
+        );
+      }
+      const deferred = evaluateExpr(compiled.expression, {
+        values: { f_date: '2026-01-31' },
+        redacted: [{ fieldId: 'f_date' }],
+      });
+      expect(deferred.kind === 'outcome' ? deferred.outcome : deferred.kind).toBe('DEFERRED');
+      expect(run(`${op}(f_date)`, { f_date: null })).toMatchObject({ outcome: 'UNKNOWN' });
+    },
+  );
 });
 
 describe('parse_date and parse_instant', () => {

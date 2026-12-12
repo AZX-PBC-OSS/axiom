@@ -5,7 +5,7 @@
 Returns the civil year (`1` to `9999`) of a date. Call `civil_date` first when extracting the year from an `instant`.
 
 - **Signature:** `year(d: date) -> integer`
-- **When an operand is undetermined:** Returns `UNKNOWN` for an undetermined or empty operand.
+- **When an operand is undetermined:** Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 

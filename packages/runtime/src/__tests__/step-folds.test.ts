@@ -133,6 +133,59 @@ describe('step folds in a gate', () => {
   });
 });
 
+describe('a step whose only undetermined inputs are deferred', () => {
+  // The reference pages publish the `and` fold for `rule_ok_in` and `required_in`: an
+  // undetermined rule does not force `UNKNOWN` when its sentinel is `DEFERRED`.
+  const readsA: ExprNode = {
+    kind: 'compare',
+    op: '==',
+    args: [
+      { kind: 'path', path: 'f_a' },
+      { kind: 'literal', domain: 'string', value: 'x' },
+    ],
+  };
+  const deferredSchema: CompiledSchema = {
+    schemaId: 'step_folds_deferred',
+    schemaVersion: 1,
+    exprVersion: 1,
+    primaryGateId: 'r_gate',
+    fields: [
+      { fieldId: 'f_a', primitive: 'string', control: 'text' },
+      { fieldId: 'f_b', primitive: 'decimal', control: 'decimal' },
+    ],
+    layout: [{ kind: 'wizard', children: [STEP_ONE] }],
+    rules: [
+      rule('r_read', 'validate', 'f_a', readsA),
+      rule('r_req', 'required', 'f_b', TRUE),
+      {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        evaluateOn: 'client',
+        severity: 'block',
+        messageKey: 'gate.blocked',
+        expr: TRUE,
+        gate: {
+          hard: false,
+          items: [
+            { itemId: 'g_ok', expr: step('rule_ok_in', 's_one'), messageKey: 'g.ok' },
+            { itemId: 'g_req', expr: step('required_in', 's_one'), messageKey: 'g.req' },
+          ],
+        },
+      },
+    ],
+  };
+
+  it('folds redacted rules and requirements as DEFERRED, not UNKNOWN', () => {
+    const report = evaluate(
+      deferredSchema,
+      { values: { f_a: 'x', f_b: '1' }, redacted: [{ fieldId: 'f_a' }, { fieldId: 'f_b' }] },
+      {},
+    );
+    expect(statuses(report)).toMatchObject({ g_ok: 'DEFERRED', g_req: 'DEFERRED' });
+  });
+});
+
 describe('a section is a fold target too', () => {
   const SECTION_SCHEMA: CompiledSchema = {
     schemaId: 'section_folds',

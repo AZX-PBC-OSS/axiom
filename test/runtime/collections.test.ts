@@ -19,6 +19,12 @@ const declarations: ExpressionDeclarations = {
   fields: [
     { fieldId: 'f_name', primitive: 'string', control: 'text' },
     { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+    { fieldId: 'f_other_total', primitive: 'decimal', control: 'decimal' },
+    {
+      fieldId: 'f_numbers',
+      primitive: 'array',
+      items: { primitive: 'decimal' },
+    },
     { fieldId: 'f_flag', primitive: 'boolean', control: 'checkbox' },
     {
       fieldId: 'f_items',
@@ -183,8 +189,84 @@ describe('value projections and aggregates', () => {
     expect(outcome('sum(x in f_items: x.f_line_total)', { values: { f_items: [] } })).toBe('value');
   });
 
+  it.each(['sum', 'avg', 'median', 'mode', 'sort', 'distinct', 'reverse'] as const)(
+    '%s propagates list and element sentinels without a partial result',
+    (op) => {
+      expect(outcome(`${op}(f_numbers)`, { values: {} })).toBe('UNKNOWN');
+      expect(
+        outcome(`${op}(f_numbers)`, {
+          values: { f_numbers: ['1', '2'] },
+          redacted: [{ fieldId: 'f_numbers' }],
+        }),
+      ).toBe('DEFERRED');
+
+      const source = `${op}([f_total, f_other_total])`;
+      expect(
+        outcome(source, {
+          values: { f_total: '1', f_other_total: '2' },
+          redacted: [{ fieldId: 'f_other_total' }],
+        }),
+      ).toBe('DEFERRED');
+      // The later local read must still win over the earlier deferred element.
+      expect(
+        outcome(source, {
+          values: { f_total: '1', f_other_total: '2' },
+          redacted: [{ fieldId: 'f_total' }],
+          access: [{ fieldId: 'f_other_total', access: 'masked' }],
+        }),
+      ).toBe('UNKNOWN');
+    },
+  );
+
+  it('slice propagates list and element sentinels without a partial window', () => {
+    expect(outcome('slice(f_numbers, 0, 2)', { values: {} })).toBe('UNKNOWN');
+    expect(
+      outcome('slice(f_numbers, 0, 2)', {
+        values: { f_numbers: ['1', '2'] },
+        redacted: [{ fieldId: 'f_numbers' }],
+      }),
+    ).toBe('DEFERRED');
+
+    const source = 'slice([f_total, f_other_total], 0, 2)';
+    expect(
+      outcome(source, {
+        values: { f_total: '1', f_other_total: '2' },
+        redacted: [{ fieldId: 'f_other_total' }],
+      }),
+    ).toBe('DEFERRED');
+    // The later local read must still win over the earlier deferred element.
+    expect(
+      outcome(source, {
+        values: { f_total: '1', f_other_total: '2' },
+        redacted: [{ fieldId: 'f_total' }],
+        access: [{ fieldId: 'f_other_total', access: 'masked' }],
+      }),
+    ).toBe('UNKNOWN');
+  });
+
+  it.each(['sum', 'avg', 'median', 'mode'] as const)(
+    '%s folds sentinels in a comprehension without a partial projection',
+    (op) => {
+      expect(
+        outcome(`${op}(x in [f_other_total]: x)`, {
+          values: { f_other_total: '2' },
+          redacted: [{ fieldId: 'f_other_total' }],
+        }),
+      ).toBe('DEFERRED');
+
+      // The later local read must still win over the earlier deferred projection.
+      expect(
+        outcome(`${op}(x in [f_other_total, f_total]: x)`, {
+          values: { f_other_total: '2', f_total: '1' },
+          redacted: [{ fieldId: 'f_other_total' }],
+          access: [{ fieldId: 'f_total', access: 'masked' }],
+        }),
+      ).toBe('UNKNOWN');
+    },
+  );
+
   it('never reports a partial sum when one element is missing', () => {
-    // /: the missing member leaves the total undetermined.
+    // The missing member leaves the total undetermined.
     expect(
       outcome('sum(x in f_items: x.f_line_total)', {
         values: { f_items: [ITEMS[0], { f_code: 'B' }] },

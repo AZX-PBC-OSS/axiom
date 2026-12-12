@@ -5,7 +5,7 @@
 Returns `true` when every active `required` rule on the specified layout step has a value present. Lets a gate check all required fields in a step with a single call.
 
 - **Signature:** `required_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** Returns `UNKNOWN` when any requirement on the step is undetermined.
+- **When an operand is undetermined:** Folds the requirement outcomes of the step with `and`: `FAIL` beats `UNKNOWN`, `UNKNOWN` beats `DEFERRED`. A step whose only undetermined requirement is `DEFERRED` returns `DEFERRED`.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 

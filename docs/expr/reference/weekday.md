@@ -5,7 +5,7 @@
 Returns the ISO 8601 day of the week for a civil date (`1` for Monday through `7` for Sunday). Locale-independent, so `weekday(d) >= 6` matches weekends on every platform.
 
 - **Signature:** `weekday(d: date) -> integer`
-- **When an operand is undetermined:** Returns `UNKNOWN` for an undetermined or empty operand.
+- **When an operand is undetermined:** Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 

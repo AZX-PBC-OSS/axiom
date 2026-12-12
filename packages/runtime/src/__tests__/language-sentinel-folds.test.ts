@@ -5,12 +5,11 @@ import { AxiomError } from '../model/errors.js';
 import { DEFERRED, UNKNOWN } from '../model/types.js';
 
 /**
- * The value door's `last` and `join` folds, `EXPR-10.2.10`.
+ * The value door's sentinel folds: `last` and `join` (`EXPR-10.2.10`), the list aggregates
+ * and copies (`EXPR-10.2.3`, `EXPR-10.2.4`).
  *
- * `last` is pinned through `applyBuiltin`, the public door: `lastValue`, which that door
- * dispatches to, is the shared fold. `join` is pinned through the shared fold because its
- * dispatch loop lives in `expr/builtins.ts`, which another lane holds; the exact dispatch
- * change is reported with this work.
+ * `last` and the list operators are pinned through `applyBuiltin`, the public value door.
+ * `join` is pinned through `joinDecided`, the shared fold its dispatch loop delegates to.
  */
 
 describe('the value door last fold', () => {
@@ -42,6 +41,51 @@ describe('the value door last fold', () => {
 
   it('leaves first at its documented edge', () => {
     expect(applyBuiltin('first', [[1, UNKNOWN]])).toBe(1);
+  });
+});
+
+describe('the aggregate sentinel fold across list builtins', () => {
+  // The reference pages publish one element fold for these builtins (`EXPR-10.2.3`,
+  // `EXPR-10.2.4`): `UNKNOWN` beats `DEFERRED`, a `DEFERRED`-only element defers, and no
+  // partial result escapes a list holding a sentinel.
+  const aggregates = ['sum', 'avg', 'median', 'mode', 'sort', 'distinct', 'reverse'] as const;
+
+  it.each(aggregates)('%s answers UNKNOWN when an element is UNKNOWN', (op) => {
+    expect(applyBuiltin(op, [[1, UNKNOWN, DEFERRED]])).toBe(UNKNOWN);
+  });
+
+  it.each(aggregates)('%s answers DEFERRED when the only sentinel is DEFERRED', (op) => {
+    expect(applyBuiltin(op, [[1, DEFERRED, 2]])).toBe(DEFERRED);
+  });
+
+  // `null` is the empty value and a missing reading for the value aggregates
+  // (`EXPR-10.2.3`). Sequence operators have their own null rules, so this null-to-UNKNOWN
+  // table belongs to the value aggregates alone.
+  it.each(['sum', 'avg', 'median', 'mode'] as const)(
+    '%s answers UNKNOWN for a null element, never a partial fold',
+    (op) => {
+      expect(applyBuiltin(op, [[1, null]])).toBe(UNKNOWN);
+    },
+  );
+
+  it('keeps null as a decided value in distinct, not a sentinel', () => {
+    expect(applyBuiltin('distinct', [[1, null, null]])).toEqual([1, null]);
+  });
+
+  it.each(aggregates)('%s propagates an undetermined list operand', (op) => {
+    expect(applyBuiltin(op, [DEFERRED])).toBe(DEFERRED);
+    expect(applyBuiltin(op, [UNKNOWN])).toBe(UNKNOWN);
+  });
+
+  it('lets a later UNKNOWN beat an earlier DEFERRED in a value aggregate', () => {
+    expect(applyBuiltin('sum', [[1, DEFERRED, UNKNOWN]])).toBe(UNKNOWN);
+  });
+
+  it('slice folds list and element sentinels like the other list copies', () => {
+    expect(applyBuiltin('slice', [[1, UNKNOWN, DEFERRED], 0, 3])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, DEFERRED, 2], 0, 3])).toBe(DEFERRED);
+    expect(applyBuiltin('slice', [DEFERRED, 0, 3])).toBe(DEFERRED);
+    expect(applyBuiltin('slice', [UNKNOWN, 0, 3])).toBe(UNKNOWN);
   });
 });
 

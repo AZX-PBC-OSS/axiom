@@ -5,7 +5,7 @@
 Returns up to `count` elements from `xs` starting at index `start`. Out-of-bounds indices clamp to the list length. Negative `start` or `count` raises `ENGINE_ERROR`.
 
 - **Signature:** `slice(xs: list<T>, start: integer, count: integer) -> list<T>`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or an index operand is undetermined.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.15`
 

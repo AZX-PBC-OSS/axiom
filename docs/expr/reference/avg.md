@@ -5,7 +5,7 @@
 Returns the exact arithmetic mean of a numeric list as a canonical decimal. Returns `UNKNOWN` for empty lists or non-terminating decimal quotients (use `round(sum(xs) / len(xs), places)` when you want explicit rounding). Rejects money lists because dividing by a count may not land on an exact minor unit.
 
 - **Signature:** `avg(xs: list<integer | decimal>) -> decimal; avg(x in xs: expr) -> decimal`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined, preventing partial averages.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial average.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.7`
 

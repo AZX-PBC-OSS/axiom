@@ -5,7 +5,7 @@
 Returns `true` when no `block`-severity rule on the specified layout step is blocking. Returns `false` if any `block`-severity rule fails, is `UNKNOWN`, or is `DEFERRED`.
 
 - **Signature:** `no_blocking_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`. Propagates an undetermined `stepId` unchanged.
+- **When an operand is undetermined:** Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 

@@ -5,7 +5,7 @@
 Returns the most frequent value in a list, breaking ties by picking the smallest value in canonical order. Returns `null` for an empty list. Rejects money lists because mixed currencies have no single canonical order.
 
 - **Signature:** `mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.13`
 
