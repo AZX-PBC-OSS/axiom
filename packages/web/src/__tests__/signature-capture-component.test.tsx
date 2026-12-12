@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleContext, SignatureCapture, captureMessages } from '@azx-pbc/axiom-web';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
+import { restoreProperty } from '../../../../test/support/properties.js';
+import { drawSignatureStroke } from './signature-stroke.js';
 
 /**
  * The signature pad's three paths and its refusals, without a browser canvas.
@@ -22,8 +24,13 @@ const MEDIA: WireRecord = {
   status: 'CAPTURED',
 };
 
-const originalGetContext = HTMLCanvasElement.prototype.getContext;
-const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+const originalGetContext = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  'getContext',
+);
+const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 
 const context = {
   setTransform: vi.fn(),
@@ -68,36 +75,11 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: originalGetContext,
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
-    configurable: true,
-    value: originalToBlob,
-  });
-  Reflect.deleteProperty(URL, 'createObjectURL');
-  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  restoreProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  restoreProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
+  restoreProperty(URL, 'createObjectURL', originalCreateObjectURL);
+  restoreProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
 });
-
-/** One stroke whose movement exceeds the pad's minimum path length. */
-function drawStroke(canvas: HTMLCanvasElement): void {
-  Object.defineProperty(canvas, 'setPointerCapture', {
-    configurable: true,
-    value: () => undefined,
-  });
-  Object.defineProperty(canvas, 'releasePointerCapture', {
-    configurable: true,
-    value: () => undefined,
-  });
-  Object.defineProperty(canvas, 'hasPointerCapture', { configurable: true, value: () => false });
-  fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1, buttons: 1 });
-  for (const step of [30, 50, 70, 90]) {
-    vi.advanceTimersByTime(20);
-    fireEvent.pointerMove(canvas, { clientX: step, clientY: step, pointerId: 1, buttons: 1 });
-  }
-  fireEvent.pointerUp(canvas, { clientX: 90, clientY: 90, pointerId: 1, buttons: 0 });
-}
 
 describe('an empty pad', () => {
   it('refuses to produce a signature and says what to do instead', async () => {
@@ -406,7 +388,7 @@ describe('a press that a newer gesture supersedes', () => {
     );
     const canvas = container.querySelector('canvas');
     if (canvas === null) throw new Error('the signature pad rendered no canvas');
-    drawStroke(canvas);
+    drawSignatureStroke(canvas);
     fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
     await act(async () => {
       await Promise.resolve();
@@ -630,7 +612,7 @@ describe('responsive canvas sizing and ink preservation across resize', () => {
       expect(canvas.style.width).toBe('400px');
       expect(canvas.style.height).toBe('150px');
 
-      drawStroke(canvas);
+      drawSignatureStroke(canvas);
       expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
 
       vi.mocked(context.arc).mockClear();
@@ -682,7 +664,7 @@ describe('responsive canvas sizing and ink preservation across resize', () => {
       const canvas = container.querySelector<HTMLCanvasElement>('canvas[data-signature-canvas]');
       if (canvas === null) throw new Error('missing signature canvas');
 
-      drawStroke(canvas);
+      drawSignatureStroke(canvas);
       expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }));

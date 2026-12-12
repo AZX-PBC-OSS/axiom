@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type {
   NativeTheme,
   NativeThemeColors,
@@ -15,9 +15,16 @@ const platform = vi.hoisted(() => ({
   useColorScheme: vi.fn<() => 'light' | 'dark' | null | undefined>(() => 'light'),
 }));
 
-vi.mock('react-native', () => ({
-  useColorScheme: platform.useColorScheme,
-}));
+// A worker keeps one mock registry across the files it runs when isolation is off, so the mock is
+// registered against a reset module graph and removed in `afterAll`: a later file in the same
+// worker gets the real `react-native`, and this one gets the platform answer it is proving.
+afterAll(() => {
+  vi.doUnmock('react-native');
+  vi.resetModules();
+});
+
+vi.resetModules();
+vi.doMock('react-native', () => ({ useColorScheme: platform.useColorScheme }));
 
 const { NativeThemeProvider, createNativeTheme, darkTheme, theme, useNativeTheme } = await import(
   '../theme.js'

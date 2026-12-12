@@ -6,6 +6,7 @@ import { MediaCapture } from '@azx-pbc/axiom-web';
 import type { CapturePlatform, CaptureRecorder, CapturedMedia } from '@azx-pbc/axiom-web';
 import { MIME_TYPE_PATTERN } from '@azx-pbc/axiom-runtime';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
+import { restoreProperty } from '../../../../test/support/properties.js';
 import { resetCaptureMemory } from './capture-memory.js';
 
 /**
@@ -28,9 +29,14 @@ const MEDIA: WireRecord = {
   status: 'CAPTURED',
 };
 
-const originalGetContext = HTMLCanvasElement.prototype.getContext;
-const originalToBlob = HTMLCanvasElement.prototype.toBlob;
-const originalPlay = HTMLMediaElement.prototype.play;
+const originalGetContext = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  'getContext',
+);
+const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const originalPlay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'play');
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 
 function installStubs(options: {
   readonly play: () => Promise<void>;
@@ -73,20 +79,11 @@ function installStubs(options: {
 }
 
 function restoreStubs(): void {
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: originalGetContext,
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
-    configurable: true,
-    value: originalToBlob,
-  });
-  Object.defineProperty(HTMLMediaElement.prototype, 'play', {
-    configurable: true,
-    value: originalPlay,
-  });
-  Reflect.deleteProperty(URL, 'createObjectURL');
-  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  restoreProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  restoreProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
+  restoreProperty(HTMLMediaElement.prototype, 'play', originalPlay);
+  restoreProperty(URL, 'createObjectURL', originalCreateObjectURL);
+  restoreProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
 }
 
 interface FakeStream {

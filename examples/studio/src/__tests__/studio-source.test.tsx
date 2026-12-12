@@ -20,6 +20,7 @@ import {
   sourceEditorText,
   sourceEditorView,
 } from './support/source-editor.js';
+import { restoreProperty } from '../../../../test/support/properties.js';
 
 /**
  * The source door, in both directions.
@@ -491,6 +492,7 @@ describe('the source panel', () => {
 
   it('copies the editor’s text and says whether the clipboard took it', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     try {
       const session = openDraft(VALID);
       render(<Harness session={session} />);
@@ -513,7 +515,7 @@ describe('the source panel', () => {
         expect(status().getAttribute('data-source-status')).toBe('copyRefused');
       });
     } finally {
-      Reflect.deleteProperty(navigator, 'clipboard');
+      restoreProperty(navigator, 'clipboard', clipboard);
     }
   });
 
@@ -523,6 +525,7 @@ describe('the source panel', () => {
       resolveCopy = resolve;
     });
     const writeText = vi.fn<(text: string) => Promise<void>>().mockReturnValue(pendingCopy);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
@@ -544,7 +547,7 @@ describe('the source panel', () => {
       expect(screen.getByRole('alert').textContent).toContain('Nothing was applied.');
       expect(status().getAttribute('data-source-status')).toBe('refused');
     } finally {
-      Reflect.deleteProperty(navigator, 'clipboard');
+      restoreProperty(navigator, 'clipboard', clipboard);
     }
   });
 

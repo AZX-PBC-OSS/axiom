@@ -22,5 +22,7 @@
     // compile error here rather than a runtime failure in the browser.
     "types": []
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+  // Suites under `src/__tests__` restore host properties with the shared helper, so the project
+  // that typechecks them carries it too.
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../../test/support/properties.ts", "vite.config.ts"]
 }

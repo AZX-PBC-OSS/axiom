@@ -57,6 +57,7 @@ import type {
   ResolvedDatasetPin,
 } from '@azx-pbc/axiom-runtime/lookup';
 import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
+import { restoreProperty } from '../../../../test/support/properties.js';
 
 /** Standard recursive JSON value shape used to prove wire type alias assignability. */
 type JsonValue =
@@ -763,9 +764,7 @@ describe('HostAbortSignal and CancellationSignal.abortSignal bridge', () => {
       second.abort();
       expect(second.aborted).toBe(true);
     } finally {
-      if (descriptor !== undefined) {
-        Object.defineProperty(globalThis, 'AbortController', descriptor);
-      }
+      restoreProperty(globalThis, 'AbortController', descriptor);
     }
   });
 });

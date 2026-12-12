@@ -10,6 +10,7 @@ import {
 } from '@azx-pbc/axiom-web';
 import type { CapturePlatform, CaptureRecorder, CapturedMedia } from '@azx-pbc/axiom-web';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
+import { restoreProperty } from '../../../../test/support/properties.js';
 import { resetCaptureMemory } from './capture-memory.js';
 
 /**
@@ -30,8 +31,13 @@ const MEDIA: WireRecord = {
   status: 'CAPTURED',
 };
 
-const originalGetContext = HTMLCanvasElement.prototype.getContext;
-const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+const originalGetContext = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  'getContext',
+);
+const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 
 function installPlatformStubs(): void {
   const context = {
@@ -64,16 +70,10 @@ function installPlatformStubs(): void {
 }
 
 function restorePlatformStubs(): void {
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: originalGetContext,
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
-    configurable: true,
-    value: originalToBlob,
-  });
-  Reflect.deleteProperty(URL, 'createObjectURL');
-  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  restoreProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  restoreProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
+  restoreProperty(URL, 'createObjectURL', originalCreateObjectURL);
+  restoreProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
 }
 
 interface FakeStream {
@@ -703,7 +703,7 @@ describe('a recorder', () => {
   });
 
   it('picks an admitted recorder candidate from browserCapturePlatform', () => {
-    const originalRecorder = globalThis.MediaRecorder;
+    const originalRecorder = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder');
     const isTypeSupported = vi.fn(
       (type: string) => type === 'video/webm;codecs=vp9' || type === 'video/mp4',
     );
@@ -717,10 +717,7 @@ describe('a recorder', () => {
       expect(platform.recorderMime('video', ['.webm'])).toBe('video/webm;codecs=vp9');
       expect(platform.recorderMime('audio', ['.mp3'])).toBeUndefined();
     } finally {
-      Object.defineProperty(globalThis, 'MediaRecorder', {
-        configurable: true,
-        value: originalRecorder,
-      });
+      restoreProperty(globalThis, 'MediaRecorder', originalRecorder);
     }
   });
 });
