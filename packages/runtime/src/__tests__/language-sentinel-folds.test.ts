@@ -87,6 +87,21 @@ describe('the aggregate sentinel fold across list builtins', () => {
     expect(applyBuiltin('slice', [DEFERRED, 0, 3])).toBe(DEFERRED);
     expect(applyBuiltin('slice', [UNKNOWN, 0, 3])).toBe(UNKNOWN);
   });
+
+  it('slice propagates undetermined and empty index operands', () => {
+    expect(applyBuiltin('slice', [[1, 2], UNKNOWN, 1])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, 2], 0, UNKNOWN])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, 2], DEFERRED, 1])).toBe(DEFERRED);
+    expect(applyBuiltin('slice', [[1, 2], 0, DEFERRED])).toBe(DEFERRED);
+    expect(applyBuiltin('slice', [[1, 2], null, 1])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, 2], 0, null])).toBe(UNKNOWN);
+    // An unknown index must beat a deferred list or element, wherever either appears.
+    expect(applyBuiltin('slice', [DEFERRED, UNKNOWN, 1])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, DEFERRED], UNKNOWN, 1])).toBe(UNKNOWN);
+    // Precedence also crosses the two indices, and a deferred index cannot mask an unknown element.
+    expect(applyBuiltin('slice', [[1, 2], DEFERRED, UNKNOWN])).toBe(UNKNOWN);
+    expect(applyBuiltin('slice', [[1, UNKNOWN], DEFERRED, 1])).toBe(UNKNOWN);
+  });
 });
 
 describe('the value door join fold', () => {

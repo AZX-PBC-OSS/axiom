@@ -20,6 +20,8 @@ const declarations: ExpressionDeclarations = {
     { fieldId: 'f_name', primitive: 'string', control: 'text' },
     { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
     { fieldId: 'f_other_total', primitive: 'decimal', control: 'decimal' },
+    { fieldId: 'f_index', primitive: 'integer', control: 'integer' },
+    { fieldId: 'f_other_index', primitive: 'integer', control: 'integer' },
     {
       fieldId: 'f_numbers',
       primitive: 'array',
@@ -240,6 +242,53 @@ describe('value projections and aggregates', () => {
         values: { f_total: '1', f_other_total: '2' },
         redacted: [{ fieldId: 'f_total' }],
         access: [{ fieldId: 'f_other_total', access: 'masked' }],
+      }),
+    ).toBe('UNKNOWN');
+  });
+
+  it('slice propagates undetermined and empty index operands', () => {
+    const sources = [
+      'slice([decimal "1", decimal "2"], f_index, 1)',
+      'slice([decimal "1", decimal "2"], 0, f_index)',
+    ] as const;
+    for (const source of sources) {
+      expect(outcome(source, { values: {} })).toBe('UNKNOWN');
+      expect(outcome(source, { values: { f_index: null } })).toBe('UNKNOWN');
+      expect(
+        outcome(source, {
+          values: { f_index: 0 },
+          redacted: [{ fieldId: 'f_index' }],
+        }),
+      ).toBe('DEFERRED');
+    }
+
+    // The evaluator must not return the deferred list before reading an unknown index.
+    expect(
+      outcome('slice(f_numbers, f_index, 1)', {
+        values: { f_numbers: ['1', '2'], f_index: 0 },
+        redacted: [{ fieldId: 'f_numbers' }],
+        access: [{ fieldId: 'f_index', access: 'masked' }],
+      }),
+    ).toBe('UNKNOWN');
+    expect(
+      outcome('slice([f_total, f_other_total], f_index, 1)', {
+        values: { f_total: '1', f_other_total: '2', f_index: 0 },
+        redacted: [{ fieldId: 'f_other_total' }],
+        access: [{ fieldId: 'f_index', access: 'masked' }],
+      }),
+    ).toBe('UNKNOWN');
+    expect(
+      outcome('slice([f_total, f_other_total], f_index, 1)', {
+        values: { f_total: '1', f_other_total: '2', f_index: 0 },
+        redacted: [{ fieldId: 'f_index' }],
+        access: [{ fieldId: 'f_other_total', access: 'masked' }],
+      }),
+    ).toBe('UNKNOWN');
+    expect(
+      outcome('slice([decimal "1", decimal "2"], f_index, f_other_index)', {
+        values: { f_index: 0, f_other_index: 1 },
+        redacted: [{ fieldId: 'f_index' }],
+        access: [{ fieldId: 'f_other_index', access: 'masked' }],
       }),
     ).toBe('UNKNOWN');
   });

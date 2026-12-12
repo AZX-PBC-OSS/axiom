@@ -1030,7 +1030,13 @@ export function applyBuiltin(
     case 'reverse':
     case 'slice': {
       const read = sequenceOperand(op, args, operandDomains, path);
+      if (read === UNKNOWN) return read;
+      // A deferred list or element still yields to an unknown index; an unknown list or element
+      // has already returned above, so a deferred index cannot mask it.
+      const indexUndetermined = op === 'slice' ? propagated(args.slice(1)) : undefined;
+      if (indexUndetermined === UNKNOWN) return indexUndetermined;
       if (isUndetermined(read)) return read;
+      if (indexUndetermined !== undefined) return indexUndetermined;
       const algebra: SequenceAlgebra = {
         compare: (left, right, operandPath) => compareByDomain(left, right, operandPath),
         equal: (left, right, operandPath) => equalByDomain(left, right, operandPath),
