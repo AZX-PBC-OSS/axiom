@@ -39,6 +39,28 @@ const NO_SUBMISSION: SubmissionState = Object.freeze({
 });
 
 /**
+ * One active submission attempt inside a session.
+ *
+ * Every transition is scoped to the attempt that received it: once the session resets, tears down,
+ * or finishes the attempt, `isActive()` becomes `false` and every state transition becomes a no-op
+ * so a late settlement cannot mutate a newer record or a newer submission.
+ */
+export interface SubmissionAttempt {
+  /** Whether this attempt is still the active submission of the current session. */
+  isActive(): boolean;
+  /** Records this attempt as started; a no-op once the attempt is no longer active. */
+  begin(): void;
+  /** States that this attempt was refused, advancing the announcement sequence; a no-op once inactive. */
+  refuse(): void;
+  /** Retires the announcement when this attempt reached its handler; a no-op once inactive. */
+  clearVerdict(): void;
+  /** Records that this attempt's handler returned without throwing; a no-op once inactive. */
+  succeed(): void;
+  /** Records that this attempt settled, whether it succeeded, refused or threw; a no-op once inactive. */
+  finish(): void;
+}
+
+/**
  * The submission state machine of one session.
  *
  * The store keeps the submission itself: the summary it reads, the export it projects, the
@@ -49,21 +71,15 @@ export interface SubmissionLifecycle {
   /**
    * Starts one submission, or hands the caller the attempt already in flight.
    *
-   * Two `handleSubmit` calls before the first settles share one promise, one run and the options
-   * of the call that started it. The attempt is released from both arms of the settlement, so a
-   * rejected one does not wedge the session on a call that already ended.
+   * Two external `handleSubmit` calls before the first settles share one promise, one run and the
+   * options of the call that started it. A synchronous re-entrant call from inside the active run
+   * settles immediately without starting a second attempt, avoiding a self-wait deadlock. The
+   * attempt is released from both arms of settlement, so a rejected or throwing one does not wedge
+   * the session.
    */
-  runShared(run: () => Promise<void>): Promise<void>;
-  /** Records a new attempt: it counts, it is in flight, and its outcome is undecided. */
-  begin(): void;
-  /** States that this attempt was refused, advancing the announcement sequence. */
-  refuse(): void;
-  /** Retires the announcement after a user edit or a submission that reached its handler. */
+  runShared(run: (attempt: SubmissionAttempt) => Promise<void>): Promise<void>;
+  /** Retires the announcement after a user edit outside a submission attempt. */
   clearVerdict(): void;
-  /** Records that the attempt's handler returned without throwing. */
-  succeed(): void;
-  /** Records that the attempt settled, whether it succeeded, refused or threw. */
-  finish(): void;
   /**
    * Claims one refused-verdict sequence for a live region.
    *
@@ -75,10 +91,16 @@ export interface SubmissionLifecycle {
   /**
    * Starts a new session record over the same submission history.
    *
-   * Only the record-scoped facts reset: the two sequences keep counting, because the next refusal
-   * of the new record still has to read as a fresh announcement.
+   * Any in-flight attempt is invalidated so its late settlement cannot mutate the new record. Only
+   * the record-scoped facts reset: the two sequences keep counting, because the next refusal of
+   * the new record still has to read as a fresh announcement.
    */
   reset(): void;
+  /**
+   * Abandons any in-flight submission on session teardown, invalidating its attempt handle and
+   * clearing `isSubmitting`. Returns `true` when an active attempt or submitting state was cleared.
+   */
+  abandon(): boolean;
   /** The submission facts the session currently states. */
   state(): SubmissionState;
 }
@@ -89,47 +111,8 @@ export function createSubmissionLifecycle(): SubmissionLifecycle {
   /** High-water mark of sequences a live region already announced; survives `reset()`. */
   let claimedVerdictSequence = 0;
   let inFlight: Promise<void> | null = null;
-
-  function runShared(run: () => Promise<void>): Promise<void> {
-    if (inFlight !== null) return inFlight;
-    let resolveShared = (): void => undefined;
-    let rejectShared = (_reason: unknown): void => undefined;
-    const shared = new Promise<void>((resolve, reject) => {
-      resolveShared = resolve;
-      rejectShared = reject;
-    });
-    // The runner can publish or invoke a host handler before it returns. Install the shared
-    // promise first so a submit either of those starts re-enters this attempt rather than posting
-    // a second one.
-    inFlight = shared;
-    const settle = (): void => {
-      // A release names the attempt it belongs to, so a settlement cannot clear a promise a newer
-      // attempt installed in the same slot.
-      if (inFlight === shared) inFlight = null;
-    };
-    void shared.then(settle, settle);
-    try {
-      void run().then(resolveShared, rejectShared);
-    } catch (error) {
-      rejectShared(error);
-    }
-    return shared;
-  }
-
-  function begin(): void {
-    state = {
-      ...state,
-      submitCount: state.submitCount + 1,
-      isSubmitting: true,
-      // The last attempt's success answers the last attempt: a new one clears it before it has
-      // decided, so a control cannot show the previous success beside this attempt's failure.
-      submitSucceeded: false,
-    };
-  }
-
-  function refuse(): void {
-    state = { ...state, verdictStated: true, verdictSequence: state.verdictSequence + 1 };
-  }
+  let generation = 0;
+  let invokingGeneration: number | null = null;
 
   function clearVerdict(): void {
     // Every user edit reaches here, and almost none of them retire a stated verdict. Returning
@@ -138,12 +121,74 @@ export function createSubmissionLifecycle(): SubmissionLifecycle {
     state = { ...state, verdictStated: false };
   }
 
-  function succeed(): void {
-    state = { ...state, submitSucceeded: true };
-  }
+  function runShared(run: (attempt: SubmissionAttempt) => Promise<void>): Promise<void> {
+    if (invokingGeneration !== null && invokingGeneration === generation) {
+      // A synchronous re-entrant submit from inside `publish()`, `onInvalid`, `onExportRefused`, or
+      // `onValid` must not await its own outer `shared` promise or start a duplicate attempt.
+      return Promise.resolve();
+    }
+    if (inFlight !== null) return inFlight;
+    generation += 1;
+    const token = generation;
+    let resolveShared = (): void => undefined;
+    let rejectShared = (_reason: unknown): void => undefined;
+    const shared = new Promise<void>((resolve, reject) => {
+      resolveShared = resolve;
+      rejectShared = reject;
+    });
+    // Install the shared promise before invoking `run` so concurrent callers share this attempt.
+    inFlight = shared;
+    const settle = (): void => {
+      // A release names the attempt it belongs to, so a settlement cannot clear a promise a newer
+      // attempt installed in the same slot.
+      if (inFlight === shared) inFlight = null;
+    };
+    void shared.then(settle, settle);
 
-  function finish(): void {
-    state = { ...state, isSubmitting: false };
+    const isActive = (): boolean => token === generation && inFlight !== null;
+    const attempt: SubmissionAttempt = {
+      isActive,
+      begin(): void {
+        if (!isActive()) return;
+        state = {
+          ...state,
+          submitCount: state.submitCount + 1,
+          isSubmitting: true,
+          // The last attempt's success answers the last attempt: a new one clears it before it has
+          // decided, so a control cannot show the previous success beside this attempt's failure.
+          submitSucceeded: false,
+        };
+      },
+      refuse(): void {
+        if (!isActive()) return;
+        state = { ...state, verdictStated: true, verdictSequence: state.verdictSequence + 1 };
+      },
+      clearVerdict(): void {
+        if (!isActive()) return;
+        clearVerdict();
+      },
+      succeed(): void {
+        if (!isActive()) return;
+        state = { ...state, submitSucceeded: true };
+      },
+      finish(): void {
+        if (!isActive()) return;
+        state = { ...state, isSubmitting: false };
+        settle();
+        if (invokingGeneration === token) invokingGeneration = null;
+      },
+    };
+
+    invokingGeneration = token;
+    try {
+      void run(attempt).then(resolveShared, rejectShared);
+    } catch (error) {
+      settle();
+      rejectShared(error);
+    } finally {
+      if (invokingGeneration === token) invokingGeneration = null;
+    }
+    return shared;
   }
 
   function claimVerdictAnnouncement(sequence: number): boolean {
@@ -153,6 +198,9 @@ export function createSubmissionLifecycle(): SubmissionLifecycle {
   }
 
   function reset(): void {
+    generation += 1;
+    inFlight = null;
+    invokingGeneration = null;
     state = {
       submitCount: 0,
       isSubmitting: false,
@@ -162,19 +210,27 @@ export function createSubmissionLifecycle(): SubmissionLifecycle {
     };
   }
 
+  function abandon(): boolean {
+    if (inFlight === null && !state.isSubmitting) return false;
+    generation += 1;
+    inFlight = null;
+    invokingGeneration = null;
+    if (state.isSubmitting) {
+      state = { ...state, isSubmitting: false };
+    }
+    return true;
+  }
+
   function current(): SubmissionState {
     return state;
   }
 
   return {
     runShared,
-    begin,
-    refuse,
     clearVerdict,
-    succeed,
-    finish,
     claimVerdictAnnouncement,
     reset,
+    abandon,
     state: current,
   };
 }

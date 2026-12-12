@@ -70,6 +70,7 @@ export class SessionView {
     this.refusals.clear();
     this.revealed.clear();
     this.views.clear();
+    this.submitting = false;
   }
 
   /** What one binding held at the baseline; a binding the record gained since holds nothing. */

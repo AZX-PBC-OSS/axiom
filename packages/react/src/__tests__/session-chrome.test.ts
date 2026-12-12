@@ -104,10 +104,10 @@ describe('session chrome', () => {
     expect(chrome.presentationOf({ compiled: ADVANCED_SCHEMA })).toBe(presentation);
   });
 
-  it('re-derives the slices of a recompiled mount without replacing the chrome pass a consumer rendered', () => {
+  it('re-derives the slices of a recompiled mount, keeping identity while words match and replacing them when words change', () => {
     const chrome = openChrome();
     const first = open(compiledPresentation(ADVANCED_SCHEMA));
-    // A recompiled mount states another presentation over the same record and engine.
+    // A recompiled mount with identical words states another presentation over the same record.
     const recompiled: ChromeSession = {
       ...first,
       presentation: compiledPresentation(ADVANCED_SCHEMA),
@@ -117,14 +117,76 @@ describe('session chrome', () => {
     const views = chrome.layoutViews(first);
     const byId = chrome.fieldsById(first.engine.getFormState());
 
-    // The slice group is the presentation's, so a recompiled mount derives its own slices even
-    // where every word they state reads the same.
-    expect(chrome.layoutSection(recompiled, 'sec_main')).not.toBe(firstSlice);
-    expect(chrome.layoutSection(recompiled, 'sec_main')).toEqual(firstSlice);
-    // The chrome pass keeps the array a layout consumer already rendered while every node holds.
+    // Identical chrome words reuse the rendered slice identity, layout array, and field index.
+    expect(chrome.layoutSection(recompiled, 'sec_main')).toBe(firstSlice);
     expect(chrome.layoutViews(recompiled)).toBe(views);
-    // The declaration index is keyed by the form, which a locale switch does not replace.
     expect(chrome.fieldsById(recompiled.engine.getFormState())).toBe(byId);
+
+    // Recompiling with changed presentation words produces a fresh slice with the updated text.
+    const renamedSchema = {
+      ...ADVANCED_SCHEMA,
+      messages: {
+        ...ADVANCED_SCHEMA.messages,
+        'title.main': {
+          en: {
+            source: 'Primary',
+            nodes: [{ kind: 'content' as const, value: 'Primary' }],
+            locale: 'en',
+          },
+        },
+      },
+    };
+    const renamed: ChromeSession = {
+      ...first,
+      presentation: compiledPresentation(renamedSchema),
+    };
+    const renamedSlice = chrome.layoutSection(renamed, 'sec_main');
+    expect(renamedSlice).not.toBe(firstSlice);
+    expect(renamedSlice.text).toBe('Primary');
+  });
+
+  it('re-evaluates layout views when the environment changes on an unchanged form', () => {
+    const envSchema = {
+      ...ADVANCED_SCHEMA,
+      layout: [
+        {
+          kind: 'section' as const,
+          sectionId: 'sec_env',
+          titleKey: 'title.main',
+          columns: 1,
+          visibleWhen: {
+            kind: 'call' as const,
+            op: 'has_cap' as const,
+            args: [{ kind: 'literal' as const, domain: 'string' as const, value: 'show_sec' }],
+          },
+          children: [{ kind: 'field' as const, fieldId: 'f_line', colSpan: 1 }],
+        },
+      ],
+    };
+    const chrome = createSessionChrome({
+      source: sessionSourceOf({ compiled: envSchema }),
+      facts: fieldFacts(envSchema.fields),
+    });
+    const engine = createEngine(envSchema, {
+      input: { values: ADVANCED_VALUES, access: ADVANCED_ACCESS },
+    });
+    const presentation = compiledPresentation(envSchema);
+    const withoutCap: ChromeSession = {
+      engine,
+      inputs: resolveSessionInputs({ access: ADVANCED_ACCESS, env: { capabilities: [] } }),
+      display: DISPLAY,
+      presentation,
+    };
+    const withCap: ChromeSession = {
+      ...withoutCap,
+      inputs: resolveSessionInputs({
+        access: ADVANCED_ACCESS,
+        env: { capabilities: ['show_sec'] },
+      }),
+    };
+
+    expect(chrome.layoutSection(withoutCap, 'sec_env').visible).toBe(false);
+    expect(chrome.layoutSection(withCap, 'sec_env').visible).toBe(true);
   });
 
   it('releases a layout listener idempotently', () => {

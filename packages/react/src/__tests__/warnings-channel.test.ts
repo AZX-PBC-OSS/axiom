@@ -97,7 +97,7 @@ function rulesOf(warnings: readonly FormWarning[]): readonly string[] {
 describe('warnings channel', () => {
   it('re-derives after a reset and republishes nothing while the warnings read the same', () => {
     const channel = createWarningsChannel();
-    const committed = formOf(LIMITS.soft);
+    let committed = formOf(LIMITS.soft);
     const readCommitted = (): readonly FormWarning[] =>
       channel.read(committed.form, PRESENTATION, committed.byId);
     const listener = vi.fn();
@@ -114,6 +114,12 @@ describe('warnings channel', () => {
     expect(readCommitted()).toBe(published);
     channel.publish(readCommitted);
     expect(listener).not.toHaveBeenCalled();
+
+    // Once committed warnings actually change after reset, the channel announces the update.
+    committed = formOf(LIMITS.none);
+    channel.publish(readCommitted);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(readCommitted()).toEqual([]);
   });
 
   it('drops committed and candidate derivation caches when derived state is cleared', () => {

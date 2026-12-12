@@ -1,4 +1,9 @@
-import type { CompiledSchema, FormFieldState, LayoutNodeView } from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledSchema,
+  EvaluationEnv,
+  FormFieldState,
+  LayoutNodeView,
+} from '@azx-pbc/axiom-runtime';
 import type { PreviewFormSource } from '../preview.js';
 import type { SessionEngine, SessionFormState } from '../session-engine.js';
 import type { SessionMount, SessionPresentation, SessionSource } from '../session-source.js';
@@ -45,10 +50,11 @@ export interface SessionChromeConfig {
  * The presentation-keyed read channel of one session: the words it paints, its layout chrome and
  * its gates.
  *
- * Everything here is derived from one `(form, presentation)` pair and shared by every reader of
- * it. The caches are per-session state, not session facts: `clearDerived()` drops what a reset
- * invalidates, while the subscriptions and the per-mount presentation memo survive it, because a
- * mounted layout consumer keeps its registration and the mount keeps its words.
+ * Layout passes key on `(form, presentation, env)`, `fieldsById` keys on `form`, and slices and
+ * gates reuse prior identities by structural value equality. The caches are per-session state, not
+ * session facts: `clearDerived()` drops what a reset invalidates, while the subscriptions and the
+ * per-mount presentation memo survive it, because a mounted layout consumer keeps its registration
+ * and the mount keeps its words.
  */
 export interface SessionChrome {
   /** The presentation one mount states, derived once per mount object. */
@@ -99,16 +105,17 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
       }
     | undefined;
   /**
-   * The last chrome pass one session's form and one presentation evaluated.
+   * The last chrome pass one session's form, presentation, and environment evaluated.
    *
-   * Two identities, not one: a locale switch keeps the engine and its derived state while it
-   * replaces the words and the layout apology, so a cache keyed by the form alone would repaint
-   * the chrome in the language the session just stopped showing.
+   * Three identities, not one: a locale switch keeps the engine and its derived state while it
+   * replaces the presentation, and an environment change can move layout expressions even on an
+   * unchanged form state.
    */
   let layoutCache:
     | {
         readonly form: SessionFormState;
         readonly presentation: SessionPresentation;
+        readonly env: EvaluationEnv;
         readonly views: readonly LayoutNodeView[];
       }
     | undefined;
@@ -117,18 +124,12 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
     | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
     | undefined;
   /**
-   * One slice per layout node and section id, per presentation the session has painted with.
+   * One slice per layout node and section id, bounded by the artifact's chrome.
    *
-   * The keys are artifact identifiers, so the map is bounded by the artifact's chrome rather than
-   * by a session; the group is the one presentation whose words those slices state, so a locale
-   * switch starts a fresh group instead of reusing text the session no longer shows.
+   * Prior slice identities are reused by structural value equality (`sameLayoutSlice`), so a
+   * recompiled mount whose words match keeps the rendered slice while changed words replace it.
    */
-  let sliceMemo:
-    | {
-        readonly presentation: SessionPresentation;
-        readonly slices: Map<string, LayoutSlice>;
-      }
-    | undefined;
+  const sliceMemo = new Map<string, LayoutSlice>();
   /** One view per declared gate id: bounded by the artifact, like the slice map. */
   const gateMemo = new Map<string, GateView>();
   const layoutSubscriptions = new Set<() => void>();
@@ -146,7 +147,11 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
 
   function layoutViews(session: ChromeSession): readonly LayoutNodeView[] {
     const form = session.engine.getFormState();
-    if (layoutCache?.form === form && layoutCache.presentation === session.presentation) {
+    if (
+      layoutCache?.form === form &&
+      layoutCache.presentation === session.presentation &&
+      layoutCache.env === session.inputs.env
+    ) {
       return layoutCache.views;
     }
     const input = evaluationInputOf(
@@ -158,7 +163,12 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
     const previous = layoutCache?.views;
     // An edit that moves no chrome keeps the array a `useLayout` consumer already rendered.
     const chosen = previous !== undefined && sameLayoutViews(previous, views) ? previous : views;
-    layoutCache = { form, presentation: session.presentation, views: chosen };
+    layoutCache = {
+      form,
+      presentation: session.presentation,
+      env: session.inputs.env,
+      views: chosen,
+    };
     return chosen;
   }
 
@@ -208,17 +218,6 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
     return byId;
   }
 
-  /** The slice map one presentation paints into, replaced when the session starts painting anew. */
-  function slicesFor(presentation: SessionPresentation): Map<string, LayoutSlice> {
-    if (sliceMemo === undefined) {
-      sliceMemo = { presentation, slices: new Map() };
-      return sliceMemo.slices;
-    }
-    if (sliceMemo.presentation === presentation) return sliceMemo.slices;
-    sliceMemo = { presentation, slices: new Map() };
-    return sliceMemo.slices;
-  }
-
   /** One node's slice, reusing the previous object while every fact it states holds. */
   function sliceOf(session: ChromeSession, key: string, node: LayoutNodeView): LayoutSlice {
     const form = session.engine.getFormState();
@@ -231,10 +230,9 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
       fieldsById(form),
       session.display.onMissingArgument,
     );
-    const slices = slicesFor(session.presentation);
-    const previous = slices.get(key);
+    const previous = sliceMemo.get(key);
     if (previous !== undefined && sameLayoutSlice(previous, next)) return previous;
-    slices.set(key, next);
+    sliceMemo.set(key, next);
     return next;
   }
 
@@ -250,7 +248,7 @@ export function createSessionChrome(config: SessionChromeConfig): SessionChrome 
   }
 
   function clearDerived(): void {
-    sliceMemo?.slices.clear();
+    sliceMemo.clear();
     gateMemo.clear();
     layoutCache = undefined;
     fieldIndex = undefined;

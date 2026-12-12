@@ -67,6 +67,23 @@ const WARNING_SCHEMA: CompiledSchema = {
   ],
 };
 
+const DEFERRED_SCHEMA: CompiledSchema = {
+  ...SCHEMA,
+  schemaId: 'react_form_store_reset_deferred',
+  rules: [
+    {
+      ruleId: 'r_secret_server',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_secret',
+      severity: 'block',
+      evaluateOn: 'server',
+      messageKey: 'validate.secret_server',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+    },
+  ],
+};
+
 const WARNING_ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_amount', access: 'read_write' }];
 const WARNING_LIMITS: Readonly<Record<string, unknown>> = { soft: '5', hard: '100' };
 const WARNING_VALUES: Readonly<Record<string, WireValue>> = { f_amount: '20' };
@@ -156,6 +173,164 @@ describe('FormStore.reset', () => {
     // The rebuild states the same warning, so the identity a live region holds is kept.
     expect(store.getWarnings()).toBe(warnings);
     expect(listener).not.toHaveBeenCalled();
+
+    // A change that clears the warning after reset announces the updated list.
+    store.handle().setValue('f_amount', '2');
+    expect(store.getWarnings()).toEqual([]);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates an in-flight submission on reset so a new submit runs and late settlement mutates nothing', async () => {
+    const store = new FormStore(
+      {
+        compiled: DEFERRED_SCHEMA,
+        initialValues: { f_secret: 'opening' } satisfies Readonly<Record<string, WireValue>>,
+        access: ACCESS,
+      },
+      'test',
+    );
+    let resolveFirst = (): void => undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let resolveSecond = (): void => undefined;
+    const secondGate = new Promise<void>((resolve) => {
+      resolveSecond = resolve;
+    });
+    let firstCalls = 0;
+    let secondCalls = 0;
+
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+    const first = store.handle().handleSubmit(async () => {
+      firstCalls += 1;
+      await firstGate;
+    });
+    expect(firstCalls).toBe(1);
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    store.reset({ f_secret: 'restarted' });
+
+    // Reset immediately clears both form-level and control-level submitting state.
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // A post-reset submit runs its handler immediately instead of joining the stale promise.
+    const second = store.handle().handleSubmit(async () => {
+      secondCalls += 1;
+      await secondGate;
+    });
+    expect(second).not.toBe(first);
+    expect(secondCalls).toBe(1);
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    // Resolving the stale first attempt leaves the second attempt active and undecided.
+    resolveFirst();
+    await first;
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: true,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    // Settling the second attempt finishes cleanly.
+    resolveSecond();
+    await second;
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // Rejecting a stale first attempt after reset still rejects its caller while keeping the new record clean.
+    let rejectThird: (reason: Error) => void = () => undefined;
+    const thirdGate = new Promise<void>((_resolve, reject) => {
+      rejectThird = reject;
+    });
+    const third = store.handle().handleSubmit(async () => {
+      await thirdGate;
+    });
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+    store.reset({ f_secret: 'clean' });
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    const failure = new Error('stale submission failed');
+    rejectThird(failure);
+    await expect(third).rejects.toBe(failure);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+  });
+
+  it('abandons an in-flight submission on unmount without publishing and allows a fresh submit after remount', async () => {
+    const store = new FormStore(
+      {
+        compiled: DEFERRED_SCHEMA,
+        initialValues: { f_secret: 'opening' } satisfies Readonly<Record<string, WireValue>>,
+        access: ACCESS,
+      },
+      'test',
+    );
+    const formListener = vi.fn();
+    store.subscribeForm(formListener);
+
+    let releaseFirst = (): void => undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const first = store.handle().handleSubmit(async () => {
+      await firstGate;
+    });
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+    const callsBeforeUnmount = formListener.mock.calls.length;
+
+    store.unmount();
+
+    // Unmount abandons the in-flight attempt without publishing to subscribers.
+    expect(formListener).toHaveBeenCalledTimes(callsBeforeUnmount);
+    expect(store.getFormSummary().isSubmitting).toBe(false);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // Late settlement of the abandoned attempt mutates nothing and publishes nothing.
+    releaseFirst();
+    await first;
+    expect(formListener).toHaveBeenCalledTimes(callsBeforeUnmount);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+
+    // After remount, a new submit runs cleanly.
+    store.mount();
+    let secondCalls = 0;
+    await store.handle().handleSubmit(() => {
+      secondCalls += 1;
+    });
+    expect(secondCalls).toBe(1);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 2,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
   });
 
   it('keeps a top-level control mounted across the reset and mints its rows anew', () => {

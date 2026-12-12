@@ -60,13 +60,15 @@ import {
 import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
-import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
 import {
   arrayDeclarationsOf,
   bindingMoves,
+  foldRowTransitions,
   groupRenames,
   membersByArrayOf,
   migrateSet,
+  rowKeysIn,
+  sealedArrayIds,
 } from './store/row-renames.js';
 import type { ArrayDeclaration, RowTransitions } from './store/row-renames.js';
 import type { LayoutSlice } from './store/layout.js';
@@ -95,7 +97,7 @@ import type {
 } from './store/proposals.js';
 import { FieldSnapshots, ValueSnapshots, sameValueState } from './store/snapshots.js';
 import { createSubmissionLifecycle, failingBindingsOf } from './store/submit.js';
-import type { SubmissionLifecycle, SubmissionState } from './store/submit.js';
+import type { SubmissionAttempt, SubmissionLifecycle, SubmissionState } from './store/submit.js';
 import { heldValuesOf, SessionView } from './store/view.js';
 import { declarationFor, itemDeclarationFor, RowBound, writeRefusalError } from './store/writes.js';
 import { sessionSourceOf } from './session-source.js';
@@ -156,9 +158,11 @@ export interface FormHandle {
   /**
    * Submits the form: validates committed state and either exports or reports.
    *
-   * A call already in flight is returned to the second caller rather than posted twice: two
-   * `handleSubmit` calls before the first settles share one promise, one `onValid` run and the
-   * options of the call that started it.
+   * External concurrent `handleSubmit` calls before the first settles share the active attempt's
+   * promise, one `onValid` run and the options of the call that started it. A synchronous
+   * re-entrant call from inside the active attempt settles immediately without starting a second
+   * run; handlers should not await `handleSubmit` asynchronously after yielding, as external
+   * callers share the active attempt's promise.
    * A valid submit exports the writable projection (exactly the values the principal may
    * write, which is the body the accept door expects) and hands it to `onValid`; an invalid
    * one touches only the bindings that block, and reports them to `onInvalid`. Either way
@@ -1603,6 +1607,10 @@ export class FormStore {
     // retired candidate declined so a host still holding it from `onWriteProposed` cannot commit
     // it after teardown.
     if (this.proposals.abandon()) this.summary = undefined;
+    if (this.submission.abandon()) {
+      this.view.setSubmitting(false);
+      this.summary = undefined;
+    }
     this.optionPages.unmount();
   }
 
@@ -2100,17 +2108,20 @@ export class FormStore {
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    return this.submission.runShared(() => this.runSubmit(onValid, onInvalid, options));
+    return this.submission.runShared((attempt) =>
+      this.runSubmit(attempt, onValid, onInvalid, options),
+    );
   }
 
   private async runSubmit(
+    attempt: SubmissionAttempt,
     onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    this.submission.begin();
+    attempt.begin();
     // The one time a deferred check is genuinely in flight: the submission may settle it.
     this.view.setSubmitting(true);
     this.snapshotEpoch += 1;
@@ -2121,15 +2132,17 @@ export class FormStore {
       if (summary.verdict !== 'SUBMIT') {
         // The attempt is refused, which is what a live region announces. Stating it before the
         // touched marks keeps them from reading as an edit that retired the announcement.
-        this.submission.refuse();
+        attempt.refuse();
         // Only the bindings that actually stop the submission are marked touched: a control
         // the user never visited must not be revealed as failed by someone else's submit.
         this.view.markTouchedAll(failingBindingsOf(this.session.engine, this.facts));
         this.snapshotChanged();
+        if (!attempt.isActive()) return;
         await onInvalid?.(summary.errors, summary.blockers);
         return;
       }
       this.publish();
+      if (!attempt.isActive()) return;
       // The body is the principal's answers only: a non-writable binding is the server's record,
       // so the accept door refuses it rather than treating the device's echo as a user write.
       let values: WireRecord;
@@ -2139,7 +2152,7 @@ export class FormStore {
         // Only the export is guarded. A handler's own throw is the handler's, and a non-Axiom
         // failure here is a bug rather than a refusal the host could answer.
         if (!(error instanceof AxiomError)) throw error;
-        this.submission.refuse();
+        attempt.refuse();
         if (options?.onExportRefused === undefined) throw error;
         // The host's handler answers the refusal, and a throw from it is the host's own failure.
         options.onExportRefused(error);
@@ -2149,23 +2162,27 @@ export class FormStore {
       // handler's own failure is not a record refusal and must not leave that sentence stated.
       // The sequence does not move: nothing new is being announced.
       if (this.submission.state().verdictStated) {
-        this.submission.clearVerdict();
+        attempt.clearVerdict();
         this.snapshotEpoch += 1;
         // A pending host handler must not hold the old announcement on screen after the record
         // passed. Only the form fact moved; the submitting publish already settled the fields.
         this.publishForm();
+        if (!attempt.isActive()) return;
       }
       await onValid(values);
+      if (!attempt.isActive()) return;
       // Reached only when the projection was exported and the host's handler returned: a
       // signature-covered refusal or a throwing handler is not a success, and the `finally`
       // below still clears `isSubmitting`.
-      this.submission.succeed();
+      attempt.succeed();
       this.snapshotEpoch += 1;
     } finally {
-      this.submission.finish();
-      this.view.setSubmitting(false);
-      this.snapshotEpoch += 1;
-      if (this.mounted) this.publish();
+      if (attempt.isActive()) {
+        attempt.finish();
+        this.view.setSubmitting(false);
+        this.snapshotEpoch += 1;
+        if (this.mounted) this.publish();
+      }
     }
   }
 
