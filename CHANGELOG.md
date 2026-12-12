@@ -3,6 +3,23 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.19](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.18...v0.0.19) (2026-12-12)
+
+
+### Added
+
+* **runtime,compiler:** share DATASET_LIMITS and enforce unified dataset bounds in the runtime lookup reader ([#96](https://github.com/AZX-PBC-OSS/axiom/issues/96)) ([de5d2a4](https://github.com/AZX-PBC-OSS/axiom/commit/de5d2a4570c820edea8e72d019055b8acb83c9b3))
+
+
+### Fixed
+
+* **react,web:** harden locale resolution, index form snapshots linearly, and make test teardown hermetic ([#97](https://github.com/AZX-PBC-OSS/axiom/issues/97)) ([b48e855](https://github.com/AZX-PBC-OSS/axiom/commit/b48e85585f9632e1cc4103e37b9affed2358ca79))
+
+
+### Changed
+
+* **builder,studio:** stream evidence synthesis, share bounded compile reuse, and trim Studio edit-loop work ([#94](https://github.com/AZX-PBC-OSS/axiom/issues/94)) ([5a13afb](https://github.com/AZX-PBC-OSS/axiom/commit/5a13afbbb8ec7137ab05044c9bb7541aa5646465))
+
 ## [0.0.18](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.17...v0.0.18) (2026-12-11)
 
 

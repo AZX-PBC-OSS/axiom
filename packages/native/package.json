@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-native",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "description": "The reference React Native renderer for a compiled artifact: layout containers, every built-in control, nine-locale copy, theme tokens, and capture action ports over @azx-pbc/axiom-react.",
   "license": "MIT",
   "author": "AZX, PBC",

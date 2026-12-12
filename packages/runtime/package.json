@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-runtime",
-  "version": "0.0.18",
+  "version": "0.0.19",
   "description": "A target-neutral evaluator for a compiled artifact: exact decimal arithmetic, civil dates and restricted canonical hashing, so Node, a browser and Hermes reach the same verdict.",
   "license": "MIT",
   "author": "AZX, PBC",
