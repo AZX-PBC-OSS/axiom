@@ -56,6 +56,8 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.unavailable': 'Not available with this record',
   'l.note': 'Note',
   'l.price': 'Price',
+  'l.rate': 'Rate',
+  'l.pct': 'Share',
   'l.qty': 'Quantity',
   'l.photo': 'Site photo',
   'l.location': 'Site location',
@@ -142,8 +144,23 @@ interface SessionToMount {
   readonly actions?: HostActions;
   /** The session's reveal policy; `'touched'` is the provider's own default. */
   readonly showErrors?: ShowErrorsPolicy;
+  /**
+   * The language the form speaks and reads numbers in.
+   *
+   * It reaches the tree twice from one choice: the copy catalogue states the sentences, and
+   * `RenderedForm` publishes it as the locale its buffered entries read their marks under. Omit
+   * it to follow the session's resolved locale and its catalogue.
+   */
+  readonly locale?: string;
   /** A host control beside the form, for driving a real session operation. */
   readonly accessory?: ReactElement;
+  /**
+   * The tree to mount in place of the plain form, for a case that wraps it.
+   *
+   * A case that has to change the session's language while the controls stay mounted composes its
+   * own `RenderedForm` so the provider wiring and the value reader still come from here.
+   */
+  readonly form?: ReactElement;
 }
 
 /**
@@ -161,7 +178,9 @@ function mountCompiled({
   optionSources,
   actions = {},
   showErrors = 'touched',
+  locale,
   accessory,
+  form: requestedForm,
 }: SessionToMount): void {
   const access: readonly AccessEntry[] =
     requestedAccess ??
@@ -169,6 +188,14 @@ function mountCompiled({
       fieldId: field.fieldId,
       access: 'read_write',
     }));
+  const plainForm = (
+    <RenderedForm
+      fields={compiled.fields}
+      translate={translate}
+      {...(locale === undefined ? {} : { locale })}
+    />
+  );
+  const form = requestedForm ?? plainForm;
   render(
     <HostActionsContext.Provider value={actions}>
       <FormProvider
@@ -179,7 +206,11 @@ function mountCompiled({
         showErrors={showErrors}
         {...(optionSources === undefined ? {} : { optionSources })}
       >
-        <RenderedForm fields={compiled.fields} translate={translate} />
+        {locale === undefined ? (
+          form
+        ) : (
+          <HostCopyContext.Provider value={hostCopy(locale)}>{form}</HostCopyContext.Provider>
+        )}
         <FieldValueReader fieldId={observedFieldId} />
         {accessory}
       </FormProvider>
@@ -1945,9 +1976,20 @@ describe('a quantity entry', () => {
     );
   }
 
+  /** Withdraws the answer that enables the amount, from inside the mounted session. */
+  function CloseGate(): ReactElement {
+    const gate = useField('f_gate');
+    return (
+      <button type="button" onClick={() => gate.setValue(false)}>
+        Close the gate
+      </button>
+    );
+  }
+
   function mountQuantity(
     initialValues: Readonly<Record<string, WireValue>> = {},
     accessory?: ReactElement,
+    locale?: string,
   ): void {
     const compiled = schemaOf([
       {
@@ -1964,6 +2006,7 @@ describe('a quantity entry', () => {
       initialValues,
       observedFieldId: 'f_qty',
       ...(accessory === undefined ? {} : { accessory }),
+      ...(locale === undefined ? {} : { locale }),
     });
   }
 
@@ -2061,6 +2104,35 @@ describe('a quantity entry', () => {
     expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
   });
 
+  it('uses a pending unit for the first amount and retires it on reset', () => {
+    mountQuantity({}, <ResetQuantity />, 'de');
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1,5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+
+    fireEvent.change(inputOf('f_qty'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+    fireEvent.change(inputOf('f_qty'), { target: { value: '2,5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"2.5","unit":"kg"}');
+  });
+
+  it('keeps a refused localized draft when the unit changes, then writes the correction', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, undefined, 'de');
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9,999' } });
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(input.value).toBe('9,999');
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+    expect(controlOf('f_qty').textContent).toContain(
+      hostCopy('de').buffer('buffer.quantity.scale_exceeded', { scale: 2 }),
+    );
+
+    fireEvent.change(input, { target: { value: '1,05' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.05","unit":"g"}');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('keeps a refused amount and its reason when the reader leaves the field', () => {
     mountQuantity();
     const input = inputOf('f_qty');
@@ -2069,6 +2141,468 @@ describe('a quantity entry', () => {
     expect(input.value).toBe('9.999');
     expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
     expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('prints and reads a comma-decimal amount in the session locale', () => {
+    mountQuantity({ f_qty: { value: '1234.5', unit: 'kg' } }, undefined, 'de');
+    const input = inputOf('f_qty');
+    expect(input.value).toBe('1.234,5');
+
+    fireEvent.change(input, { target: { value: '2.500,25' } });
+    // One stored amount in canonical wire text, whatever marks the reader typed it with.
+    expect(valueOf('f_qty')).toBe('{"value":"2500.25","unit":"kg"}');
+  });
+
+  it('restates an over-scale refusal as a quantity rather than a money amount', () => {
+    mountQuantity({}, undefined, 'es');
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1,005' } });
+
+    const alert = controlOf('f_qty').querySelector('[role="alert"]');
+    // Spanish states the quantity's own sentence, which the money sentence is a prefix of.
+    expect(alert?.textContent).toBe(
+      hostCopy('es').buffer('buffer.quantity.scale_exceeded', { scale: 2 }),
+    );
+    expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('canonicalizes a localized entry on submit and reprints it in the locale', () => {
+    mountQuantity({}, undefined, 'de');
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '01,50' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"kg"}');
+    expect(input.value).toBe('01,50');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('1,5');
+  });
+
+  it('restores the committed unit when the form resets after a unit switch', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, <ResetQuantity />, 'fr');
+    const input = inputOf('f_qty');
+    expect(input.value).toBe('1,5');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+    expect(screen.getByRole('radio', { name: 'Quantity: kg' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('records the visit after a refused draft is left, so the requirement is revealed', () => {
+    mountCompiled({
+      compiled: failingDocument(
+        [
+          {
+            fieldId: 'f_qty',
+            primitive: 'quantity',
+            control: 'quantity',
+            units: ['kg', 'g'],
+            scale: 2,
+            labelKey: 'l.qty',
+          },
+        ],
+        'f_qty',
+      ),
+      initialValues: {},
+      observedFieldId: 'f_qty',
+      locale: 'de',
+    });
+
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9,999' } });
+    expect(valueOf('f_qty')).toBe('null');
+    // The reveal policy has not seen the reader leave yet.
+    expect(screen.queryByText(CHECK_FAILURE)).toBeNull();
+
+    fireEvent.blur(input);
+    expect(screen.getByText(CHECK_FAILURE)).toBeDefined();
+    // The refused draft is still the reader's, with its own reason beside it.
+    expect(input.value).toBe('9,999');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('paints a write the session refuses while the reader is still in the field', () => {
+    const gate: CompiledField = {
+      fieldId: 'f_gate',
+      primitive: 'boolean',
+      control: 'switch',
+      labelKey: 'l.on',
+    };
+    const amount: CompiledField = {
+      fieldId: 'f_qty',
+      primitive: 'quantity',
+      control: 'quantity',
+      units: ['kg', 'g'],
+      scale: 2,
+      labelKey: 'l.qty',
+    };
+    const compiled: CompiledSchema = {
+      ...schemaOf([gate, amount]),
+      rules: [
+        {
+          ruleId: 'r_qty_enabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_qty',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_gate' },
+        },
+      ],
+    };
+
+    mountCompiled({
+      compiled,
+      initialValues: { f_gate: true },
+      observedFieldId: 'f_qty',
+      locale: 'de',
+      accessory: <CloseGate />,
+    });
+
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close the gate' }));
+
+    // The next keystroke arrives at a binding the session no longer lets write. The guard paints
+    // the refusal beside the field rather than throwing it out of the keystroke handler, and the
+    // committed amount stays the one the reader was allowed to write.
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).not.toBeNull();
+
+    // Leaving the field is total as well: the refused commit reports through the same guard instead
+    // of escaping the blur handler, so the visit that follows is never skipped by a throw.
+    expect(() => fireEvent.blur(input)).not.toThrow();
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+  });
+});
+
+/**
+ * The buffered numeric controls a reader types into, in the session's language.
+ *
+ * A locale decides which marks a keystroke is read under and which marks a committed value prints
+ * with; it never decides the value. These cases mount the real renderer with a `locale` and drive
+ * the real entries, so the printing, the parsing and the refusal wording are the ones a device
+ * shows with no second translation step.
+ */
+describe('a buffered numeric entry in the session locale', () => {
+  /**
+   * The printed spelling of `12345.67` and the entry naming `23456.78`, per locale.
+   *
+   * Spanish and Italian leave a four-digit integer ungrouped, so every case here uses five whole
+   * digits: the grouping mark is part of what a locale prints, not only the decimal mark.
+   */
+  const MARKS_CASES = [
+    { locale: 'en', printed: '12,345.67', typed: '23,456.78' },
+    { locale: 'de', printed: '12.345,67', typed: '23.456,78' },
+    { locale: 'es', printed: '12.345,67', typed: '23.456,78' },
+    { locale: 'fr', printed: '12 345,67', typed: '23 456,78' },
+  ] as const;
+
+  const DECIMAL_FIELD: CompiledField = {
+    fieldId: 'f_rate',
+    primitive: 'decimal',
+    control: 'decimal',
+    labelKey: 'l.rate',
+  };
+
+  /** A whole-number percentage, whose refusals name the percent rather than a bare integer. */
+  const WHOLE_PERCENTAGE_FIELD: CompiledField = {
+    fieldId: 'f_pct',
+    primitive: 'integer',
+    control: 'percentage',
+    labelKey: 'l.pct',
+  };
+
+  /** One form whose language the case changes without unmounting the controls. */
+  function LocaleSwitch({
+    fields,
+    locales,
+  }: {
+    readonly fields: readonly CompiledField[];
+    readonly locales: readonly string[];
+  }): ReactElement {
+    const [locale, setLocale] = useState(locales[0] ?? 'en');
+    return (
+      <>
+        {locales.map((option) => (
+          <button key={option} type="button" onClick={() => setLocale(option)}>
+            {`locale:${option}`}
+          </button>
+        ))}
+        {/* The language switch a host performs: the copy and the tree's marks change together. */}
+        <HostCopyContext.Provider value={hostCopy(locale)}>
+          <RenderedForm fields={fields} translate={translate} locale={locale} />
+        </HostCopyContext.Provider>
+      </>
+    );
+  }
+
+  it.each(MARKS_CASES)(
+    'prints a clean decimal and reads its marks in $locale',
+    ({ locale, printed, typed }) => {
+      mountCompiled({
+        compiled: schemaOf([DECIMAL_FIELD]),
+        initialValues: { f_rate: '12345.67' },
+        observedFieldId: 'f_rate',
+        locale,
+      });
+
+      const input = inputOf('f_rate');
+      expect(input.value).toBe(printed);
+
+      fireEvent.change(input, { target: { value: typed } });
+      // The committed value is canonical text whatever marks the reader typed it with.
+      expect(JSON.parse(valueOf('f_rate'))).toBe('23456.78');
+    },
+  );
+
+  it('follows the session locale when the rendered form omits its locale prop', () => {
+    const compiled: CompiledSchema = {
+      ...schemaOf([DECIMAL_FIELD]),
+      locales: ['de'],
+      defaultLocale: 'de',
+    };
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_rate: '1234.5' }}
+        access={[{ fieldId: 'f_rate', access: 'read_write' }]}
+        idFactory={seededIdFactory('session-locale-buffer')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    expect(inputOf('f_rate').value).toBe('1.234,5');
+  });
+
+  it.each([
+    { kind: 'a no-break space', pasted: '12\u00A0345,67' },
+    { kind: 'a narrow no-break space', pasted: '12\u202F345,67' },
+  ])('reads $kind pasted from a spreadsheet as the French group mark', ({ pasted }) => {
+    mountCompiled({
+      compiled: schemaOf([DECIMAL_FIELD]),
+      initialValues: {},
+      observedFieldId: 'f_rate',
+      locale: 'fr',
+    });
+
+    fireEvent.change(inputOf('f_rate'), { target: { value: pasted } });
+    expect(JSON.parse(valueOf('f_rate'))).toBe('12345.67');
+  });
+
+  it('refuses an ambiguous grouped entry without writing a value', () => {
+    mountCompiled({
+      compiled: schemaOf([DECIMAL_FIELD]),
+      initialValues: { f_rate: '1.5' },
+      observedFieldId: 'f_rate',
+      locale: 'de',
+    });
+
+    const input = inputOf('f_rate');
+    fireEvent.change(input, { target: { value: '1,2,3' } });
+    // The entry stays as typed and the committed value is untouched.
+    expect(input.value).toBe('1,2,3');
+    expect(JSON.parse(valueOf('f_rate'))).toBe('1.5');
+    const refusal = hostCopy('de').buffer('buffer.decimal.one_point', undefined);
+    expect(controlOf('f_rate').textContent).toContain(refusal);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const descriptions = (input.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/u)
+      .filter((id) => id !== '')
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(descriptions).toContain(refusal);
+  });
+
+  it.each(MARKS_CASES)(
+    'writes a localized money entry as one canonical amount in $locale',
+    ({ locale, printed, typed }) => {
+      mountCompiled({
+        compiled: schemaOf([
+          {
+            fieldId: 'f_price',
+            primitive: 'money',
+            control: 'money',
+            currency: 'EUR',
+            scale: 2,
+            labelKey: 'l.price',
+          },
+        ]),
+        initialValues: { f_price: { minor: '1234567', currency: 'EUR', scale: 2 } },
+        observedFieldId: 'f_price',
+        locale,
+      });
+
+      const input = inputOf('f_price');
+      expect(input.value).toBe(printed);
+
+      fireEvent.change(input, { target: { value: typed } });
+      expect(JSON.parse(valueOf('f_price'))).toEqual({
+        minor: '2345678',
+        currency: 'EUR',
+        scale: 2,
+      });
+    },
+  );
+
+  it.each([
+    { locale: 'en', entry: '1.5', reason: 'buffer.percentage.no_point' },
+    { locale: 'es', entry: '1,5', reason: 'buffer.percentage.no_point' },
+    { locale: 'de', entry: 'viele', reason: 'buffer.percentage.digits' },
+    { locale: 'fr', entry: '99999999999999999999', reason: 'buffer.percentage.not_safe' },
+  ] as const)(
+    'restates a whole-number refusal as $reason on a percentage in $locale',
+    ({ locale, entry, reason }) => {
+      mountCompiled({
+        compiled: schemaOf([WHOLE_PERCENTAGE_FIELD]),
+        initialValues: {},
+        observedFieldId: 'f_pct',
+        locale,
+      });
+
+      fireEvent.change(inputOf('f_pct'), { target: { value: entry } });
+      expect(controlOf('f_pct').textContent).toContain(hostCopy(locale).buffer(reason, undefined));
+      expect(JSON.parse(valueOf('f_pct'))).toBeNull();
+    },
+  );
+
+  it('keeps a decimal percentage on the decimal wording', () => {
+    mountCompiled({
+      compiled: schemaOf([
+        { fieldId: 'f_pct', primitive: 'decimal', control: 'percentage', labelKey: 'l.pct' },
+      ]),
+      initialValues: {},
+      observedFieldId: 'f_pct',
+      locale: 'es',
+    });
+
+    fireEvent.change(inputOf('f_pct'), { target: { value: '1,2,3' } });
+    expect(controlOf('f_pct').textContent).toContain(
+      hostCopy('es').buffer('buffer.decimal.one_point', undefined),
+    );
+    expect(JSON.parse(valueOf('f_pct'))).toBeNull();
+  });
+
+  it('steps a decimal slider onto canonical wire values in a comma-decimal locale', () => {
+    mountCompiled({
+      compiled: schemaOf([
+        {
+          fieldId: 'f_step',
+          primitive: 'decimal',
+          control: 'slider',
+          labelKey: 'l.price',
+          minimum: '0',
+          maximum: '10',
+          step: '0.5',
+        },
+      ]),
+      initialValues: { f_step: '0' },
+      observedFieldId: 'f_step',
+      locale: 'de',
+    });
+
+    const input = inputOf('f_step');
+    expect(input.value).toBe('0');
+
+    fireEvent.change(input, { target: { value: '0,5' } });
+    expect(JSON.parse(valueOf('f_step'))).toBe('0.5');
+    expect(input.value).toBe('0,5');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: hostCopy('de').integerStep('Price', 'increase') }),
+    );
+    expect(JSON.parse(valueOf('f_step'))).toBe('1');
+    // The stepper writes the value itself, so the canonical text never returns to a localised
+    // entry that a comma-decimal locale would refuse.
+    expect(controlOf('f_step').querySelector('[role="alert"]')).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: hostCopy('de').integerStep('Price', 'decrease') }),
+    );
+    expect(JSON.parse(valueOf('f_step'))).toBe('0.5');
+    expect(input.value).toBe('0,5');
+  });
+
+  it('writes a whole-number slider step as the number the wire holds', () => {
+    mountCompiled({
+      compiled: schemaOf([
+        {
+          fieldId: 'f_whole',
+          primitive: 'integer',
+          control: 'slider',
+          labelKey: 'l.price',
+          minimum: 0,
+          maximum: 10,
+          step: 1,
+        },
+      ]),
+      initialValues: { f_whole: 2 },
+      observedFieldId: 'f_whole',
+      locale: 'es',
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: hostCopy('es').integerStep('Price', 'increase') }),
+    );
+    // The wire holds a number for an integer control, not the text the stepper displays.
+    const written: unknown = JSON.parse(valueOf('f_whole'));
+    expect(written).toBe(3);
+    expect(inputOf('f_whole').value).toBe('3');
+  });
+
+  it('commits and canonicalizes a quantity draft that becomes valid in a new locale', () => {
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_qty',
+        primitive: 'quantity',
+        control: 'quantity',
+        units: ['kg', 'g'],
+        scale: 2,
+        labelKey: 'l.qty',
+      },
+    ];
+    mountCompiled({
+      compiled: schemaOf(fields),
+      initialValues: {},
+      observedFieldId: 'f_qty',
+      form: <LocaleSwitch fields={fields} locales={['en', 'de']} />,
+    });
+
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '01,50' } });
+    expect(valueOf('f_qty')).toBe('null');
+    fireEvent.click(screen.getByRole('button', { name: 'locale:de' }));
+    expect(input.value).toBe('01,50');
+
+    fireEvent.blur(input);
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"kg"}');
+    expect(input.value).toBe('1,5');
+  });
+
+  it('reprints a clean entry in a new locale and keeps a half-typed one as typed', () => {
+    const fields: readonly CompiledField[] = [DECIMAL_FIELD];
+    mountCompiled({
+      compiled: schemaOf(fields),
+      initialValues: { f_rate: '1234.56' },
+      observedFieldId: 'f_rate',
+      form: <LocaleSwitch fields={fields} locales={['en', 'de']} />,
+    });
+
+    expect(inputOf('f_rate').value).toBe('1,234.56');
+
+    fireEvent.click(screen.getByRole('button', { name: 'locale:de' }));
+    // The committed amount is the buffer's baseline, so the switch reprints it in the new marks.
+    expect(inputOf('f_rate').value).toBe('1.234,56');
+
+    fireEvent.change(inputOf('f_rate'), { target: { value: '-' } });
+    fireEvent.click(screen.getByRole('button', { name: 'locale:en' }));
+    // A half-typed entry is the reader's, not the committed value, so no switch rewrites it.
+    expect(inputOf('f_rate').value).toBe('-');
+    expect(JSON.parse(valueOf('f_rate'))).toBe('1234.56');
   });
 });
 

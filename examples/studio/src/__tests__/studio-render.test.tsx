@@ -471,6 +471,48 @@ describe('the studio preview', () => {
     );
   });
 
+  it('reads and prints a buffered number in the preview locale', () => {
+    const moneyDocument = {
+      schemaId: 'localized_money',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en', 'de'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_price',
+          primitive: 'money',
+          control: 'money',
+          currency: 'EUR',
+          scale: 2,
+          labelKey: 'field.f_price',
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_price' }],
+      messages: { 'field.f_price': { en: 'Price', de: 'Preis' } },
+    } satisfies AuthoringDocument;
+    const draft = previewOf(moneyDocument, 'de');
+    let observed: unknown;
+    render(
+      <StudioPreview
+        document={moneyDocument}
+        initialValues={{ f_price: { minor: '1234567', currency: 'EUR', scale: 2 } }}
+        locale="de"
+        onValueChange={(_fieldId, value) => {
+          observed = value;
+        }}
+        preview={draft}
+      />,
+    );
+
+    const amount = screen.getByLabelText('Preis');
+    // The entry prints the committed amount in the preview's marks, not the canonical wire text.
+    expect(amount).toHaveProperty('value', '12.345,67');
+
+    fireEvent.change(amount, { target: { value: '23.456,78' } });
+    expect(observed).toEqual({ minor: '2345678', currency: 'EUR', scale: 2 });
+  });
+
   it('states why a draft no preview has ever shown cannot be painted', () => {
     // The studio's own starting point: an empty document compiles to nothing at all, and a
     // session that has never previewed has no older form to fall back to. The pane names the

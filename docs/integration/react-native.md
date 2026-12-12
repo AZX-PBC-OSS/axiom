@@ -55,7 +55,7 @@ function FormBody(props: {
   return (
     <FormFocusProvider>
       <ErrorSummary fields={props.compiled.fields} translate={translate} />
-      <RenderedForm fields={props.compiled.fields} translate={translate} />
+      <RenderedForm fields={props.compiled.fields} translate={translate} locale={props.locale} />
     </FormFocusProvider>
   );
 }
@@ -139,6 +139,8 @@ Every focusable option a choice, boolean choice, host-offered choice, multiple s
 Access control fails closed: any field omitted from `access` (or `overlay`) renders as read-only. Pass `copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and durations format properly in the active locale. A formatter you state there answers first wherever the renderer paints a value, and for an offered option label it answers immediately after the artifact's own translated `labelKey`, including in timeslot pickers; `HostCopy.display` answers next, so a zone-aware service label goes on the provider once instead of into a cloned `HostCopyContext`.
 
 Address editing follows the same optional-member contract as the Web renderer: `postalCode` is optional in `{ line1, line2?, city, region?, postalCode?, country }`. A blank postal code commits a record without the key, the postal code input is never marked required even when the enclosing field is, and display formatting omits the segment instead of leaving a dangling separator. Countries that issue no postal code therefore do not block the form.
+
+Buffered numeric entries (`integer`, `decimal`, `percentage`, `money`, `quantity`, and the `slider` steppers) read their decimal and grouping marks from `RenderedForm`'s `locale` prop, the same language the tree states as `lang` and `dir`. With it set, a German entry prints `1.234,56` and accepts `1.234,56` while the record still holds the canonical `1234.56`, and its refusals state that language's copy when `HostCopyContext` keeps its default. Omit the prop to follow the form session's resolved locale, which falls back to English when the session declares none. Supplying another language only through `HostCopyContext` changes the sentences, not the numeric marks.
 
 `renderError` is the fallback painted when a descendant throws while painting. The provider sits above that boundary, so the session keeps the record and every answer already typed; only the painted subtree is replaced. `renderNativeFormError` is the React Native fallback this package ships: a themed `View` with `accessibilityRole="alert"` and `accessibilityLiveRegion="assertive"`, carrying the nine-locale fallback sentence and the failure's own message, so the failure reaches a screen reader instead of the user meeting a blank screen. Omitting `renderError` is still safe on a device, but the default fallback is built from DOM elements React Native refuses, so it paints nothing rather than crash.
 

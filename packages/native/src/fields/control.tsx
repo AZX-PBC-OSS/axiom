@@ -434,6 +434,7 @@ function Entry({
             field={field}
             a11y={a11y}
             write={write}
+            guard={guard}
             styles={styles}
             activeTheme={activeTheme}
             {...(rowKey === undefined ? {} : { rowKey })}

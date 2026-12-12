@@ -1678,7 +1678,10 @@ export interface RenderedFormProps {
   readonly viewportWidth?: number | undefined;
   /** The width band to paint at, when the host already decided it rather than measured it. */
   readonly sizeClass?: NativeSizeClass | undefined;
-  /** Active locale tag for built-in RTL layout direction; defaults to the session's resolved locale. */
+  /**
+   * Active locale tag for default built-in copy, numeric marks, and RTL layout direction.
+   * Defaults to the session's resolved locale.
+   */
   readonly locale?: string | undefined;
 }
 

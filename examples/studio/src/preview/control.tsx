@@ -796,6 +796,7 @@ export function PreviewField(props: {
           describedBy={describedBy}
           field={field}
           format={buffered}
+          locale={props.locale}
           onValueChange={props.onValueChange}
           {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
@@ -931,11 +932,17 @@ function bufferedFormatOf(descriptor: CompiledField): BufferedFormat | undefined
 function BufferedPreviewInput(props: {
   readonly field: FieldProps;
   readonly format: BufferedFormat;
+  readonly locale: string;
   readonly describedBy: string | undefined;
   readonly rowKey?: string | number;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
-  const buffer = useBufferedInput(props.field.fieldId, props.format, props.rowKey);
+  // The preview locale is the author's chosen language, so the entry reads the preview's decimal
+  // and grouping marks: a comma-decimal draft is one amount, and the record still receives the
+  // canonical text.
+  const buffer = useBufferedInput(props.field.fieldId, props.format, props.rowKey, {
+    locale: props.locale,
+  });
   const copy = useStudioCopy();
   const hints = getInputHints(props.field.descriptor.control);
   const value = props.field.value;
