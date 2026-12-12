@@ -127,6 +127,18 @@ describe('session chrome', () => {
     expect(chrome.fieldsById(recompiled.engine.getFormState())).toBe(byId);
   });
 
+  it('releases a layout listener idempotently', () => {
+    const chrome = openChrome();
+    const listener = vi.fn();
+    const release = chrome.subscribeLayout(listener);
+
+    release();
+    release();
+    chrome.publishLayout();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('publishes to the subscriptions present when notification starts', () => {
     const chrome = openChrome();
     const added = vi.fn();

@@ -111,6 +111,12 @@ describe('a committed batch that installs an access overlay', () => {
       access: [{ fieldId: 'f_flag', access: 'read_write' }],
     };
 
+    const rules: {
+      kind: 'exact';
+      match: string;
+      access: 'hidden' | 'read_write';
+    }[] = [{ kind: 'exact', match: 'f_flag', access: 'hidden' }];
+
     const changed = changedInputs(
       fold(
         [
@@ -118,13 +124,16 @@ describe('a committed batch that installs an access overlay', () => {
             kind: 'access',
             overlay: {
               accessVersion: 2,
-              rules: [{ kind: 'exact', match: 'f_flag', access: 'hidden' }],
+              defaultAccess: 'read_only',
+              rules,
             },
           },
         ],
         inputs,
       ),
     );
+
+    rules.push({ kind: 'exact', match: 'f_other', access: 'read_write' });
 
     expect(changed.access).toBeUndefined();
     expect(changed.overlay).toEqual({
