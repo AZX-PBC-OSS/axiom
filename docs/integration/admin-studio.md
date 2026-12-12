@@ -266,7 +266,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. Running `compilePreview` alongside it adds no compile for a single-locale, dataset-free draft: the builder holds the one artifact the dispatch's check produced, and the review, the default build and the preview all reuse it. A preview that needs a locale fallback, and a build for another tier, producer or set of table declarations, still compiles its own.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. For the same unmutated `document` object of a single-locale, dataset-free draft under default build options, the builder's one-slot hold shares a single default compile across store open, committed dispatch, default `buildDocument` or `reviewDocument`, and `compilePreview` in any order. Stepping through undo or redo to an older draft recompiles once and shares that compile across preview and review. A preview that needs a locale fallback, and a build for another tier, producer, or set of table declarations, still compiles its own.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';

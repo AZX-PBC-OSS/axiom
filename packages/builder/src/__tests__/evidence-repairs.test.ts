@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compile, parseScenarioSuite, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
+import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import {
   createAuthoringStore,
@@ -721,15 +722,6 @@ function searchLeaf(fieldId: string): SearchLeaf {
   return { field: { fieldId, primitive: 'integer' }, path: [fieldId] };
 }
 
-/** A record's identity whatever order the phases built its keys in. */
-function identityOf(values: Readonly<Record<string, WireValue>>): string {
-  return JSON.stringify(
-    Object.keys(values)
-      .sort()
-      .map((key) => [key, values[key]]),
-  );
-}
-
 describe('the values search streams its phases in one deterministic order', () => {
   it('tries the empty record, the preferred values, singles, pairs, then the small product', () => {
     const leaves = [searchLeaf('f_a'), searchLeaf('f_b'), searchLeaf('f_c')];
@@ -822,7 +814,27 @@ describe('the values search streams its phases in one deterministic order', () =
 
     const yielded = [...assignmentsOf(leaves, candidates)];
     expect(yielded).toHaveLength(512);
-    expect(new Set(yielded.map(identityOf)).size).toBe(512);
+    expect(new Set(yielded.map(canonicalizeRestricted)).size).toBe(512);
+  });
+
+  it('deduplicates nested record assignments built with different member insertion orders', () => {
+    // When a decimal leaf (preferred absent) precedes a boolean leaf (preferred true) inside one
+    // record container, single-leaf variation builds `{ f_flag: true, f_amount: '10' }` from the
+    // base while the full product builds `{ f_amount: '10', f_flag: true }` from `{}`. Both name
+    // the same canonical record and must spend one evaluation.
+    const leaves: readonly SearchLeaf[] = [
+      { field: { fieldId: 'f_amount', primitive: 'decimal' }, path: ['f_entry', 'f_amount'] },
+      { field: { fieldId: 'f_flag', primitive: 'boolean' }, path: ['f_entry', 'f_flag'] },
+    ];
+    const candidates = new Map<string, readonly (WireValue | undefined)[]>([
+      ['f_amount', [undefined, '10', '11']],
+      ['f_flag', [true, undefined, false]],
+    ]);
+
+    const yielded = [...assignmentsOf(leaves, candidates)];
+    const distinct = new Set(yielded.map(canonicalizeRestricted));
+    expect(yielded).toHaveLength(distinct.size);
+    expect(distinct.size).toBe(9);
   });
 
   it('reads no candidate list beyond the assignments the walk asked for', () => {

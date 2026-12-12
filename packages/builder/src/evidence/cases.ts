@@ -5,6 +5,7 @@ import {
   andAll,
   asDecimalString,
   assertNever,
+  canonicalizeOwned,
   evaluateForm,
   firingBranch,
   isRecord,
@@ -387,7 +388,7 @@ function tableIdsOf(expressions: readonly ExprNode[]): readonly string[] {
 
 /** A stable key for a candidate, so a dedupe cannot lose a value two spellings share. */
 function valueKey(value: WireValue | undefined): string {
-  return value === undefined ? 'absent' : JSON.stringify(value);
+  return value === undefined ? 'absent' : canonicalizeOwned(value);
 }
 
 /** The preferred value for one field: the one a plain "all answers supplied" case uses. */
@@ -536,13 +537,9 @@ function withLeaf(
   return next;
 }
 
-/** One assignment's identity, so two routes to the same values spend one evaluation. */
+/** One assignment's canonical identity, so two routes to the same values spend one evaluation. */
 function valuesKey(values: Readonly<Record<string, WireValue>>): string {
-  return JSON.stringify(
-    Object.keys(values)
-      .sort()
-      .map((key) => [key, values[key]]),
-  );
+  return canonicalizeOwned(values);
 }
 
 /**

@@ -375,9 +375,9 @@ function freeNaturalKey(rows: readonly { readonly rowKey: string | number }[]): 
   return `row_${String(highest + 1)}`;
 }
 
-/** A structural refusal as text; the engine's own sentence is the useful one. */
-function rowRefusalText(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== '' ? error.message : fallback;
+/** The engine's own message for a structural refusal, or `undefined` when it carries none. */
+function rowRefusalDetail(error: unknown): string | undefined {
+  return error instanceof Error && error.message !== '' ? error.message : undefined;
 }
 
 /** Where focus goes once a row list changes. */
@@ -385,6 +385,17 @@ type RowFocusTarget =
   | { readonly kind: 'remove'; readonly rowKey: string | number }
   | { readonly kind: 'add' }
   | { readonly kind: 'appended' };
+
+/** The last row mutation announcement, stored as domain facts and formatted at render time. */
+type RowStatus =
+  | { readonly kind: 'added'; readonly count: number }
+  | { readonly kind: 'removed'; readonly remaining: number };
+
+/** A structural refusal on a row mutation, stored without localized chrome copy. */
+interface RowRefusal {
+  readonly action: 'add' | 'remove';
+  readonly detail: string | undefined;
+}
 
 /** One member of a record or a repeating record. */
 function MemberView(props: {
@@ -528,11 +539,10 @@ function RecordsView(props: {
   const container = useField(props.node.fieldId);
   const copy = useStudioCopy();
   const idPrefix = useId();
-  const [refusal, setRefusal] = useState<
-    { readonly sentence: string; readonly detail: string } | undefined
-  >(undefined);
-  const [status, setStatus] = useState<string | undefined>(undefined);
+  const [refusal, setRefusal] = useState<RowRefusal | undefined>(undefined);
+  const [status, setStatus] = useState<RowStatus | undefined>(undefined);
   const [focusTarget, setFocusTarget] = useState<RowFocusTarget | undefined>(undefined);
+  const handledFocusTarget = useRef<RowFocusTarget | undefined>(undefined);
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   const addButton = useRef<HTMLButtonElement | null>(null);
   const rowsList = useRef<HTMLUListElement | null>(null);
@@ -545,7 +555,8 @@ function RecordsView(props: {
     onValueChange(containerId, containerValue);
   }, [onValueChange, containerId, containerValue]);
   useEffect(() => {
-    if (focusTarget === undefined) return;
+    if (focusTarget === undefined || handledFocusTarget.current === focusTarget) return;
+    handledFocusTarget.current = focusTarget;
     if (focusTarget.kind === 'add') {
       addButton.current?.focus();
       return;
@@ -555,10 +566,7 @@ function RecordsView(props: {
       // append produced rather than the list captured before it.
       const rows = rowsList.current?.querySelectorAll<HTMLElement>('[data-row]');
       const last = rows === undefined ? undefined : rows[rows.length - 1];
-      if (last !== undefined && rows !== undefined) {
-        setStatus(copy.preview.rowAdded(rows.length, rows.length));
-        last.scrollIntoView?.({ block: 'nearest' });
-      }
+      last?.scrollIntoView?.({ block: 'nearest' });
       const control = last?.querySelector<HTMLElement>(
         'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button',
       );
@@ -567,20 +575,17 @@ function RecordsView(props: {
     }
     const target = removeButtons.current.get(String(focusTarget.rowKey));
     if (target !== undefined) target.focus();
-  }, [focusTarget, copy]);
+  }, [focusTarget]);
   const removeRow = (rowKey: string | number, index: number): void => {
     const next = array.rows[index + 1] ?? array.rows[index - 1];
     setRefusal(undefined);
     try {
       array.remove(rowKey);
     } catch (error) {
-      setRefusal({
-        sentence: copy.form.rowRemoveFailed(),
-        detail: rowRefusalText(error, copy.form.rowRefused()),
-      });
+      setRefusal({ action: 'remove', detail: rowRefusalDetail(error) });
       return;
     }
-    setStatus(copy.form.rowRemoved(array.rows.length - 1));
+    setStatus({ kind: 'removed', remaining: array.rows.length - 1 });
     setFocusTarget(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
   };
   const appendRow = (): void => {
@@ -594,14 +599,18 @@ function RecordsView(props: {
     try {
       array.append(payload);
     } catch (error) {
-      setRefusal({
-        sentence: copy.form.rowAddFailed(),
-        detail: rowRefusalText(error, copy.form.rowRefused()),
-      });
+      setRefusal({ action: 'add', detail: rowRefusalDetail(error) });
       return;
     }
+    setStatus({ kind: 'added', count: array.rows.length + 1 });
     setFocusTarget({ kind: 'appended' });
   };
+  const statusText =
+    status === undefined
+      ? undefined
+      : status.kind === 'added'
+        ? copy.preview.rowAdded(status.count, status.count)
+        : copy.form.rowRemoved(status.remaining);
   return (
     <fieldset
       className="studio-records"
@@ -682,12 +691,12 @@ function RecordsView(props: {
       ) : null}
       {refusal === undefined ? null : (
         <div className="studio-records__refusal" role="alert">
-          <p>{refusal.sentence}</p>
-          <p>{refusal.detail}</p>
+          <p>{refusal.action === 'add' ? copy.form.rowAddFailed() : copy.form.rowRemoveFailed()}</p>
+          <p>{refusal.detail ?? copy.form.rowRefused()}</p>
         </div>
       )}
       <p aria-live="polite" data-rows-status="">
-        {status}
+        {statusText}
       </p>
     </fieldset>
   );

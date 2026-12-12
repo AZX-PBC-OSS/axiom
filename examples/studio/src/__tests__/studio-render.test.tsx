@@ -316,6 +316,129 @@ describe('the studio preview', () => {
     expect(globalThis.document.activeElement).toBe(control);
   });
 
+  it('repaints repeating-record status in the new locale without stealing focus', () => {
+    const repeatingDocument = {
+      schemaId: 'row_status_locale',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en', 'es'],
+      fields: [
+        {
+          fieldId: 'f_lines',
+          primitive: 'array',
+          labelKey: 'field.f_lines',
+          rowKey: { mode: 'assigned' as const },
+          fields: [
+            {
+              fieldId: 'f_label',
+              primitive: 'string',
+              control: 'text',
+              labelKey: 'field.f_label',
+            },
+          ],
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_lines' }],
+      messages: {
+        'field.f_lines': { en: 'Lines', es: 'Líneas' },
+        'field.f_label': { en: 'Label', es: 'Etiqueta' },
+      },
+    } satisfies AuthoringDocument;
+    const surface = (locale: string) => (
+      <div>
+        <nav aria-label="Language">
+          <button type="button" data-test-language={locale}>
+            {locale}
+          </button>
+        </nav>
+        <StudioPreview
+          document={repeatingDocument}
+          initialValues={{}}
+          locale={locale}
+          onValueChange={() => undefined}
+          preview={previewOf(repeatingDocument, locale)}
+        />
+      </div>
+    );
+    const rowStatus = (): string | undefined =>
+      globalThis.document.querySelector('[data-rows-status]')?.textContent ?? undefined;
+
+    const view = render(surface('en'));
+    fireEvent.click(screen.getByRole('button', { name: studioCopy('en').form.addRow() }));
+    expect(rowStatus()).toBe(studioCopy('en').preview.rowAdded(1, 1));
+
+    // Focus sits on the language bar before the repaint, where a real click lands.
+    const languageButton = view.container.querySelector<HTMLButtonElement>('[data-test-language]');
+    languageButton?.focus();
+    expect(globalThis.document.activeElement).toBe(languageButton);
+
+    view.rerender(surface('es'));
+    expect(rowStatus()).toBe(studioCopy('es').preview.rowAdded(1, 1));
+    expect(globalThis.document.activeElement).toBe(languageButton);
+
+    // Removing the row in English and repainting to Spanish also updates the live status sentence.
+    view.rerender(surface('en'));
+    fireEvent.click(screen.getByRole('button', { name: /^Remove row/u }));
+    expect(rowStatus()).toBe(studioCopy('en').form.rowRemoved(0));
+
+    view.rerender(surface('es'));
+    expect(rowStatus()).toBe(studioCopy('es').form.rowRemoved(0));
+  });
+
+  it('repaints a control write refusal in the new locale without remounting', () => {
+    const signatureDocument = {
+      schemaId: 'signature_refusal_locale',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en', 'es'],
+      fields: [
+        { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'field.f_note' },
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_note'],
+          labelKey: 'field.f_sig',
+        },
+      ],
+      layout: [
+        { kind: 'field', fieldId: 'f_note' },
+        { kind: 'field', fieldId: 'f_sig' },
+      ],
+      messages: {
+        'field.f_note': { en: 'Note', es: 'Nota' },
+        'field.f_sig': { en: 'Signature', es: 'Firma' },
+      },
+    } satisfies AuthoringDocument;
+    const { rerender } = render(
+      <StudioPreview
+        document={signatureDocument}
+        initialValues={{}}
+        locale="en"
+        onValueChange={() => undefined}
+        preview={previewOf(signatureDocument, 'en')}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: studioCopy('en').form.captureSignature('Signature') }),
+    );
+    expect(screen.getByText(studioCopy('en').form.writeRefused())).toBeDefined();
+
+    rerender(
+      <StudioPreview
+        document={signatureDocument}
+        initialValues={{}}
+        locale="es"
+        onValueChange={() => undefined}
+        preview={previewOf(signatureDocument, 'es')}
+      />,
+    );
+    expect(screen.getByText(studioCopy('es').form.writeRefused())).toBeDefined();
+  });
+
   it('names a stale preview as the last one that compiled, not the current draft', () => {
     // Removing every field leaves rules that name the removed questions, so no preview compiles
     // while the previous one survives beside it: the pane must show that older form and say so,

@@ -6,6 +6,7 @@ import {
   compilePreview,
   createAuthoringStore,
   createEmptySchema,
+  reviewDocument,
   serializeDocument,
 } from '@azx-pbc/axiom-builder';
 import type {
@@ -406,6 +407,148 @@ describe('a build and the artifact a dispatch already compiled', () => {
     expect(withTable).not.toBe(held.result);
     expect(artifactBehaviourDerivations() - before).toBe(1);
     expect(heldPreviewArtifact(document)).toBe(held);
+  });
+
+  it('freezes the shared compile verdict so caller mutations fail and cannot poison reuse', () => {
+    const draft: AuthoringDocument = {
+      schemaId: 'frozen_verdict',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_measure',
+          primitive: 'decimal',
+          control: 'decimal',
+          labelKey: 'field.f_measure',
+          required: true,
+        },
+        {
+          fieldId: 'f_unused',
+          primitive: 'string',
+          control: 'text',
+          labelKey: 'field.f_unused',
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_measure' }],
+      messages: {
+        'field.f_measure': { en: 'Measure' },
+        'field.f_unused': { en: 'Unused' },
+      },
+      locales: ['en'],
+      defaultLocale: 'en',
+    };
+    const built = buildDocument(draft);
+    if (!built.ok) throw new Error(built.diagnostics[0]?.detail ?? 'the build was refused');
+    expect(built.warnings.length).toBeGreaterThan(0);
+    expect(built.declaredEvidence.gaps.length).toBeGreaterThan(0);
+    expect(built.declarationOrigins.length).toBeGreaterThan(0);
+
+    const warningCount = built.warnings.length;
+    const gapCount = built.declaredEvidence.gaps.length;
+    const originCount = built.declarationOrigins.length;
+    const firstWarning = built.warnings[0];
+    const firstGap = built.declaredEvidence.gaps[0];
+    const firstOrigin = built.declarationOrigins[0];
+    if (firstWarning === undefined || firstGap === undefined || firstOrigin === undefined) {
+      throw new Error('the fixture did not emit warning, gap, and origin metadata');
+    }
+
+    expect(() => {
+      (built as unknown as { ok: boolean }).ok = false;
+    }).toThrow(TypeError);
+    expect(() => {
+      (built.warnings as unknown as unknown[]).push({ code: 'UNUSED_FIELD' });
+    }).toThrow(TypeError);
+    expect(() => {
+      (firstWarning as unknown as { detail: string }).detail = 'mutated';
+    }).toThrow(TypeError);
+    expect(() => {
+      (firstWarning.suggestions as unknown as string[]).push('mutated');
+    }).toThrow(TypeError);
+    expect(() => {
+      (built.declaredEvidence as unknown as { gaps: unknown[] }).gaps = [];
+    }).toThrow(TypeError);
+    expect(() => {
+      (built.declaredEvidence.gaps as unknown as unknown[]).pop();
+    }).toThrow(TypeError);
+    expect(() => {
+      (firstGap as unknown as { detail: string }).detail = 'mutated';
+    }).toThrow(TypeError);
+    expect(() => {
+      (built.declarationOrigins as unknown as unknown[]).pop();
+    }).toThrow(TypeError);
+    expect(() => {
+      (firstOrigin as unknown as { fieldId: string }).fieldId = 'f_mutated';
+    }).toThrow(TypeError);
+
+    const rebuilt = buildDocument(draft);
+    expect(rebuilt).toBe(built);
+    const reviewed = reviewDocument(draft);
+    expect(reviewed.build).toBe(built);
+    if (!rebuilt.ok) throw new Error('the frozen verdict turned into a failure');
+    expect(rebuilt.warnings).toHaveLength(warningCount);
+    expect(rebuilt.declaredEvidence.gaps).toHaveLength(gapCount);
+    expect(rebuilt.declarationOrigins).toHaveLength(originCount);
+  });
+
+  it('shares a preview-first compile with subsequent build and review calls', () => {
+    const document = validDraft();
+    const previewBefore = previewCompiles();
+    const derivesBefore = artifactBehaviourDerivations();
+
+    const preview = compilePreview(document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+    expect(previewCompiles() - previewBefore).toBe(1);
+    expect(artifactBehaviourDerivations() - derivesBefore).toBe(1);
+
+    const built = buildDocument(document);
+    if (!built.ok) throw new Error(built.diagnostics[0]?.detail ?? 'the build was refused');
+    const reviewed = reviewDocument(document);
+    expect(reviewed.build).toBe(built);
+    expect(artifactBehaviourDerivations() - derivesBefore).toBe(1);
+  });
+
+  it('shares a single recompile across preview, build, and review after undo and redo', () => {
+    const store = storeWithMeasure();
+    const firstDoc = commitPositiveRule(store);
+    const secondEdit = store.dispatch({ kind: 'setSchemaVersion', schemaVersion: 2 });
+    if (!secondEdit.ok) throw new Error(secondEdit.refusal.detail);
+    const secondDoc = secondEdit.state.document;
+
+    store.undo();
+    const undoneDoc = store.getState().document;
+    expect(undoneDoc).toBe(firstDoc);
+    // The one-slot hold still carries the newer edit, so the undone draft is not held yet.
+    expect(heldPreviewArtifact(undoneDoc)).toBeUndefined();
+
+    const undoPreviewBefore = previewCompiles();
+    const undoDerivesBefore = artifactBehaviourDerivations();
+    const undonePreview = compilePreview(undoneDoc);
+    if (!undonePreview.ok) {
+      throw new Error(undonePreview.diagnostics[0]?.detail ?? 'the undone preview was refused');
+    }
+    const undoneReview = reviewDocument(undoneDoc);
+    const undoneBuild = buildDocument(undoneDoc);
+    expect(undoneReview.build).toBe(undoneBuild);
+    expect(previewCompiles() - undoPreviewBefore).toBe(1);
+    expect(artifactBehaviourDerivations() - undoDerivesBefore).toBe(1);
+
+    store.redo();
+    const redoneDoc = store.getState().document;
+    expect(redoneDoc).toBe(secondDoc);
+    expect(heldPreviewArtifact(redoneDoc)).toBeUndefined();
+
+    const redoPreviewBefore = previewCompiles();
+    const redoDerivesBefore = artifactBehaviourDerivations();
+    const redonePreview = compilePreview(redoneDoc);
+    if (!redonePreview.ok) {
+      throw new Error(redonePreview.diagnostics[0]?.detail ?? 'the redone preview was refused');
+    }
+    const redoneReview = reviewDocument(redoneDoc);
+    const redoneBuild = buildDocument(redoneDoc);
+    expect(redoneReview.build).toBe(redoneBuild);
+    expect(previewCompiles() - redoPreviewBefore).toBe(1);
+    expect(artifactBehaviourDerivations() - redoDerivesBefore).toBe(1);
   });
 });
 
