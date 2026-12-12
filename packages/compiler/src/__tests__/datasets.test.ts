@@ -459,6 +459,131 @@ describe('compiler and runtime dataset ingestion agreement', () => {
     expect(compileDataset({ format: 'json', text: source }).ok, 'compiler').toBe(false);
     expect(parseLookupTableDocument(source).ok, 'runtime').toBe(false);
   });
+
+  it.each<{
+    readonly kind: 'lookup' | 'decision_table';
+    readonly maxDeclared: number;
+  }>([
+    { kind: 'lookup', maxDeclared: 255 },
+    { kind: 'decision_table', maxDeclared: 254 },
+  ])(
+    'agrees on the 256 logical column ceiling for $kind ($maxDeclared declared columns)',
+    ({ kind, maxDeclared }) => {
+      const tableOf = (declaredCount: number): string => {
+        const columns = Array.from({ length: declaredCount }, (_unused, index) => ({
+          columnId: `c${String(index)}`,
+          primitive: 'string',
+          role: index === 0 ? 'key' : 'output',
+        }));
+        const output = Object.fromEntries(
+          columns.slice(1).map((column) => [column.columnId, 'ok']),
+        );
+        const row =
+          kind === 'decision_table'
+            ? { rowId: 'r0', key: ['k0'], outcome: 'PASS', output }
+            : { rowId: 'r0', key: ['k0'], output };
+        return JSON.stringify({
+          tableId: `t_wide_${kind}`,
+          tableVersion: 1,
+          binding: 'behavior',
+          kind,
+          hitPolicy: 'UNIQUE',
+          columns,
+          rows: [row],
+        });
+      };
+
+      const atCeiling = tableOf(maxDeclared);
+      const compiledDocument = compiled(compileDataset({ format: 'json', text: atCeiling }));
+      expect(parseLookupTableDocument(atCeiling)).toEqual({ ok: true, document: compiledDocument });
+
+      const pastCeiling = tableOf(maxDeclared + 1);
+      const expectedPath = `$.columns[${String(maxDeclared)}]`;
+      const compilerRefusal = refusal(compileDataset({ format: 'json', text: pastCeiling }));
+      expect(compilerRefusal).toContainEqual(
+        expect.objectContaining({ code: 'DATASET_BOUNDS', path: expectedPath }),
+      );
+      const runtimeRefusal = parseLookupTableDocument(pastCeiling);
+      expect(runtimeRefusal.ok).toBe(false);
+      if (runtimeRefusal.ok) return;
+      expect(runtimeRefusal.path).toBe(expectedPath);
+    },
+  );
+
+  it.each<{
+    readonly name: string;
+    readonly cell: string;
+  }>([
+    { name: '65,536-byte astral characters', cell: '😀'.repeat(16_384) },
+    { name: '65,536-byte three-byte BMP characters', cell: `${'☃'.repeat(21_845)}a` },
+  ])('agrees on the 64 KiB UTF-8 cell ceiling for $name', ({ cell }) => {
+    expect(Buffer.byteLength(cell, 'utf8')).toBe(DATASET_LIMITS.maxCellBytes);
+    const columns = [
+      { columnId: 'region', primitive: 'string', role: 'key' },
+      { columnId: 'note', primitive: 'string', role: 'output' },
+    ];
+    const atCeiling = text({
+      columns,
+      rows: [{ rowId: 'row_a', key: [cell], output: { note: cell } }],
+    });
+    const compiledDocument = compiled(compileDataset({ format: 'json', text: atCeiling }));
+    expect(parseLookupTableDocument(atCeiling)).toEqual({ ok: true, document: compiledDocument });
+
+    const pastCeiling = text({
+      columns,
+      rows: [{ rowId: 'row_a', key: ['north'], output: { note: `${cell}a` } }],
+    });
+    expect(refusal(compileDataset({ format: 'json', text: pastCeiling }))).toContainEqual(
+      expect.objectContaining({ code: 'DATASET_BOUNDS', path: '$.rows[0].output.note' }),
+    );
+    const runtimeRefusal = parseLookupTableDocument(pastCeiling);
+    expect(runtimeRefusal.ok).toBe(false);
+    if (runtimeRefusal.ok) return;
+    expect(runtimeRefusal.path).toBe('$.rows[0].output.note');
+  });
+
+  it('agrees on the 16 MiB multi-byte UTF-8 input ceiling and straddling crossing offset', () => {
+    const head =
+      '{"tableId":"t_utf8_input","tableVersion":1,"binding":"behavior","kind":"set","values":[';
+    const tail = ']}';
+    const entries = 300;
+    const overhead = head.length + tail.length + entries * 2 + (entries - 1);
+    const payload = DATASET_LIMITS.maxInputBytes - overhead;
+    const each = Math.floor(payload / entries);
+    const remainder = payload - each * entries;
+    const values: string[] = [];
+    for (let index = 0; index < entries; index += 1) {
+      const size = each + (index < remainder ? 1 : 0);
+      values.push(`"${'é'.repeat(Math.floor(size / 2))}${size % 2 === 0 ? '' : 'a'}"`);
+    }
+    const exactMultiByte = `${head}${values.join(',')}${tail}`;
+    expect(Buffer.byteLength(exactMultiByte, 'utf8')).toBe(DATASET_LIMITS.maxInputBytes);
+
+    const compiledDocument = compiled(compileDataset({ format: 'json', text: exactMultiByte }));
+    const parsedRuntime = parseLookupTableDocument(exactMultiByte);
+    expect(parsedRuntime.ok).toBe(true);
+    if (!parsedRuntime.ok) return;
+    expect(parsedRuntime.document).toEqual(compiledDocument);
+
+    // One ASCII byte plus whole two-byte characters fill 16,777,215 bytes, so the closing `é`
+    // starts at 1-based byte 16,777,216 and crosses the 16 MiB ceiling on its second byte.
+    const straddling = `a${'é'.repeat((DATASET_LIMITS.maxInputBytes - 2) / 2)}é`;
+    expect(Buffer.byteLength(straddling, 'utf8')).toBe(DATASET_LIMITS.maxInputBytes + 1);
+
+    const compilerRefusal = refusal(compileDataset({ format: 'json', text: straddling }));
+    expect(compilerRefusal).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_BOUNDS',
+        path: '$',
+        detail: detailContaining('at byte 16777216'),
+      }),
+    ]);
+    const runtimeRefusal = parseLookupTableDocument(straddling);
+    expect(runtimeRefusal.ok).toBe(false);
+    if (runtimeRefusal.ok) return;
+    expect(runtimeRefusal.path).toBe('$');
+    expect(runtimeRefusal.reason).toContain('at byte 16777216');
+  }, 180_000);
 });
 
 describe('the compiler dataset limits against the runtime contract', () => {
@@ -2350,6 +2475,53 @@ describe('a quantity dataset column', () => {
     });
     const declaration = datasetOf(largeUnits);
     expect(declaration.columns?.[0]?.units).toHaveLength(10_000);
+  });
+
+  it('compiles a 5,000-unit quantity table referencing the last unit and refuses an undeclared unit at its cell path', () => {
+    const units = Array.from({ length: 5_000 }, (_unused, index) => `u${String(index)}`);
+    const columns = [
+      { columnId: 'mass', primitive: 'quantity', role: 'key', units, scale: 2 },
+      { columnId: 'o', primitive: 'string', role: 'output' },
+    ];
+    const validRows = Array.from({ length: 100 }, (_unused, index) => ({
+      rowId: `row_${String(index)}`,
+      key: [{ value: String(index), unit: 'u4999' }],
+      output: { o: 'match' },
+    }));
+    const validText = JSON.stringify({
+      tableId: 't_q_5k_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns,
+      rows: validRows,
+    });
+    const document = compiled(compileDataset({ format: 'json', text: validText }));
+    expect(document.rows).toHaveLength(100);
+    expect(document.columns?.[0]?.units).toHaveLength(5_000);
+
+    const invalidText = JSON.stringify({
+      tableId: 't_q_5k_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns,
+      rows: [
+        { rowId: 'row_0', key: [{ value: '1', unit: 'u4999' }], output: { o: 'match' } },
+        { rowId: 'row_1', key: [{ value: '2', unit: 'u_missing' }], output: { o: 'match' } },
+      ],
+    });
+    expect(refusal(compileDataset({ format: 'json', text: invalidText }))).toContainEqual(
+      expect.objectContaining({
+        code: 'INVALID_CELL',
+        path: '$.rows[1].key[0]',
+        row: 2,
+        column: 'mass',
+        detail: detailContaining('quantity unit u_missing is not one of the declared units'),
+      }),
+    );
   });
 
   it('refuses a decimal quantity in a column that declares no scale, naming the column', () => {

@@ -21,3 +21,16 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function isUnknownArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
+
+/**
+ * One own data member of an untrusted object, or `undefined` when it is absent or an accessor.
+ *
+ * Read through the own property descriptor so getters and proxy `get` traps are never invoked.
+ */
+export function ownDataValue(value: Record<string, unknown>, name: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, name);
+  if (descriptor === undefined || descriptor.get !== undefined || descriptor.set !== undefined) {
+    return undefined;
+  }
+  return descriptor.value;
+}

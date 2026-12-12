@@ -22,7 +22,7 @@ import { intrinsicMembers, isIntrinsicPrimitive } from './intrinsic.js';
 import { INTRINSIC_MEMBERS } from './members.generated.js';
 import { AxiomError, LateBoundTypeMismatch } from './errors.js';
 import type { BoundaryRefusal } from './errors.js';
-import { isRecord } from './guards.js';
+import { isRecord, ownDataValue } from './guards.js';
 import { isSafeInteger } from './integer.js';
 import { valueDomainOf } from './domain.js';
 import type { ValueDomain } from './domain.js';
@@ -566,6 +566,24 @@ function memberIndexOf(fields: readonly CompiledField[]): ReadonlyMap<string, Co
   return index;
 }
 
+/**
+ * The unit-code set of one frozen quantity declaration, built once for the unit list.
+ *
+ * Frozen unit arrays cannot change, so caching a `Set` per array identity turns repeated
+ * `checkQuantity` calls from O(U) scans into O(1) lookups. Mutable caller arrays bypass the
+ * cache so edits take effect immediately.
+ */
+const UNIT_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+function unitAllowed(units: readonly string[], unit: string): boolean {
+  const cached = UNIT_SETS.get(units);
+  if (cached !== undefined) return cached.has(unit);
+  if (!Object.isFrozen(units)) return units.includes(unit);
+  const set: ReadonlySet<string> = new Set(units);
+  UNIT_SETS.set(units, set);
+  return set.has(unit);
+}
+
 /** Whether this wire read owns value-identity refusal or the session's identity boundary does. */
 type ValueIdentityMode = 'check' | 'defer';
 
@@ -728,10 +746,12 @@ function checkMoney(value: unknown, path: string, declaration: WireDeclaration):
 function checkQuantity(value: unknown, path: string, declaration: WireDeclaration): WireValue {
   const quantity = toWireQuantityValue(value, path);
   const units = declaration.units;
-  if (units !== undefined && !units.includes(quantity.unit)) {
+  if (units !== undefined && !unitAllowed(units, quantity.unit)) {
+    const cached = UNIT_SETS.get(units);
+    const allowed = cached === undefined ? units.join(', ') : Array.from(cached).join(', ');
     refuse(
       `${path}.unit`,
-      `quantity unit ${quantity.unit} is not one of the declared units ${units.join(', ')}`,
+      `quantity unit ${quantity.unit} is not one of the declared units ${allowed}`,
     );
   }
   const scale = declaration.scale ?? 0;
@@ -767,11 +787,6 @@ function refuseDuplicateItems(items: readonly WireValue[], path: string): void {
   });
 }
 
-/** One own data member, read without running an accessor or a proxy's `get` trap. */
-function ownDataMember(value: Record<string, unknown>, name: string): unknown {
-  return Object.getOwnPropertyDescriptor(value, name)?.value;
-}
-
 /**
  * The domain a value actually carries, as the late-bound diagnostic names it.
  *
@@ -791,9 +806,9 @@ function receivedDomainOf(value: unknown): string {
     case 'object':
       if (Array.isArray(value)) return 'array';
       if (isRecord(value)) {
-        const minor = ownDataMember(value, 'minor');
-        const currency = ownDataMember(value, 'currency');
-        const scale = ownDataMember(value, 'scale');
+        const minor = ownDataValue(value, 'minor');
+        const currency = ownDataValue(value, 'currency');
+        const scale = ownDataValue(value, 'scale');
         if (
           typeof minor === 'string' &&
           typeof currency === 'string' &&
@@ -801,10 +816,10 @@ function receivedDomainOf(value: unknown): string {
         ) {
           return 'money';
         }
-        const amount = ownDataMember(value, 'value');
-        const unit = ownDataMember(value, 'unit');
+        const amount = ownDataValue(value, 'value');
+        const unit = ownDataValue(value, 'unit');
         if (typeof amount === 'string' && typeof unit === 'string') return 'quantity';
-        const wholeAmount = ownDataMember(value, 'amount');
+        const wholeAmount = ownDataValue(value, 'amount');
         if (typeof wholeAmount === 'number' && typeof unit === 'string') return 'duration';
         return 'record';
       }

@@ -6,6 +6,8 @@ import {
   canonicalHash,
   isLookupTableDocument,
   parseLookupTableDocument,
+  toHostWireValue,
+  toWireValue,
 } from '@azx-pbc/axiom-runtime';
 import {
   DATASET_LIMITS,
@@ -196,6 +198,119 @@ describe('the declared column domain reaches the cell reader', () => {
       '2026-06-01',
     );
     expect(resolution).toMatchObject({ outcome: 'HIT', hitPolicy: 'UNIQUE' });
+  });
+
+  it('indexes a frozen quantity unit domain once across repeated wire checks and skips caching mutable arrays', () => {
+    const target = Object.freeze(Array.from({ length: 500 }, (_unused, index) => `u${index}`));
+    let indexReads = 0;
+    const units = new Proxy(target, {
+      get(inner, key, receiver) {
+        if (typeof key === 'string' && /^(?:0|[1-9][0-9]*)$/u.test(key)) {
+          indexReads += 1;
+        }
+        return Reflect.get(inner, key, receiver);
+      },
+    });
+    const declaration = { primitive: 'quantity', units, scale: 2 } as const;
+
+    for (let index = 0; index < 200; index += 1) {
+      expect(toHostWireValue({ value: '1.25', unit: 'u499' }, '$.q', declaration)).toEqual({
+        value: '1.25',
+        unit: 'u499',
+      });
+      expect(toWireValue({ value: '2.5', unit: 'u499' }, '$.q', declaration)).toEqual({
+        value: '2.5',
+        unit: 'u499',
+      });
+    }
+    expect(() => toHostWireValue({ value: '1', unit: 'u_missing' }, '$.q', declaration)).toThrow(
+      /quantity unit u_missing is not one of the declared units/,
+    );
+    expect(() => toWireValue({ value: '1', unit: 'u_missing' }, '$.q', declaration)).toThrow(
+      /quantity unit u_missing is not one of the declared units/,
+    );
+    expect(indexReads).toBe(500);
+
+    // An unfrozen caller array can mutate between checks, so it must not be cached.
+    const mutableUnits = ['kg'];
+    const mutableDeclaration = { primitive: 'quantity', units: mutableUnits, scale: 2 } as const;
+    expect(toWireValue({ value: '1', unit: 'kg' }, '$.q', mutableDeclaration)).toEqual({
+      value: '1',
+      unit: 'kg',
+    });
+    expect(() => toHostWireValue({ value: '1', unit: 'lb' }, '$.q', mutableDeclaration)).toThrow(
+      AxiomError,
+    );
+    mutableUnits.push('lb');
+    expect(toHostWireValue({ value: '1', unit: 'lb' }, '$.q', mutableDeclaration)).toEqual({
+      value: '1',
+      unit: 'lb',
+    });
+    mutableUnits.shift();
+    expect(() => toWireValue({ value: '1', unit: 'kg' }, '$.q', mutableDeclaration)).toThrow(
+      AxiomError,
+    );
+  });
+
+  it('reads and installs a 5,000-unit quantity table and refuses an undeclared unit at the cell path', () => {
+    const units = Array.from({ length: 5_000 }, (_unused, index) => `u${index}`);
+    const columns: DatasetColumn[] = [
+      { columnId: 'mass', primitive: 'quantity', role: 'key', units, scale: 2 },
+      { columnId: 'rate', primitive: 'decimal', role: 'output' },
+    ];
+    const validRows: LookupRow[] = Array.from({ length: 100 }, (_unused, index) => ({
+      rowId: `r${index}`,
+      key: [{ value: String(index), unit: 'u4999' }],
+      output: { rate: '1.5' },
+    }));
+    const validTable: LookupTableDocument = {
+      tableId: 't_many_units',
+      tableVersion: 1,
+      binding: 'behavior',
+      kind: 'lookup',
+      hitPolicy: 'UNIQUE',
+      columns,
+      rows: validRows,
+    };
+
+    const document = parsed(parseLookupTableDocument(JSON.stringify(validTable)));
+    const installed = createMemoryLookupStore([document]);
+    expect(installed.ok).toBe(true);
+    if (!installed.ok) return;
+    expect(installed.store.resolve('t_many_units', [{ value: '99', unit: 'u4999' }])).toMatchObject(
+      {
+        outcome: 'HIT',
+        hitPolicy: 'UNIQUE',
+        rows: [{ rowId: 'r99', output: { rate: '1.5' } }],
+      },
+    );
+
+    const invalidTable: LookupTableDocument = {
+      ...validTable,
+      rows: [
+        { rowId: 'r0', key: [{ value: '1', unit: 'u4999' }], output: { rate: '1.5' } },
+        { rowId: 'r1', key: [{ value: '2', unit: 'u_missing' }], output: { rate: '2' } },
+      ],
+    };
+    const parsedInvalid = parseLookupTableDocument(JSON.stringify(invalidTable));
+    expect(parsedInvalid.ok).toBe(false);
+    if (parsedInvalid.ok) return;
+    expect(parsedInvalid.path).toBe('$.rows[1].key[0]');
+    expect(parsedInvalid.reason).toMatch(
+      /column mass: quantity unit u_missing is not one of the declared units/,
+    );
+
+    const storeInvalid = createMemoryLookupStore([invalidTable]);
+    expect(storeInvalid.ok).toBe(false);
+    if (storeInvalid.ok) return;
+    expect(storeInvalid.refusal).toMatchObject({
+      path: 't_many_units.rows[1].key[0]',
+      tableIndex: 0,
+      tableId: 't_many_units',
+    });
+    expect(storeInvalid.refusal.detail).toMatch(
+      /column mass: quantity unit u_missing is not one of the declared units/,
+    );
   });
 });
 

@@ -12,7 +12,7 @@ import {
   LateBoundTypeMismatch,
   assertNever,
 } from '../model/errors.js';
-import { isRecord } from '../model/guards.js';
+import { isRecord, ownDataValue } from '../model/guards.js';
 import { isSafeInteger } from '../model/integer.js';
 import {
   DATASET_SCALAR_PRIMITIVES,
@@ -22,6 +22,7 @@ import {
 } from '../model/types.js';
 import { isScalarWireValue, isWireValue } from '../model/values.js';
 import { toHostWireValue, wireDeclarationOfColumn } from '../model/wire.js';
+import type { WireDeclaration } from '../model/wire.js';
 import { DATASET_LIMITS } from './limits.js';
 import { exceedsUtf8Bytes, utf8CrossingOffset } from './utf8.js';
 import type {
@@ -236,28 +237,13 @@ function isMemberOf<T extends string>(
 }
 
 /**
- * One own data member of an untrusted object, or `undefined` when it carries none.
- *
- * Read from its descriptor so an accessor is never invoked. {@link ownMember} reads a document
- * member only after the profile has refused every accessor; this reads a raw cell member before
- * that refusal, so it must not be the code that runs a getter.
- */
-function ownDataValue(value: Record<string, unknown>, name: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(value, name);
-  if (descriptor === undefined || descriptor.get !== undefined || descriptor.set !== undefined) {
-    return undefined;
-  }
-  return descriptor.value;
-}
-
-/**
  * Whether an untrusted object states more own enumerable members than any dataset object holds.
  *
  * `for...in` reads names lazily and never invokes a getter, so the count stops at the ceiling
  * instead of allocating a name list for a width no dataset object could carry. On a proxy the
- * engine calls `ownKeys` once and stops asking for descriptors where this count stops. It counts
- * the enumerable data members the profile admits; a non-enumerable member is refused by the shape
- * check that follows and costs only what the caller spent defining it.
+ * engine calls `ownKeys` once and stops asking for descriptors once 257 enumerable keys have been
+ * seen. It counts the enumerable data members the profile admits; a non-enumerable member is
+ * refused by the shape check that follows and costs only what the caller spent defining it.
  */
 function exceedsObjectWidth(value: object): boolean {
   let members = 0;
@@ -582,7 +568,7 @@ function readUnits(
     refuse(path, `table ${tableId} column ${columnId} units must name at least one unit code`);
   }
   const seen = new Set<string>();
-  return list.map((unit, index) => {
+  const units = list.map((unit, index) => {
     if (typeof unit !== 'string' || !UNIT_CODE_PATTERN.test(unit)) {
       refuse(
         `${path}[${String(index)}]`,
@@ -598,6 +584,7 @@ function readUnits(
     seen.add(unit);
     return unit;
   });
+  return Object.freeze(units);
 }
 
 /** The largest fractional digit count a `quantity` column's cells may carry. */
@@ -611,25 +598,29 @@ function readScale(value: unknown, path: string, tableId: string, columnId: stri
   return value;
 }
 
+/** One column's precomputed wire declaration and refusal prefix, shared across every row. */
+interface PreparedColumn {
+  readonly columnId: string;
+  readonly declaration: WireDeclaration;
+  readonly label: string;
+}
+
 /**
  * One cell against its declared column, read through the wire boundary so a value this reader
  * admits is a value the evaluator compares. A cell of another domain keeps the late-bound
  * refusal the store reports as a host bug rather than a form error.
  */
-function readCell(column: DatasetColumn, value: unknown, path: string, tableId: string): WireValue {
+function readCell(column: PreparedColumn, value: unknown, path: string): WireValue {
   // The general wire reader admits null as an empty field; the dataset scalar union does not.
   if (value === null) {
-    refuseValue(
-      path,
-      `table ${tableId} column ${column.columnId}: a dataset cell must be a non-null scalar value`,
-    );
+    refuseValue(path, `${column.label}: a dataset cell must be a non-null scalar value`);
   }
-  checkCell(value, path, `table ${tableId} column ${column.columnId}`);
+  checkCell(value, path, column.label);
   try {
-    return toHostWireValue(value, path, wireDeclarationOfColumn(column));
+    return toHostWireValue(value, path, column.declaration);
   } catch (error) {
     if (!(error instanceof AxiomError)) throw error;
-    const reason = `table ${tableId} column ${column.columnId}: ${error.detail}`;
+    const reason = `${column.label}: ${error.detail}`;
     if (error instanceof LateBoundTypeMismatch) {
       refuseValue(path, reason, {
         declared: error.declaredDomain,
@@ -689,7 +680,7 @@ function checkOutput(
   path: string,
   rowId: string,
   tableId: string,
-  outputColumns: readonly DatasetColumn[],
+  outputColumns: readonly PreparedColumn[],
 ): void {
   const value = ownMember(members, 'output');
   if (value === undefined) return;
@@ -708,12 +699,7 @@ function checkOutput(
     );
   }
   for (const column of outputColumns) {
-    readCell(
-      column,
-      ownMember(output, column.columnId),
-      memberPath(outputPath, column.columnId),
-      tableId,
-    );
+    readCell(column, ownMember(output, column.columnId), memberPath(outputPath, column.columnId));
   }
 }
 
@@ -723,7 +709,7 @@ function readKey(
   path: string,
   rowId: string,
   tableId: string,
-  keyColumns: readonly DatasetColumn[],
+  keyColumns: readonly PreparedColumn[],
 ): readonly WireValue[] {
   const keyPath = memberPath(path, 'key');
   const key = listAt(
@@ -740,7 +726,7 @@ function readKey(
   }
   const cells: WireValue[] = [];
   for (const [index, column] of keyColumns.entries()) {
-    cells.push(readCell(column, key[index], `${keyPath}[${String(index)}]`, tableId));
+    cells.push(readCell(column, key[index], `${keyPath}[${String(index)}]`));
   }
   return cells;
 }
@@ -754,8 +740,8 @@ function readRow(
   index: number,
   kind: 'lookup' | 'decision_table',
   tableId: string,
-  keyColumns: readonly DatasetColumn[],
-  outputColumns: readonly DatasetColumn[],
+  keyColumns: readonly PreparedColumn[],
+  outputColumns: readonly PreparedColumn[],
 ): { readonly rowId: string; readonly key: readonly WireValue[] } {
   const path = `${memberPath(ROOT, 'rows')}[${String(index)}]`;
   const members = objectAt(value, path, 'a row');
@@ -835,9 +821,14 @@ function checkKeyed(
     }
     columnIds.add(column.columnId);
   });
-  const keyColumns = declared.filter((column) => column.role === 'key');
+  const prepareColumn = (column: DatasetColumn): PreparedColumn => ({
+    columnId: column.columnId,
+    declaration: wireDeclarationOfColumn(column),
+    label: `table ${tableId} column ${column.columnId}`,
+  });
+  const keyColumns = declared.filter((column) => column.role === 'key').map(prepareColumn);
   if (keyColumns.length === 0) refuse(columnsPath, `table ${tableId} declares no key column`);
-  const outputColumns = declared.filter((column) => column.role === 'output');
+  const outputColumns = declared.filter((column) => column.role === 'output').map(prepareColumn);
   const hitPolicy = readHitPolicy(members, tableId);
   const rowsPath = memberPath(ROOT, 'rows');
   const rows = listAt(ownMember(members, 'rows'), rowsPath, 'rows', DATASET_LIMITS.maxRows);
