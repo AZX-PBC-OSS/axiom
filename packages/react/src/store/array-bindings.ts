@@ -180,11 +180,15 @@ export class ArrayBindings {
   /**
    * The view of one array field, reusing every row object the ordered identity still holds.
    *
-   * `committed` states whether this read is committed state — which view map it may write, and
-   * whether it may prune rows the record dropped. `mints` states whether the session owns the rows
-   * this read names: a render of the session's own engine does, even before its candidate commits,
-   * so a preview of what the committed record already holds cannot hand the list a second set of
-   * identities to reconcile against. A preview derived on a different engine mints nothing.
+   * `addressableRows` is the row list the supplied engine's snapshot states for the container,
+   * which the caller already holds: the store reads it from the declaration index a publish
+   * shares rather than having this read scan the snapshot again for it. `committed` states whether
+   * this read is
+   * committed state, which decides the view map it may write and whether it may prune rows the
+   * record dropped. `mints` states whether the session owns the rows this read names: a render of
+   * the session's own engine does, even before its candidate commits, so a preview of what the
+   * committed record already holds cannot hand the list a second set of identities to reconcile
+   * against. A preview derived on a different engine mints nothing.
    */
   read(
     owner: object,
@@ -192,17 +196,17 @@ export class ArrayBindings {
     mints: boolean,
     engine: SessionEngine,
     fieldId: string,
+    addressableRows: readonly (string | number)[] | undefined,
   ): FieldArrayView {
-    const keys = engine
-      .getFormState()
-      .fields.find((field) => field.fieldId === fieldId)?.addressableRows;
     const state = engine.getField(fieldId);
-    const mutations = mutationsOf(state.access, state.enabled, keys?.length ?? 0);
+    const mutations = mutationsOf(state.access, state.enabled, addressableRows?.length ?? 0);
     const views = committed ? this.committed : this.candidateViews(owner);
     const previous = views.get(fieldId) ?? this.committed.get(fieldId);
-    if (committed) this.pruneRows(fieldId, keys ?? []);
+    if (committed) this.pruneRows(fieldId, addressableRows ?? []);
     const rows = Object.freeze(
-      (keys ?? []).map((rowKey) => this.rowRefOf(fieldId, rowKey, state.rowAddressing, mints)),
+      (addressableRows ?? []).map((rowKey) =>
+        this.rowRefOf(fieldId, rowKey, state.rowAddressing, mints),
+      ),
     );
     if (
       previous !== undefined &&

@@ -10,6 +10,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import type { FieldFacts } from './fields.js';
 import { bindingErrors } from './errors.js';
+import { fieldsByIdOf } from './form-state-index.js';
 import { messageFormatter } from './messages.js';
 import type { MissingMessageArgumentHandler } from './messages.js';
 import type { SessionEngine, SessionFormState } from '../session-engine.js';
@@ -290,17 +291,6 @@ function blockingCount(state: ReturnType<SessionEngine['getField']>): number {
     if (error.blocking) count += 1;
   }
   return count;
-}
-
-/**
- * The declaration list indexed by field, for the slices one publish reads.
- *
- * A section that places five hundred fields would otherwise scan the array once per leaf. The
- * caller that reads several slices passes one index for the whole form; a lone read builds it
- * here and pays one pass over the declarations, never one per leaf.
- */
-export function fieldsByIdOf(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
-  return new Map(form.fields.map((entry) => [entry.fieldId, entry] as const));
 }
 
 /** Every field leaf a node places, depth first. */
