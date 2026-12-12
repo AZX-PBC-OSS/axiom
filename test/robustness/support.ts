@@ -204,6 +204,33 @@ export function nestedYamlText(depth: number): string {
   return `${lines.join('\n')}\n${'  '.repeat(depth)}1`;
 }
 
+/** A YAML block sequence nested `depth` lists deep, with a scalar at the innermost item. */
+export function nestedYamlSequenceText(depth: number): string {
+  return `${'- '.repeat(depth)}1`;
+}
+
+/**
+ * A YAML block mapping nested `depth` containers deep whose innermost mapping writes `k` twice.
+ *
+ * The duplicate is what makes the parser report a source offset, which the front door then
+ * locates in the syntax tree; planting it at the innermost mapping is what proves the depth is
+ * bounded before that lookup descends rather than after it has walked the whole chain.
+ */
+export function duplicateKeyYamlText(depth: number): string {
+  const spine = Array.from({ length: depth - 1 }, (_unused, index) => `${'  '.repeat(index)}a:`);
+  const indent = '  '.repeat(depth - 1);
+  return `${[...spine, `${indent}k: 1`, `${indent}k: 2`].join('\n')}\n`;
+}
+
+/**
+ * A YAML block sequence nested `sequenceDepth` lists deep whose innermost item is a mapping that
+ * writes `k` twice, so the duplicate sits one container below the sequences.
+ */
+export function duplicateKeyInSequenceYamlText(sequenceDepth: number): string {
+  const indent = '  '.repeat(sequenceDepth);
+  return `${'- '.repeat(sequenceDepth)}k: 1\n${indent}k: 2\n`;
+}
+
 /**
  * Text a document reader could be handed: arbitrary strings, plus fragments that name the
  * reader's own refusal paths — duplicate members, lone-surrogate escapes, non-canonical

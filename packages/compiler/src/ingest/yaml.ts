@@ -1,4 +1,8 @@
-import { restrictedNumberTextRefusal, restrictedValueRefusal } from '@azx-pbc/axiom-runtime';
+import {
+  assertNever,
+  restrictedNumberTextRefusal,
+  restrictedValueRefusal,
+} from '@azx-pbc/axiom-runtime';
 import { isAlias, isMap, isNode, isPair, isScalar, isSeq, parseAllDocuments } from 'yaml';
 import type { Node, Scalar, YAMLMap } from 'yaml';
 import { documentMemberPath } from '../document-path.js';
@@ -96,10 +100,12 @@ const RESOURCE_EXHAUSTION_CODE = 'RESOURCE_EXHAUSTION';
  * The deepest container nesting the restricted profile admits, mirrored from
  * `MAX_NESTING_DEPTH` in the runtime's canonical profile.
  *
- * The YAML front door cannot import the runtime's internal constant, so the number is stated
- * here and `test/robustness/depth.test.ts` pins the two together: 128 levels accept, 129 refuse,
- * on both authoring spellings. The value is used only in a refusal sentence; the enforcement
- * remains the profile's own value walk.
+ * The front door cannot import the runtime's internal constant, so the number is stated here and
+ * `test/robustness/depth.test.ts` pins the two together: 128 levels accept, 129 refuse, on both
+ * authoring spellings. Both recursive walks in this module enforce it themselves (the syntax tree
+ * walk and the duplicate-key lookup) rather than leaving the verdict to the profile's value walk,
+ * because the parser reports a duplicate key before that walk runs and a document nested past the
+ * bound would otherwise be answered by whatever call stack this host had left.
  */
 const NESTING_LIMIT = 128;
 
@@ -118,7 +124,7 @@ function nestingRefusal(offset?: number): YamlRefusal {
   return refusal(
     '$',
     'nesting',
-    `nesting deeper than ${String(NESTING_LIMIT)} levels; flatten the mapping so it nests less deeply`,
+    `nesting deeper than ${String(NESTING_LIMIT)} levels; flatten the document so it nests less deeply`,
     offset,
   );
 }
@@ -200,44 +206,57 @@ function scalarRefusal(node: Scalar<unknown>, path: string): YamlRefusal | undef
   return tagRefusal(node, path) ?? numberRefusal(node, path);
 }
 
-/** One duplicate-key site the parser reported, located in the tree so the diagnostic has a path. */
-interface DuplicateSite {
-  readonly path: string;
-  readonly key: string;
-  readonly offset: number;
-}
+/**
+ * What locating one parser-reported offset in the syntax tree found: the duplicate site with the
+ * path the walk reached it by, a container nested deeper than the profile admits, or no node the
+ * walk descends. A depth refusal is its own arm because the document is then not admissible at
+ * all, so the duplicate path the parser pointed at would be a fact about an unreadable tree.
+ */
+type PairLocation =
+  | { readonly kind: 'found'; readonly path: string; readonly key: string; readonly offset: number }
+  | { readonly kind: 'nesting'; readonly offset: number | undefined }
+  | { readonly kind: 'not_found' };
 
 /** Whether `pos` falls inside a node's source range. */
 function rangeContains(range: Node['range'], pos: number): boolean {
   return range !== undefined && range !== null && range[0] <= pos && pos < range[1];
 }
 
-/** The mapping or list that holds the node at `pos`, with the path the walk reached it by. */
-function locatePair(node: unknown, pos: number, path: string): DuplicateSite | undefined {
+/**
+ * The mapping or list that holds the node at `pos`, with the path the walk reached it by.
+ *
+ * `depth` is the container nesting this node occupies when it is one, counted exactly as the
+ * profile's value walk counts it: the document's root container is one, only `YAMLMap` and
+ * `YAMLSeq` nodes count, and a scalar adds nothing. A container past the bound is answered as
+ * `nesting` before its members are inspected, so a duplicate key planted beyond it is never
+ * reported as a duplicate of a document the profile would not admit.
+ */
+function locatePair(node: unknown, pos: number, path: string, depth: number): PairLocation {
+  if (!isMap(node) && !isSeq(node)) return { kind: 'not_found' };
+  if (depth > NESTING_LIMIT) return { kind: 'nesting', offset: node.range?.[0] };
+  // A duplicate does not make an over-deep sibling admissible. Keep walking after locating the
+  // key so the verdict cannot depend on whether the duplicate or the deep branch comes first.
+  let found: PairLocation = { kind: 'not_found' };
   if (isMap(node)) {
     for (const pair of node.items) {
       if (!isPair(pair)) continue;
       const key = pair.key;
       if (isScalar(key) && rangeContains(key.range, pos)) {
-        return { path, key: scalarKeyText(key), offset: key.range?.[0] ?? pos };
+        found = { kind: 'found', path, key: scalarKeyText(key), offset: key.range?.[0] ?? pos };
       }
-      if (isScalar(key)) {
-        const found = locatePair(pair.value, pos, memberPath(path, scalarKeyText(key)));
-        if (found !== undefined) return found;
-        continue;
-      }
-      const found = locatePair(pair.value, pos, path);
-      if (found !== undefined) return found;
+      const childPath = isScalar(key) ? memberPath(path, scalarKeyText(key)) : path;
+      const location = locatePair(pair.value, pos, childPath, depth + 1);
+      if (location.kind === 'nesting') return location;
+      if (location.kind === 'found') found = location;
     }
-    return undefined;
+    return found;
   }
-  if (isSeq(node)) {
-    for (const [index, item] of node.items.entries()) {
-      const found = locatePair(item, pos, `${path}[${String(index)}]`);
-      if (found !== undefined) return found;
-    }
+  for (const [index, item] of node.items.entries()) {
+    const location = locatePair(item, pos, `${path}[${String(index)}]`, depth + 1);
+    if (location.kind === 'nesting') return location;
+    if (location.kind === 'found') found = location;
   }
-  return undefined;
+  return found;
 }
 
 /** The first reason the parser itself reported, with a duplicate key located by path. */
@@ -256,13 +275,29 @@ function parserRefusal(document: {
   if (exhausted !== undefined) return nestingRefusal(exhausted.pos[0]);
   const duplicate = document.errors.find((error) => error.code === DUPLICATE_KEY_CODE);
   if (duplicate !== undefined) {
-    const site = locatePair(document.contents, duplicate.pos[0], '$');
-    return refusal(
-      site?.path ?? '$',
-      'duplicate_member',
-      `duplicate object member ${JSON.stringify(boundedDiagnosticLabel(site?.key ?? ''))}`,
-      site?.offset ?? duplicate.pos[0],
-    );
+    const site = locatePair(document.contents, duplicate.pos[0], '$', 1);
+    switch (site.kind) {
+      case 'found':
+        return refusal(
+          site.path,
+          'duplicate_member',
+          `duplicate object member ${JSON.stringify(boundedDiagnosticLabel(site.key))}`,
+          site.offset,
+        );
+      case 'nesting':
+        return nestingRefusal(site.offset);
+      case 'not_found':
+        // The parser reported a duplicate at an offset this walk cannot place in the tree, so no
+        // member name or path is known; the refusal keeps the parser's own offset.
+        return refusal(
+          '$',
+          'duplicate_member',
+          `duplicate object member ${JSON.stringify(boundedDiagnosticLabel(''))}`,
+          duplicate.pos[0],
+        );
+      default:
+        return assertNever(site);
+    }
   }
   const first = document.errors[0];
   if (first === undefined) return undefined;
@@ -292,12 +327,19 @@ function warningRefusal(document: {
 /**
  * The first strict-profile refusal in one node, with the path the walk reached it by.
  *
- * The walk reads the syntax tree rather than the resolved value so it can name what the value
- * can no longer say: a tag, a merge key, a non-string key, or the source spelling of a number.
+ * `depth` is the container nesting this node occupies when it is one, counted as the profile's
+ * value walk counts it. The walk reads the syntax tree rather than the resolved value so it can
+ * name what the value can no longer say: a tag, a merge key, a non-string key, or the source
+ * spelling of a number.
  */
-function walkNode(node: unknown, path: string): YamlRefusal | undefined {
+function walkNode(node: unknown, path: string, depth: number): YamlRefusal | undefined {
   if (isAlias(node)) return undefined;
   if (!isNode(node)) return undefined;
+  // The bound is checked before anything is read from a container, so a document nested past it
+  // is refused at the container that crosses the bound instead of at the host's stack limit.
+  if ((isMap(node) || isSeq(node)) && depth > NESTING_LIMIT) {
+    return nestingRefusal(node.range?.[0]);
+  }
   // A tag is refused at the node the author tagged, before any member is read: a mapping or a
   // sequence tagged `!!map`/`!!seq` would otherwise reach the value walk indistinguishable from
   // an untagged one.
@@ -306,16 +348,20 @@ function walkNode(node: unknown, path: string): YamlRefusal | undefined {
   if (isScalar(node)) return numberRefusal(node, path);
   if (isSeq(node)) {
     for (const [index, item] of node.items.entries()) {
-      const found = walkNode(item, `${path}[${String(index)}]`);
+      const found = walkNode(item, `${path}[${String(index)}]`, depth + 1);
       if (found !== undefined) return found;
     }
     return undefined;
   }
-  if (isMap(node)) return walkMap(node, path);
+  if (isMap(node)) return walkMap(node, path, depth);
   return undefined;
 }
 
-function walkMap(node: YAMLMap<unknown, unknown>, path: string): YamlRefusal | undefined {
+function walkMap(
+  node: YAMLMap<unknown, unknown>,
+  path: string,
+  depth: number,
+): YamlRefusal | undefined {
   for (const pair of node.items) {
     if (!isPair(pair)) continue;
     const key = pair.key;
@@ -344,7 +390,7 @@ function walkMap(node: YAMLMap<unknown, unknown>, path: string): YamlRefusal | u
     }
     const keyRefusal = scalarRefusal(key, memberPath(path, key.value));
     if (keyRefusal !== undefined) return keyRefusal;
-    const found = walkNode(pair.value, memberPath(path, key.value));
+    const found = walkNode(pair.value, memberPath(path, key.value), depth + 1);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -433,7 +479,16 @@ export function parseRestrictedYaml(source: string): YamlIngest {
   ) {
     return { ok: false, refusal: refusal('$', 'empty', 'the document is empty') };
   }
-  const parser = parserRefusal(document);
+  // The duplicate-key lookup and the tag walk recurse over the parser's tree, so a stack this
+  // host cannot finish is the profile's nesting refusal rather than a document defect reported as
+  // a host stack message. Only an exhaustion is mapped; every other cause stays the parser's own.
+  let parser: YamlRefusal | undefined;
+  try {
+    parser = parserRefusal(document);
+  } catch (cause) {
+    if (isStackExhaustion(cause)) return { ok: false, refusal: nestingRefusal() };
+    throw cause;
+  }
   if (parser !== undefined) return { ok: false, refusal: parser };
   const version = document.directives?.yaml;
   if (version?.explicit === true && version.version !== '1.2') {
@@ -449,11 +504,11 @@ export function parseRestrictedYaml(source: string): YamlIngest {
   }
   // The syntax tree names a tag where the value can no longer say it, so it is walked before the
   // parser's unresolved-tag warning, which states the same fact with less information. The walk
-  // itself recurses over the tree, so a tree the parser built but this walk cannot descend is
-  // the profile's nesting refusal rather than a host stack error.
+  // bounds its own depth, so this catch is only the backstop for a tree the bound admits and this
+  // host still cannot descend: that is the profile's nesting refusal, not a host stack error.
   let syntax: YamlRefusal | undefined;
   try {
-    syntax = walkNode(document.contents, '$');
+    syntax = walkNode(document.contents, '$', 1);
   } catch (cause) {
     if (isStackExhaustion(cause)) return { ok: false, refusal: nestingRefusal() };
     throw cause;
