@@ -44,7 +44,6 @@ export class SessionView {
   private readonly revealed = new Map<string, RevealedEntry>();
   private baselines = new Map<string, Baseline>();
   private readonly views = new Map<string, BindingView>();
-  private submitting = false;
 
   /**
    * Re-baselines every binding from committed state; a reset starts a new comparison.
@@ -70,7 +69,6 @@ export class SessionView {
     this.refusals.clear();
     this.revealed.clear();
     this.views.clear();
-    this.submitting = false;
   }
 
   /** What one binding held at the baseline; a binding the record gained since holds nothing. */
@@ -81,10 +79,11 @@ export class SessionView {
   /**
    * One binding's view, reusing the cached object while every fact it states holds.
    *
-   * `submitted` comes from the session's submit count rather than a second flag here, so the
-   * control and the form summary cannot disagree about whether a submit was attempted.
+   * `submitted` and `submitting` come from the session's submission lifecycle rather than second
+   * flags here, so the control and the form summary cannot disagree about whether a submit was
+   * attempted or is in flight.
    */
-  viewFor(key: string, submitted: boolean): BindingView {
+  viewFor(key: string, submitted: boolean, submitting: boolean): BindingView {
     const cached = this.views.get(key);
     const blurred = this.touched.has(key);
     const edited = this.edited.has(key);
@@ -99,7 +98,7 @@ export class SessionView {
       cached.blurred === blurred &&
       cached.changed === changed &&
       cached.submitted === submitted &&
-      cached.submitting === this.submitting &&
+      cached.submitting === submitting &&
       cached.refusal === refusal &&
       cached.revealed === revealed &&
       sameWireValue(cached.initialValue, baseline.visible) &&
@@ -112,7 +111,7 @@ export class SessionView {
       blurred,
       changed,
       submitted,
-      submitting: this.submitting,
+      submitting,
       refusal,
       revealed,
       initialValue: baseline.visible,
@@ -161,11 +160,6 @@ export class SessionView {
   /** Forgets every refusal: a structural change moves the rows they were about. */
   clearRefusals(): void {
     this.refusals.clear();
-  }
-
-  /** States whether a submission is in flight, the one fact `aria-busy` may announce. */
-  setSubmitting(submitting: boolean): void {
-    this.submitting = submitting;
   }
 
   /**

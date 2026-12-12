@@ -401,7 +401,7 @@ interface RevealView {
   /** The failures one binding has already painted, or the shared empty set. */
   revealedOf(key: string): ReadonlySet<string>;
   /** One binding's session facts, the `touched` answer among them. */
-  viewFor(key: string, submitted: boolean): BindingView;
+  viewFor(key: string, submitted: boolean, submitting: boolean): BindingView;
   /** Replaces one binding's painted-failure set, keeping its identity while its members hold. */
   setRevealed(ref: FieldRef, keys: ReadonlySet<string>): void;
 }
@@ -415,6 +415,8 @@ export interface RevealReconciliation {
   readonly policy: ShowErrorsPolicy;
   /** Whether a submit has been attempted in this session. */
   readonly submitted: boolean;
+  /** Whether a submission is currently in flight. */
+  readonly submitting: boolean;
 }
 
 /**
@@ -428,7 +430,7 @@ export interface RevealReconciliation {
  */
 export function reconcileReveal(input: RevealReconciliation): void {
   if (input.policy !== 'touched') return;
-  const { engine, memo, reveal, submitted } = input;
+  const { engine, memo, reveal, submitted, submitting } = input;
   for (const { key, ref } of reveal.revealCandidates()) {
     let state: EngineFieldState;
     try {
@@ -443,7 +445,7 @@ export function reconcileReveal(input: RevealReconciliation): void {
     const previous = reveal.revealedOf(key);
     const next = new Set<string>();
     if (state.visible) {
-      const view = reveal.viewFor(key, submitted);
+      const view = reveal.viewFor(key, submitted, submitting);
       const visibility = memo.read(engine, state, ref.fieldId, ref.rowKey, previous);
       for (const error of current) {
         // Only a blocking failure is something the session latches: a warning is painted

@@ -222,18 +222,39 @@ describe('reveal reconciliation', () => {
     // The ceiling is cleared, so the failure is now incomplete rather than decided: a sentence
     // the user already saw must not flicker out around their next keystroke.
     engine.removeValue({ fieldId: 'f_max' }, 'user');
-    reconcileReveal({ engine, memo, reveal: view, policy: DEFAULT_POLICY, submitted: false });
+    reconcileReveal({
+      engine,
+      memo,
+      reveal: view,
+      policy: DEFAULT_POLICY,
+      submitted: false,
+      submitting: false,
+    });
     expect(view.revealedOf(key).has(failure)).toBe(true);
 
     // The same incomplete failure is not something a binding without that history may start
     // painting: the policy waits for the operand the user has not supplied.
     view.setRevealed(ref, new Set());
-    reconcileReveal({ engine, memo, reveal: view, policy: DEFAULT_POLICY, submitted: false });
+    reconcileReveal({
+      engine,
+      memo,
+      reveal: view,
+      policy: DEFAULT_POLICY,
+      submitted: false,
+      submitting: false,
+    });
     expect(view.revealedOf(key).size).toBe(0);
 
     // Correcting the failure removes its key, so a later, different failure is judged fresh.
     engine.setValue({ fieldId: 'f_min' }, 0, 'user');
-    reconcileReveal({ engine, memo, reveal: view, policy: DEFAULT_POLICY, submitted: false });
+    reconcileReveal({
+      engine,
+      memo,
+      reveal: view,
+      policy: DEFAULT_POLICY,
+      submitted: false,
+      submitting: false,
+    });
     expect(view.revealedOf(key).size).toBe(0);
   });
 
@@ -249,7 +270,14 @@ describe('reveal reconciliation', () => {
     // The read this reconciliation needs has no answer for the removed row, which is exactly
     // why the entry is cleared instead of the reconciliation failing on a row that is gone.
     expect(() => engine.getField(ref.fieldId, ref.rowKey)).toThrow();
-    reconcileReveal({ engine, memo, reveal: view, policy: DEFAULT_POLICY, submitted: false });
+    reconcileReveal({
+      engine,
+      memo,
+      reveal: view,
+      policy: DEFAULT_POLICY,
+      submitted: false,
+      submitting: false,
+    });
     expect(view.revealedOf(key).size).toBe(0);
   });
 
@@ -260,7 +288,14 @@ describe('reveal reconciliation', () => {
     view.setRevealed(ref, new Set(['painted']));
     engine.setValue({ fieldId: 'f_min' }, 0, 'user');
 
-    reconcileReveal({ engine, memo, reveal: view, policy: 'always', submitted: true });
+    reconcileReveal({
+      engine,
+      memo,
+      reveal: view,
+      policy: 'always',
+      submitted: true,
+      submitting: false,
+    });
 
     expect(view.revealedOf(key)).toEqual(new Set(['painted']));
   });

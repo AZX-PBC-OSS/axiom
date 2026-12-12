@@ -211,7 +211,7 @@ export interface FormChannelInput {
  */
 export function buildFormSummary(input: FormChannelInput): FormSummary {
   const submitted = input.submission.submitCount > 0;
-  const walk = walkBindings(input, submitted);
+  const walk = walkBindings(input, submitted, input.submission.isSubmitting);
   const errors = [...walk.errors];
   const visibleErrors = [...walk.visibleErrors];
   for (const screen of input.form.screens) {
@@ -352,7 +352,11 @@ interface BindingWalk {
 }
 
 /** Walks every visible binding once, recording the facts every summary view is a view of. */
-function walkBindings(input: FormChannelInput, submitted: boolean): BindingWalk {
+function walkBindings(
+  input: FormChannelInput,
+  submitted: boolean,
+  submitting: boolean,
+): BindingWalk {
   const dirtyFields: string[] = [];
   const errors: FieldError[] = [];
   const visibleErrors: FieldError[] = [];
@@ -364,7 +368,7 @@ function walkBindings(input: FormChannelInput, submitted: boolean): BindingWalk 
     if (!state.visible) return;
     const key = bindingKey(fieldId, rowKey);
     visibleKeys.add(key);
-    const view = input.view.viewFor(key, submitted);
+    const view = input.view.viewFor(key, submitted, submitting);
     if (dirtyOf(state, view)) dirtyFields.push(key);
     for (const error of bindingErrors(state).errors) {
       if (!error.blocking) continue;

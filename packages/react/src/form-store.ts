@@ -158,15 +158,24 @@ export interface FormHandle {
   /**
    * Submits the form: validates committed state and either exports or reports.
    *
-   * External concurrent `handleSubmit` calls before the first settles share the active attempt's
-   * promise, one `onValid` run and the options of the call that started it. A synchronous
-   * re-entrant call from inside the active attempt settles immediately without starting a second
-   * run; handlers should not await `handleSubmit` asynchronously after yielding, as external
-   * callers share the active attempt's promise.
+   * External concurrent `handleSubmit` calls while a submission is in flight
+   * (`isSubmitting === true`) share the active attempt's promise, one `onValid` run, and the
+   * options of the call that started it. A synchronous re-entrant call from inside the active
+   * attempt settles immediately without starting a second run; handlers should not await
+   * `handleSubmit` asynchronously after yielding, as external callers share the active attempt's
+   * promise. Once the attempt finishes and releases its slot before the final publish
+   * (`isSubmitting` becomes `false`), a `handleSubmit` triggered from that settling publish (for
+   * example, inside `onPublish`) starts a fresh attempt rather than joining the completed one.
+   *
+   * If `reset()` or unmount invalidates an in-flight attempt before export or handlers complete,
+   * the invalidated attempt's promise settles cleanly without running export or handlers. Check
+   * submission outcome (such as `isSubmitSuccessful`) rather than treating resolution alone as
+   * proof that `onValid` ran.
+   *
    * A valid submit exports the writable projection (exactly the values the principal may
    * write, which is the body the accept door expects) and hands it to `onValid`; an invalid
    * one touches only the bindings that block, and reports them to `onInvalid`. Either way
-   * `isSubmitting` is cleared when the call settles, unless the provider has unmounted.
+   * `isSubmitting` is cleared when the call settles, resets, or unmounts.
    *
    * The two failure lists divide the work: `errors` holds the binding-linked failures a
    * control paints (a rule failure, a missing required value, a cardinality refusal, an
@@ -915,9 +924,9 @@ export class FormStore {
       !sameInputs(committedInputs, previousInputs) ||
       !sameDisplay(candidate.display, this.session.display) ||
       candidate.presentation !== this.session.presentation;
-    // The chrome channel's caches are keyed by the presentation they state, so a locale switch is
-    // a miss rather than a stale hit: the render that derived this candidate already painted
-    // through its own presentation, and the next reader finds that entry or rebuilds it.
+    // `chrome.layoutViews` keys its pass on `(form, presentation, env)`, so a locale switch
+    // re-evaluates layout chrome rather than returning a stale pass, while the flat slice memo
+    // reuses equal slices across presentations by structural equality (`sameLayoutSlice`).
     this.session = {
       engine: committedEngine,
       inputs: committedInputs,
@@ -1035,6 +1044,12 @@ export class FormStore {
    *
    * A summary-only notification is not a publish: `publishForm` states the changed summary on
    * the form channel alone, so a staged-write confirmation is announced there rather than here.
+   *
+   * During `handleSubmit`, the opening publish runs while `isSubmitting` is `true` (so calling
+   * `reset()` there invalidates the attempt before export or handlers run, settling its promise
+   * cleanly). The settling publish runs after the attempt releases its slot (`isSubmitting`
+   * becomes `false`), so calling `handleSubmit` from that callback starts a fresh attempt rather
+   * than joining the completed one.
    */
   observePublishes(
     listener: ((trace: PublishTrace, handle: FormHandle) => void) | undefined,
@@ -1607,10 +1622,7 @@ export class FormStore {
     // retired candidate declined so a host still holding it from `onWriteProposed` cannot commit
     // it after teardown.
     if (this.proposals.abandon()) this.summary = undefined;
-    if (this.submission.abandon()) {
-      this.view.setSubmitting(false);
-      this.summary = undefined;
-    }
+    if (this.submission.abandon()) this.summary = undefined;
     this.optionPages.unmount();
   }
 
@@ -2122,8 +2134,6 @@ export class FormStore {
     options?: SubmitOptions,
   ): Promise<void> {
     attempt.begin();
-    // The one time a deferred check is genuinely in flight: the submission may settle it.
-    this.view.setSubmitting(true);
     this.snapshotEpoch += 1;
     try {
       const summary = this.summaryOf(this.session);
@@ -2179,7 +2189,6 @@ export class FormStore {
     } finally {
       if (attempt.isActive()) {
         attempt.finish();
-        this.view.setSubmitting(false);
         this.snapshotEpoch += 1;
         if (this.mounted) this.publish();
       }
@@ -2485,7 +2494,8 @@ export class FormStore {
     fieldId: string,
     rowKey: string | number | undefined,
   ): FieldProps {
-    const view = this.view.viewFor(key, this.submission.state().submitCount > 0);
+    const submission = this.submission.state();
+    const view = this.view.viewFor(key, submission.submitCount > 0, submission.isSubmitting);
     const visibility = this.visibility.read(session.engine, state, fieldId, rowKey, view.revealed);
     const renderKey = this.renderKeyOf(session, facts, fieldId, rowKey);
     return this.snapshots.read(
@@ -2880,12 +2890,14 @@ export class FormStore {
    * any subscriber derives, so a control never paints a failure the record has corrected.
    */
   private reconcileReveal(): void {
+    const submission = this.submission.state();
     reconcileReveal({
       engine: this.session.engine,
       memo: this.visibility,
       reveal: this.view,
       policy: this.session.display.reveal,
-      submitted: this.submission.state().submitCount > 0,
+      submitted: submission.submitCount > 0,
+      submitting: submission.isSubmitting,
     });
   }
 

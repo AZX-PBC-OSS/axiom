@@ -11,8 +11,8 @@ import type { SessionPresentation } from '../session-source.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
 
 /**
- * The chrome channel caches the pass one `(form, presentation)` pair evaluated, and a reset drops
- * exactly what that pair derived.
+ * The chrome channel caches the pass one `(form, presentation, env)` tuple evaluated, and a reset
+ * drops exactly what that session derived.
  *
  * A mounted layout consumer keeps its registration across a reset, and the mount keeps the words
  * it paints with; the layout pass, the slices, the gate views and the declaration index all

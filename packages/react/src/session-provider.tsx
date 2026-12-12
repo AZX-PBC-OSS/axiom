@@ -211,6 +211,12 @@ export interface SessionProps {
    * layout effect already derives every channel from the committed state, so it carries this
    * render's change too and the two are delivered as one; a render that commits nothing publishes
    * nothing.
+   *
+   * During `handleSubmit`, the opening publish runs while `isSubmitting` is `true` (so calling
+   * `handle.reset()` there invalidates the attempt before export or handlers run, settling its
+   * promise cleanly), whereas the settling publish runs after the attempt finishes and releases
+   * its slot (`isSubmitting` becomes `false`), so calling `handle.handleSubmit(...)` from that
+   * settling publish starts a fresh attempt rather than joining the completed one.
    */
   readonly onPublish?: ((trace: PublishTrace, handle: FormHandle) => void) | undefined;
   /**
