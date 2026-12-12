@@ -70,7 +70,22 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   // The sheets are assets: no declaration, no `types` condition, and `ASSET_DOORS` names them.
   // `./format` is the locale-mechanics door: a host that needs the readout's tables without the
   // renderer imports it rather than paying for every control.
-  web: ['.', './format', './styles.css', './tokens.css'],
+  web: [
+    '.',
+    './format',
+    './copy',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+    './styles.css',
+    './tokens.css',
+  ],
   // The React Native renderer publishes its root module plus platform-free copy and projection
   // doors so Node tests and host tooling can read copy and accessibility props without loading RN.
   native: ['.', './copy', './projection'],
@@ -381,6 +396,22 @@ describe('the packaged manifests', () => {
         .filter((target) => target.door === door)
         .map((target) => target.condition);
       expect(conditions, door).toEqual(['types', 'react-native', 'browser', 'default']);
+    }
+  });
+
+  it('keeps the Web copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('web');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.web);
+
+    const copyDoors = EXPECTED_DOORS.web.filter(
+      (door) => door === './copy' || door.startsWith('./copy/'),
+    );
+    expect(copyDoors).toHaveLength(10);
+    for (const door of copyDoors) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'browser', 'default']);
     }
   });
 

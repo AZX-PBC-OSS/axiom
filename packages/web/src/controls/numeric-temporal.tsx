@@ -11,8 +11,9 @@ import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { formCopy, useHostCopy } from '../copy.js';
-import type { FormCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import { currencyAffixFor } from '../copy/core.js';
+import type { CurrencyAffix, FormCopy } from '../copy/core.js';
 import { useValueDisplay } from '../display.js';
 import { DEFAULT_DIGIT_POLICY } from '../format/digits.js';
 import { resolveLocale } from '../format/locale.js';
@@ -526,19 +527,14 @@ export function TimeslotEntry({
   );
 }
 
-/** One currency's mark and the side the copy layer puts it on. */
-interface CurrencyAffix {
-  readonly side: 'before' | 'after';
-  readonly mark: string;
-}
-
 /**
- * The currency mark and placement `formCopy` uses, read back from its own output.
+ * The currency mark and placement the host's own catalogue states, read back from its output.
  *
- * The mark table and `MONEY_MARK` live in the copy layer, and this adapter must not carry a
- * second copy of either: the summary and the entry would then be two chances to state the same
- * amount differently. Formatting a sentinel amount through `display` and removing the digits it
- * printed yields exactly the mark and gap the sentence uses, on the side it uses.
+ * A host may name currencies in its own words, so its `display` answers first. Formatting a
+ * sentinel amount through it and removing the digits it printed yields exactly the mark and gap
+ * the host's sentence uses, on the side it uses. A catalogue whose `display` places no mark
+ * answers `undefined`, and the caller falls back to the shipped table rather than printing the
+ * amount unidentified.
  */
 function currencyAffix(
   copy: FormCopy,
@@ -710,8 +706,7 @@ export function BufferedEntry({
   const affix =
     currency === undefined
       ? undefined
-      : (currencyAffix(copy, language, currency) ??
-        currencyAffix(formCopy(language), language, currency));
+      : (currencyAffix(copy, language, currency) ?? currencyAffixFor(language, currency));
   const percentage = node.control === 'percentage';
   // The summary states the committed amount, never the half-typed entry: a group mark or a bare
   // `12.` is an entry the record does not hold yet, and formatting it would invent a value.

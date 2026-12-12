@@ -3,7 +3,7 @@ import type { ChangeEvent, ReactElement, ReactNode } from 'react';
 import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { COUNTRY_CODE_PATTERN, isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
 import { ALPHA2_COUNTRY_CODES } from './countries.js';
-import { useHostCopy } from './copy.js';
+import { useHostCopy } from './copy/context.js';
 
 /**
  * One `address` value, edited as the closed shape the wire declares.

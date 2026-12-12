@@ -4,7 +4,7 @@ import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
 import { browserCaptureController } from '../capture-controller.js';
-import { useHostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
 import { useHostActions } from '../host.js';
 import { usePendingTriggerFocus } from '../pending-focus.js';
 import { useFieldWrite } from './shared.js';

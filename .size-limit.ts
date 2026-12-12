@@ -106,6 +106,59 @@ const checks = [
   },
   { name: 'web-root', path: 'packages/web/dist/index.js', gzip: true, limit: '215 kB' },
   { name: 'web-format', path: 'packages/web/dist/format/index.js', gzip: true, limit: '22 kB' },
+  // The web copy doors: the aggregate for a page that resolves its language at runtime, then one
+  // per language. The two consumer entries measure a *named* import, which is what a tree-shaking
+  // bundler actually emits: a form component must not carry the nine catalogues it never reads,
+  // and a country-free catalogue must not carry the region table the host opted out of.
+  //
+  // Each ceiling is that door's measured shipped bytes plus a 1 kB growth allowance, rounded up to
+  // the whole kB; the aggregate adds 4.5 kB, because it carries all nine and absorbs drift in the
+  // machinery they share. The nine doors share one ceiling, set by the heaviest language (Russian,
+  // 28.65 kB): a per-language ceiling would be nine numbers that all move whenever a shared
+  // sentence changes, and the React package's nine catalogue doors are pinned the same way.
+  //
+  // A door cannot be much smaller than this. Of the German door's 72.9 kB minified, 35.6 kB
+  // carries no German at all: the CLDR cardinal registry 10.9 kB, the React runtime 8.0, the
+  // renderer's nine-language media table 6.8, the React package's value and timeslot helpers 5.1,
+  // the runtime 4.8. Another 16.2 kB is the renderer's own code and the door's table, and only
+  // then does the language arrive: calendar 8.5, shared catalogue 8.4, region table 4.2. Those five
+  // parts are the whole door, and roughly half of its 25.2 kB gzip is spent before one sentence is
+  // printed.
+  //
+  // What these ceilings are for: `web-copy` trips on machinery growth or a tenth catalogue; the
+  // door entry trips on the regression its line exists to catch, a door shipping a sibling's
+  // region table (4.0 kB minified for English, 15.4 for Russian) or calendar (7.0 and 22.0).
+  //
+  // Lowering these ceilings further requires three shared-machinery splits: keeping
+  // `renderValueText` and the timeslot-clock helpers off the React runtime, addressing the CLDR
+  // cardinal registry one locale at a time, and splitting `format/media-type.ts` by language.
+  { name: 'web-copy', path: 'packages/web/dist/copy.js', gzip: true, limit: '84 kB' },
+  { name: 'web-copy-en', path: 'packages/web/dist/copy/en.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-es', path: 'packages/web/dist/copy/es.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-pt', path: 'packages/web/dist/copy/pt.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-fr', path: 'packages/web/dist/copy/fr.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-ar', path: 'packages/web/dist/copy/ar.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-de', path: 'packages/web/dist/copy/de.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-it', path: 'packages/web/dist/copy/it.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-ru', path: 'packages/web/dist/copy/ru.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-zh', path: 'packages/web/dist/copy/zh.js', gzip: true, limit: '30 kB' },
+  {
+    name: 'web-consumer-rendered-form',
+    path: 'packages/web/dist/index.js',
+    import: '{ RenderedForm }',
+    gzip: true,
+    limit: '130 kB',
+  },
+  {
+    name: 'web-consumer-create-form-copy-de',
+    path: 'packages/web/dist/copy/de.js',
+    import: '{ createFormCopy }',
+    gzip: true,
+    // The same 1 kB allowance, and far enough below the door's ceiling (30 kB) that the German
+    // region table reappearing trips this line rather than hiding in the door's headroom: the
+    // measured door is 25.16 kB against this entry's 22.57, a 2.6 kB table.
+    limit: '24 kB',
+  },
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',

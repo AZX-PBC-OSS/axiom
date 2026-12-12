@@ -43,6 +43,56 @@
       "browser": "./dist/format/index.js",
       "default": "./dist/format/index.js"
     },
+    "./copy": {
+      "types": "./dist/copy.d.ts",
+      "browser": "./dist/copy.js",
+      "default": "./dist/copy.js"
+    },
+    "./copy/en": {
+      "types": "./dist/copy/en.d.ts",
+      "browser": "./dist/copy/en.js",
+      "default": "./dist/copy/en.js"
+    },
+    "./copy/es": {
+      "types": "./dist/copy/es.d.ts",
+      "browser": "./dist/copy/es.js",
+      "default": "./dist/copy/es.js"
+    },
+    "./copy/pt": {
+      "types": "./dist/copy/pt.d.ts",
+      "browser": "./dist/copy/pt.js",
+      "default": "./dist/copy/pt.js"
+    },
+    "./copy/fr": {
+      "types": "./dist/copy/fr.d.ts",
+      "browser": "./dist/copy/fr.js",
+      "default": "./dist/copy/fr.js"
+    },
+    "./copy/ar": {
+      "types": "./dist/copy/ar.d.ts",
+      "browser": "./dist/copy/ar.js",
+      "default": "./dist/copy/ar.js"
+    },
+    "./copy/de": {
+      "types": "./dist/copy/de.d.ts",
+      "browser": "./dist/copy/de.js",
+      "default": "./dist/copy/de.js"
+    },
+    "./copy/it": {
+      "types": "./dist/copy/it.d.ts",
+      "browser": "./dist/copy/it.js",
+      "default": "./dist/copy/it.js"
+    },
+    "./copy/ru": {
+      "types": "./dist/copy/ru.d.ts",
+      "browser": "./dist/copy/ru.js",
+      "default": "./dist/copy/ru.js"
+    },
+    "./copy/zh": {
+      "types": "./dist/copy/zh.d.ts",
+      "browser": "./dist/copy/zh.js",
+      "default": "./dist/copy/zh.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./tokens.css": "./dist/tokens.css",
     "./package.json": "./package.json"

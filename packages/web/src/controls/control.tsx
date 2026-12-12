@@ -9,7 +9,7 @@ import { optionCodeValue, sameWireValue } from '@azx-pbc/axiom-runtime';
 import { useContext, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
 import { AddressEditor } from '../address.js';
-import { useHostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
 import { CoordinateEditor } from '../coordinate.js';
 import { useValueDisplay } from '../display.js';
 import { useHostActions, useLocale } from '../host.js';

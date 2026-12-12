@@ -57,8 +57,19 @@ import type {
   SubmissionRowIdentity as UmbrellaSubmissionRowIdentity,
 } from '@azx-pbc/axiom';
 import * as webRoot from '@azx-pbc/axiom-web';
+import * as webCopyDoor from '@azx-pbc/axiom-web/copy';
+import * as webCopyAr from '@azx-pbc/axiom-web/copy/ar';
+import * as webCopyDe from '@azx-pbc/axiom-web/copy/de';
+import * as webCopyEn from '@azx-pbc/axiom-web/copy/en';
+import * as webCopyEs from '@azx-pbc/axiom-web/copy/es';
+import * as webCopyFr from '@azx-pbc/axiom-web/copy/fr';
+import * as webCopyIt from '@azx-pbc/axiom-web/copy/it';
+import * as webCopyPt from '@azx-pbc/axiom-web/copy/pt';
+import * as webCopyRu from '@azx-pbc/axiom-web/copy/ru';
+import * as webCopyZh from '@azx-pbc/axiom-web/copy/zh';
 import type {
   BarcodeScanRequest,
+  FormCopy,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,
@@ -318,6 +329,36 @@ const REACT_LOCALE_COPY_DOORS = [
   ['it', reactCopyIt],
   ['ru', reactCopyRu],
   ['zh', reactCopyZh],
+] as const;
+
+/**
+ * The web copy door, reviewed as a closed set.
+ *
+ * `./copy` is the aggregate a page that resolves its language at runtime takes: the locale list,
+ * the context, and the dispatcher. The nine per-locale doors each state three runtime names and
+ * no more, so a single-language host cannot reach a second way to spell its own catalogue.
+ */
+const WEB_COPY_EXPORTS = [
+  'FORM_COPY_LOCALES',
+  'FormCopyContext',
+  'formCopy',
+  'useFormCopy',
+  'useHostCopy',
+] as const;
+
+const WEB_LOCALE_COPY_EXPORTS = ['countryNames', 'createFormCopy', 'formCopy'] as const;
+
+/** Each published web per-locale copy door beside the language it states. */
+const WEB_LOCALE_COPY_DOORS = [
+  ['en', webCopyEn],
+  ['es', webCopyEs],
+  ['pt', webCopyPt],
+  ['fr', webCopyFr],
+  ['ar', webCopyAr],
+  ['de', webCopyDe],
+  ['it', webCopyIt],
+  ['ru', webCopyRu],
+  ['zh', webCopyZh],
 ] as const;
 
 /**
@@ -932,6 +973,75 @@ describe('the web host door', () => {
       | ((fieldId: string, request?: PositionCaptureRequest) => Promise<HostPositionResult>)
       | undefined
     >();
+  });
+});
+
+describe('the web copy doors', () => {
+  it('publishes exactly the aggregate door’s five names', () => {
+    expect(Object.keys(webCopyDoor).sort()).toEqual([...WEB_COPY_EXPORTS]);
+    expect([...webCopyDoor.FORM_COPY_LOCALES]).toEqual([
+      'en',
+      'es',
+      'pt',
+      'fr',
+      'ar',
+      'de',
+      'it',
+      'ru',
+      'zh',
+    ]);
+  });
+
+  it.each(WEB_LOCALE_COPY_DOORS)('%s publishes exactly the three door names', (_locale, door) => {
+    expect(Object.keys(door).sort()).toEqual([...WEB_LOCALE_COPY_EXPORTS]);
+  });
+
+  it('answers one catalogue per locale, the same object the aggregate door returns', () => {
+    for (const [locale, door] of WEB_LOCALE_COPY_DOORS) {
+      expect(door.formCopy(), locale).toBe(webCopyDoor.formCopy(locale));
+      expect(door.formCopy(), `${locale} is a singleton`).toBe(door.formCopy());
+    }
+  });
+
+  it('publishes the catalogue and composition types on every locale door', () => {
+    type ExpectedOptions = {
+      readonly countryNames?: Readonly<Record<string, string>>;
+    };
+
+    expectTypeOf<webCopyEn.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyEn.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyEn.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyEs.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyEs.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyEs.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyPt.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyPt.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyPt.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyFr.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyFr.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyFr.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyAr.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyAr.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyAr.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyDe.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyDe.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyDe.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyIt.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyIt.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyIt.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyRu.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyRu.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyRu.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+    expectTypeOf<webCopyZh.FormCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyZh.HostCopy>().toEqualTypeOf<FormCopy>();
+    expectTypeOf<webCopyZh.FormCopyOptions>().toEqualTypeOf<ExpectedOptions>();
+  });
+
+  it('planted extra export: a helper added to a web copy door is reported by name', () => {
+    expect(unexpectedNames([...WEB_COPY_EXPORTS, 'slug'], WEB_COPY_EXPORTS)).toEqual(['slug']);
+    expect(unexpectedNames([...WEB_LOCALE_COPY_EXPORTS, 'slug'], WEB_LOCALE_COPY_EXPORTS)).toEqual([
+      'slug',
+    ]);
   });
 });
 

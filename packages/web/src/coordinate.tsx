@@ -11,7 +11,7 @@ import {
   sameWireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
-import { useHostCopy } from './copy.js';
+import { useHostCopy } from './copy/context.js';
 import { browserCaptureController } from './capture-controller.js';
 import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';

@@ -19,8 +19,8 @@ import type { Control, FormBlocker, WireRecord, WireValue } from '@azx-pbc/axiom
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { browserCaptureController } from '../capture-controller.js';
-import { useHostCopy } from '../copy.js';
-import type { HostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import type { HostCopy } from '../copy/core.js';
 import { isKnownMediaType } from '../format/media-type.js';
 import { useHostActions, useLocale } from '../host.js';
 import {

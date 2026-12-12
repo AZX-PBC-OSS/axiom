@@ -7,13 +7,9 @@ import {
   useTimeslotClockProjector,
 } from '@azx-pbc/axiom-react';
 import type { RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
-import {
-  FormCopyContext,
-  isShippedFormDisplay,
-  listSeparatorFor,
-  shippedLocaleOfFormCopy,
-} from './copy.js';
-import type { FormCopy } from './copy.js';
+import { isShippedFormDisplay, listSeparatorFor, localeOfFormCopy } from './copy/core.js';
+import type { FormCopy } from './copy/core.js';
+import { FormCopyContext } from './copy/context.js';
 import { useLocale } from './host.js';
 import { isWireArray } from './wire-value.js';
 import {
@@ -73,7 +69,7 @@ export function useValueDisplay(): ValueDisplay {
   const formDisplay = useFormValueDisplay();
   const copy = useContext(FormCopyContext);
   const locale = useLocale();
-  const effectiveLocale = locale ?? shippedLocaleOfFormCopy(copy);
+  const effectiveLocale = locale ?? localeOfFormCopy(copy);
   const projectTimeslot = useTimeslotClockProjector();
   const separator = listSeparatorFor(effectiveLocale);
   const formatSingle: ValueDisplay = (value, primitive, itemPrimitive) => {

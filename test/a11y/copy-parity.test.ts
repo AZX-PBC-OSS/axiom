@@ -26,6 +26,15 @@ import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { FORM_COPY_LOCALES, formCopy, scheduleText } from '@azx-pbc/axiom-web';
+import * as webCopyAr from '@azx-pbc/axiom-web/copy/ar';
+import * as webCopyDe from '@azx-pbc/axiom-web/copy/de';
+import * as webCopyEn from '@azx-pbc/axiom-web/copy/en';
+import * as webCopyEs from '@azx-pbc/axiom-web/copy/es';
+import * as webCopyFr from '@azx-pbc/axiom-web/copy/fr';
+import * as webCopyIt from '@azx-pbc/axiom-web/copy/it';
+import * as webCopyPt from '@azx-pbc/axiom-web/copy/pt';
+import * as webCopyRu from '@azx-pbc/axiom-web/copy/ru';
+import * as webCopyZh from '@azx-pbc/axiom-web/copy/zh';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import type { HostCopy } from '@azx-pbc/axiom-native/copy';
@@ -1227,6 +1236,56 @@ describe('the per-locale copy doors', () => {
       }
     },
   );
+});
+
+/** Each web locale door beside the language it states, in the manifest's order. */
+const WEB_LOCALE_COPY_DOORS = [
+  ['en', webCopyEn],
+  ['es', webCopyEs],
+  ['pt', webCopyPt],
+  ['fr', webCopyFr],
+  ['ar', webCopyAr],
+  ['de', webCopyDe],
+  ['it', webCopyIt],
+  ['ru', webCopyRu],
+  ['zh', webCopyZh],
+] as const;
+
+describe('the web per-locale copy doors', () => {
+  it.each(WEB_LOCALE_COPY_DOORS)(
+    '%s answers the aggregate door’s own catalogue',
+    (locale, door) => {
+      const copy: FormCopy = door.formCopy();
+      expect(copy, locale).toBe(formCopy(locale));
+      // The door is address-complete: a single language still names its own countries.
+      expect(copy.countryName('DE'), `${locale} names a region`).not.toBe('DE');
+      expect(door.countryNames['DE'], `${locale} publishes its table`).toBe(copy.countryName('DE'));
+    },
+  );
+
+  it('projects every door through one cache, so a projector yields the aggregate’s object', () => {
+    const projector: TimeslotClockProjector = () => ({
+      localDate: '2026-09-02',
+      startMinutes: 540,
+      endMinutes: 600,
+      zoneLabel: 'CEST',
+    });
+    for (const [locale, door] of WEB_LOCALE_COPY_DOORS) {
+      const projected = door.formCopy(projector);
+      expect(projected, locale).toBe(formCopy(locale, projector));
+      expect(projected, `${locale} is not the unprojected singleton`).not.toBe(door.formCopy());
+    }
+  });
+
+  it('composes a catalogue without a region table, or with the host’s', () => {
+    for (const [locale, door] of WEB_LOCALE_COPY_DOORS) {
+      expect(door.createFormCopy().countryName('DE'), `${locale} falls back`).toBe('DE');
+      expect(
+        door.createFormCopy({ countryNames: { DE: `host:${locale}` } }).countryName('DE'),
+        `${locale} uses the host table`,
+      ).toBe(`host:${locale}`);
+    }
+  });
 });
 
 describe('the native example copy', () => {

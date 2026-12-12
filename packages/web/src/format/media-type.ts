@@ -1,5 +1,5 @@
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
-import type { CountryLocale } from './country-names.js';
+import type { Locale } from './locale.js';
 
 /**
  * What a media type is called in a sentence.
@@ -87,7 +87,7 @@ interface NounWords {
  * and Chinese put the noun first and carry no article, which is why the phrase, not a template,
  * is the unit here.
  */
-const NOUNS: Readonly<Record<CountryLocale, NounWords>> = {
+const NOUNS: Readonly<Record<Locale, NounWords>> = {
   en: {
     image: 'image',
     imagePlural: 'images',
@@ -181,7 +181,7 @@ const NOUNS: Readonly<Record<CountryLocale, NounWords>> = {
 };
 
 /** The phrase a type this table does not carry is called, singular and plural. */
-const UNKNOWN: Readonly<Record<CountryLocale, { readonly one: string; readonly many: string }>> = {
+const UNKNOWN: Readonly<Record<Locale, { readonly one: string; readonly many: string }>> = {
   en: {
     one: 'a type this field does not take',
     many: 'other file types',
@@ -228,7 +228,7 @@ const UNKNOWN: Readonly<Record<CountryLocale, { readonly one: string; readonly m
  * the type name instead (`a JPEG image`, `an MP3 audio file`), which is why the name is a
  * parameter.
  */
-const GENDER: Readonly<Record<CountryLocale, Readonly<Record<MediaNoun, 'f' | 'm' | 'n'>>>> = {
+const GENDER: Readonly<Record<Locale, Readonly<Record<MediaNoun, 'f' | 'm' | 'n'>>>> = {
   en: { image: 'n', audio: 'n', video: 'n', file: 'n' },
   es: { image: 'f', audio: 'm', video: 'm', file: 'm' },
   pt: { image: 'f', audio: 'm', video: 'm', file: 'm' },
@@ -253,7 +253,7 @@ const GENDER: Readonly<Record<CountryLocale, Readonly<Record<MediaNoun, 'f' | 'm
 const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SVG', 'XML']);
 
 /** The indefinite article a locale puts before a named type. */
-function articleOf(locale: CountryLocale, noun: MediaNoun, name: string): string {
+function articleOf(locale: Locale, noun: MediaNoun, name: string): string {
   switch (locale) {
     case 'en':
       // A vowel letter is a vowel sound here (`an Opus`, `an AVIF`); the closed set is what names
@@ -277,7 +277,7 @@ function articleOf(locale: CountryLocale, noun: MediaNoun, name: string): string
 }
 
 /** Whether a locale writes the type name before the classifier noun rather than after it. */
-function nameFirst(locale: CountryLocale): boolean {
+function nameFirst(locale: Locale): boolean {
   return locale === 'en' || locale === 'zh';
 }
 
@@ -319,7 +319,7 @@ export function isKnownMediaType(mediaType: string): boolean {
 }
 
 /** A singular noun phrase for a media type, never its wire spelling. */
-export function mediaTypeNameIn(locale: CountryLocale, mediaType: string): string {
+export function mediaTypeNameIn(locale: Locale, mediaType: string): string {
   const named = namedType(mediaType);
   if (named === undefined) return UNKNOWN[locale].one;
   const noun = NOUNS[locale][named.noun];
@@ -337,7 +337,7 @@ export function mediaTypeNameIn(locale: CountryLocale, mediaType: string): strin
 }
 
 /** The plural classifier a locale gives one noun kind. */
-function pluralOf(locale: CountryLocale, noun: MediaNoun): string {
+function pluralOf(locale: Locale, noun: MediaNoun): string {
   switch (noun) {
     case 'image':
       return NOUNS[locale].imagePlural;
@@ -351,7 +351,7 @@ function pluralOf(locale: CountryLocale, noun: MediaNoun): string {
 }
 
 /** A plural noun phrase for a media type, for the list a field accepts. */
-export function mediaTypePluralIn(locale: CountryLocale, mediaType: string): string {
+export function mediaTypePluralIn(locale: Locale, mediaType: string): string {
   const named = namedType(mediaType);
   if (named === undefined) return UNKNOWN[locale].many;
   const noun = pluralOf(locale, named.noun);
@@ -361,7 +361,7 @@ export function mediaTypePluralIn(locale: CountryLocale, mediaType: string): str
 }
 
 /** The conjunction a locale joins two admitted media types with. */
-export function mediaTypeSeparatorIn(locale: CountryLocale): string {
+export function mediaTypeSeparatorIn(locale: Locale): string {
   switch (locale) {
     case 'en':
       return ' or ';

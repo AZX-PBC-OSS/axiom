@@ -4,7 +4,7 @@ import { canonicalizeRestricted, optionCodeValue, sameWireValue } from '@azx-pbc
 import type { FieldOption, OptionItem } from '@azx-pbc/axiom-runtime';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { useHostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
 import { unavailableOptionReason, useValueDisplay } from '../display.js';
 import {
   ChoiceList,
