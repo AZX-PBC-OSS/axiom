@@ -691,9 +691,10 @@ describe('the source panel', () => {
     const session = openDraft(VALID);
     render(<Harness session={session} />);
     await replaceSourceEditorText(
-      sourceText(VALID, 'json').replace('en: Note', 'en: Applied note'),
+      sourceText(VALID, 'json').replace('"en": "Note"', '"en": "Applied note"'),
     );
     fireEvent.click(action('Apply changes'));
+    expect(session.getState().document.messages['field.f_note']?.['en']).toBe('Applied note');
     expect(status().getAttribute('data-source-status')).toBe('applied');
 
     fireEvent.change(screen.getByLabelText('Read the text as'), { target: { value: 'yaml' } });

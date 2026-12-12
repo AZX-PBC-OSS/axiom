@@ -128,8 +128,8 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
 
   // One strict build answers the checklist, the revision diff and the publish gate; the evidence
   // verdict is asked separately so a captured suite re-runs without recompiling the document. It
-  // is held stable while only the evidence changes, and it is the gate's input alone: the preview
-  // compiles the draft for itself, because a draft missing a translation has no strict artifact.
+  // is held stable while only the evidence changes. The preview reuses the artifact on the
+  // single-locale, dataset-free fast path; a draft missing a translation compiles a fallback.
   const review = useMemo(
     () =>
       reviewedDocument(document, {
@@ -247,9 +247,8 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
           ? 'blocked'
           : 'ready';
 
-  // The same one-slot review the hook itself holds, so the bumped revision is reviewed once: the
-  // `setSchemaVersion` dispatch re-renders this hook with the advanced document, and that render
-  // reads the review this call already compiled instead of compiling a second artifact.
+  // Share the hook's one-slot review when the published baseline is unchanged. A successful
+  // publish moves that baseline, so the next render derives a new diff from the same held build.
   const reviewOf = (source: AuthoringDocument): DocumentReview =>
     reviewedDocument(source, {
       ...(publishedSchema === undefined ? {} : { published: publishedSchema }),
