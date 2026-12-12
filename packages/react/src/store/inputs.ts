@@ -1,6 +1,8 @@
 import type {
   AccessEntry,
   AccessOverlay,
+  ContextRoot,
+  EngineOperation,
   EvaluationEnv,
   CancellationPort,
   EvaluationInput,
@@ -9,7 +11,13 @@ import type {
   OptionDomains,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { isRecord } from '@azx-pbc/axiom-runtime';
+import {
+  assertNever,
+  isRecord,
+  toAccessOverlay,
+  toContextRootKey,
+  toWireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { OptionLoader, QueryDefer } from './option-pages.js';
 import type { SessionMount } from '../session-source.js';
 
@@ -290,6 +298,143 @@ function sameStrings(
   if (left === right) return true;
   if (left === undefined || right === undefined || left.length !== right.length) return false;
   return left.every((entry, index) => entry === right[index]);
+}
+
+/** One declared context root, with the canonical name the session keys its copy under. */
+export interface DeclaredContextRoot {
+  readonly name: string;
+  readonly declaration: ContextRoot;
+}
+
+/**
+ * The declaration a context root is coerced by.
+ *
+ * A root is accepted under its `context.`-prefixed and its bare spelling, so the lookup compares
+ * canonical keys rather than the caller's text. `undefined` is an undeclared root, and each door
+ * answers that its own way: the imperative setter refuses it as a violated invariant, while a
+ * committed batch skips it because the engine refused the operation before the batch committed.
+ */
+export function contextRootDeclaration(
+  contextRoots: readonly ContextRoot[] | undefined,
+  root: string,
+): DeclaredContextRoot | undefined {
+  const name = toContextRootKey(root);
+  const declaration = contextRoots?.find((entry) => toContextRootKey(entry.path) === name);
+  return declaration === undefined ? undefined : { name, declaration };
+}
+
+/**
+ * The session's own canonical copy of one declared context root.
+ *
+ * The engine owns its committed copy, but the input a later re-open replays needs one too, or a
+ * caller mutating the value it supplied would change a future pass.
+ */
+export function contextRootValue(root: DeclaredContextRoot, value: WireValue): WireValue {
+  const { declaration } = root;
+  return toWireValue(value, `$.context.${root.name}`, {
+    primitive: declaration.primitive,
+    ...(declaration.items === undefined ? {} : { items: declaration.items }),
+  });
+}
+
+/**
+ * The session's own copy of an environment.
+ *
+ * `capabilities` is copied for the same reason a context root is: the caller still holds the
+ * array it passed, and a later pass must evaluate the environment this session installed.
+ */
+export function installedEnv(env: EvaluationEnv): EvaluationEnv {
+  return {
+    ...env,
+    ...(env.capabilities === undefined ? {} : { capabilities: [...env.capabilities] }),
+  };
+}
+
+/**
+ * One committed batch, folded against the session's own copy of its evaluation inputs.
+ *
+ * The record is absent on purpose: a value write moves no evaluation input, and the engine owns
+ * the values a session reads.
+ */
+export interface CommittedInputBatch {
+  /** The inputs in force before the batch; the fold starts from these. */
+  readonly inputs: SessionInputs;
+  readonly operations: readonly EngineOperation[];
+  /** The roots the artifact declares, or `undefined` when it declares none. */
+  readonly contextRoots: readonly ContextRoot[] | undefined;
+  /**
+   * The access version the committed pass states, `[ACCESS-5.1.1]`.
+   *
+   * The engine owns the version and advances it once per accepted access operation, so a re-open
+   * replays the answer the committed pass states rather than the one the batch's overlay named.
+   */
+  readonly accessVersion: number;
+}
+
+/**
+ * What one committed batch did to the store's evaluation inputs.
+ *
+ * `unchanged` is its own arm rather than an equal `inputs` object: a keystroke or a row move
+ * names no evaluation input, and the store must not restate copies it already holds (nor the
+ * session it publishes from them) for a batch that moved none.
+ */
+export type CommittedInputChange =
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'changed'; readonly inputs: SessionInputs };
+
+/**
+ * States the session inputs one committed batch installed, folded over the store's own copies.
+ *
+ * The engine owns committed state, but a later render re-opens it from the store's copies when a
+ * host states an input anew. Without this, an accepted `context`, `env` or `access` operation
+ * would be replayed from the value it replaced. Applying the answer to the store's fields is the
+ * store's job; this states only what the batch changed.
+ */
+export function foldCommittedInputs(batch: CommittedInputBatch): CommittedInputChange {
+  const { inputs, operations } = batch;
+  let context = inputs.context;
+  let env = inputs.env;
+  let overlay = inputs.overlay;
+  let access = inputs.access;
+  let touched = false;
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'context': {
+        const root = contextRootDeclaration(batch.contextRoots, operation.root);
+        // The engine refused an undeclared root, so a committed batch never names one. Skipping
+        // keeps that refusal the only answer rather than inventing a declaration for it.
+        if (root === undefined) continue;
+        context = { ...context, [root.name]: contextRootValue(root, operation.value) };
+        touched = true;
+        continue;
+      }
+      case 'env': {
+        env = installedEnv(operation.env);
+        touched = true;
+        continue;
+      }
+      case 'access': {
+        overlay = { ...toAccessOverlay(operation.overlay), accessVersion: batch.accessVersion };
+        // A session resolves one access source, so an accepted overlay replaces the flattened
+        // projection rather than leaving two answers for the same reference.
+        access = undefined;
+        touched = true;
+        continue;
+      }
+      case 'value':
+      case 'null':
+      case 'remove':
+      case 'append':
+      case 'insert':
+      case 'removeRow':
+      case 'move':
+        continue;
+      default:
+        assertNever(operation);
+    }
+  }
+  if (!touched) return { kind: 'unchanged' };
+  return { kind: 'changed', inputs: { ...inputs, context, env, overlay, access } };
 }
 
 /**

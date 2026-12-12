@@ -7,6 +7,7 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { EngineOperation, FieldRef, WireValue } from '@azx-pbc/axiom-runtime';
 import type { FieldFacts } from './fields.js';
+import { bindingKey, bindingRef } from './bindings.js';
 import { userWriteRefs } from './proposals.js';
 import { isWireArray } from './wire-value.js';
 
@@ -60,9 +61,10 @@ export interface RowTransitionInput {
   readonly committedRows: ReadonlyMap<string, readonly (string | number)[]>;
   readonly operations: readonly EngineOperation[];
   /**
-   * The batch's own user writes, in issue order — `operations.flatMap(userWriteRefs)` — or the one
-   * container reference a structural replacement stands in for. Each entry is resolved through the
-   * row its write was issued against, so a reference that names no row needs no lineage.
+   * The user writes to carry into committed state. These are normally the operation writes in
+   * issue order, and can also include a high-level container write that structural operations
+   * stand in for. Each entry is matched to its own operation lineage, so extra provenance cannot
+   * disconnect a later row write from the row it renamed.
    */
   readonly userWrites: readonly FieldRef[];
 }
@@ -118,7 +120,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
    * have been handed to another row. A write that names no row (`undefined`) is a top-level
    * field or the container itself, which no rename can move.
    */
-  const wrote: (Lineage | undefined)[] = [];
+  const wrote: { readonly ref: FieldRef; readonly lineage: Lineage | undefined }[] = [];
 
   const containerOf = (fieldId: string): string => facts.get(fieldId)?.arrayContainerId ?? fieldId;
 
@@ -206,10 +208,13 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       // Materialise the lineage now if this write is the row's first mention, so a rename later in
       // the same batch carries the row this write was issued against.
       if (ref.rowKey === undefined) {
-        wrote.push(undefined);
+        wrote.push({ ref, lineage: undefined });
       } else {
         const arrayFieldId = containerOf(ref.fieldId);
-        wrote.push(lineageAt(arrayFieldId, ref.rowKey, unkeyedIntroduced.has(arrayFieldId)));
+        wrote.push({
+          ref,
+          lineage: lineageAt(arrayFieldId, ref.rowKey, unkeyedIntroduced.has(arrayFieldId)),
+        });
       }
     }
     switch (operation.kind) {
@@ -283,13 +288,27 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       }
     }
   }
-  // `userWrites` is the batch's own user writes in issue order, so each one's lineage is the entry
-  // captured when that write was reached. A reference that names no row — the container a
-  // structural replacement stands in for — has no lineage to carry.
-  const aligned = wrote.length === userWrites.length;
-  const writeLineages = userWrites.map((ref, index) =>
-    aligned && ref.rowKey !== undefined ? wrote[index] : undefined,
-  );
+  // Match each requested write to the operation that stated it. A combined proposal can prepend
+  // inherited provenance to the candidate's own writes, so one extra reference must not disable
+  // lineage for every row write that follows it. Per-key cursors preserve repeated writes without
+  // scanning earlier entries again.
+  const writePools = new Map<
+    string,
+    { readonly lineages: (Lineage | undefined)[]; next: number }
+  >();
+  for (const entry of wrote) {
+    const key = bindingKey(entry.ref.fieldId, entry.ref.rowKey);
+    const pool = writePools.get(key);
+    if (pool === undefined) writePools.set(key, { lineages: [entry.lineage], next: 0 });
+    else pool.lineages.push(entry.lineage);
+  }
+  const writeLineages = userWrites.map((ref) => {
+    const pool = writePools.get(bindingKey(ref.fieldId, ref.rowKey));
+    if (pool === undefined || pool.next >= pool.lineages.length) return undefined;
+    const lineage = pool.lineages[pool.next];
+    pool.next += 1;
+    return lineage;
+  });
   return {
     retired,
     renames: renamesOf(tables, addressed),
@@ -305,6 +324,91 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       return { fieldId: ref.fieldId, rowKey: lineage.originKey };
     }),
   };
+}
+
+/** Every array the artifact declares, with the record path its value lives at. */
+export function arrayDeclarationsOf(
+  facts: ReadonlyMap<string, FieldFacts>,
+): readonly ArrayDeclaration[] {
+  const declarations: ArrayDeclaration[] = [];
+  for (const [fieldId, entry] of facts) {
+    if (entry.field.primitive === 'array' && entry.arrayContainerId === undefined) {
+      declarations.push({ fieldId, path: entry.path });
+    }
+  }
+  return Object.freeze(declarations);
+}
+
+/** Each array's member fields, indexed once so one moved row's bindings need no artifact walk. */
+export function membersByArrayOf(
+  facts: ReadonlyMap<string, FieldFacts>,
+): ReadonlyMap<string, readonly string[]> {
+  const members = new Map<string, string[]>();
+  for (const [fieldId, entry] of facts) {
+    const containerId = entry.arrayContainerId;
+    if (containerId === undefined) continue;
+    const list = members.get(containerId);
+    if (list === undefined) members.set(containerId, [fieldId]);
+    else list.push(fieldId);
+  }
+  return new Map([...members].map(([fieldId, list]) => [fieldId, Object.freeze(list)] as const));
+}
+
+/** One binding moving to the address its row now holds, as its two keys and its two references. */
+export interface RenameMove {
+  readonly fromKey: string;
+  readonly toKey: string;
+  readonly from: FieldRef;
+  readonly to: FieldRef;
+  readonly toRowKey: string | number;
+}
+
+/** One array's renames, in the order the fold stated them. */
+export function groupRenames(
+  renames: readonly RowRename[],
+): ReadonlyMap<string, readonly RowRename[]> {
+  const byArray = new Map<string, RowRename[]>();
+  for (const rename of renames) {
+    const list = byArray.get(rename.arrayFieldId);
+    if (list === undefined) byArray.set(rename.arrayFieldId, [rename]);
+    else list.push(rename);
+  }
+  return byArray;
+}
+
+/** Every binding one array's renames move: the array itself and each member field it holds. */
+export function bindingMoves(
+  fieldIds: readonly string[],
+  renames: readonly RowRename[],
+): readonly RenameMove[] {
+  const moves: RenameMove[] = [];
+  for (const rename of renames) {
+    for (const fieldId of fieldIds) {
+      moves.push({
+        fromKey: bindingKey(fieldId, rename.fromRowKey),
+        toKey: bindingKey(fieldId, rename.toRowKey),
+        from: bindingRef(fieldId, rename.fromRowKey),
+        to: bindingRef(fieldId, rename.toRowKey),
+        toRowKey: rename.toRowKey,
+      });
+    }
+  }
+  return moves;
+}
+
+/**
+ * Moves the keys one batch of renames carried, in two phases so a swap is safe.
+ *
+ * Every key is removed before any is added: two rows that exchanged addresses would otherwise end
+ * with one entry, the second removal taking the key the first rename had just written.
+ */
+export function migrateSet(keys: Set<string>, moves: readonly RenameMove[]): void {
+  const moved: string[] = [];
+  for (const move of moves) {
+    if (!keys.delete(move.fromKey)) continue;
+    moved.push(move.toKey);
+  }
+  for (const key of moved) keys.add(key);
 }
 
 /**

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import type { EngineOperation } from '@azx-pbc/axiom-runtime';
-import type { FormStore, Proposal, WriteProposal } from '../form-store.js';
+import { FormStore } from '../form-store.js';
+import type { Proposal, WriteProposal } from '../form-store.js';
 import {
   openPending,
   PENDING_REOPEN_ACCESS,
+  PENDING_SCHEMA,
+  PENDING_VALUES,
   rebuiltProposal,
   serverStatus,
   visitStatus,
@@ -517,6 +520,32 @@ describe('a session input an accepted proposal installs', () => {
     store.publish();
 
     expect(visitStatus(store)).toBeUndefined();
+  });
+
+  it('replays an accepted access overlay at its committed version on the next re-open', () => {
+    const store = new FormStore(
+      { compiled: PENDING_SCHEMA, initialValues: PENDING_VALUES },
+      'pending',
+    );
+    expect(store.getFieldProps('f_plan').access).toBe('read_only');
+
+    const outcome = store.handle().batch([
+      {
+        kind: 'access',
+        overlay: { accessVersion: 20, defaultAccess: 'read_write', rules: [] },
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    const committedVersion = store.accessVersion();
+    const committedField = store.handle().getField('f_plan');
+    expect(committedField.access).toBe('read_write');
+
+    // A newly stated context root forces a re-open while no host access prop takes ownership.
+    store.configure({ context: { visit_sequence: 4 } });
+
+    expect(store.handle().getField('f_plan')).not.toBe(committedField);
+    expect(store.getFieldProps('f_plan').access).toBe('read_write');
+    expect(store.accessVersion()).toBe(committedVersion);
   });
 });
 

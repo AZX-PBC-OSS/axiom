@@ -486,19 +486,18 @@ export function createProposalLedger(): ProposalLedger {
       return writes;
     }
     // A combined proposal derives a new candidate but copies the held proposal's sequence. Carry
-    // the held write's high-level provenance across that identity change, then add the combined
-    // candidate's own writes once each.
+    // the held write's high-level provenance across that identity change without repeating a write
+    // the candidate already states. The candidate's own list stays in issue order, duplicates
+    // included, because the row fold aligns each operation with the lineage it wrote through.
     const inherited =
       provenance.get(held.candidate) ?? held.candidate.operations.flatMap(userWriteRefs);
     if (inherited.length === 0) return writes;
     if (writes.length === 0) return inherited;
-    const seen = new Set<string>();
-    return [...inherited, ...writes].filter((ref) => {
-      const key = bindingKey(ref.fieldId, ref.rowKey);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    const candidateKeys = new Set(writes.map((ref) => bindingKey(ref.fieldId, ref.rowKey)));
+    return [
+      ...inherited.filter((ref) => !candidateKeys.has(bindingKey(ref.fieldId, ref.rowKey))),
+      ...writes,
+    ];
   }
 
   return {

@@ -67,6 +67,44 @@ export interface DisplayOptions {
   readonly idPrefix: string;
 }
 
+/**
+ * Whether two display rule sets state the same rules, so a render reuses the session it holds.
+ *
+ * A host may rebuild `DisplayOptions` on every render while stating the same rules: the policies,
+ * the value formatter and the missing-argument handler are compared by identity because a host
+ * that wants the session reused keeps those stable, `maskedDisplay` is compared by value because
+ * the common case is an inline record of placeholders, and the prefix is compared because a
+ * display naming a different one belongs to another form rather than to an unchanged one.
+ */
+export function sameDisplay(left: DisplayOptions, right: DisplayOptions): boolean {
+  if (left.idPrefix !== right.idPrefix) return false;
+  if (left.reveal !== right.reveal) return false;
+  if (left.valueDisplay !== right.valueDisplay) return false;
+  if (left.onMissingArgument !== right.onMissingArgument) return false;
+  return sameMaskedDisplay(left.maskedDisplay, right.maskedDisplay);
+}
+
+/**
+ * Whether two masked-display rules hide the same fields with the same text.
+ *
+ * A string applies to every masked field, so identity is the whole answer; a record is compared by
+ * own members, because two hosts that both spell `{ f_ssn: '***' }` inline state one rule.
+ */
+function sameMaskedDisplay(
+  left: MaskedDisplay | undefined,
+  right: MaskedDisplay | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined) return false;
+  if (typeof left === 'string' || typeof right === 'string') return false;
+  if (typeof left === 'function' || typeof right === 'function') return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
+  );
+}
+
 /** Resolves the host's masked display text for one field without consulting the prototype chain. */
 function resolveMaskedText(maskedDisplay: MaskedDisplay | undefined, fieldId: string): string {
   if (maskedDisplay === undefined) return '';

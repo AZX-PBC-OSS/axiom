@@ -4,7 +4,6 @@ import {
   checkWrite,
   createCancellationPort,
   rowKeyToken,
-  sameWireValue,
   toAccessOverlay,
   toContextRootKey,
   toWireValue,
@@ -35,8 +34,8 @@ import type { FieldProps, PublishedFieldProps } from './field-props.js';
 import { bindingKey, bindingRef } from './store/bindings.js';
 import { createSessionChrome } from './store/chrome.js';
 import type { SessionChrome } from './store/chrome.js';
-import type { BindingWriters, DisplayOptions, MaskedDisplay } from './store/derive.js';
-import { sameFieldErrors } from './store/derive.js';
+import type { BindingWriters, DisplayOptions } from './store/derive.js';
+import { sameDisplay, sameFieldErrors } from './store/derive.js';
 import { fieldFacts, fieldFactsOf, validateInitialValues } from './store/fields.js';
 import type { FieldFacts } from './store/fields.js';
 import { buildFormSummary, sameFormSummary } from './store/form-channel.js';
@@ -49,7 +48,11 @@ import type { VisibilityMemo } from './store/visibility.js';
 import { isWireArray } from './store/wire-value.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionInputs } from './store/inputs.js';
 import {
+  contextRootDeclaration,
+  contextRootValue,
   evaluationInputOf,
+  foldCommittedInputs,
+  installedEnv,
   resolveSessionInputs,
   sameInputs,
   sameOverrides,
@@ -58,7 +61,14 @@ import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
 import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
-import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
+import {
+  arrayDeclarationsOf,
+  bindingMoves,
+  groupRenames,
+  membersByArrayOf,
+  migrateSet,
+} from './store/row-renames.js';
+import type { ArrayDeclaration, RowTransitions } from './store/row-renames.js';
 import type { LayoutSlice } from './store/layout.js';
 import { createFormStateIndex } from './store/form-state-index.js';
 import type { FormStateIndex } from './store/form-state-index.js';
@@ -83,7 +93,7 @@ import type {
   ProposalRefusal,
   WriteProposal,
 } from './store/proposals.js';
-import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
+import { FieldSnapshots, ValueSnapshots, sameValueState } from './store/snapshots.js';
 import { createSubmissionLifecycle, failingBindingsOf } from './store/submit.js';
 import type { SubmissionLifecycle, SubmissionState } from './store/submit.js';
 import { heldValuesOf, SessionView } from './store/view.js';
@@ -1599,20 +1609,20 @@ export class FormStore {
   private applyContext(root: string, value: WireValue): EngineOutcome {
     const outcome = this.session.engine.setContext(root, value);
     if (outcome.outcome === 'committed') {
-      const name = toContextRootKey(root);
-      const declaration = this.source.contextRoots?.find(
-        (entry) => toContextRootKey(entry.path) === name,
-      );
-      if (declaration === undefined) {
-        throw new AxiomError('ENGINE_ERROR', 'a committed context root has no declaration', name);
+      const declared = contextRootDeclaration(this.source.contextRoots, root);
+      if (declared === undefined) {
+        throw new AxiomError(
+          'ENGINE_ERROR',
+          'a committed context root has no declaration',
+          toContextRootKey(root),
+        );
       }
       // The engine owns its committed copy; the input carried into a later re-open needs its own
       // canonical copy too, or a caller mutating the original would change a future pass.
-      const stored = toWireValue(value, `$.context.${name}`, {
-        primitive: declaration.primitive,
-        ...(declaration.items === undefined ? {} : { items: declaration.items }),
-      });
-      const context = { ...this.session.inputs.context, [name]: stored };
+      const context = {
+        ...this.session.inputs.context,
+        [declared.name]: contextRootValue(declared, value),
+      };
       this.imperativeContext = context;
       this.session = { ...this.session, inputs: { ...this.session.inputs, context } };
       this.committedEngineMutation += 1;
@@ -1627,10 +1637,7 @@ export class FormStore {
   private applyEnv(env: EvaluationEnv): EngineOutcome {
     const outcome = this.session.engine.setEnv(env);
     if (outcome.outcome === 'committed') {
-      const installed: EvaluationEnv = {
-        ...env,
-        ...(env.capabilities === undefined ? {} : { capabilities: [...env.capabilities] }),
-      };
+      const installed = installedEnv(env);
       this.imperativeEnv = installed;
       this.session = { ...this.session, inputs: { ...this.session.inputs, env: installed } };
       this.committedEngineMutation += 1;
@@ -1911,74 +1918,22 @@ export class FormStore {
    * cannot disagree about what the session is now evaluating with.
    */
   private syncCommittedInputs(operations: readonly EngineOperation[]): void {
-    let context = this.session.inputs.context;
-    let env = this.session.inputs.env;
-    let overlay = this.session.inputs.overlay;
-    let access = this.session.inputs.access;
-    let touched = false;
-    for (const operation of operations) {
-      switch (operation.kind) {
-        case 'context': {
-          const name = toContextRootKey(operation.root);
-          const declaration = this.source.contextRoots?.find(
-            (entry) => toContextRootKey(entry.path) === name,
-          );
-          // The engine refused an undeclared root, so the batch never committed and this walk
-          // never runs. Skipping here keeps that refusal the only answer.
-          if (declaration === undefined) continue;
-          const stored = toWireValue(operation.value, `$.context.${name}`, {
-            primitive: declaration.primitive,
-            ...(declaration.items === undefined ? {} : { items: declaration.items }),
-          });
-          context = { ...(context ?? {}), [name]: stored };
-          touched = true;
-          continue;
-        }
-        case 'env': {
-          const installed: EvaluationEnv = {
-            ...operation.env,
-            ...(operation.env.capabilities === undefined
-              ? {}
-              : { capabilities: [...operation.env.capabilities] }),
-          };
-          env = installed;
-          touched = true;
-          continue;
-        }
-        case 'access': {
-          // The engine owns the version and advances it once per access operation; the
-          // committed answer is the one a re-open must replay.
-          overlay = {
-            ...toAccessOverlay(operation.overlay),
-            accessVersion: this.session.engine.lastPass().accessVersion,
-          };
-          // A session resolves one access source, so an accepted overlay replaces the flattened
-          // projection rather than leaving two answers for the same reference.
-          access = undefined;
-          touched = true;
-          continue;
-        }
-        case 'value':
-        case 'null':
-        case 'remove':
-        case 'append':
-        case 'insert':
-        case 'removeRow':
-        case 'move':
-          continue;
-        default:
-          assertNever(operation);
-      }
-    }
-    if (!touched) return;
-    // The engine refused no operation, so each declared input applied as the engine took it.
-    this.imperativeContext = context;
-    this.imperativeEnv = env;
-    this.imperativeOverlay = overlay;
-    this.session = {
-      ...this.session,
-      inputs: { ...this.session.inputs, context, env, overlay, access },
-    };
+    const folded = foldCommittedInputs({
+      inputs: this.session.inputs,
+      operations,
+      contextRoots: this.source.contextRoots,
+      // The engine owns the version and advanced it once per accepted access operation, so a
+      // re-open replays the answer the committed pass states rather than the one the batch named.
+      accessVersion: this.session.engine.lastPass().accessVersion,
+    });
+    if (folded.kind === 'unchanged') return;
+    // The engine refused no operation, so each declared input applied as the engine took it, and
+    // the store's fields state the copies a later re-open replays.
+    const inputs = folded.inputs;
+    this.imperativeContext = inputs.context;
+    this.imperativeEnv = inputs.env;
+    this.imperativeOverlay = inputs.overlay;
+    this.session = { ...this.session, inputs };
   }
 
   /**
@@ -3174,15 +3129,6 @@ function isPaintedWarning(error: FieldError): boolean {
   return error.kind === 'validate' && error.severity === 'warn' && error.status !== 'DEFERRED';
 }
 
-/** Whether two value states state the same value, for the "did the value move" question. */
-function sameValueState(left: ValueState, right: ValueState): boolean {
-  if (left.kind !== right.kind) return false;
-  if (left.kind === 'value')
-    return right.kind === 'value' && sameWireValue(left.value, right.value);
-  if (left.kind === 'withheld') return right.kind === 'withheld' && left.reason === right.reason;
-  return true;
-}
-
 /** The value one binding held in a retained pre-commit form, through that snapshot's index. */
 function priorValueOf(index: FormStateIndex, ref: FieldRef): ValueState | undefined {
   const field = index.field(ref.fieldId);
@@ -3226,104 +3172,3 @@ const STAGED: CommittedWrite = Object.freeze({
   userWrites: [],
   before: [],
 });
-
-/** One binding moving to the address its row now holds, as its two keys and its two references. */
-interface RenameMove {
-  readonly fromKey: string;
-  readonly toKey: string;
-  readonly from: FieldRef;
-  readonly to: FieldRef;
-  readonly toRowKey: string | number;
-}
-
-/** Every array the artifact declares, with the record path its value lives at. */
-function arrayDeclarationsOf(facts: ReadonlyMap<string, FieldFacts>): readonly ArrayDeclaration[] {
-  const declarations: ArrayDeclaration[] = [];
-  for (const [fieldId, entry] of facts) {
-    if (entry.field.primitive === 'array' && entry.arrayContainerId === undefined) {
-      declarations.push({ fieldId, path: entry.path });
-    }
-  }
-  return Object.freeze(declarations);
-}
-
-/** Each array's member fields, indexed once so one moved row's bindings need no artifact walk. */
-function membersByArrayOf(
-  facts: ReadonlyMap<string, FieldFacts>,
-): ReadonlyMap<string, readonly string[]> {
-  const members = new Map<string, string[]>();
-  for (const [fieldId, entry] of facts) {
-    const containerId = entry.arrayContainerId;
-    if (containerId === undefined) continue;
-    const list = members.get(containerId);
-    if (list === undefined) members.set(containerId, [fieldId]);
-    else list.push(fieldId);
-  }
-  return new Map([...members].map(([fieldId, list]) => [fieldId, Object.freeze(list)] as const));
-}
-
-/** One array's renames, in the order the fold stated them. */
-function groupRenames(renames: readonly RowRename[]): ReadonlyMap<string, readonly RowRename[]> {
-  const byArray = new Map<string, RowRename[]>();
-  for (const rename of renames) {
-    const list = byArray.get(rename.arrayFieldId);
-    if (list === undefined) byArray.set(rename.arrayFieldId, [rename]);
-    else list.push(rename);
-  }
-  return byArray;
-}
-
-/** Every binding one array's renames move: the array itself and each member field it holds. */
-function bindingMoves(
-  fieldIds: readonly string[],
-  renames: readonly RowRename[],
-): readonly RenameMove[] {
-  const moves: RenameMove[] = [];
-  for (const rename of renames) {
-    for (const fieldId of fieldIds) {
-      moves.push({
-        fromKey: bindingKey(fieldId, rename.fromRowKey),
-        toKey: bindingKey(fieldId, rename.toRowKey),
-        from: bindingRef(fieldId, rename.fromRowKey),
-        to: bindingRef(fieldId, rename.toRowKey),
-        toRowKey: rename.toRowKey,
-      });
-    }
-  }
-  return moves;
-}
-
-/** Moves the members one batch of renames carried, in two phases so a swap is safe. */
-function migrateSet(keys: Set<string>, moves: readonly RenameMove[]): void {
-  const moved: string[] = [];
-  for (const move of moves) {
-    if (!keys.delete(move.fromKey)) continue;
-    moved.push(move.toKey);
-  }
-  for (const key of moved) keys.add(key);
-}
-
-function sameDisplay(left: DisplayOptions, right: DisplayOptions): boolean {
-  // The prefix is constant for a session, and compared anyway: a display that names a different
-  // one is a display belonging to another form, not an unchanged one.
-  if (left.idPrefix !== right.idPrefix) return false;
-  if (left.reveal !== right.reveal) return false;
-  if (left.valueDisplay !== right.valueDisplay) return false;
-  if (left.onMissingArgument !== right.onMissingArgument) return false;
-  return sameMaskedDisplay(left.maskedDisplay, right.maskedDisplay);
-}
-
-function sameMaskedDisplay(
-  left: MaskedDisplay | undefined,
-  right: MaskedDisplay | undefined,
-): boolean {
-  if (left === right) return true;
-  if (left === undefined || right === undefined) return false;
-  if (typeof left === 'string' || typeof right === 'string') return false;
-  if (typeof left === 'function' || typeof right === 'function') return false;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
-  );
-}

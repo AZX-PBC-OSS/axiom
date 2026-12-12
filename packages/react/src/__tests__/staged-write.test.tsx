@@ -978,6 +978,93 @@ describe('a structural write', () => {
     expect(store.retainedBindings().written).toBe(2);
   });
 
+  it('keeps a combined row write aligned with its lineage when inherited provenance precedes it', () => {
+    const schema: CompiledSchema = {
+      ...RENAME_SCHEMA,
+      schemaId: 'react_combined_assigned_row_rename_fixture',
+      fields: [
+        ...RENAME_SCHEMA.fields,
+        {
+          fieldId: 'f_assigned',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+      ],
+      rules: [
+        ...(RENAME_SCHEMA.rules ?? []),
+        {
+          ruleId: 'r_one_assigned',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_assigned',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.one_assigned',
+          expr: {
+            kind: 'compare',
+            op: '<=',
+            args: [{ kind: 'call', op: 'len', args: [path('f_assigned')] }, integer(1)],
+          },
+          suggests: [
+            {
+              labelKey: 'm.alt.one_assigned',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_qty' }, value: integer(0) }],
+            },
+          ],
+        },
+      ],
+    };
+    const store = new FormStore(
+      {
+        compiled: schema,
+        initialValues: {
+          f_qty: 1,
+          f_rows: [{ f_row_key: 'r0', f_row_value: 'one' }],
+          f_assigned: ['one'],
+        },
+        access: [...RENAME_ACCESS, { fieldId: 'f_assigned', access: 'read_write' }],
+        idFactory: seededIdFactory('combined-row-rename'),
+      },
+      'staged',
+    );
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.setValueFor('f_assigned')(['one', 'two']);
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the assigned replacement was not staged');
+    const combined = store.handle().propose([
+      ...pending.operations,
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_row_key', rowKey: 'r0' },
+        value: 'moved',
+        origin: 'user',
+      },
+    ]);
+    if (combined.outcome === 'refused') throw new Error('the combined proposal was refused');
+    const accepted: WriteProposal = {
+      outcome: combined.outcome,
+      operations: combined.operations,
+      candidate: combined.candidate,
+      addedBlockers: combined.addedBlockers,
+      get delta() {
+        return combined.delta;
+      },
+      sequence: pending.sequence,
+      binding: pending.binding,
+    };
+
+    expect(store.handle().applyProposal(accepted).outcome).toBe('committed');
+
+    expect(store.getFieldProps('f_row_key', 'moved').value).toBe('moved');
+    expect(store.handle().getState().touchedFields).toContain('f_row_key@string:moved');
+    expect(store.handle().getState().touchedFields).toContain('f_assigned');
+    expect(store.retainedBindings().written).toBe(2);
+  });
+
   it('repaints the assigned container field when its staged replacement is declined', () => {
     const store = openAssigned();
     const before = store.getFieldProps('f_rows');

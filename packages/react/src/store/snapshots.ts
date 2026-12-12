@@ -184,8 +184,15 @@ export class ValueSnapshots {
   }
 }
 
-/** Whether two value states state the same fact. */
-function sameValueState(left: ValueState, right: ValueState): boolean {
+/**
+ * Whether two value states state the same fact.
+ *
+ * One classifier for the whole package: the snapshot caches read it to keep a value's identity
+ * across a pass, and the store reads it to answer whether a committed write moved the value.
+ * `absent` and `withheld` are different facts, so only the kind that carries a payload compares
+ * one.
+ */
+export function sameValueState(left: ValueState, right: ValueState): boolean {
   if (left.kind !== right.kind) return false;
   if (left.kind === 'withheld' && right.kind === 'withheld') return left.reason === right.reason;
   if (left.kind === 'value' && right.kind === 'value') {

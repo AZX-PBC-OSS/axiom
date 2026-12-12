@@ -58,6 +58,18 @@ describe('the handle’s session operations', () => {
     expect(store.getFieldProps('f_note').value).toBeUndefined();
   });
 
+  it('marks a write that filled an empty binding as a visit', () => {
+    const store = open();
+    // `f_note` opens absent, so the first write is the one that moves its value. A control
+    // blurs; the handle does not, so the write itself has to be the visit it is.
+    expect(store.getFieldProps('f_note').touched).toBe(false);
+
+    expect(store.handle().setValue('f_note', 'typed').outcome).toBe('committed');
+
+    expect(store.getFieldProps('f_note').touched).toBe(true);
+    expect(store.getFormSummary().touchedFields).toEqual(['f_note']);
+  });
+
   it('stages one batch atomically', () => {
     const store = open();
     const handle = store.handle();
