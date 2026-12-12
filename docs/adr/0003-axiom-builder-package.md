@@ -63,9 +63,12 @@ language the draft holds no text in is answered with the one the form is written
 compares: a recompile for another locale is the same draft against the same tables and repaints the
 open session, while a moved identity is a different behaviour and is refused in place.
 
-Currently, handle opacity narrows the runtime `Engine` interface with an `Omit` list and a denylist
-test (`schema`, `artifact`, `compiled`, `toJSON`, `reportHash`). A planned follow-up replaces this
-denylist with an explicit allow-list (`docs/architecture/boundaries.md`).
+Handle opacity narrows the runtime `Engine` interface with an explicit allow-list: the digest-free
+members are picked from `Engine`, the report-bearing ones are re-declared with a digest-free body,
+and both preview adapters forward every member by name behind a `satisfies` clause, so a member
+the runtime gains stays out of a preview until it is classified (`docs/architecture/boundaries.md`).
+The handle-level denylist assertions (`schema`, `artifact`, `compiled`, `toJSON`, `reportHash`)
+remain as the independent check that no artifact reaches a caller.
 
 ## Options considered
 

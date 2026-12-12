@@ -6,6 +6,7 @@ import {
   ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  AccessOverlay,
   CompiledRule,
   CompiledSchema,
   Engine,
@@ -14,10 +15,14 @@ import type {
   EngineOperation,
   EvaluationEnv,
   EvaluationInput,
+  ExplainFieldOptions,
   FieldRef,
   FormState,
   ReportFacts,
   SessionRefusal,
+  SubmissionProjectionOptions,
+  WireValue,
+  WriteOrigin,
 } from '@azx-pbc/axiom-runtime';
 import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
@@ -109,10 +114,51 @@ function previewEngineOf(engine: Engine): PreviewEngine {
     owned.set(narrowed, candidate);
     return Object.freeze(narrowed);
   };
+  // Forwarded member by member, never spread: a spread would forward whatever the runtime grew,
+  // and each arrow keeps the receiver the session's own rather than relying on a detached call.
   return {
-    ...engine,
-    report: () => currentForm().report,
+    getField: (fieldId: string, rowKey?: string | number) => engine.getField(fieldId, rowKey),
+    getFieldOrAbsent: (fieldId: string, rowKey?: string | number) =>
+      engine.getFieldOrAbsent(fieldId, rowKey),
     getFormState: currentForm,
+    report: () => currentForm().report,
+    lastPass: () => engine.lastPass(),
+    explainField: (fieldId: string, rowKey?: string | number, options?: ExplainFieldOptions) =>
+      explanationOf(engine.explainField(fieldId, rowKey, options)),
+    inspectFieldDeps: (fieldId: string) => engine.inspectFieldDeps(fieldId),
+    exportSubmission: (options?: SubmissionProjectionOptions) => engine.exportSubmission(options),
+    tryExportSubmission: (options?: SubmissionProjectionOptions) =>
+      engine.tryExportSubmission(options),
+    values: () => engine.values(),
+    rowManifest: (options?: { readonly writableOnly?: boolean | undefined }) =>
+      engine.rowManifest(options),
+    rowIdentity: (options?: SubmissionProjectionOptions) => engine.rowIdentity(options),
+    sessionWrites: () => engine.sessionWrites(),
+    setValue: (ref: FieldRef, value: WireValue, origin: WriteOrigin) =>
+      engine.setValue(ref, value, origin),
+    setNull: (ref: FieldRef, origin: WriteOrigin) => engine.setNull(ref, origin),
+    removeValue: (ref: FieldRef, origin: WriteOrigin) => engine.removeValue(ref, origin),
+    setContext: (root: string, value: WireValue) => engine.setContext(root, value),
+    setEnv: (env: EvaluationEnv) => engine.setEnv(env),
+    setAccess: (overlay: AccessOverlay) => engine.setAccess(overlay),
+    append: (fieldId: string, value: WireValue, origin: WriteOrigin) =>
+      engine.append(fieldId, value, origin),
+    insert: (fieldId: string, index: number, value: WireValue, origin: WriteOrigin) =>
+      engine.insert(fieldId, index, value, origin),
+    remove: (fieldId: string, rowKey: string | number, origin: WriteOrigin) =>
+      engine.remove(fieldId, rowKey, origin),
+    move: (fieldId: string, fromIndex: number, toIndex: number, origin: WriteOrigin) =>
+      engine.move(fieldId, fromIndex, toIndex, origin),
+    moveRow: (fieldId: string, rowKey: string | number, toIndex: number, origin: WriteOrigin) =>
+      engine.moveRow(fieldId, rowKey, toIndex, origin),
+    batch: (operations: readonly EngineOperation[]) => engine.batch(operations),
+    hydrate: (values: unknown, manifest?: Readonly<Record<string, readonly string[]>>) =>
+      engine.hydrate(values, manifest),
+    subscribe: (fieldId: string, rowKey: string | number | undefined, listener: () => void) =>
+      engine.subscribe(fieldId, rowKey, listener),
+    subscribeForm: (listener: () => void) => engine.subscribeForm(listener),
+    subscriptionCount: (fieldId: string, rowKey?: string | number) =>
+      engine.subscriptionCount(fieldId, rowKey),
     preview: (operations: readonly EngineOperation[]): PreviewCandidate | SessionRefusal => {
       const previewed = engine.preview(operations);
       return previewed.outcome === 'refused' ? previewed : narrow(previewed);
@@ -162,9 +208,7 @@ function previewEngineOf(engine: Engine): PreviewEngine {
       }
       return engine.commit(derived);
     },
-    explainField: (fieldId, rowKey, options) =>
-      explanationOf(engine.explainField(fieldId, rowKey, options)),
-  };
+  } satisfies PreviewEngine & Record<keyof Engine, unknown>;
 }
 
 /** Every rule's declared reads, or `undefined` when the draft's own inspection refuses. */

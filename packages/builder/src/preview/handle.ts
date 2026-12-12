@@ -105,19 +105,59 @@ export type PreviewProposal = {
 };
 
 /**
+ * The `Engine` members a preview forwards unchanged: every member that states no digest.
+ *
+ * Stated as an allow-list rather than as the complement of the narrowed members, so a member the
+ * runtime gains is absent from a preview until someone classifies it here. A deny-list would
+ * forward it by default, and a runtime is likelier to grow a member that states a report than one
+ * that cannot: that addition is exactly the one a deny-list would hand a preview engine
+ * unchecked. Under this list the same addition fails `pnpm typecheck` at each producer's
+ * `Record<keyof Engine, unknown>` surface, which cannot omit a member `Engine` has. The `Pick`
+ * below also rejects a stale key when `Engine` removes or renames one.
+ *
+ * `@azx-pbc/axiom-react` states the same list for its own preview door, and the two cannot share
+ * it: the dependency graph runs builder -> runtime <- react.
+ */
+type PreviewEnginePassthroughKey =
+  | 'getField'
+  | 'getFieldOrAbsent'
+  | 'lastPass'
+  | 'inspectFieldDeps'
+  | 'exportSubmission'
+  | 'tryExportSubmission'
+  | 'values'
+  | 'rowManifest'
+  | 'rowIdentity'
+  | 'sessionWrites'
+  | 'setValue'
+  | 'setNull'
+  | 'removeValue'
+  | 'setContext'
+  | 'setEnv'
+  | 'setAccess'
+  | 'append'
+  | 'insert'
+  | 'remove'
+  | 'move'
+  | 'moveRow'
+  | 'batch'
+  | 'hydrate'
+  | 'subscribe'
+  | 'subscribeForm'
+  | 'subscriptionCount';
+
+/**
  * A live session over the preview artifact, with every hash a deployment could be read from
  * removed.
  *
  * Every operation, subscription and derived state of `Engine` is available. Five members answer
  * with a sealed report or a state that carries one — `report`, `getFormState`, `preview`,
  * `propose` and `explainField` — and each is narrowed here to the report's digest-free body.
- * `commit` maps the narrowed proposal to the original candidate, whose owning session checks its
- * basis and operations.
+ * `commit` is the sixth narrowed member: it maps the narrowed candidate back to the original,
+ * whose owning session checks its basis and operations. Everything else is
+ * `PreviewEnginePassthroughKey`, and nothing else.
  */
-export type PreviewEngine = Omit<
-  Engine,
-  'report' | 'getFormState' | 'preview' | 'propose' | 'explainField' | 'commit'
-> & {
+export type PreviewEngine = Pick<Engine, PreviewEnginePassthroughKey> & {
   readonly report: () => PreviewReportFacts;
   readonly getFormState: () => PreviewFormState;
   readonly preview: (operations: readonly EngineOperation[]) => PreviewCandidate | SessionRefusal;

@@ -10,9 +10,9 @@ import type { PreviewCandidate, PreviewEngine } from '@azx-pbc/axiom-react';
  * opens, and this repository's stand-in under `test/support/preview-source.ts` narrows a runtime
  * engine for the React package's own suites. The two packages cannot share code (the dependency
  * graph runs builder -> runtime <- react), so the thing they must agree on is stated once, here,
- * and run against both: digest-free reports, an identity-stable form state, a delta built on
- * first read and memoised, zero report seals while a host stages a change set, and a foreign
- * candidate refused rather than thrown.
+ * and run against both: the exact surface a preview states, digest-free reports, an
+ * identity-stable form state, a delta built on first read and memoised, zero report seals while
+ * a host stages a change set, and a foreign candidate refused rather than thrown.
  *
  * The subject supplies a live engine over a fixture its own producer compiled, plus a change set
  * that commits cleanly, so every assertion is about the narrowing and none of them about a
@@ -38,9 +38,90 @@ function reachableKeys(value: unknown, seen = new Set<unknown>()): readonly stri
   return keys;
 }
 
+/**
+ * Every member a preview engine states: the runtime's 26 digest-free forwards and the 6 it
+ * narrows.
+ *
+ * A producer assembles this surface member by member, and a member it forgets to forward is
+ * invisible to every digest check in this suite: an absent door is not a leak, it is a door a
+ * host calls and reads `undefined` from. Stating the names here is what makes the whole surface
+ * observable, so a producer that drops a forward, states one the contract does not name, or
+ * forwards a member nobody classified fails on the names rather than on a downstream symptom.
+ */
+const PREVIEW_ENGINE_MEMBERS: readonly string[] = [
+  'append',
+  'batch',
+  'commit',
+  'explainField',
+  'exportSubmission',
+  'getField',
+  'getFieldOrAbsent',
+  'getFormState',
+  'hydrate',
+  'insert',
+  'inspectFieldDeps',
+  'lastPass',
+  'move',
+  'moveRow',
+  'preview',
+  'propose',
+  'remove',
+  'removeValue',
+  'report',
+  'rowIdentity',
+  'rowManifest',
+  'sessionWrites',
+  'setAccess',
+  'setContext',
+  'setEnv',
+  'setNull',
+  'setValue',
+  'subscribe',
+  'subscribeForm',
+  'subscriptionCount',
+  'tryExportSubmission',
+  'values',
+];
+
 /** Registers the shared preview contract under `name`. */
 export function describePreviewContract(name: string, subject: () => PreviewContractSubject): void {
   describe(`${name} narrows a preview`, () => {
+    it('states exactly the members it forwards and the ones it narrows', () => {
+      const { openEngine } = subject();
+
+      expect(Object.keys(openEngine()).sort()).toEqual([...PREVIEW_ENGINE_MEMBERS]);
+    });
+
+    it('forwards the members it does not narrow to the session beneath it', () => {
+      const { openEngine, fieldId, operations } = subject();
+      const engine = openEngine();
+
+      // Reads answer the session's own state rather than a preview-local copy of it.
+      expect(engine.getField(fieldId).fieldId).toBe(fieldId);
+      expect(engine.getFieldOrAbsent(fieldId).fieldId).toBe(fieldId);
+      expect(engine.inspectFieldDeps(fieldId).fieldId).toBe(fieldId);
+      expect(engine.tryExportSubmission().ok).toBe(true);
+
+      // A subscription registered through the preview is the session's own: a commit made through
+      // it reaches the listener, and releasing it leaves the session with none.
+      let committed = 0;
+      const release = engine.subscribeForm(() => {
+        committed += 1;
+      });
+      const fieldRelease = engine.subscribe(fieldId, undefined, () => {});
+      expect(engine.subscriptionCount(fieldId)).toBe(1);
+      fieldRelease();
+      expect(engine.subscriptionCount(fieldId)).toBe(0);
+
+      // A write through the preview moves the record the same preview reads back.
+      const before = engine.values();
+      expect(engine.batch(operations).outcome).toBe('committed');
+      expect(engine.values()).not.toEqual(before);
+      expect(committed).toBeGreaterThan(0);
+      expect(engine.lastPass().patches.length).toBeGreaterThan(0);
+      release();
+    });
+
     it('states a report, a form state and an explanation with no digest', () => {
       const { openEngine, fieldId } = subject();
       const engine = openEngine();

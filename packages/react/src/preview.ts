@@ -67,21 +67,57 @@ export interface PreviewProposal {
 }
 
 /**
+ * The `Engine` members a preview forwards unchanged: every member that states no digest.
+ *
+ * Stated as an allow-list rather than as the complement of the narrowed members, so a member the
+ * runtime gains is absent from a preview until someone classifies it here. A deny-list would
+ * forward it by default, and a runtime is likelier to grow a member that states a report than one
+ * that cannot: that addition is exactly the one a deny-list would hand a draft engine unchecked.
+ * Under this list the same addition fails `pnpm typecheck` at each producer's
+ * `Record<keyof Engine, unknown>` surface, which cannot omit a member `Engine` has. The `Pick`
+ * below also rejects a stale key when `Engine` removes or renames one.
+ */
+type PreviewEnginePassthroughKey =
+  | 'getField'
+  | 'getFieldOrAbsent'
+  | 'lastPass'
+  | 'inspectFieldDeps'
+  | 'exportSubmission'
+  | 'tryExportSubmission'
+  | 'values'
+  | 'rowManifest'
+  | 'rowIdentity'
+  | 'sessionWrites'
+  | 'setValue'
+  | 'setNull'
+  | 'removeValue'
+  | 'setContext'
+  | 'setEnv'
+  | 'setAccess'
+  | 'append'
+  | 'insert'
+  | 'remove'
+  | 'move'
+  | 'moveRow'
+  | 'batch'
+  | 'hydrate'
+  | 'subscribe'
+  | 'subscribeForm'
+  | 'subscriptionCount';
+
+/**
  * A live preview session, with every member a deployment could be read from narrowed.
  *
  * Every operation, subscription and derived state of the runtime's `Engine` is available; the
  * five members that answer with a sealed report or a state carrying one state the digest-free
- * body instead. `commit` maps the narrowed proposal back to the candidate the source owns, so a
- * preview applies exactly the change set it showed. Because the narrowed candidate carries no
- * session, a candidate this engine did not derive (a proposal whose basis moved, or one a host
- * rebuilt) is refused with `STALE_BASIS` and never thrown: the apply door stays an outcome a
- * host branches on, exactly as the runtime's own engine answers.
+ * body instead. `commit` is the sixth narrowed member, and nothing else is forwarded. It maps
+ * the narrowed proposal back to the candidate the source owns, so a preview applies exactly
+ * the change set it showed. Because the narrowed candidate carries no session, a candidate this
+ * engine did not derive (a proposal whose basis moved, or one a host rebuilt) is refused with
+ * `STALE_BASIS` and never thrown: the apply door stays an outcome a host branches on, exactly as
+ * the runtime's own engine answers.
  */
-export interface PreviewEngine
-  extends Omit<
-    Engine,
-    'report' | 'getFormState' | 'preview' | 'propose' | 'commit' | 'explainField'
-  > {
+export interface PreviewEngine extends Pick<Engine, PreviewEnginePassthroughKey> {
   report(): PreviewReportFacts;
   /**
    * The committed form state, identity-stable until a commit moves it.
