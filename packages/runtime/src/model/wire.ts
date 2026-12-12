@@ -767,6 +767,11 @@ function refuseDuplicateItems(items: readonly WireValue[], path: string): void {
   });
 }
 
+/** One own data member, read without running an accessor or a proxy's `get` trap. */
+function ownDataMember(value: Record<string, unknown>, name: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, name)?.value;
+}
+
 /**
  * The domain a value actually carries, as the late-bound diagnostic names it.
  *
@@ -786,9 +791,9 @@ function receivedDomainOf(value: unknown): string {
     case 'object':
       if (Array.isArray(value)) return 'array';
       if (isRecord(value)) {
-        const minor = Reflect.get(value, 'minor');
-        const currency = Reflect.get(value, 'currency');
-        const scale = Reflect.get(value, 'scale');
+        const minor = ownDataMember(value, 'minor');
+        const currency = ownDataMember(value, 'currency');
+        const scale = ownDataMember(value, 'scale');
         if (
           typeof minor === 'string' &&
           typeof currency === 'string' &&
@@ -796,10 +801,10 @@ function receivedDomainOf(value: unknown): string {
         ) {
           return 'money';
         }
-        const amount = Reflect.get(value, 'value');
-        const unit = Reflect.get(value, 'unit');
+        const amount = ownDataMember(value, 'value');
+        const unit = ownDataMember(value, 'unit');
         if (typeof amount === 'string' && typeof unit === 'string') return 'quantity';
-        const wholeAmount = Reflect.get(value, 'amount');
+        const wholeAmount = ownDataMember(value, 'amount');
         if (typeof wholeAmount === 'number' && typeof unit === 'string') return 'duration';
         return 'record';
       }

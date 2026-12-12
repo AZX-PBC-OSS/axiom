@@ -200,5 +200,11 @@ Axiom is an embedded schema, validation, form-binding, and deterministic evaluat
   both CSV (`CSV_BOUNDS`) and JSON (`DATASET_BOUNDS`): 16 MiB UTF-8 input, 50,000 rows or `set`
   entries, 256 logical columns (including reserved `rowId` and `outcome` columns), and 64 KiB UTF-8
   per scalar string cell. `axiom-cli diff` reads each positional document (files and standard input)
-  under a uniform 16 MiB byte ceiling (`INPUT_BOUNDS`, exit `2`). Runtime `parseLookupTableDocument`
-  in `@azx-pbc/axiom-runtime` is a separate boundary and does not enforce these compiler ceilings.
+  under a uniform 16 MiB byte ceiling (`INPUT_BOUNDS`, exit `2`).
+- **Runtime dataset bounds:** `parseLookupTableDocument` and `MemoryLookupStore` in
+  `@azx-pbc/axiom-runtime` enforce those same four dataset bounds, taken from the frozen
+  `DATASET_LIMITS` contract on `@azx-pbc/axiom-runtime/lookup`, so a document a browser or Hermes
+  host accepts is one the compiler accepts. Text that is not a string, text over 16 MiB, and a
+  table over the row, entry, column, key, output or cell ceiling are refusals
+  (`{ ok: false, path, reason }`), never thrown errors, and the store reports the exact cell path
+  it refused.

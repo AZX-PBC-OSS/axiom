@@ -10,10 +10,16 @@ import {
 import {
   DATASET_LIMITS,
   MemoryLookupStore,
+  createMemoryLookupStore,
   isLookupTableDocument as isLookupTableDocumentFromLookupDoor,
   parseLookupTableDocument as parseLookupTableDocumentFromLookupDoor,
 } from '@azx-pbc/axiom-runtime/lookup';
-import type { LookupTableDocument, LookupTableParseResult } from '@azx-pbc/axiom-runtime';
+import type {
+  DatasetColumn,
+  LookupRow,
+  LookupTableDocument,
+  LookupTableParseResult,
+} from '@azx-pbc/axiom-runtime';
 
 /**
  * The closed dataset reader a browser or Hermes host uses in place of the compiler. A client
@@ -806,5 +812,611 @@ describe('the shared dataset limits contract on the lookup door', () => {
     expect(Object.isFrozen(DATASET_LIMITS)).toBe(true);
     expect(() => Object.assign(DATASET_LIMITS, { maxRows: 1 })).toThrow(TypeError);
     expect(DATASET_LIMITS.maxRows).toBe(50_000);
+  });
+});
+
+/**
+ * The four shared dataset bounds as the reader enforces them.
+ *
+ * A document arrives either as text a host parsed or as a value a host already holds, and neither
+ * carries a size guarantee: the text path is capped at the input ceiling, while the value path has
+ * no bytes to count. Every case below states the ceiling exactly, then one past it, so a guard
+ * that is off by one is as visible as a missing one.
+ */
+
+/** `count` declared columns: one string key, then decimal outputs, all identifiers. */
+function wideColumns(count: number): DatasetColumn[] {
+  const columns: DatasetColumn[] = [{ columnId: 'k0', primitive: 'string', role: 'key' }];
+  for (let index = 1; index < count; index += 1) {
+    columns.push({ columnId: `c${index}`, primitive: 'decimal', role: 'output' });
+  }
+  return columns;
+}
+
+/** A behavior-bound keyed table stating `count` declared columns and no rows. */
+function wideTable(kind: 'lookup' | 'decision_table', count: number): LookupTableDocument {
+  return {
+    tableId: 't_wide',
+    tableVersion: 1,
+    binding: 'behavior',
+    kind,
+    hitPolicy: 'FIRST',
+    columns: wideColumns(count),
+    rows: [],
+  };
+}
+
+/** A behavior-bound `FIRST` lookup table over one key column, stating `count` rows. */
+function rowsTable(count: number): LookupTableDocument {
+  const rows: LookupRow[] = [];
+  for (let index = 0; index < count; index += 1) {
+    rows.push({ rowId: `r${index}`, key: ['metro'], output: { rate: '1' } });
+  }
+  return {
+    tableId: 't_rows',
+    tableVersion: 1,
+    binding: 'behavior',
+    kind: 'lookup',
+    hitPolicy: 'FIRST',
+    columns: [
+      { columnId: 'region', primitive: 'string', role: 'key' },
+      { columnId: 'rate', primitive: 'decimal', role: 'output' },
+    ],
+    rows,
+  };
+}
+
+/** A behavior-bound set stating `count` membership values. */
+function valueSet(count: number): LookupTableDocument {
+  const values: string[] = [];
+  for (let index = 0; index < count; index += 1) values.push(`v${index}`);
+  return { tableId: 't_codes', tableVersion: 1, binding: 'behavior', kind: 'set', values };
+}
+
+/**
+ * A valid set document whose text is exactly `bytes` UTF-8 bytes long.
+ *
+ * The payload is spread over entries small enough for the per-cell ceiling, and `é` (one UTF-16
+ * unit, two UTF-8 bytes) absorbs any even remainder, so a total can be hit exactly rather than
+ * approximately. The closing `]}` are ASCII, which keeps the first crossing byte inside the last
+ * character of an over-limit text.
+ */
+function setTextOfUtf8Bytes(bytes: number): string {
+  const head = '{"tableId":"t_codes","tableVersion":1,"binding":"behavior","kind":"set","values":[';
+  const tail = ']}';
+  const entries = 300;
+  const overhead = head.length + tail.length + entries * 2 + (entries - 1);
+  const payload = bytes - overhead;
+  const each = Math.floor(payload / entries);
+  const remainder = payload - each * entries;
+  const values: string[] = [];
+  for (let index = 0; index < entries; index += 1) {
+    const size = each + (index < remainder ? 1 : 0);
+    values.push(`"${'é'.repeat(Math.floor(size / 2))}${size % 2 === 0 ? '' : 'a'}"`);
+  }
+  return `${head}${values.join(',')}${tail}`;
+}
+
+/** Trap counters a fail-fast width guard must leave at zero. */
+interface ReflectionTraps {
+  ownKeys: number;
+  descriptors: number;
+}
+
+/**
+ * An array proxy that answers `length` without holding that many indices.
+ *
+ * A length is free to state and expensive to believe: the reader must refuse it from the number
+ * alone, before the engine asks the proxy for its own keys or their descriptors.
+ */
+function lengthLyingArray(length: number): { value: unknown; traps: ReflectionTraps } {
+  const target: unknown[] = [];
+  const traps: ReflectionTraps = { ownKeys: 0, descriptors: 0 };
+  const value = new Proxy(target, {
+    get: (inner, key, receiver) => (key === 'length' ? length : Reflect.get(inner, key, receiver)),
+    ownKeys: (inner) => {
+      traps.ownKeys += 1;
+      return Reflect.ownKeys(inner);
+    },
+    getOwnPropertyDescriptor: (inner, key) => {
+      traps.descriptors += 1;
+      return Reflect.getOwnPropertyDescriptor(inner, key);
+    },
+  });
+  return { value, traps };
+}
+
+/** An object proxy over `size` own data members, counting the reflection traps it receives. */
+function countingRecord(size: number): {
+  readonly value: Record<string, unknown>;
+  readonly traps: ReflectionTraps;
+} {
+  const target: Record<string, unknown> = {};
+  for (let index = 0; index < size; index += 1) target[`x${index}`] = 'v';
+  const traps: ReflectionTraps = { ownKeys: 0, descriptors: 0 };
+  const value = new Proxy(target, {
+    ownKeys: (inner) => {
+      traps.ownKeys += 1;
+      return Reflect.ownKeys(inner);
+    },
+    getOwnPropertyDescriptor: (inner, key) => {
+      traps.descriptors += 1;
+      return Reflect.getOwnPropertyDescriptor(inner, key);
+    },
+  });
+  return { value, traps };
+}
+
+/**
+ * Refuses a document whose proxied record the reader must bound before reflecting it, returning the
+ * refusal detail and what the object was asked for.
+ */
+function overWideRecordRefusal(
+  build: (record: Record<string, unknown>) => unknown,
+  size: number,
+): { readonly detail: string; readonly traps: ReflectionTraps } {
+  const record = countingRecord(size);
+  const refused = createMemoryLookupStore([build(record.value) as never]);
+  if (refused.ok) throw new Error(`expected the ${String(size)}-member record to be refused`);
+  return { detail: refused.refusal.detail, traps: record.traps };
+}
+
+/** A lookup table whose one output column is a money cell. */
+function moneyTable(cell: unknown): Record<string, unknown> {
+  return {
+    tableId: 't_price',
+    tableVersion: 1,
+    binding: 'behavior',
+    kind: 'lookup',
+    hitPolicy: 'FIRST',
+    columns: [
+      { columnId: 'region', primitive: 'string', role: 'key' },
+      { columnId: 'rate', primitive: 'money', role: 'output' },
+    ],
+    rows: [{ rowId: 'r0', key: ['metro'], output: { rate: cell } }],
+  };
+}
+
+/** `count` copies of one key value, for a row that states a key cell per column. */
+function repeatedKey(count: number): string[] {
+  return Array.from({ length: count }, () => 'metro');
+}
+
+/** The refusal a document outside the bounds answers, failing the case when it reads. */
+function refusalOf(document: unknown): {
+  readonly path: string;
+  readonly reason: string;
+} {
+  const result = parseLookupTableDocument(JSON.stringify(document));
+  if (result.ok) throw new Error(`expected ${result.document.tableId} to be refused`);
+  return result;
+}
+
+describe('the unified dataset bounds at the reader', () => {
+  describe('input size', () => {
+    it('admits text at exactly the 16 MiB UTF-8 input ceiling', () => {
+      const text = setTextOfUtf8Bytes(DATASET_LIMITS.maxInputBytes);
+      expect(Buffer.byteLength(text, 'utf8')).toBe(DATASET_LIMITS.maxInputBytes);
+
+      expect(parseLookupTableDocument(text).ok).toBe(true);
+    });
+
+    it('refuses one byte past the input ceiling, naming the limit and the crossing byte', () => {
+      const text = setTextOfUtf8Bytes(DATASET_LIMITS.maxInputBytes);
+      const overLimit = `${text.slice(0, text.length - 3)}a${text.slice(text.length - 3)}`;
+      expect(Buffer.byteLength(overLimit, 'utf8')).toBe(DATASET_LIMITS.maxInputBytes + 1);
+
+      expect(parseLookupTableDocument(overLimit)).toEqual({
+        ok: false,
+        path: '$',
+        reason: `the dataset text exceeds the 16777216-byte (16 MiB) input limit at byte 16777217`,
+      });
+    });
+
+    it('refuses over-limit malformed text for its size rather than its syntax', () => {
+      const result = parseLookupTableDocument(`{${'a'.repeat(DATASET_LIMITS.maxInputBytes)}`);
+
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.path).toBe('$');
+      expect(result.reason).toMatch(/16777216-byte \(16 MiB\) input limit at byte 16777217/);
+    });
+
+    it('names the byte where a two-byte character that straddles the ceiling starts', () => {
+      // One ASCII byte and whole two-byte characters fill every byte but the last admitted one, so
+      // the closing `é` starts on byte 16,777,216 and its second byte crosses the ceiling.
+      const text = `a${'é'.repeat((DATASET_LIMITS.maxInputBytes - 2) / 2)}é`;
+      expect(Buffer.byteLength(text, 'utf8')).toBe(DATASET_LIMITS.maxInputBytes + 1);
+
+      const result = parseLookupTableDocument(text);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.reason).toMatch(/input limit at byte 16777216$/);
+    });
+
+    it.each<{ readonly name: string; readonly value: unknown }>([
+      { name: 'null', value: null },
+      { name: 'undefined', value: undefined },
+      { name: 'a number', value: 7 },
+      { name: 'an object', value: { tableId: 't_codes' } },
+      { name: 'an array', value: ['t_codes'] },
+    ])('refuses $name as a refusal rather than a throw', ({ value }) => {
+      expect(parseLookupTableDocument(value)).toEqual({
+        ok: false,
+        path: '$',
+        reason: 'the dataset text must be a string',
+      });
+    });
+  });
+
+  describe('rows and set entries', () => {
+    it('admits exactly the row ceiling as text', () => {
+      const atCeiling = rowsTable(DATASET_LIMITS.maxRows);
+
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+    });
+
+    it('admits exactly the row ceiling as a value', () => {
+      expect(isLookupTableDocument(rowsTable(DATASET_LIMITS.maxRows))).toBe(true);
+    });
+
+    it('installs a table holding exactly the row ceiling', () => {
+      const store = new MemoryLookupStore([rowsTable(DATASET_LIMITS.maxRows)]);
+
+      expect(store.resolve('t_rows', ['metro'])).toMatchObject({
+        outcome: 'HIT',
+        hitPolicy: 'FIRST',
+      });
+    });
+
+    it('refuses the row past the ceiling at every door', () => {
+      const pastCeiling = rowsTable(DATASET_LIMITS.maxRows + 1);
+
+      expect(refusalOf(pastCeiling).path).toBe('$.rows[50000]');
+      expect(isLookupTableDocument(pastCeiling)).toBe(false);
+      expect(() => new MemoryLookupStore([pastCeiling])).toThrow(
+        /rows states 50001 values; a dataset list holds at most 50000/,
+      );
+      expect(createMemoryLookupStore([pastCeiling])).toMatchObject({
+        ok: false,
+        refusal: { path: 't_rows', tableIndex: 0, tableId: 't_rows' },
+      });
+    });
+
+    it('admits exactly the set entry ceiling and installs it', () => {
+      const atCeiling = valueSet(DATASET_LIMITS.maxRows);
+
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+      expect(isLookupTableDocument(atCeiling)).toBe(true);
+      const store = createMemoryLookupStore([atCeiling]);
+      expect(store.ok).toBe(true);
+      if (!store.ok) return;
+      expect(store.store.contains('t_codes', 'v0')).toMatchObject({ outcome: 'MEMBER' });
+    });
+
+    it('refuses the set entry past the ceiling at every door', () => {
+      const pastCeiling = valueSet(DATASET_LIMITS.maxRows + 1);
+
+      expect(refusalOf(pastCeiling).path).toBe('$.values[50000]');
+      expect(isLookupTableDocument(pastCeiling)).toBe(false);
+      expect(createMemoryLookupStore([pastCeiling])).toMatchObject({
+        ok: false,
+        refusal: { path: 't_codes', tableIndex: 0, tableId: 't_codes' },
+      });
+    });
+  });
+
+  describe('logical columns', () => {
+    it('admits a lookup table of 255 declared columns and refuses the 256th', () => {
+      const atCeiling = wideTable('lookup', DATASET_LIMITS.maxColumns - 1);
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+      expect(isLookupTableDocument(atCeiling)).toBe(true);
+
+      const pastCeiling = wideTable('lookup', DATASET_LIMITS.maxColumns);
+      expect(refusalOf(pastCeiling).path).toBe('$.columns[255]');
+      expect(isLookupTableDocument(pastCeiling)).toBe(false);
+    });
+
+    it('admits a decision table of 254 declared columns and refuses the 255th', () => {
+      const atCeiling = wideTable('decision_table', DATASET_LIMITS.maxColumns - 2);
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+      expect(isLookupTableDocument(atCeiling)).toBe(true);
+
+      const pastCeiling = wideTable('decision_table', DATASET_LIMITS.maxColumns - 1);
+      expect(refusalOf(pastCeiling).path).toBe('$.columns[254]');
+      expect(isLookupTableDocument(pastCeiling)).toBe(false);
+    });
+  });
+
+  describe('row key and output width', () => {
+    it('passes a 256-key row to the arity refusal and refuses a 257-key row before reflection', () => {
+      const wide = lookupDocument({
+        rows: [row({ key: repeatedKey(DATASET_LIMITS.maxColumns) })],
+      });
+      const atCeiling = refusalOf(wide);
+      expect(atCeiling.path).toBe('$.rows[0].key');
+      expect(atCeiling.reason).toMatch(/carries 256 key values for 1 key columns/);
+
+      const pastCeiling = lookupDocument({
+        rows: [row({ key: repeatedKey(DATASET_LIMITS.maxColumns + 1) })],
+      });
+      const refused = refusalOf(pastCeiling);
+      expect(refused.path).toBe('$.rows[0].key[256]');
+      expect(refused.reason).toMatch(/a dataset list holds at most 256/);
+    });
+
+    it('passes a 256-member output to the mismatch refusal and refuses 257 before reflection', () => {
+      const atCeiling: Record<string, unknown> = { rate: '1.5' };
+      for (let index = 0; index < DATASET_LIMITS.maxColumns - 1; index += 1) {
+        atCeiling[`x${index}`] = '1.5';
+      }
+      expect(refusalOf(lookupDocument({ rows: [row({ output: atCeiling })] })).reason).toMatch(
+        /output members do not match the declared output columns/,
+      );
+
+      const pastCeiling: Record<string, unknown> = { ...atCeiling, oneTooMany: '1.5' };
+      const refused = refusalOf(lookupDocument({ rows: [row({ output: pastCeiling })] }));
+      expect(refused.path).toBe('$.rows[0].output');
+      expect(refused.reason).toMatch(/states more than 256 own members/);
+    });
+  });
+
+  describe('scalar cells', () => {
+    const ceiling = DATASET_LIMITS.maxCellBytes;
+
+    it('admits a key cell at the 64 KiB ceiling and refuses one byte past it', () => {
+      const atCeiling = lookupDocument({
+        hitPolicy: 'FIRST',
+        rows: [row({ key: ['a'.repeat(ceiling)] })],
+      });
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+
+      const refused = refusalOf(
+        lookupDocument({ hitPolicy: 'FIRST', rows: [row({ key: ['a'.repeat(ceiling + 1)] })] }),
+      );
+      expect(refused.path).toBe('$.rows[0].key[0]');
+      expect(refused.reason).toMatch(/exceeds the 65536-byte \(64 KiB\) cell limit/);
+    });
+
+    it('counts astral characters as their four UTF-8 bytes', () => {
+      const columns = [
+        { columnId: 'region', primitive: 'string', role: 'key' },
+        { columnId: 'label', primitive: 'string', role: 'output' },
+      ];
+      const emoji = '😀'.repeat(ceiling / 4);
+      expect(Buffer.byteLength(emoji, 'utf8')).toBe(ceiling);
+      expect(
+        parseLookupTableDocument(
+          JSON.stringify(
+            lookupDocument({
+              hitPolicy: 'FIRST',
+              columns,
+              rows: [row({ output: { label: emoji } })],
+            }),
+          ),
+        ).ok,
+      ).toBe(true);
+
+      const refused = refusalOf(
+        lookupDocument({
+          hitPolicy: 'FIRST',
+          columns,
+          rows: [row({ output: { label: `${emoji}a` } })],
+        }),
+      );
+      expect(refused.path).toBe('$.rows[0].output.label');
+      expect(refused.reason).toMatch(/exceeds the 65536-byte \(64 KiB\) cell limit/);
+    });
+
+    it('bounds set entries, column ids and row ids by the same ceiling', () => {
+      const setOver = {
+        tableId: 't_codes',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: ['a'.repeat(ceiling + 1)],
+      };
+      expect(refusalOf(setOver).path).toBe('$.values[0]');
+
+      expect(
+        refusalOf({
+          ...wideTable('lookup', 1),
+          columns: [{ columnId: 'a'.repeat(ceiling + 1), primitive: 'string', role: 'key' }],
+        }),
+      ).toMatchObject({
+        path: '$.columns[0].columnId',
+        reason: /columnId exceeds the 65536-byte \(64 KiB\) cell limit/,
+      });
+
+      expect(
+        refusalOf(
+          lookupDocument({
+            hitPolicy: 'FIRST',
+            rows: [row({ rowId: 'a'.repeat(ceiling + 1) })],
+          }),
+        ),
+      ).toMatchObject({
+        path: '$.rows[0].rowId',
+        reason: /rowId exceeds the 65536-byte \(64 KiB\) cell limit/,
+      });
+    });
+
+    it('bounds a money member and a quantity member at the cell path', () => {
+      expect(
+        refusalOf(moneyTable({ minor: '1'.repeat(ceiling + 1), currency: 'AUD', scale: 2 })),
+      ).toMatchObject({
+        path: '$.rows[0].output.rate',
+        reason: /member minor exceeds the 65536-byte/,
+      });
+
+      const quantity = lookupDocument({
+        hitPolicy: 'FIRST',
+        columns: [
+          { columnId: 'mass', primitive: 'quantity', role: 'key', units: ['kg'], scale: 3 },
+          { columnId: 'rate', primitive: 'decimal', role: 'output' },
+        ],
+        rows: [row({ key: [{ value: '1'.repeat(ceiling + 1), unit: 'kg' }] })],
+      });
+      expect(refusalOf(quantity)).toMatchObject({
+        path: '$.rows[0].key[0]',
+        reason: /member value exceeds the 65536-byte/,
+      });
+    });
+
+    it('admits a money member of exactly the ceiling and refuses one byte past it', () => {
+      const atCeiling = moneyTable({ minor: '1'.repeat(ceiling), currency: 'AUD', scale: 2 });
+      expect(parseLookupTableDocument(JSON.stringify(atCeiling)).ok).toBe(true);
+      if (!isLookupTableDocument(atCeiling)) throw new Error('expected the table to read');
+      expect(createMemoryLookupStore([atCeiling]).ok).toBe(true);
+
+      const refused = refusalOf(
+        moneyTable({ minor: '1'.repeat(ceiling + 1), currency: 'AUD', scale: 2 }),
+      );
+      expect(refused.path).toBe('$.rows[0].output.rate');
+      expect(refused.reason).toMatch(/member minor exceeds the 65536-byte/);
+    });
+
+    it('reports the exact oversized cell through the store and its factory', () => {
+      const document = moneyTable({
+        minor: '1'.repeat(ceiling + 1),
+        currency: 'AUD',
+        scale: 2,
+      });
+
+      const refused = createMemoryLookupStore([document as never]);
+      expect(refused.ok).toBe(false);
+      if (refused.ok) return;
+      expect(refused.refusal).toMatchObject({
+        path: 't_price.rows[0].output.rate',
+        tableIndex: 0,
+        tableId: 't_price',
+      });
+      expect(refused.refusal.detail).toMatch(/member minor exceeds the 65536-byte/);
+      expect(() => new MemoryLookupStore([document as never])).toThrow(
+        /member minor exceeds the 65536-byte/,
+      );
+    });
+
+    it('refuses a wrong-domain record cell without invoking its accessors', () => {
+      let cellRead = false;
+      const cell: Record<string, unknown> = {};
+      Object.defineProperty(cell, 'minor', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          cellRead = true;
+          return '1';
+        },
+      });
+      const document = lookupDocument({
+        rows: [row({ key: [cell] })],
+      });
+
+      expect(isLookupTableDocument(document)).toBe(false);
+      expect(cellRead).toBe(false);
+    });
+
+    it('refuses an accessor on a cell or an output record without invoking it', () => {
+      let cellRead = false;
+      const cell: Record<string, unknown> = { currency: 'AUD', scale: 2 };
+      Object.defineProperty(cell, 'minor', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          cellRead = true;
+          throw new Error('a cell is data, never a trap');
+        },
+      });
+      expect(isLookupTableDocument(moneyTable(cell))).toBe(false);
+      expect(cellRead).toBe(false);
+
+      let outputRead = false;
+      const output: Record<string, unknown> = {};
+      Object.defineProperty(output, 'rate', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          outputRead = true;
+          throw new Error('an output is data, never a trap');
+        },
+      });
+      expect(isLookupTableDocument(lookupDocument({ rows: [row({ output })] }))).toBe(false);
+      expect(outputRead).toBe(false);
+    });
+  });
+
+  describe('fail-fast width guards', () => {
+    const overLimitArrays: readonly {
+      readonly name: string;
+      readonly length: number;
+      readonly document: (list: unknown) => Record<string, unknown>;
+      readonly detail: RegExp;
+    }[] = [
+      {
+        name: 'values',
+        length: DATASET_LIMITS.maxRows + 1,
+        document: (list) => ({ ...valueSet(0), values: list }),
+        detail: /values states 50001 values; a dataset list holds at most 50000/,
+      },
+      {
+        name: 'columns',
+        length: DATASET_LIMITS.maxColumns,
+        document: (list) => ({ ...wideTable('lookup', 1), columns: list }),
+        detail: /columns states 256 values; a dataset list holds at most 255/,
+      },
+      {
+        name: 'rows',
+        length: DATASET_LIMITS.maxRows + 1,
+        document: (list) => ({ ...rowsTable(0), rows: list }),
+        detail: /rows states 50001 values; a dataset list holds at most 50000/,
+      },
+      {
+        name: 'row key',
+        length: DATASET_LIMITS.maxColumns + 1,
+        document: (list) => lookupDocument({ rows: [row({ key: list })] }),
+        detail: /key states 257 values; a dataset list holds at most 256/,
+      },
+    ];
+
+    it.each(overLimitArrays)(
+      'refuses an over-limit $name before reflecting it',
+      ({ length, document, detail }) => {
+        const list = lengthLyingArray(length);
+        const built = document(list.value);
+
+        expect(isLookupTableDocument(built)).toBe(false);
+        const refused = createMemoryLookupStore([built as never]);
+        expect(refused.ok).toBe(false);
+        if (refused.ok) return;
+        expect(refused.refusal.detail).toMatch(detail);
+        // A length is a claim, not a list: the reader refuses it from the number alone, so the
+        // proxy is never asked for its own keys or for one of their descriptors.
+        expect(list.traps).toEqual({ ownKeys: 0, descriptors: 0 });
+      },
+    );
+
+    it.each<{
+      readonly name: string;
+      readonly build: (record: Record<string, unknown>) => unknown;
+    }>([
+      {
+        name: 'an output record',
+        build: (record) => lookupDocument({ rows: [row({ output: record })] }),
+      },
+      { name: 'a money cell', build: (record) => moneyTable(record) },
+    ])('refuses an over-wide $name before reflecting the whole object', ({ build }) => {
+      const small = overWideRecordRefusal(build, 300);
+      const large = overWideRecordRefusal(build, 4000);
+
+      expect(large.detail).toMatch(/states more than 256 own members/);
+      // `for...in` asks a proxy for its key list atomically, so one call is unavoidable; what the
+      // guard bounds is the per-key descriptor work, which must stop at the ceiling rather than
+      // grow with the object. The bound is a small multiple of the ceiling so it survives an engine
+      // that probes a key twice, and a full walk of even 300 members exceeds it.
+      expect(small.traps.ownKeys).toBe(1);
+      expect(large.traps.ownKeys).toBe(1);
+      expect(large.traps.descriptors).toBe(small.traps.descriptors);
+      expect(large.traps.descriptors).toBeLessThanOrEqual(4 * (DATASET_LIMITS.maxColumns + 1));
+    });
   });
 });
