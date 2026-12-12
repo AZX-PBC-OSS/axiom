@@ -26,7 +26,7 @@
  * - Anything else is refused by name. A silently dropped key is the failure this helper exists
  *   to remove: the rule that read it folds `UNKNOWN` with no cause, which is indistinguishable
  *   from a connector that has not answered yet.
- * - The same declared root supplied twice — flat and nested, in either order — is refused rather
+ * - The same declared root supplied twice, flat and nested in either order, is refused rather
  *   than silently resolved to one of the two values.
  *
  * The conversion does not validate leaf domains. A context value is read through
