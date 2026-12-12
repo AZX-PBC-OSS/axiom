@@ -22,6 +22,7 @@ import type {
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
 import type { HostActions, HostCopy, HostPositionResult } from '@azx-pbc/axiom-native';
 import { availabilityItems, availabilitySource } from '../options.js';
+import { pressEnabled } from '../../native/press-responder';
 
 /**
  * The native controls, mounted and driven over hand-built declarations.
@@ -2161,7 +2162,7 @@ describe('typed host capture action ports', () => {
       });
     });
 
-    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+    await pressEnabled(screen.getByLabelText('Use my location for Site location'));
     expect(await screen.findByText(/Location permission was denied/u)).toBeDefined();
   });
 
@@ -2268,7 +2269,7 @@ describe('typed host capture action ports', () => {
     fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first]));
 
-    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
+    await pressEnabled(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first, second]));
 
     fireEvent.click(screen.getByLabelText('Remove PDF · 1 KB'));
@@ -2319,15 +2320,7 @@ describe('typed host capture action ports', () => {
     expect(await screen.findByText(/2\.5 MB/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
 
-    // react-native-web's Pressable updates PressResponder inside useEffect, which can lag behind
-    // the DOM commit that MutationObserver observes inside waitFor; flush passive effects first.
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText('Site photo: Attach file').getAttribute('aria-disabled'),
-      ).not.toBe('true'),
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
+    await pressEnabled(screen.getByLabelText('Site photo: Attach file'));
     expect(await screen.findByText(/Site photo takes/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
   });
@@ -2405,25 +2398,11 @@ describe('typed host capture action ports', () => {
     expect(await screen.findByText(/Le fichier est une vidéo MP4/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
-    // The refusal can paint before react-native-web's passive effect re-arms Pressable. Wait for
-    // the trigger and flush that effect before the next press instead of clicking a stale responder.
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText('Site photo: Joindre un fichier').getAttribute('aria-disabled'),
-      ).not.toBe('true'),
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
+    await pressEnabled(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/le minimum est 1 ko/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText('Site photo: Joindre un fichier').getAttribute('aria-disabled'),
-      ).not.toBe('true'),
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
+    await pressEnabled(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/la limite est 5 Mo/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
   });
@@ -2846,7 +2825,7 @@ describe('typed host capture action ports', () => {
     });
 
     // Once settled, a subsequent capture appends cleanly as well.
-    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
+    await pressEnabled(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => {
       expect(JSON.parse(valueOf('f_docs'))).toEqual([concurrent, first, second]);
     });

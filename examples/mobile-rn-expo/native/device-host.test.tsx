@@ -26,6 +26,7 @@ import type { ClosableOfflineStore } from '../src/offline/store';
 import { availabilitySource } from '../src/options';
 import { admitFixture } from '../src/readiness';
 import type { AdmittedFixture } from '../src/readiness';
+import { pressEnabled } from './press-responder';
 
 /**
  * Mounted regression proofs for native device host accessibility, copy, wizard state, and
@@ -1740,8 +1741,7 @@ describe('the wizard’s checkpoints', () => {
 
     // Satisfy Step 1 so Step 2 unlocks, visit Step 2, return to Step 1, then clear the answer.
     fireEvent.change(first, { target: { value: 'typed' } });
-    await act(async () => {});
-    fireEvent.click(screen.getByRole('button', { name: copy.stepNext() }));
+    await pressEnabled(screen.getByRole('button', { name: copy.stepNext() }));
     fireEvent.click(screen.getByRole('button', { name: copy.stepPrevious() }));
 
     const firstAgain = document.querySelector('[data-testid="control:f_first:"] input');

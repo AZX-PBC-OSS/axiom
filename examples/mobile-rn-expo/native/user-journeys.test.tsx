@@ -33,6 +33,7 @@ import CacheScreen from '../src/offline/CacheScreen';
 import { openMigratedStore, SqliteDeviceStore } from '../src/offline/store';
 import type { ClosableOfflineStore, DeviceSqliteDatabase } from '../src/offline/store';
 import { DEVICE_OPTION_SOURCES, statesSource } from '../src/options';
+import { pressEnabled } from './press-responder';
 
 /**
  * Mounted end-to-end user journeys on the React Native renderer:
@@ -127,14 +128,12 @@ describe('multi-step wizard user journey (home-inspection)', () => {
     fireEvent.click(nextButton);
     expect(screen.getByTestId('step:step_intake')).toBeDefined();
 
-    // Fix Step 1 and flush Pressable's passive effect before clicking the re-enabled Next button.
+    // Fix Step 1 and advance to Step 2 (Safety checks) via the re-enabled Next button.
     fireEvent.change(propertyRef, { target: { value: 'PROP-99' } });
     fireEvent.blur(propertyRef);
-    await act(async () => {});
     expect(nextButton.getAttribute('aria-disabled')).not.toBe('true');
 
-    // Advance to Step 2 (Safety checks) via Next and confirm heading focus + step status.
-    fireEvent.click(nextButton);
+    await pressEnabled(nextButton);
     const step2 = screen.getByTestId('step:step_safety');
     expect(document.activeElement).toBe(step2);
     expect(screen.getByTestId('wizard-step-status').textContent).toBe(
@@ -407,8 +406,7 @@ describe('offline lifecycle user journey (CacheScreen + SqliteDeviceStore)', () 
     // Fix the required field, flush passive effects, and submit offline.
     fireEvent.change(customerInput, { target: { value: 'Ada Byron' } });
     fireEvent.blur(customerInput);
-    await act(async () => {});
-    fireEvent.click(submitButton);
+    await pressEnabled(submitButton);
 
     const queuedStatus = await screen.findByTestId(/^cache-status:/u);
     expect(queuedStatus.textContent).toBe(copy.cacheSavedQueued());

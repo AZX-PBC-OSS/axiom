@@ -22,6 +22,7 @@ import {
   theme,
 } from '@azx-pbc/axiom-native';
 import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-native';
+import { pressEnabled } from './press-responder';
 
 /**
  * The barcode control on a device: the manual code, and the host's scan action beside it.
@@ -183,16 +184,6 @@ function failureAlert(): Element | null {
 
 function storedValue(): string {
   return screen.getByTestId('value').textContent ?? '';
-}
-
-/**
- * Presses the scan trigger after a previous scan settles, defensively flushing any pending React
- * effects so `react-native-web`'s `Pressable` has updated its responder state before the retry
- * click dispatches.
- */
-async function pressScanRetry(trigger: HTMLElement): Promise<void> {
-  await act(async () => {});
-  fireEvent.click(trigger);
 }
 
 describe('a barcode with no host scan action', () => {
@@ -384,7 +375,7 @@ describe('a barcode with a host scan action', () => {
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    await pressScanRetry(trigger);
+    await pressEnabled(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -414,7 +405,7 @@ describe('a barcode with a host scan action', () => {
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    await pressScanRetry(trigger);
+    await pressEnabled(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -460,7 +451,7 @@ describe('a barcode with a host scan action', () => {
     expect(input.getAttribute('aria-invalid')).not.toBe('true');
     expect(input.getAttribute('aria-describedby') ?? '').not.toContain(alert.id);
 
-    await pressScanRetry(triggerOrThrow());
+    await pressEnabled(triggerOrThrow());
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -487,7 +478,7 @@ describe('a barcode with a host scan action', () => {
     expect(scanStatus()).toBe('');
     expect(triggerOrThrow().getAttribute('aria-busy')).toBe('false');
 
-    await pressScanRetry(triggerOrThrow());
+    await pressEnabled(triggerOrThrow());
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -513,7 +504,7 @@ describe('a barcode with a host scan action', () => {
       expect(triggerOrThrow().getAttribute('aria-busy')).toBe('false');
     });
     // A settled scan does not lock the control: the reader may scan again.
-    await pressScanRetry(triggerOrThrow());
+    await pressEnabled(triggerOrThrow());
     expect(scanBarcode).toHaveBeenCalledTimes(2);
   });
 
