@@ -291,6 +291,21 @@ describe('the windows a scheduler offers', () => {
     ).toBeUndefined();
   });
 
+  it('refuses an empty slotId as the wire and Native do', () => {
+    const valid = slot(
+      'morning',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    expect(isTimeslotValue(valid)).toBe(true);
+    expect(slotOf(valid)?.value.slotId).toBe('morning');
+
+    const unnamed = { ...valid, slotId: '' };
+    expect(isTimeslotValue(unnamed)).toBe(false);
+    expect(slotOf(unnamed)).toBeUndefined();
+  });
+
   it.each([
     ['en', '9:00:00 AM–9:00:30 AM UTC 30 seconds'],
     ['de', '09:00:00–09:00:30 UTC 30 Sekunden'],

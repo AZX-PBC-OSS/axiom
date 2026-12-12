@@ -896,6 +896,46 @@ describe('a compound batch', () => {
     expect(handleOf(log).getState().touchedFields).toContain('f_row_value@string:r0');
   });
 
+  it('keeps a moved-lineage before value off the key’s prior occupant in a long list', () => {
+    // Twelve rows, so the retained pre-commit snapshot is indexed rather than scanned. The write
+    // names the address a rename freed in the same batch; its before value belongs to the row
+    // that moved into it, which the snapshot addresses somewhere else.
+    const rows = Array.from(
+      { length: 12 },
+      (_, index): WireValue => ({
+        f_row_key: `r${String(index)}`,
+        f_row_value: index === 0 ? 'bad' : 'ok',
+        f_row_flag: 'ok',
+      }),
+    );
+    const log = mount({ f_rows: rows });
+
+    act(() => {
+      handleOf(log).batch([
+        { kind: 'removeRow', fieldId: 'f_rows', rowKey: 'r11', origin: 'user' },
+        {
+          kind: 'value',
+          ref: { fieldId: 'f_row_key', rowKey: 'r0' },
+          value: 'r11',
+          origin: 'user',
+        },
+        { kind: 'value', ref: { fieldId: 'f_row_key', rowKey: 'r1' }, value: 'r0', origin: 'user' },
+        {
+          kind: 'value',
+          ref: { fieldId: 'f_row_value', rowKey: 'r0' },
+          value: 'bad',
+          origin: 'user',
+        },
+      ]);
+    });
+
+    // The row now at r0 held `ok`; only the row that occupied r0 when the batch opened held
+    // `bad`. Reading the prior value at the write's own address would call this no edit at all.
+    expect(rowOf(log, 'r0').value).toBe('bad');
+    expect(rowOf(log, 'r0').touched).toBe(true);
+    expect(handleOf(log).getState().touchedFields).toContain('f_row_value@string:r0');
+  });
+
   it('gives a re-appended key a fresh identity rather than the removed row’s', () => {
     const log = mount();
     const removedRow = rowRef(log, 'r1');

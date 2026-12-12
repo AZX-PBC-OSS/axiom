@@ -1,4 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessibilityInfo } from 'react-native';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInputChain } from '../input-chain.js';
+import {
+  announceUpdate,
+  canFocusView,
+  focusTarget,
+  focusableHandle,
+  movesAccessibilityFocus,
+} from '../render/focus.js';
 
 /**
  * Focus and announcement across React Native's platform boundary.
@@ -22,10 +31,9 @@ vi.mock('react-native', () => ({
   },
 }));
 
-const { AccessibilityInfo } = await import('react-native');
-const { announceUpdate, canFocusView, focusTarget, focusableHandle, movesAccessibilityFocus } =
-  await import('../render/focus.js');
-const { createInputChain } = await import('../input-chain.js');
+afterAll(() => {
+  vi.doUnmock('react-native');
+});
 
 /**
  * A mounted native view, as the renderer hands one back through a host ref.

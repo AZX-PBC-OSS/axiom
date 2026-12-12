@@ -62,7 +62,6 @@ import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.
 import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
 import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
 import {
-  fieldsByIdOf,
   findLayoutNode,
   findLayoutSection,
   layoutSliceOf,
@@ -70,6 +69,8 @@ import {
   sameLayoutViews,
 } from './store/layout.js';
 import type { LayoutSlice } from './store/layout.js';
+import { createFormStateIndex, fieldsByIdOf } from './store/form-state-index.js';
+import type { FormStateIndex } from './store/form-state-index.js';
 import { createOptionLifecycle } from './store/option-lifecycle.js';
 import type { OptionLifecycle } from './store/option-lifecycle.js';
 import { optionPageKey, OptionPages } from './store/option-pages.js';
@@ -455,7 +456,7 @@ export class FormStore {
         readonly views: readonly LayoutNodeView[];
       }
     | undefined;
-  /** The declaration index every slice one publish reads shares, keyed by committed form. */
+  /** The declaration index shared by reads of one form, keyed by that form's identity. */
   private fieldIndex:
     | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
     | undefined;
@@ -1085,6 +1086,7 @@ export class FormStore {
         true,
         this.session.engine,
         fieldId,
+        this.arrayRowsOf(this.session.engine, fieldId),
       );
       return next !== previous;
     });
@@ -1523,7 +1525,21 @@ export class FormStore {
       session.engine === this.session.engine,
       session.engine,
       fieldId,
+      this.arrayRowsOf(session.engine, fieldId),
     );
+  }
+
+  /**
+   * The rows one array addresses, read from the declaration index a publish already shares.
+   *
+   * The index is keyed by the form state, so a publish that reads several arrays pays one pass
+   * over the declarations for all of them rather than a scan of the snapshot per array.
+   */
+  private arrayRowsOf(
+    engine: SessionEngine,
+    fieldId: string,
+  ): readonly (string | number)[] | undefined {
+    return this.fieldsById(engine.getFormState()).get(fieldId)?.addressableRows;
   }
 
   /**
@@ -1636,10 +1652,11 @@ export class FormStore {
   }
 
   /**
-   * The declaration list indexed by field, shared by every slice one publish reads.
+   * The declaration list indexed by field, shared by every read one publish makes of its form.
    *
-   * Each slice needs the `SessionFormState` entry for each field it places; indexing once per
-   * form keeps a host that reads many slices from paying one pass per slice.
+   * A slice needs the `SessionFormState` entry of each field it places and an array view needs
+   * the rows its container addresses, so indexing once per form keeps a host that reads many of
+   * them from paying one pass per read.
    */
   private fieldsById(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
     const cached = this.fieldIndex;
@@ -2321,6 +2338,9 @@ export class FormStore {
     before: readonly (ValueState | undefined)[],
   ): CommittedWrite {
     const transitions = this.moveRows(operations, userWrites, priorRows);
+    // Index the retained pre-commit form only when a write cannot reuse its direct pre-read,
+    // including a moved lineage that must resolve its original row and key.
+    let priorIndex: FormStateIndex | undefined;
     return {
       outcome,
       staged: false,
@@ -2341,7 +2361,8 @@ export class FormStore {
         }
         // The write's key may have belonged to another row when the batch opened. Once its lineage
         // moved, only the origin reference reads the value this row actually started with.
-        return valueStateAt(priorForm, prior);
+        priorIndex ??= createFormStateIndex(priorForm);
+        return priorValueOf(priorIndex, prior);
       }),
     };
   }
@@ -3618,13 +3639,12 @@ function sameValueState(left: ValueState, right: ValueState): boolean {
   return true;
 }
 
-/** The value one binding held in a retained pre-commit form, including a row's original key. */
-function valueStateAt(form: SessionFormState, ref: FieldRef | undefined): ValueState | undefined {
-  if (ref === undefined) return undefined;
-  const field = form.fields.find((entry) => entry.fieldId === ref.fieldId);
-  const rowKey = ref.rowKey;
-  if (rowKey === undefined) return field?.value;
-  return field?.rows?.find((row) => rowKeyToken(row.rowKey) === rowKeyToken(rowKey))?.value;
+/** The value one binding held in a retained pre-commit form, through that snapshot's index. */
+function priorValueOf(index: FormStateIndex, ref: FieldRef): ValueState | undefined {
+  const field = index.field(ref.fieldId);
+  if (field === undefined) return undefined;
+  if (ref.rowKey === undefined) return field.value;
+  return index.row(field, ref.rowKey)?.value;
 }
 
 /**

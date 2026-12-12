@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalHash, canonicalHashOwned, sha256Hex, utf8BytesOf } from '@azx-pbc/axiom-runtime';
+import { restoreProperty } from '../../../../test/support/properties.js';
 
 /**
  * The hash path is a function of the value alone, on the platform the bindings target.
@@ -22,7 +23,7 @@ describe('the UTF-8 encoder the hash path uses', () => {
     const expectedBytes = samples.map((sample) => reference.encode(sample));
     const expectedDigest = canonicalHash({ a: 1, text: 'café 😀' });
 
-    const saved = globalThis.TextEncoder;
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
     Reflect.deleteProperty(globalThis, 'TextEncoder');
     try {
       expect(globalThis).not.toHaveProperty('TextEncoder');
@@ -38,7 +39,7 @@ describe('the UTF-8 encoder the hash path uses', () => {
         expect(Array.from(utf8BytesOf(sample))).toEqual(Array.from(expected));
       }
     } finally {
-      globalThis.TextEncoder = saved;
+      restoreProperty(globalThis, 'TextEncoder', saved);
     }
   });
 });

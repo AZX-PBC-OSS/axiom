@@ -2,7 +2,8 @@ import { createEngine, evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import type { EvaluationInput, FormState, LayoutNodeView } from '@azx-pbc/axiom-runtime';
 import { describe, expect, it } from 'vitest';
 import { fieldFacts } from '../store/fields.js';
-import { fieldsByIdOf, layoutSliceOf } from '../store/layout.js';
+import { fieldsByIdOf } from '../store/form-state-index.js';
+import { layoutSliceOf } from '../store/layout.js';
 import { compiledPresentation } from '../session-source.js';
 import { SCALE_ACCESS, SCALE_SCHEMA, SCALE_VALUES, SCALAR_COUNT } from './render-scale-fixture.js';
 

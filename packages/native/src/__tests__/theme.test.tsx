@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type {
   NativeTheme,
   NativeThemeColors,
@@ -10,6 +10,13 @@ import type {
   NativeThemePair,
   NativeThemeProviderProps,
 } from '../index.js';
+import {
+  NativeThemeProvider,
+  createNativeTheme,
+  darkTheme,
+  theme,
+  useNativeTheme,
+} from '../theme.js';
 
 const platform = vi.hoisted(() => ({
   useColorScheme: vi.fn<() => 'light' | 'dark' | null | undefined>(() => 'light'),
@@ -19,9 +26,9 @@ vi.mock('react-native', () => ({
   useColorScheme: platform.useColorScheme,
 }));
 
-const { NativeThemeProvider, createNativeTheme, darkTheme, theme, useNativeTheme } = await import(
-  '../theme.js'
-);
+afterAll(() => {
+  vi.doUnmock('react-native');
+});
 
 const SEMANTIC_COLOR_KEYS = [
   'ok',

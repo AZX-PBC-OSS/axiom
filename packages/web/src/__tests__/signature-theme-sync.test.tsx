@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignatureCapture } from '@azx-pbc/axiom-web';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
+import { restoreProperty } from '../../../../test/support/properties.js';
+import { drawSignatureStroke } from './signature-stroke.js';
 
 /**
  * The pad follows the theme it is mounted in.
@@ -62,34 +64,24 @@ function recordingContext(record: Recording): CanvasRenderingContext2D {
   return context as unknown as CanvasRenderingContext2D;
 }
 
-const originalGetContext = HTMLCanvasElement.prototype.getContext;
-const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+const originalGetContext = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  'getContext',
+);
+const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
 const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
-
-function restoreUrlMethod(
-  name: 'createObjectURL' | 'revokeObjectURL',
-  original?: PropertyDescriptor,
-): void {
-  if (original === undefined) Reflect.deleteProperty(URL, name);
-  else Object.defineProperty(URL, name, original);
-}
 
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: originalGetContext,
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
-    configurable: true,
-    value: originalToBlob,
-  });
-  restoreUrlMethod('createObjectURL', originalCreateObjectURL);
-  restoreUrlMethod('revokeObjectURL', originalRevokeObjectURL);
+  vi.useRealTimers();
+  restoreProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  restoreProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
+  restoreProperty(URL, 'createObjectURL', originalCreateObjectURL);
+  restoreProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
 });
 
 /** A styled host: a scheme attribute and the inline tokens a host would state. */
@@ -102,34 +94,28 @@ function themedHost(scheme: 'light' | 'dark' | 'auto'): HTMLElement {
   return host;
 }
 
-/** Makes the canvas drawable in jsdom: pointer capture is a browser capability. */
-function makeDrawable(canvas: HTMLCanvasElement): void {
-  Object.defineProperty(canvas, 'setPointerCapture', {
-    configurable: true,
-    value: () => undefined,
+/**
+ * Applies a scheme change and resolves once every mutation observer watching `host` has run.
+ *
+ * The pad repaints from a `MutationObserver` over its ancestors, and the platform delivers those
+ * callbacks in a microtask, in registration order. An observer registered here after the pad's is
+ * therefore delivered after it, so its callback is proof the pad had its turn. Every attribute the
+ * pad listens for is watched, so a change that restates a token rather than the scheme attribute
+ * still gets a delivery. That is what makes post-unmount repaint silence falsifiable without a
+ * wall-clock sleep, and the observer is always disconnected.
+ */
+async function changeScheme(host: HTMLElement, change: () => void): Promise<void> {
+  const delivered = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    delivered.resolve();
   });
-  Object.defineProperty(canvas, 'releasePointerCapture', {
-    configurable: true,
-    value: () => undefined,
-  });
-  Object.defineProperty(canvas, 'hasPointerCapture', { configurable: true, value: () => false });
-}
-
-const sleep = async (milliseconds: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, milliseconds));
-};
-
-/** One stroke, long enough that the pad reports a signature rather than a tap. */
-async function drawStroke(canvas: HTMLCanvasElement): Promise<void> {
-  makeDrawable(canvas);
-  fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1, buttons: 1 });
-  await sleep(20);
-  for (const step of [30, 50, 70, 90]) {
-    fireEvent.pointerMove(canvas, { clientX: step, clientY: step, pointerId: 1, buttons: 1 });
-    await sleep(30);
+  observer.observe(host, { attributes: true });
+  try {
+    change();
+    await delivered.promise;
+  } finally {
+    observer.disconnect();
   }
-  fireEvent.pointerUp(canvas, { clientX: 90, clientY: 90, pointerId: 1, buttons: 0 });
-  await sleep(60);
 }
 
 describe('the signature pad’s own fill', () => {
@@ -164,15 +150,20 @@ describe('the signature pad’s own fill', () => {
     });
     const canvas = container.querySelector('canvas');
     if (canvas === null) throw new Error('the pad rendered no canvas');
-    await drawStroke(canvas);
+    vi.useFakeTimers();
+    try {
+      drawSignatureStroke(canvas);
+    } finally {
+      vi.useRealTimers();
+    }
 
     const beforeFlip = record.fills.length;
-    host.setAttribute('data-ax-scheme', 'light');
-    host.style.setProperty('--ax-surface', '#ffffff');
-    host.style.setProperty('--ax-accent', '#2b5cff');
-    await waitFor(() => {
-      expect(record.fills.length).toBeGreaterThan(beforeFlip);
+    await changeScheme(host, () => {
+      host.setAttribute('data-ax-scheme', 'light');
+      host.style.setProperty('--ax-surface', '#ffffff');
+      host.style.setProperty('--ax-accent', '#2b5cff');
     });
+    expect(record.fills.length).toBeGreaterThan(beforeFlip);
     expect(record.fills.at(-1)).toBe('#ffffff');
 
     // The stroke survived the re-fill: a pad that lost it would refuse to produce a signature.
@@ -203,9 +194,12 @@ describe('the signature pad’s own fill', () => {
     vi.stubGlobal('matchMedia', () => query);
 
     const host = themedHost('auto');
-    render(<SignatureCapture name="Signature" store={async () => undefined} />, {
-      container: host,
-    });
+    const { unmount } = render(
+      <SignatureCapture name="Signature" store={async () => undefined} />,
+      {
+        container: host,
+      },
+    );
     expect(record.fills.at(-1)).toBe('#ffffff');
 
     // The system turns dark: no attribute changes, only the media query's answer.
@@ -215,6 +209,9 @@ describe('the signature pad’s own fill', () => {
     await waitFor(() => {
       expect(record.fills.at(-1)).toBe('#161618');
     });
+
+    unmount();
+    expect(listeners.size).toBe(0);
   });
 
   it('stops watching the theme once the pad unmounts', async () => {
@@ -223,6 +220,7 @@ describe('the signature pad’s own fill', () => {
       configurable: true,
       value: () => recordingContext(record),
     });
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
     const host = themedHost('dark');
     const { unmount } = render(
       <SignatureCapture name="Signature" store={async () => undefined} />,
@@ -232,8 +230,13 @@ describe('the signature pad’s own fill', () => {
     );
     const beforeUnmount = record.fills.length;
     unmount();
-    host.setAttribute('data-ax-scheme', 'light');
-    await sleep(20);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    // The pad's observer is released with it, so the delivery that follows the change carries no
+    // repaint. The barrier rules out a late fill rather than reading the count before delivery.
+    await changeScheme(host, () => {
+      host.setAttribute('data-ax-scheme', 'light');
+      host.style.setProperty('--ax-surface', '#ffffff');
+    });
     expect(record.fills.length).toBe(beforeUnmount);
   });
 
@@ -277,12 +280,12 @@ describe('the signature pad’s own fill', () => {
       expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
     });
 
-    host.setAttribute('data-ax-scheme', 'light');
-    host.style.setProperty('--ax-surface', '#ffffff');
-    host.style.setProperty('--ax-accent', '#2b5cff');
-    await waitFor(() => {
-      expect(record.fills.at(-1)).toBe('#ffffff');
+    await changeScheme(host, () => {
+      host.setAttribute('data-ax-scheme', 'light');
+      host.style.setProperty('--ax-surface', '#ffffff');
+      host.style.setProperty('--ax-accent', '#2b5cff');
     });
+    expect(record.fills.at(-1)).toBe('#ffffff');
     // The state still says an image is present, so the new fill must not be a blank canvas.
     expect(context.drawImage).toHaveBeenCalledTimes(2);
   });
@@ -305,11 +308,11 @@ describe('the signature pad’s own fill', () => {
       expect(record.texts.at(-1)).toEqual({ text: 'Ada Lovelace', ink: '#6d8bff' });
     });
 
-    host.setAttribute('data-ax-scheme', 'light');
-    host.style.setProperty('--ax-surface', '#ffffff');
-    host.style.setProperty('--ax-accent', '#2b5cff');
-    await waitFor(() => {
-      expect(record.texts.at(-1)).toEqual({ text: 'Ada Lovelace', ink: '#2b5cff' });
+    await changeScheme(host, () => {
+      host.setAttribute('data-ax-scheme', 'light');
+      host.style.setProperty('--ax-surface', '#ffffff');
+      host.style.setProperty('--ax-accent', '#2b5cff');
     });
+    expect(record.texts.at(-1)).toEqual({ text: 'Ada Lovelace', ink: '#2b5cff' });
   });
 });

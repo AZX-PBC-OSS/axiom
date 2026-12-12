@@ -12,6 +12,7 @@ import {
   LAST_OPENED_KEY,
   storedLocale,
 } from '../studio/draft-storage.js';
+import { restoreProperty } from '../../../../test/support/properties.js';
 
 /**
  * The page a failed render leaves behind.
@@ -228,6 +229,7 @@ describe('a failed render', () => {
 
   it('hands the failure to the clipboard, and says whether the browser took it', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
       render(
@@ -263,7 +265,7 @@ describe('a failed render', () => {
       });
       expect(recovery()?.textContent).toContain('did not allow the details to be copied');
     } finally {
-      Reflect.deleteProperty(navigator, 'clipboard');
+      restoreProperty(navigator, 'clipboard', clipboard);
     }
   });
 
@@ -274,6 +276,7 @@ describe('a failed render', () => {
       .fn<(text: string) => Promise<void>>()
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
       render(
@@ -303,7 +306,7 @@ describe('a failed render', () => {
       );
       expect(recovery()?.textContent).not.toContain('did not allow the details to be copied');
     } finally {
-      Reflect.deleteProperty(navigator, 'clipboard');
+      restoreProperty(navigator, 'clipboard', clipboard);
     }
   });
 });

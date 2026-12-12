@@ -1,4 +1,4 @@
-import { assertNever, rowKeyToken } from '@azx-pbc/axiom-runtime';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type {
   FieldRef,
   FormFieldState,
@@ -10,7 +10,8 @@ import type {
 import type { SessionFormState } from '../session-engine.js';
 import type { SessionPresentation } from '../session-source.js';
 import { sameFieldRefs, sameScreenReasons, sameWireParams } from './derive.js';
-import { fieldsByIdOf } from './layout.js';
+import { createFormStateIndex } from './form-state-index.js';
+import type { FormStateIndex } from './form-state-index.js';
 
 /** The non-blocking severities surfaced by `useWarnings()`. */
 export type WarningSeverity = Exclude<Severity, 'block'>;
@@ -74,12 +75,16 @@ const EMPTY_WARNINGS: readonly FormWarning[] = Object.freeze([]);
  * so a host never surfaces warnings about bindings the reader cannot see. Record-scoped `validate`
  * warnings, non-blocking `screen` outcomes, and non-blocking `gate` failures are included in
  * declaration order.
+ *
+ * `byId` is the declaration table a caller already holds; when it is omitted this derivation
+ * builds one on the first warning that names a field.
  */
 export function deriveFormWarnings(
   form: SessionFormState,
   presentation: SessionPresentation,
-  byId: ReadonlyMap<string, FormFieldState> = fieldsByIdOf(form),
+  byId?: ReadonlyMap<string, FormFieldState>,
 ): readonly FormWarning[] {
+  const index = createFormStateIndex(form, byId);
   const warnings: FormWarning[] = [];
   for (const result of form.report.rules) {
     if (result.kind !== 'validate' || result.status !== 'FAIL' || result.severity === 'block') {
@@ -90,7 +95,7 @@ export function deriveFormWarnings(
       (result.fields?.length === 1 ? result.fields[0]?.fieldId : undefined);
     if (
       (result.scope === 'field' || result.scope === 'item' || result.scope === 'array') &&
-      !isWarningTargetVisible(targetFieldId, result.rowKey, result.fields, byId)
+      !isWarningTargetVisible(targetFieldId, result.rowKey, result.fields, index)
     ) {
       continue;
     }
@@ -167,21 +172,20 @@ function isWarningTargetVisible(
   targetFieldId: string | undefined,
   rowKey: string | number | undefined,
   fields: readonly { readonly fieldId: string }[] | undefined,
-  byId: ReadonlyMap<string, FormFieldState>,
+  index: FormStateIndex,
 ): boolean {
   if (targetFieldId !== undefined) {
-    const field = byId.get(targetFieldId);
+    const field = index.field(targetFieldId);
     if (field === undefined) return true;
     if (!field.visible) return false;
     if (rowKey !== undefined && field.rows !== undefined) {
-      const token = rowKeyToken(rowKey);
-      const row = field.rows.find((entry) => rowKeyToken(entry.rowKey) === token);
+      const row = index.row(field, rowKey);
       if (row === undefined || row.access === 'hidden') return false;
     }
     return true;
   }
   if (fields === undefined || fields.length === 0) return true;
-  return fields.some((ref) => byId.get(ref.fieldId)?.visible !== false);
+  return fields.some((ref) => index.field(ref.fieldId)?.visible !== false);
 }
 
 /** Whether two warning lists state the exact same warnings, so unchanged publishes reuse identity. */

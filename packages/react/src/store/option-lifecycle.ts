@@ -1,10 +1,9 @@
-import { AxiomError, canonicalizeRestricted, rowKeyToken } from '@azx-pbc/axiom-runtime';
+import { AxiomError, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
   EngineOperation,
   EngineOutcome,
   FieldRef,
-  FormFieldState,
   LastPass,
   OptionDomains,
   OptionSource,
@@ -15,8 +14,9 @@ import type {
 import type { SessionCandidate, SessionEngine, SessionFormState } from '../session-engine.js';
 import { fieldFactsOf } from './fields.js';
 import type { FieldFacts } from './fields.js';
+import { createFormStateIndex } from './form-state-index.js';
+import type { FormStateIndex } from './form-state-index.js';
 import type { SessionInputs } from './inputs.js';
-import { fieldsByIdOf } from './layout.js';
 import { optionPageKey } from './option-pages.js';
 import type { OptionBasis, OptionEntryBasis, OptionPages } from './option-pages.js';
 
@@ -281,7 +281,7 @@ function optionBasisFor(
 
 /**
  * Derives one binding's option basis from a derived form snapshot, returning `undefined` only when
- * the binding's row is no longer addressable in `byId`.
+ * the binding's row is no longer addressable in the snapshot.
  *
  * Declaration and host-source violations, missing dependency declarations, and canonicalisation
  * failures still throw so real derivation defects surface instead of disguising themselves as a
@@ -290,7 +290,7 @@ function optionBasisFor(
 function optionBasisFromForm(
   facts: ReadonlyMap<string, FieldFacts>,
   schemaId: string,
-  byId: ReadonlyMap<string, FormFieldState>,
+  index: FormStateIndex,
   recordDate: string | undefined,
   accessVersion: number,
   fieldId: string,
@@ -300,10 +300,8 @@ function optionBasisFromForm(
   const source = hostOptionSource(entry.field.optionSource, fieldId);
   if (rowKey !== undefined) {
     const containerId = entry.arrayContainerId ?? fieldId;
-    const container = byId.get(containerId);
-    const token = rowKeyToken(rowKey);
-    const present = container?.addressableRows?.some((key) => rowKeyToken(key) === token) ?? false;
-    if (!present) return undefined;
+    const container = index.field(containerId);
+    if (container === undefined || !index.hasAddressableRow(container, rowKey)) return undefined;
   }
   let missingRow = false;
   const basis = buildOptionBasis(
@@ -315,13 +313,12 @@ function optionBasisFromForm(
     recordDate,
     accessVersion,
     (ref) => {
-      const field = byId.get(ref.fieldId);
+      const field = index.field(ref.fieldId);
       if (field === undefined) {
         throw new AxiomError('ENGINE_ERROR', `no field is named ${ref.fieldId}`, ref.fieldId);
       }
       if (ref.rowKey === undefined) return field.value;
-      const token = rowKeyToken(ref.rowKey);
-      const row = field.rows?.find((rowEntry) => rowKeyToken(rowEntry.rowKey) === token);
+      const row = index.row(field, ref.rowKey);
       if (row === undefined) {
         missingRow = true;
         return { kind: 'absent' };
@@ -339,13 +336,13 @@ export function formBasisMatcher(
   form: SessionFormState,
   recordDate: string | undefined,
 ): (entry: OptionEntryBasis) => boolean {
-  const byId = fieldsByIdOf(form);
+  const index = createFormStateIndex(form);
   const accessVersion = form.report.accessVersion;
   return (entry: OptionEntryBasis): boolean => {
     const current = optionBasisFromForm(
       facts,
       schemaId,
-      byId,
+      index,
       recordDate,
       accessVersion,
       entry.fieldId,
