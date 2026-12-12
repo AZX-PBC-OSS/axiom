@@ -8,6 +8,7 @@ import {
   parseLookupTableDocument,
 } from '@azx-pbc/axiom-runtime';
 import {
+  DATASET_LIMITS,
   MemoryLookupStore,
   isLookupTableDocument as isLookupTableDocumentFromLookupDoor,
   parseLookupTableDocument as parseLookupTableDocumentFromLookupDoor,
@@ -788,5 +789,22 @@ describe('the store admits through the same reader', () => {
     if (!(thrown instanceof AxiomError)) return;
     expect(thrown.code).toBe('ENGINE_ERROR');
     expect(thrown.path).toBe('$');
+  });
+});
+
+describe('the shared dataset limits contract on the lookup door', () => {
+  it('publishes the four shared dataset bounds', () => {
+    expect(DATASET_LIMITS).toEqual({
+      maxInputBytes: 16 * 1024 * 1024,
+      maxRows: 50_000,
+      maxColumns: 256,
+      maxCellBytes: 64 * 1024,
+    });
+  });
+
+  it('is frozen, so a caller cannot mutate the shared ceilings', () => {
+    expect(Object.isFrozen(DATASET_LIMITS)).toBe(true);
+    expect(() => Object.assign(DATASET_LIMITS, { maxRows: 1 })).toThrow(TypeError);
+    expect(DATASET_LIMITS.maxRows).toBe(50_000);
   });
 });

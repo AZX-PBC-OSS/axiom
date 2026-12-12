@@ -20,6 +20,13 @@ import {
   compareCodePoints,
   parseLookupTableDocument,
 } from '@azx-pbc/axiom-runtime';
+import { DATASET_LIMITS } from '@azx-pbc/axiom-runtime/lookup';
+import {
+  MAX_DATASET_CELL_BYTES,
+  MAX_DATASET_COLUMNS,
+  MAX_DATASET_INPUT_BYTES,
+  MAX_DATASET_ROWS,
+} from '../datasets/limits.js';
 
 /** A data-bound price table document, in the form the compiler emits. */
 const priceJson = JSON.stringify({
@@ -451,6 +458,15 @@ describe('compiler and runtime dataset ingestion agreement', () => {
     const source = text(patch);
     expect(compileDataset({ format: 'json', text: source }).ok, 'compiler').toBe(false);
     expect(parseLookupTableDocument(source).ok, 'runtime').toBe(false);
+  });
+});
+
+describe('the compiler dataset limits against the runtime contract', () => {
+  it('derives every MAX_DATASET_* ceiling from DATASET_LIMITS without drift', () => {
+    expect(MAX_DATASET_INPUT_BYTES).toBe(DATASET_LIMITS.maxInputBytes);
+    expect(MAX_DATASET_ROWS).toBe(DATASET_LIMITS.maxRows);
+    expect(MAX_DATASET_COLUMNS).toBe(DATASET_LIMITS.maxColumns);
+    expect(MAX_DATASET_CELL_BYTES).toBe(DATASET_LIMITS.maxCellBytes);
   });
 });
 
