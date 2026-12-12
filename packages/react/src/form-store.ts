@@ -69,13 +69,20 @@ import type { OptionBasis, OptionControls, OptionPageState } from './store/optio
 import { ArraySubscriptions, FieldSubscriptions } from './store/publish.js';
 import type { PublishTrace } from './store/publish.js';
 import {
+  createProposalLedger,
   editedBinding,
+  isRecordOperation,
   isStructuralOperation,
   isUserEdit,
   offersAlternatives,
   userWriteRefs,
 } from './store/proposals.js';
-import type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals.js';
+import type {
+  Proposal,
+  ProposalLedger,
+  ProposalRefusal,
+  WriteProposal,
+} from './store/proposals.js';
 import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
 import { createSubmissionLifecycle, failingBindingsOf } from './store/submit.js';
 import type { SubmissionLifecycle, SubmissionState } from './store/submit.js';
@@ -491,32 +498,14 @@ export class FormStore {
    */
   private writeInterceptor: ((proposal: WriteProposal) => void) | undefined;
   /**
-   * The one staged write the host is confirming, and the order that says which is newest.
+   * The one staged write the host is confirming, its order, and the provenance it carries.
    *
    * A session stages at most one write: a newer qualifying write replaces the pending one, so a
-   * host never holds two proposals it could apply in either order. `nextProposalSequence` keeps
-   * counting after a proposal is cleared, so an older staged proposal is still refused once the
-   * newer one has been applied.
+   * host never holds two proposals it could apply in either order. The ledger keeps counting
+   * after a proposal is cleared, so an older staged proposal is still refused once the newer one
+   * has been applied.
    */
-  private pendingProposal: WriteProposal | undefined;
-  private nextProposalSequence = 0;
-  /**
-   * The candidates a host declined while they were the pending confirmation.
-   *
-   * Cleared pending state alone cannot answer "was this write cancelled": the engine still holds
-   * the derived candidate, so a sequence that outlived its confirmation would otherwise look
-   * committable. A declined candidate is never applied, and the weak set lets it go with the
-   * proposal the host stopped holding.
-   */
-  private readonly declinedCandidates = new WeakSet<SessionCandidate>();
-  /**
-   * The high-level user writes behind a staged candidate.
-   *
-   * Replacing an assigned array becomes remove/append operations, but its direct control write
-   * marks the container. The candidate key carries that fact through a reconstructed public
-   * wrapper without letting wrapper metadata describe a different change set.
-   */
-  private readonly proposalUserWrites = new WeakMap<SessionCandidate, readonly FieldRef[]>();
+  private readonly proposals: ProposalLedger;
   /**
    * The bindings the user has written in this session, by binding key.
    *
@@ -550,6 +539,7 @@ export class FormStore {
     this.facts = fieldFacts(this.source.fields);
     this.chrome = createSessionChrome({ source: this.source, facts: this.facts });
     this.warningsChannel = createWarningsChannel();
+    this.proposals = createProposalLedger();
     // One derivation for the opening, memoised for the mount it names: the first render hands
     // back this same presentation, so the session adopts nothing and publishes nothing until the
     // host actually recompiles its draft.
@@ -897,7 +887,7 @@ export class FormStore {
       // A summary derived before a write staged a proposal states no pending proposal; adopting
       // it would hide the confirmation the host must answer. Leave the committed summary unset so
       // the next read rebuilds it from the proposal the session now holds.
-      this.summary = cache.pendingProposal === this.pendingProposal ? cache : undefined;
+      this.summary = cache.pendingProposal === this.proposals.pending() ? cache : undefined;
       this.candidateSummary = undefined;
     }
     this.warningsChannel.adoptCandidate(candidate);
@@ -1599,13 +1589,10 @@ export class FormStore {
   unmount(): void {
     this.mounted = false;
     // A session that is gone has no confirmation left to answer, and a stored proposal would
-    // keep a candidate and its report alive for the lifetime of the object. Mark the retired
-    // candidate declined so a host still holding it from `onWriteProposed` cannot commit it
-    // after teardown.
-    if (this.pendingProposal !== undefined) {
-      this.declinedCandidates.add(this.pendingProposal.candidate);
-    }
-    this.retirePending();
+    // keep a candidate and its report alive for the lifetime of the object. The ledger marks the
+    // retired candidate declined so a host still holding it from `onWriteProposed` cannot commit
+    // it after teardown.
+    if (this.proposals.abandon()) this.summary = undefined;
     this.optionPages.unmount();
   }
 
@@ -1802,14 +1789,13 @@ export class FormStore {
         basis: proposal.candidate.basis,
       });
     }
-    if (!this.isLatestProposal(proposal)) {
-      return this.supersededRefusal(proposal);
+    if (!this.proposals.isLatest(proposal)) {
+      return this.proposals.supersededRefusal(proposal);
     }
     // The candidate is the immutable operation source the engine commits. A host reconstructing
     // the public wrapper cannot make the store's bookkeeping describe a different change set.
     const operations = proposal.candidate.operations;
-    const userWrote =
-      this.proposalUserWrites.get(proposal.candidate) ?? operations.flatMap(userWriteRefs);
+    const userWrote = this.proposals.userWritesOf(proposal);
     // The engine judges the candidate's session and basis, so a proposal derived before the
     // committed state moved is refused whole rather than applied over the newer state.
     const committed = this.commitDerivedCandidate(proposal.candidate, userWrote);
@@ -1817,7 +1803,7 @@ export class FormStore {
     // The apply is the end of the confirmation, whether the engine took it or refused it: a
     // refused proposal is stale, and keeping it pending would offer a host an answer the record
     // can no longer take.
-    if (this.isPending(proposal)) this.retirePending();
+    if (this.proposals.isPending(proposal)) this.retirePending();
     if (outcome.outcome === 'refused') {
       if (this.mounted) this.publishForm();
       return outcome;
@@ -1859,10 +1845,7 @@ export class FormStore {
     // later `applyProposal` for the same proposal from committing the cancelled write. Declining
     // an older proposal writes nothing either, and leaves the newer one pending for its own
     // answer.
-    if (this.isPending(proposal)) {
-      this.declinedCandidates.add(proposal.candidate);
-      this.retirePending();
-    }
+    if (this.proposals.decline(proposal)) this.summary = undefined;
     // Nothing was written, so no fact moved: what the host declined is a paint. Forgetting the
     // written bindings' props makes each of their controls re-derive and render the committed
     // value, which is the value the record still holds.
@@ -1910,52 +1893,12 @@ export class FormStore {
    *
    * The pending slot and the summary that stated it are one fact, so every path that makes the
    * staged write no longer answerable calls this rather than clearing the field: a cached summary
-   * that survived would keep offering an Accept the session would refuse.
+   * that survived would keep offering an Accept the session would refuse. The ledger answers
+   * whether a proposal was actually pending, so the summary is dropped only when there is one.
    */
   private retirePending(): void {
-    if (this.pendingProposal === undefined) return;
-    this.pendingProposal = undefined;
+    if (!this.proposals.retire()) return;
     this.summary = undefined;
-  }
-
-  /**
-   * Whether a proposal is the one the session is currently prepared to commit.
-   *
-   * A staged proposal carries the sequence that says so, and a candidate the host declined is
-   * refused even though the engine still holds its derived state. A proposal from the `propose`
-   * door has no sequence: it is committable while no staged write is pending, and once one is it
-   * is the second write door the single pending proposal exists to prevent. Declining a proposal
-   * that was never staged therefore never marks it declined: that door asked for a dry run, not
-   * for a confirmation, and a bare discard leaves its result committable.
-   */
-  private isLatestProposal(proposal: Proposal): boolean {
-    if (this.declinedCandidates.has(proposal.candidate)) return false;
-    const sequence = sequenceOf(proposal);
-    if (sequence !== undefined) return sequence === this.nextProposalSequence;
-    return this.pendingProposal === undefined;
-  }
-
-  /** Whether the pending proposal is this one, by identity or by the sequence it carries. */
-  private isPending(proposal: Proposal): boolean {
-    const pending = this.pendingProposal;
-    if (pending === undefined) return false;
-    if (proposal.candidate === pending.candidate) return true;
-    const sequence = sequenceOf(proposal);
-    return sequence !== undefined && sequence === pending.sequence;
-  }
-
-  /** The refusal a superseded proposal earns, naming the order the session holds. */
-  private supersededRefusal(proposal: Proposal): ProposalRefusal {
-    const sequence = sequenceOf(proposal);
-    // Only a proposal that is actually pending is a newer answer to name. Once the confirmation
-    // was applied or declined, a late proposal is refused without claiming another write waits.
-    const latest = this.pendingProposal?.sequence;
-    return {
-      outcome: 'refused',
-      code: 'PROPOSAL_SUPERSEDED',
-      ...(sequence === undefined ? {} : { sequence }),
-      ...(latest === undefined ? {} : { latest }),
-    };
   }
 
   /**
@@ -2072,34 +2015,13 @@ export class FormStore {
     if (candidateBinding === undefined) {
       throw new Error('a staged candidate always names its user-written binding');
     }
-    this.nextProposalSequence += 1;
-    // The whole delta, and both report digests inside it, are built when a host reads it. A
-    // staged write a host confirms without inspecting seals neither report, so `delta` is the
-    // engine's lazy property rather than a value this object computes eagerly.
-    const proposal: WriteProposal = Object.freeze({
-      outcome: 'proposed',
-      operations: proposed.candidate.operations,
+    const proposal = this.proposals.stage({
       candidate: proposed.candidate,
       addedBlockers: proposed.addedBlockers,
-      get delta() {
-        return proposed.delta;
-      },
-      // Read the candidate's owned, frozen ref rather than aliasing the caller's input object.
       binding: candidateBinding,
-      sequence: this.nextProposalSequence,
+      userWrites,
+      delta: () => proposed.delta,
     });
-    // Ordinary operations use the candidate's owned, frozen refs, so a caller that reuses the
-    // object it passed cannot lend the proposal a different binding. The optional high-level write
-    // is a store-private control ref, used when assigned-row operations erase the container
-    // spelling and the candidate names no user write of its own.
-    const candidateWrites = proposed.candidate.operations.flatMap(userWriteRefs);
-    this.proposalUserWrites.set(
-      proposed.candidate,
-      candidateWrites.length > 0 ? candidateWrites : userWrites,
-    );
-    // One proposal is pending at a time: the newer write replaces the one it supersedes, and the
-    // summary states the replacement so a host repaints the confirmation it is now answering.
-    this.pendingProposal = proposal;
     this.publishForm();
     intercept(proposal);
     return STAGED;
@@ -2998,6 +2920,7 @@ export class FormStore {
   private summaryOf(session: Session): FormSummary {
     const form = session.engine.getFormState();
     const submission = this.submission.state();
+    const pendingProposal = this.proposals.pending();
     const committed = session === this.session;
     const cached = committed
       ? this.summary
@@ -3009,7 +2932,7 @@ export class FormStore {
       cached.form === form &&
       cached.submission === submission &&
       cached.epoch === this.snapshotEpoch &&
-      cached.pendingProposal === this.pendingProposal
+      cached.pendingProposal === pendingProposal
     ) {
       return cached.summary;
     }
@@ -3021,7 +2944,7 @@ export class FormStore {
       submission,
       reveal: session.display.reveal,
       ruleReads: this.ruleReads,
-      pendingProposal: this.pendingProposal,
+      pendingProposal,
       visibilityOf: (fieldId, rowKey) =>
         this.visibility.read(
           session.engine,
@@ -3040,7 +2963,7 @@ export class FormStore {
       form,
       submission,
       epoch: this.snapshotEpoch,
-      pendingProposal: this.pendingProposal,
+      pendingProposal,
       summary,
     };
     if (committed) this.summary = next;
@@ -3304,26 +3227,6 @@ const STAGED: CommittedWrite = Object.freeze({
   before: [],
 });
 
-/** Whether an engine operation mutates record values or array rows (as opposed to session inputs). */
-function isRecordOperation(operation: EngineOperation): boolean {
-  switch (operation.kind) {
-    case 'value':
-    case 'null':
-    case 'remove':
-    case 'append':
-    case 'insert':
-    case 'removeRow':
-    case 'move':
-      return true;
-    case 'context':
-    case 'env':
-    case 'access':
-      return false;
-    default:
-      return assertNever(operation);
-  }
-}
-
 /** One binding moving to the address its row now holds, as its two keys and its two references. */
 interface RenameMove {
   readonly fromKey: string;
@@ -3398,19 +3301,6 @@ function migrateSet(keys: Set<string>, moves: readonly RenameMove[]): void {
     moved.push(move.toKey);
   }
   for (const key of moved) keys.add(key);
-}
-
-/**
- * The monotonic sequence one staged proposal carries, or `undefined` for a proposal the
- * `propose` door derived outside the staging machine.
- *
- * The member is read through a guard rather than a cast: `Proposal` deliberately does not state
- * it, because a proposal that was never staged has no order to compare.
- */
-function sequenceOf(proposal: Proposal): number | undefined {
-  if (!('sequence' in proposal)) return undefined;
-  const sequence: unknown = proposal['sequence'];
-  return typeof sequence === 'number' ? sequence : undefined;
 }
 
 function sameDisplay(left: DisplayOptions, right: DisplayOptions): boolean {

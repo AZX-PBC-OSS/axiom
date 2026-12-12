@@ -1,5 +1,6 @@
 import type { AccessEntry, CompiledSchema, ExprNode, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
+import type { Proposal } from '../store/proposals.js';
 
 /**
  * The artifact the pending-proposal cases derive from.
@@ -151,4 +152,23 @@ export function serverStatus(store: FormStore): string | undefined {
 export function visitStatus(store: FormStore): string | undefined {
   return store.getFieldProps('f_flag').messages.find((message) => message.messageKey === 'm.visit')
     ?.status;
+}
+
+/**
+ * A proposal a host rebuilt from the parts it kept, without the staged order.
+ *
+ * A host may reconstruct the wrapper before answering it. Nothing but the candidate decides which
+ * change set applying it commits, so the rebuilt wrapper names the same candidate, states no
+ * sequence, and delegates `delta` so rebuilding seals no report.
+ */
+export function rebuiltProposal(proposal: Proposal): Proposal {
+  return {
+    outcome: proposal.outcome,
+    operations: proposal.operations,
+    candidate: proposal.candidate,
+    addedBlockers: proposal.addedBlockers,
+    get delta() {
+      return proposal.delta;
+    },
+  };
 }

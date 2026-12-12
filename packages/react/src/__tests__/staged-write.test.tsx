@@ -16,6 +16,7 @@ import type {
   FieldProps,
   FormHandle,
   FormSummary,
+  Proposal,
   PublishTrace,
   WriteProposal,
 } from '@azx-pbc/axiom-react';
@@ -911,6 +912,70 @@ describe('a structural write', () => {
     expect(confirmed.handle().getState().touchedFields).toEqual(
       direct.handle().getState().touchedFields,
     );
+  });
+
+  it('keeps the staged container write as provenance when a host rebuilt the proposal', () => {
+    const direct = openAssigned();
+    direct.setValueFor('f_rows')(['one', 'two']);
+    const confirmed = openAssigned();
+    const proposals: WriteProposal[] = [];
+    confirmed.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+
+    confirmed.setValueFor('f_rows')(['one', 'two']);
+    const [proposal] = proposals;
+    if (proposal === undefined) throw new Error('the assigned replacement was not staged');
+    // The wrapper names no operations of its own: the candidate is what applying it commits, and
+    // the high-level container write the session recorded while staging is what it records here.
+    const rebuilt: Proposal = { ...proposal, operations: [] };
+    expect(confirmed.handle().applyProposal(rebuilt).outcome).toBe('committed');
+
+    expect(confirmed.handle().getValues()).toEqual(direct.handle().getValues());
+    expect(direct.retainedBindings().written).toBe(1);
+    expect(confirmed.retainedBindings().written).toBe(direct.retainedBindings().written);
+    expect(confirmed.handle().getState().dirtyFields).toEqual(
+      direct.handle().getState().dirtyFields,
+    );
+  });
+
+  it('carries an assigned container write into a combined proposal', () => {
+    const store = openAssigned();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.setValueFor('f_rows')(['one', 'two']);
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the assigned replacement was not staged');
+    // The documented alternative flow derives a new candidate from the staged operations and an
+    // additional write, then copies the original sequence and binding onto its public wrapper.
+    const combined = store
+      .handle()
+      .propose([
+        ...pending.operations,
+        { kind: 'value', ref: { fieldId: 'f_other' }, value: 'fixed', origin: 'user' },
+      ]);
+    if (combined.outcome === 'refused') throw new Error('the combined proposal was refused');
+    const accepted: WriteProposal = {
+      outcome: combined.outcome,
+      operations: combined.operations,
+      candidate: combined.candidate,
+      addedBlockers: combined.addedBlockers,
+      get delta() {
+        return combined.delta;
+      },
+      sequence: pending.sequence,
+      binding: pending.binding,
+    };
+
+    expect(store.handle().applyProposal(accepted).outcome).toBe('committed');
+
+    expect(store.handle().getValues()).toMatchObject({ f_rows: ['one', 'two'], f_other: 'fixed' });
+    expect(new Set(store.handle().getState().touchedFields)).toEqual(
+      new Set(['f_rows', 'f_other']),
+    );
+    expect(store.retainedBindings().written).toBe(2);
   });
 
   it('repaints the assigned container field when its staged replacement is declined', () => {
