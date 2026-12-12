@@ -420,7 +420,7 @@ Publishing requires passing two sequential checks:
 1. **`compile`** verifies the schema is valid and complete.
 2. **`verifyPublishReadiness`** runs all embedded `testCases` and attached scenario suites, confirming that every rule has executed evidence for each reachable branch. A total predicate has only one reachable branch, and an unambiguous field consequence can supply that evidence; deferred or ambiguous outcomes do not count. Because the studio and `axiom-cli test` call the exact same verifier, their verdicts always match.
 
-Authors can add test cases directly through `addRule` or `addRuleTestCase`. To display actionable guidance in your UI, pass `built.declaredEvidence` to `declaredEvidenceRepairs` and pass the verification result to `notCausalRepairs`. For gates, note that `expect.gates` status assertions are marked `not_causal`, and `expect.gateItems` only proves an individual item; `notCausalRepairs` guides authors to add `expect.rules` assertions that credit the gate itself:
+Authors can add test cases directly through `addRule` or `addRuleTestCase`. To display actionable guidance in your UI, pass `built.declaredEvidence` to `declaredEvidenceRepairs` and pass the verification result to `notCausalRepairs`. The repair walk evaluates candidate records against every missing branch, so run it when the panel that shows it is open rather than on every edit. For gates, note that `expect.gates` status assertions are marked `not_causal`, and `expect.gateItems` only proves an individual item; `notCausalRepairs` guides authors to add `expect.rules` assertions that credit the gate itself:
 
 ```typescript
 import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';

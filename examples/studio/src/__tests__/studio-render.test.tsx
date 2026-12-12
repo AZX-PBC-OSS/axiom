@@ -416,7 +416,51 @@ describe('the studio page', () => {
 });
 
 describe('fixture previews', () => {
-  it('keeps the current record when the preview locale changes', () => {
+  it('keeps the mounted control, its focus and the record when the preview locale changes', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.change(screen.getByLabelText('How was your experience?'), {
+      target: { value: '2' },
+    });
+    const comment = screen.getByLabelText('What went wrong?');
+    fireEvent.change(comment, { target: { value: 'The follow-up was slow.' } });
+    comment.focus();
+
+    const languages = screen.getByRole('navigation', { name: 'Language' });
+    fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
+
+    // The survey's own Spanish catalogue supplies the label, and the control is the same DOM
+    // node still holding focus and the record: a language change repaints the mounted form in
+    // place instead of tearing the session down and building a second one.
+    const repainted = screen.getByLabelText('¿Qué salió mal?');
+    expect(repainted).toBe(comment);
+    expect(globalThis.document.activeElement).toBe(comment);
+    expect(repainted).toHaveProperty('value', 'The follow-up was slow.');
+  });
+
+  it('clears a submitted note when the preview changes language', () => {
+    const es = studioCopy('es');
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.change(screen.getByLabelText('How was your experience?'), {
+      target: { value: '2' },
+    });
+    const note = (): Element | null =>
+      globalThis.document.querySelector('[data-preview-submit-note]');
+    fireEvent.click(screen.getByRole('button', { name: 'Test submit' }));
+    expect(note()?.textContent).toBe('The form can be submitted as it stands.');
+
+    const languages = screen.getByRole('navigation', { name: 'Language' });
+    fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
+
+    // The note was written in the language the reader then left, so the repainted preview states
+    // none rather than keeping an English sentence under the Spanish form.
+    expect(note()?.textContent).toBe('');
+    expect(screen.getByText(es.preview.ready)).toBeDefined();
+  });
+
+  it('keeps the inspected principal across a locale change and resets it on a draft edit', () => {
+    const es = studioCopy('es');
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
     fireEvent.change(screen.getByLabelText('How was your experience?'), {
@@ -425,12 +469,39 @@ describe('fixture previews', () => {
     fireEvent.change(screen.getByLabelText('What went wrong?'), {
       target: { value: 'The follow-up was slow.' },
     });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Preview as' }), {
+      target: { value: 'masked' },
+    });
+    expect(screen.getByLabelText('What went wrong?')).toHaveProperty('value', '••••');
 
     const languages = screen.getByRole('navigation', { name: 'Language' });
     fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
 
-    // The survey's own Spanish catalogue supplies the label, and the record the author typed
-    // survives the in-place locale change.
+    // The language is a repaint of the same session, so the principal the author is inspecting
+    // survives it: the Spanish form is still the masked reading of the record.
+    expect(screen.getByRole('combobox', { name: es.preview.principal })).toHaveProperty(
+      'value',
+      'masked',
+    );
+    expect(screen.getByLabelText('¿Qué salió mal?')).toHaveProperty('value', '••••');
+
+    // A draft edit is a different set of declarations, so the pane starts over at the author.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: es.section.fields }), { button: 0 });
+    const row = globalThis.document.querySelector(
+      '[data-question-row="f_score"] .studio-row__label',
+    );
+    if (row === null) throw new Error('the survey lists no score question');
+    fireEvent.click(row);
+    const rail = screen.getByRole('complementary', { name: es.rail.selectedQuestion });
+    const question = within(rail).getByRole('textbox', { name: es.rail.question });
+    fireEvent.change(question, { target: { value: 'How was it?' } });
+    fireEvent.blur(question);
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: es.section.preview }), { button: 0 });
+    expect(screen.getByRole('combobox', { name: es.preview.principal })).toHaveProperty(
+      'value',
+      'author',
+    );
     expect(screen.getByLabelText('¿Qué salió mal?')).toHaveProperty(
       'value',
       'The follow-up was slow.',
@@ -591,6 +662,77 @@ describe('scenario import and publishing', () => {
     // FAIL branches exist only in the first capture, which is what makes this the accumulation
     // check rather than a claim about the sentence.
     expect(screen.getByText('Checked. Publishing will make this version live.')).toBeDefined();
+  });
+
+  it('asks for the evidence repairs only while the Publish tab is open, and writes them all at once', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
+
+    // The Publish panel stays mounted so a half-read checklist survives a tab switch, but the
+    // repair walk is not asked for until the panel can show it: the hidden tab paints none.
+    expect(container.querySelector('[data-publish]')).not.toBeNull();
+    expect(container.querySelector('[data-evidence-repairs]')).toBeNull();
+    expect(container.querySelector('[data-readiness]')?.getAttribute('data-readiness')).toBe(
+      'not_ready',
+    );
+    expect(container.querySelector<HTMLButtonElement>('[data-publish-action]')?.disabled).toBe(
+      true,
+    );
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Publish' }), { button: 0 });
+
+    expect(container.querySelector('[data-evidence-repairs]')).not.toBeNull();
+    expect(
+      [...container.querySelectorAll('[data-evidence-repair] code')].map(
+        (code) => code.textContent,
+      ),
+    ).toEqual(['r_quantity_positive', 'r_approval']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add all suggested cases' }));
+
+    // Every branch now has an embedded case, so the walk has nothing to repair and the gate's
+    // verdict, which the header badge and the publish action read, turns ready in the same edit.
+    expect(container.querySelector('[data-evidence-repairs]')).toBeNull();
+    expect(container.querySelector('[data-readiness]')?.getAttribute('data-readiness')).toBe(
+      'ready',
+    );
+    expect(container.querySelector<HTMLButtonElement>('[data-publish-action]')?.disabled).toBe(
+      false,
+    );
+  });
+
+  it('publishes the edition a behaviour change must advance to', async () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
+
+    // Move one rule's behaviour without advancing the edition: the same change an author makes
+    // by editing the sentence, stated through the source door the workspace already owns.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Source' }), { button: 0 });
+    await replaceSourceEditorText(sourceEditorText().replace('f_quantity >= 1', 'f_quantity >= 2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Questions' }), { button: 0 });
+
+    // Both branches of the moved rule and of the gate beside it, captured from the live form.
+    for (const [quantity, budget] of [
+      ['0', '2000'],
+      ['2', '100'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: quantity } });
+      fireEvent.change(screen.getByLabelText('Requested budget'), { target: { value: budget } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save these answers as a test' }));
+    }
+
+    // The behaviour moved under a fixed edition, so the revision refuses and the header offers
+    // the repair the refusal names: advance the edition, then publish the same draft.
+    const bump = container.querySelector<HTMLButtonElement>('[data-bump-publish="2"]');
+    expect(bump).not.toBeNull();
+    if (bump === null) return;
+    fireEvent.click(bump);
+
+    expect(container.querySelector('[data-published-edition="2"]')).not.toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[data-publish-action]')?.disabled).toBe(
+      true,
+    );
   });
 
   it('does not call a behaviour change ready when its revision is refused', async () => {

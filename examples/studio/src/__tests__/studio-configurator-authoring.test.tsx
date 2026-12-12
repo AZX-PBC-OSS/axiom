@@ -1003,12 +1003,23 @@ describe('preview option availability and guided alternatives', () => {
     );
     expect(suggestionButton).not.toBeNull();
     fireEvent.click(suggestionButton as HTMLButtonElement);
-    expect(
-      preview?.querySelector('[data-preview-suggestion-refusal]')?.textContent?.trim(),
-    ).not.toBe('');
+    const refusal = preview?.querySelector('[data-preview-suggestion-refusal]');
+    expect(refusal).not.toBeNull();
+    expect(refusal?.textContent?.trim()).not.toBe('');
+
+    // A refusal belongs to the reading it was raised in, so the language change starts the summary
+    // over: the guided fix stays listed and enabled, and no stale refusal sentence survives it.
+    const languages = screen.getByRole('navigation', { name: 'Language' });
+    fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
+    const es = studioCopy('es');
+    expect(container.querySelector('[data-preview-suggestion-refusal]')).toBeNull();
+    const switchedButton = container.querySelector<HTMLButtonElement>(
+      '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
+    );
+    expect(switchedButton?.disabled).toBe(false);
 
     // Switching to Read only disables the guided fix and explains why visibly and via aria-describedby.
-    const principalPicker = screen.getByLabelText('Preview as') as HTMLSelectElement;
+    const principalPicker = screen.getByLabelText(es.preview.principal) as HTMLSelectElement;
     fireEvent.change(principalPicker, { target: { value: 'read_only' } });
     const readOnlyButton = container.querySelector<HTMLButtonElement>(
       '[data-preview-suggestion="rule.r_ease_for_top_score.suggestion.raise_ease"]',
@@ -1016,7 +1027,9 @@ describe('preview option availability and guided alternatives', () => {
     expect(readOnlyButton?.disabled).toBe(true);
     const reasonId = readOnlyButton?.getAttribute('aria-describedby');
     expect(reasonId).toBeTruthy();
-    expect(container.querySelector(`#${reasonId ?? ''}`)?.textContent).toContain('Read-only');
+    expect(container.querySelector(`#${reasonId ?? ''}`)?.textContent).toContain(
+      es.preview.suggestionReadOnly,
+    );
   });
 
   it('disambiguates per-row guided suggestions by row identity and applies only the chosen row', async () => {

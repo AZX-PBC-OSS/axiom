@@ -90,7 +90,6 @@ export function SourcePanel(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const [format, setFormat] = useState<SourceFormat>('json');
-  const [text, setText] = useState(() => sourceText(props.document, 'json'));
   const [action, setAction] = useState<SourceAction>({ kind: 'none' });
   const actionRevision = useRef(0);
   // Every action advances the revision, so a clipboard promise that settles later cannot clear a
@@ -104,12 +103,15 @@ export function SourcePanel(props: {
     setAction(next);
   };
   const editor = useRef<SourceEditorHandle>(null);
-  // The draft the buffer opened on. A visual edit elsewhere is followed only while the buffer
-  // still holds the text that edit replaced; text of the author's own is never overwritten.
-  const opened = useRef(props.document);
   // The clean text is the draft as the active format spells it, so dirtiness is a comparison
-  // rather than a second flag that could disagree with the buffer.
+  // rather than a second flag that could disagree with the buffer. One serialization answers
+  // both the comparison and the buffer it writes: an edit costs one, not three.
   const clean = useMemo(() => sourceText(props.document, format), [props.document, format]);
+  // The draft, format and clean text the buffer was last synchronised to. A visual edit elsewhere
+  // is followed only while the buffer still holds the text that edit replaced; text of the
+  // author's own is never overwritten.
+  const synced = useRef({ document: props.document, format, clean });
+  const [text, setText] = useState(clean);
   const dirty = text !== clean;
   const status = statusOf(action, dirty, copy);
   // A build refusal states two kinds of finding: a declaration the compiler cannot accept, and a
@@ -122,18 +124,21 @@ export function SourcePanel(props: {
   );
 
   useEffect(() => {
-    if (opened.current === props.document) return;
-    const replaced = opened.current;
-    opened.current = props.document;
-    // The author's own text stays: an edit elsewhere belongs to the panels, and a buffer that no
-    // longer matches the draft it opened is the author's work in progress.
-    if (text !== sourceText(replaced, format)) return;
-    const next = sourceText(props.document, format);
-    editor.current?.setText(next);
-    setText(next);
+    const previous = synced.current;
+    synced.current = { document: props.document, format, clean };
+    if (previous.document === props.document) return;
+    // What the buffer held before this render: the previous draft's clean text, re-spelled when
+    // the format moved under it. The author's own text stays whenever it differs, because an
+    // edit elsewhere belongs to the panels and a buffer that no longer matches the draft it was
+    // synchronised to is work in progress.
+    const replaced =
+      previous.format === format ? previous.clean : sourceText(previous.document, format);
+    if (text !== replaced) return;
+    editor.current?.setText(clean);
+    setText(clean);
     actionRevision.current += 1;
     setAction({ kind: 'none' });
-  }, [props.document, format, text]);
+  }, [props.document, format, clean, text]);
 
   const write = (next: string): void => {
     editor.current?.setText(next);
@@ -196,7 +201,7 @@ export function SourcePanel(props: {
         </Field>
         <Button
           onClick={() => {
-            write(sourceText(props.document, format));
+            write(clean);
             updateAction({ kind: 'none' });
           }}
         >

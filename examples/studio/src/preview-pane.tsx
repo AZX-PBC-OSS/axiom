@@ -290,6 +290,10 @@ function LiveSurface(props: {
     >
       {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
       <PreviewSummary
+        // Transient state that speaks a language (the applied-suggestion focus sequence) belongs
+        // to one reading of the record: a locale repaint starts it over, while the form controls
+        // around it stay mounted with the values in them.
+        key={`summary:${props.locale}`}
         locale={props.locale}
         fields={fields}
         summaryId={summaryId}
@@ -297,7 +301,9 @@ function LiveSurface(props: {
       />
       <LayoutTree fields={fields} locale={props.locale} onValueChange={props.onValueChange} />
       {props.children}
-      <PreviewSubmit locale={props.locale} summaryId={summaryId} />
+      {/* The confirmation a test submission states is written in the language it was given, so
+          it is keyed with the summary above rather than translated under the reader. */}
+      <PreviewSubmit key={`submit:${props.locale}`} locale={props.locale} summaryId={summaryId} />
     </div>
   );
 }

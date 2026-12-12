@@ -9,7 +9,7 @@ import type {
   PublishedDiffResult,
   SuggestedCase,
 } from '@azx-pbc/axiom-builder';
-import { declaredEvidenceRepairs, evidenceSummary, reviewDocument } from '@azx-pbc/axiom-builder';
+import { declaredEvidenceRepairs, evidenceSummary } from '@azx-pbc/axiom-builder';
 import type { CompileResult, ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
@@ -60,6 +60,14 @@ export interface PublishReviewInput {
   readonly hostPublished: PublishedSnapshot | undefined;
   readonly publishIdentity: PublishedEditionBadge | undefined;
   readonly evidence: readonly ScenarioSuiteDocument[];
+  /**
+   * Whether this render paints the Publish tab, and so asks for the evidence walk's repairs.
+   *
+   * The walk synthesises candidate records for every missing rule branch, which no other panel
+   * reads: the header's readiness badge, the checklist and `bumpAndPublish` all read
+   * `verifyPublishReadiness`. Asking for it while the tab is hidden is work nobody sees.
+   */
+  readonly includeEvidenceRepairs: boolean;
   readonly machineText: MachineTextEvidence;
   readonly translation: TranslationWork;
   readonly session: DraftSession;
@@ -109,6 +117,7 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
     hostPublished,
     publishIdentity,
     evidence,
+    includeEvidenceRepairs,
     machineText,
     translation,
     session,
@@ -156,10 +165,10 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
 
   const evidenceRepairs = useMemo(
     () =>
-      review.build.ok
+      includeEvidenceRepairs && review.build.ok
         ? declaredEvidenceRepairs(review.build.declaredEvidence, review.build.schema)
         : [],
-    [review.build],
+    [includeEvidenceRepairs, review.build],
   );
 
   const publishAttempt: PublishAttempt = (() => {
@@ -238,8 +247,11 @@ export function usePublishReview(input: PublishReviewInput): PublishReviewState 
           ? 'blocked'
           : 'ready';
 
+  // The same one-slot review the hook itself holds, so the bumped revision is reviewed once: the
+  // `setSchemaVersion` dispatch re-renders this hook with the advanced document, and that render
+  // reads the review this call already compiled instead of compiling a second artifact.
   const reviewOf = (source: AuthoringDocument): DocumentReview =>
-    reviewDocument(source, {
+    reviewedDocument(source, {
       ...(publishedSchema === undefined ? {} : { published: publishedSchema }),
       tables: STUDIO_TABLES,
     });
