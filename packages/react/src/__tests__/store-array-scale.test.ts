@@ -12,7 +12,7 @@ import { FormStore } from '../form-store.js';
 import type { PreviewEngine, PreviewFormSource, PreviewFormState } from '../preview.js';
 import { compiledPresentation } from '../session-source.js';
 import { fieldFacts } from '../store/fields.js';
-import { fieldsByIdOf } from '../store/form-state-index.js';
+import { createFormStateIndex, fieldsByIdOf } from '../store/form-state-index.js';
 import { formBasisMatcher } from '../store/option-lifecycle.js';
 import type { OptionBasis, OptionEntryBasis } from '../store/option-pages.js';
 import { heldValuesOf } from '../store/view.js';
@@ -295,6 +295,74 @@ describe('option-basis matching over an array', () => {
       expect(counted.counts.fields()).toBe(declaredCount(ADVANCED_SCHEMA.fields));
     },
   );
+});
+
+describe('snapshot row lookup semantics', () => {
+  it.each([
+    { count: 8, expectedReads: 2 },
+    { count: 9, expectedReads: 18 },
+  ])(
+    'scans at the linear bound and builds tables above it at $count rows',
+    ({ count, expectedReads }) => {
+      const engine = createEngine(ROW_SCHEMA, {
+        input: { values: rowValues(count), access: ROW_ACCESS },
+      });
+      const counted = countingRows(engine.getFormState());
+      const index = createFormStateIndex(counted.form);
+      const container = index.field('f_rows');
+      const member = index.field('f_row_value');
+      if (container === undefined || member === undefined) {
+        throw new Error('the array snapshot is not derived');
+      }
+
+      expect(index.row(member, 'r0')?.value).toEqual({ kind: 'value', value: 'v:r0' });
+      expect(index.hasAddressableRow(container, 'r0')).toBe(true);
+      // At eight entries each first-match scan reads one entry. At nine, each table is built once.
+      expect(counted.counts.rows() + counted.counts.keys()).toBe(expectedReads);
+    },
+  );
+
+  it('answers interleaved row and addressable-key reads from their own snapshots', () => {
+    const first = createFormStateIndex(
+      createEngine(ROW_SCHEMA, {
+        input: { values: rowValues(9), access: ROW_ACCESS },
+      }).getFormState(),
+    );
+    const second = createFormStateIndex(
+      createEngine(ROW_SCHEMA, {
+        input: {
+          values: {
+            f_rows: Array.from({ length: 9 }, (_, index) => ({
+              f_row_key: `s${String(index)}`,
+              f_row_value: `second-${String(index)}`,
+            })),
+          },
+          access: ROW_ACCESS,
+        },
+      }).getFormState(),
+    );
+    const firstRows = first.field('f_rows');
+    const secondRows = second.field('f_rows');
+    const firstValues = first.field('f_row_value');
+    const secondValues = second.field('f_row_value');
+    if (
+      firstRows === undefined ||
+      secondRows === undefined ||
+      firstValues === undefined ||
+      secondValues === undefined
+    ) {
+      throw new Error('the array snapshots are not derived');
+    }
+
+    expect(second.row(secondValues, 's0')?.value).toEqual({
+      kind: 'value',
+      value: 'second-0',
+    });
+    expect(first.row(firstValues, 'r0')?.value).toEqual({ kind: 'value', value: 'v:r0' });
+    expect(second.hasAddressableRow(secondRows, 's0')).toBe(true);
+    expect(first.hasAddressableRow(firstRows, 's0')).toBe(false);
+    expect(first.hasAddressableRow(firstRows, 'r0')).toBe(true);
+  });
 });
 
 /**
