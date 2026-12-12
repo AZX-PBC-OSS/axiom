@@ -14,6 +14,7 @@ import { DEVICE_OPTION_SOURCES, availabilityItems } from '../options';
 import { readArtifact } from '../schema';
 import type { VectorDocument } from '../schema';
 import { closableStore } from './closable-store';
+import { pressEnabled } from '../../native/press-responder';
 
 /**
  * The provider the cached screen mounts, and the failures that keep it from mounting one.
@@ -143,12 +144,10 @@ describe('the cached screen reports store and handle failures', () => {
     await waitFor(() => {
       expect(submit.getAttribute('aria-disabled')).not.toBe('true');
     });
-    // Flush react-native-web Pressable's useEffect so PressResponder picks up disabled=false.
-    await act(async () => {});
     // The replacement has everything it needs, so the handle it superseded is released once.
     expect(firstCloses).toBe(1);
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
-    fireEvent.click(submit);
+    await pressEnabled(submit);
     await screen.findByTestId(/^cache-status:/u);
     expect(await first.readSubmissions()).toHaveLength(0);
     expect(await replacement.readSubmissions()).toHaveLength(1);
@@ -180,9 +179,8 @@ describe('the cached screen reports store and handle failures', () => {
           .getAttribute('aria-disabled'),
       ).not.toBe('true');
     });
-    await act(async () => {});
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheSubmit() }));
+    await pressEnabled(screen.getByRole('button', { name: hostCopy('en').cacheSubmit() }));
     await screen.findByTestId(/^cache-status:/u);
     const submissions = await replacement.readSubmissions();
     expect(submissions[0]?.submission.payload['f_customer_name']).toBe('Grace Hopper');
@@ -237,11 +235,13 @@ describe('the cached screen reports store and handle failures', () => {
     // The retry runs against the same mounted form, so the answers survive it and the store that
     // does open is the one the next submit writes to.
     fireEvent.click(screen.getByRole('button', { name: copy.cacheRetry() }));
+    const submit = screen.getByRole('button', { name: copy.cacheSubmit() });
     await waitFor(() => {
       expect(screen.queryByTestId('cache-replacement-failure')).toBeNull();
+      expect(submit.getAttribute('aria-disabled')).not.toBe('true');
     });
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: copy.cacheSubmit() }));
+    await pressEnabled(submit);
     await screen.findByTestId(/^cache-status:/u);
     const submissions = await replacement.readSubmissions();
     expect(submissions[0]?.submission.payload['f_customer_name']).toBe('Grace Hopper');

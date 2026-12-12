@@ -36,6 +36,7 @@ import type {
 import App from '../App';
 import { createReferenceSigner } from '../src/signer';
 import type { ReferenceSigner, SignatureCaptureOutcome } from '../src/signer';
+import { pressEnabled } from './press-responder';
 
 /**
  * Mounted end-to-end React Native proof-of-delivery suite.
@@ -661,7 +662,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
 
     // Fill the missing covered target and re-capture; refusal clears and verdict reaches SUBMIT.
     fireEvent.change(inputIn('f_recipient_name'), { target: { value: 'Alex Chen' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
+    await pressEnabled(screen.getByRole('button', { name: 'Sign Proof of delivery (required)' }));
 
     await waitFor(() => {
       const text = signatureControl.textContent ?? '';
@@ -774,7 +775,7 @@ describe('mounted React Native proof-of-delivery signature completion', () => {
     // Re-enable f_has_pet so both covered targets are visible and present, then sign cleanly.
     fireEvent.click(petSwitch);
     expect(screen.getByTestId('control:f_pet_name:')).toBeDefined();
-    fireEvent.click(signButton);
+    await pressEnabled(signButton);
 
     await waitFor(() => {
       const text = signatureControl.textContent ?? '';
