@@ -936,8 +936,20 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
   });
 
   it('formats timeslot clock minutes across all nine locales with zero Intl, including seconds and milliseconds', () => {
-    // 12-hour locales: en (and default / unrecognized tags) + ar.
-    for (const tag of ['en', 'en-US', undefined, 'ja-JP', 'EN_GB', 'ar', 'ar-SA', 'AR_EG']) {
+    // 12-hour locales: en (and default / unrecognized tags) + ar, in any tag spelling a host
+    // forwards, including mixed case, underscores, and surrounding whitespace.
+    for (const tag of [
+      'en',
+      'en-US',
+      undefined,
+      'ja-JP',
+      'EN_GB',
+      ' En ',
+      'ar',
+      'ar-SA',
+      'AR_EG',
+      ' AR ',
+    ]) {
       expect(usesTimeslotHour12(tag), String(tag)).toBe(true);
     }
 
@@ -961,7 +973,21 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
     expect(formatTimeslotClockMinutes(1260, 'ar', 30, 250)).toBe('9:00:30.250 م');
 
     // 24-hour locales: es, pt, fr, de, it, ru, zh.
-    for (const tag of ['es', 'es-MX', 'pt', 'pt_BR', 'fr', 'de', 'it', 'ru', 'zh', 'zh-Hant']) {
+    for (const tag of [
+      'es',
+      'es-MX',
+      ' ES-mx ',
+      'pt',
+      'pt_BR',
+      'fr',
+      'FR',
+      'de',
+      ' De ',
+      'it',
+      'ru',
+      'zh',
+      'zh-Hant',
+    ]) {
       expect(usesTimeslotHour12(tag), tag).toBe(false);
       expect(formatTimeslotClockMinutes(0, tag)).toBe('00:00');
       expect(formatTimeslotClockMinutes(540, tag)).toBe('09:00');

@@ -9,6 +9,7 @@ import {
   tryDecimalString,
 } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, MoneyValue, WireValue } from '@azx-pbc/axiom-runtime';
+import { resolveCopyLocale, type CopyLocale } from '../shared-copy/locales.js';
 
 /**
  * The one text↔value contract a buffered input is bound to.
@@ -77,9 +78,6 @@ const DEFAULT_SEPARATORS: NumericSeparators = Object.freeze({
   group: ',',
 });
 
-/** One separator table per requested locale, so a keystroke does not re-read a table. */
-const SEPARATORS = new Map<string, NumericSeparators>();
-
 /**
  * The decimal and grouping marks this layer reads for one language.
  *
@@ -93,27 +91,29 @@ const SEPARATORS = new Map<string, NumericSeparators>();
  * `separators` explicitly. An entry the chosen marks cannot parse is refused rather than guessed
  * at.
  */
-const LOCALE_SEPARATORS: Readonly<Record<string, NumericSeparators>> = Object.freeze({
+const LOCALE_SEPARATORS: Readonly<Record<CopyLocale, NumericSeparators>> = Object.freeze({
   en: DEFAULT_SEPARATORS,
-  es: { decimal: ',', group: '.', minimumGroupingDigits: 2 },
-  de: { decimal: ',', group: '.' },
-  it: { decimal: ',', group: '.', minimumGroupingDigits: 2 },
-  pt: { decimal: ',', group: '.' },
-  fr: { decimal: ',', group: ' ' },
-  ru: { decimal: ',', group: ' ' },
+  es: Object.freeze({ decimal: ',', group: '.', minimumGroupingDigits: 2 as const }),
+  de: Object.freeze({ decimal: ',', group: '.' }),
+  it: Object.freeze({ decimal: ',', group: '.', minimumGroupingDigits: 2 as const }),
+  pt: Object.freeze({ decimal: ',', group: '.' }),
+  fr: Object.freeze({ decimal: ',', group: ' ' }),
+  ru: Object.freeze({ decimal: ',', group: ' ' }),
   zh: DEFAULT_SEPARATORS,
   ar: DEFAULT_SEPARATORS,
 });
 
-/** The language subtag of a requested tag, so `es-MX` reads the `es` marks. */
+/**
+ * The marks one requested locale resolves to, through the package's single locale authority.
+ *
+ * `resolveCopyLocale` trims, lowercases, and splits the tag, so `ES-MX`, `es_MX`, and `' fr '`
+ * read their language's marks; an unknown, blank, or omitted tag reads the canonical marks. The
+ * resolved locale indexes an exhaustively typed table, so no caller tag ever becomes a property
+ * lookup on this object.
+ */
 function separatorsOf(locale: string | undefined): NumericSeparators {
-  if (locale === undefined || locale === '') return DEFAULT_SEPARATORS;
-  const cached = SEPARATORS.get(locale);
-  if (cached !== undefined) return cached;
-  const language = locale.split(/[-_]/)[0] ?? '';
-  const separators = LOCALE_SEPARATORS[language] ?? DEFAULT_SEPARATORS;
-  SEPARATORS.set(locale, separators);
-  return separators;
+  const resolved = resolveCopyLocale(locale);
+  return resolved === undefined ? DEFAULT_SEPARATORS : LOCALE_SEPARATORS[resolved];
 }
 
 /** What one text entry means to the session. */

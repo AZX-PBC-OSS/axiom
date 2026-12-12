@@ -72,6 +72,51 @@ describe('a decimal entry in the locale punctuation', () => {
   });
 });
 
+describe('the locale tag a host forwards', () => {
+  it.each([
+    ['es', 'ES-MX'],
+    ['es', 'es_MX'],
+    ['pt', 'PT_BR'],
+    ['fr', ' fr '],
+  ] as const)('reads %s marks from the tag %j', (canonical, tag) => {
+    expect(printEntry('1234.5', decimal(tag))).toBe(printEntry('1234.5', decimal(canonical)));
+  });
+
+  it.each(['ES-MX', 'es_MX'] as const)('prints Spanish marks for %j', (tag) => {
+    // Spanish groups only from five digits, so a four-digit amount stays ungrouped.
+    expect(printEntry('1234.5', decimal(tag))).toBe('1234,5');
+    expect(parseEntry('1.234,56', decimal(tag))).toEqual({ kind: 'value', value: '1234.56' });
+  });
+
+  it('prints French marks for a padded tag', () => {
+    expect(printEntry('1234.5', decimal(' fr '))).toBe('1 234,5');
+  });
+
+  it.each(['constructor', 'toString', 'valueOf', '__proto__'] as const)(
+    'reads the canonical marks for the prototype-shaped tag %j',
+    (tag) => {
+      expect(printEntry('1234.5', decimal(tag))).toBe('1,234.5');
+      expect(parseEntry('1,234.5', decimal(tag))).toEqual({ kind: 'value', value: '1234.5' });
+    },
+  );
+
+  it.each(['ja-JP', ''] as const)('reads the canonical marks for the tag %j', (tag) => {
+    expect(printEntry('1234.5', decimal(tag))).toBe('1,234.5');
+    expect(parseEntry('1234.5', decimal(tag))).toEqual({ kind: 'value', value: '1234.5' });
+  });
+
+  it('lets an explicit separators override win over the locale', () => {
+    const overridden = formatContractOf(
+      { fieldId: 'f_line', primitive: 'decimal', control: 'decimal' },
+      DECIMAL,
+      'es',
+      { decimal: '.', group: ',' },
+    );
+    expect(printEntry('1234.5', overridden)).toBe('1,234.5');
+    expect(parseEntry('1,234.5', overridden)).toEqual({ kind: 'value', value: '1234.5' });
+  });
+});
+
 describe('a decimal entry in the remaining shipped locales', () => {
   it.each([
     ['it', '1.234,56'],

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { Context } from 'react';
 import { isRecord, tryParsePlainDate } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
+import { resolveCopyLocale, type CopyLocale } from './shared-copy/locales.js';
 
 /**
  * One timeslot projected into a host-chosen display clock's civil date and minute-of-day window.
@@ -105,13 +106,24 @@ export function validateTimeslotClockProjection(
 }
 
 /**
- * Shipped languages that format timeslot clocks on a twenty-four-hour day.
+ * The clock each shipped language reads, resolved through the package's single locale authority.
  *
- * English (`en`) and Arabic (`ar`) read a twelve-hour clock with localized period words; the other
- * seven shipped languages read a twenty-four-hour clock. Unrecognized or omitted tags fall back
- * to `en`, matching both renderers' locale tables without consulting `Intl`.
+ * English and Arabic read a twelve-hour clock with localized period words; the other seven
+ * shipped languages read a twenty-four-hour clock. A tag `resolveCopyLocale` cannot carry to one
+ * of the nine languages, including an omitted one, falls back to `en`, matching both renderers'
+ * locale tables without consulting `Intl`.
  */
-const HOUR24_LANGUAGES: ReadonlySet<string> = new Set(['es', 'pt', 'fr', 'de', 'it', 'ru', 'zh']);
+const CLOCK_LANGUAGE: Readonly<Record<CopyLocale, 'en' | 'ar' | 'hour24'>> = Object.freeze({
+  en: 'en',
+  ar: 'ar',
+  es: 'hour24',
+  pt: 'hour24',
+  fr: 'hour24',
+  de: 'hour24',
+  it: 'hour24',
+  ru: 'hour24',
+  zh: 'hour24',
+});
 
 /** The AM/PM words for the two twelve-hour locales. */
 const HOUR12_PERIODS: Readonly<Record<'en' | 'ar', { readonly am: string; readonly pm: string }>> =
@@ -121,16 +133,8 @@ const HOUR12_PERIODS: Readonly<Record<'en' | 'ar', { readonly am: string; readon
   });
 
 function clockLanguageOf(locale: string | undefined): 'en' | 'ar' | 'hour24' {
-  if (typeof locale !== 'string') return 'en';
-  const primary =
-    locale
-      .trim()
-      .toLowerCase()
-      .split(/[-_]/u)
-      .find((segment) => segment !== '') ?? '';
-  if (primary === 'ar') return 'ar';
-  if (HOUR24_LANGUAGES.has(primary)) return 'hour24';
-  return 'en';
+  const resolved = resolveCopyLocale(locale);
+  return resolved === undefined ? 'en' : CLOCK_LANGUAGE[resolved];
 }
 
 /**
