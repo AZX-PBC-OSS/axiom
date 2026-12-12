@@ -74,6 +74,23 @@ const checks = [
     gzip: true,
     limit: '25 kB',
   },
+  // The per-locale copy doors: a host that states one language pays for one language. The
+  // mechanics door carries the locale-free helpers and no sentence table at all.
+  {
+    name: 'react-copy-mechanics',
+    path: 'packages/react/dist/copy/mechanics.js',
+    gzip: true,
+    limit: '6 kB',
+  },
+  { name: 'react-copy-en', path: 'packages/react/dist/copy/en.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-es', path: 'packages/react/dist/copy/es.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-pt', path: 'packages/react/dist/copy/pt.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-fr', path: 'packages/react/dist/copy/fr.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-ar', path: 'packages/react/dist/copy/ar.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-de', path: 'packages/react/dist/copy/de.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-it', path: 'packages/react/dist/copy/it.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-ru', path: 'packages/react/dist/copy/ru.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-zh', path: 'packages/react/dist/copy/zh.js', gzip: true, limit: '9 kB' },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',

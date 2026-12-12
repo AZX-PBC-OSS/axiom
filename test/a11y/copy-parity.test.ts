@@ -9,8 +9,18 @@ import {
   createMediaConstraint,
   resolveCopyLocale,
   sharedFormCopy,
+  signedTimeText,
 } from '@azx-pbc/axiom-react/copy';
-import type { SharedFormCopy } from '@azx-pbc/axiom-react/copy';
+import * as copyAr from '@azx-pbc/axiom-react/copy/ar';
+import * as copyDe from '@azx-pbc/axiom-react/copy/de';
+import * as copyEn from '@azx-pbc/axiom-react/copy/en';
+import * as copyEs from '@azx-pbc/axiom-react/copy/es';
+import * as copyFr from '@azx-pbc/axiom-react/copy/fr';
+import * as copyIt from '@azx-pbc/axiom-react/copy/it';
+import * as copyPt from '@azx-pbc/axiom-react/copy/pt';
+import * as copyRu from '@azx-pbc/axiom-react/copy/ru';
+import * as copyZh from '@azx-pbc/axiom-react/copy/zh';
+import type { MediaConstraintFormatters, SharedFormCopy } from '@azx-pbc/axiom-react/copy';
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import type { Primitive, TimeslotValue, WireValue } from '@azx-pbc/axiom-runtime';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
@@ -1105,6 +1115,40 @@ describe('the row noun in the display port', () => {
   });
 });
 
+/** The formatters one renderer hands the shared media constraint sentence. */
+const MEDIA_FORMATTERS: MediaConstraintFormatters = {
+  formatBytes: (bytes, locale) => `${locale}:${String(bytes)}B`,
+  mediaTypeName: (locale, mediaType) => `${locale}:file:${mediaType}`,
+  mediaTypePlural: (locale, mediaType) => `${locale}:files:${mediaType}`,
+  mediaTypeSeparator: () => ' / ',
+};
+
+/** Each per-locale door beside the language it states, in the manifest's order. */
+const LOCALE_COPY_DOORS = [
+  ['en', copyEn],
+  ['es', copyEs],
+  ['pt', copyPt],
+  ['fr', copyFr],
+  ['ar', copyAr],
+  ['de', copyDe],
+  ['it', copyIt],
+  ['ru', copyRu],
+  ['zh', copyZh],
+] as const;
+
+/** The numeric date order each language owns, independent of the aggregate dispatch. */
+const SIGNED_TIME_BY_LOCALE = {
+  en: '02/09/2026 11:00 UTC',
+  es: '02/09/2026 11:00 UTC',
+  pt: '02/09/2026 11:00 UTC',
+  fr: '02/09/2026 11:00 UTC',
+  ar: '02/09/2026 11:00 UTC',
+  de: '02.09.2026 11:00 UTC',
+  it: '02/09/2026 11:00 UTC',
+  ru: '02.09.2026 11:00 UTC',
+  zh: '2026/09/02 11:00 UTC',
+} as const;
+
 describe('the shared copy door', () => {
   it('carries the same locales, in the same order, as both catalogues', () => {
     expect([...COPY_LOCALES]).toEqual([...FORM_COPY_LOCALES]);
@@ -1143,12 +1187,7 @@ describe('the shared copy door', () => {
   });
 
   it('binds every media constraint input to the caller’s formatters', () => {
-    const constraint = createMediaConstraint('en', {
-      formatBytes: (bytes, locale) => `${locale}:${String(bytes)}B`,
-      mediaTypeName: (locale, mediaType) => `${locale}:file:${mediaType}`,
-      mediaTypePlural: (locale, mediaType) => `${locale}:files:${mediaType}`,
-      mediaTypeSeparator: () => ' / ',
-    });
+    const constraint = createMediaConstraint('en', MEDIA_FORMATTERS);
 
     expect(constraint('Upload', 'accept', ['image/png', 'image/jpeg'], 'application/zip')).toBe(
       'Upload takes en:files:image/png / en:files:image/jpeg. The file is en:file:application/zip.',
@@ -1160,6 +1199,34 @@ describe('the shared copy door', () => {
       'Upload is en:150B; the limit is en:100B.',
     );
   });
+});
+
+describe('the per-locale copy doors', () => {
+  it.each(LOCALE_COPY_DOORS)(
+    '%s states the aggregate door’s own table and mechanics',
+    (locale, door) => {
+      expect(door.sharedFormCopy(), locale).toBe(sharedFormCopy(locale));
+      const signed = door.signedTimeText('2026-09-02T11:00:00Z');
+      expect(signed, `${locale} uses its own date order`).toBe(SIGNED_TIME_BY_LOCALE[locale]);
+      expect(signed, locale).toBe(signedTimeText('2026-09-02T11:00:00Z', locale));
+      for (const [member, limit, value] of [
+        ['accept', ['image/png', 'image/jpeg'], 'application/zip'],
+        ['minBytes', 5_000, 2_500],
+        ['maxBytes', 5_000_000, 12_500_000],
+      ] as const) {
+        const sentence = door.createMediaConstraint(MEDIA_FORMATTERS)(
+          'Photo',
+          member,
+          limit,
+          value,
+        );
+        expect(sentence, `${locale}:${member} binds its own locale`).toContain(`${locale}:`);
+        expect(sentence, `${locale}:${member}`).toBe(
+          createMediaConstraint(locale, MEDIA_FORMATTERS)('Photo', member, limit, value),
+        );
+      }
+    },
+  );
 });
 
 describe('the native example copy', () => {

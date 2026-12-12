@@ -1,13 +1,97 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The Russian sentences this catalogue shares with every renderer. */
-export const ru: SharedFormCopy = {
+// The three `buffer.decimal.*` sentences name a separator without seeing the parser. Russian
+// writes a comma; if the field accepts only a full stop, this wording misleads.
+/** The Russian words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => 'Используйте один десятичный разделитель.',
+  'buffer.decimal.digits': () => 'Используйте только цифры, минус в начале необязателен.',
+  'buffer.decimal.fraction_digits': () => 'После десятичного разделителя нужны цифры.',
+  'buffer.decimal.not_canonical': () =>
+    'Это число нельзя сохранить точно в том виде, в каком оно введено.',
+  'buffer.integer.digits': () => 'Используйте только цифры без дробной части.',
+  'buffer.integer.no_point': () => 'В целом числе нет десятичного разделителя.',
+  'buffer.integer.not_safe': () => 'Это целое число слишком велико для надёжного сохранения.',
+  'buffer.money.not_amount': () => 'Укажите сумму.',
+  'buffer.money.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('ru', scale, {
+      one: `Используйте не более ${String(scale)} знака после запятой.`,
+      few: `Используйте не более ${String(scale)} знаков после запятой.`,
+      many: `Используйте не более ${String(scale)} знаков после запятой.`,
+      other: `Используйте не более ${String(scale)} знаков после запятой.`,
+    });
+  },
+  'buffer.quantity.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('ru', scale, {
+      one: `Используйте не более ${String(scale)} знака после запятой для количества.`,
+      few: `Используйте не более ${String(scale)} знаков после запятой для количества.`,
+      many: `Используйте не более ${String(scale)} знаков после запятой для количества.`,
+      other: `Используйте не более ${String(scale)} знаков после запятой для количества.`,
+    });
+  },
+  'buffer.percentage.digits': () =>
+    'Для процента используйте только целые цифры, минус в начале необязателен.',
+  'buffer.percentage.no_point': () => 'У процента нет десятичного разделителя.',
+  'buffer.percentage.not_safe': () => 'Этот процент слишком велик для надёжного сохранения.',
+  'buffer.integer.minimum': (params) => `Введите ${String(params?.['minimum'] ?? 0)} или больше.`,
+  'buffer.integer.maximum': (params) => `Введите ${String(params?.['maximum'] ?? 0)} или меньше.`,
+  'buffer.integer.range': (params) =>
+    `Введите от ${String(params?.['minimum'] ?? 0)} до ${String(params?.['maximum'] ?? 0)}.`,
+  // `шаг` alone is the wizard step in this catalogue (`Шаги`, `Шаг 1 из 3`), so the numeric
+  // increment names itself: `приращения`.
+  'buffer.integer.step': (params) =>
+    `Заданный шаг приращения: ${String(params?.['step'] ?? 1)}; введите ответ.`,
+  'buffer.phone.e164': () => 'Укажите международный номер, например +14155550123.',
+  'buffer.date.nonexistent_day': () => 'Такого дня не существует.',
+  'buffer.date.format': () => 'Используйте формат ГГГГ-ММ-ДД.',
+});
+
+/** The Russian unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: 'часы',
+  minutes: 'минуты',
+  seconds: 'секунды',
+});
+
+/** The Russian frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) =>
+    `${label} принимает ${admitted}. Этот файл: ${fileType}.`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label}: ${size}; минимум ${bound}.`
+      : `${label}: ${size}; максимум ${bound}.`,
+});
+
+/**
+ * A captured instant as the short civil reading a Russian signature line states:
+ * `02.09.2026 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'day-dot');
+}
+
+/** The Russian media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('ru', MEDIA_SENTENCES, formatters);
+}
+
+/** The Russian sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined
       ? `${label}: обязательное поле`
@@ -64,7 +148,21 @@ export const ru: SharedFormCopy = {
       : `${label} в строке ${rowName}: ответа пока нет.`,
   rowAdded: (position, total) => `Добавлена строка ${String(position)} из ${String(total)}.`,
   requiredMarker: () => 'обязательно',
-  signed: SIGNED_COPY.ru,
+  signed: (at, covered) => {
+    const parts = ['Подписано'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('ru', covered, {
+          one: `охвачено ${String(covered)} поле`,
+          few: `охвачено ${String(covered)} поля`,
+          many: `охвачено ${String(covered)} полей`,
+          other: `охвачено ${String(covered)} полей`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     // A count of one needs the feminine singular verb and noun; every other category takes
     // `ожидалось` and the counting form the registry selected, so `21 строка` and `22 строки`
@@ -149,7 +247,7 @@ export const ru: SharedFormCopy = {
     `${label}: теперь на позиции ${String(position)} из ${String(total)}.`,
   integerStep: (label, direction) =>
     direction === 'increase' ? `Увеличить: ${label}` : `Уменьшить: ${label}`,
-  durationUnit: (unit) => DURATION_UNIT_LABELS.ru[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => 'Строка адреса 1',
   addressLine2: () => 'Строка адреса 2',
   addressCity: () => 'Город',
@@ -173,7 +271,12 @@ export const ru: SharedFormCopy = {
   positionFailed: () => 'Не удалось получить местоположение.',
   positionInvalidReading: () =>
     'Устройство вернуло координаты вне допустимого диапазона. Укажите координаты ниже.',
-  buffer: (reason, params) => bufferCopy('ru', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => 'Варианты не предлагаются.',
   noMatches: () => 'Ни один вариант не соответствует этому поиску.',
-};
+});
+
+/** The Russian sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}

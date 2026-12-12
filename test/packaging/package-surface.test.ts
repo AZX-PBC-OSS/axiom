@@ -48,8 +48,23 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   ],
   compiler: ['.', './testing'],
   // `./copy` is the nine-locale sentence catalogue both renderers compose, published as its own
-  // door so a Metro or browser bundle that wants it pays for neither React nor a renderer.
-  react: ['.', './copy'],
+  // door so a Metro or browser bundle that wants it pays for neither React nor a renderer. The
+  // mechanics door is the locale-free half, and each `<locale>` door states one language so a
+  // single-locale host never loads the other eight.
+  react: [
+    '.',
+    './copy',
+    './copy/mechanics',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+  ],
   builder: ['.'],
   // The reference web renderer publishes its module and the two stylesheets a host imports.
   // The sheets are assets: no declaration, no `types` condition, and `ASSET_DOORS` names them.
@@ -354,6 +369,18 @@ describe('the packaged manifests', () => {
       // file the door names, so `@azx-pbc/axiom-<package>/package.json` resolves for tooling.
       expect(manifest.exports?.[MANIFEST_DOOR]).toBe('./package.json');
       expect(packedEntries(directory)).toContain('package.json');
+    }
+  });
+
+  it('keeps the React copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('react');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.react);
+
+    for (const door of EXPECTED_DOORS.react) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'react-native', 'browser', 'default']);
     }
   });
 

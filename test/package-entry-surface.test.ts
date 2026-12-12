@@ -25,6 +25,16 @@ import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as reactCopyDoor from '@azx-pbc/axiom-react/copy';
+import * as reactCopyAr from '@azx-pbc/axiom-react/copy/ar';
+import * as reactCopyDe from '@azx-pbc/axiom-react/copy/de';
+import * as reactCopyEn from '@azx-pbc/axiom-react/copy/en';
+import * as reactCopyEs from '@azx-pbc/axiom-react/copy/es';
+import * as reactCopyFr from '@azx-pbc/axiom-react/copy/fr';
+import * as reactCopyIt from '@azx-pbc/axiom-react/copy/it';
+import * as reactCopyMechanics from '@azx-pbc/axiom-react/copy/mechanics';
+import * as reactCopyPt from '@azx-pbc/axiom-react/copy/pt';
+import * as reactCopyRu from '@azx-pbc/axiom-react/copy/ru';
+import * as reactCopyZh from '@azx-pbc/axiom-react/copy/zh';
 import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
   ExplainFieldOptions as ReactExplainFieldOptions,
@@ -274,6 +284,40 @@ const REACT_COPY_EXPORTS = [
   'resolveCopyLocale',
   'sharedFormCopy',
   'signedTimeText',
+] as const;
+
+/** The locale-free half of the catalogue, reviewed as a closed set. */
+const REACT_COPY_MECHANICS_EXPORTS = [
+  'COPY_LOCALES',
+  'countForm',
+  'countedText',
+  'resolveCopyLocale',
+] as const;
+
+/**
+ * The one-language door, reviewed as a closed set.
+ *
+ * Three runtime names, no more: a host that imports one language receives its frozen sentence
+ * table, its media constraint binder and its signature reading. A helper a sentence uses stays a
+ * module member, so the door cannot grow a second way to state the same language.
+ */
+const REACT_LOCALE_COPY_EXPORTS = [
+  'createMediaConstraint',
+  'sharedFormCopy',
+  'signedTimeText',
+] as const;
+
+/** Each published per-locale door beside the language it states, in the manifest's order. */
+const REACT_LOCALE_COPY_DOORS = [
+  ['en', reactCopyEn],
+  ['es', reactCopyEs],
+  ['pt', reactCopyPt],
+  ['fr', reactCopyFr],
+  ['ar', reactCopyAr],
+  ['de', reactCopyDe],
+  ['it', reactCopyIt],
+  ['ru', reactCopyRu],
+  ['zh', reactCopyZh],
 ] as const;
 
 /**
@@ -793,6 +837,42 @@ describe('the react copy door', () => {
 
   it('planted extra export: a helper added to the copy door is reported by name', () => {
     expect(unexpectedNames([...REACT_COPY_EXPORTS, 'slug'], REACT_COPY_EXPORTS)).toEqual(['slug']);
+  });
+});
+
+describe('the react copy mechanics door', () => {
+  it('publishes exactly the locale-free helpers, as the aggregate door does', () => {
+    expect(Object.keys(reactCopyMechanics).sort()).toEqual([...REACT_COPY_MECHANICS_EXPORTS]);
+    expect([...reactCopyMechanics.COPY_LOCALES]).toEqual([...reactCopyDoor.COPY_LOCALES]);
+    // The two doors re-export one binding, so a count cannot be answered two ways.
+    expect(reactCopyMechanics.countForm).toBe(reactCopyDoor.countForm);
+    expect(reactCopyMechanics.countedText).toBe(reactCopyDoor.countedText);
+    expect(reactCopyMechanics.resolveCopyLocale).toBe(reactCopyDoor.resolveCopyLocale);
+  });
+
+  it('resolves the same host tags as the aggregate door', () => {
+    for (const tag of ['PT', 'es_MX', '  de  ', 'zh-Hant', 'ja', '']) {
+      expect(reactCopyMechanics.resolveCopyLocale(tag), tag).toBe(
+        reactCopyDoor.resolveCopyLocale(tag),
+      );
+    }
+  });
+});
+
+describe('the react per-locale copy doors', () => {
+  it.each(REACT_LOCALE_COPY_DOORS)(
+    '%s publishes exactly the three copy members',
+    (_locale, door) => {
+      expect(Object.keys(door).sort()).toEqual([...REACT_LOCALE_COPY_EXPORTS]);
+    },
+  );
+
+  // What each door states, and that it is the aggregate door's own frozen table, is held by
+  // `test/a11y/copy-parity.test.ts`, where every catalogue's sentences are compared.
+  it('planted extra export: a helper added to a locale door is reported by name', () => {
+    expect(
+      unexpectedNames([...REACT_LOCALE_COPY_EXPORTS, 'slug'], REACT_LOCALE_COPY_EXPORTS),
+    ).toEqual(['slug']);
   });
 });
 

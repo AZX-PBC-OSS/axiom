@@ -157,6 +157,8 @@ Passing `onWriteProposed` enables staged writes for configurator workflows. If a
 
 - `@azx-pbc/axiom-react`: the hooks, providers, render helpers, and types listed above.
 - `@azx-pbc/axiom-react/copy`: the nine-locale sentences every renderer states (`COPY_LOCALES`, `CopyLocale`, `resolveCopyLocale`, `sharedFormCopy`, `SharedFormCopy`), plus `createMediaConstraint` and the plural and signature mechanics a renderer's own `display` reads. It imports no React, DOM, or React Native module, and the package root does not re-export it, so a bundle that never states a sentence pays nothing for the catalogue.
+- `@azx-pbc/axiom-react/copy/mechanics`: the locale-free half of that door (`COPY_LOCALES`, `resolveCopyLocale`, `countForm`, `countedText`, `CopyLocale`, `PluralForms`) and no sentence table, for a host that resolves a tag but states one language.
+- One door per language (`./copy/en`, `./copy/es`, `./copy/pt`, `./copy/fr`, `./copy/ar`, `./copy/de`, `./copy/it`, `./copy/ru`, `./copy/zh`): one language's `sharedFormCopy()`, `signedTimeText(iso)` and `createMediaConstraint(formatters)`, plus their types. `sharedFormCopy()` returns the aggregate door's own frozen singleton, so a form that reads both states one sentence, and the module graph reaches no sibling language.
 
 ## Arrays and row keys
 

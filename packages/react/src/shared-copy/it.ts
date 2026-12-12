@@ -1,12 +1,93 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The Italian sentences this catalogue shares with every renderer. */
-export const it: SharedFormCopy = {
+// The three `buffer.decimal.*` sentences name a separator without seeing the parser. Italian
+// writes a comma; if the field accepts only a full stop, this wording misleads.
+/** The Italian words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => 'Usa un solo separatore decimale.',
+  'buffer.decimal.digits': () => 'Usa solo cifre; il segno meno iniziale è facoltativo.',
+  'buffer.decimal.fraction_digits': () => 'Dopo il separatore decimale servono delle cifre.',
+  'buffer.decimal.not_canonical': () =>
+    'Questo numero non può essere salvato esattamente come è stato digitato.',
+  'buffer.integer.digits': () => 'Usa solo cifre senza decimali.',
+  'buffer.integer.no_point': () => 'Un numero intero non ha separatore decimale.',
+  'buffer.integer.not_safe': () =>
+    'Questo numero intero è troppo grande per essere salvato in modo sicuro.',
+  'buffer.money.not_amount': () => 'Inserisci un importo.',
+  'buffer.money.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('it', scale, {
+      one: `Usa al massimo ${String(scale)} decimale.`,
+      other: `Usa al massimo ${String(scale)} decimali.`,
+    });
+  },
+  'buffer.quantity.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('it', scale, {
+      one: `Usa al massimo ${String(scale)} decimale per la quantità.`,
+      other: `Usa al massimo ${String(scale)} decimali per la quantità.`,
+    });
+  },
+  'buffer.percentage.digits': () =>
+    'Usa solo cifre intere per la percentuale, con un segno meno iniziale facoltativo.',
+  'buffer.percentage.no_point': () => 'Una percentuale non ha separatore decimale.',
+  'buffer.percentage.not_safe': () =>
+    'Questa percentuale è troppo grande per essere salvata in modo sicuro.',
+  'buffer.integer.minimum': (params) => `Inserisci ${String(params?.['minimum'] ?? 0)} o più.`,
+  'buffer.integer.maximum': (params) => `Inserisci ${String(params?.['maximum'] ?? 0)} o meno.`,
+  'buffer.integer.range': (params) =>
+    `Inserisci un valore tra ${String(params?.['minimum'] ?? 0)} e ${String(params?.['maximum'] ?? 0)}.`,
+  // `passo` is the wizard step in this catalogue (`Passi`, `Passo 1 di 3`), so the numeric
+  // increment names itself: `incremento`.
+  'buffer.integer.step': (params) =>
+    `L'incremento dichiarato è ${String(params?.['step'] ?? 1)}; digita la risposta.`,
+  'buffer.phone.e164': () => 'Usa un numero internazionale, per esempio +14155550123.',
+  'buffer.date.nonexistent_day': () => 'Quel giorno non esiste.',
+  'buffer.date.format': () => 'Usa il formato AAAA-MM-GG.',
+});
+
+/** The Italian unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: 'ore',
+  minutes: 'minuti',
+  seconds: 'secondi',
+});
+
+/** The Italian frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) => `${label} accetta ${admitted}. Il file è ${fileType}.`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label}: ${size}; il minimo è ${bound}.`
+      : `${label}: ${size}; il massimo è ${bound}.`,
+});
+
+/**
+ * A captured instant as the short civil reading an Italian signature line states:
+ * `02/09/2026 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'day-first');
+}
+
+/** The Italian media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('it', MEDIA_SENTENCES, formatters);
+}
+
+/** The Italian sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined
       ? `${label}: campo obbligatorio`
@@ -55,7 +136,19 @@ export const it: SharedFormCopy = {
       : `${label} in ${rowName} aspetta ancora una risposta.`,
   rowAdded: (position, total) => `Aggiunta la riga ${String(position)} di ${String(total)}.`,
   requiredMarker: () => 'obbligatorio',
-  signed: SIGNED_COPY.it,
+  signed: (at, covered) => {
+    const parts = ['Firmato'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('it', covered, {
+          one: `${String(covered)} campo coperto`,
+          other: `${String(covered)} campi coperti`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     const expectedClause = countForm('it', expected, {
       one: `da ${source} ci si aspettava ${String(expected)} riga`,
@@ -126,7 +219,7 @@ export const it: SharedFormCopy = {
     `${label} è ora in posizione ${String(position)} di ${String(total)}.`,
   integerStep: (label, direction) =>
     direction === 'increase' ? `Aumenta ${label}` : `Riduci ${label}`,
-  durationUnit: (unit) => DURATION_UNIT_LABELS.it[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => 'Indirizzo, riga 1',
   addressLine2: () => 'Indirizzo, riga 2',
   addressCity: () => 'Città',
@@ -152,7 +245,12 @@ export const it: SharedFormCopy = {
   positionFailed: () => 'Non è stato possibile leggere la posizione.',
   positionInvalidReading: () =>
     "Il dispositivo ha restituito una posizione fuori dall'intervallo valido. Inserisci le coordinate qui sotto.",
-  buffer: (reason, params) => bufferCopy('it', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => 'Nessuna opzione disponibile.',
   noMatches: () => 'Nessuna opzione corrisponde a questa ricerca.',
-};
+});
+
+/** The Italian sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}
