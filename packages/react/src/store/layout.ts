@@ -239,20 +239,34 @@ function sameViewValue(left: unknown, right: unknown): boolean {
   return true;
 }
 
+/**
+ * Per-member equality checks covering every key of `LayoutSlice`.
+ *
+ * `satisfies Record<keyof LayoutSlice, ...>` fails typecheck whenever a member is added to or
+ * removed from `LayoutSlice` without updating this table.
+ */
+const LAYOUT_SLICE_EQUALITY = {
+  nodeId: (left, right) => left.nodeId === right.nodeId,
+  kind: (left, right) => left.kind === right.kind,
+  visible: (left, right) => left.visible === right.visible,
+  access: (left, right) => left.access === right.access,
+  text: (left, right) => left.text === right.text,
+  messageKey: (left, right) => left.messageKey === right.messageKey,
+  errorCount: (left, right) => left.errorCount === right.errorCount,
+  hasErrors: (left, right) => left.hasErrors === right.hasErrors,
+  messageParams: (left, right) => sameMessageParams(left.messageParams, right.messageParams),
+  readouts: (left, right) => sameReadouts(left.readouts, right.readouts),
+} satisfies Record<keyof LayoutSlice, (left: LayoutSlice, right: LayoutSlice) => boolean>;
+
+const LAYOUT_SLICE_CHECKS: readonly ((left: LayoutSlice, right: LayoutSlice) => boolean)[] =
+  Object.values(LAYOUT_SLICE_EQUALITY);
+
 /** Whether two slices state the same facts, so an unrelated publish keeps the identity. */
 export function sameLayoutSlice(left: LayoutSlice, right: LayoutSlice): boolean {
-  return (
-    left.nodeId === right.nodeId &&
-    left.kind === right.kind &&
-    left.visible === right.visible &&
-    left.access === right.access &&
-    left.text === right.text &&
-    left.messageKey === right.messageKey &&
-    sameMessageParams(left.messageParams, right.messageParams) &&
-    left.errorCount === right.errorCount &&
-    left.hasErrors === right.hasErrors &&
-    sameReadouts(left.readouts, right.readouts)
-  );
+  for (const same of LAYOUT_SLICE_CHECKS) {
+    if (!same(left, right)) return false;
+  }
+  return true;
 }
 
 function sameMessageParams(

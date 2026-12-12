@@ -58,6 +58,18 @@ describe('the handle’s session operations', () => {
     expect(store.getFieldProps('f_note').value).toBeUndefined();
   });
 
+  it('marks a write that filled an empty binding as a visit', () => {
+    const store = open();
+    // `f_note` opens absent, so the first write is the one that moves its value. A control
+    // blurs; the handle does not, so the write itself has to be the visit it is.
+    expect(store.getFieldProps('f_note').touched).toBe(false);
+
+    expect(store.handle().setValue('f_note', 'typed').outcome).toBe('committed');
+
+    expect(store.getFieldProps('f_note').touched).toBe(true);
+    expect(store.getFormSummary().touchedFields).toEqual(['f_note']);
+  });
+
   it('stages one batch atomically', () => {
     const store = open();
     const handle = store.handle();
@@ -314,6 +326,151 @@ function openBlocked(values: Readonly<Record<string, WireValue>> = {}): FormStor
     'test',
   );
 }
+
+describe('submission deduplication', () => {
+  it('settles a nested submit started by its invalid handler without deadlocking or rerunning', async () => {
+    const store = openBlocked();
+    let invalidCalls = 0;
+    let nestedSettled = false;
+    const onInvalid = async (): Promise<void> => {
+      invalidCalls += 1;
+      await store.handle().handleSubmit(() => undefined, onInvalid);
+      nestedSettled = true;
+    };
+
+    await store.handle().handleSubmit(() => undefined, onInvalid);
+
+    expect(nestedSettled).toBe(true);
+    expect(invalidCalls).toBe(1);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+    });
+  });
+
+  it('settles a nested submit started synchronously by onValid without deadlocking and allows a subsequent submit', async () => {
+    const store = openBlocked({ f_note: 'filled' });
+    let validCalls = 0;
+    let nestedSettled = false;
+    const onValid = async (): Promise<void> => {
+      validCalls += 1;
+      if (validCalls === 1) {
+        await store.handle().handleSubmit(onValid);
+        nestedSettled = true;
+      }
+    };
+
+    await store.handle().handleSubmit(onValid);
+
+    expect(nestedSettled).toBe(true);
+    expect(validCalls).toBe(1);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+
+    await store.handle().handleSubmit(onValid);
+    expect(validCalls).toBe(2);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 2,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+  });
+
+  it('starts a fresh submission when a subscriber calls handleSubmit on the publish that clears isSubmitting', async () => {
+    const store = openBlocked({ f_note: 'filled' });
+    let validCalls = 0;
+    let sawSubmitting = false;
+    let followUp: Promise<void> | undefined;
+
+    const unsubscribe = store.subscribeForm(() => {
+      const { isSubmitting } = store.getFormSummary();
+      if (isSubmitting) {
+        sawSubmitting = true;
+        return;
+      }
+      if (sawSubmitting && followUp === undefined) {
+        followUp = store.handle().handleSubmit(() => {
+          validCalls += 1;
+        });
+      }
+    });
+
+    try {
+      const first = store.handle().handleSubmit(() => {
+        validCalls += 1;
+      });
+      await first;
+      expect(followUp).toBeDefined();
+      expect(followUp).not.toBe(first);
+      await followUp;
+    } finally {
+      unsubscribe();
+    }
+
+    expect(validCalls).toBe(2);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 2,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+  });
+
+  it('starts a fresh submission when a subscriber reacts to isSubmitting clearing on a synchronous export refusal', async () => {
+    const store = new FormStore(
+      {
+        compiled: HOOKS_SCHEMA,
+        initialValues: { ...HOOKS_VALUES, f_note: 'ready', f_signature: WITHHELD_SIGNATURE },
+        access: HOOKS_ACCESS,
+      },
+      'test',
+    );
+    let refusedCalls = 0;
+    let sawSubmitting = false;
+    let retried = false;
+    let followUp: Promise<void> | undefined;
+
+    const submitWithRefusalHandler = (): Promise<void> =>
+      store.handle().handleSubmit(() => undefined, undefined, {
+        onExportRefused: () => {
+          refusedCalls += 1;
+        },
+      });
+
+    const unsubscribe = store.subscribeForm(() => {
+      const { isSubmitting } = store.getFormSummary();
+      if (isSubmitting) {
+        sawSubmitting = true;
+        return;
+      }
+      if (sawSubmitting && !retried) {
+        retried = true;
+        followUp = submitWithRefusalHandler();
+      }
+    });
+
+    try {
+      const first = submitWithRefusalHandler();
+      await first;
+      expect(followUp).toBeDefined();
+      expect(followUp).not.toBe(first);
+      await followUp;
+    } finally {
+      unsubscribe();
+    }
+
+    expect(refusedCalls).toBe(2);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 2,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+      verdictStated: true,
+      verdictSequence: 2,
+    });
+  });
+});
 
 describe('the refused-verdict announcement', () => {
   it('states nothing until a submit is refused, and states each repeated refusal afresh', async () => {

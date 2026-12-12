@@ -93,6 +93,31 @@ describe('a candidate render', () => {
     expect(store.getFormSummary().verdict).not.toBe('SUBMIT');
   });
 
+  it('keeps candidate warnings isolated until commit, then adopts their identity', () => {
+    const store = new FormStore(
+      {
+        compiled: HOOKS_SCHEMA,
+        initialValues: { ...HOOKS_VALUES, f_amount: '0' },
+        access: HOOKS_ACCESS.map((entry) =>
+          entry.fieldId === 'f_name' ? { ...entry, access: 'hidden' as const } : entry,
+        ),
+      },
+      'test',
+    );
+    const committed = store.getWarnings();
+    expect(committed).toEqual([]);
+    const candidate = store.preview({ access: HOOKS_ACCESS });
+
+    const previewed = store.getCandidateWarnings(candidate);
+    expect(previewed.map((warning) => warning.kind === 'validate' && warning.ruleId)).toEqual([
+      'r_name_warn',
+    ]);
+    expect(store.getWarnings()).toBe(committed);
+
+    expect(store.commit(candidate)).toBe(true);
+    expect(store.getWarnings()).toBe(previewed);
+  });
+
   it('keeps the engine’s per-binding snapshot across a sibling write', () => {
     const store = open();
     const handle = store.handle();

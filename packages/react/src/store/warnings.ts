@@ -188,6 +188,143 @@ function isWarningTargetVisible(
   return fields.some((ref) => index.field(ref.fieldId)?.visible !== false);
 }
 
+/**
+ * Reads the committed session's warnings.
+ *
+ * A channel asks for them only when it must: a subscribe with a list already published, and a
+ * publish with no listener, derive nothing.
+ */
+export type CommittedWarningsReader = () => readonly FormWarning[];
+
+/** One derived warning list, under the form and presentation that stated it. */
+interface WarningCache {
+  readonly form: SessionFormState;
+  readonly presentation: SessionPresentation;
+  readonly warnings: readonly FormWarning[];
+}
+
+/** A candidate's derived list, under the candidate render that owns it. */
+interface CandidateWarningCache extends WarningCache {
+  readonly owner: CandidateRenderOwner;
+}
+
+/**
+ * The identity of one candidate render, as the warnings channel keys its cache by.
+ *
+ * Only the identity is read: the channel states no member of the candidate, which is what keeps
+ * this module clear of the store's candidate shape. An abandoned render's identity is simply
+ * never adopted.
+ */
+type CandidateRenderOwner = object;
+
+/**
+ * The change-only warnings channel of one session.
+ *
+ * A read derives from one `(form, presentation)` pair, a candidate keeps its own derivation until
+ * a commit adopts it, and a listener hears a publish only when the committed list moved. The
+ * published list outlives a reset on purpose: re-deriving an equal list after a reset must not
+ * notify a live region about warnings that did not change.
+ */
+export interface WarningsChannel {
+  /**
+   * The visible non-blocking warnings one form and presentation state, without sealing the report.
+   *
+   * `byId` is the declaration index the caller already holds. `owner` names the candidate render
+   * a read answers for; when it is omitted the read answers for committed state.
+   */
+  read(
+    form: SessionFormState,
+    presentation: SessionPresentation,
+    byId: ReadonlyMap<string, FormFieldState>,
+    owner?: CandidateRenderOwner,
+  ): readonly FormWarning[];
+  /**
+   * Adopts the list a committed candidate derived, so committed reads keep its identity.
+   *
+   * A candidate whose render was abandoned never commits, so its cache is simply never adopted.
+   */
+  adoptCandidate(owner: CandidateRenderOwner): void;
+  /** Registers `listener` on the change-only channel; the release is idempotent. */
+  subscribe(listener: () => void, readCommitted: CommittedWarningsReader): () => void;
+  /** Notifies every listener when committed warnings moved since the last publish. */
+  publish(readCommitted: CommittedWarningsReader): void;
+  /**
+   * Drops the committed and candidate derivation caches.
+   *
+   * The published list and the subscriptions survive: the next read re-derives committed state,
+   * and a list it states unchanged is the very identity a listener already has.
+   */
+  clearDerived(): void;
+}
+
+/** Opens the warnings channel of one session. */
+export function createWarningsChannel(): WarningsChannel {
+  const subscriptions = new Set<() => void>();
+  let published: readonly FormWarning[] | undefined;
+  let committedCache: WarningCache | undefined;
+  let candidateCache: CandidateWarningCache | undefined;
+
+  function read(
+    form: SessionFormState,
+    presentation: SessionPresentation,
+    byId: ReadonlyMap<string, FormFieldState>,
+    owner?: CandidateRenderOwner,
+  ): readonly FormWarning[] {
+    const cached: WarningCache | undefined =
+      owner === undefined
+        ? committedCache
+        : candidateCache?.owner === owner
+          ? candidateCache
+          : undefined;
+    if (cached !== undefined && cached.form === form && cached.presentation === presentation) {
+      return cached.warnings;
+    }
+    const built = deriveFormWarnings(form, presentation, byId);
+    const previous =
+      cached?.warnings ?? (owner === undefined ? published : committedCache?.warnings);
+    const warnings = previous !== undefined && sameFormWarnings(previous, built) ? previous : built;
+    if (owner === undefined) {
+      committedCache = { form, presentation, warnings };
+    } else {
+      candidateCache = { owner, form, presentation, warnings };
+    }
+    return warnings;
+  }
+
+  function adoptCandidate(owner: CandidateRenderOwner): void {
+    if (candidateCache?.owner !== owner) return;
+    committedCache = {
+      form: candidateCache.form,
+      presentation: candidateCache.presentation,
+      warnings: candidateCache.warnings,
+    };
+    candidateCache = undefined;
+  }
+
+  function subscribe(listener: () => void, readCommitted: CommittedWarningsReader): () => void {
+    if (subscriptions.size === 0 && published === undefined) published = readCommitted();
+    subscriptions.add(listener);
+    return (): void => {
+      subscriptions.delete(listener);
+    };
+  }
+
+  function publish(readCommitted: CommittedWarningsReader): void {
+    if (subscriptions.size === 0) return;
+    const warnings = readCommitted();
+    if (published === warnings) return;
+    published = warnings;
+    for (const listener of [...subscriptions]) listener();
+  }
+
+  function clearDerived(): void {
+    committedCache = undefined;
+    candidateCache = undefined;
+  }
+
+  return { read, adoptCandidate, subscribe, publish, clearDerived };
+}
+
 /** Whether two warning lists state the exact same warnings, so unchanged publishes reuse identity. */
 export function sameFormWarnings(
   left: readonly FormWarning[],

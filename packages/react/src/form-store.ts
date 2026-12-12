@@ -4,14 +4,12 @@ import {
   checkWrite,
   createCancellationPort,
   rowKeyToken,
-  sameWireValue,
   toAccessOverlay,
   toContextRootKey,
   toWireValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
-  CompiledSchema,
   EngineFieldDeps,
   EngineFieldState,
   EngineOperation,
@@ -20,7 +18,6 @@ import type {
   ExplainFieldOptions,
   FieldRef,
   FormBlocker,
-  FormFieldState,
   IdFactory,
   LastPass,
   LayoutNodeView,
@@ -35,41 +32,47 @@ import type {
 import type { FieldError } from './field-error.js';
 import type { FieldProps, PublishedFieldProps } from './field-props.js';
 import { bindingKey, bindingRef } from './store/bindings.js';
-import type { BindingWriters, DisplayOptions, MaskedDisplay } from './store/derive.js';
-import { sameFieldErrors } from './store/derive.js';
+import { createSessionChrome } from './store/chrome.js';
+import type { SessionChrome } from './store/chrome.js';
+import type { BindingWriters, DisplayOptions } from './store/derive.js';
+import { sameDisplay, sameFieldErrors } from './store/derive.js';
 import { fieldFacts, fieldFactsOf, validateInitialValues } from './store/fields.js';
 import type { FieldFacts } from './store/fields.js';
-import { bindingErrors } from './store/errors.js';
 import { buildFormSummary, sameFormSummary } from './store/form-channel.js';
 import type { FormSummary } from './store/form-channel.js';
 import type { MissingMessageArgumentHandler } from './store/messages.js';
-import { deriveFormWarnings, sameFormWarnings } from './store/warnings.js';
-import type { FormWarning } from './store/warnings.js';
-import { DEFAULT_POLICY, errorKey, incompleteRulesOf, sameIdSet } from './store/visibility.js';
-import type { BindingVisibility } from './store/visibility.js';
+import { createWarningsChannel } from './store/warnings.js';
+import type { CommittedWarningsReader, FormWarning, WarningsChannel } from './store/warnings.js';
+import { DEFAULT_POLICY, createVisibilityMemo, reconcileReveal } from './store/visibility.js';
+import type { VisibilityMemo } from './store/visibility.js';
 import { isWireArray } from './store/wire-value.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionInputs } from './store/inputs.js';
 import {
+  contextRootDeclaration,
+  contextRootValue,
   evaluationInputOf,
+  foldCommittedInputs,
+  installedEnv,
   resolveSessionInputs,
   sameInputs,
   sameOverrides,
 } from './store/inputs.js';
-import { gateViewOf, sameGateView } from './store/gates.js';
 import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
-import { foldRowTransitions, rowKeysIn, sealedArrayIds } from './store/row-renames.js';
-import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
 import {
-  findLayoutNode,
-  findLayoutSection,
-  layoutSliceOf,
-  sameLayoutSlice,
-  sameLayoutViews,
-} from './store/layout.js';
+  arrayDeclarationsOf,
+  bindingMoves,
+  foldRowTransitions,
+  groupRenames,
+  membersByArrayOf,
+  migrateSet,
+  rowKeysIn,
+  sealedArrayIds,
+} from './store/row-renames.js';
+import type { ArrayDeclaration, RowTransitions } from './store/row-renames.js';
 import type { LayoutSlice } from './store/layout.js';
-import { createFormStateIndex, fieldsByIdOf } from './store/form-state-index.js';
+import { createFormStateIndex } from './store/form-state-index.js';
 import type { FormStateIndex } from './store/form-state-index.js';
 import { createOptionLifecycle } from './store/option-lifecycle.js';
 import type { OptionLifecycle } from './store/option-lifecycle.js';
@@ -78,17 +81,26 @@ import type { OptionBasis, OptionControls, OptionPageState } from './store/optio
 import { ArraySubscriptions, FieldSubscriptions } from './store/publish.js';
 import type { PublishTrace } from './store/publish.js';
 import {
+  createProposalLedger,
   editedBinding,
+  isRecordOperation,
   isStructuralOperation,
   isUserEdit,
   offersAlternatives,
   userWriteRefs,
 } from './store/proposals.js';
-import type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals.js';
-import { FieldSnapshots, ValueSnapshots } from './store/snapshots.js';
+import type {
+  Proposal,
+  ProposalLedger,
+  ProposalRefusal,
+  WriteProposal,
+} from './store/proposals.js';
+import { FieldSnapshots, ValueSnapshots, sameValueState } from './store/snapshots.js';
+import { createSubmissionLifecycle, failingBindingsOf } from './store/submit.js';
+import type { SubmissionAttempt, SubmissionLifecycle, SubmissionState } from './store/submit.js';
 import { heldValuesOf, SessionView } from './store/view.js';
 import { declarationFor, itemDeclarationFor, RowBound, writeRefusalError } from './store/writes.js';
-import { compiledPresentation, previewPresentation, sessionSourceOf } from './session-source.js';
+import { sessionSourceOf } from './session-source.js';
 import type { SessionMount, SessionPresentation, SessionSource } from './session-source.js';
 import type {
   SessionCandidate,
@@ -98,7 +110,6 @@ import type {
   SessionFormState,
   SessionReport,
 } from './session-engine.js';
-import type { PreviewFormSource } from './preview.js';
 import type { ValueDisplay } from './render/value-text.js';
 
 export type { FieldProps, PublishedFieldProps } from './field-props.js';
@@ -147,13 +158,24 @@ export interface FormHandle {
   /**
    * Submits the form: validates committed state and either exports or reports.
    *
-   * A call already in flight is returned to the second caller rather than posted twice: two
-   * `handleSubmit` calls before the first settles share one promise, one `onValid` run and the
-   * options of the call that started it.
+   * External concurrent `handleSubmit` calls while a submission is in flight
+   * (`isSubmitting === true`) share the active attempt's promise, one `onValid` run, and the
+   * options of the call that started it. A synchronous re-entrant call from inside the active
+   * attempt settles immediately without starting a second run; handlers should not await
+   * `handleSubmit` asynchronously after yielding, as external callers share the active attempt's
+   * promise. Once the attempt finishes and releases its slot before the final publish
+   * (`isSubmitting` becomes `false`), a `handleSubmit` triggered from that settling publish (for
+   * example, inside `onPublish`) starts a fresh attempt rather than joining the completed one.
+   *
+   * If `reset()` or unmount invalidates an in-flight attempt before export or handlers complete,
+   * the invalidated attempt's promise settles cleanly without running export or handlers. Check
+   * submission outcome (such as `isSubmitSuccessful`) rather than treating resolution alone as
+   * proof that `onValid` ran.
+   *
    * A valid submit exports the writable projection (exactly the values the principal may
    * write, which is the body the accept door expects) and hands it to `onValid`; an invalid
    * one touches only the bindings that block, and reports them to `onInvalid`. Either way
-   * `isSubmitting` is cleared when the call settles, unless the provider has unmounted.
+   * `isSubmitting` is cleared when the call settles, resets, or unmounts.
    *
    * The two failure lists divide the work: `errors` holds the binding-linked failures a
    * control paints (a rule failure, a missing required value, a cardinality refusal, an
@@ -380,24 +402,11 @@ interface CommittedWrite {
 }
 interface SummaryCache {
   readonly form: SessionFormState;
-  readonly submitCount: number;
-  readonly isSubmitting: boolean;
-  /** Whether the last settled submission called `onValid` and it returned without throwing. */
-  readonly submitSucceeded: boolean;
-  /** Whether the session is announcing a refused submit, and how many it has stated. */
-  readonly verdictStated: boolean;
-  readonly verdictSequence: number;
+  /** The submission facts the cached summary states, compared by identity. */
+  readonly submission: SubmissionState;
   readonly epoch: number;
   readonly pendingProposal: WriteProposal | undefined;
   readonly summary: FormSummary;
-}
-
-/** One binding's memoised visibility answer and the facts it was derived from. */
-interface VisibilityEntry {
-  readonly state: EngineFieldState;
-  readonly incompleteRules: ReadonlySet<string>;
-  readonly revealedErrors: ReadonlySet<string>;
-  readonly visibility: BindingVisibility;
 }
 
 /**
@@ -433,7 +442,12 @@ export class FormStore {
   /** Last published effective visibility per subscribed binding key, so only flips notify. */
   private readonly publishedVisible = new Map<string, boolean>();
   private readonly formSubscriptions = new Set<() => void>();
-  private readonly warningSubscriptions = new Set<() => void>();
+  /** The presentation-keyed chrome channel: words, layout, gates and the layout subscriptions. */
+  private readonly chrome: SessionChrome;
+  /** The change-only warnings channel and the caches behind it. */
+  private readonly warningsChannel: WarningsChannel;
+  /** Reads the committed session's warnings, for the channel's subscribe and publish. */
+  private readonly committedWarnings: CommittedWarningsReader = () => this.warningsOf(this.session);
   private readonly snapshots = new FieldSnapshots();
   private readonly watched = new ValueSnapshots();
   private readonly writers = new RowBound<BindingWriters>();
@@ -442,41 +456,11 @@ export class FormStore {
   private readonly arrayWriters = new ArrayWriters();
   private readonly optionPages: OptionPages;
   private readonly optionLifecycle: OptionLifecycle;
-  /**
-   * The last chrome pass one committed state and one presentation evaluated.
-   *
-   * Two identities, not one: a locale switch keeps the engine and its derived state while it
-   * replaces the words and the layout apology, so a cache keyed by the form alone would repaint
-   * the chrome in the language the session just stopped showing.
-   */
-  private layoutCache:
-    | {
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly views: readonly LayoutNodeView[];
-      }
-    | undefined;
-  /** The declaration index shared by reads of one form, keyed by that form's identity. */
-  private fieldIndex:
-    | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
-    | undefined;
-  /**
-   * One slice per layout node and section id, per presentation the session has painted with.
-   *
-   * The keys are artifact identifiers, so the map is bounded by the artifact's chrome rather than
-   * by a session; the group is the one presentation whose words those slices state, so a locale
-   * switch starts a fresh group instead of reusing text the session no longer shows.
-   */
-  private sliceMemo: {
-    readonly presentation: SessionPresentation;
-    readonly slices: Map<string, LayoutSlice>;
-  };
-  /** One view per declared gate id: bounded by the artifact, like `sliceMemo`. */
-  private readonly gateMemo = new Map<string, GateView>();
-  private readonly layoutSubscriptions = new Set<() => void>();
   private readonly view = new SessionView();
-  /** One structurally-shared visibility answer per binding, so unchanged facts keep its identity. */
-  private readonly visibilityMemo = new Map<string, VisibilityEntry>();
+  /** Every binding's structurally-shared visibility answer, owned by its own memo. */
+  private readonly visibility: VisibilityMemo;
+  /** The submission state machine: counters, the refusal sequence and the in-flight attempt. */
+  private readonly submission: SubmissionLifecycle;
   /** The non-throwing write callbacks of each binding, built beside `writers` so both stay stable. */
   private readonly attemptWriters = new RowBound<TryBindingWriters>();
   /**
@@ -490,13 +474,6 @@ export class FormStore {
   /** The last paint list each binding stated, reused while the same failures hold. */
   private readonly announceMemo = new Map<string, readonly FieldError[]>();
   private session: Session;
-  /** The presentation derived for one mount object, so a repeated render reuses its identity. */
-  private presentationMemo:
-    | {
-        readonly mount: CompiledSchema | PreviewFormSource;
-        readonly presentation: SessionPresentation;
-      }
-    | undefined;
   private previewed: FormCandidate | undefined;
   /** The unresolved inputs `previewed` was derived from, so StrictMode replays reuse it. */
   private previewedBaseInputs: SessionInputs | undefined;
@@ -519,34 +496,8 @@ export class FormStore {
   /** Inputs an event handler installed, which stay in force while the props name none. */
   private imperativeContext: Readonly<Record<string, unknown>> | undefined;
   private imperativeEnv: EvaluationEnv | undefined;
-  private submitCount = 0;
-  private isSubmitting = false;
-  /** Whether the last settled submission reached `onValid` and it returned without throwing. */
-  private submitSucceeded = false;
-  /** Whether a refused submit is still being announced, and the monotonic count behind it. */
-  private verdictStated = false;
-  private verdictSequence = 0;
-  /** High-water mark of refused-verdict sequences already claimed by a live region; survives reset. */
-  private claimedVerdictSequence = 0;
-  private inFlight: Promise<void> | null = null;
   private mounted = true;
   private published: FormSummary | undefined;
-  private publishedWarnings: readonly FormWarning[] | undefined;
-  private warningsCache:
-    | {
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly warnings: readonly FormWarning[];
-      }
-    | undefined;
-  private candidateWarningsCache:
-    | {
-        readonly owner: FormCandidate;
-        readonly form: SessionFormState;
-        readonly presentation: SessionPresentation;
-        readonly warnings: readonly FormWarning[];
-      }
-    | undefined;
   private summary: SummaryCache | undefined;
   private candidateSummary:
     | { readonly owner: FormCandidate; readonly cache: SummaryCache }
@@ -570,32 +521,14 @@ export class FormStore {
    */
   private writeInterceptor: ((proposal: WriteProposal) => void) | undefined;
   /**
-   * The one staged write the host is confirming, and the order that says which is newest.
+   * The one staged write the host is confirming, its order, and the provenance it carries.
    *
    * A session stages at most one write: a newer qualifying write replaces the pending one, so a
-   * host never holds two proposals it could apply in either order. `nextProposalSequence` keeps
-   * counting after a proposal is cleared, so an older staged proposal is still refused once the
-   * newer one has been applied.
+   * host never holds two proposals it could apply in either order. The ledger keeps counting
+   * after a proposal is cleared, so an older staged proposal is still refused once the newer one
+   * has been applied.
    */
-  private pendingProposal: WriteProposal | undefined;
-  private nextProposalSequence = 0;
-  /**
-   * The candidates a host declined while they were the pending confirmation.
-   *
-   * Cleared pending state alone cannot answer "was this write cancelled": the engine still holds
-   * the derived candidate, so a sequence that outlived its confirmation would otherwise look
-   * committable. A declined candidate is never applied, and the weak set lets it go with the
-   * proposal the host stopped holding.
-   */
-  private readonly declinedCandidates = new WeakSet<SessionCandidate>();
-  /**
-   * The high-level user writes behind a staged candidate.
-   *
-   * Replacing an assigned array becomes remove/append operations, but its direct control write
-   * marks the container. The candidate key carries that fact through a reconstructed public
-   * wrapper without letting wrapper metadata describe a different change set.
-   */
-  private readonly proposalUserWrites = new WeakMap<SessionCandidate, readonly FieldRef[]>();
+  private readonly proposals: ProposalLedger;
   /**
    * The bindings the user has written in this session, by binding key.
    *
@@ -626,15 +559,23 @@ export class FormStore {
   constructor(config: FormStoreConfig, idPrefix: string) {
     this.idPrefix = idPrefix;
     this.source = sessionSourceOf(config);
+    this.facts = fieldFacts(this.source.fields);
+    this.chrome = createSessionChrome({ source: this.source, facts: this.facts });
+    this.warningsChannel = createWarningsChannel();
+    this.proposals = createProposalLedger();
     // One derivation for the opening, memoised for the mount it names: the first render hands
     // back this same presentation, so the session adopts nothing and publishes nothing until the
     // host actually recompiles its draft.
-    const presentation = this.presentationOf(config);
-    this.sliceMemo = { presentation, slices: new Map() };
-    this.facts = fieldFacts(this.source.fields);
+    const presentation = this.chrome.presentationOf(config);
     this.arrayDeclarations = arrayDeclarationsOf(this.facts);
     this.membersByArray = membersByArrayOf(this.facts);
     this.ruleReads = this.source.ruleReads;
+    this.visibility = createVisibilityMemo({
+      facts: this.facts,
+      ruleReads: this.ruleReads,
+      isAnswered: (key) => this.view.isAnswered(key),
+    });
+    this.submission = createSubmissionLifecycle();
     this.hostOverrides = config;
     this.optionPages = new OptionPages(
       config.optionSources ?? {},
@@ -778,13 +719,7 @@ export class FormStore {
 
   /** Registers `listener` on the change-only warnings channel; the returned release is idempotent. */
   subscribeWarnings(listener: () => void): () => void {
-    if (this.warningSubscriptions.size === 0 && this.publishedWarnings === undefined) {
-      this.publishedWarnings = this.warningsOf(this.session);
-    }
-    this.warningSubscriptions.add(listener);
-    return (): void => {
-      this.warningSubscriptions.delete(listener);
-    };
+    return this.warningsChannel.subscribe(listener, this.committedWarnings);
   }
 
   /**
@@ -794,9 +729,7 @@ export class FormStore {
    * advancing the high-water mark without publishing. Survives `reset()`, matching `verdictSequence`.
    */
   claimVerdictAnnouncement(sequence: number): boolean {
-    if (!Number.isSafeInteger(sequence) || sequence <= this.claimedVerdictSequence) return false;
-    this.claimedVerdictSequence = sequence;
-    return true;
+    return this.submission.claimVerdictAnnouncement(sequence);
   }
 
   /** The form-level summary as one candidate derived it. */
@@ -897,7 +830,8 @@ export class FormStore {
   ): FormCandidate {
     const baseInputs = this.effective(overrides);
     const shown = display ?? this.session.display;
-    const painted = mount === undefined ? this.session.presentation : this.presentationOf(mount);
+    const painted =
+      mount === undefined ? this.session.presentation : this.chrome.presentationOf(mount);
     if (
       this.previewed !== undefined &&
       this.previewedBaseInputs !== undefined &&
@@ -976,17 +910,10 @@ export class FormStore {
       // A summary derived before a write staged a proposal states no pending proposal; adopting
       // it would hide the confirmation the host must answer. Leave the committed summary unset so
       // the next read rebuilds it from the proposal the session now holds.
-      this.summary = cache.pendingProposal === this.pendingProposal ? cache : undefined;
+      this.summary = cache.pendingProposal === this.proposals.pending() ? cache : undefined;
       this.candidateSummary = undefined;
     }
-    if (this.candidateWarningsCache?.owner === candidate) {
-      this.warningsCache = {
-        form: this.candidateWarningsCache.form,
-        presentation: this.candidateWarningsCache.presentation,
-        warnings: this.candidateWarningsCache.warnings,
-      };
-      this.candidateWarningsCache = undefined;
-    }
+    this.warningsChannel.adoptCandidate(candidate);
     const committedEngine = candidate.engine;
     const committedInputs =
       candidate.engine !== previousEngine
@@ -997,9 +924,9 @@ export class FormStore {
       !sameInputs(committedInputs, previousInputs) ||
       !sameDisplay(candidate.display, this.session.display) ||
       candidate.presentation !== this.session.presentation;
-    // Both chrome caches are keyed by the presentation they state, so a locale switch is a miss
-    // rather than a stale hit: the render that derived this candidate already painted through
-    // its own presentation, and the next reader finds that entry or rebuilds it.
+    // `chrome.layoutViews` keys its pass on `(form, presentation, env)`, so a locale switch
+    // re-evaluates layout chrome rather than returning a stale pass, while the flat slice memo
+    // reuses equal slices across presentations by structural equality (`sameLayoutSlice`).
     this.session = {
       engine: committedEngine,
       inputs: committedInputs,
@@ -1092,7 +1019,7 @@ export class FormStore {
     });
     this.publishForm();
     this.publishWarnings();
-    for (const listener of [...this.layoutSubscriptions]) listener();
+    this.chrome.publishLayout();
     this.publishOptionBasis();
     // The counts belong to the pass this publish delivered. A publish that ran no pass — a
     // blur, a summary-only change, a reconfigure — reports none rather than repeating the
@@ -1117,6 +1044,12 @@ export class FormStore {
    *
    * A summary-only notification is not a publish: `publishForm` states the changed summary on
    * the form channel alone, so a staged-write confirmation is announced there rather than here.
+   *
+   * During `handleSubmit`, the opening publish runs while `isSubmitting` is `true` (so calling
+   * `reset()` there invalidates the attempt before export or handlers run, settling its promise
+   * cleanly). The settling publish runs after the attempt releases its slot (`isSubmitting`
+   * becomes `false`), so calling `handleSubmit` from that callback starts a fresh attempt rather
+   * than joining the completed one.
    */
   observePublishes(
     listener: ((trace: PublishTrace, handle: FormHandle) => void) | undefined,
@@ -1221,12 +1154,9 @@ export class FormStore {
     // typed a `write_only` value belong to the session that opened before this one.
     this.userWrites.clear();
     this.clearCaches();
-    this.submitCount = 0;
-    this.isSubmitting = false;
-    this.submitSucceeded = false;
     // The record a refusal was about is gone, so the announcement is too. The sequence keeps
     // counting: the next refused submit of the new record must still read as a fresh one.
-    this.verdictStated = false;
+    this.submission.reset();
     this.retirePending();
     this.previewed = undefined;
     this.previewedBaseInputs = undefined;
@@ -1250,14 +1180,10 @@ export class FormStore {
     this.attemptWriters.clear();
     this.announceMemo.clear();
     this.arrays.clear();
-    this.visibilityMemo.clear();
+    this.visibility.clear();
     this.publishedVisible.clear();
-    this.sliceMemo.slices.clear();
-    this.gateMemo.clear();
-    this.layoutCache = undefined;
-    this.fieldIndex = undefined;
-    this.warningsCache = undefined;
-    this.candidateWarningsCache = undefined;
+    this.chrome.clearDerived();
+    this.warningsChannel.clearDerived();
   }
 
   /** The stable write callback for one binding; the same function on every call. */
@@ -1423,43 +1349,17 @@ export class FormStore {
 
   /** The layout chrome committed state renders, or the candidate's when it is current. */
   layoutViews(candidate: FormCandidate | undefined): readonly LayoutNodeView[] {
-    const session = this.sessionFor(candidate);
-    const form = session.engine.getFormState();
-    if (this.layoutCache?.form === form && this.layoutCache.presentation === session.presentation)
-      return this.layoutCache.views;
-    const input = evaluationInputOf(
-      session.inputs,
-      session.engine.values(),
-      session.engine.sessionWrites(),
-    );
-    const views = session.presentation.evaluateLayout(input, session.inputs.env);
-    const previous = this.layoutCache?.views;
-    // An edit that moves no chrome keeps the array a `useLayout` consumer already rendered.
-    const chosen = previous !== undefined && sameLayoutViews(previous, views) ? previous : views;
-    this.layoutCache = { form, presentation: session.presentation, views: chosen };
-    return chosen;
+    return this.chrome.layoutViews(this.sessionFor(candidate));
   }
 
   /** One layout node's slice, by the node id the artifact states. */
   layoutNode(candidate: FormCandidate | undefined, nodeId: string): LayoutSlice {
-    const node = findLayoutNode(this.layoutViews(candidate), nodeId);
-    if (node === undefined) {
-      throw new Error(
-        `@azx-pbc/axiom-react: layout node ${JSON.stringify(nodeId)} is not declared by schema ${this.source.schemaId}`,
-      );
-    }
-    return this.layoutSliceOf(candidate, `node\u0000${nodeId}`, node);
+    return this.chrome.layoutNode(this.sessionFor(candidate), nodeId);
   }
 
   /** One layout section's slice, by the anchor its `sectionId` states. */
   layoutSection(candidate: FormCandidate | undefined, sectionId: string): LayoutSlice {
-    const node = findLayoutSection(this.layoutViews(candidate), sectionId);
-    if (node === undefined) {
-      throw new Error(
-        `@azx-pbc/axiom-react: layout section ${JSON.stringify(sectionId)} is not declared by schema ${this.source.schemaId}`,
-      );
-    }
-    return this.layoutSliceOf(candidate, `section\u0000${sectionId}`, node);
+    return this.chrome.layoutSection(this.sessionFor(candidate), sectionId);
   }
 
   /**
@@ -1471,31 +1371,17 @@ export class FormStore {
    * keeps the shared cursor off a page no move can leave.
    */
   declaresStep(stepId: string | undefined): boolean {
-    if (stepId === undefined) return false;
-    return this.layoutViews(undefined).some(
-      (node) => node.kind === 'wizard' && node.children.some((step) => step.stepId === stepId),
-    );
+    return this.chrome.declaresStep(this.session, stepId);
   }
 
   /** One gate's state: the named one, or the artifact's primary gate when none is named. */
   gateView(candidate: FormCandidate | undefined, gateId: string | undefined): GateView | undefined {
-    const named = gateId ?? this.source.primaryGateId;
-    if (named === undefined) return undefined;
-    const form = this.sessionFor(candidate).engine.getFormState();
-    const next = gateViewOf(this.source, form, gateId);
-    if (next === undefined) return undefined;
-    const previous = this.gateMemo.get(named);
-    if (previous !== undefined && sameGateView(previous, next)) return previous;
-    this.gateMemo.set(named, next);
-    return next;
+    return this.chrome.gateView(this.sessionFor(candidate), gateId);
   }
 
   /** Registers a listener for every publish that may move chrome; the release is idempotent. */
   subscribeLayout(listener: () => void): () => void {
-    this.layoutSubscriptions.add(listener);
-    return (): void => {
-      this.layoutSubscriptions.delete(listener);
-    };
+    return this.chrome.subscribeLayout(listener);
   }
 
   /**
@@ -1539,7 +1425,7 @@ export class FormStore {
     engine: SessionEngine,
     fieldId: string,
   ): readonly (string | number)[] | undefined {
-    return this.fieldsById(engine.getFormState()).get(fieldId)?.addressableRows;
+    return this.chrome.fieldsById(engine.getFormState()).get(fieldId)?.addressableRows;
   }
 
   /**
@@ -1577,7 +1463,7 @@ export class FormStore {
     // The rows a refusal was about may have moved or gone, so every refusal is stale now, and
     // so is the verdict a refused submit stated: the shape the sentence described has changed.
     this.view.clearRefusals();
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
     this.snapshotChanged();
@@ -1599,71 +1485,6 @@ export class FormStore {
     // A replaced list moved or removed the rows a refusal was about.
     this.view.clearRefusals();
     this.snapshotChanged();
-  }
-
-  /**
-   * The presentation one mount states, derived once per mount object.
-   *
-   * A host recompiles its draft for another request and hands over a new handle: the words and
-   * the layout apology are that handle's, while the behaviour `sameMount` checked is unchanged.
-   * Deriving per handle rather than per render keeps the answer identity-stable, so a render that
-   * names the same handle again adopts nothing and publishes nothing.
-   */
-  private presentationOf(mount: SessionMount): SessionPresentation {
-    const key = 'preview' in mount ? mount.preview : mount.compiled;
-    if (this.presentationMemo?.mount === key) return this.presentationMemo.presentation;
-    const presentation =
-      'preview' in mount
-        ? previewPresentation(mount.preview)
-        : compiledPresentation(mount.compiled);
-    this.presentationMemo = { mount: key, presentation };
-    return presentation;
-  }
-
-  /** The slice map one presentation paints into, replaced when the session starts painting anew. */
-  private slicesFor(presentation: SessionPresentation): Map<string, LayoutSlice> {
-    if (this.sliceMemo.presentation === presentation) return this.sliceMemo.slices;
-    this.sliceMemo = { presentation, slices: new Map() };
-    return this.sliceMemo.slices;
-  }
-
-  /** One node's slice, reusing the previous object while every fact it states holds. */
-  private layoutSliceOf(
-    candidate: FormCandidate | undefined,
-    key: string,
-    node: LayoutNodeView,
-  ): LayoutSlice {
-    const session = this.sessionFor(candidate);
-    const form = session.engine.getFormState();
-    const next = layoutSliceOf(
-      node,
-      session.presentation,
-      session.engine,
-      form,
-      this.facts,
-      this.fieldsById(form),
-      session.display.onMissingArgument,
-    );
-    const slices = this.slicesFor(session.presentation);
-    const previous = slices.get(key);
-    if (previous !== undefined && sameLayoutSlice(previous, next)) return previous;
-    slices.set(key, next);
-    return next;
-  }
-
-  /**
-   * The declaration list indexed by field, shared by every read one publish makes of its form.
-   *
-   * A slice needs the `SessionFormState` entry of each field it places and an array view needs
-   * the rows its container addresses, so indexing once per form keeps a host that reads many of
-   * them from paying one pass per read.
-   */
-  private fieldsById(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
-    const cached = this.fieldIndex;
-    if (cached !== undefined && cached.form === form) return cached.byId;
-    const byId = fieldsByIdOf(form);
-    this.fieldIndex = { form, byId };
-    return byId;
   }
 
   /** The session a read answers from: the candidate while it is current, else committed state. */
@@ -1797,33 +1618,31 @@ export class FormStore {
   unmount(): void {
     this.mounted = false;
     // A session that is gone has no confirmation left to answer, and a stored proposal would
-    // keep a candidate and its report alive for the lifetime of the object. Mark the retired
-    // candidate declined so a host still holding it from `onWriteProposed` cannot commit it
-    // after teardown.
-    if (this.pendingProposal !== undefined) {
-      this.declinedCandidates.add(this.pendingProposal.candidate);
-    }
-    this.retirePending();
+    // keep a candidate and its report alive for the lifetime of the object. The ledger marks the
+    // retired candidate declined so a host still holding it from `onWriteProposed` cannot commit
+    // it after teardown.
+    if (this.proposals.abandon()) this.summary = undefined;
+    if (this.submission.abandon()) this.summary = undefined;
     this.optionPages.unmount();
   }
 
   private applyContext(root: string, value: WireValue): EngineOutcome {
     const outcome = this.session.engine.setContext(root, value);
     if (outcome.outcome === 'committed') {
-      const name = toContextRootKey(root);
-      const declaration = this.source.contextRoots?.find(
-        (entry) => toContextRootKey(entry.path) === name,
-      );
-      if (declaration === undefined) {
-        throw new AxiomError('ENGINE_ERROR', 'a committed context root has no declaration', name);
+      const declared = contextRootDeclaration(this.source.contextRoots, root);
+      if (declared === undefined) {
+        throw new AxiomError(
+          'ENGINE_ERROR',
+          'a committed context root has no declaration',
+          toContextRootKey(root),
+        );
       }
       // The engine owns its committed copy; the input carried into a later re-open needs its own
       // canonical copy too, or a caller mutating the original would change a future pass.
-      const stored = toWireValue(value, `$.context.${name}`, {
-        primitive: declaration.primitive,
-        ...(declaration.items === undefined ? {} : { items: declaration.items }),
-      });
-      const context = { ...this.session.inputs.context, [name]: stored };
+      const context = {
+        ...this.session.inputs.context,
+        [declared.name]: contextRootValue(declared, value),
+      };
       this.imperativeContext = context;
       this.session = { ...this.session, inputs: { ...this.session.inputs, context } };
       this.committedEngineMutation += 1;
@@ -1838,10 +1657,7 @@ export class FormStore {
   private applyEnv(env: EvaluationEnv): EngineOutcome {
     const outcome = this.session.engine.setEnv(env);
     if (outcome.outcome === 'committed') {
-      const installed: EvaluationEnv = {
-        ...env,
-        ...(env.capabilities === undefined ? {} : { capabilities: [...env.capabilities] }),
-      };
+      const installed = installedEnv(env);
       this.imperativeEnv = installed;
       this.session = { ...this.session, inputs: { ...this.session.inputs, env: installed } };
       this.committedEngineMutation += 1;
@@ -1894,7 +1710,7 @@ export class FormStore {
     if (written.staged || written.outcome.outcome === 'refused') return written.outcome;
     this.syncCommittedInputs(operations);
     this.recordUserWrites(written.userWrites, written.before);
-    if (operations.some(isUserEdit)) this.clearStatedVerdict();
+    if (operations.some(isUserEdit)) this.submission.clearVerdict();
     if (operations.some(isRecordOperation)) this.recordDirty = true;
     this.reconcileCommittedOptions(true);
     this.snapshotChanged();
@@ -2000,14 +1816,13 @@ export class FormStore {
         basis: proposal.candidate.basis,
       });
     }
-    if (!this.isLatestProposal(proposal)) {
-      return this.supersededRefusal(proposal);
+    if (!this.proposals.isLatest(proposal)) {
+      return this.proposals.supersededRefusal(proposal);
     }
     // The candidate is the immutable operation source the engine commits. A host reconstructing
     // the public wrapper cannot make the store's bookkeeping describe a different change set.
     const operations = proposal.candidate.operations;
-    const userWrote =
-      this.proposalUserWrites.get(proposal.candidate) ?? operations.flatMap(userWriteRefs);
+    const userWrote = this.proposals.userWritesOf(proposal);
     // The engine judges the candidate's session and basis, so a proposal derived before the
     // committed state moved is refused whole rather than applied over the newer state.
     const committed = this.commitDerivedCandidate(proposal.candidate, userWrote);
@@ -2015,7 +1830,7 @@ export class FormStore {
     // The apply is the end of the confirmation, whether the engine took it or refused it: a
     // refused proposal is stale, and keeping it pending would offer a host an answer the record
     // can no longer take.
-    if (this.isPending(proposal)) this.retirePending();
+    if (this.proposals.isPending(proposal)) this.retirePending();
     if (outcome.outcome === 'refused') {
       if (this.mounted) this.publishForm();
       return outcome;
@@ -2024,7 +1839,7 @@ export class FormStore {
     // step so the next re-open replays the accepted input rather than the one it replaced.
     this.syncCommittedInputs(operations);
     this.recordUserWrites(committed.userWrites, committed.before);
-    if (operations.some(isUserEdit)) this.clearStatedVerdict();
+    if (operations.some(isUserEdit)) this.submission.clearVerdict();
     // A structural operation or whole-array value replace moves the rows a refusal was about.
     // The kind test is total over the operation union, so a new operation kind fails typecheck.
     if (
@@ -2057,10 +1872,7 @@ export class FormStore {
     // later `applyProposal` for the same proposal from committing the cancelled write. Declining
     // an older proposal writes nothing either, and leaves the newer one pending for its own
     // answer.
-    if (this.isPending(proposal)) {
-      this.declinedCandidates.add(proposal.candidate);
-      this.retirePending();
-    }
+    if (this.proposals.decline(proposal)) this.summary = undefined;
     // Nothing was written, so no fact moved: what the host declined is a paint. Forgetting the
     // written bindings' props makes each of their controls re-derive and render the committed
     // value, which is the value the record still holds.
@@ -2108,52 +1920,12 @@ export class FormStore {
    *
    * The pending slot and the summary that stated it are one fact, so every path that makes the
    * staged write no longer answerable calls this rather than clearing the field: a cached summary
-   * that survived would keep offering an Accept the session would refuse.
+   * that survived would keep offering an Accept the session would refuse. The ledger answers
+   * whether a proposal was actually pending, so the summary is dropped only when there is one.
    */
   private retirePending(): void {
-    if (this.pendingProposal === undefined) return;
-    this.pendingProposal = undefined;
+    if (!this.proposals.retire()) return;
     this.summary = undefined;
-  }
-
-  /**
-   * Whether a proposal is the one the session is currently prepared to commit.
-   *
-   * A staged proposal carries the sequence that says so, and a candidate the host declined is
-   * refused even though the engine still holds its derived state. A proposal from the `propose`
-   * door has no sequence: it is committable while no staged write is pending, and once one is it
-   * is the second write door the single pending proposal exists to prevent. Declining a proposal
-   * that was never staged therefore never marks it declined: that door asked for a dry run, not
-   * for a confirmation, and a bare discard leaves its result committable.
-   */
-  private isLatestProposal(proposal: Proposal): boolean {
-    if (this.declinedCandidates.has(proposal.candidate)) return false;
-    const sequence = sequenceOf(proposal);
-    if (sequence !== undefined) return sequence === this.nextProposalSequence;
-    return this.pendingProposal === undefined;
-  }
-
-  /** Whether the pending proposal is this one, by identity or by the sequence it carries. */
-  private isPending(proposal: Proposal): boolean {
-    const pending = this.pendingProposal;
-    if (pending === undefined) return false;
-    if (proposal.candidate === pending.candidate) return true;
-    const sequence = sequenceOf(proposal);
-    return sequence !== undefined && sequence === pending.sequence;
-  }
-
-  /** The refusal a superseded proposal earns, naming the order the session holds. */
-  private supersededRefusal(proposal: Proposal): ProposalRefusal {
-    const sequence = sequenceOf(proposal);
-    // Only a proposal that is actually pending is a newer answer to name. Once the confirmation
-    // was applied or declined, a late proposal is refused without claiming another write waits.
-    const latest = this.pendingProposal?.sequence;
-    return {
-      outcome: 'refused',
-      code: 'PROPOSAL_SUPERSEDED',
-      ...(sequence === undefined ? {} : { sequence }),
-      ...(latest === undefined ? {} : { latest }),
-    };
   }
 
   /**
@@ -2166,74 +1938,22 @@ export class FormStore {
    * cannot disagree about what the session is now evaluating with.
    */
   private syncCommittedInputs(operations: readonly EngineOperation[]): void {
-    let context = this.session.inputs.context;
-    let env = this.session.inputs.env;
-    let overlay = this.session.inputs.overlay;
-    let access = this.session.inputs.access;
-    let touched = false;
-    for (const operation of operations) {
-      switch (operation.kind) {
-        case 'context': {
-          const name = toContextRootKey(operation.root);
-          const declaration = this.source.contextRoots?.find(
-            (entry) => toContextRootKey(entry.path) === name,
-          );
-          // The engine refused an undeclared root, so the batch never committed and this walk
-          // never runs. Skipping here keeps that refusal the only answer.
-          if (declaration === undefined) continue;
-          const stored = toWireValue(operation.value, `$.context.${name}`, {
-            primitive: declaration.primitive,
-            ...(declaration.items === undefined ? {} : { items: declaration.items }),
-          });
-          context = { ...(context ?? {}), [name]: stored };
-          touched = true;
-          continue;
-        }
-        case 'env': {
-          const installed: EvaluationEnv = {
-            ...operation.env,
-            ...(operation.env.capabilities === undefined
-              ? {}
-              : { capabilities: [...operation.env.capabilities] }),
-          };
-          env = installed;
-          touched = true;
-          continue;
-        }
-        case 'access': {
-          // The engine owns the version and advances it once per access operation; the
-          // committed answer is the one a re-open must replay.
-          overlay = {
-            ...toAccessOverlay(operation.overlay),
-            accessVersion: this.session.engine.lastPass().accessVersion,
-          };
-          // A session resolves one access source, so an accepted overlay replaces the flattened
-          // projection rather than leaving two answers for the same reference.
-          access = undefined;
-          touched = true;
-          continue;
-        }
-        case 'value':
-        case 'null':
-        case 'remove':
-        case 'append':
-        case 'insert':
-        case 'removeRow':
-        case 'move':
-          continue;
-        default:
-          assertNever(operation);
-      }
-    }
-    if (!touched) return;
-    // The engine refused no operation, so each declared input applied as the engine took it.
-    this.imperativeContext = context;
-    this.imperativeEnv = env;
-    this.imperativeOverlay = overlay;
-    this.session = {
-      ...this.session,
-      inputs: { ...this.session.inputs, context, env, overlay, access },
-    };
+    const folded = foldCommittedInputs({
+      inputs: this.session.inputs,
+      operations,
+      contextRoots: this.source.contextRoots,
+      // The engine owns the version and advanced it once per accepted access operation, so a
+      // re-open replays the answer the committed pass states rather than the one the batch named.
+      accessVersion: this.session.engine.lastPass().accessVersion,
+    });
+    if (folded.kind === 'unchanged') return;
+    // The engine refused no operation, so each declared input applied as the engine took it, and
+    // the store's fields state the copies a later re-open replays.
+    const inputs = folded.inputs;
+    this.imperativeContext = inputs.context;
+    this.imperativeEnv = inputs.env;
+    this.imperativeOverlay = inputs.overlay;
+    this.session = { ...this.session, inputs };
   }
 
   /**
@@ -2270,34 +1990,13 @@ export class FormStore {
     if (candidateBinding === undefined) {
       throw new Error('a staged candidate always names its user-written binding');
     }
-    this.nextProposalSequence += 1;
-    // The whole delta, and both report digests inside it, are built when a host reads it. A
-    // staged write a host confirms without inspecting seals neither report, so `delta` is the
-    // engine's lazy property rather than a value this object computes eagerly.
-    const proposal: WriteProposal = Object.freeze({
-      outcome: 'proposed',
-      operations: proposed.candidate.operations,
+    const proposal = this.proposals.stage({
       candidate: proposed.candidate,
       addedBlockers: proposed.addedBlockers,
-      get delta() {
-        return proposed.delta;
-      },
-      // Read the candidate's owned, frozen ref rather than aliasing the caller's input object.
       binding: candidateBinding,
-      sequence: this.nextProposalSequence,
+      userWrites,
+      delta: () => proposed.delta,
     });
-    // Ordinary operations use the candidate's owned, frozen refs, so a caller that reuses the
-    // object it passed cannot lend the proposal a different binding. The optional high-level write
-    // is a store-private control ref, used when assigned-row operations erase the container
-    // spelling and the candidate names no user write of its own.
-    const candidateWrites = proposed.candidate.operations.flatMap(userWriteRefs);
-    this.proposalUserWrites.set(
-      proposed.candidate,
-      candidateWrites.length > 0 ? candidateWrites : userWrites,
-    );
-    // One proposal is pending at a time: the newer write replaces the one it supersedes, and the
-    // summary states the replacement so a host repaints the confirmation it is now answering.
-    this.pendingProposal = proposal;
     this.publishForm();
     intercept(proposal);
     return STAGED;
@@ -2421,31 +2120,20 @@ export class FormStore {
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    if (this.inFlight !== null) return this.inFlight;
-    const run = this.runSubmit(onValid, onInvalid, options);
-    this.inFlight = run;
-    const clear = (): void => {
-      if (this.inFlight === run) this.inFlight = null;
-    };
-    void run.then(clear, clear);
-    return run;
+    return this.submission.runShared((attempt) =>
+      this.runSubmit(attempt, onValid, onInvalid, options),
+    );
   }
 
   private async runSubmit(
+    attempt: SubmissionAttempt,
     onValid: (values: WireRecord) => void | Promise<void>,
     onInvalid?:
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): Promise<void> {
-    this.submitCount += 1;
-    this.isSubmitting = true;
-    // RHF's `isSubmitSuccessful` answers the *last* attempt: a new attempt clears it before it
-    // has decided, so a control that renders it cannot show the previous success beside this
-    // attempt's failure.
-    this.submitSucceeded = false;
-    // The one time a deferred check is genuinely in flight: the submission may settle it.
-    this.view.setSubmitting(true);
+    attempt.begin();
     this.snapshotEpoch += 1;
     try {
       const summary = this.summaryOf(this.session);
@@ -2454,15 +2142,17 @@ export class FormStore {
       if (summary.verdict !== 'SUBMIT') {
         // The attempt is refused, which is what a live region announces. Stating it before the
         // touched marks keeps them from reading as an edit that retired the announcement.
-        this.stateRefusedVerdict();
+        attempt.refuse();
         // Only the bindings that actually stop the submission are marked touched: a control
         // the user never visited must not be revealed as failed by someone else's submit.
-        this.view.markTouchedAll(this.failingBindings());
+        this.view.markTouchedAll(failingBindingsOf(this.session.engine, this.facts));
         this.snapshotChanged();
+        if (!attempt.isActive()) return;
         await onInvalid?.(summary.errors, summary.blockers);
         return;
       }
       this.publish();
+      if (!attempt.isActive()) return;
       // The body is the principal's answers only: a non-writable binding is the server's record,
       // so the accept door refuses it rather than treating the device's echo as a user write.
       let values: WireRecord;
@@ -2472,7 +2162,7 @@ export class FormStore {
         // Only the export is guarded. A handler's own throw is the handler's, and a non-Axiom
         // failure here is a bug rather than a refusal the host could answer.
         if (!(error instanceof AxiomError)) throw error;
-        this.stateRefusedVerdict();
+        attempt.refuse();
         if (options?.onExportRefused === undefined) throw error;
         // The host's handler answers the refusal, and a throw from it is the host's own failure.
         options.onExportRefused(error);
@@ -2481,44 +2171,28 @@ export class FormStore {
       // Validation and export have answered any earlier refusal before host code runs. A
       // handler's own failure is not a record refusal and must not leave that sentence stated.
       // The sequence does not move: nothing new is being announced.
-      if (this.verdictStated) {
-        this.clearStatedVerdict();
+      if (this.submission.state().verdictStated) {
+        attempt.clearVerdict();
         this.snapshotEpoch += 1;
         // A pending host handler must not hold the old announcement on screen after the record
         // passed. Only the form fact moved; the submitting publish already settled the fields.
         this.publishForm();
+        if (!attempt.isActive()) return;
       }
       await onValid(values);
+      if (!attempt.isActive()) return;
       // Reached only when the projection was exported and the host's handler returned: a
       // signature-covered refusal or a throwing handler is not a success, and the `finally`
       // below still clears `isSubmitting`.
-      this.submitSucceeded = true;
+      attempt.succeed();
       this.snapshotEpoch += 1;
     } finally {
-      this.isSubmitting = false;
-      this.view.setSubmitting(false);
-      this.snapshotEpoch += 1;
-      if (this.mounted) this.publish();
+      if (attempt.isActive()) {
+        attempt.finish();
+        this.snapshotEpoch += 1;
+        if (this.mounted) this.publish();
+      }
     }
-  }
-
-  /**
-   * States that this attempt was refused, so a live region announces it.
-   *
-   * The sequence is monotonic for the whole session, so a second refused submit of an unchanged
-   * record is still a fresh announcement even though no other summary fact moved.
-   */
-  private stateRefusedVerdict(): void {
-    this.verdictStated = true;
-    this.verdictSequence += 1;
-  }
-
-  /**
-   * Retires the announcement after a user edit or when validation and export reach `onValid`.
-   * The sequence keeps counting for the same reason `reset()` leaves it alone.
-   */
-  private clearStatedVerdict(): void {
-    this.verdictStated = false;
   }
 
   /**
@@ -2591,7 +2265,7 @@ export class FormStore {
     this.snapshots.retire(key);
     this.watched.retire(key);
     this.announceMemo.delete(key);
-    this.visibilityMemo.delete(key);
+    this.visibility.delete(key);
   }
 
   /**
@@ -2759,30 +2433,6 @@ export class FormStore {
   }
 
   /**
-   * The binding keys a failed submit names: a blocking error or an unsatisfied requirement.
-   *
-   * The answer is read from the engine's committed state rather than from derived props,
-   * deliberately: `propsOf` primes the published-snapshot cache, and a binding whose props a
-   * submit had just changed would then look unchanged to the `publish` that follows, so a
-   * control the user had already visited never heard that its failure was now revealed.
-   */
-  private failingBindings(): readonly FieldRef[] {
-    const refs = new Map<string, FieldRef>();
-    const consider = (fieldId: string, rowKey: string | number | undefined): void => {
-      const state = this.session.engine.getField(fieldId, rowKey);
-      if (state.visible && bindingErrors(state).invalid) {
-        refs.set(bindingKey(fieldId, rowKey), bindingRef(fieldId, rowKey));
-      }
-    };
-    for (const field of this.session.engine.getFormState().fields) {
-      const itemMember = this.facts.get(field.fieldId)?.arrayContainerId !== undefined;
-      if (!itemMember) consider(field.fieldId, undefined);
-      for (const row of field.rows ?? []) consider(field.fieldId, row.rowKey);
-    }
-    return [...refs.values()];
-  }
-
-  /**
    * One binding's engine state, with the refusal kept for a key the store never registered.
    *
    * A binding the store keeps registered after its row left is read through the absent arm: a
@@ -2812,7 +2462,7 @@ export class FormStore {
   ): boolean {
     fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     if (rowKey === undefined) {
-      const field = this.fieldsById(session.engine.getFormState()).get(fieldId);
+      const field = this.chrome.fieldsById(session.engine.getFormState()).get(fieldId);
       if (field !== undefined) return field.visible;
     }
     return this.engineStateOf(session, fieldId, rowKey).visible;
@@ -2844,8 +2494,9 @@ export class FormStore {
     fieldId: string,
     rowKey: string | number | undefined,
   ): FieldProps {
-    const view = this.view.viewFor(key, this.submitCount > 0);
-    const visibility = this.visibilityOf(session.engine, state, fieldId, rowKey, view.revealed);
+    const submission = this.submission.state();
+    const view = this.view.viewFor(key, submission.submitCount > 0, submission.isSubmitting);
+    const visibility = this.visibility.read(session.engine, state, fieldId, rowKey, view.revealed);
     const renderKey = this.renderKeyOf(session, facts, fieldId, rowKey);
     return this.snapshots.read(
       session.candidate,
@@ -3150,7 +2801,7 @@ export class FormStore {
     // A staged write is the host's to accept: the record has not taken it, so it is neither a
     // dirty mark nor a visit the user has made.
     if (written.staged) return { outcome, staged: true };
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordUserWrites(written.userWrites, written.before);
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
@@ -3209,7 +2860,7 @@ export class FormStore {
     }
     if (written.staged) return { outcome: written.outcome, staged: true };
     if (written.outcome.outcome === 'refused') return { outcome: written.outcome };
-    this.clearStatedVerdict();
+    this.submission.clearVerdict();
     this.recordUserWrites(written.userWrites, written.before);
     this.view.clearRefusals();
     this.recordDirty = true;
@@ -3233,110 +2884,27 @@ export class FormStore {
   }
 
   /**
-   * One binding's visibility answer, structurally shared while the facts it states hold.
+   * Brings the sticky reveal sets in line with committed state.
    *
-   * The incomplete-rule set is derived from the current state of every field the binding's rules
-   * read, so a write to a sibling can change it without replacing this binding's engine state.
-   * The memo therefore compares the sets by value and reuses the previous object, which keeps a
-   * publish from re-deriving props whose painted answer did not move.
-   */
-  private visibilityOf(
-    engine: SessionEngine,
-    state: EngineFieldState,
-    fieldId: string,
-    rowKey: string | number | undefined,
-    revealedErrors: ReadonlySet<string>,
-  ): BindingVisibility {
-    const key = bindingKey(fieldId, rowKey);
-    const incompleteRules = incompleteRulesOf(
-      engine,
-      this.facts,
-      this.ruleReads,
-      state,
-      rowKey,
-      (answeredKey) => this.view.isAnswered(answeredKey),
-    );
-    const cached = this.visibilityMemo.get(key);
-    if (
-      cached !== undefined &&
-      cached.state === state &&
-      cached.revealedErrors === revealedErrors &&
-      sameIdSet(cached.incompleteRules, incompleteRules)
-    ) {
-      return cached.visibility;
-    }
-    const visibility: BindingVisibility = Object.freeze({
-      // Reuse the cached set when its members are equal, so the memo's own identity comparison
-      // can succeed on the next derivation.
-      incompleteRules:
-        cached !== undefined && sameIdSet(cached.incompleteRules, incompleteRules)
-          ? cached.incompleteRules
-          : Object.freeze(incompleteRules),
-      revealedErrors,
-    });
-    this.visibilityMemo.set(key, {
-      state,
-      incompleteRules: visibility.incompleteRules,
-      revealedErrors,
-      visibility,
-    });
-    return visibility;
-  }
-
-  /**
-   * Brings the sticky reveal set in line with committed state.
-   *
-   * A failure that is still true keeps its key even when the operand question that would decide
-   * whether to paint it changed: a sentence the user has already seen must not flicker away.
-   * A failure that is no longer true loses its key, so a later, different failure is judged by
-   * the policy afresh rather than inheriting the old paint.
+   * Session history is reconciled at the first moment committed state is read as a whole, before
+   * any subscriber derives, so a control never paints a failure the record has corrected.
    */
   private reconcileReveal(): void {
-    const policy = this.session.display.reveal;
-    if (policy !== 'touched') return;
-    const submitted = this.submitCount > 0;
-    const engine = this.session.engine;
-    for (const { key, ref } of this.view.revealCandidates()) {
-      let state: EngineFieldState;
-      try {
-        state = engine.getField(ref.fieldId, ref.rowKey);
-      } catch {
-        // The row was removed by the commit this publish is delivering. Its registration is
-        // retired below by the publish loop, and a row that returns is a new row with no history.
-        this.view.setRevealed(ref, EMPTY_REVEALED);
-        continue;
-      }
-      const current = bindingErrors(state).errors;
-      const previous = this.view.revealedOf(key);
-      const next = new Set<string>();
-      if (state.visible) {
-        const view = this.view.viewFor(key, submitted);
-        const visibility = this.visibilityOf(engine, state, ref.fieldId, ref.rowKey, previous);
-        for (const error of current) {
-          // Only a blocking failure is something the session latches: a warning is painted
-          // whenever it exists and needs no history, and access diagnostics are not failures.
-          if (!error.blocking) continue;
-          const failureKey = errorKey(error);
-          // A key that survives is sticky: the failure is still true even if its operands no
-          // longer make it answerable.
-          if (previous.has(failureKey)) {
-            next.add(failureKey);
-            continue;
-          }
-          // A new failure is painted only once the policy lets it be: the binding has been
-          // visited and every operand the rule reads has been supplied.
-          const undecided =
-            error.kind === 'validate' &&
-            (error.status !== 'FAIL' || visibility.incompleteRules.has(error.ruleId));
-          if (view.touched && !undecided) next.add(failureKey);
-        }
-      }
-      this.view.setRevealed(ref, next);
-    }
+    const submission = this.submission.state();
+    reconcileReveal({
+      engine: this.session.engine,
+      memo: this.visibility,
+      reveal: this.view,
+      policy: this.session.display.reveal,
+      submitted: submission.submitCount > 0,
+      submitting: submission.isSubmitting,
+    });
   }
 
   private summaryOf(session: Session): FormSummary {
     const form = session.engine.getFormState();
+    const submission = this.submission.state();
+    const pendingProposal = this.proposals.pending();
     const committed = session === this.session;
     const cached = committed
       ? this.summary
@@ -3346,13 +2914,9 @@ export class FormStore {
     if (
       cached !== undefined &&
       cached.form === form &&
-      cached.submitCount === this.submitCount &&
-      cached.isSubmitting === this.isSubmitting &&
-      cached.submitSucceeded === this.submitSucceeded &&
-      cached.verdictStated === this.verdictStated &&
-      cached.verdictSequence === this.verdictSequence &&
+      cached.submission === submission &&
       cached.epoch === this.snapshotEpoch &&
-      cached.pendingProposal === this.pendingProposal
+      cached.pendingProposal === pendingProposal
     ) {
       return cached.summary;
     }
@@ -3361,16 +2925,12 @@ export class FormStore {
       form,
       facts: this.facts,
       view: this.view,
-      submitCount: this.submitCount,
-      isSubmitting: this.isSubmitting,
-      submitSucceeded: this.submitSucceeded,
-      verdictStated: this.verdictStated,
-      verdictSequence: this.verdictSequence,
+      submission,
       reveal: session.display.reveal,
       ruleReads: this.ruleReads,
-      pendingProposal: this.pendingProposal,
+      pendingProposal,
       visibilityOf: (fieldId, rowKey) =>
-        this.visibilityOf(
+        this.visibility.read(
           session.engine,
           session.engine.getField(fieldId, rowKey),
           fieldId,
@@ -3385,13 +2945,9 @@ export class FormStore {
       previous !== undefined && sameFormSummary(previous.summary, built) ? previous.summary : built;
     const next: SummaryCache = {
       form,
-      submitCount: this.submitCount,
-      isSubmitting: this.isSubmitting,
-      submitSucceeded: this.submitSucceeded,
-      verdictStated: this.verdictStated,
-      verdictSequence: this.verdictSequence,
+      submission,
       epoch: this.snapshotEpoch,
-      pendingProposal: this.pendingProposal,
+      pendingProposal,
       summary,
     };
     if (committed) this.summary = next;
@@ -3409,42 +2965,14 @@ export class FormStore {
 
   private warningsOf(session: Session): readonly FormWarning[] {
     const form = session.engine.getFormState();
-    const committed = session === this.session;
-    const cached = committed
-      ? this.warningsCache
-      : this.candidateWarningsCache?.owner === session.candidate
-        ? this.candidateWarningsCache
-        : undefined;
-    if (
-      cached !== undefined &&
-      cached.form === form &&
-      cached.presentation === session.presentation
-    ) {
-      return cached.warnings;
-    }
-    const built = deriveFormWarnings(form, session.presentation, this.fieldsById(form));
-    const previous =
-      cached?.warnings ?? (committed ? this.publishedWarnings : this.warningsCache?.warnings);
-    const warnings = previous !== undefined && sameFormWarnings(previous, built) ? previous : built;
-    if (committed) {
-      this.warningsCache = { form, presentation: session.presentation, warnings };
-    } else {
-      this.candidateWarningsCache = {
-        owner: session.candidate,
-        form,
-        presentation: session.presentation,
-        warnings,
-      };
-    }
-    return warnings;
+    const byId = this.chrome.fieldsById(form);
+    return session === this.session
+      ? this.warningsChannel.read(form, session.presentation, byId)
+      : this.warningsChannel.read(form, session.presentation, byId, session.candidate);
   }
 
   private publishWarnings(): void {
-    if (this.warningSubscriptions.size === 0) return;
-    const warnings = this.warningsOf(this.session);
-    if (this.publishedWarnings !== undefined && warnings === this.publishedWarnings) return;
-    this.publishedWarnings = warnings;
-    for (const listener of [...this.warningSubscriptions]) listener();
+    this.warningsChannel.publish(this.committedWarnings);
   }
 
   /**
@@ -3630,15 +3158,6 @@ function isPaintedWarning(error: FieldError): boolean {
   return error.kind === 'validate' && error.severity === 'warn' && error.status !== 'DEFERRED';
 }
 
-/** Whether two value states state the same value, for the "did the value move" question. */
-function sameValueState(left: ValueState, right: ValueState): boolean {
-  if (left.kind !== right.kind) return false;
-  if (left.kind === 'value')
-    return right.kind === 'value' && sameWireValue(left.value, right.value);
-  if (left.kind === 'withheld') return right.kind === 'withheld' && left.reason === right.reason;
-  return true;
-}
-
 /** The value one binding held in a retained pre-commit form, through that snapshot's index. */
 function priorValueOf(index: FormStateIndex, ref: FieldRef): ValueState | undefined {
   const field = index.field(ref.fieldId);
@@ -3667,9 +3186,6 @@ function writeKey(ref: FieldRef): string {
   return bindingKey(ref.fieldId, ref.rowKey);
 }
 
-/** The empty reveal set, shared so a retired row's entry is cleared without an allocation. */
-const EMPTY_REVEALED: ReadonlySet<string> = Object.freeze(new Set<string>());
-
 /** The before value of a binding the batch itself introduced. */
 const ABSENT_VALUE: ValueState = Object.freeze({ kind: 'absent' });
 
@@ -3685,137 +3201,3 @@ const STAGED: CommittedWrite = Object.freeze({
   userWrites: [],
   before: [],
 });
-
-/** Whether an engine operation mutates record values or array rows (as opposed to session inputs). */
-function isRecordOperation(operation: EngineOperation): boolean {
-  switch (operation.kind) {
-    case 'value':
-    case 'null':
-    case 'remove':
-    case 'append':
-    case 'insert':
-    case 'removeRow':
-    case 'move':
-      return true;
-    case 'context':
-    case 'env':
-    case 'access':
-      return false;
-    default:
-      return assertNever(operation);
-  }
-}
-
-/** One binding moving to the address its row now holds, as its two keys and its two references. */
-interface RenameMove {
-  readonly fromKey: string;
-  readonly toKey: string;
-  readonly from: FieldRef;
-  readonly to: FieldRef;
-  readonly toRowKey: string | number;
-}
-
-/** Every array the artifact declares, with the record path its value lives at. */
-function arrayDeclarationsOf(facts: ReadonlyMap<string, FieldFacts>): readonly ArrayDeclaration[] {
-  const declarations: ArrayDeclaration[] = [];
-  for (const [fieldId, entry] of facts) {
-    if (entry.field.primitive === 'array' && entry.arrayContainerId === undefined) {
-      declarations.push({ fieldId, path: entry.path });
-    }
-  }
-  return Object.freeze(declarations);
-}
-
-/** Each array's member fields, indexed once so one moved row's bindings need no artifact walk. */
-function membersByArrayOf(
-  facts: ReadonlyMap<string, FieldFacts>,
-): ReadonlyMap<string, readonly string[]> {
-  const members = new Map<string, string[]>();
-  for (const [fieldId, entry] of facts) {
-    const containerId = entry.arrayContainerId;
-    if (containerId === undefined) continue;
-    const list = members.get(containerId);
-    if (list === undefined) members.set(containerId, [fieldId]);
-    else list.push(fieldId);
-  }
-  return new Map([...members].map(([fieldId, list]) => [fieldId, Object.freeze(list)] as const));
-}
-
-/** One array's renames, in the order the fold stated them. */
-function groupRenames(renames: readonly RowRename[]): ReadonlyMap<string, readonly RowRename[]> {
-  const byArray = new Map<string, RowRename[]>();
-  for (const rename of renames) {
-    const list = byArray.get(rename.arrayFieldId);
-    if (list === undefined) byArray.set(rename.arrayFieldId, [rename]);
-    else list.push(rename);
-  }
-  return byArray;
-}
-
-/** Every binding one array's renames move: the array itself and each member field it holds. */
-function bindingMoves(
-  fieldIds: readonly string[],
-  renames: readonly RowRename[],
-): readonly RenameMove[] {
-  const moves: RenameMove[] = [];
-  for (const rename of renames) {
-    for (const fieldId of fieldIds) {
-      moves.push({
-        fromKey: bindingKey(fieldId, rename.fromRowKey),
-        toKey: bindingKey(fieldId, rename.toRowKey),
-        from: bindingRef(fieldId, rename.fromRowKey),
-        to: bindingRef(fieldId, rename.toRowKey),
-        toRowKey: rename.toRowKey,
-      });
-    }
-  }
-  return moves;
-}
-
-/** Moves the members one batch of renames carried, in two phases so a swap is safe. */
-function migrateSet(keys: Set<string>, moves: readonly RenameMove[]): void {
-  const moved: string[] = [];
-  for (const move of moves) {
-    if (!keys.delete(move.fromKey)) continue;
-    moved.push(move.toKey);
-  }
-  for (const key of moved) keys.add(key);
-}
-
-/**
- * The monotonic sequence one staged proposal carries, or `undefined` for a proposal the
- * `propose` door derived outside the staging machine.
- *
- * The member is read through a guard rather than a cast: `Proposal` deliberately does not state
- * it, because a proposal that was never staged has no order to compare.
- */
-function sequenceOf(proposal: Proposal): number | undefined {
-  if (!('sequence' in proposal)) return undefined;
-  const sequence: unknown = proposal['sequence'];
-  return typeof sequence === 'number' ? sequence : undefined;
-}
-
-function sameDisplay(left: DisplayOptions, right: DisplayOptions): boolean {
-  // The prefix is constant for a session, and compared anyway: a display that names a different
-  // one is a display belonging to another form, not an unchanged one.
-  if (left.idPrefix !== right.idPrefix) return false;
-  if (left.reveal !== right.reveal) return false;
-  if (left.valueDisplay !== right.valueDisplay) return false;
-  if (left.onMissingArgument !== right.onMissingArgument) return false;
-  return sameMaskedDisplay(left.maskedDisplay, right.maskedDisplay);
-}
-
-function sameMaskedDisplay(
-  left: MaskedDisplay | undefined,
-  right: MaskedDisplay | undefined,
-): boolean {
-  if (left === right) return true;
-  if (left === undefined || right === undefined) return false;
-  if (typeof left === 'string' || typeof right === 'string') return false;
-  if (typeof left === 'function' || typeof right === 'function') return false;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
-  );
-}

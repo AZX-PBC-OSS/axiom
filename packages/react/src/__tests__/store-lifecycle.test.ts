@@ -3,13 +3,11 @@ import type { WriteProposal } from '../form-store.js';
 import { openPending } from './pending-proposal-fixture.js';
 
 /**
- * An unmounted session's retired confirmation is still committable.
+ * An unmounted session's retired confirmation stays refused.
  *
- * `FormStore.unmount` retires the pending proposal, and `pending-proposal.test.ts` pins that
- * `getState().pendingProposal` is then undefined. `discardProposal` goes further and marks the
- * candidate declined, which is what makes a later `applyProposal` write nothing. The case asks
- * whether unmount leaves the same guarantee, because the same proposal object is the one the
- * host still holds from the `onWriteProposed` callback.
+ * `FormStore.unmount` retires the pending proposal and marks its candidate declined, so the
+ * proposal object a host still holds from `onWriteProposed` cannot write after teardown. These
+ * cases also prove that the refusal itself neither writes nor publishes while unmounted.
  */
 
 function staged(store: ReturnType<typeof openPending>): WriteProposal {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AxiomError, createCancellationPort, createEngine } from '@azx-pbc/axiom-runtime';
 import type { AccessEntry, CompiledSchema, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
@@ -30,6 +30,63 @@ const SCHEMA: CompiledSchema = {
 const ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_secret', access: 'read_write' }];
 
 const SENTINEL = 'SENTINEL-WRITE-ONLY-RESET';
+
+/**
+ * An artifact whose two advisory rules read host-supplied limits, so the same record states other
+ * warnings under other limits: the shape a preview with a moved context derives.
+ */
+const WARNING_SCHEMA: CompiledSchema = {
+  schemaId: 'react_form_store_reset_warnings',
+  schemaVersion: 1,
+  exprVersion: 1,
+  context: {
+    roots: [
+      { path: 'soft', primitive: 'decimal', nullability: 'required' },
+      { path: 'hard', primitive: 'decimal', nullability: 'required' },
+    ],
+  },
+  fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
+  rules: [
+    {
+      ruleId: 'r_amount_soft',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_amount',
+      severity: 'warn',
+      evaluateOn: 'client',
+      messageKey: 'validate.amount_soft',
+      expr: {
+        kind: 'compare',
+        op: '<=',
+        args: [
+          { kind: 'path', path: 'f_amount' },
+          { kind: 'path', path: 'context.soft' },
+        ],
+      },
+    },
+  ],
+};
+
+const DEFERRED_SCHEMA: CompiledSchema = {
+  ...SCHEMA,
+  schemaId: 'react_form_store_reset_deferred',
+  rules: [
+    {
+      ruleId: 'r_secret_server',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_secret',
+      severity: 'block',
+      evaluateOn: 'server',
+      messageKey: 'validate.secret_server',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+    },
+  ],
+};
+
+const WARNING_ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_amount', access: 'read_write' }];
+const WARNING_LIMITS: Readonly<Record<string, unknown>> = { soft: '5', hard: '100' };
+const WARNING_VALUES: Readonly<Record<string, WireValue>> = { f_amount: '20' };
 
 describe('FormStore.reset', () => {
   it('drops every per-binding cache, so no typed value survives the session', () => {
@@ -66,6 +123,214 @@ describe('FormStore.reset', () => {
     // A fresh read derives from the record, never from the session that held the sentinel.
     expect(JSON.stringify(store.getFieldProps('f_secret'))).not.toContain(SENTINEL);
     expect(store.getFieldProps('f_secret').value).toBe('opening');
+  });
+
+  it('keeps a layout subscription live across the reset and re-derives its views from the new session', () => {
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        access: ADVANCED_ACCESS,
+      },
+      'test',
+    );
+    let notified = 0;
+    const release = store.subscribeLayout(() => {
+      notified += 1;
+    });
+
+    const views = store.layoutViews(undefined);
+    store.reset();
+
+    // The mounted consumer keeps its registration across the reset and hears the new session.
+    expect(notified).toBe(1);
+    expect(store.layoutViews(undefined)).not.toBe(views);
+    store.handle().setValue('f_line', '7');
+    expect(notified).toBe(2);
+
+    release();
+    store.handle().setValue('f_line', '8');
+    expect(notified).toBe(2);
+  });
+
+  it('re-derives warnings after the reset without announcing the list a live region already holds', () => {
+    const store = new FormStore(
+      {
+        compiled: WARNING_SCHEMA,
+        initialValues: WARNING_VALUES,
+        access: WARNING_ACCESS,
+        context: WARNING_LIMITS,
+      },
+      'test',
+    );
+    const listener = vi.fn();
+    store.subscribeWarnings(listener);
+    const warnings = store.getWarnings();
+    expect(warnings).toHaveLength(1);
+
+    store.reset();
+
+    // The rebuild states the same warning, so the identity a live region holds is kept.
+    expect(store.getWarnings()).toBe(warnings);
+    expect(listener).not.toHaveBeenCalled();
+
+    // A change that clears the warning after reset announces the updated list.
+    store.handle().setValue('f_amount', '2');
+    expect(store.getWarnings()).toEqual([]);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates an in-flight submission on reset so a new submit runs and late settlement mutates nothing', async () => {
+    const store = new FormStore(
+      {
+        compiled: DEFERRED_SCHEMA,
+        initialValues: { f_secret: 'opening' } satisfies Readonly<Record<string, WireValue>>,
+        access: ACCESS,
+      },
+      'test',
+    );
+    let resolveFirst = (): void => undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let resolveSecond = (): void => undefined;
+    const secondGate = new Promise<void>((resolve) => {
+      resolveSecond = resolve;
+    });
+    let firstCalls = 0;
+    let secondCalls = 0;
+
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+    const first = store.handle().handleSubmit(async () => {
+      firstCalls += 1;
+      await firstGate;
+    });
+    expect(firstCalls).toBe(1);
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    store.reset({ f_secret: 'restarted' });
+
+    // Reset immediately clears both form-level and control-level submitting state.
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // A post-reset submit runs its handler immediately instead of joining the stale promise.
+    const second = store.handle().handleSubmit(async () => {
+      secondCalls += 1;
+      await secondGate;
+    });
+    expect(second).not.toBe(first);
+    expect(secondCalls).toBe(1);
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    // Resolving the stale first attempt leaves the second attempt active and undecided.
+    resolveFirst();
+    await first;
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: true,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+
+    // Settling the second attempt finishes cleanly.
+    resolveSecond();
+    await second;
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // Rejecting a stale first attempt after reset still rejects its caller while keeping the new record clean.
+    let rejectThird: (reason: Error) => void = () => undefined;
+    const thirdGate = new Promise<void>((_resolve, reject) => {
+      rejectThird = reject;
+    });
+    const third = store.handle().handleSubmit(async () => {
+      await thirdGate;
+    });
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+    store.reset({ f_secret: 'clean' });
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    const failure = new Error('stale submission failed');
+    rejectThird(failure);
+    await expect(third).rejects.toBe(failure);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 0,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+  });
+
+  it('abandons an in-flight submission on unmount without publishing and allows a fresh submit after remount', async () => {
+    const store = new FormStore(
+      {
+        compiled: DEFERRED_SCHEMA,
+        initialValues: { f_secret: 'opening' } satisfies Readonly<Record<string, WireValue>>,
+        access: ACCESS,
+      },
+      'test',
+    );
+    const formListener = vi.fn();
+    store.subscribeForm(formListener);
+
+    let releaseFirst = (): void => undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const first = store.handle().handleSubmit(async () => {
+      await firstGate;
+    });
+    expect(store.getFormSummary().isSubmitting).toBe(true);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(true);
+    const callsBeforeUnmount = formListener.mock.calls.length;
+
+    store.unmount();
+
+    // Unmount abandons the in-flight attempt without publishing to subscribers.
+    expect(formListener).toHaveBeenCalledTimes(callsBeforeUnmount);
+    expect(store.getFormSummary().isSubmitting).toBe(false);
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
+
+    // Late settlement of the abandoned attempt mutates nothing and publishes nothing.
+    releaseFirst();
+    await first;
+    expect(formListener).toHaveBeenCalledTimes(callsBeforeUnmount);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 1,
+      isSubmitting: false,
+      isSubmitSuccessful: false,
+    });
+
+    // After remount, a new submit runs cleanly.
+    store.mount();
+    let secondCalls = 0;
+    await store.handle().handleSubmit(() => {
+      secondCalls += 1;
+    });
+    expect(secondCalls).toBe(1);
+    expect(store.getFormSummary()).toMatchObject({
+      submitCount: 2,
+      isSubmitting: false,
+      isSubmitSuccessful: true,
+    });
+    expect(store.getFieldProps('f_secret').a11y.busy).toBe(false);
   });
 
   it('keeps a top-level control mounted across the reset and mints its rows anew', () => {

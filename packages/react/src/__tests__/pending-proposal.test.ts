@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
 import type { EngineOperation } from '@azx-pbc/axiom-runtime';
-import type { FormStore, Proposal, WriteProposal } from '../form-store.js';
+import { FormStore } from '../form-store.js';
+import type { Proposal, WriteProposal } from '../form-store.js';
 import {
   openPending,
   PENDING_REOPEN_ACCESS,
+  PENDING_SCHEMA,
+  PENDING_VALUES,
+  rebuiltProposal,
   serverStatus,
   visitStatus,
 } from './pending-proposal-fixture.js';
@@ -24,6 +28,18 @@ function proposalOf(store: FormStore, operations: readonly EngineOperation[]): P
     throw new Error(`the store refused the proposal with ${proposed.code}`);
   }
   return proposed;
+}
+
+/** The documented combined change set, carrying the staged confirmation's order and binding. */
+function combinedProposal(store: FormStore, pending: WriteProposal, flag: string): WriteProposal {
+  const combined = proposalOf(store, [
+    ...pending.operations,
+    { kind: 'value', ref: { fieldId: 'f_flag' }, value: flag, origin: 'user' },
+  ]);
+  return Object.assign(rebuiltProposal(combined), {
+    sequence: pending.sequence,
+    binding: pending.binding,
+  });
 }
 
 describe('one pending proposal', () => {
@@ -137,6 +153,155 @@ describe('one pending proposal', () => {
     // named the plan write is no longer the write the record is about to take.
     expect(store.handle().setValue('f_flag', 'changed').outcome).toBe('committed');
     expect(store.handle().getState().pendingProposal).toBeUndefined();
+  });
+
+  it('drops a cached summary that stated the confirmation when the confirmation ends', () => {
+    const store = openPending();
+    store.interceptWrites(() => undefined);
+    store.handle().setValue('f_plan', 'gold');
+
+    // The host reads the summary while the confirmation waits, so the store holds a cached summary
+    // that states it.
+    const stated = store.getFormSummary();
+    expect(stated.pendingProposal).toBeDefined();
+
+    store.unmount();
+
+    // A summary cached before the confirmation ended must not keep stating it.
+    expect(store.getFormSummary().pendingProposal).toBeUndefined();
+  });
+
+  it('refuses a proposal a teardown cancelled when the store is mounted again', () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+
+    // A remount keeps the sequence counting, so only the ledger's cancellation state says this
+    // staged write was cancelled with the session that held it.
+    store.unmount();
+    store.mount();
+
+    expect(store.handle().applyProposal(pending)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+    expect(store.handle().getValues()['f_plan']).toBe('bronze');
+    expect(store.handle().getState().pendingProposal).toBeUndefined();
+  });
+
+  it('refuses a combined proposal a teardown cancelled when the store is mounted again', () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+    const rebuilt = combinedProposal(store, pending, 'typed');
+
+    store.unmount();
+    store.mount();
+
+    expect(store.handle().applyProposal(rebuilt)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+    expect(store.handle().getValues()).toMatchObject({ f_plan: 'bronze', f_flag: 'ok' });
+  });
+
+  it('declines a pending proposal through a rebuilt wrapper that omits its order', () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+
+    // The rebuilt wrapper states no sequence, so the candidate it names is what identifies the
+    // confirmation the host is declining.
+    store.handle().discardProposal(rebuiltProposal(pending));
+
+    expect(store.handle().getState().pendingProposal).toBeUndefined();
+    expect(store.handle().getValues()['f_plan']).toBe('bronze');
+    expect(store.handle().applyProposal(pending)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+  });
+
+  it('declines the pending candidate when a rebuilt wrapper is identified by its order', () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+    // A host composing an alternative derives a new candidate and copies the original order onto
+    // its wrapper. Cancelling it must cancel the candidate the session actually staged.
+    const rebuilt = combinedProposal(store, pending, 'typed');
+    const otherRebuilt = combinedProposal(store, pending, 'other');
+
+    store.handle().discardProposal(rebuilt);
+
+    expect(store.handle().getState().pendingProposal).toBeUndefined();
+    expect(store.handle().applyProposal(pending)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+    expect(store.handle().applyProposal(rebuilt)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+    // Cancelling the confirmation cancels every combined candidate that claims its order, not
+    // only the two wrappers the discard happened to name.
+    expect(store.handle().applyProposal(otherRebuilt)).toMatchObject({
+      outcome: 'refused',
+      code: 'PROPOSAL_SUPERSEDED',
+      sequence: pending.sequence,
+    });
+    expect(store.handle().getValues()).toMatchObject({ f_plan: 'bronze', f_flag: 'ok' });
+  });
+
+  it('leaves the pending confirmation standing when an unstaged proposal is declined', () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+
+    store
+      .handle()
+      .discardProposal(
+        proposalOf(store, [
+          { kind: 'value', ref: { fieldId: 'f_flag' }, value: 'typed', origin: 'user' },
+        ]),
+      );
+
+    // A dry run was never a confirmation, so declining it cancels nothing.
+    expect(store.handle().getState().pendingProposal).toEqual({
+      sequence: pending.sequence,
+      binding: pending.binding,
+    });
+    expect(store.handle().applyProposal(pending).outcome).toBe('committed');
+    expect(store.handle().getValues()['f_plan']).toBe('gold');
   });
 
   it('refuses a proposal whose confirmation was declined, and records nothing', () => {
@@ -355,6 +520,32 @@ describe('a session input an accepted proposal installs', () => {
     store.publish();
 
     expect(visitStatus(store)).toBeUndefined();
+  });
+
+  it('replays an accepted access overlay at its committed version on the next re-open', () => {
+    const store = new FormStore(
+      { compiled: PENDING_SCHEMA, initialValues: PENDING_VALUES },
+      'pending',
+    );
+    expect(store.getFieldProps('f_plan').access).toBe('read_only');
+
+    const outcome = store.handle().batch([
+      {
+        kind: 'access',
+        overlay: { accessVersion: 20, defaultAccess: 'read_write', rules: [] },
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    const committedVersion = store.accessVersion();
+    const committedField = store.handle().getField('f_plan');
+    expect(committedField.access).toBe('read_write');
+
+    // A newly stated context root forces a re-open while no host access prop takes ownership.
+    store.configure({ context: { visit_sequence: 4 } });
+
+    expect(store.handle().getField('f_plan')).not.toBe(committedField);
+    expect(store.getFieldProps('f_plan').access).toBe('read_write');
+    expect(store.accessVersion()).toBe(committedVersion);
   });
 });
 

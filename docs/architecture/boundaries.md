@@ -99,7 +99,6 @@ For `evaluateSubmission`, untrusted submission bodies typed as `unknown` (or sha
 
 These internal module splits are tracked for future cleanup without affecting public APIs:
 
-- `packages/react/src/form-store.ts`: split out `store/submit.ts` (submission lifecycle and failing bindings) and `store/chrome.ts` (memoized layout and gate views).
 - `packages/runtime/src/eval/engine/ops.ts`: split out `engine/declarations.ts` (declaration index and path I/O) and `engine/session-writes.ts` (session write tracking).
 - Diagnostic locations: populate `SchemaDiagnostic.instancePath` consistently across semantic walkers instead of combining rendered `path` strings with `parseDocumentPath`.
 - Preview handle: build the `compilePreview` engine wrapper from an explicit allow-list instead of spreading `...engine` with `Omit`, keeping newly added internal runtime methods hidden by default.

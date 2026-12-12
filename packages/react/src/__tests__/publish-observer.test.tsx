@@ -816,3 +816,53 @@ describe('PublishTrace.recordChanged', () => {
     expect(traces.at(-1)?.recordChanged).toBe(true);
   });
 });
+
+describe('FormProvider.onPublish during handleSubmit', () => {
+  it('invalidates the active attempt before export and onValid when onPublish resets during the opening submit publish', async () => {
+    const log = createLog();
+    const onValid = vi.fn();
+    let resetTriggered = false;
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{ ...INITIAL_VALUES, f_required: 'ready' }}
+        access={ACCESS}
+        onPublish={(_trace, handle) => {
+          if (handle.getState().isSubmitting && !resetTriggered) {
+            resetTriggered = true;
+            handle.reset();
+          }
+        }}
+      >
+        <HandleReader log={log} />
+      </FormProvider>,
+    );
+
+    const handle = handleOf(log);
+    act(() => {
+      handle.setValue('f_a', '9');
+    });
+    expect(handle.getState().verdict).toBe('SUBMIT');
+
+    await act(async () => {
+      await handle.handleSubmit(onValid);
+    });
+
+    expect(resetTriggered).toBe(true);
+    expect(onValid).not.toHaveBeenCalled();
+    expect(handle.getState().isSubmitting).toBe(false);
+    expect(handle.getState().isSubmitSuccessful).toBe(false);
+    expect(handle.getState().submitCount).toBe(0);
+
+    await act(async () => {
+      await handle.handleSubmit(onValid);
+    });
+
+    expect(onValid).toHaveBeenCalledTimes(1);
+    expect(onValid).toHaveBeenCalledWith(expect.objectContaining({ f_a: '2' }));
+    expect(handle.getState().isSubmitting).toBe(false);
+    expect(handle.getState().isSubmitSuccessful).toBe(true);
+    expect(handle.getState().submitCount).toBe(1);
+  });
+});
