@@ -2,9 +2,9 @@
  * The declared bounds of the dataset compiler front-ends (both JSON and CSV).
  *
  * Every limit derives from `DATASET_LIMITS` on `@azx-pbc/axiom-runtime/lookup`, the one numeric
- * contract for the compiler front-ends and the runtime reader, so switching formats cannot bypass
- * input ceilings or break a valid table and neither door can drift from the other. Scenario CSV
- * matrices keep their own tighter limits in `csv/limits.ts`.
+ * contract for the compiler front-ends and the runtime reader, so their ceilings cannot drift
+ * apart. Each text door measures its own serialized input. Scenario CSV matrices keep their own
+ * tighter limits in `csv/limits.ts`.
  */
 
 import { DATASET_LIMITS } from '@azx-pbc/axiom-runtime/lookup';

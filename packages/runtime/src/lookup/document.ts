@@ -299,7 +299,7 @@ function checkCell(value: unknown, path: string, what: string): void {
     if (typeof member === 'string' && exceedsUtf8Bytes(member, DATASET_LIMITS.maxCellBytes)) {
       refuseValue(
         path,
-        `${what} member ${name} exceeds the ${String(DATASET_LIMITS.maxCellBytes)}-byte (64 KiB) cell limit`,
+        `${what}: the ${name} member exceeds the ${String(DATASET_LIMITS.maxCellBytes)}-byte (64 KiB) cell limit`,
       );
     }
   }

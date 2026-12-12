@@ -1129,6 +1129,50 @@ describe('the unified dataset bounds at the reader', () => {
   });
 
   describe('row key and output width', () => {
+    it('accepts output members in a different insertion order than their declarations', () => {
+      const document = parsed(
+        parseLookupTableDocument(
+          JSON.stringify(
+            lookupDocument({
+              hitPolicy: 'FIRST',
+              columns: [
+                { columnId: 'region', primitive: 'string', role: 'key' },
+                { columnId: 'rate', primitive: 'decimal', role: 'output' },
+                { columnId: 'band', primitive: 'string', role: 'output' },
+              ],
+              rows: [row({ output: { band: 'high', rate: '1.5' } })],
+            }),
+          ),
+        ),
+      );
+
+      const resolution = new MemoryLookupStore([document]).resolve(
+        't_price',
+        ['metro'],
+        '2026-06-01',
+      );
+      expect(resolution).toMatchObject({
+        outcome: 'HIT',
+        rows: [{ output: { rate: '1.5', band: 'high' } }],
+      });
+    });
+
+    it('refuses a same-width output that substitutes an undeclared member for a declared one', () => {
+      const refused = refusalOf(
+        lookupDocument({
+          columns: [
+            { columnId: 'region', primitive: 'string', role: 'key' },
+            { columnId: 'rate', primitive: 'decimal', role: 'output' },
+            { columnId: 'band', primitive: 'string', role: 'output' },
+          ],
+          rows: [row({ output: { rate: '1.5', tier: 'high' } })],
+        }),
+      );
+
+      expect(refused.path).toBe('$.rows[0].output');
+      expect(refused.reason).toMatch(/output members do not match the declared output columns/);
+    });
+
     it('passes a 256-key row to the arity refusal and refuses a 257-key row before reflection', () => {
       const wide = lookupDocument({
         rows: [row({ key: repeatedKey(DATASET_LIMITS.maxColumns) })],
@@ -1208,6 +1252,22 @@ describe('the unified dataset bounds at the reader', () => {
       expect(refused.reason).toMatch(/exceeds the 65536-byte \(64 KiB\) cell limit/);
     });
 
+    it('counts three-byte BMP characters as three UTF-8 bytes', () => {
+      const atCeiling = `${'☃'.repeat((ceiling - 1) / 3)}a`;
+      expect(Buffer.byteLength(atCeiling, 'utf8')).toBe(ceiling);
+      const atLimit = lookupDocument({
+        hitPolicy: 'FIRST',
+        rows: [row({ key: [atCeiling] })],
+      });
+      expect(parseLookupTableDocument(JSON.stringify(atLimit)).ok).toBe(true);
+
+      const refused = refusalOf(
+        lookupDocument({ hitPolicy: 'FIRST', rows: [row({ key: [`${atCeiling}a`] })] }),
+      );
+      expect(refused.path).toBe('$.rows[0].key[0]');
+      expect(refused.reason).toMatch(/exceeds the 65536-byte \(64 KiB\) cell limit/);
+    });
+
     it('bounds set entries, column ids and row ids by the same ceiling', () => {
       const setOver = {
         tableId: 't_codes',
@@ -1241,26 +1301,52 @@ describe('the unified dataset bounds at the reader', () => {
       });
     });
 
-    it('bounds a money member and a quantity member at the cell path', () => {
+    it('bounds every money and quantity text member at the cell path', () => {
       expect(
         refusalOf(moneyTable({ minor: '1'.repeat(ceiling + 1), currency: 'AUD', scale: 2 })),
       ).toMatchObject({
         path: '$.rows[0].output.rate',
-        reason: /member minor exceeds the 65536-byte/,
+        reason: /the minor member exceeds the 65536-byte/,
+      });
+      expect(
+        refusalOf(moneyTable({ minor: '1', currency: 'A'.repeat(ceiling + 1), scale: 2 })),
+      ).toMatchObject({
+        path: '$.rows[0].output.rate',
+        reason: /the currency member exceeds the 65536-byte/,
       });
 
-      const quantity = lookupDocument({
-        hitPolicy: 'FIRST',
-        columns: [
-          { columnId: 'mass', primitive: 'quantity', role: 'key', units: ['kg'], scale: 3 },
-          { columnId: 'rate', primitive: 'decimal', role: 'output' },
-        ],
-        rows: [row({ key: [{ value: '1'.repeat(ceiling + 1), unit: 'kg' }] })],
-      });
-      expect(refusalOf(quantity)).toMatchObject({
+      const quantity = (cell: Record<string, unknown>): Record<string, unknown> =>
+        lookupDocument({
+          hitPolicy: 'FIRST',
+          columns: [
+            { columnId: 'mass', primitive: 'quantity', role: 'key', units: ['kg'], scale: 3 },
+            { columnId: 'rate', primitive: 'decimal', role: 'output' },
+          ],
+          rows: [row({ key: [cell] })],
+        });
+      expect(refusalOf(quantity({ value: '1'.repeat(ceiling + 1), unit: 'kg' }))).toMatchObject({
         path: '$.rows[0].key[0]',
-        reason: /member value exceeds the 65536-byte/,
+        reason: /the value member exceeds the 65536-byte/,
       });
+      expect(refusalOf(quantity({ value: '1', unit: 'k'.repeat(ceiling + 1) }))).toMatchObject({
+        path: '$.rows[0].key[0]',
+        reason: /the unit member exceeds the 65536-byte/,
+      });
+    });
+
+    it('names the oversized member of a set entry once at its entry path', () => {
+      const refused = refusalOf({
+        tableId: 't_codes',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: [{ minor: '1'.repeat(ceiling + 1), currency: 'AUD', scale: 2 }],
+      });
+
+      expect(refused.path).toBe('$.values[0]');
+      expect(refused.reason).toMatch(
+        /^a set member: the minor member exceeds the 65536-byte \(64 KiB\) cell limit$/,
+      );
     });
 
     it('admits a money member of exactly the ceiling and refuses one byte past it', () => {
@@ -1273,7 +1359,7 @@ describe('the unified dataset bounds at the reader', () => {
         moneyTable({ minor: '1'.repeat(ceiling + 1), currency: 'AUD', scale: 2 }),
       );
       expect(refused.path).toBe('$.rows[0].output.rate');
-      expect(refused.reason).toMatch(/member minor exceeds the 65536-byte/);
+      expect(refused.reason).toMatch(/the minor member exceeds the 65536-byte/);
     });
 
     it('reports the exact oversized cell through the store and its factory', () => {
@@ -1291,29 +1377,37 @@ describe('the unified dataset bounds at the reader', () => {
         tableIndex: 0,
         tableId: 't_price',
       });
-      expect(refused.refusal.detail).toMatch(/member minor exceeds the 65536-byte/);
+      expect(refused.refusal.detail).toMatch(/the minor member exceeds the 65536-byte/);
       expect(() => new MemoryLookupStore([document as never])).toThrow(
-        /member minor exceeds the 65536-byte/,
+        /the minor member exceeds the 65536-byte/,
       );
     });
 
-    it('refuses a wrong-domain record cell without invoking its accessors', () => {
-      let cellRead = false;
-      const cell: Record<string, unknown> = {};
-      Object.defineProperty(cell, 'minor', {
-        enumerable: true,
-        configurable: true,
-        get() {
-          cellRead = true;
-          return '1';
-        },
-      });
-      const document = lookupDocument({
-        rows: [row({ key: [cell] })],
-      });
+    it('refuses wrong-domain scalar records without invoking their accessors', () => {
+      const reads: string[] = [];
+      const cellWithAccessors = (names: readonly string[]): Record<string, unknown> => {
+        const cell: Record<string, unknown> = {};
+        for (const name of names) {
+          Object.defineProperty(cell, name, {
+            enumerable: true,
+            configurable: true,
+            get() {
+              reads.push(name);
+              throw new Error('a cell is data, never a trap');
+            },
+          });
+        }
+        return cell;
+      };
 
-      expect(isLookupTableDocument(document)).toBe(false);
-      expect(cellRead).toBe(false);
+      for (const cell of [
+        cellWithAccessors(['minor', 'currency', 'scale']),
+        cellWithAccessors(['value', 'unit']),
+        cellWithAccessors(['amount', 'unit']),
+      ]) {
+        expect(isLookupTableDocument(lookupDocument({ rows: [row({ key: [cell] })] }))).toBe(false);
+      }
+      expect(reads).toEqual([]);
     });
 
     it('refuses an accessor on a cell or an output record without invoking it', () => {
@@ -1375,6 +1469,19 @@ describe('the unified dataset bounds at the reader', () => {
         length: DATASET_LIMITS.maxColumns + 1,
         document: (list) => lookupDocument({ rows: [row({ key: list })] }),
         detail: /key states 257 values; a dataset list holds at most 256/,
+      },
+      {
+        name: 'quantity units',
+        length: DATASET_LIMITS.maxInputBytes + 1,
+        document: (list) =>
+          lookupDocument({
+            columns: [
+              { columnId: 'mass', primitive: 'quantity', role: 'key', units: list },
+              { columnId: 'rate', primitive: 'decimal', role: 'output' },
+            ],
+            rows: [],
+          }),
+        detail: /units states 16777217 values; a dataset list holds at most 16777216/,
       },
     ];
 

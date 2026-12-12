@@ -3,10 +3,9 @@
  *
  * The lookup reader bounds one input document and every scalar cell it carries, so both scans stop
  * at the first string that passes the ceiling instead of encoding an oversized value to measure
- * it. They live beside the reader rather than on the `./lookup` door: `@azx-pbc/axiom-runtime` sits
- * below `@azx-pbc/axiom-compiler` in the layer ladder, so the compiler cannot lend the reader its
- * own scanner, and 28 lines of UTF-16 arithmetic are not worth widening a published semver
- * surface for.
+ * it. They live beside the reader rather than on the `./lookup` door: a higher layer cannot lend
+ * the runtime its scanner, and 28 lines of UTF-16 arithmetic are not worth widening a published
+ * semver surface for.
  */
 
 /**
