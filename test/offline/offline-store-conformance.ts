@@ -52,6 +52,8 @@ export interface StoredBytesEditor {
   replaceDraftRowKeys(draftId: string, rowKeys: string): Promise<void>;
   /** Replaces the stored report body text. */
   replaceReportBody(reportId: string, report: string): Promise<void>;
+  /** Replaces the stored report digest while leaving the report body untouched. */
+  replaceReportHash(reportId: string, reportHash: string): Promise<void>;
 }
 
 /** A store over a medium that survives the connection, with the two hooks those cases need. */
@@ -183,16 +185,17 @@ function storedReportOf(report: EvaluationReport): StoredReport {
 /** Runs `body` against a store this case opened, and releases it however the case ends. */
 export function describeOfflineStoreContract(name: string, open: OpenOfflineStore): void {
   describe(`OfflineStore contract over ${name}`, () => {
-    let fixture: OfflineStoreFixture;
+    let active: OfflineStoreFixture | undefined;
     let store: OfflineStore;
 
     beforeEach(async () => {
-      fixture = await open();
-      store = fixture.store;
+      active = await open();
+      store = active.store;
     });
 
     afterEach(async () => {
-      await fixture.close();
+      await active?.close();
+      active = undefined;
     });
 
     it('publishes an artifact and its datasets, and reads both back by pin', async () => {
@@ -307,7 +310,7 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
       await expect(store.readDatasets([datasetPinOf(alternate)])).resolves.toEqual([]);
     });
 
-    it('orders simultaneous publication refusals by the contract precedence', async () => {
+    it('orders overlapping publication refusals by the contract precedence', async () => {
       const first = artifactOf(1, [TABLE]);
       await store.publish({
         artifact: first,
@@ -422,8 +425,12 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
 
     it('enqueues a submission once and lists the queue in host order without a claim token', async () => {
       const later = envelopeOf('s_later', { queuedAt: '2026-09-01T09:00:05.000Z' });
+      const tieB = envelopeOf('s_tie_b', { queuedAt: '2026-09-01T09:00:03.000Z' });
+      const tieA = envelopeOf('s_tie_a', { queuedAt: '2026-09-01T09:00:03.000Z' });
       const earlier = envelopeOf('s_earlier', { queuedAt: '2026-09-01T09:00:01.000Z' });
       expect(await store.enqueue(later)).toBe('queued');
+      expect(await store.enqueue(tieB)).toBe('queued');
+      expect(await store.enqueue(tieA)).toBe('queued');
       expect(await store.enqueue(earlier)).toBe('queued');
       // Replay under a known id changes nothing, even when the retry carries different fields.
       expect(
@@ -442,6 +449,8 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
       const listed = await store.readSubmissions();
       expect(listed).toEqual([
         { status: 'sent', submission: earlier, sentAt: '2026-09-01T09:00:02.000Z' },
+        { status: 'queued', submission: tieA },
+        { status: 'queued', submission: tieB },
         { status: 'queued', submission: later },
       ]);
       for (const entry of listed) {
@@ -574,16 +583,31 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
     });
 
     it('deletes a submission in any state and reports whether it held one', async () => {
-      await store.enqueue(envelopeOf('s_queued', { queuedAt: '2026-09-01T09:00:01.000Z' }));
+      await store.enqueue(envelopeOf('s_sent', { queuedAt: '2026-09-01T09:00:01.000Z' }));
       await store.enqueue(envelopeOf('s_claimed', { queuedAt: '2026-09-01T09:00:02.000Z' }));
-      await store.claimNext({ claimant: 'worker', claimToken: 't0', claimedAt: AT });
-      await store.claimNext({ claimant: 'worker', claimToken: 't1', claimedAt: AT });
+      await store.enqueue(envelopeOf('s_queued', { queuedAt: '2026-09-01T09:00:03.000Z' }));
+      const sentClaim = await store.claimNext({
+        claimant: 'worker',
+        claimToken: 't_sent',
+        claimedAt: AT,
+      });
+      expect(sentClaim?.submission.submissionId).toBe('s_sent');
+      expect(await store.markSent('t_sent', '2026-09-01T09:00:04.000Z')).toBe(true);
+      const claimed = await store.claimNext({
+        claimant: 'worker',
+        claimToken: 't_claimed',
+        claimedAt: AT,
+      });
+      expect(claimed?.submission.submissionId).toBe('s_claimed');
 
+      await expect(store.deleteSubmission('s_sent')).resolves.toBe(true);
       await expect(store.deleteSubmission('s_claimed')).resolves.toBe(true);
       await expect(store.deleteSubmission('s_queued')).resolves.toBe(true);
+      await expect(store.deleteSubmission('s_sent')).resolves.toBe(false);
+      await expect(store.deleteSubmission('s_claimed')).resolves.toBe(false);
       await expect(store.deleteSubmission('s_queued')).resolves.toBe(false);
       // The deleted claim's token owns nothing, so a late worker cannot complete it.
-      await expect(store.markSent('t1', AT)).resolves.toBe(false);
+      await expect(store.markSent('t_claimed', AT)).resolves.toBe(false);
       await expect(store.readSubmissions()).resolves.toEqual([]);
     });
 
@@ -610,17 +634,30 @@ export function describeOfflineStoreRestartContract(
   open: OpenDurableOfflineStore,
 ): void {
   describe(`OfflineStore restart contract over ${name}`, () => {
-    let fixture: DurableOfflineStoreFixture;
+    let active: DurableOfflineStoreFixture | undefined;
+
+    function current(): DurableOfflineStoreFixture {
+      if (active === undefined) throw new Error('the durable store fixture did not open');
+      return active;
+    }
+
+    async function restart(): Promise<DurableOfflineStoreFixture> {
+      const next = await current().restart();
+      active = next;
+      return next;
+    }
 
     beforeEach(async () => {
-      fixture = await open();
+      active = await open();
     });
 
     afterEach(async () => {
-      await fixture.close();
+      await active?.close();
+      active = undefined;
     });
 
     it('keeps the published artifact, its datasets, a draft, a sealed report and the queue across a restart', async () => {
+      let fixture = current();
       const artifact = artifactOf();
       const pin = artifactPinOf(artifact);
       const sealed = sealedReport();
@@ -633,7 +670,7 @@ export function describeOfflineStoreRestartContract(
       expect(await fixture.store.saveReport(storedReportOf(sealed))).toBe(true);
       expect(await fixture.store.enqueue(envelopeOf('s_restart', { queuedAt: AT }))).toBe('queued');
 
-      fixture = await fixture.restart();
+      fixture = await restart();
 
       await expect(fixture.store.readArtifact(pin)).resolves.toEqual({
         ...pin,
@@ -654,6 +691,7 @@ export function describeOfflineStoreRestartContract(
     });
 
     it('recovers a dead claimant across a restart and refuses the token it lost', async () => {
+      let fixture = current();
       await fixture.store.enqueue(
         envelopeOf('s_crash', { queuedAt: '2026-09-01T09:00:00.000Z', principal: 'principal-a' }),
       );
@@ -665,7 +703,7 @@ export function describeOfflineStoreRestartContract(
       expect(dead?.submission.submissionId).toBe('s_crash');
 
       // The process dies before completing or requeueing, so the claim is all the next run sees.
-      fixture = await fixture.restart();
+      fixture = await restart();
       await expect(fixture.store.readSubmissions()).resolves.toEqual([
         {
           status: 'claimed',
@@ -705,17 +743,24 @@ export function describeOfflineStoreCorruptionContract(
   open: OpenDurableOfflineStore,
 ): void {
   describe(`OfflineStore corruption contract over ${name}`, () => {
-    let fixture: DurableOfflineStoreFixture;
+    let active: DurableOfflineStoreFixture | undefined;
+
+    function current(): DurableOfflineStoreFixture {
+      if (active === undefined) throw new Error('the durable store fixture did not open');
+      return active;
+    }
 
     beforeEach(async () => {
-      fixture = await open();
+      active = await open();
     });
 
     afterEach(async () => {
-      await fixture.close();
+      await active?.close();
+      active = undefined;
     });
 
     it('refuses stored artifact bytes that are unreadable or no longer hash to their pin', async () => {
+      const fixture = current();
       const artifact = artifactOf();
       const pin = artifactPinOf(artifact);
       await fixture.store.publish({ artifact, expectedSha256: pin.sha256 });
@@ -732,6 +777,7 @@ export function describeOfflineStoreCorruptionContract(
     });
 
     it('refuses stored dataset bytes that no longer hash to the pin that served them', async () => {
+      const fixture = current();
       const artifact = artifactOf();
       await fixture.store.publish({
         artifact,
@@ -750,6 +796,7 @@ export function describeOfflineStoreCorruptionContract(
     });
 
     it('refuses a stored dataset that is not a complete table document', async () => {
+      const fixture = current();
       const artifact = artifactOf();
       await fixture.store.publish({
         artifact,
@@ -768,6 +815,7 @@ export function describeOfflineStoreCorruptionContract(
     });
 
     it('reports a stored draft row it cannot read as unreadable, with the parse failure attached', async () => {
+      const fixture = current();
       await fixture.store.saveDraft(draftOf({ f_name: 'kept' }));
 
       // Bytes that parsed and are not a draft, then bytes that do not parse at all. Both were
@@ -795,6 +843,7 @@ export function describeOfflineStoreCorruptionContract(
     });
 
     it('refuses a stored report whose body no longer matches its seal', async () => {
+      const fixture = current();
       const sealed = sealedReport();
       expect(await fixture.store.saveReport(storedReportOf(sealed))).toBe(true);
       await fixture.editor.replaceReportBody(
@@ -803,6 +852,17 @@ export function describeOfflineStoreCorruptionContract(
       );
 
       await expect(fixture.store.readReport('report_contract')).rejects.toThrow(/not sealed/);
+    });
+
+    it('refuses a stored report whose recorded row digest no longer matches its sealed body', async () => {
+      const fixture = current();
+      const sealed = sealedReport();
+      expect(await fixture.store.saveReport(storedReportOf(sealed))).toBe(true);
+      await fixture.editor.replaceReportHash('report_contract', 'f'.repeat(64));
+
+      await expect(fixture.store.readReport('report_contract')).rejects.toThrow(
+        /does not match its recorded digest/,
+      );
     });
   });
 }

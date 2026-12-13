@@ -19,12 +19,26 @@ const webRequire = createRequire(path.join(repoRoot, 'packages/web/package.json'
 const DOOR_ENTRY = webRequire.resolve('@azx-pbc/axiom-web/offline');
 
 /** The only packages the runtime's canonical reader carries into a browser build. */
-const BUNDLED_DEPENDENCIES = ['decimal.js', '@noble/hashes', 'make-plural'] as const;
+const BUNDLED_DEPENDENCIES = ['decimal.js', '@noble/hashes'] as const;
 
 /** Directories whose emitted modules belong to the door. */
 const ALLOWED_DIRECTORIES = [
   `${path.join(repoRoot, 'packages/web/dist/offline')}${path.sep}`,
   `${path.join(repoRoot, 'packages/runtime/dist')}${path.sep}`,
+] as const;
+
+/** Runtime subtrees that must never enter the browser offline store closure. */
+const EXCLUDED_RUNTIME_DIRECTORIES = [
+  `${path.join(repoRoot, 'packages/runtime/dist/eval')}${path.sep}`,
+  `${path.join(repoRoot, 'packages/runtime/dist/offline-sqlite')}${path.sep}`,
+  `${path.join(repoRoot, 'packages/runtime/dist/describe')}${path.sep}`,
+] as const;
+
+/** Runtime modules that must never enter the browser offline store closure. */
+const EXCLUDED_RUNTIME_MODULES = [
+  path.join('packages', 'runtime', 'dist', 'expr', 'messages.js'),
+  path.join('packages', 'runtime', 'dist', 'expr', 'plural.js'),
+  path.join('packages', 'runtime', 'dist', 'expr', 'builtin-docs.js'),
 ] as const;
 
 let modules: readonly string[];
@@ -84,6 +98,12 @@ describe('the web offline door', () => {
 
   it('carries no renderer, stylesheet, locale or Node module into the browser door', () => {
     expect(foreignModules()).toEqual([]);
+    for (const directory of EXCLUDED_RUNTIME_DIRECTORIES) {
+      expect(modules.filter((module) => module.startsWith(directory))).toEqual([]);
+    }
+    for (const excluded of EXCLUDED_RUNTIME_MODULES) {
+      expect(includes(excluded)).toBe(false);
+    }
     // The exclusion is non-vacuous: the closure really does carry modules, so an empty foreign
     // list means the door excluded them rather than that the build measured nothing.
     expect(modules.length).toBeGreaterThan(3);

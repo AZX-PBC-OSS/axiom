@@ -13,13 +13,16 @@ This guide covers the SQLite one: `createSqliteOfflineStore` writes this schema 
 transactions over any SQLite driver a host bridges with `fromSyncSqlite` (Node's `node:sqlite`
 and other synchronous drivers) or `fromExpoSqlite` (`expo-sqlite`). A store that owns a
 connection releases it through `ClosableOfflineStore.close()`, and a draft row the store read but
-cannot parse is reported as `UnreadableDraftError`, with the parse failure attached as `cause`.
+cannot decode is reported as `UnreadableDraftError`, with the parse failure attached as `cause`
+when JSON parsing fails (parsed non-draft shapes throw `UnreadableDraftError` without a parse
+`cause`).
 
-`test/offline/offline-store-conformance.ts` is the executable contract: the base, restart and
-corruption suites it exports run over `MemoryOfflineStore`, over the adapter on a synchronous
-driver, over the adapter with Expo semantics, and over the IndexedDB adapter with a fresh browser
-factory. A host that adds a store registers it in the test module for that medium rather than
-restating the cases. `test/offline/sqlite-adapter.test.ts` covers what only a SQLite
+`test/offline/offline-store-conformance.ts` is the executable contract: its base suite runs over
+`MemoryOfflineStore` plus the three durable registrations (the SQLite adapter on a synchronous
+driver, the SQLite adapter with Expo semantics, and the IndexedDB adapter with a fresh browser
+factory), while its restart and corruption suites run over those three durable registrations. A
+host that adds a store registers it in the test module for that medium rather than restating the
+cases. `test/offline/sqlite-adapter.test.ts` covers what only a SQLite
 file can show: the append-only v1 to v2 migration, a database from a newer release being refused,
 handle release on setup failure, one handle serialising its writers, and claims and publications
 across OS processes.
@@ -61,6 +64,7 @@ device can store multiple versions concurrently, and both store their canonical 
 dedicated column for fast pin matching.
 
 ```sql
+PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA foreign_keys = ON;
@@ -281,9 +285,11 @@ RETURNING submission_id;
 
 Clearing `claim_token = NULL` ensures a stalled worker that wakes up later cannot complete or
 requeue the reopened submission: its `markSent(oldToken, sentAt)` and `requeue(oldToken)` both
-return `false`. `reclaimStale()` ignores `queued` and `sent` rows and never reads the clock. Always
-supply UTC ISO-8601 timestamps (such as `2026-09-01T09:00:00.000Z`) so SQLite lexicographical text
-ordering matches `MemoryOfflineStore`.
+return `false`. Because a worker can stall or crash after transmitting to the server and before
+`markSent()` runs, stale-lease recovery yields at-least-once delivery: the receiving server must
+deduplicate on `submissionId` and verify `reportHash`. `reclaimStale()` ignores `queued` and `sent`
+rows and never reads the clock. Always supply UTC ISO-8601 timestamps (such as
+`2026-09-01T09:00:00.000Z`) so SQLite lexicographical text ordering matches `MemoryOfflineStore`.
 
 The Node test suite opens two `DatabaseSync` connections and two OS processes against the same
 SQLite file to verify single-winner claiming, stale-token rejection, and crash recovery across
@@ -307,8 +313,10 @@ process restarts.
 - **Synchronization:** Deciding which artifacts and dataset versions to fetch, when, and from where.
 - **Conflict resolution:** Choosing how to resolve conflicting draft edits or differing bytes for
   the same version.
-- **Retry and lease policy:** Setting lease timeouts, polling intervals with `readSubmissions()`,
-  when to call `requeue()`, and what `staleBefore` cutoff to pass to `reclaimStale()`.
+- **Retry, lease policy, and server-side idempotency:** Setting lease timeouts, polling intervals
+  with `readSubmissions()`, when to call `requeue()`, and what `staleBefore` cutoff to pass to
+  `reclaimStale()`. Because stale-claim recovery produces at-least-once delivery, the receiving
+  server must deduplicate submissions by `submissionId` and verify `reportHash`.
 - **Encryption at rest:** Database encryption (such as SQLCipher), key management, secure deletion,
   and backups. Page-level or file-level encryption does not alter canonical JSON digests.
 - **Clock and timestamps:** Supplying `updatedAt`, `sealedAt`, `queuedAt`, `claimedAt`,
@@ -335,11 +343,23 @@ const store = await createSqliteOfflineStore(fromSyncSqlite(new DatabaseSync('ax
 ```ts no-extract
 import * as SQLite from 'expo-sqlite';
 import { createSqliteOfflineStore, fromExpoSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import type { SqliteDatabase } from '@azx-pbc/axiom-runtime/offline-sqlite';
 
-const store = await createSqliteOfflineStore(
-  fromExpoSqlite(await SQLite.openDatabaseAsync('axiom-offline.db')),
-);
+const database = await SQLite.openDatabaseAsync('axiom-offline.db');
+let adapted: SqliteDatabase;
+try {
+  adapted = fromExpoSqlite(database);
+} catch (error) {
+  await database.closeAsync();
+  throw error;
+}
+const store = await createSqliteOfflineStore(adapted);
 ```
+
+Ownership of the opened handle transfers when `createSqliteOfflineStore` is called: if
+`fromExpoSqlite` refuses synchronously (for example, on a `:memory:` database), the caller closes
+`database`, and once `createSqliteOfflineStore` receives the adapted handle it closes that handle on
+any setup or migration failure.
 
 `createSqliteOfflineStore` states the connection settings, retries the one-time WAL header write
 that races a second process opening the same new file, applies the append-only migrations inside one
@@ -365,10 +385,11 @@ Four device-specific facts are worth knowing:
   leaves a state no sender can claim, so a queued row never names a report that was not already
   durable. A stop after the report write can leave a sealed report no queue row references; the
   host's retention policy owns its eventual cleanup.
-- **A read failure is not a missing draft.** A draft the store read but cannot parse is reported
-  as `UnreadableDraftError` (from `@azx-pbc/axiom-runtime/cache`) with the parse failure attached
-  as `cause`, so a caller discards that one draft; a store that could not read at all states its
-  own error instead, and that one is worth a retry. The cached screen separates the two: a draft it
+- **A read failure is not a missing draft.** A draft row the store read but cannot decode is
+  reported as `UnreadableDraftError` (from `@azx-pbc/axiom-runtime/cache`), with the parse failure
+  attached as `cause` when JSON parsing fails (parsed non-draft shapes throw `UnreadableDraftError`
+  without a parse `cause`), so a caller discards that one draft; a store that could not read at all
+  states its own error instead, and that one is worth a retry. The cached screen separates the two: a draft it
   could not read stops the screen with a retry, because opening an empty form would overwrite
   answers nobody has read, while a draft that was read and cannot seed this version of the form is
   passed over and reported through the screen's `onDiagnostic` channel. A resume replays the saved

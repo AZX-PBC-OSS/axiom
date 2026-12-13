@@ -115,9 +115,10 @@ next request from the previous request's `onsuccess` handler:
 Authoritative reads validate after the transaction settles. `readArtifact` re-reads the stored
 document through the runtime's artifact reader and recomputes its digest, `readDatasets` parses
 each table with `parseLookupTableDocument` and checks the pinned digest, `readReport` recomputes
-the seal with `readSealedReport`, and `readDraft` reports bytes it cannot parse as
-`UnreadableDraftError` with the parse failure attached. Storage edited behind the store is refused
-rather than evaluated.
+the seal with `readSealedReport`, and `readDraft` reports a draft row it cannot decode as
+`UnreadableDraftError`, with the parse failure attached as `cause` when JSON parsing fails (parsed
+non-draft shapes throw `UnreadableDraftError` without a parse `cause`). Storage edited behind the
+store is refused rather than evaluated.
 
 ## 4. Lifecycle
 
@@ -136,14 +137,18 @@ a claim, authenticate strictly as `claim.submission.principal`; if it is absent 
 flush rather than adopting the ambient session.
 
 Draft and report rows carry no principal. On a shared device, use a separate per-user database or
-delete those rows on sign-out so one user cannot read another user's work. Encryption at rest, key
-management, secure deletion, retries, and transport remain host responsibilities.
+delete those rows on sign-out so one user cannot read another user's work. Because `reclaimStale()`
+reopens expired claims after a tab closes or stalls mid-flush, crash recovery yields at-least-once
+delivery: the receiving server must deduplicate submissions on `submissionId` and verify
+`reportHash`. Encryption at rest, key management, secure deletion, retries, and transport remain
+host responsibilities.
 
 ## 6. Verification
 
-The executable contract is `test/offline/offline-store-conformance.ts`. Its base, restart, and
-corruption suites are registered over the in-memory reference, both SQLite bridges, and this
-IndexedDB adapter with a fresh `IDBFactory` per fixture. `test/offline/offline-idb.test.ts` adds
+The executable contract is `test/offline/offline-store-conformance.ts`. Its base suite runs over
+`MemoryOfflineStore` plus the three durable registrations (both SQLite bridges and this IndexedDB
+adapter with a fresh `IDBFactory` per fixture), while its restart and corruption suites run over
+those three durable registrations. `test/offline/offline-idb.test.ts` adds
 what only a browser engine shows: a newer database being refused, a schema at this version that is
 not this build's, a blocked upgrade whose late connection is released, the version-change release,
 the unique sparse token index, and a write that fails after the artifact was written.

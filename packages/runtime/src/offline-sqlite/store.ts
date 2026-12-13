@@ -26,7 +26,13 @@ import type {
   UnpinnedDataset,
 } from '../offline/index.js';
 import type { SqliteConnection, SqliteDatabase, SqliteRow } from './drivers.js';
-import { BUSY_TIMEOUT_MS, MIGRATION_1, MIGRATION_2, SCHEMA_VERSION } from './schema.js';
+import {
+  BUSY_TIMEOUT_MS,
+  DURABILITY_PRAGMAS,
+  MIGRATION_1,
+  MIGRATION_2,
+  SCHEMA_VERSION,
+} from './schema.js';
 
 /**
  * The portable `OfflineStore` over SQLite.
@@ -84,8 +90,7 @@ async function configureConnection(connection: SqliteConnection): Promise<void> 
       if (!isSqliteBusyError(error) || attempt >= WAL_INIT_MAX_ATTEMPTS) throw error;
     }
   }
-  await connection.exec('PRAGMA synchronous = FULL;');
-  await connection.exec('PRAGMA foreign_keys = ON;');
+  await connection.exec(DURABILITY_PRAGMAS);
 }
 
 /**
@@ -175,7 +180,7 @@ interface OfferedDataset {
   readonly text: string;
 }
 
-/** Lexicographic code-unit ordering, matching SQLite's default BINARY collation for this text. */
+/** Lexicographic code-unit ordering matching SQLite's default BINARY collation for ASCII/ISO text. */
 function compareText(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;

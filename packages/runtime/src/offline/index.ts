@@ -329,12 +329,12 @@ export interface OfflineStore {
   /**
    * Claims the oldest queued submission by `(queuedAt, submissionId)` for one claimant.
    *
-   * This operation is atomic across processes: exactly one caller may observe a claim for one
-   * submission, and every later caller sees the next queued row or `undefined`. A host
-   * implements it with a single conditional update (or an exclusive transaction that selects and
-   * updates), never with a read followed by an unconditional write.
+   * This operation is atomic across processes: at most one caller holds an active lease for a
+   * given submission at a time, and every concurrent caller sees the next queued row or
+   * `undefined`. A host implements it with a single conditional update (or an exclusive
+   * transaction that selects and updates), never with a read followed by an unconditional write.
    *
-   * A claim token identifies one claim. A token that already owns a claimed row is answered
+   * A claim token identifies one active lease. A token that already owns a claimed row is answered
    * `undefined` (never throwing a constraint error), so `markSent` and `requeue` can never be
    * ambiguous about which row the caller means. In SQL, the conditional update guards against an
    * active token with `NOT EXISTS` while `claim_token TEXT UNIQUE` remains as a schema invariant.
@@ -369,6 +369,10 @@ export interface OfflineStore {
   /**
    * Atomically returns stale claimed submissions (`claimedAt < staleBefore`) back to `queued`,
    * clearing their claim tokens so dead claimants cannot later complete or requeue them.
+   *
+   * Crash recovery yields at-least-once delivery: a worker that crashed or stalled after
+   * transmitting to the server may have its lease reclaimed before `markSent` runs, so the
+   * receiving server must deduplicate on `submissionId` and verify `reportHash`.
    *
    * When `request.submissionId` is supplied, only that row is eligible; when omitted, every
    * claimed row earlier than `request.staleBefore` is reopened. Never touches `queued` or `sent`

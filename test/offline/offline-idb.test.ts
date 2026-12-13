@@ -183,6 +183,8 @@ function editorOf(factory: IDBFactory, name: string): StoredBytesEditor {
       replaceRow(factory, name, DRAFT_STORE, draftId, { rowKeysJson: rowKeys }),
     replaceReportBody: (reportId, report) =>
       replaceRow(factory, name, 'report', reportId, { reportJson: report }),
+    replaceReportHash: (reportId, reportHash) =>
+      replaceRow(factory, name, 'report', reportId, { reportHash }),
   };
 }
 
@@ -375,6 +377,18 @@ describe('the IndexedDB adapter lifecycle', () => {
     // Closing a store another connection already released stays a no-op.
     await expect(store.close()).resolves.toBeUndefined();
   });
+
+  it('closes directly, refuses subsequent operations, stays idempotent, and releases the database', async () => {
+    const factory = new FakeIDBFactory();
+    const name = 'axiom.offline.direct_close';
+    const store = await openIndexedDbOfflineStore({ factory, databaseName: name });
+    await store.enqueue(envelopeOf('s_before_close'));
+
+    await store.close();
+    await expect(store.readSubmissions()).rejects.toThrow(/offline store is closed/);
+    await expect(store.close()).resolves.toBeUndefined();
+    await expect(deleteDatabase(factory, name)).resolves.toBeUndefined();
+  });
 });
 
 describe('the IndexedDB adapter corruption handling', () => {
@@ -417,6 +431,19 @@ describe('the IndexedDB adapter corruption handling', () => {
       throw new Error('the store refused a malformed draft row with something else');
     }
     expect(failure.cause).toBeInstanceOf(Error);
+  });
+
+  it('reports a medium read failure on readDraft as a plain error rather than UnreadableDraftError', async () => {
+    const factory = new FakeIDBFactory();
+    const store = await openIndexedDbOfflineStore({
+      factory,
+      databaseName: 'axiom.offline.closed_draft_read',
+    });
+    await store.close();
+
+    const failure = await store.readDraft('draft_closed').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(UnreadableDraftError);
   });
 });
 

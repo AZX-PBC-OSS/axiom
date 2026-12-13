@@ -1,5 +1,5 @@
 /**
- * A callback-chained IndexedDB transaction, and the one rule it exists to keep.
+ * A callback-chained IndexedDB transaction, and the two constraints that keep it hand-rolled.
  *
  * An IndexedDB transaction commits as soon as it has no request outstanding, and a promise's
  * continuation runs after the current task. An `await` between two statements therefore lets the
@@ -7,6 +7,11 @@
  * runs in a fresh transaction with none of the first's guarantees. Every step below reports
  * through a callback, and the next request is issued from the previous request's own `onsuccess`
  * handler, so a whole read or write sequence stays inside one transaction.
+ *
+ * `idb` was evaluated and ruled out by two hard constraints: (1) structural zero-`await` callback
+ * chaining so multi-request IndexedDB transactions cannot auto-commit across microtasks, and
+ * (2) zero ambient `IDB*` global lookups so this door runs over any injected `IDBFactory`
+ * (including hermetic tests with no browser globals).
  */
 
 /** One step of work inside an open transaction. */

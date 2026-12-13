@@ -14,6 +14,9 @@ export const SCHEMA_VERSION = 2;
 /** How long a connection waits for another writer's lock before SQLite reports the database busy. */
 export const BUSY_TIMEOUT_MS = 5000;
 
+/** The durability and referential integrity settings applied on every connection and transaction. */
+export const DURABILITY_PRAGMAS: string = 'PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;';
+
 /**
  * The settings an exclusive transaction's own connection needs.
  *
@@ -21,7 +24,7 @@ export const BUSY_TIMEOUT_MS = 5000;
  * so nothing applied to the store's connection reaches it. The same lock-wait and durability
  * settings are stated again where the transaction's work actually runs.
  */
-export const TRANSACTION_PRAGMAS: string = `PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;`;
+export const TRANSACTION_PRAGMAS: string = `PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}; ${DURABILITY_PRAGMAS}`;
 
 /**
  * The DDL for version 1, in one batch so a first open is atomic.

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
+import { UnreadableDraftError } from '@azx-pbc/axiom-runtime/cache';
 import {
   createSqliteOfflineStore,
   fromExpoSqlite,
@@ -270,6 +271,23 @@ describe('the SQLite adapter schema lifecycle', () => {
     expect(settings).toEqual({ busyTimeout: 5000, synchronous: 2, foreignKeys: 1 });
     await store.close();
   });
+
+  it('states the lock, WAL, durability and foreign-key settings on the main connection', async () => {
+    const { database, store } = await openStore(nextDatabasePath('main-pragmas'));
+
+    expect({
+      busyTimeout: database.prepare('PRAGMA busy_timeout').get()?.['timeout'],
+      synchronous: database.prepare('PRAGMA synchronous').get()?.['synchronous'],
+      foreignKeys: database.prepare('PRAGMA foreign_keys').get()?.['foreign_keys'],
+      journalMode: database.prepare('PRAGMA journal_mode').get()?.['journal_mode'],
+    }).toEqual({
+      busyTimeout: 5000,
+      synchronous: 2,
+      foreignKeys: 1,
+      journalMode: 'wal',
+    });
+    await store.close();
+  });
 });
 
 describe('the SQLite adapter on one handle', () => {
@@ -452,6 +470,15 @@ describe('the SQLite adapter on one handle', () => {
       store.publish({ artifact, expectedSha256: canonicalHash(artifact), datasets: [TABLE] }),
     ).rejects.toThrow(/no such table/);
     await expect(store.readArtifact(artifactPinOf(artifact))).resolves.toBeUndefined();
+  });
+
+  it('reports a medium read failure on readDraft as a plain error rather than UnreadableDraftError', async () => {
+    const { store } = await openStore(nextDatabasePath('read-draft-medium-failure'));
+    await store.close();
+
+    const failure = await store.readDraft('draft_closed').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(UnreadableDraftError);
   });
 });
 

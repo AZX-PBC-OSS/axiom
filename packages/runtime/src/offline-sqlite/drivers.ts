@@ -64,9 +64,10 @@ export interface SqliteConnection {
  * `transaction` takes the write lock before its task reads, commits when the task returns and
  * rolls back when it throws. An implementation must serialise its callers, so two publications
  * started without awaiting never run a second `BEGIN` inside the first: `fromSyncSqlite` queues
- * them on the handle, and `fromExpoSqlite` leans on the driver's exclusive transaction. The task
- * must use the connection it is handed; calling the database's own methods from inside a task
- * waits behind the transaction that is waiting for it.
+ * them on the handle, while `fromExpoSqlite` runs each exclusive transaction on a fresh
+ * connection so serialisation across concurrent writers comes from SQLite's write lock via
+ * `BEGIN IMMEDIATE` and `busy_timeout`. The task must use the connection it is handed; calling the
+ * database's own methods from inside a task waits behind the transaction that is waiting for it.
  */
 export interface SqliteDatabase extends SqliteConnection {
   /** Runs `task` inside one immediate write transaction. */

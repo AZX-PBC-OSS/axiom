@@ -40,7 +40,8 @@ const checks = [
     name: 'runtime-offline-sqlite',
     path: 'packages/runtime/dist/offline-sqlite/index.js',
     gzip: true,
-    limit: '64 kB',
+    // Measured at 36.36 kB gzip plus ~15% growth headroom.
+    limit: '42 kB',
   },
   {
     name: 'runtime-messages',
@@ -171,7 +172,8 @@ const checks = [
     name: 'web-offline',
     path: 'packages/web/dist/offline/index.js',
     gzip: true,
-    limit: '64 kB',
+    // Measured at 37.39 kB gzip plus ~15% growth headroom.
+    limit: '43 kB',
   },
   {
     name: 'form-builder-root',
