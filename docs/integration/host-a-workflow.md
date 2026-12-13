@@ -79,6 +79,44 @@ Because an empty string (`""`) counts as present, add a blocking `validate` rule
 
 Because the acknowledgment is a schema field, its value travels in the submission payload. The engine itself does not record a separate "warning read" flag in the evaluation report.
 
+### Composing warnings into a blocking gate with `rule_ok`
+
+Duplicating a warning expression inside a second blocking rule becomes fragile once a warning uses a complex predicate or originates from a `screen` or `gate` rule. Instead, declare a blocking `gate` whose items reference each warning rule directly via `rule_ok("r_warn_...")`:
+
+- **Single expression, three rule kinds:** `rule_ok(ruleId)` reads the named rule's evaluated outcome without suppressing `severity: "warn"` rules. It evaluates to `FAIL` when a `warn` `validate` rule fails, when a `warn` `screen` rule decides either `SCREEN_FAIL` or `SCREEN_REFER` (both fold to `FAIL`), or when a `warn` `gate` rule fails.
+- **Zero predicate duplication:** Write the acknowledgment item as `rule_ok("r_warn_area") or (present(f_ack_area) and f_ack_area == true)` for a checkbox, or `rule_ok("r_warn_area") or len(trim(f_ack_area ?? "")) > 0` for a text explanation.
+- **Independent multi-warning enforcement:** Give each warning its own acknowledgment field and its own item in the blocking gate (`rule_ok("r_warn_a") or ...`, `rule_ok("r_warn_b") or ...`). Each warning then blocks independently until its own acknowledgment is satisfied, on both the client and the server (`evaluateSubmission()` and `submissionVerdict()`). Because `rule_ok` treats a rule whose target field is hidden by a `visible` rule as `PASS` (`RULES-2.1.10`), an acknowledgment for a hidden warning never blocks submission.
+
+### Avoid a single shared acknowledgment checkbox
+
+Do not collapse multiple warnings into one shared boolean field (such as a single `f_warnings_acknowledged` checkbox). A single boolean drifts silently in three ways:
+
+- **Additive drift (`A -> AB`):** The respondent triggers Warning A, checks the shared box, and then edits another field so Warning B also triggers. The box stays `true`, silently bypassing Warning B.
+- **Replacement drift (`A -> B`):** The respondent acknowledges Warning A, then edits the record so Warning A clears and Warning B fires instead. The shared box remains `true` for a warning the respondent never confirmed.
+- **Magnitude drift:** Even with a single warning, a respondent can trigger a threshold warning at one value (for example, `15000`), check the box, and then raise the value to `9999999` while the boolean stays `true`. A plain boolean proves the rule fired and was acknowledged, not which exact input magnitude was confirmed.
+
+### Choosing the right warn-and-confirm primitive
+
+| Requirement                                                                                            | Shipped primitive                                                                                                                                                                            | Notes                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authoritative, server-enforced per-warning acknowledgment (including independent multi-warning checks) | Per-warning acknowledgment field plus a blocking `gate` item using `rule_ok("r_warn_...")` (or `requiredWhen` + blocking `validate` for single-field notes)                                  | Enforced identically on client and server via `evaluateSubmission()` / `submissionVerdict()`, with zero predicate duplication across `warn` `validate`, `warn` `screen`, and `warn` `gate` rules.                                      |
+| Transient submit-time warning review dialog with no schema field                                       | Host-owned confirmation dialog reading `useWarnings()` from `@azx-pbc/axiom-react` before calling `form.handleSubmit(...)`                                                                   | `useWarnings()` surfaces visible client-evaluated `warn` and `info` outcomes from `validate`, `screen`, and `gate` rules. Server-tier `DEFERRED` warnings are unknown on the client and must be handled in your backend response flow. |
+| Cryptographic value pinning (preventing magnitude drift after confirmation)                            | `signature_ref` field with `covers` listing the warned inputs and acknowledgment fields, verified by `digest([...], context.schema_version) == f_signature.dataHash` and `verifySignature()` | Any post-confirmation edit to a covered field invalidates the digest immediately. See [Signature capture](../authoring/signature-capture.md).                                                                                          |
+| Cross-revision, actor, or localized-copy audit trail                                                   | Host-owned audit record stored beside `{ compiledArtifact, submittedRecord, sealedReport }`                                                                                                  | Records the authenticated principal, timestamp, rendered locale and warning copy displayed to the user, and revision history outside the form artifact.                                                                                |
+
+### Server evidence package and the `reportHash` boundary
+
+When your backend accepts a submission through `evaluateSubmission(compiled, body, { tier: 'server' }, authority, trust)`, check `outcome.outcome === 'evaluated'` and `outcome.readiness.verdict === 'SUBMIT'`, then retain the evidence package together:
+
+`{ compiledArtifact, submittedRecord, sealedReport }`
+
+Here `sealedReport` is `outcome.report` and `submittedRecord` is the accepted, reconciled record in `outcome.input.values` (stored alongside `outcome.rowManifest` when assigned arrays are present, plus any server `context`, access policy, and lookup tables needed for replay).
+
+Be precise about what `sealedReport.reportHash` covers:
+
+- **What `reportHash` commits to:** `reportHash` is the canonical SHA-256 digest of the report body (`schemaId`, `schemaVersion`, `exprVersion`, `behaviorHash`, `status`, `accessVersion`, `access`, `rules` including each rule's `status`, `severity`, and `ruleHash`, `gates`, `screens`, `diagnostics`, `lookups`, and `composition` when composed). It proves the report body has not been altered since sealing and pins the exact warning rules (`ruleHash`, `status: 'FAIL'`, `severity: 'warn'`) that fired.
+- **What `reportHash` does not hash directly:** The sealed report does not embed `submittedRecord` (`input.values`), host `context`, or the literal text of an acknowledgment field. Two submissions with different non-empty acknowledgment notes that produce identical rule outcomes can share the same `reportHash`. To prove which values and acknowledgment text were submitted, retain `submittedRecord` alongside `sealedReport` in your own storage (and bind them with a `signature_ref` when cryptographic value pinning is required); re-evaluating `submittedRecord` against `compiledArtifact` under the recorded server authority reproduces the same `reportHash`.
+
 ```typescript
 import { compile } from '@azx-pbc/axiom-compiler';
 import { submissionVerdict } from '@azx-pbc/axiom-runtime';
