@@ -1,12 +1,76 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The English sentences this catalogue shares with every renderer. */
-export const en: SharedFormCopy = {
+/** The English words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => 'Use one decimal point.',
+  'buffer.decimal.digits': () => 'Use digits only, with an optional leading minus.',
+  'buffer.decimal.fraction_digits': () => 'Use digits after the decimal point.',
+  'buffer.decimal.not_canonical': () => 'That number cannot be stored exactly as typed.',
+  'buffer.integer.digits': () => 'Use whole digits only.',
+  'buffer.integer.no_point': () => 'A whole number has no decimal point.',
+  'buffer.integer.not_safe': () => 'That whole number is too large to store safely.',
+  'buffer.money.not_amount': () => 'Enter an amount.',
+  'buffer.money.scale_exceeded': (params) =>
+    `Use at most ${String(params?.['scale'] ?? 0)} decimal places.`,
+  'buffer.quantity.scale_exceeded': (params) =>
+    `Use at most ${String(params?.['scale'] ?? 0)} decimal places.`,
+  'buffer.percentage.digits': () =>
+    'Use whole digits only for the percentage, with an optional leading minus.',
+  'buffer.percentage.no_point': () => 'A percentage has no decimal point.',
+  'buffer.percentage.not_safe': () => 'That percentage is too large to store safely.',
+  'buffer.integer.minimum': (params) => `Enter ${String(params?.['minimum'] ?? 0)} or more.`,
+  'buffer.integer.maximum': (params) => `Enter ${String(params?.['maximum'] ?? 0)} or less.`,
+  'buffer.integer.range': (params) =>
+    `Enter ${String(params?.['minimum'] ?? 0)} to ${String(params?.['maximum'] ?? 0)}.`,
+  'buffer.integer.step': (params) =>
+    `Enter a multiple of ${String(params?.['step'] ?? 1)}, or type the answer.`,
+  'buffer.phone.e164': () => 'Use an international number, such as +14155550123.',
+  'buffer.date.nonexistent_day': () => 'That day does not exist.',
+  'buffer.date.format': () => 'Use the format YYYY-MM-DD.',
+});
+
+/** The English unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: 'hours',
+  minutes: 'minutes',
+  seconds: 'seconds',
+});
+
+/** The English frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) => `${label} takes ${admitted}. The file is ${fileType}.`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label} is ${size}; the minimum is ${bound}.`
+      : `${label} is ${size}; the limit is ${bound}.`,
+});
+
+/**
+ * A captured instant as the short civil reading an English signature line states:
+ * `02/09/2026 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'day-first');
+}
+
+/** The English media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('en', MEDIA_SENTENCES, formatters);
+}
+
+/** The English sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined ? `${label} is required` : `${label} in ${rowName} is required`,
   cardinality: (label, bound, count, limit) => {
@@ -60,7 +124,19 @@ export const en: SharedFormCopy = {
     return `Row ${String(position)} added. The list now has ${String(total)} ${noun}.`;
   },
   requiredMarker: () => 'required',
-  signed: SIGNED_COPY.en,
+  signed: (at, covered) => {
+    const parts = ['Signed'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('en', covered, {
+          one: `${String(covered)} field covered`,
+          other: `${String(covered)} fields covered`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     const expectedNoun = countForm('en', expected, { one: 'row', other: 'rows' });
     const actualNoun = countForm('en', actual, { one: 'row', other: 'rows' });
@@ -123,7 +199,7 @@ export const en: SharedFormCopy = {
     `${label} is now at position ${String(position)} of ${String(total)}.`,
   integerStep: (label, direction) =>
     direction === 'increase' ? `Increase ${label}` : `Decrease ${label}`,
-  durationUnit: (unit) => DURATION_UNIT_LABELS.en[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => 'Line 1',
   addressLine2: () => 'Line 2',
   addressCity: () => 'City',
@@ -147,7 +223,12 @@ export const en: SharedFormCopy = {
   positionFailed: () => 'The location could not be read.',
   positionInvalidReading: () =>
     'The device returned a position outside the valid range. Enter the coordinates below instead.',
-  buffer: (reason, params) => bufferCopy('en', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => 'This field has no options.',
   noMatches: () => 'No options match that search.',
-};
+});
+
+/** The English sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}

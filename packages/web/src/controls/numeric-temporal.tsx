@@ -7,12 +7,14 @@ import type {
   RenderTranslate,
 } from '@azx-pbc/axiom-react';
 import type { RestatedBufferReason } from '@azx-pbc/axiom-react/copy';
+import { percentageReasonOf, quantityReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { formCopy, useHostCopy } from '../copy.js';
-import type { FormCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import { currencyAffixFor } from '../copy/core.js';
+import type { CurrencyAffix, FormCopy } from '../copy/core.js';
 import { useValueDisplay } from '../display.js';
 import { DEFAULT_DIGIT_POLICY } from '../format/digits.js';
 import { resolveLocale } from '../format/locale.js';
@@ -526,19 +528,14 @@ export function TimeslotEntry({
   );
 }
 
-/** One currency's mark and the side the copy layer puts it on. */
-interface CurrencyAffix {
-  readonly side: 'before' | 'after';
-  readonly mark: string;
-}
-
 /**
- * The currency mark and placement `formCopy` uses, read back from its own output.
+ * The currency mark and placement the host's own catalogue states, read back from its output.
  *
- * The mark table and `MONEY_MARK` live in the copy layer, and this adapter must not carry a
- * second copy of either: the summary and the entry would then be two chances to state the same
- * amount differently. Formatting a sentinel amount through `display` and removing the digits it
- * printed yields exactly the mark and gap the sentence uses, on the side it uses.
+ * A host may name currencies in its own words, so its `display` answers first. Formatting a
+ * sentinel amount through it and removing the digits it printed yields exactly the mark and gap
+ * the host's sentence uses, on the side it uses. A catalogue whose `display` places no mark
+ * answers `undefined`, and the caller falls back to the shipped table rather than printing the
+ * amount unidentified.
  */
 function currencyAffix(
   copy: FormCopy,
@@ -652,27 +649,6 @@ function integerBoundsOf(
   return undefined;
 }
 
-/**
- * A whole-number refusal restated for a percentage, which names the percent instead.
- *
- * Only the three reasons that talk about whole numbers are restated; a neutral decimal reason
- * passes through unchanged.
- */
-function percentageReasonOf(
-  reason: BufferRefusalReason,
-): BufferRefusalReason | RestatedBufferReason {
-  if (reason === 'buffer.integer.digits') return 'buffer.percentage.digits';
-  if (reason === 'buffer.integer.no_point') return 'buffer.percentage.no_point';
-  if (reason === 'buffer.integer.not_safe') return 'buffer.percentage.not_safe';
-  return reason;
-}
-
-/** An over-scale refusal restated for a quantity, whose parser key names the money family. */
-function quantityReasonOf(reason: BufferRefusalReason): BufferRefusalReason | RestatedBufferReason {
-  if (reason === 'buffer.money.scale_exceeded') return 'buffer.quantity.scale_exceeded';
-  return reason;
-}
-
 /** A text entry whose raw keystrokes are not the value, `[MODEL-7.1.1]`. */
 export function BufferedEntry({
   node,
@@ -710,8 +686,7 @@ export function BufferedEntry({
   const affix =
     currency === undefined
       ? undefined
-      : (currencyAffix(copy, language, currency) ??
-        currencyAffix(formCopy(language), language, currency));
+      : (currencyAffix(copy, language, currency) ?? currencyAffixFor(language, currency));
   const percentage = node.control === 'percentage';
   // The summary states the committed amount, never the half-typed entry: a group mark or a bare
   // `12.` is an entry the record does not hold yet, and formatting it would invent a value.
@@ -784,8 +759,8 @@ export function BufferedEntry({
   ]
     .filter((entry) => entry !== undefined)
     .join(' ');
-  // A dirty buffer is an entry the record does not hold yet: a half-typed `12.` or a refused
-  // write. Disabling the stepper while dirty prevents an enabled handle from silently no-oping or
+  // A dirty buffer is an entry the record does not hold yet, such as a half-typed `12.`.
+  // Disabling the stepper while dirty prevents an enabled handle from silently no-oping or
   // discarding the reader's draft before it commits.
   const stepperDisabled = field.disabled || field.readOnly || !stepUsable || buffer.dirty;
   const stepTo = (delta: number): void => {
@@ -829,8 +804,8 @@ export function BufferedEntry({
       }
       {...(!integer || minimum === undefined ? {} : { min: String(minimum) })}
       {...(!integer || maximum === undefined ? {} : { max: String(maximum) })}
-      // Escape forgets the half-typed or refused entry and shows the committed value again;
-      // focus stays in the entry and the refusal pattern is unchanged. Arrow keys step a whole
+      // Escape forgets a partial or invalid entry and shows the committed value again; focus
+      // stays in the entry and the refusal pattern is unchanged. Arrow keys step a whole
       // number and never scroll the page: they run only for an integer entry with a usable
       // step, and `preventDefault` is what keeps a focused input from moving the viewport.
       onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {

@@ -15,6 +15,7 @@ import type {
   FieldProps,
   RenderControlNode,
 } from '@azx-pbc/axiom-react';
+import { percentageReasonOf, quantityReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import {
   AxiomDecimal,
   COUNTRY_CODE_PATTERN,
@@ -26,7 +27,7 @@ import type { CompiledField, WireRecord, WireValue } from '@azx-pbc/axiom-runtim
 import type { ReactElement } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { useHostCopy } from '../copy.js';
+import { useHostCopy, useLocale } from '../copy.js';
 import type { BufferParams, ExtraBufferReason } from '../copy.js';
 import { parseInstantDraft, parseTimeDraft } from '../draft-parsers.js';
 import { useInputChain } from '../input-chain.js';
@@ -36,79 +37,48 @@ import { OptionChip } from './options-shared.js';
 import type { EntryA11y, FieldStyles } from './shared.js';
 import { joinTokens } from './shared.js';
 
-/** One quantity's committed wire value, or `undefined` when the binding holds none. */
-function quantityOf(
-  value: WireValue | undefined,
-): { readonly value: string; readonly unit: string } | undefined {
+/** The amount member of a committed quantity, when the value carries one. */
+function quantityAmountOf(value: WireValue | undefined): string | undefined {
   if (!isRecord(value)) return undefined;
-  const text = value['value'];
-  const unit = value['unit'];
-  return typeof text === 'string' && typeof unit === 'string' ? { value: text, unit } : undefined;
+  const amount = value['value'];
+  return typeof amount === 'string' ? amount : undefined;
 }
 
-/** The numeric entry a quantity buffer holds: a value, a prefix of one, or why it is neither. */
-type QuantityDraft =
-  | { readonly kind: 'empty' }
-  | { readonly kind: 'value'; readonly text: string }
-  | { readonly kind: 'partial' }
-  | {
-      readonly kind: 'invalid';
-      readonly reason: BufferRefusalReason;
-      readonly params?: Readonly<Record<string, string | number>>;
-    };
+/** The unit member of a committed quantity, when the value carries one. */
+function quantityUnitOf(value: WireValue | undefined): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const unit = value['unit'];
+  return typeof unit === 'string' ? unit : undefined;
+}
 
-/** Local edits retired when their binding resets or is replaced. */
-interface QuantityEntryDraft {
+/**
+ * The unit a reader picked before the record held an amount, scoped to the binding it was picked
+ * in.
+ *
+ * A reset replaces the writer behind the binding, so the pick retires with the draft it belonged
+ * to instead of silently choosing the unit of the next amount the reader types.
+ */
+interface PendingQuantityUnit {
   readonly key: string;
   readonly sessionWriter: FieldProps['setValue'];
-  readonly text: string | undefined;
-  readonly unit: string | undefined;
+  readonly unit: string;
 }
 
 /**
- * A quantity's numeric entry, parsed and canonicalised before it reaches the session.
+ * A quantity: a buffered decimal amount and the declared unit selector beside it.
  *
- * A quantity is one value with two members, so the buffer owns the number and the field owns the
- * unit. `AxiomDecimal` is the same constructor the evaluator uses; canonicalising through it
- * means `01.50` and `1.5` are one stored value rather than two, and a magnitude beyond the
- * declared scale is refused instead of rounded (`MODEL-2.1.21`).
- */
-function parseQuantityDraft(text: string, scale: number): QuantityDraft {
-  const trimmed = text.trim();
-  if (trimmed === '') return { kind: 'empty' };
-  // A sign or a point is the prefix of a number, not a refusal: a buffer that announced an error
-  // for the first keystroke of `-12` would be hostile.
-  if (trimmed === '-' || trimmed === '.' || trimmed === '-.') return { kind: 'partial' };
-  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
-    return { kind: 'invalid', reason: 'buffer.decimal.digits' };
-  }
-  let canonical: string;
-  try {
-    canonical = canonicalDecimal(new AxiomDecimal(trimmed));
-  } catch {
-    return { kind: 'invalid', reason: 'buffer.decimal.not_canonical' };
-  }
-  const dot = canonical.indexOf('.');
-  const fraction = dot < 0 ? 0 : canonical.length - dot - 1;
-  if (fraction > scale) {
-    return { kind: 'invalid', reason: 'buffer.money.scale_exceeded', params: { scale } };
-  }
-  return { kind: 'value', text: canonical };
-}
-
-/**
- * A quantity: a numeric buffer and the declared unit selector beside it.
- *
- * The buffer keeps the keystrokes the field cannot store yet, so a partial entry such as `-` is
- * visible without being written. A valid entry writes the quantity on the spot; the unit selector
- * writes the same amount under the chosen unit, because v1 defines no conversion and the two
- * members are one value.
+ * The amount is the buffered entry every numeric control reads, in the active locale, so
+ * `1.234,5` is one amount where the marks say so and the wire still receives `1234.5`. The unit
+ * selector supplies the value's second member, so a write is always `{ value, unit }` and never a
+ * bare number the wire would refuse. A committed measurement owns its unit; the reader's pending
+ * pick only carries the next amount the record does not hold yet.
  */
 export function QuantityEntry({
   node,
   field,
   a11y,
   write,
+  guard,
   styles,
   activeTheme,
   rowKey,
@@ -117,57 +87,69 @@ export function QuantityEntry({
   readonly field: FieldProps;
   readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
+  readonly guard: (action: () => void) => void;
   readonly styles: FieldStyles;
   readonly activeTheme: NativeTheme;
   readonly rowKey?: string | number;
 }): ReactElement {
   const copy = useHostCopy();
+  const locale = useLocale();
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
-  const scale = node.declaration.scale ?? 0;
   const units = node.declaration.units ?? [];
-  const committed = quantityOf(field.value);
-  const [draft, setDraft] = useState<QuantityEntryDraft | undefined>(undefined);
-  const scoped =
-    draft?.key === field.renderKey && draft.sessionWriter === field.setValue ? draft : undefined;
-  const entry = scoped?.text;
-  const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
-  const failure = parsed?.kind === 'invalid' ? parsed : undefined;
-  const text = entry ?? committed?.value ?? '';
-  const unit = scoped?.unit ?? committed?.unit ?? units[0] ?? '';
-  const failureText =
-    failure === undefined ? undefined : copy.buffer(failure.reason, failure.params);
-  const failureId = failure === undefined ? undefined : `${field.a11y.errorId}-quantity`;
-  const mergedHint = joinTokens(a11y.errorHint, failureText);
-  const mergedDescribedBy = joinTokens(a11y.describedBy, failureId);
+  const storedAmount = quantityAmountOf(field.value);
+  const committedUnit = quantityUnitOf(field.value);
+  const [pick, setPick] = useState<PendingQuantityUnit | undefined>(undefined);
+  const pendingUnit =
+    pick !== undefined && pick.key === field.renderKey && pick.sessionWriter === field.setValue
+      ? pick.unit
+      : undefined;
+  // A committed measurement owns its unit: after a reset or a re-baseline the record's unit wins
+  // over a local choice, and the local choice only carries an amount the record does not hold.
+  const unit =
+    storedAmount !== undefined && committedUnit !== undefined && units.includes(committedUnit)
+      ? committedUnit
+      : pendingUnit !== undefined && units.includes(pendingUnit)
+        ? pendingUnit
+        : committedUnit !== undefined && units.includes(committedUnit)
+          ? committedUnit
+          : (units[0] ?? '');
+  const buffer = useBufferedInput(
+    node.fieldId,
+    { kind: 'quantity', unit },
+    rowKey,
+    locale === undefined ? undefined : { locale },
+  );
+  const shownParseError =
+    buffer.parseError === undefined ? undefined : quantityReasonOf(buffer.parseError);
+  const parseErrorText =
+    shownParseError === undefined
+      ? undefined
+      : copy.buffer(shownParseError, buffer.parseErrorParams);
+  const parseErrorId = parseErrorText === undefined ? undefined : `${field.a11y.errorId}-quantity`;
+  const mergedHint = joinTokens(a11y.errorHint, parseErrorText);
+  const mergedDescribedBy = joinTokens(a11y.describedBy, parseErrorId);
   const quantityA11y: EntryA11y = {
     props: a11y.props,
     ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
     ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
-    ...(a11y.invalid === true || failure !== undefined ? { invalid: true } : {}),
+    ...(a11y.invalid === true || parseErrorText !== undefined ? { invalid: true } : {}),
   };
   const inputA11y = controlA11yProps(a11y.props, quantityA11y);
-  const apply = (nextText: string, nextUnit: string): void => {
-    const next = parseQuantityDraft(nextText, scale);
-    if (next.kind === 'partial' || next.kind === 'invalid') return;
-    if (next.kind === 'empty') {
-      write(null);
-      return;
-    }
-    const value: Record<string, WireValue> = { value: next.text, unit: nextUnit };
-    write(value);
+  // A retained draft can become complete when the locale changes. Commit it before deciding to
+  // reprint; a refused commit throws before `accepted` is set and keeps the reader's draft.
+  const commit = (): boolean => {
+    let accepted = false;
+    guard(() => {
+      buffer.commit();
+      accepted = true;
+    });
+    return accepted && buffer.parseKind === 'value';
   };
-  const commitDraft = (): void => {
-    if (scoped === undefined || entry === undefined || parsed?.kind === 'invalid') return;
-    setDraft(
-      scoped.unit === undefined
-        ? undefined
-        : {
-            key: field.renderKey,
-            sessionWriter: field.setValue,
-            text: undefined,
-            unit: scoped.unit,
-          },
-    );
+  const changeUnit = (candidate: string): void => {
+    setPick({ key: field.renderKey, sessionWriter: field.setValue, unit: candidate });
+    // With no committed amount the selector only chooses what the next amount will write.
+    if (storedAmount === undefined) return;
+    write({ value: storedAmount, unit: candidate });
   };
   return (
     <>
@@ -179,24 +161,19 @@ export function QuantityEntry({
           editable={field.mayWrite}
           keyboardType={node.hints.native.keyboardType}
           {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
-          value={text}
-          onChangeText={(next) => {
-            setDraft({
-              key: field.renderKey,
-              sessionWriter: field.setValue,
-              text: next,
-              unit: scoped?.unit,
-            });
-            apply(next, unit);
-          }}
+          value={buffer.text}
+          onChangeText={(next) => guard(() => buffer.setText(next))}
           onBlur={() => {
-            commitDraft();
+            // The visit is recorded whether or not the entry was a value: a refused write caught
+            // by `guard` must not keep the touched state from showing.
+            const shouldCanonicalize = commit();
             field.onBlur();
+            if (shouldCanonicalize) buffer.reset();
           }}
           returnKeyType="next"
           submitBehavior="submit"
           onSubmitEditing={() => {
-            commitDraft();
+            if (commit()) buffer.reset();
             focusNext();
           }}
           ref={setInputRef}
@@ -208,48 +185,28 @@ export function QuantityEntry({
           accessibilityState={{ disabled: !field.mayWrite }}
           aria-disabled={!field.mayWrite}
         >
-          {units.map((candidate) => {
-            const selected = candidate === unit;
-            return (
-              <OptionChip
-                key={candidate}
-                role="radio"
-                selected={selected}
-                enabled={field.mayWrite}
-                label={candidate}
-                a11y={quantityA11y}
-                onPress={() => {
-                  const amount =
-                    parsed?.kind === 'value'
-                      ? parsed.text
-                      : parsed?.kind === 'empty'
-                        ? undefined
-                        : committed?.value;
-                  setDraft({
-                    key: field.renderKey,
-                    sessionWriter: field.setValue,
-                    text: entry,
-                    unit: candidate,
-                  });
-                  if (amount !== undefined) {
-                    const value: Record<string, WireValue> = { value: amount, unit: candidate };
-                    write(value);
-                  }
-                }}
-                styles={styles}
-              />
-            );
-          })}
+          {units.map((candidate) => (
+            <OptionChip
+              key={candidate}
+              role="radio"
+              selected={candidate === unit}
+              enabled={field.mayWrite}
+              label={candidate}
+              a11y={quantityA11y}
+              onPress={() => changeUnit(candidate)}
+              styles={styles}
+            />
+          ))}
         </View>
       </View>
-      {failureText === undefined ? null : (
+      {parseErrorText === undefined ? null : (
         <Text
           style={styles.danger}
-          {...(failureId === undefined ? {} : { nativeID: failureId })}
+          {...(parseErrorId === undefined ? {} : { nativeID: parseErrorId })}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
-          {failureText}
+          {parseErrorText}
         </Text>
       )}
     </>
@@ -891,14 +848,16 @@ function decimalBoundOf(
  * Exact next slider value for one stepper press, or `undefined` when outside declared bounds.
  *
  * Uses `AxiomDecimal` + `canonicalDecimal` so fractional slider steps (`0.1`, `0.25`) never suffer
- * binary floating-point drift.
+ * binary floating-point drift. An integer slider answers with the number the wire holds, and a
+ * decimal slider with canonical decimal text: the stepper writes the value itself rather than
+ * handing text back to a localised entry, which a comma-decimal locale would refuse.
  */
-function steppedSliderText(
+function steppedSliderValue(
   value: WireValue | undefined,
   direction: -1 | 1,
   declaration: CompiledField,
   kind: 'integer' | 'decimal',
-): string | undefined {
+): number | string | undefined {
   const min = decimalBoundOf(declaration.minimum);
   const max = decimalBoundOf(declaration.maximum);
   const rawStep = decimalBoundOf(declaration.step);
@@ -916,7 +875,7 @@ function steppedSliderText(
   if (kind === 'integer') {
     if (!next.isInteger()) return undefined;
     const whole = next.toNumber();
-    return Number.isSafeInteger(whole) ? String(whole) : undefined;
+    return Number.isSafeInteger(whole) ? whole : undefined;
   }
   try {
     return canonicalDecimal(next);
@@ -944,20 +903,33 @@ export function BufferedEntry({
   readonly rowKey?: string | number;
   readonly format: BufferedFormat;
 }): ReactElement {
-  const buffer = useBufferedInput(node.fieldId, format, rowKey);
+  const locale = useLocale();
+  const buffer = useBufferedInput(
+    node.fieldId,
+    format,
+    rowKey,
+    locale === undefined ? undefined : { locale },
+  );
   const copy = useHostCopy();
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  // A percentage names the percent in a whole-number refusal; the params travel unchanged, and a
+  // decimal percentage keeps the decimal reasons it earned.
+  const percentage = node.control === 'percentage';
+  const shownParseError =
+    percentage && format.kind === 'integer' && buffer.parseError !== undefined
+      ? percentageReasonOf(buffer.parseError)
+      : buffer.parseError;
   const parseErrorText =
-    buffer.parseError === undefined
+    shownParseError === undefined
       ? undefined
-      : copy.buffer(buffer.parseError, buffer.parseErrorParams);
-  const parseErrorId = buffer.parseError === undefined ? undefined : `${field.a11y.errorId}-buffer`;
+      : copy.buffer(shownParseError, buffer.parseErrorParams);
+  const parseErrorId = parseErrorText === undefined ? undefined : `${field.a11y.errorId}-buffer`;
   const mergedHint = joinTokens(a11y.errorHint, parseErrorText);
   const mergedDescribedBy = joinTokens(a11y.describedBy, parseErrorId);
   const inputA11y = controlA11yProps(a11y.props, {
     ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
     ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
-    ...(a11y.invalid === true || buffer.parseError !== undefined ? { invalid: true } : {}),
+    ...(a11y.invalid === true || parseErrorText !== undefined ? { invalid: true } : {}),
   });
   // The Enter key writes the entry now, so a value cannot sit uncommitted behind a keyboard
   // with no Done affordance; the chain then moves focus, and the blur that follows records
@@ -974,10 +946,10 @@ export function BufferedEntry({
   const sliderKind: 'integer' | 'decimal' = format.kind === 'decimal' ? 'decimal' : 'integer';
   const stepperDisabled = !field.mayWrite || buffer.dirty;
   const nextDown = isSlider
-    ? steppedSliderText(field.value, -1, node.declaration, sliderKind)
+    ? steppedSliderValue(field.value, -1, node.declaration, sliderKind)
     : undefined;
   const nextUp = isSlider
-    ? steppedSliderText(field.value, 1, node.declaration, sliderKind)
+    ? steppedSliderValue(field.value, 1, node.declaration, sliderKind)
     : undefined;
   const input = (
     <TextInput
@@ -1012,7 +984,8 @@ export function BufferedEntry({
             aria-disabled={stepperDisabled || nextDown === undefined}
             disabled={stepperDisabled || nextDown === undefined}
             onPress={() => {
-              if (!stepperDisabled && nextDown !== undefined) guard(() => buffer.setText(nextDown));
+              if (stepperDisabled || nextDown === undefined) return;
+              guard(() => field.setValue(nextDown));
             }}
             style={styles.option}
           >
@@ -1026,7 +999,8 @@ export function BufferedEntry({
             aria-disabled={stepperDisabled || nextUp === undefined}
             disabled={stepperDisabled || nextUp === undefined}
             onPress={() => {
-              if (!stepperDisabled && nextUp !== undefined) guard(() => buffer.setText(nextUp));
+              if (stepperDisabled || nextUp === undefined) return;
+              guard(() => field.setValue(nextUp));
             }}
             style={styles.option}
           >

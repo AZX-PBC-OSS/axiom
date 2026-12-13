@@ -4,8 +4,8 @@ import { canonicalizeRestricted, optionCodeValue, sameWireValue } from '@azx-pbc
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
-import { useHostCopy } from '../copy.js';
-import type { HostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import type { HostCopy } from '../copy/core.js';
 import { useValueDisplay } from '../display.js';
 import { useHostActions } from '../host.js';
 import { isWireArray } from '../wire-value.js';

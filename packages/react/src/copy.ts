@@ -11,6 +11,13 @@
  * re-export it: a host that loads only the bindings pays nothing for the catalogue, and a Metro
  * bundle that wants it loads exactly this module.
  *
+ * This is the aggregate door: it reaches all nine languages because it answers for a tag. A host
+ * that already knows its language imports `@azx-pbc/axiom-react/copy/<locale>` for one locale's
+ * words and `@azx-pbc/axiom-react/copy/mechanics` for the locale-free helpers, so its bundle
+ * carries one language rather than nine. The mechanics door re-exports this door's helper
+ * bindings, and each locale door shares the bindings its aggregate dispatcher reaches, so a
+ * sentence and its mechanics cannot disagree between them.
+ *
  * A renderer supplies the two members it alone can state. `display` writes a value in the reader's
  * numeric and date marks from its own tables, and `createMediaConstraint` binds the media
  * constraint sentence to the byte and media-type tables that renderer already names types from.

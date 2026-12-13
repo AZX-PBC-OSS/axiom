@@ -596,6 +596,38 @@ describe('a number states its domain', () => {
     ).toBe('％');
   });
 
+  it.each([
+    { locale: 'pt', currency: 'EUR', mark: '€\u00A0' },
+    { locale: 'en', currency: 'XYZ', mark: 'XYZ\u00A0' },
+  ] as const)(
+    'keeps the packaged prefix gap in $locale when a custom display cannot expose placement',
+    ({ locale, currency, mark }) => {
+      const custom: FormCopy = { ...formCopy(locale), display: () => 'CUSTOM' };
+      const container = mount({
+        field: {
+          fieldId: 'f_price',
+          primitive: 'money',
+          control: 'money',
+          labelKey: 'l.price',
+          currency,
+          scale: 2,
+        },
+        initial: { minor: '120000', currency, scale: 2 },
+        labels: { 'l.price': 'Price' },
+        locale,
+        copy: custom,
+      });
+
+      expect(
+        element<HTMLElement>(container, '[data-binding="f_price"] .ax-money-prefix').textContent,
+      ).toBe(mark);
+      expect(
+        element<HTMLElement>(container, '[data-binding="f_price"] [data-value-display]')
+          .textContent,
+      ).toBe('CUSTOM');
+    },
+  );
+
   it('shows the percentage sign beside and inside the entry’s description', () => {
     const container = mount({
       field: {

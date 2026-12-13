@@ -1,4 +1,4 @@
-import { durationPhrase } from '../copy.js';
+import { durationPhrase } from '../copy/core.js';
 import { resolveLocale } from '../format/locale.js';
 import type { Locale } from '../format/locale.js';
 

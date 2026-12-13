@@ -1,48 +1,38 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  RELEASE_ICU,
-  RELEASE_NODE,
-  countryNamesHeader,
-  renderCountryNames,
-  writeRefusal,
-} from '../../../../tools/generate-country-names.js';
-import { COUNTRY_NAME_LOCALES, COUNTRY_NAMES } from '../format/country-names.js';
-import { LOCALES } from '../format/locale.js';
 import { ALPHA2_COUNTRY_CODES } from '../countries.js';
+import * as countryNamesAr from '../format/country-names/ar.js';
+import * as countryNamesDe from '../format/country-names/de.js';
+import * as countryNamesEn from '../format/country-names/en.js';
+import * as countryNamesEs from '../format/country-names/es.js';
+import * as countryNamesFr from '../format/country-names/fr.js';
+import * as countryNamesIt from '../format/country-names/it.js';
+import * as countryNamesPt from '../format/country-names/pt.js';
+import * as countryNamesRu from '../format/country-names/ru.js';
+import * as countryNamesZh from '../format/country-names/zh.js';
+import { LOCALES } from '../format/locale.js';
+import type { Locale } from '../format/locale.js';
 import { FORM_COPY_LOCALES, formCopy } from '../copy.js';
+import * as copyAr from '../copy/ar.js';
+import * as copyDe from '../copy/de.js';
+import * as copyEn from '../copy/en.js';
+import * as copyEs from '../copy/es.js';
+import * as copyFr from '../copy/fr.js';
+import * as copyIt from '../copy/it.js';
+import * as copyPt from '../copy/pt.js';
+import * as copyRu from '../copy/ru.js';
+import * as copyZh from '../copy/zh.js';
 
 /**
- * The committed region table is a pinned ICU release's answer, as a data file.
+ * The vendored region tables and the copy doors that state them.
  *
- * The shipped module must not call `Intl`: a device's ICU release would decide the words and two
- * hosts would paint different names for one code. The generator is therefore the whole rule.
- *
- * The header pins the release lane's Node patch and the ICU that answered, and it is written from
- * the generator's constants, so a Node patch bump does not move a byte. The data is decided by
- * ICU, not by the Node patch. The gate therefore has two parts:
- *
- * - The header names the pin, and the table names more than one code in every copy locale, on
- *   every runner.
- * - The byte-for-byte comparison runs whenever the running ICU is the pin, whatever Node patch
- *   runs it. A different ICU is the only reason to skip, and that skip is evidence about the
- *   runner, not about the table.
+ * The tables are committed data, so the shipped modules never build a host `Intl.DisplayNames`:
+ * a device's ICU release would decide the words and two hosts would paint different names for one
+ * code. The generator's byte comparison is its own gate
+ * (`pnpm country-names:check`); what is asserted here is the behaviour a host observes, one
+ * language at a time and through the door that publishes it.
  */
 
-const COMMITTED = readFileSync(new URL('../format/country-names.ts', import.meta.url), 'utf8');
-const RUNNING_ICU = process.versions['icu'] ?? 'unknown';
-
-/** True only where the committed bytes are reproducible: the ICU that decided them. */
-const RUNS_PINNED_ICU = RUNNING_ICU === RELEASE_ICU;
-
-/**
- * Three codes per locale, so a table that translated one code and left the rest English fails.
- *
- * `DE` is the code the shipped port's own example names; `JP` and `BR` are a second and third
- * region, which makes a partial table visible on the floor lane where the byte comparison cannot
- * run. `de:JP` legitimately reads as English (`Japan`), which is why more than one extra code is
- * stated.
- */
+/** Three codes per locale, so a table that translated one code and left the rest English fails. */
 const TRANSLATED_SAMPLES = {
   en: { DE: 'Germany', JP: 'Japan', BR: 'Brazil' },
   es: { DE: 'Alemania', JP: 'Japón', BR: 'Brasil' },
@@ -53,76 +43,127 @@ const TRANSLATED_SAMPLES = {
   it: { DE: 'Germania', JP: 'Giappone', BR: 'Brasile' },
   ru: { DE: 'Германия', JP: 'Япония', BR: 'Бразилия' },
   zh: { DE: '德国', JP: '日本', BR: '巴西' },
-} as const satisfies Readonly<
-  Record<(typeof COUNTRY_NAME_LOCALES)[number], Readonly<Record<'DE' | 'JP' | 'BR', string>>>
->;
+} as const satisfies Readonly<Record<Locale, Readonly<Record<'DE' | 'JP' | 'BR', string>>>>;
 
-describe('the vendored region names', () => {
-  it('records the pinned Node and ICU release in its header', () => {
-    expect(COMMITTED).toContain(countryNamesHeader(RELEASE_NODE, RELEASE_ICU));
-  });
+/** Each per-locale module beside the door that publishes it, in the manifest's order. */
+const DOORS = [
+  ['en', countryNamesEn, copyEn],
+  ['es', countryNamesEs, copyEs],
+  ['pt', countryNamesPt, copyPt],
+  ['fr', countryNamesFr, copyFr],
+  ['ar', countryNamesAr, copyAr],
+  ['de', countryNamesDe, copyDe],
+  ['it', countryNamesIt, copyIt],
+  ['ru', countryNamesRu, copyRu],
+  ['zh', countryNamesZh, copyZh],
+] as const;
 
-  it('carries the same locales, in the same order, as the copy catalogue and the locale authority', () => {
-    expect([...COUNTRY_NAME_LOCALES]).toEqual([...FORM_COPY_LOCALES]);
-    expect([...LOCALES]).toEqual([...COUNTRY_NAME_LOCALES]);
+describe('the vendored region tables', () => {
+  it('carries the same locales, in the same order, as the locale authority', () => {
+    expect(DOORS.map(([locale]) => locale)).toEqual([...LOCALES]);
+    expect([...LOCALES]).toEqual([...FORM_COPY_LOCALES]);
   });
 
   it('names every offered code in every locale, and nothing else', () => {
     const offered = [...ALPHA2_COUNTRY_CODES].sort();
-    for (const locale of COUNTRY_NAME_LOCALES) {
-      const names = COUNTRY_NAMES[locale];
+    for (const [locale, module] of DOORS) {
+      const names = module.COUNTRY_NAMES;
       expect(Object.keys(names).sort(), `${locale} codes`).toEqual(offered);
       const missing = ALPHA2_COUNTRY_CODES.filter((code) => (names[code] ?? '') === '');
       expect(missing, `${locale} missing region names`).toEqual([]);
     }
   });
 
+  it('publishes each per-locale module directly through its copy door', () => {
+    for (const [locale, module, door] of DOORS) {
+      expect(door.countryNames, `${locale} door table`).toBe(module.COUNTRY_NAMES);
+    }
+  });
+
+  it.each(DOORS)('%s publishes a frozen table', (_locale, module) => {
+    expect(Object.isFrozen(module.COUNTRY_NAMES)).toBe(true);
+  });
+});
+
+describe('a country name through the copy port', () => {
+  it.each(DOORS)('%s names three regions', (locale, _module, door) => {
+    const samples = TRANSLATED_SAMPLES[locale];
+    expect(door.formCopy().countryName('DE')).toBe(samples.DE);
+    expect(door.formCopy().countryName('JP')).toBe(samples.JP);
+    expect(door.formCopy().countryName('BR')).toBe(samples.BR);
+  });
+
+  it('paints a code the table does not carry, and a value that is not a code, as itself', () => {
+    expect(formCopy('de').countryName('ZZ')).toBe('ZZ');
+    expect(formCopy('de').countryName('de')).toBe('de');
+    expect(formCopy('de').countryName('')).toBe('');
+  });
+
   it('paints region names without reading a host formatter', async () => {
     // The vendored table is the contract, so a device's ICU release decides nothing. Poison the
-    // host's `Intl` and load the copy port afresh: a display-names formatter built at module
+    // host's `Intl` and load the copy doors afresh: a display-names formatter built at module
     // scope or inside the lookup would throw instead of quietly agreeing with this runner's ICU.
     const poisoned = new Proxy(
       {},
       {
         get: () => {
-          throw new Error('the shipped copy port read the host Intl');
+          throw new Error('the shipped copy door read the host Intl');
         },
       },
     );
     vi.stubGlobal('Intl', poisoned);
-    vi.resetModules();
-    const fresh: typeof import('../copy.js') = await import('../copy.js');
-    expect(fresh.formCopy('de').countryName('DE')).toBe('Deutschland');
-    expect(fresh.formCopy('de').countryName('ZZ')).toBe('ZZ');
+    try {
+      vi.resetModules();
+      const fresh: typeof import('../copy/de.js') = await import('../copy/de.js');
+      expect(fresh.formCopy().countryName('DE')).toBe('Deutschland');
+      expect(fresh.formCopy().countryName('ZZ')).toBe('ZZ');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
+});
 
-  it.each([...COUNTRY_NAME_LOCALES])('%s names three regions through the copy port', (locale) => {
-    const samples = TRANSLATED_SAMPLES[locale];
-    expect(formCopy(locale).countryName('DE')).toBe(samples.DE);
-    expect(formCopy(locale).countryName('JP')).toBe(samples.JP);
-    expect(formCopy(locale).countryName('BR')).toBe(samples.BR);
-  });
-
-  it('paints a code the table does not carry as its code', () => {
-    expect(formCopy('de').countryName('ZZ')).toBe('ZZ');
-    expect(formCopy('de').countryName('de')).toBe('de');
-  });
-
-  it('refuses to write a table under an ICU the header does not pin', () => {
-    expect(writeRefusal(RELEASE_ICU)).toBeUndefined();
-    const refusal = writeRefusal('77.1');
-    expect(refusal).toContain('this runner reports ICU 77.1');
-    expect(refusal).toContain(`pinned to ICU ${RELEASE_ICU}`);
-    expect(refusal).toContain(`Node ${RELEASE_NODE}`);
-  });
-
-  // The byte comparison needs the ICU that decided the bytes. A Node patch release keeps the ICU
-  // release, so the patch is not part of the condition; off the ICU pin the case is skipped with
-  // the reason in its own title, because a mismatch there reports the runner, not the table.
-  it.skipIf(!RUNS_PINNED_ICU)(
-    'matches the committed table byte for byte; the comparison needs the pinned ICU release, because a different ICU is evidence about the runner, not the table',
-    () => {
-      expect(COMMITTED).toBe(renderCountryNames());
+describe('a host-composed catalogue', () => {
+  it.each(DOORS)(
+    '%s is country-free when the host states no region table',
+    (locale, _module, door) => {
+      const copy = door.createFormCopy();
+      expect(copy.countryName('DE'), `${locale} falls back to the code`).toBe('DE');
+      // Every other word is the shipped catalogue's: the door composed one language, not a blank.
+      expect(copy.summaryHeading()).toBe(door.formCopy().summaryHeading());
+      expect(copy.display('2026-09-01')).toBe(door.formCopy().display('2026-09-01'));
     },
   );
+
+  it.each(DOORS)('%s uses the region table a host supplies', (locale, _module, door) => {
+    const copy = door.createFormCopy({ countryNames: { DE: 'Alemania Federal' } });
+    expect(copy.countryName('DE')).toBe('Alemania Federal');
+    expect(copy.countryName('JP'), `${locale} keeps the code outside the host table`).toBe('JP');
+  });
+
+  it.each(DOORS)(
+    '%s is a fresh catalogue rather than the shipped singleton',
+    (_locale, _module, door) => {
+      const composed = door.createFormCopy({ countryNames: { DE: 'X' } });
+      expect(composed).not.toBe(door.formCopy());
+      expect(door.createFormCopy()).not.toBe(door.createFormCopy());
+    },
+  );
+
+  it('addresses a record with the host table and no region table alike', () => {
+    const address = { line1: '1 Main St', city: 'Springfield', country: 'US' };
+    expect(copyDe.createFormCopy({ countryNames: { US: 'USA' } }).display(address)).toBe(
+      '1 Main St, Springfield, USA',
+    );
+    expect(copyDe.createFormCopy().display(address)).toBe('1 Main St, Springfield, US');
+    expect(copyDe.formCopy().display(address)).toBe('1 Main St, Springfield, Vereinigte Staaten');
+  });
+});
+
+describe('the aggregate copy door', () => {
+  it.each(DOORS)('%s answers the locale door’s own singleton', (locale, _module, door) => {
+    const shipped = door.formCopy();
+    expect(formCopy(locale), locale).toBe(shipped);
+    expect(door.formCopy(), `${locale} is a singleton`).toBe(shipped);
+  });
 });

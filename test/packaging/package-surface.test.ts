@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { COPY_LOCALES } from '@azx-pbc/axiom-react/copy/mechanics';
 import { describe, expect, it } from 'vitest';
 import {
   HANG_GUARD_MS,
@@ -48,17 +49,62 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   ],
   compiler: ['.', './testing'],
   // `./copy` is the nine-locale sentence catalogue both renderers compose, published as its own
-  // door so a Metro or browser bundle that wants it pays for neither React nor a renderer.
-  react: ['.', './copy'],
+  // door so a Metro or browser bundle that wants it pays for neither React nor a renderer. The
+  // mechanics door is the locale-free half, and each `<locale>` door states one language so a
+  // single-locale host never loads the other eight.
+  react: [
+    '.',
+    './copy',
+    './copy/mechanics',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+  ],
   builder: ['.'],
   // The reference web renderer publishes its module and the two stylesheets a host imports.
   // The sheets are assets: no declaration, no `types` condition, and `ASSET_DOORS` names them.
   // `./format` is the locale-mechanics door: a host that needs the readout's tables without the
   // renderer imports it rather than paying for every control.
-  web: ['.', './format', './styles.css', './tokens.css'],
+  web: [
+    '.',
+    './format',
+    './copy',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+    './styles.css',
+    './tokens.css',
+  ],
   // The React Native renderer publishes its root module plus platform-free copy and projection
   // doors so Node tests and host tooling can read copy and accessibility props without loading RN.
-  native: ['.', './copy', './projection'],
+  // Each `<locale>` copy door states one language, so a Metro bundle that already knows its
+  // language instantiates one catalogue rather than the aggregate's nine.
+  native: [
+    '.',
+    './copy',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+    './projection',
+  ],
   // The authoring UI publishes the module door and the two stylesheets a host may import:
   // `./styles.css` (tokens plus component rules) and `./rules.css` (component rules only, for
   // hosts that own `--ax-*` tokens). Both are assets with no declaration or `types` condition,
@@ -354,6 +400,60 @@ describe('the packaged manifests', () => {
       // file the door names, so `@azx-pbc/axiom-<package>/package.json` resolves for tooling.
       expect(manifest.exports?.[MANIFEST_DOOR]).toBe('./package.json');
       expect(packedEntries(directory)).toContain('package.json');
+    }
+  });
+
+  it('keeps the React copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('react');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.react);
+
+    for (const door of EXPECTED_DOORS.react) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'react-native', 'browser', 'default']);
+    }
+  });
+
+  it('keeps the Web copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('web');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.web);
+
+    const copyDoors = EXPECTED_DOORS.web.filter(
+      (door) => door === './copy' || door.startsWith('./copy/'),
+    );
+    expect(copyDoors).toHaveLength(10);
+    for (const door of copyDoors) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'browser', 'default']);
+    }
+  });
+
+  it('keeps the Native copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('native');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.native);
+
+    const copyDoors = EXPECTED_DOORS.native.filter(
+      (door) => door === './copy' || door.startsWith('./copy/'),
+    );
+    expect(copyDoors).toHaveLength(10);
+    for (const door of copyDoors) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'react-native', 'default']);
+    }
+  });
+
+  it('publishes one ./copy/<locale> door per COPY_LOCALES entry across react, web, and native', () => {
+    const expectedLocaleDoors = COPY_LOCALES.map((locale) => `./copy/${locale}`);
+    for (const directory of ['react', 'web', 'native'] as const) {
+      const publishedLocaleDoors = entryDoors(manifestOf(directory)).filter(
+        (door) => door.startsWith('./copy/') && door !== './copy/mechanics',
+      );
+      expect(publishedLocaleDoors, `${directory} locale copy doors`).toEqual(expectedLocaleDoors);
     }
   });
 

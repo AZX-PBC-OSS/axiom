@@ -1,12 +1,73 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The Chinese sentences this catalogue shares with every renderer. */
-export const zh: SharedFormCopy = {
+/** The Chinese words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => '请只使用一个小数点。',
+  'buffer.decimal.digits': () => '请只填写数字，可在开头添加负号。',
+  'buffer.decimal.fraction_digits': () => '小数点后请填写数字。',
+  'buffer.decimal.not_canonical': () => '该数字无法按所填内容原样保存。',
+  'buffer.integer.digits': () => '请只填写整数。',
+  'buffer.integer.no_point': () => '整数不带小数点。',
+  'buffer.integer.not_safe': () => '该整数过大，无法安全保存。',
+  'buffer.money.not_amount': () => '请填写金额。',
+  'buffer.money.scale_exceeded': (params) => `最多保留 ${String(params?.['scale'] ?? 0)} 位小数。`,
+  'buffer.quantity.scale_exceeded': (params) =>
+    `数量最多保留 ${String(params?.['scale'] ?? 0)} 位小数。`,
+  'buffer.percentage.digits': () => '百分比请只填写整数，可在开头添加负号。',
+  'buffer.percentage.no_point': () => '百分比不带小数点。',
+  'buffer.percentage.not_safe': () => '该百分比过大，无法安全保存。',
+  'buffer.integer.minimum': (params) => `请填写不小于 ${String(params?.['minimum'] ?? 0)} 的值。`,
+  'buffer.integer.maximum': (params) => `请填写不大于 ${String(params?.['maximum'] ?? 0)} 的值。`,
+  'buffer.integer.range': (params) =>
+    `请填写 ${String(params?.['minimum'] ?? 0)} 到 ${String(params?.['maximum'] ?? 0)} 之间的值。`,
+  'buffer.integer.step': (params) => `声明的步长为 ${String(params?.['step'] ?? 1)}；请填写答案。`,
+  'buffer.phone.e164': () => '请填写国际号码，例如 +14155550123。',
+  'buffer.date.nonexistent_day': () => '该日期不存在。',
+  'buffer.date.format': () => '请使用 YYYY-MM-DD 的格式。',
+});
+
+/** The Chinese unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: '小时',
+  minutes: '分钟',
+  seconds: '秒',
+});
+
+/** The Chinese frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) => `${label}接受${admitted}。此文件是${fileType}。`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label}：${size}，最小为 ${bound}。`
+      : `${label}：${size}，最大为 ${bound}。`,
+});
+
+/**
+ * A captured instant as the short civil reading a Chinese signature line states:
+ * `2026/09/02 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'year-first');
+}
+
+/** The Chinese media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('zh', MEDIA_SENTENCES, formatters);
+}
+
+/** The Chinese sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined ? `${label}为必填项` : `${rowName}中的${label}为必填项`,
   cardinality: (label, bound, count, limit) => {
@@ -48,7 +109,14 @@ export const zh: SharedFormCopy = {
     rowName === undefined ? `${label}尚未回答。` : `${rowName}中的${label}尚未回答。`,
   rowAdded: (position, total) => `已添加第 ${String(position)} 行，共 ${String(total)} 行。`,
   requiredMarker: () => '必填',
-  signed: SIGNED_COPY.zh,
+  signed: (at, covered) => {
+    const parts = ['已签名'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(countForm('zh', covered, { other: `覆盖 ${String(covered)} 个字段` }));
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     const noun = (value: number): string => countForm('zh', value, { other: '行' });
     return reason === undefined
@@ -104,7 +172,7 @@ export const zh: SharedFormCopy = {
   rankMoved: (label, position, total) =>
     `${label} 现在位于第 ${String(position)} 位，共 ${String(total)} 项。`,
   integerStep: (label, direction) => (direction === 'increase' ? `增加${label}` : `减少${label}`),
-  durationUnit: (unit) => DURATION_UNIT_LABELS.zh[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => '地址行 1',
   addressLine2: () => '地址行 2',
   addressCity: () => '城市',
@@ -125,7 +193,12 @@ export const zh: SharedFormCopy = {
   positionTimedOut: () => '获取位置超时。请在下方填写坐标。',
   positionFailed: () => '无法获取位置。',
   positionInvalidReading: () => '设备返回的位置超出有效范围。请在下方填写坐标。',
-  buffer: (reason, params) => bufferCopy('zh', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => '没有可用的选项。',
   noMatches: () => '没有匹配该搜索的选项。',
-};
+});
+
+/** The Chinese sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}

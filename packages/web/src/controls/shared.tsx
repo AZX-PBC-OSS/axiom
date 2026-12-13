@@ -9,8 +9,8 @@ import { AxiomError, WriteRefusedError } from '@azx-pbc/axiom-runtime';
 import type { Control, FieldOption, WireValue } from '@azx-pbc/axiom-runtime';
 import { createContext, useContext } from 'react';
 import type { Context, ReactElement, ReactNode } from 'react';
-import { useFormCopy, useHostCopy } from '../copy.js';
-import type { HostCopy } from '../copy.js';
+import { useFormCopy, useHostCopy } from '../copy/context.js';
+import type { HostCopy } from '../copy/core.js';
 import { valueDirection } from '../direction.js';
 import { useValueDisplay } from '../display.js';
 

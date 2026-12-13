@@ -1,12 +1,81 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The French sentences this catalogue shares with every renderer. */
-export const fr: SharedFormCopy = {
+/** The French words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => 'Utilisez un seul point décimal.',
+  'buffer.decimal.digits': () =>
+    'Utilisez uniquement des chiffres, avec un signe moins initial facultatif.',
+  'buffer.decimal.fraction_digits': () => 'Utilisez des chiffres après le point décimal.',
+  'buffer.decimal.not_canonical': () =>
+    'Ce nombre ne peut pas être enregistré exactement tel que saisi.',
+  'buffer.integer.digits': () => 'Utilisez uniquement des chiffres entiers.',
+  'buffer.integer.no_point': () => "Un nombre entier n'a pas de point décimal.",
+  'buffer.integer.not_safe': () =>
+    'Ce nombre entier est trop grand pour être enregistré en toute sécurité.',
+  'buffer.money.not_amount': () => 'Saisissez un montant.',
+  'buffer.money.scale_exceeded': (params) =>
+    `Utilisez au maximum ${String(params?.['scale'] ?? 0)} décimales.`,
+  'buffer.quantity.scale_exceeded': (params) =>
+    `Utilisez au maximum ${String(params?.['scale'] ?? 0)} décimales pour la quantité.`,
+  'buffer.percentage.digits': () =>
+    'Utilisez uniquement des chiffres entiers pour le pourcentage, avec un signe moins initial facultatif.',
+  'buffer.percentage.no_point': () => "Un pourcentage n'a pas de point décimal.",
+  'buffer.percentage.not_safe': () =>
+    'Ce pourcentage est trop grand pour être enregistré en toute sécurité.',
+  'buffer.integer.minimum': (params) => `Saisissez ${String(params?.['minimum'] ?? 0)} ou plus.`,
+  'buffer.integer.maximum': (params) => `Saisissez ${String(params?.['maximum'] ?? 0)} ou moins.`,
+  'buffer.integer.range': (params) =>
+    `Saisissez une valeur entre ${String(params?.['minimum'] ?? 0)} et ${String(params?.['maximum'] ?? 0)}.`,
+  'buffer.integer.step': (params) =>
+    `Le pas déclaré est de ${String(params?.['step'] ?? 1)} ; saisissez la réponse.`,
+  'buffer.phone.e164': () => 'Utilisez un numéro international, par exemple +14155550123.',
+  'buffer.date.nonexistent_day': () => "Ce jour n'existe pas.",
+  'buffer.date.format': () => 'Utilisez le format AAAA-MM-JJ.',
+});
+
+/** The French unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: 'heures',
+  minutes: 'minutes',
+  seconds: 'secondes',
+});
+
+/** The French frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) =>
+    `${label} accepte ${admitted}. Le fichier est ${fileType}.`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label} pèse ${size} ; le minimum est ${bound}.`
+      : `${label} pèse ${size} ; la limite est ${bound}.`,
+});
+
+/**
+ * A captured instant as the short civil reading a French signature line states:
+ * `02/09/2026 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'day-first');
+}
+
+/** The French media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('fr', MEDIA_SENTENCES, formatters);
+}
+
+/** The French sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined ? `${label} est obligatoire` : `${label} dans ${rowName} est obligatoire`,
   cardinality: (label, bound, count, limit) => {
@@ -52,7 +121,19 @@ export const fr: SharedFormCopy = {
       : `${label} dans ${rowName} attend encore une réponse.`,
   rowAdded: (position, total) => `Ligne ${String(position)} sur ${String(total)} ajoutée.`,
   requiredMarker: () => 'obligatoire',
-  signed: SIGNED_COPY.fr,
+  signed: (at, covered) => {
+    const parts = ['Signé'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('fr', covered, {
+          one: `${String(covered)} champ couvert`,
+          other: `${String(covered)} champs couverts`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     const noun = (value: number): string =>
       countForm('fr', value, { one: 'ligne', other: 'lignes' });
@@ -115,7 +196,7 @@ export const fr: SharedFormCopy = {
     `${label} est maintenant à la position ${String(position)} sur ${String(total)}.`,
   integerStep: (label, direction) =>
     direction === 'increase' ? `Augmenter ${label}` : `Diminuer ${label}`,
-  durationUnit: (unit) => DURATION_UNIT_LABELS.fr[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => 'Ligne 1',
   addressLine2: () => 'Ligne 2',
   addressCity: () => 'Ville',
@@ -142,7 +223,12 @@ export const fr: SharedFormCopy = {
   positionFailed: () => "La position n'a pas pu être lue.",
   positionInvalidReading: () =>
     "L'appareil a renvoyé une position hors de la plage valide. Saisissez les coordonnées ci-dessous.",
-  buffer: (reason, params) => bufferCopy('fr', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => 'Aucune option offerte.',
   noMatches: () => 'Aucune option ne correspond à cette recherche.',
-};
+});
+
+/** The French sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}

@@ -48,15 +48,13 @@ export { WizardCheckpoints } from './wizard-checkpoints.js';
 export type { IssueList, RevealTarget } from './render/dom.js';
 export type { FormWidth } from './render/dom.js';
 
-export {
-  FORM_COPY_LOCALES,
-  FormCopyContext,
-  formCopy,
-  useFormCopy,
-  useHostCopy,
-} from './copy.js';
-export type { FormCopy, HostCopy } from './copy.js';
-
+// The renderer's own copy path reaches one language, not nine. `formCopy` stays on the root for
+// the page that resolves its language at runtime, and a host that imports `RenderedForm` alone
+// drops it, and with it the eight catalogues and region tables it would otherwise carry.
+export { FORM_COPY_LOCALES } from './copy/core.js';
+export { FormCopyContext, useFormCopy, useHostCopy } from './copy/context.js';
+export { formCopy } from './copy.js';
+export type { FormCopy, HostCopy } from './copy/core.js';
 export {
   HostActionsContext,
   useHostActions,

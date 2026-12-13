@@ -16,13 +16,9 @@ import type {
   TimeslotClockProjector,
   ValueDisplay,
 } from '@azx-pbc/axiom-react';
-import {
-  isShippedFormDisplay,
-  projectorOfFormCopy,
-  projectorOfFormDisplay,
-  useFormCopy,
-} from '../copy.js';
-import type { FormCopy } from '../copy.js';
+import { isShippedFormDisplay, projectorOfFormCopy, projectorOfFormDisplay } from '../copy/core.js';
+import type { FormCopy } from '../copy/core.js';
+import { useFormCopy } from '../copy/context.js';
 import { unavailableOptionReason } from '../display.js';
 import { resolveLocale } from '../format/locale.js';
 import { useLocale } from '../host.js';

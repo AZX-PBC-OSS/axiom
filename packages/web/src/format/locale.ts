@@ -1,30 +1,20 @@
-import type { CountryLocale } from './country-names.js';
-
 /**
  * The nine locales the chrome's mechanics are written for, in the order the tables state them.
  *
- * This list is their only authority: adding a language makes every `Record<Locale, ...>` in this
- * module, the copy catalogue and the byte table fail to compile until it has a number table, a
- * date pattern and a calendar locale. The annotation is one half of that gate: the generated
- * region table (`country-names.ts`, from a pinned ICU release) carries the same nine languages,
- * and a language it does not carry is refused here rather than shipped with copy that names no
- * region, while a language the generator gains without this list fails in reverse, at the first
- * `Record<CountryLocale, ...>` table that has no entry for it. No host locale database is
- * consulted; an unknown tag reads English, the same fallback the copy catalogue takes.
+ * This list is their only authority. Adding a language makes every `Record<Locale, ...>` in this
+ * package fail to compile until it has a number table, a date pattern, a calendar locale and a
+ * catalogue; the copy doors then hold the same dependency in the other direction, because each
+ * one names its own locale and a locale the copy door map does not carry cannot be imported.
+ *
+ * The generated region tables are the one derived surface: `tools/generate-country-names.ts`
+ * reads this list and emits one module per language plus its aggregate barrel, so a language
+ * added here without a regenerated table fails `--check` rather than shipping copy that names no
+ * region. No host locale database is consulted; an unknown tag reads English, the same fallback
+ * the copy catalogue takes.
  */
-export const LOCALES: readonly CountryLocale[] = [
-  'en',
-  'es',
-  'pt',
-  'fr',
-  'ar',
-  'de',
-  'it',
-  'ru',
-  'zh',
-] as const;
+export const LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
 
-/** One of the languages this module can present. */
+/** One of the languages this package can present. */
 export type Locale = (typeof LOCALES)[number];
 
 /** A host tag and the language and script it names. */

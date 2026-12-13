@@ -74,6 +74,23 @@ const checks = [
     gzip: true,
     limit: '25 kB',
   },
+  // The per-locale copy doors: a host that states one language pays for one language. The
+  // mechanics door carries the locale-free helpers and no sentence table at all.
+  {
+    name: 'react-copy-mechanics',
+    path: 'packages/react/dist/copy/mechanics.js',
+    gzip: true,
+    limit: '6 kB',
+  },
+  { name: 'react-copy-en', path: 'packages/react/dist/copy/en.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-es', path: 'packages/react/dist/copy/es.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-pt', path: 'packages/react/dist/copy/pt.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-fr', path: 'packages/react/dist/copy/fr.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-ar', path: 'packages/react/dist/copy/ar.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-de', path: 'packages/react/dist/copy/de.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-it', path: 'packages/react/dist/copy/it.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-ru', path: 'packages/react/dist/copy/ru.js', gzip: true, limit: '9 kB' },
+  { name: 'react-copy-zh', path: 'packages/react/dist/copy/zh.js', gzip: true, limit: '9 kB' },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
@@ -89,6 +106,58 @@ const checks = [
   },
   { name: 'web-root', path: 'packages/web/dist/index.js', gzip: true, limit: '215 kB' },
   { name: 'web-format', path: 'packages/web/dist/format/index.js', gzip: true, limit: '22 kB' },
+  // The web copy doors: the aggregate for a page that resolves its language at runtime, then one
+  // per language. The two consumer entries measure a *named* import, which is what a tree-shaking
+  // bundler actually emits: a form component must not carry the nine catalogues it never reads,
+  // and a country-free catalogue must not carry the region table the host opted out of.
+  //
+  // Each ceiling is that door's measured shipped bytes plus a small growth allowance, rounded up to
+  // the whole kB; the aggregate adds extra headroom because it carries all nine and absorbs drift
+  // in the machinery they share. The nine doors share one ceiling, set by the heaviest language
+  // (Russian, 29.38 kB): a per-language ceiling would be nine numbers that all move whenever a
+  // shared sentence changes, and the React package's nine catalogue doors are pinned the same way.
+  //
+  // A door cannot be much smaller than this: roughly half of a door's gzipped weight is shared
+  // machinery (the CLDR cardinal registry, the React runtime, value and timeslot helpers, the
+  // runtime's canonical timeslot guard, and small shared nine-locale formatting and value tables
+  // such as `format/media-type.ts`, `YES_NO`/`ROW_NOUNS`, and runtime-tag formatting tables)
+  // alongside the isolated per-locale catalogue, calendar, and region table.
+  //
+  // What these ceilings are for: `web-copy` trips on machinery growth or a tenth catalogue; the
+  // door entry trips on the regression its line exists to catch, a door shipping a sibling's
+  // region table or calendar.
+  //
+  // Lowering these ceilings further requires splitting the shared machinery: keeping
+  // `renderValueText` and the timeslot-clock helpers off the React runtime, addressing the CLDR
+  // cardinal registry one locale at a time, and splitting `format/media-type.ts` and the small
+  // shared nine-locale value/formatting tables by language.
+  { name: 'web-copy', path: 'packages/web/dist/copy.js', gzip: true, limit: '84 kB' },
+  { name: 'web-copy-en', path: 'packages/web/dist/copy/en.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-es', path: 'packages/web/dist/copy/es.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-pt', path: 'packages/web/dist/copy/pt.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-fr', path: 'packages/web/dist/copy/fr.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-ar', path: 'packages/web/dist/copy/ar.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-de', path: 'packages/web/dist/copy/de.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-it', path: 'packages/web/dist/copy/it.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-ru', path: 'packages/web/dist/copy/ru.js', gzip: true, limit: '30 kB' },
+  { name: 'web-copy-zh', path: 'packages/web/dist/copy/zh.js', gzip: true, limit: '30 kB' },
+  {
+    name: 'web-consumer-rendered-form',
+    path: 'packages/web/dist/index.js',
+    import: '{ RenderedForm }',
+    gzip: true,
+    limit: '130 kB',
+  },
+  {
+    name: 'web-consumer-create-form-copy-de',
+    path: 'packages/web/dist/copy/de.js',
+    import: '{ createFormCopy }',
+    gzip: true,
+    // Far enough below the door's ceiling (30 kB) that the German region table reappearing trips
+    // this line rather than hiding in the door's headroom: the measured door is 25.87 kB against
+    // this entry's 23.30 kB, a 2.6 kB table.
+    limit: '24 kB',
+  },
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
@@ -103,7 +172,28 @@ const checks = [
     limit: '110 kB',
     ignore: ['react-native'],
   },
-  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '46 kB' },
+  // Covers the nine catalogues plus the base-copy projection registry and canonical runtime timeslot guard.
+  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '47 kB' },
+  // The per-locale copy doors: a host that knows its language carries that language's sentences
+  // and marks plus the one catalogue engine, never the eight languages it does not render.
+  //
+  // Each door is measured at 17.8-20.0 kB gzip, and a door cannot be much smaller: it composes
+  // the React package's one-language shared catalogue (`react-copy-de` alone measures 6.88 kB
+  // gzip), the renderer's value and timeslot helpers, the runtime's canonical `isTimeslotValue`
+  // guard, and the runtime's CLDR cardinal registry that plural selection reads, before any of
+  // this package's words arrive. This ceiling is the heaviest language (Russian, 19.96 kB) plus a
+  // 1 kB growth allowance, rounded up. The sibling leak these lines guard against is held exactly
+  // by the `moduleGraphOf` closure cases in `test/copy-entry-split.test.ts`; the byte ceiling
+  // guards machinery growth and a tenth locale.
+  { name: 'native-copy-en', path: 'packages/native/dist/copy/en.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-es', path: 'packages/native/dist/copy/es.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-pt', path: 'packages/native/dist/copy/pt.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-fr', path: 'packages/native/dist/copy/fr.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-ar', path: 'packages/native/dist/copy/ar.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-de', path: 'packages/native/dist/copy/de.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-it', path: 'packages/native/dist/copy/it.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-ru', path: 'packages/native/dist/copy/ru.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-zh', path: 'packages/native/dist/copy/zh.js', gzip: true, limit: '21 kB' },
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',

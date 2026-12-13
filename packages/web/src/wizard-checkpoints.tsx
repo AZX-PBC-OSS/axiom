@@ -1,6 +1,6 @@
 import type { Wizard, WizardStep } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
-import { useFormCopy } from './copy.js';
+import { useFormCopy } from './copy/context.js';
 
 /**
  * The wizard's checkpoints, as a sequence rather than a tab bar.

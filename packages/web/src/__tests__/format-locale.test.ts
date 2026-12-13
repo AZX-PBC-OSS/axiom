@@ -1,6 +1,6 @@
+import { COPY_LOCALES } from '@azx-pbc/axiom-react/copy/mechanics';
 import { describe, expect, it } from 'vitest';
 import { LOCALES, resolveLocale } from '../format/index.js';
-import { COUNTRY_NAME_LOCALES } from '../format/country-names.js';
 
 /**
  * Nine languages, one resolver, one fallback.
@@ -15,8 +15,8 @@ describe('locale resolution', () => {
     expect(new Set(LOCALES).size).toBe(LOCALES.length);
   });
 
-  it('carries the same languages, in the same order, as the vendored region table', () => {
-    expect([...LOCALES]).toEqual([...COUNTRY_NAME_LOCALES]);
+  it('carries the same languages, in the same order, as the shared copy catalogue', () => {
+    expect([...LOCALES]).toEqual([...COPY_LOCALES]);
   });
 
   it.each(LOCALES)('resolves %s to itself, with no region and no script', (locale) => {

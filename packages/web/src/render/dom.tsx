@@ -50,8 +50,8 @@ import {
 } from 'react';
 import { Control, ControlComponentsContext } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
-import { useHostCopy } from '../copy.js';
-import type { HostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import type { HostCopy } from '../copy/core.js';
 import { valueDirection } from '../direction.js';
 import { isTimeslotListValue, useValueDisplay } from '../display.js';
 import { LocaleContext, useLocale } from '../host.js';

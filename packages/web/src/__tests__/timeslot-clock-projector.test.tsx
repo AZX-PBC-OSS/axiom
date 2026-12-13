@@ -21,7 +21,10 @@ import {
   formCopy,
   useFormCopy,
 } from '@azx-pbc/axiom-web';
-import { formCopy as srcFormCopy, isShippedFormDisplay } from '../copy.js';
+import type { FormCopy } from '@azx-pbc/axiom-web';
+import * as copyDe from '@azx-pbc/axiom-web/copy/de';
+import { formCopy as srcFormCopy } from '../copy/catalogue.js';
+import { isShippedFormDisplay } from '../copy/core.js';
 import { message } from './compiled-message.js';
 import { withForbiddenIntl } from './forbidden-intl.js';
 
@@ -94,6 +97,19 @@ describe('formCopy(locale, projectTimeslot) caching, validation, and formatting'
     expect(label1).toBe('1 September 2026, 9:00 PM–11:00 PM EDT#1');
     expect(label2).toBe('1 September 2026, 9:00 PM–11:00 PM EDT#2');
     expect(calls).toBe(2);
+
+    const otherProjector: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 540,
+      endMinutes: 600,
+      zoneLabel: 'OTHER',
+    });
+    const other = formCopy('en', otherProjector);
+    expect(other).not.toBe(first);
+    expect(other.display(SLOT_NY_PREV_DAY, 'timeslot')).toBe(
+      '1 September 2026, 9:00 AM–10:00 AM OTHER',
+    );
+    expect(formCopy('en', projector)).toBe(first);
   });
 
   it('handles non-UTC offsets, midnight crossings, midnight end (0), omitted zoneLabel, and undefined UTC fallback', () => {
@@ -403,6 +419,206 @@ describe('SchedulePicker pageSize, TimeslotClockProjector, read-only & summary r
 
       expect(intlCalls).toEqual([]);
     });
+  });
+
+  it('projects host-composed and spread catalogues onto the provider clock while leaving custom display ports untouched', () => {
+    const projector: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const composed = copyDe.createFormCopy();
+    const spread: FormCopy = { ...copyDe.formCopy(), summaryHeading: () => 'Mine' };
+    const customDisplay: FormCopy = {
+      ...copyDe.formCopy(),
+      summaryHeading: () => 'CustomDisplay',
+      display: (_value, primitive) => (primitive === 'timeslot' ? 'Eigenes Fenster' : undefined),
+    };
+    const observed: string[] = [];
+
+    function CopyReader({ value }: { readonly value: FormCopy }): ReactElement {
+      const copy = useFormCopy();
+      observed.push(
+        copy === value ? 'untouched' : (copy.display(SLOT_NY_PREV_DAY, 'timeslot') ?? 'none'),
+      );
+      return <span>{copy.summaryHeading()}</span>;
+    }
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{}}
+        access={[]}
+        projectTimeslot={projector}
+        idPrefix="composed"
+      >
+        <FormCopyContext.Provider value={composed}>
+          <CopyReader value={composed} />
+        </FormCopyContext.Provider>
+        <FormCopyContext.Provider value={spread}>
+          <CopyReader value={spread} />
+        </FormCopyContext.Provider>
+        <FormCopyContext.Provider value={customDisplay}>
+          <CopyReader value={customDisplay} />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    // Both `createFormCopy()` and a spread over a shipped catalogue still carry a shipped
+    // unprojected `display` port, so both project onto the provider's clock in German while
+    // preserving host overrides. A catalogue with a custom `display` port is returned untouched.
+    expect(observed).toEqual([
+      '1. September 2026, 21:00–23:00 EDT',
+      '1. September 2026, 21:00–23:00 EDT',
+      'untouched',
+    ]);
+    expect(screen.getAllByText('Bitte prüfen Sie das Formular')).toHaveLength(1);
+    expect(screen.getByText('Mine')).toBeDefined();
+    expect(screen.getByText('CustomDisplay')).toBeDefined();
+    expect(customDisplay.display(SLOT_NY_PREV_DAY, 'timeslot')).toBe('Eigenes Fenster');
+  });
+
+  it('retains German wording under useValueDisplay when a host spreads formCopy("de") with projectTimeslot', () => {
+    const projector: TimeslotClockProjector = (slot) =>
+      slot.slotId === SLOT_NY_PREV_DAY.slotId
+        ? { localDate: '2026-09-01', startMinutes: 1260, endMinutes: 1380, zoneLabel: 'EDT' }
+        : undefined;
+    const spread: FormCopy = { ...formCopy('de'), summaryHeading: () => 'Eigene Prüfung' };
+
+    function Page(): ReactElement {
+      const translate = useFormatMessage('de');
+      // Deliberately omit `locale` on `RenderedForm` so `useValueDisplay` derives the language
+      // from the spread catalogue's shipped `display` port rather than falling back to English.
+      return <RenderedForm translate={translate} />;
+    }
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{
+          f_readonly_slot: SLOT_NY_PREV_DAY,
+          f_readonly_slots: [SLOT_NY_PREV_DAY, SLOT_MIDNIGHT_CROSS],
+        }}
+        access={[
+          { fieldId: 'f_readonly_slot', access: 'read_only' },
+          { fieldId: 'f_readonly_slots', access: 'read_only' },
+        ]}
+        idFactory={seededIdFactory('spread-value-display')}
+        projectTimeslot={projector}
+        idPrefix="spread-de"
+      >
+        <FormCopyContext.Provider value={spread}>
+          <Page />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(document.getElementById('spread-de-f_readonly_slot')?.textContent).toBe(
+      '1. September 2026, 21:00–23:00 EDT',
+    );
+    expect(document.getElementById('spread-de-f_readonly_slots')?.textContent).toBe(
+      '1. September 2026, 21:00–23:00 EDT, 2. September 2026, 14:00–16:00 UTC',
+    );
+  });
+
+  it('keeps projections of fresh catalogues cached per catalogue rather than per locale', () => {
+    const projector: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'EDT',
+    });
+    const first = copyDe.createFormCopy({ countryNames: { DE: 'Erste' } });
+    const second = copyDe.createFormCopy({ countryNames: { DE: 'Zweite' } });
+    const observed: FormCopy[] = [];
+
+    function CopyReader(): ReactElement {
+      const active = useFormCopy();
+      observed.push(active);
+      return <span>{active.countryName('DE')}</span>;
+    }
+
+    const page = (): ReactElement => (
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{}}
+        access={[]}
+        projectTimeslot={projector}
+        idPrefix="fresh-copies"
+      >
+        <FormCopyContext.Provider value={first}>
+          <CopyReader />
+        </FormCopyContext.Provider>
+        <FormCopyContext.Provider value={second}>
+          <CopyReader />
+        </FormCopyContext.Provider>
+      </FormProvider>
+    );
+
+    const view = render(page());
+    const firstProjection = observed[0];
+    const secondProjection = observed[1];
+    expect(observed).toHaveLength(2);
+    expect(firstProjection).not.toBe(first);
+    expect(secondProjection).not.toBe(second);
+    expect(firstProjection).not.toBe(secondProjection);
+    expect(firstProjection).not.toBe(copyDe.formCopy(projector));
+    expect(firstProjection?.countryName('DE')).toBe('Erste');
+    expect(secondProjection?.countryName('DE')).toBe('Zweite');
+    expect(firstProjection?.display(SLOT_NY_PREV_DAY, 'timeslot')).toBe(
+      '1. September 2026, 21:00–23:00 EDT',
+    );
+
+    view.rerender(page());
+    expect(observed).toHaveLength(4);
+    expect(observed[2]).toBe(firstProjection);
+    expect(observed[3]).toBe(secondProjection);
+  });
+
+  it('leaves a catalogue the page already bound to its own clock as it stands', () => {
+    const providerClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 600,
+      endMinutes: 720,
+      zoneLabel: 'PROV',
+    });
+    const pageClock: TimeslotClockProjector = () => ({
+      localDate: '2026-09-01',
+      startMinutes: 1260,
+      endMinutes: 1380,
+      zoneLabel: 'PAGE',
+    });
+    const bound = copyDe.formCopy(pageClock);
+    let sameObject = false;
+    let shown: string | undefined;
+
+    function CopyReader(): ReactElement {
+      const copy = useFormCopy();
+      sameObject = copy === bound;
+      shown = copy.display(SLOT_NY_PREV_DAY, 'timeslot');
+      return <span>{shown ?? 'none'}</span>;
+    }
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{}}
+        access={[]}
+        projectTimeslot={providerClock}
+        idPrefix="bound"
+      >
+        <FormCopyContext.Provider value={bound}>
+          <CopyReader />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    // A page that bound its catalogue to its own service clock keeps it: the provider's clock is
+    // a default for catalogues that state none, never an override of one that already has.
+    expect(sameObject).toBe(true);
+    expect(shown).toBe('1. September 2026, 21:00–23:00 PAGE');
+    expect(screen.getByText('1. September 2026, 21:00–23:00 PAGE')).toBeDefined();
   });
 
   it('catches a malformed TimeslotClockProjection inside RenderedForm FormErrorBoundary', () => {

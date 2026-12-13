@@ -13,6 +13,7 @@ import type {
   FieldProps,
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
+import { percentageReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import type { CompiledField, UnavailableOption, WireValue } from '@azx-pbc/axiom-runtime';
 import {
   WriteRefusedError,
@@ -796,6 +797,7 @@ export function PreviewField(props: {
           describedBy={describedBy}
           field={field}
           format={buffered}
+          locale={props.locale}
           onValueChange={props.onValueChange}
           {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
@@ -931,11 +933,17 @@ function bufferedFormatOf(descriptor: CompiledField): BufferedFormat | undefined
 function BufferedPreviewInput(props: {
   readonly field: FieldProps;
   readonly format: BufferedFormat;
+  readonly locale: string;
   readonly describedBy: string | undefined;
   readonly rowKey?: string | number;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
-  const buffer = useBufferedInput(props.field.fieldId, props.format, props.rowKey);
+  // The preview locale is the author's chosen language, so the entry reads the preview's decimal
+  // and grouping marks: a comma-decimal draft is one amount, and the record still receives the
+  // canonical text.
+  const buffer = useBufferedInput(props.field.fieldId, props.format, props.rowKey, {
+    locale: props.locale,
+  });
   const copy = useStudioCopy();
   const hints = getInputHints(props.field.descriptor.control);
   const value = props.field.value;
@@ -947,9 +955,15 @@ function BufferedPreviewInput(props: {
     if (!readOnly) onValueChange(props.field.fieldId, value);
   }, [props.field.fieldId, value, readOnly, onValueChange]);
   const refusalId = `${props.field.a11y.controlId}@buffer`;
+  const parseReason =
+    buffer.parseError === undefined
+      ? undefined
+      : props.field.descriptor.control === 'percentage' && props.format.kind === 'integer'
+        ? percentageReasonOf(buffer.parseError)
+        : buffer.parseError;
   const parseRefusal =
-    buffer.parseKind === 'invalid' && buffer.parseError !== undefined
-      ? copy.form.buffer(buffer.parseError, buffer.parseErrorParams)
+    buffer.parseKind === 'invalid' && parseReason !== undefined
+      ? copy.form.buffer(parseReason, buffer.parseErrorParams)
       : undefined;
   const reason = refusal ?? parseRefusal;
   // The control is described by the engine's text and, when the entry is refused, by the reason

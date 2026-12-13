@@ -3,12 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
-import type {
-  OptionLoader,
-  RenderTranslate,
-  ShowErrorsPolicy,
-  ValueDisplay,
-} from '@azx-pbc/axiom-react';
+import type { OptionLoader, ValueDisplay } from '@azx-pbc/axiom-react';
 import { MEDIA_EXTENSION_TYPES, isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -22,6 +17,18 @@ import type {
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
 import type { HostActions, HostCopy, HostPositionResult } from '@azx-pbc/axiom-native';
 import { availabilityItems, availabilitySource } from '../options.js';
+import {
+  CHECK_FAILURE,
+  FieldValueReader,
+  controlOf,
+  failingDocument,
+  inputOf,
+  mount,
+  mountCompiled,
+  schemaOf,
+  translate,
+  valueOf,
+} from '../../native/device-controls-support';
 import { pressEnabled } from '../../native/press-responder';
 
 /**
@@ -36,170 +43,6 @@ import { pressEnabled } from '../../native/press-responder';
 afterEach(() => {
   cleanup();
 });
-
-/** The one failure the option-group cases make visible, in the words their translator states. */
-const CHECK_FAILURE = 'This answer needs attention.';
-
-const LABELS: Readonly<Record<string, string>> = {
-  'l.pick': 'Pick one',
-  'l.on': 'On',
-  'l.off': 'Off',
-  'l.tags': 'Tags',
-  'l.when': 'Starts at',
-  'l.wait': 'Wait time',
-  'l.site': 'Site address',
-  'l.phone': 'Phone',
-  'l.source': 'Source values',
-  'l.rank': 'Priority order',
-  'l.first': 'First',
-  'l.second': 'Second',
-  'l.unavailable': 'Not available with this record',
-  'l.note': 'Note',
-  'l.price': 'Price',
-  'l.qty': 'Quantity',
-  'l.photo': 'Site photo',
-  'l.location': 'Site location',
-  'l.code': 'Asset barcode',
-  'l.slot': 'Visit window',
-  'l.start': 'Earliest date',
-  'l.end': 'Latest date',
-  'l.check': CHECK_FAILURE,
-};
-
-const translate: RenderTranslate = (key) => LABELS[key] ?? key;
-
-function schemaOf(fields: readonly CompiledField[]): CompiledSchema {
-  return {
-    schemaId: 's_device_controls',
-    schemaVersion: 1,
-    exprVersion: 1,
-    fields,
-    layout: [
-      {
-        kind: 'section',
-        titleKey: 'l.section',
-        columns: 1,
-        children: fields.map((field) => ({
-          kind: 'field' as const,
-          fieldId: field.fieldId,
-          colSpan: 1,
-        })),
-      },
-    ],
-  };
-}
-
-/**
- * The compiled document plus one block-severity check that fails, so the control has an active
- * error beside it. A `validate` rule speaks for a scalar field and for a whole array alike, which
- * a requirement does not: an array's presence is reported by the summary rather than under the
- * control.
- */
-function failingDocument(fields: readonly CompiledField[], fieldId: string): CompiledSchema {
-  const schema = schemaOf(fields);
-  const rule: CompiledRule = {
-    ruleId: `r_${fieldId}_check`,
-    kind: 'validate',
-    scope: 'field',
-    fieldId,
-    severity: 'block',
-    evaluateOn: 'client',
-    messageKey: 'l.check',
-    expr: { kind: 'literal', domain: 'boolean', value: false },
-  };
-  return { ...schema, rules: [rule] };
-}
-
-/** One binding's committed value as canonical text, so a write can be asserted. */
-function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
-  const field = useField(fieldId);
-  return <span data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
-}
-
-function mount(
-  fields: readonly CompiledField[],
-  initialValues: Readonly<Record<string, WireValue>>,
-  observedFieldId: string,
-  optionSources?: Readonly<Record<string, OptionLoader>>,
-  actions: HostActions = {},
-): void {
-  mountCompiled({
-    compiled: schemaOf(fields),
-    initialValues,
-    observedFieldId,
-    actions,
-    ...(optionSources === undefined ? {} : { optionSources }),
-  });
-}
-
-/** One session to mount: the document, the record it opens with, and the host's ports. */
-interface SessionToMount {
-  readonly compiled: CompiledSchema;
-  readonly initialValues: Readonly<Record<string, WireValue>>;
-  readonly observedFieldId: string;
-  readonly access?: readonly AccessEntry[];
-  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
-  readonly actions?: HostActions;
-  /** The session's reveal policy; `'touched'` is the provider's own default. */
-  readonly showErrors?: ShowErrorsPolicy;
-  /** A host control beside the form, for driving a real session operation. */
-  readonly accessory?: ReactElement;
-}
-
-/**
- * Mounts one already-compiled document, which is what a case needs when it states rules, messages
- * or identities a field list alone cannot carry.
- *
- * `showErrors: 'always'` paints every decided failure at once, which is how a case shows the error
- * beside a control without a submit whose only job is to reveal it.
- */
-function mountCompiled({
-  compiled,
-  initialValues,
-  observedFieldId,
-  access: requestedAccess,
-  optionSources,
-  actions = {},
-  showErrors = 'touched',
-  accessory,
-}: SessionToMount): void {
-  const access: readonly AccessEntry[] =
-    requestedAccess ??
-    compiled.fields.map((field) => ({
-      fieldId: field.fieldId,
-      access: 'read_write',
-    }));
-  render(
-    <HostActionsContext.Provider value={actions}>
-      <FormProvider
-        compiled={compiled}
-        initialValues={initialValues}
-        access={access}
-        idFactory={seededIdFactory(compiled.schemaId)}
-        showErrors={showErrors}
-        {...(optionSources === undefined ? {} : { optionSources })}
-      >
-        <RenderedForm fields={compiled.fields} translate={translate} />
-        <FieldValueReader fieldId={observedFieldId} />
-        {accessory}
-      </FormProvider>
-    </HostActionsContext.Provider>,
-  );
-}
-
-function controlOf(fieldId: string): HTMLElement {
-  return screen.getByTestId(`control:${fieldId}:`);
-}
-
-function inputOf(fieldId: string): HTMLInputElement {
-  const input = controlOf(fieldId).querySelector('input, textarea');
-  if (!(input instanceof HTMLInputElement)) throw new Error(`no text entry for ${fieldId}`);
-  return input;
-}
-
-function valueOf(fieldId: string): string {
-  return screen.getByTestId(`value:${fieldId}`).textContent ?? '';
-}
 
 describe('a control hint on a foreign primitive', () => {
   it('writes the JSON boolean a select on a boolean field holds', () => {
@@ -1945,9 +1788,20 @@ describe('a quantity entry', () => {
     );
   }
 
+  /** Withdraws the answer that enables the amount, from inside the mounted session. */
+  function CloseGate(): ReactElement {
+    const gate = useField('f_gate');
+    return (
+      <button type="button" onClick={() => gate.setValue(false)}>
+        Close the gate
+      </button>
+    );
+  }
+
   function mountQuantity(
     initialValues: Readonly<Record<string, WireValue>> = {},
     accessory?: ReactElement,
+    locale?: string,
   ): void {
     const compiled = schemaOf([
       {
@@ -1964,6 +1818,7 @@ describe('a quantity entry', () => {
       initialValues,
       observedFieldId: 'f_qty',
       ...(accessory === undefined ? {} : { accessory }),
+      ...(locale === undefined ? {} : { locale }),
     });
   }
 
@@ -2061,6 +1916,35 @@ describe('a quantity entry', () => {
     expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
   });
 
+  it('uses a pending unit for the first amount and retires it on reset', () => {
+    mountQuantity({}, <ResetQuantity />, 'de');
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1,5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+
+    fireEvent.change(inputOf('f_qty'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+    fireEvent.change(inputOf('f_qty'), { target: { value: '2,5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"2.5","unit":"kg"}');
+  });
+
+  it('keeps a refused localized draft when the unit changes, then writes the correction', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, undefined, 'de');
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9,999' } });
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(input.value).toBe('9,999');
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+    expect(controlOf('f_qty').textContent).toContain(
+      hostCopy('de').buffer('buffer.quantity.scale_exceeded', { scale: 2 }),
+    );
+
+    fireEvent.change(input, { target: { value: '1,05' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.05","unit":"g"}');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('keeps a refused amount and its reason when the reader leaves the field', () => {
     mountQuantity();
     const input = inputOf('f_qty');
@@ -2069,6 +1953,145 @@ describe('a quantity entry', () => {
     expect(input.value).toBe('9.999');
     expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
     expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('prints and reads a comma-decimal amount in the session locale', () => {
+    mountQuantity({ f_qty: { value: '1234.5', unit: 'kg' } }, undefined, 'de');
+    const input = inputOf('f_qty');
+    expect(input.value).toBe('1.234,5');
+
+    fireEvent.change(input, { target: { value: '2.500,25' } });
+    // One stored amount in canonical wire text, whatever marks the reader typed it with.
+    expect(valueOf('f_qty')).toBe('{"value":"2500.25","unit":"kg"}');
+  });
+
+  it('restates an over-scale refusal as a quantity rather than a money amount', () => {
+    mountQuantity({}, undefined, 'es');
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1,005' } });
+
+    const alert = controlOf('f_qty').querySelector('[role="alert"]');
+    // Spanish states the quantity's own sentence, which the money sentence is a prefix of.
+    expect(alert?.textContent).toBe(
+      hostCopy('es').buffer('buffer.quantity.scale_exceeded', { scale: 2 }),
+    );
+    expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('canonicalizes a localized entry on submit and reprints it in the locale', () => {
+    mountQuantity({}, undefined, 'de');
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '01,50' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"kg"}');
+    expect(input.value).toBe('01,50');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('1,5');
+  });
+
+  it('restores the committed unit when the form resets after a unit switch', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, <ResetQuantity />, 'fr');
+    const input = inputOf('f_qty');
+    expect(input.value).toBe('1,5');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+    expect(screen.getByRole('radio', { name: 'Quantity: kg' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('records the visit after a refused draft is left, so the requirement is revealed', () => {
+    mountCompiled({
+      compiled: failingDocument(
+        [
+          {
+            fieldId: 'f_qty',
+            primitive: 'quantity',
+            control: 'quantity',
+            units: ['kg', 'g'],
+            scale: 2,
+            labelKey: 'l.qty',
+          },
+        ],
+        'f_qty',
+      ),
+      initialValues: {},
+      observedFieldId: 'f_qty',
+      locale: 'de',
+    });
+
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9,999' } });
+    expect(valueOf('f_qty')).toBe('null');
+    // The reveal policy has not seen the reader leave yet.
+    expect(screen.queryByText(CHECK_FAILURE)).toBeNull();
+
+    fireEvent.blur(input);
+    expect(screen.getByText(CHECK_FAILURE)).toBeDefined();
+    // The refused draft is still the reader's, with its own reason beside it.
+    expect(input.value).toBe('9,999');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('paints a write the session refuses while the reader is still in the field', () => {
+    const gate: CompiledField = {
+      fieldId: 'f_gate',
+      primitive: 'boolean',
+      control: 'switch',
+      labelKey: 'l.on',
+    };
+    const amount: CompiledField = {
+      fieldId: 'f_qty',
+      primitive: 'quantity',
+      control: 'quantity',
+      units: ['kg', 'g'],
+      scale: 2,
+      labelKey: 'l.qty',
+    };
+    const compiled: CompiledSchema = {
+      ...schemaOf([gate, amount]),
+      rules: [
+        {
+          ruleId: 'r_qty_enabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_qty',
+          evaluateOn: 'client',
+          expr: { kind: 'path', path: 'f_gate' },
+        },
+      ],
+    };
+
+    mountCompiled({
+      compiled,
+      initialValues: { f_gate: true },
+      observedFieldId: 'f_qty',
+      locale: 'de',
+      accessory: <CloseGate />,
+    });
+
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close the gate' }));
+
+    // The next keystroke arrives at a binding the session no longer lets write. The guard paints
+    // the refusal beside the field rather than throwing it out of the keystroke handler, and the
+    // committed amount stays the one the reader was allowed to write. The entry itself is refused
+    // before it becomes a draft, so the field goes on showing that committed amount rather than
+    // claiming a measurement the record does not hold.
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+    expect(input.value).toBe('1');
+    expect(controlOf('f_qty').querySelector('[role="alert"]')).not.toBeNull();
+
+    // Leaving the field is total as well: the refused commit reports through the same guard instead
+    // of escaping the blur handler, so the visit that follows is never skipped by a throw.
+    expect(() => fireEvent.blur(input)).not.toThrow();
+    expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
   });
 });
 

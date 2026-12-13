@@ -1,12 +1,94 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import { bufferCopy } from './buffer.js';
-import { DURATION_UNIT_LABELS } from './duration-units.js';
+import type { BufferWords } from './buffer.js';
+import type { DurationUnitLabels } from './duration-units.js';
 import type { SharedFormCopy } from './form-copy.js';
+import type {
+  MediaConstraint,
+  MediaConstraintFormatters,
+  MediaSentences,
+} from './media-constraint-core.js';
+import { bindMediaConstraint } from './media-constraint-core.js';
 import { countForm } from './plural.js';
-import { SIGNED_COPY } from './signature.js';
+import { signedTimeTextWithOrder } from './signature-core.js';
 
-/** The German sentences this catalogue shares with every renderer. */
-export const de: SharedFormCopy = {
+// The three `buffer.decimal.*` sentences name a separator without seeing the parser. German
+// writes a comma; if the field accepts only a full stop, this wording misleads.
+/** The German words for one refused buffered entry. */
+const BUFFER_WORDS = Object.freeze<BufferWords>({
+  'buffer.decimal.one_point': () => 'Verwenden Sie genau ein Dezimaltrennzeichen.',
+  'buffer.decimal.digits': () => 'Verwenden Sie nur Ziffern; ein führendes Minus ist optional.',
+  'buffer.decimal.fraction_digits': () => 'Verwenden Sie Ziffern nach dem Dezimaltrennzeichen.',
+  'buffer.decimal.not_canonical': () =>
+    'Diese Zahl lässt sich nicht genau so speichern, wie sie eingegeben wurde.',
+  'buffer.integer.digits': () => 'Verwenden Sie nur Ziffern ohne Nachkommastellen.',
+  'buffer.integer.no_point': () => 'Eine ganze Zahl hat kein Dezimaltrennzeichen.',
+  'buffer.integer.not_safe': () => 'Diese ganze Zahl ist zu groß, um sie sicher zu speichern.',
+  'buffer.money.not_amount': () => 'Geben Sie einen Betrag ein.',
+  'buffer.money.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('de', scale, {
+      one: `Verwenden Sie höchstens ${String(scale)} Nachkommastelle.`,
+      other: `Verwenden Sie höchstens ${String(scale)} Nachkommastellen.`,
+    });
+  },
+  'buffer.quantity.scale_exceeded': (params) => {
+    const scale = Number(params?.['scale'] ?? 0);
+    return countForm('de', scale, {
+      one: `Verwenden Sie höchstens ${String(scale)} Nachkommastelle für die Menge.`,
+      other: `Verwenden Sie höchstens ${String(scale)} Nachkommastellen für die Menge.`,
+    });
+  },
+  'buffer.percentage.digits': () =>
+    'Verwenden Sie für den Prozentsatz nur Ziffern ohne Nachkommastellen; ein führendes Minus ist optional.',
+  'buffer.percentage.no_point': () => 'Ein Prozentsatz hat kein Dezimaltrennzeichen.',
+  'buffer.percentage.not_safe': () => 'Dieser Prozentsatz ist zu groß, um ihn sicher zu speichern.',
+  'buffer.integer.minimum': (params) =>
+    `Geben Sie ${String(params?.['minimum'] ?? 0)} oder mehr ein.`,
+  'buffer.integer.maximum': (params) =>
+    `Geben Sie ${String(params?.['maximum'] ?? 0)} oder weniger ein.`,
+  'buffer.integer.range': (params) =>
+    `Geben Sie ${String(params?.['minimum'] ?? 0)} bis ${String(params?.['maximum'] ?? 0)} ein.`,
+  // `Schritt` is the wizard step in this catalogue (`Schritte`, `Schritt 1 von 3`), so the
+  // numeric increment names itself: `Schrittweite`.
+  'buffer.integer.step': (params) =>
+    `Die angegebene Schrittweite ist ${String(params?.['step'] ?? 1)}; geben Sie die Antwort ein.`,
+  'buffer.phone.e164': () => 'Verwenden Sie eine internationale Nummer, zum Beispiel +14155550123.',
+  'buffer.date.nonexistent_day': () => 'Diesen Tag gibt es nicht.',
+  'buffer.date.format': () => 'Verwenden Sie das Format JJJJ-MM-TT.',
+});
+
+/** The German unit name a duration control shows beside its entry. */
+const DURATION_UNIT_LABELS = Object.freeze<DurationUnitLabels>({
+  hours: 'Stunden',
+  minutes: 'Minuten',
+  seconds: 'Sekunden',
+});
+
+/** The German frames a media constraint sentence is written in. */
+const MEDIA_SENTENCES = Object.freeze<MediaSentences>({
+  accepted: (label, admitted, fileType) =>
+    `${label} akzeptiert ${admitted}. Die Datei ist ${fileType}.`,
+  bytes: (label, member, size, bound) =>
+    member === 'minBytes'
+      ? `${label}: ${size}; das Minimum ist ${bound}.`
+      : `${label}: ${size}; das Maximum ist ${bound}.`,
+});
+
+/**
+ * A captured instant as the short civil reading a German signature line states:
+ * `02.09.2026 11:00 UTC`.
+ */
+export function signedTimeText(iso: string): string {
+  return signedTimeTextWithOrder(iso, 'day-dot');
+}
+
+/** The German media constraint sentence, bound to a renderer's byte and media-type tables. */
+export function createMediaConstraint(formatters: MediaConstraintFormatters): MediaConstraint {
+  return bindMediaConstraint('de', MEDIA_SENTENCES, formatters);
+}
+
+/** The German sentences, frozen where they are written. */
+const SHARED_COPY: SharedFormCopy = Object.freeze<SharedFormCopy>({
   required: (label, rowName) =>
     rowName === undefined ? `${label} ist erforderlich` : `${label} in ${rowName} ist erforderlich`,
   cardinality: (label, bound, count, limit) => {
@@ -52,7 +134,19 @@ export const de: SharedFormCopy = {
       : `${label} in ${rowName} braucht noch eine Antwort.`,
   rowAdded: (position, total) => `Zeile ${String(position)} von ${String(total)} hinzugefügt.`,
   requiredMarker: () => 'erforderlich',
-  signed: SIGNED_COPY.de,
+  signed: (at, covered) => {
+    const parts = ['Unterschrieben'];
+    if (at !== undefined) parts.push(signedTimeText(at));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('de', covered, {
+          one: `${String(covered)} Feld umfasst`,
+          other: `${String(covered)} Felder umfasst`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
   rowCount: (label, expected, actual, source, reason, ceiling) => {
     const expectedClause = countForm('de', expected, {
       one: `Erwartet war ${String(expected)} Zeile`,
@@ -123,7 +217,7 @@ export const de: SharedFormCopy = {
     `${label} steht jetzt an Position ${String(position)} von ${String(total)}.`,
   integerStep: (label, direction) =>
     direction === 'increase' ? `${label} erhöhen` : `${label} verringern`,
-  durationUnit: (unit) => DURATION_UNIT_LABELS.de[unit],
+  durationUnit: (unit) => DURATION_UNIT_LABELS[unit],
   addressLine1: () => 'Adresszeile 1',
   addressLine2: () => 'Adresszeile 2',
   addressCity: () => 'Ort',
@@ -149,7 +243,12 @@ export const de: SharedFormCopy = {
   positionFailed: () => 'Der Standort konnte nicht gelesen werden.',
   positionInvalidReading: () =>
     'Das Gerät hat eine Position außerhalb des gültigen Bereichs geliefert. Geben Sie die Koordinaten unten ein.',
-  buffer: (reason, params) => bufferCopy('de', reason, params),
+  buffer: (reason, params) => BUFFER_WORDS[reason](params),
   emptyOptions: () => 'Es werden keine Optionen angeboten.',
   noMatches: () => 'Keine Option entspricht dieser Suche.',
-};
+});
+
+/** The German sentences this catalogue shares with every renderer, as one frozen singleton. */
+export function sharedFormCopy(): SharedFormCopy {
+  return SHARED_COPY;
+}

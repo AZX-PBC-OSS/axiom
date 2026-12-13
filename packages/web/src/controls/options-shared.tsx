@@ -10,8 +10,8 @@ import { canonicalizeRestricted, optionCodeValue, sameWireValue } from '@azx-pbc
 import type { FieldOption, OptionItem, UnavailableOption, WireValue } from '@azx-pbc/axiom-runtime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { useHostCopy } from '../copy.js';
-import type { HostCopy } from '../copy.js';
+import { useHostCopy } from '../copy/context.js';
+import type { HostCopy } from '../copy/core.js';
 import { OptionsMore } from '../options-more.js';
 import { ControlLabel, errorTextOf, useFieldWrite, visibleErrorsOf } from './shared.js';
 import type { SharedProps } from './shared.js';

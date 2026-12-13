@@ -8,8 +8,8 @@
  * table and a capitalisation step, because those rules belong to a language rather than to an
  * interface. A host with its own voice replaces any member and inherits the rest.
  */
-import { FORM_COPY_LOCALES, shippedLocale } from '../copy.js';
-import type { FormCopyLocale } from '../copy.js';
+import { FORM_COPY_LOCALES, shippedLocale } from '../copy/core.js';
+import type { FormCopyLocale } from '../copy/core.js';
 import { mediaTypeNameIn, mediaTypePluralIn, mediaTypeSeparatorIn } from '../format/media-type.js';
 import { mergeDefined } from '../merge-defined.js';
 import type { PartialUndefined } from '../merge-defined.js';
