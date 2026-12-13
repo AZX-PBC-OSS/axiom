@@ -7,12 +7,7 @@ import {
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
 import { isTimeslotValue } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
-import {
-  dateTimeGlue,
-  formatCivilDate,
-  isCivilDateString,
-  isInstantString,
-} from '../format/date.js';
+import { dateTimeGlue, formatCivilDate, isCivilDateString } from '../format/date.js';
 import type { CivilDateString } from '../format/date.js';
 import { resolveLocale } from '../format/locale.js';
 import type { Locale } from '../format/locale.js';
@@ -74,15 +69,11 @@ export function clockMinutes(iso: string): number | undefined {
  */
 export function slotOf(value: unknown): TimeslotSlot | undefined {
   if (!isTimeslotValue(value)) return undefined;
-  if (!isCivilDateString(value.localDate)) return undefined;
-  if (!isInstantString(value.start) || !isInstantString(value.end)) return undefined;
+  // `isTimeslotValue` already proved canonical `YYYY-MM-DDTHH:MM:SS.sssZ` shape and `start < end`.
   const startEpochMs = Date.parse(value.start);
   const endEpochMs = Date.parse(value.end);
-  if (!Number.isFinite(startEpochMs) || !Number.isFinite(endEpochMs)) return undefined;
-  if (endEpochMs <= startEpochMs) return undefined;
-  const startMinutes = clockMinutes(value.start);
-  const endMinutes = clockMinutes(value.end);
-  if (startMinutes === undefined || endMinutes === undefined) return undefined;
+  const startMinutes = Number(value.start.slice(11, 13)) * 60 + Number(value.start.slice(14, 16));
+  const endMinutes = Number(value.end.slice(11, 13)) * 60 + Number(value.end.slice(14, 16));
   return {
     value,
     localDate: value.localDate,

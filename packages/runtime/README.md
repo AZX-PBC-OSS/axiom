@@ -311,9 +311,9 @@ holds an untyped value and no declaration to read it against: a plain record wit
 members the shape declares, a non-empty well-formed `slotId`, a civil `localDate`, two canonical
 instants, and `start < end`. It answers `false` for `null`, which the wire reads as the empty slot,
 because a caller asking this question holds a record it means to paint. A renderer asks it of every
-value it paints, so it copies nothing and validates nothing at the boundary;
-`toWireValue(value, path, { primitive: 'timeslot' })` stays the reader that refuses with a path and
-a reason when a value has to be admitted.
+value it paints, so it copies nothing and runs no boundary admission (without incrementing
+wire-validation counters); `toWireValue(value, path, { primitive: 'timeslot' })` stays the reader
+that refuses with a path and a reason when a value has to be admitted.
 
 ## Public surface
 

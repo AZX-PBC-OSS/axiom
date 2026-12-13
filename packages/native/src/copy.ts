@@ -775,7 +775,7 @@ function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean
  * Deliberately shallower than `isTimeslotValue`: an array of records is excluded from being
  * counted as repeating rows by what the records claim to be, so a slot whose window the device
  * cannot police must still not read as `1 row`. It is left to the per-item display port, which
- * refuses it and paints the record it actually holds.
+ * refuses it rather than fabricating prose or counting it as a row.
  */
 function isTimeslotRecord(value: Readonly<Record<string, unknown>>): boolean {
   return (

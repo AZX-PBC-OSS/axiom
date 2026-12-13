@@ -693,6 +693,28 @@ describe('renderValueText', () => {
       },
       '2026-09-09 2026-09-09T09:00:00.000Z–2026-09-09T11:00:00.000Z',
     ],
+    // A malformed or extra-member timeslot is refused rather than formatted as a slot.
+    [
+      {
+        slotId: 's1',
+        localDate: '2026-03-01',
+        start: '2026-03-01T09:00:00.000Z',
+        end: '2026-03-01T09:30:00.000Z',
+        seat: 'A1',
+      },
+      '',
+    ],
+    [
+      {
+        localDate: '2026-02-30',
+        start: '2026-03-01T11:00:00.000Z',
+        end: '2026-03-01T09:00:00.000Z',
+      },
+      '',
+    ],
+    // An ordinary record carrying `localDate` keeps its generic record display instead of being
+    // misread as a bare timeslot date.
+    [{ localDate: '2026-03-01', name: 'Dataset row' }, 'Dataset row'],
     // A quantity states the unit with the amount, because the amount alone names no measure.
     [{ value: '24', unit: 'sqm' }, '24 sqm'],
     [{ value: '1.5', unit: 'lm' }, '1.5 lm'],

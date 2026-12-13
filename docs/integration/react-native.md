@@ -332,39 +332,72 @@ Every capture request also carries an optional `signal`, typed as `HostAbortSign
 
 The built-in capture controls use the controller every request carries. A custom control that runs its own capture obtains the same factory from the package root: import `createHostAbortController` from `@azx-pbc/axiom-native` and pass it straight to `useCaptureRequest`'s `createController` option. The factory answers `{ outcome: 'ready', controller }` with the platform's own `AbortController`, or `{ outcome: 'unavailable' }` when the runtime has none; in the unavailable case the hook calls the request's `onUnavailable` instead of starting work nothing can cancel. The hook aborts the controller when the binding is replaced or the control unmounts, and releases it after a normal answer, so the host is never told that a capture it completed was cancelled:
 
-```tsx no-extract
+```tsx react-native
+import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { useCaptureRequest } from '@azx-pbc/axiom-react';
-import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-native';
-import { createHostAbortController } from '@azx-pbc/axiom-native';
+import type {
+  ControlComponentProps,
+  ControlComponents,
+  HostAbortSignal,
+} from '@azx-pbc/axiom-native';
+import { createHostAbortController, useHostCopy } from '@azx-pbc/axiom-native';
+
+declare function scanWith(signal: HostAbortSignal): Promise<string | undefined>;
 
 function CustomScanControl(props: ControlComponentProps): ReactElement {
+  const copy = useHostCopy();
+  const [failure, setFailure] = useState<string | undefined>(undefined);
   const capture = useCaptureRequest({
     // A record reset that replaces this writer, or an unmount, aborts the capture through the
     // controller the hook created.
     writer: props.field.setValue,
-    retire: () => undefined,
+    retire: () => setFailure(undefined),
     createController: createHostAbortController,
   });
+  const disabled = !props.mayWrite || capture.pending;
+  const label = props.translate(props.field.descriptor.labelKey ?? props.field.fieldId);
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Scan"
-      disabled={capture.pending}
-      onPress={() => {
-        capture.start({
-          invoke: (signal) => scanWith(signal),
-          onSuccess: props.setValue,
-          onError: () => undefined,
-          onUnavailable: () => undefined,
-        });
-      }}
-    />
+    <>
+      <Pressable
+        {...props.a11y}
+        accessibilityRole="button"
+        accessibilityLabel={copy.scanBarcode(props.a11y.accessibilityLabel)}
+        accessibilityState={{ disabled, busy: capture.pending }}
+        aria-disabled={disabled}
+        aria-busy={capture.pending}
+        disabled={disabled}
+        onPress={() => {
+          if (!props.mayWrite) return;
+          capture.start({
+            invoke: (signal) => scanWith(signal),
+            onStart: () => setFailure(undefined),
+            onSuccess: (scanned) => {
+              if (scanned === undefined || scanned === '') return;
+              const result = props.trySetValue(scanned);
+              if (result.outcome === 'refused') {
+                setFailure(copy.barcodeFailed());
+              }
+            },
+            onError: () => setFailure(copy.barcodeFailed()),
+            onUnavailable: () => setFailure(copy.barcodeFailed()),
+          });
+        }}
+      >
+        <Text>{capture.pending ? copy.barcodeScanning() : copy.scanBarcode(label)}</Text>
+      </Pressable>
+      {failure === undefined ? null : (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          {failure}
+        </Text>
+      )}
+    </>
   );
 }
 
-const components: ControlComponents = {
+export const components: ControlComponents = {
   barcode: CustomScanControl,
 };
 ```

@@ -1,5 +1,5 @@
 import type { CompiledField, Primitive, WireValue } from '@azx-pbc/axiom-runtime';
-import { isDurationUnit, isRecord, moneyAmountText } from '@azx-pbc/axiom-runtime';
+import { isDurationUnit, isRecord, isTimeslotValue, moneyAmountText } from '@azx-pbc/axiom-runtime';
 import type { FieldProps } from '../field-props.js';
 
 /**
@@ -29,16 +29,6 @@ export type ValueDisplay = (
   primitive?: Primitive,
   itemPrimitive?: Primitive,
 ) => string | undefined;
-
-/** A timeslot's date and window, when the value carries them. */
-function slotText(value: Readonly<Record<string, unknown>>): string | undefined {
-  const localDate = value['localDate'];
-  const start = value['start'];
-  const end = value['end'];
-  if (typeof localDate !== 'string') return undefined;
-  const window = typeof start === 'string' && typeof end === 'string' ? ` ${start}–${end}` : '';
-  return `${localDate}${window}`;
-}
 
 /** Reads an own property without consulting the prototype chain. */
 function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
@@ -152,8 +142,7 @@ export function renderValueText(
     const text = moneyAmountText(minor, scale);
     if (text !== undefined) return text;
   }
-  const slot = slotText(value);
-  if (slot !== undefined) return slot;
+  if (isTimeslotValue(value)) return `${value.localDate} ${value.start}–${value.end}`;
   // A quantity carries its own unit, `MODEL-2.1.21`. The unit code is the declaration's
   // vocabulary, not display prose, but stating it beside the amount is the canonical spelling a
   // reader can act on: `24 sqm` is the measurement, where `24` alone names no measure.

@@ -113,7 +113,7 @@ percentages), and both stay well inside the 1800 s the release gate allows:
 to measure the React Native component modules of `@azx-pbc/axiom-native` (`capture.js`,
 `configurator.js`, `controls.js`, `display.js`, `fields.js`, `host.js`, `input-chain.js`,
 `theme.js`, `render/layout.js`, `render/tree.js`, and `render/viewport.js`), while pure native
-modules (`copy.js`, `timeslot.js`, `render/native.js`) are measured in the root pass. The module
+modules (`copy.js`, `render/native.js`) are measured in the root pass. The module
 set is `tools/native-coverage.ts`, which both configurations read, so the root lane's exclusions
 and the device lane's inclusions cannot drift apart. The counters move by a few units between runs
 because the suite shuffles cases and the property tests draw fresh values; every floor sits where
