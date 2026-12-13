@@ -73,12 +73,45 @@ function document(rules: readonly Record<string, unknown>[]): Record<string, unk
         rowKey: { mode: 'assigned' },
       },
       { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+      {
+        fieldId: 'f_flags',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'boolean' },
+        rowKey: { mode: 'assigned' },
+      },
+      {
+        fieldId: 'f_events',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'instant' },
+        rowKey: { mode: 'assigned' },
+      },
+      {
+        fieldId: 'f_shift_times',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'time' },
+        rowKey: { mode: 'assigned' },
+      },
+      {
+        fieldId: 'f_times',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'time' },
+        rowKey: { mode: 'assigned' },
+      },
     ],
     messages: {
       'option.level.one': { en: 'Level one' },
       'option.level.two': { en: 'Level two' },
+      // A writer states no message, so only the rules that carry one add an entry.
       ...Object.fromEntries(
-        rules.map((rule) => [rule['messageKey'], { en: 'The record is not acceptable.' }]),
+        rules.flatMap((rule): [string, { en: string }][] =>
+          typeof rule['messageKey'] === 'string'
+            ? [[rule['messageKey'], { en: 'The record is not acceptable.' }]]
+            : [],
+        ),
       ),
     },
     rules,
@@ -98,6 +131,21 @@ function compileDocument(schema: Record<string, unknown>): CompiledSchema {
 function refusal(schema: Record<string, unknown>): readonly string[] {
   const result = compile(JSON.stringify(schema));
   return result.ok ? [] : result.diagnostics.map((entry) => `${entry.code} ${entry.path}`);
+}
+
+/** A document declaring one record-scope `validate` rule, for a refused-expression case. */
+function ruleDocument(expr: string): Record<string, unknown> {
+  return document([
+    {
+      ruleId: 'r_type_check',
+      kind: 'validate',
+      scope: 'record',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'validate.scores',
+      expr,
+    },
+  ]);
 }
 
 describe('a scalar and attachment array', () => {
@@ -121,6 +169,57 @@ describe('a scalar and attachment array', () => {
         evaluateOn: 'client',
         expr: 'sum(f_scores)',
       },
+      {
+        ruleId: 'r_flags',
+        kind: 'compute',
+        scope: 'field',
+        fieldId: 'f_flags',
+        evaluateOn: 'client',
+        expr: 'map(d in f_visit_dates: d != date "2026-11-21")',
+      },
+      {
+        ruleId: 'r_events',
+        kind: 'compute',
+        scope: 'field',
+        fieldId: 'f_events',
+        evaluateOn: 'client',
+        expr: 'map(s in [instant "2026-11-20T00:00:00.000Z", instant "2026-11-21T00:00:00.000Z"]: s)',
+      },
+      {
+        ruleId: 'r_times',
+        kind: 'compute',
+        scope: 'field',
+        fieldId: 'f_times',
+        evaluateOn: 'client',
+        expr: 'map(t in f_shift_times: add_minutes(t, 30))',
+      },
+      {
+        ruleId: 'r_flag_folds',
+        kind: 'validate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.scores',
+        expr: 'all(f_flags) == false and any(f_flags) and mode(f_flags) == true and len(distinct(f_flags)) == 2',
+      },
+      {
+        ruleId: 'r_instant_order',
+        kind: 'validate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.scores',
+        expr: 'min(f_events) == instant "2026-11-20T00:00:00.000Z" and max(f_events) == instant "2026-11-21T00:00:00.000Z" and len(sort(f_events)) == 2 and len(distinct(f_events)) == 2',
+      },
+      {
+        ruleId: 'r_time_order',
+        kind: 'validate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.scores',
+        expr: 'len(sort(f_times)) == 2 and len(distinct(f_times)) == 2 and min(f_times) < max(f_times)',
+      },
     ]),
   );
 
@@ -128,8 +227,9 @@ describe('a scalar and attachment array', () => {
     values: {
       f_photos: [photo],
       f_scores: ['1.5', '2'],
-      f_visit_dates: ['2026-11-20', '2026-11-21'],
+      f_visit_dates: ['2026-11-20', '2026-11-21', '2026-11-22'],
       f_levels: [1, 2],
+      f_shift_times: ['09:00', '10:00'],
     },
   };
 
@@ -139,6 +239,21 @@ describe('a scalar and attachment array', () => {
     expect(report.rules.find((rule) => rule.ruleId === 'r_scores_positive')?.status).toBe('PASS');
     // `sum` over a `decimal[]` is a decimal, not a string of digits.
     expect(report.rules.find((rule) => rule.ruleId === 'r_total')?.value).toBe('3.5');
+    // A boolean list folds through `all`, `any`, `mode` and `distinct`; the computed list
+    // repeats a value, which an assigned row key admits.
+    expect(report.rules.find((rule) => rule.ruleId === 'r_flags')?.value).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(report.rules.find((rule) => rule.ruleId === 'r_flag_folds')?.status).toBe('PASS');
+    // Time and instant lists order through `sort`, `min`, `max` and `distinct` too.
+    expect(report.rules.find((rule) => rule.ruleId === 'r_times')?.value).toEqual([
+      '09:30',
+      '10:30',
+    ]);
+    expect(report.rules.find((rule) => rule.ruleId === 'r_instant_order')?.status).toBe('PASS');
+    expect(report.rules.find((rule) => rule.ruleId === 'r_time_order')?.status).toBe('PASS');
   });
 
   it('projects every element through its item primitive', () => {
@@ -146,6 +261,9 @@ describe('a scalar and attachment array', () => {
     expect(projected['f_photos']).toEqual([photo]);
     expect(projected['f_levels']).toEqual([1, 2]);
     expect(projected['f_scores']).toEqual(['1.5', '2']);
+    expect(projected['f_flags']).toEqual([true, false, true]);
+    expect(projected['f_events']).toEqual(['2026-11-20T00:00:00.000Z', '2026-11-21T00:00:00.000Z']);
+    expect(projected['f_times']).toEqual(['09:30', '10:30']);
   });
 
   it('declares the same item domain on a context root', () => {
@@ -181,10 +299,105 @@ describe('a scalar and attachment array', () => {
     expect(refused.diagnostics.map((entry) => entry.code)).toContain('ENGINE_ERROR');
   });
 
-  it('refuses an element that is not of the declared item domain', () => {
-    const report = evaluate(schema, { values: { ...record.values, f_scores: [1.5] } }, {});
+  it.each<['boolean' | 'instant' | 'time', WireValue, unknown]>([
+    ['boolean', true, 1],
+    ['instant', '2026-11-20T00:00:00.000Z', 'not an instant'],
+    ['time', '09:30', '24:00'],
+  ])('declares the `%s` item domain on a context root', (primitive, valid, invalid) => {
+    const withRoot: Record<string, unknown> = {
+      ...document([]),
+      context: {
+        roots: [{ path: 'context.items', primitive: 'array', items: { primitive } }],
+      },
+      rules: [
+        {
+          ruleId: 'r_root',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.root',
+          expr: 'len(context.items) > 0',
+        },
+      ],
+      messages: {
+        'validate.root': { en: 'At least one item is required.' },
+        'option.level.one': { en: 'Level one' },
+        'option.level.two': { en: 'Level two' },
+      },
+    };
+    const schema = compileDocument(withRoot);
+    expect(evaluate(schema, { values: {}, context: { items: [valid] } }, {}).diagnostics).toEqual(
+      [],
+    );
+    const refused = evaluate(schema, { values: {}, context: { items: [valid, invalid] } }, {});
+    expect(refused.diagnostics.map((entry) => entry.code)).toContain('ENGINE_ERROR');
+  });
+
+  it.each(['sort(f_flags) == []', 'min(f_flags) == null', 'max(f_flags) == null'])(
+    'refuses `%s` on a boolean list',
+    (expr) => {
+      const result = compile(JSON.stringify(ruleDocument(expr)));
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('TYPE_MISMATCH');
+    },
+  );
+
+  it('refuses `mode` on a time list and names the declared domain', () => {
+    const result = compile(JSON.stringify(ruleDocument('mode(f_times) == null')));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const [diagnostic] = result.diagnostics;
+    expect(diagnostic?.code).toBe('TYPE_MISMATCH');
+    expect(diagnostic?.detail).toContain('got time');
+  });
+
+  it.each([
+    ['f_scores', [1.5]],
+    ['f_flags', [1]],
+    ['f_events', ['not an instant']],
+    ['f_times', ['24:00']],
+  ])('refuses an element outside the %s item domain', (fieldId, value) => {
+    // A document without a compute rule reads the supplied value through the declaration
+    // rather than replacing it, so the wire reader is what refuses this element.
+    const checked = compileDocument(
+      document([
+        {
+          ruleId: 'r_type_check',
+          kind: 'validate',
+          scope: 'field',
+          fieldId,
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.scores',
+          expr: `len(${fieldId}) > 0`,
+        },
+      ]),
+    );
+    const report = evaluate(checked, { values: { [fieldId]: value } }, {});
     expect(report.diagnostics.map((entry) => entry.code)).toContain('ENGINE_ERROR');
   });
+
+  it.each<[string, 'boolean' | 'instant' | 'time', readonly WireValue[]]>([
+    ['f_flags', 'boolean', [true, true, false]],
+    ['f_events', 'instant', ['2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z']],
+    ['f_times', 'time', ['09:00', '09:00']],
+  ])('admits an assigned row key repeat on %s', (fieldId, primitive, value) => {
+    // These arrays are identified by a host-assigned key, so two equal elements are two rows.
+    expect(() =>
+      toWireValue(value, fieldId, { primitive: 'array', items: { primitive } }),
+    ).not.toThrow();
+  });
+
+  it.each<'boolean' | 'instant' | 'time'>(['boolean', 'instant', 'time'])(
+    'admits the cleared null as an element of a `%s` array',
+    (primitive) => {
+      expect(() =>
+        toWireValue([null], 'items', { primitive: 'array', items: { primitive } }),
+      ).not.toThrow();
+    },
+  );
 
   it('refuses an element outside the item domain at the wire boundary', () => {
     expect(() =>
@@ -352,6 +565,28 @@ describe('a scalar and attachment array', () => {
     ]);
   });
 
+  it.each(['boolean', 'instant', 'time'] as const)(
+    'refuses an option source on a %s array',
+    (primitive) => {
+      const sourced: Record<string, unknown> = {
+        ...document([]),
+        fields: [
+          {
+            fieldId: 'f_items',
+            primitive: 'array',
+            control: 'tags',
+            items: { primitive },
+            optionSource: { kind: 'host', sourceId: 's_items' },
+          },
+        ],
+        rules: [],
+      };
+      expect(refusal(sourced)).toContainEqual(
+        expect.stringContaining('SCHEMA_INVALID $.fields[0]'),
+      );
+    },
+  );
+
   it('refuses options on an item domain that has no codes', () => {
     const priced = document([]);
     const fields = priced['fields'] as Record<string, unknown>[];
@@ -359,5 +594,23 @@ describe('a scalar and attachment array', () => {
     if (photos === undefined) throw new Error('the fixture lost its attachment array');
     photos['options'] = [{ code: 'A', labelKey: 'option.a' }];
     expect(refusal(priced)).toContainEqual(expect.stringContaining('SCHEMA_INVALID $.fields[0]'));
+
+    // A boolean's `true`/`false` codes are scalar-only, so an array of booleans declares a row
+    // key and admits no `options` at all.
+    const flagged: Record<string, unknown> = {
+      ...document([]),
+      fields: [
+        {
+          fieldId: 'f_flags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'boolean' },
+          rowKey: { mode: 'assigned' },
+          options: [{ code: 'true', labelKey: 'option.level.one' }],
+        },
+      ],
+      rules: [],
+    };
+    expect(refusal(flagged)).toContainEqual(expect.stringContaining('SCHEMA_INVALID $.fields[0]'));
   });
 });

@@ -349,6 +349,23 @@ describe('the field palette', () => {
       covers: false,
     });
     expect(rowFor('media_ref:rank')?.needs.rowKey).toBe(true);
+    // A boolean, instant or time array has no option domain, so every one of its rows states a
+    // row key exactly as a freeform media array's does.
+    for (const item of ['boolean', 'instant', 'time'] as const) {
+      const rows = FIELD_PALETTE.filter(
+        (entry) => entry.kind === 'scalar_array' && entry.item === item,
+      );
+      expect(rows).toHaveLength(CONTROLS_BY_PRIMITIVE.array.length);
+      for (const row of rows) {
+        expect(row.needs).toEqual({
+          options: false,
+          moneyDomain: false,
+          rowKey: true,
+          members: false,
+          covers: false,
+        });
+      }
+    }
     // A slider paints a value between two bounds, so the row states the ordinary 0–100 track:
     // the compiler refuses a slider without both, and each bound carries its sentence.
     const integerSlider = rowFor('integer:slider');

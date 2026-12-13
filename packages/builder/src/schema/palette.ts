@@ -64,7 +64,13 @@ const SCALAR_PRIMITIVES = [
   'coordinate',
 ] as const satisfies readonly ScalarPrimitive[];
 
-/** The item primitives whose rows a declared option domain identifies. */
+/**
+ * The item primitives whose rows a declared option domain identifies.
+ *
+ * `boolean` is the one scalar primitive whose closed option domain does not carry to an array:
+ * `true` and `false` are codes only for a scalar field (`MODEL-3.1.5`), so a boolean array states
+ * a row key. The set is derived from the compiler's one answer rather than restating the rule.
+ */
 export const OPTION_ARRAY_ITEMS: ReadonlySet<ItemPrimitive> = new Set(
   ITEM_PRIMITIVES.filter((item) => optionCodeKindFor('array', item) !== undefined),
 );
@@ -217,9 +223,8 @@ const SCALAR_ARRAY_ENTRIES: readonly FieldPaletteEntry[] = ITEM_PRIMITIVES.flatM
       control,
       needs: {
         ...NO_NEEDS,
-        // A string, integer or duration domain identifies its rows by their values; every
-        // other item primitive has no option domain the metaschema admits, so the array states
-        // a row key.
+        // A string, integer or duration row requires a declared option domain and is identified
+        // by its values; every other row supplies an assigned row key as its starting identity.
         options: needsOptions,
         moneyDomain: item === 'money',
         rowKey: !needsOptions,

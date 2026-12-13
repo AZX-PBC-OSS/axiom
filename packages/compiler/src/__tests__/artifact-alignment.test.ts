@@ -398,7 +398,7 @@ describe('the document-to-artifact narrowing', () => {
       'a row key of an unknown mode',
       { primitive: 'array', items: { primitive: 'string' }, rowKey: { mode: 'value' } },
     ],
-    ['an item of an unknown primitive', { primitive: 'array', items: { primitive: 'boolean' } }],
+    ['an item of an unknown primitive', { primitive: 'array', items: { primitive: 'blob' } }],
     ['an option source of an unknown kind', { optionSource: { kind: 'remote' } }],
     ['an annotation that is not a governed value', { annotations: { pii: 1 } }],
     ['a hiding policy the metaschema does not state', { onHide: 'drop' }],

@@ -934,7 +934,10 @@
             "date",
             "media_ref",
             "quantity",
-            "duration"
+            "duration",
+            "boolean",
+            "instant",
+            "time"
           ]
         },
         "currency": {

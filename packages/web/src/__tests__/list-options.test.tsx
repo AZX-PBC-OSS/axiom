@@ -31,6 +31,9 @@ const MESSAGES = {
   'l.b': { en: message('Brie') },
   'l.five_min': { en: message('Five minutes') },
   'l.ten_min': { en: message('Ten minutes') },
+  'l.flags': { en: message('Flags') },
+  'l.moments': { en: message('Moments') },
+  'l.clock': { en: message('Clock') },
 };
 
 /** What the component's `translate` prop returns; the test reads the rendered label, not the key. */
@@ -39,6 +42,9 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.b': 'Brie',
   'l.five_min': 'Five minutes',
   'l.ten_min': 'Ten minutes',
+  'l.flags': 'Flags',
+  'l.moments': 'Moments',
+  'l.clock': 'Clock',
 };
 const translate = (key: string): string => LABELS[key] ?? key;
 
@@ -109,6 +115,30 @@ const DOCUMENT: CompiledSchema = {
       rowKey: { mode: 'assigned' },
       items: { primitive: 'string' },
     },
+    {
+      fieldId: 'f_flags',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'l.flags',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'boolean' },
+    },
+    {
+      fieldId: 'f_moments',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'l.moments',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'instant' },
+    },
+    {
+      fieldId: 'f_clock',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'l.clock',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'time' },
+    },
   ],
   layout: [
     {
@@ -122,6 +152,9 @@ const DOCUMENT: CompiledSchema = {
         { kind: 'field', fieldId: 'f_multi', colSpan: 1 },
         { kind: 'field', fieldId: 'f_tags', colSpan: 1 },
         { kind: 'field', fieldId: 'f_source', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_flags', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_moments', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_clock', colSpan: 1 },
       ],
     },
   ],
@@ -135,6 +168,9 @@ const ACCESS = [
   { fieldId: 'f_multi', access: 'read_write' as const },
   { fieldId: 'f_tags', access: 'read_write' as const },
   { fieldId: 'f_source', access: 'read_write' as const },
+  { fieldId: 'f_flags', access: 'read_write' as const },
+  { fieldId: 'f_moments', access: 'read_write' as const },
+  { fieldId: 'f_clock', access: 'read_write' as const },
 ];
 
 /** The stored value, so a test reads the record rather than the markup that agrees with it. */
@@ -154,6 +190,9 @@ function surface(): ReactElement {
         f_multi: ['b'],
         f_tags: ['b'],
         f_source: ['a', 'b'],
+        f_flags: [true, false],
+        f_moments: ['2026-11-20T00:00:00.000Z'],
+        f_clock: ['09:00', '10:00'],
       }}
       access={ACCESS}
       idPrefix="lists"
@@ -260,6 +299,67 @@ describe('a list control with a declared domain', () => {
     expect(boxes.map((box) => box.checked)).toEqual([false, true]);
     expect(boxes.map((box) => box.closest('label')?.textContent)).toEqual(['a', 'b']);
     expect(document.querySelector('[data-binding="f_tags"] select')).toBeNull();
+  });
+});
+
+describe('a list with no freeform text entry', () => {
+  it('paints an unsourced boolean ranking with repeated rows as a read-only value', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'boolean_rank_repeat',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_flags',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.flags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'boolean' },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_flags', colSpan: 1 }],
+        },
+      ],
+      messages: MESSAGES,
+    };
+
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_flags: [true, false, true] }}
+        access={[{ fieldId: 'f_flags', access: 'read_write' }]}
+        idFactory={seededIdFactory('boolean-rank-repeat')}
+      >
+        <RenderedForm fields={schema.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    expect(screen.getByLabelText('Flags').textContent).toBe('Yes, No, Yes');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('paints boolean, instant and time arrays through the read-only value fallback', () => {
+    render(surface());
+    // A boolean and a list have no locale-neutral spelling in the library, so the shipped
+    // catalogue words them; a time keeps its canonical clock reading.
+    expect(screen.getByLabelText('Flags').textContent).toBe('Yes, No');
+    expect(screen.getByLabelText('Clock').textContent).toBe('09:00, 10:00');
+    // An instant is formatted in the catalogue's words, never as the raw wire spelling.
+    const moments = screen.getByLabelText('Moments');
+    expect(moments.textContent).toContain('20 November 2026');
+    expect(moments.textContent).toContain('UTC');
+    expect(moments.textContent).not.toContain('2026-11-20T00:00:00.000Z');
+    // Read-only means no entry: a free-text box would write values the wire refuses.
+    for (const label of ['Flags', 'Moments', 'Clock']) {
+      expect(screen.queryByRole('textbox', { name: label })).toBeNull();
+    }
   });
 });
 

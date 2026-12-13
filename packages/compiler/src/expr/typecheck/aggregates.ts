@@ -316,7 +316,7 @@ export function aggregateType(
         const repair =
           element.kind === 'record'
             ? `; project an orderable member, such as \`${op}(r in xs: r.amount)\``
-            : `; \`${op}\` accepts a list of integers, decimals, strings, dates, instants, money, quantities or durations`;
+            : `; \`${op}\` accepts a list of integers, decimals, strings, dates, instants, times, money, quantities or durations`;
         throw ctx.mismatch(
           node,
           `\`${op}\` requires orderable elements, got ${typeName(element)}${repair}`,

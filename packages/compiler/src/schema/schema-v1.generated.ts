@@ -3689,7 +3689,10 @@ export const SCHEMA_V1: Schema = {
             "date",
             "media_ref",
             "quantity",
-            "duration"
+            "duration",
+            "boolean",
+            "instant",
+            "time"
           ]
         },
         "currency": {

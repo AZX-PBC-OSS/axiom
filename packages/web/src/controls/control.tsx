@@ -14,7 +14,7 @@ import { CoordinateEditor } from '../coordinate.js';
 import { useValueDisplay } from '../display.js';
 import { useHostActions, useLocale } from '../host.js';
 import { AsyncChoice, BooleanChoice, ChoiceRadioGroup, ComboboxEntry } from './choice.js';
-import { ListEntry } from './list-rank.js';
+import { ListEntry, paintsRankEditor } from './list-rank.js';
 import { MediaEntry, SignatureEntry } from './media.js';
 import {
   BufferedEntry,
@@ -307,7 +307,7 @@ function ControlBinding({
         plan.family === 'coordinate' ||
         checkboxGroup ||
         choiceListSource(node, field) !== undefined ||
-        node.control === 'rank' ||
+        (node.control === 'rank' && paintsRankEditor(node)) ||
         (plan.family === 'boolean-choice' && node.control === 'radio')));
   const customPaint = canCustom && Custom !== undefined;
   return (

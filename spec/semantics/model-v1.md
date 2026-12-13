@@ -119,9 +119,10 @@ database and never derives one from an instant, so `localDate` is a host commitm
 `slotId` is the slot's option identity, so two resources may share one range.
 
 [MODEL-2.1.14] A scalar or attachment array's `items` declares one of `string`, `integer`, `decimal`,
-`money`, `date` or `media_ref`, so `media_ref[]` needs no wrapper record. A `contextRoot` whose
-primitive is `array` MAY declare the same `items` shape. An element that is not of the declared item
-primitive is invalid input, exactly as a scalar of the wrong domain is.
+`money`, `date`, `media_ref`, `quantity`, `duration`, `boolean`, `instant` or `time`, so
+`media_ref[]` needs no wrapper record. A `contextRoot` whose primitive is `array` MAY declare the
+same `items` shape. An element that is not of the declared item primitive is invalid input, exactly
+as a scalar of the wrong domain is.
 
 [MODEL-2.1.15] Every field whose primitive is `money`, and every array item whose primitive is
 `money`, MUST declare `currency` and `scale` together; a half declaration is `SCHEMA_INVALID`. The
@@ -527,13 +528,14 @@ its track; the bounds and step are the presentation hints the compiled field car
 value is the same `integer` or `decimal` the plain number controls hold.
 
 [MODEL-3.1.5] `options` declares a closed domain of `{ code, labelKey, deprecated? }` and is permitted
-only where a primitive's values are codes: `string`, `integer`, `boolean` (whose codes are `true` and
-`false` with localised labels), `duration` (whose codes are positive whole amounts in the field's
-declared unit) and a scalar array whose `items` are `string`, `integer` or `duration`. An option
-`code` MUST be unique within the field, and its wire type MUST match the field's primitive (or the
-array's item primitive): a `string` domain has string codes, an `integer` domain has safe-integer
-codes, and a `duration` domain has positive safe-integer amount codes. A boolean's codes are the
-strings `true` and `false`, which its control maps to the boolean values.
+only where a primitive's values are codes: `string`, `integer`, `boolean` (whose codes are the
+strings `true` and `false` with localised labels, for a scalar boolean only, because an array of
+booleans has no codes), `duration` (whose codes are positive whole amounts in the field's declared
+unit) and a scalar array whose `items` are `string`, `integer` or `duration`. An option `code` MUST be
+unique within the field, and its wire type MUST match the field's primitive (or the array's item
+primitive): a `string` domain has string codes, an `integer` domain has safe-integer codes, and a
+`duration` domain has positive safe-integer amount codes. A boolean's codes are the strings `true`
+and `false`, which its control maps to the boolean values.
 
 An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams` and `suggests`
 (`MODEL-3.1.12`, `RULES-7.1.1`, `RULES-7.1.4`). An option that states no `availableWhen` is
@@ -682,8 +684,9 @@ A scalar or attachment array **with a value domain** (`options` or `optionSource
 codes being unique within the field ([MODEL-3.1.5]).
 
 A scalar or attachment array **without a value domain** (`media_ref[]`, `decimal[]`, `money[]`,
-`date[]`, or a freeform `rank`/`tags` list) MUST declare `{ "mode": "assigned" }`: a value it holds is
-not a code, and nothing else about it identifies a row.
+`date[]`, `boolean[]`, `instant[]`, `time[]`, or a freeform `rank`/`tags` list) MUST declare
+`{ "mode": "assigned" }`: a value it holds is not a code, and nothing else about it identifies a
+row.
 
 [MODEL-4.1.2] A natural `rowKey` MUST be a `string` or `integer` member of the item declaration and
 MUST NOT itself be computed. The compiler MUST reject any other declaration.

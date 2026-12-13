@@ -76,8 +76,9 @@ export type OptionCodeKind = 'text' | 'ordinal' | 'boolean' | 'amount';
  * domain (`MODEL-3.1.5`).
  *
  * For an `array` field, pass `items.primitive` as the second argument: a scalar array whose items
- * are `string`, `integer` or `duration` shares that item primitive's code kind, while every other
- * array admits no `options`.
+ * are `string`, `integer` or `duration` shares that item primitive's code kind. `boolean` states a
+ * code kind for a scalar field only; an array of booleans, and every other array item outside that
+ * set, admits no closed `options` domain.
  */
 export function optionCodeKindFor(
   primitive: Primitive,
@@ -91,7 +92,9 @@ export function optionCodeKindFor(
     case 'integer':
       return 'ordinal';
     case 'boolean':
-      return 'boolean';
+      // A scalar boolean states its codes as `"true"` and `"false"` (`MODEL-3.1.5`); an array of
+      // booleans has no codes, so it declares a row key rather than an option domain.
+      return primitive === 'array' ? undefined : 'boolean';
     case 'duration':
       return 'amount';
     case 'decimal':

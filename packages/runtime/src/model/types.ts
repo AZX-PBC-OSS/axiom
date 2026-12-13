@@ -314,6 +314,9 @@ export const ITEM_PRIMITIVES = [
   'media_ref',
   'quantity',
   'duration',
+  'boolean',
+  'instant',
+  'time',
 ] as const;
 export type ItemPrimitive = (typeof ITEM_PRIMITIVES)[number];
 

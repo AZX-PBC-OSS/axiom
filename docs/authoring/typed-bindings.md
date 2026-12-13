@@ -159,7 +159,7 @@ Inferred record member types map directly to the types exported by `@azx-pbc/axi
 | `timeslot`      | `TimeslotValue`          | `start < end` ordering is checked at runtime                                                        |
 | `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode?, country }`; country code format is checked at runtime |
 | `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; decimal formatting and bounds are checked at runtime          |
-| `quantity`      | `WireValue`              | Uses `WireValue`; declared `units` and `scale` are checked at runtime                               |
+| `quantity`      | `QuantityValue`          | Declared `units` and `scale` are checked at runtime                                                 |
 | `media_ref`     | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                            |
 | `signature_ref` | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                            |
 | `record`        | Declared member object   | Every member is optional; partial records are valid                                                 |

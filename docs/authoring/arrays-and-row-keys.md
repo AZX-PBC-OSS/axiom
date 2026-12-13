@@ -4,7 +4,8 @@ An array field holds a list of rows. Choose one of two mutually exclusive shapes
 
 - `fields`: a record array, where each row is an object with declared member fields.
 - `items`: a scalar or attachment array, where each row is a single value (`string`, `integer`,
-  `decimal`, `money`, `date`, `media_ref`, `quantity`, or `duration`).
+  `decimal`, `money`, `date`, `media_ref`, `quantity`, `duration`, `boolean`, `instant`, or
+  `time`).
 
 A row key tracks a row across edits during a session. It is separate from the row's business
 identifier and its index in the list.
@@ -164,10 +165,12 @@ key's `fieldId` when your app needs it to initialize a new row. Adding and remov
 structural operations, so your adapter must supply the identity required by the array's `rowKey`.
 
 A scalar or attachment array with a declared option domain renders as a multi-select control. A
-freeform string list renders as comma-separated text. A list of structured items such as media
-references has no plain-text input format and renders read-only. Keep containers one level deep:
-nested records or nested arrays compile and evaluate, while the reference renderer rejects drawing
-them.
+freeform string list renders as comma-separated text. Every other item domain, such as a media
+reference, a boolean, an instant or a clock time, has no plain-text input format and renders
+read-only.
+
+Keep containers one level deep: nested records or nested arrays compile and evaluate, while the
+reference renderer rejects drawing them.
 
 ## Related
 

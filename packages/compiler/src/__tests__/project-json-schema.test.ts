@@ -766,6 +766,27 @@ describe('projectJsonSchema', () => {
           items: { primitive: 'date' },
         },
         {
+          fieldId: 'f_b',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'boolean' },
+        },
+        {
+          fieldId: 'f_inst',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'instant' },
+        },
+        {
+          fieldId: 'f_t',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'time' },
+        },
+        {
           fieldId: 'f_med',
           primitive: 'array',
           control: 'tags',
@@ -796,6 +817,15 @@ describe('projectJsonSchema', () => {
 
     expect(nonNullBranchOf(props, 'f_dur')['uniqueItems']).toBeUndefined();
     expect(nonNullBranchOf(props, 'f_s')['uniqueItems']).toBeUndefined();
+    expect(recordAt(nonNullBranchOf(props, 'f_b'), 'items')).toEqual(
+      nullableOf({ type: 'boolean' }),
+    );
+    expect(recordAt(nonNullBranchOf(props, 'f_inst'), 'items')).toEqual(
+      nullableOf({ type: 'string', format: 'date-time', pattern: INSTANT_PATTERN.source }),
+    );
+    expect(recordAt(nonNullBranchOf(props, 'f_t'), 'items')).toEqual(
+      nullableOf({ type: 'string', pattern: TIME_PATTERN.source }),
+    );
 
     const record: WireRecord = {
       f_s: ['a', 'b'],
@@ -803,6 +833,9 @@ describe('projectJsonSchema', () => {
       f_d: ['0', '3.5'],
       f_m: [{ minor: '500', currency: 'USD', scale: 2 }],
       f_dt: ['2026-06-15'],
+      f_b: [true, false],
+      f_inst: ['2026-06-15T10:30:00.000Z'],
+      f_t: ['09:30'],
       f_med: [VALID_MEDIA_REF],
       f_q: [{ value: '4', unit: 'each' }],
       f_dur: [
@@ -820,6 +853,9 @@ describe('projectJsonSchema', () => {
       f_d: [null],
       f_m: [null],
       f_dt: [null],
+      f_b: [null],
+      f_inst: [null],
+      f_t: [null],
       f_med: [null],
       f_q: [null],
       f_dur: [null],

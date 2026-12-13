@@ -6,6 +6,7 @@ import type {
   ItemPrimitive,
   MoneyValue,
   Primitive,
+  QuantityValue,
   TimeslotValue,
   WireRecord,
   WireValue,
@@ -189,21 +190,29 @@ type FieldMapOf<
     : {};
 
 /** A scalar-array item's wire value, where the item declaration makes it knowable. */
-type ItemWireValue<Primitive extends ItemPrimitive> = Primitive extends 'string' | 'date'
+type ItemWireValue<Primitive extends ItemPrimitive> = Primitive extends
+  | 'string'
+  | 'date'
+  | 'instant'
+  | 'time'
   ? string
-  : Primitive extends 'integer'
-    ? number
-    : Primitive extends 'decimal'
-      ? DecimalString
-      : Primitive extends 'money'
-        ? MoneyValue
-        : Primitive extends 'media_ref'
-          ? WireRecord
-          : Primitive extends 'duration'
-            ? DurationValue
-            : // An item primitive added to the union before this table learns it degrades to the
-              // wire union rather than to `never`, so a record member cannot become unassignable.
-              WireValue;
+  : Primitive extends 'boolean'
+    ? boolean
+    : Primitive extends 'integer'
+      ? number
+      : Primitive extends 'decimal'
+        ? DecimalString
+        : Primitive extends 'money'
+          ? MoneyValue
+          : Primitive extends 'quantity'
+            ? QuantityValue
+            : Primitive extends 'media_ref'
+              ? WireRecord
+              : Primitive extends 'duration'
+                ? DurationValue
+                : // An item primitive added to the union before this table learns it degrades to the
+                  // wire union rather than to `never`, so a record member cannot become unassignable.
+                  WireValue;
 
 /**
  * An array field's wire value.
@@ -224,12 +233,14 @@ type ArrayWireValue<Field extends DeclaredFieldLike> = Field extends {
  *
  * What each primitive states, and what it cannot:
  *
- * - `string`, `date` and `instant` are `string`: the runtime's values are canonical text, not a
- *   `Date`, and no branded type exists for a civil date or an instant.
+ * - `string`, `date`, `instant` and `time` are `string`: the runtime's values are canonical text,
+ *   not a `Date`, and no branded type exists for a civil date, an instant or a clock time.
  * - `boolean`, `integer` are the JavaScript primitive the wire admits.
  * - `decimal` is `DecimalString`, the runtime's own brand for canonical decimal text.
  * - `money` is `MoneyValue`, whose shape is exact; the declared `currency` and `scale` are
  *   runtime members, not type literals.
+ * - `quantity` is `QuantityValue`; the declared `units` and `scale` are runtime members, not type
+ *   literals.
  * - `timeslot` is `TimeslotValue`; `media_ref` and `signature_ref` are `WireRecord`, because the
  *   closed member sets live in the generated metaschema registry and no interface states them.
  * - `record` and `array` recurse into the declarations the literal states.
@@ -246,23 +257,25 @@ type WireValueFor<Field extends DeclaredFieldLike> = Field['primitive'] extends 
           ? DecimalString
           : Kind extends 'money'
             ? MoneyValue
-            : Kind extends 'duration'
-              ? DurationValue
-              : Kind extends 'address'
-                ? AddressValue
-                : Kind extends 'coordinate'
-                  ? CoordinateValue
-                  : Kind extends 'timeslot'
-                    ? TimeslotValue
-                    : Kind extends 'media_ref' | 'signature_ref'
-                      ? WireRecord
-                      : Kind extends 'record'
-                        ? RecordOfMembers<MembersOf<Field>>
-                        : Kind extends 'array'
-                          ? ArrayWireValue<Field>
-                          : // A primitive added to the union before this table learns it degrades to the
-                            // wire union rather than to `never`; the contract is the floor, not a guess.
-                            WireValue
+            : Kind extends 'quantity'
+              ? QuantityValue
+              : Kind extends 'duration'
+                ? DurationValue
+                : Kind extends 'address'
+                  ? AddressValue
+                  : Kind extends 'coordinate'
+                    ? CoordinateValue
+                    : Kind extends 'timeslot'
+                      ? TimeslotValue
+                      : Kind extends 'media_ref' | 'signature_ref'
+                        ? WireRecord
+                        : Kind extends 'record'
+                          ? RecordOfMembers<MembersOf<Field>>
+                          : Kind extends 'array'
+                            ? ArrayWireValue<Field>
+                            : // A primitive added to the union before this table learns it degrades to the
+                              // wire union rather than to `never`; the contract is the floor, not a guess.
+                              WireValue
   : never;
 
 /** One top-level member of a submission record: the declared value, or the empty `null`. */
