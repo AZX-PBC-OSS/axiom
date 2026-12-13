@@ -197,11 +197,7 @@ function CheckboxGroup({
 
 /** Whether this declaration paints the ordered rank editor rather than the static fallback. */
 export function paintsRankEditor(node: RenderControlNode): boolean {
-  return (
-    node.declaration.options !== undefined ||
-    node.declaration.optionSource !== undefined ||
-    node.declaration.items?.primitive === 'string'
-  );
+  return node.declaration.options !== undefined || node.declaration.optionSource !== undefined;
 }
 
 /**
@@ -270,13 +266,9 @@ export function ListEntry({
         />
       );
     }
-    // With no domain there is nothing to add, and an assigned-key list may repeat a value. A
-    // value-keyed rank editor cannot give those rows distinct identities, so only freeform text
-    // keeps the editor; every other unsourced item domain paints through the shared fallback.
-    if (!paintsRankEditor(node)) {
-      return <ReadOnlyValue field={field} id={shared.id} control={node.control} />;
-    }
-    return <StaticRankEntry node={node} field={field} shared={shared} translate={translate} />;
+    // With no option domain there is nothing to add, and an assigned-key list may repeat a value.
+    // Every unsourced rank renders through the read-only fallback, matching Native.
+    return <ReadOnlyValue field={field} id={shared.id} control={node.control} />;
   }
   if (options === undefined && source?.kind === 'field') {
     // A `tags` domain declared as another field's recorded array. The domain is that field's

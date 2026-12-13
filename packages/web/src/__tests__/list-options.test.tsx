@@ -45,6 +45,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.flags': 'Flags',
   'l.moments': 'Moments',
   'l.clock': 'Clock',
+  'l.tags': 'Tags',
 };
 const translate = (key: string): string => LABELS[key] ?? key;
 
@@ -343,6 +344,140 @@ describe('a list with no freeform text entry', () => {
     expect(screen.getByLabelText('Flags').textContent).toBe('Yes, No, Yes');
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('paints an unsourced string ranking with repeated rows as a read-only value without duplicate-key warnings', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'string_rank_repeat',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_notes',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_notes', colSpan: 1 }],
+        },
+      ],
+      messages: MESSAGES,
+    };
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_notes: ['a', 'b', 'a'] }}
+          access={[{ fieldId: 'f_notes', access: 'read_write' }]}
+          idFactory={seededIdFactory('string-rank-repeat')}
+        >
+          <RenderedForm fields={schema.fields} translate={translate} />
+        </FormProvider>,
+      );
+
+      expect(screen.getByLabelText('Tags').textContent).toBe('a, b, a');
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(document.querySelector('[data-binding="f_notes"] select')).toBeNull();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('paints unsourced date, decimal, and money rankings as read-only values', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'scalar_rank_unsourced',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_dates',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.dates',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'date' },
+        },
+        {
+          fieldId: 'f_weights',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.weights',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'decimal' },
+        },
+        {
+          fieldId: 'f_prices',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.prices',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'money', currency: 'USD', scale: 2 },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_dates', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_weights', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_prices', colSpan: 1 },
+          ],
+        },
+      ],
+      messages: {
+        ...MESSAGES,
+        'l.dates': { en: message('Dates') },
+        'l.weights': { en: message('Weights') },
+        'l.prices': { en: message('Prices') },
+      },
+    };
+    const rankLabels: Readonly<Record<string, string>> = {
+      ...LABELS,
+      'l.dates': 'Dates',
+      'l.weights': 'Weights',
+      'l.prices': 'Prices',
+    };
+
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{
+          f_dates: ['2026-01-15', '2026-02-20'],
+          f_weights: ['1.5', '2.25'],
+          f_prices: [
+            { minor: '1250', currency: 'USD', scale: 2 },
+            { minor: '2500', currency: 'USD', scale: 2 },
+          ],
+        }}
+        access={[
+          { fieldId: 'f_dates', access: 'read_write' },
+          { fieldId: 'f_weights', access: 'read_write' },
+          { fieldId: 'f_prices', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('scalar-rank-unsourced')}
+      >
+        <RenderedForm fields={schema.fields} translate={(key) => rankLabels[key] ?? key} />
+      </FormProvider>,
+    );
+
+    expect(screen.getByLabelText('Dates').textContent).toContain('15 January 2026');
+    expect(screen.getByLabelText('Weights').textContent).toBe('1.5, 2.25');
+    expect(screen.getByLabelText('Prices').textContent).toContain('12.50');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.querySelector('select')).toBeNull();
   });
 
   it('paints boolean, instant and time arrays through the read-only value fallback', () => {

@@ -52,6 +52,7 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
     schemaId: 's_withheld_native',
     schemaVersion: 1,
     exprVersion: 1,
+    primaryScreenId: 'r_screen_secret',
     locales: ['en', 'es'],
     defaultLocale: 'en',
     fields: [
@@ -119,6 +120,16 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
         messageKey: 'm.unknown_secret',
         params: { secret: 'f_secret' },
       },
+      {
+        ruleId: 'r_screen_secret',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        expr: 'f_confirm == null || f_secret == null || f_confirm == f_secret',
+        messageKey: 'm.screen_secret',
+        params: { secret: 'f_secret' },
+      },
     ],
     layout: [
       {
@@ -152,6 +163,10 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
       'm.unknown_secret': {
         en: 'Extra check references {secret}.',
         es: 'La comprobación extra referencia {secret}.',
+      },
+      'm.screen_secret': {
+        en: 'Screen held on {secret}.',
+        es: 'Revisión detenida por {secret}.',
       },
     },
   });
@@ -258,16 +273,23 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain(expectedWithheld);
     expect(alert.textContent).not.toContain('m.secret_mismatch');
+    expect(alert.textContent).not.toContain('m.screen_secret');
     expect(alert.textContent).not.toContain('TOP-SECRET-99');
   });
 
   it('preserves host onMissingArgument custom prose when paramsWithheld is true', () => {
+    const seenKeys = new Set<string>();
     render(
       <WithheldHarness
         locale="en"
-        onMissingArgument={(details) =>
-          details.paramsWithheld ? 'Host custom secret notice' : undefined
-        }
+        showConfigurator
+        onMissingArgument={(details) => {
+          if (details.paramsWithheld) {
+            seenKeys.add(details.key);
+            return 'Host custom secret notice';
+          }
+          return undefined;
+        }}
       />,
     );
 
@@ -288,6 +310,8 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
     expect(screen.getByTestId('control:f_tier:').textContent).toContain(
       'Host custom secret notice',
     );
+    expect(screen.getByTestId('blocker:screen').textContent).toContain('Host custom secret notice');
+    expect(seenKeys.has('m.screen_secret')).toBe(true);
   });
 
   it('routes NativeConfigurator blockerSentence and pending checks through translateMessage', () => {
@@ -306,6 +330,8 @@ describe('withheldMessage fallback across controls, ErrorSummary, option availab
     const expectedWithheld = hostCopy('es').withheldMessage();
     expect(configurator.textContent).toContain(expectedWithheld);
     expect(configurator.textContent).not.toContain('m.secret_mismatch');
+    expect(configurator.textContent).not.toContain('m.screen_secret');
+    expect(screen.getByTestId('blocker:screen').textContent).toContain(expectedWithheld);
     expect(configurator.textContent).not.toContain('HIDDEN-42');
 
     // Selecting the unavailable VIP option stages a proposal whose PendingChange panel renders

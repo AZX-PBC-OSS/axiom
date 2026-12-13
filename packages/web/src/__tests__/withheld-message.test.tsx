@@ -7,8 +7,14 @@ import type {
   CompiledSchema,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, translateMessage, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
-import type { FormHandle, MissingMessageArgumentHandler } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  translateMessage,
+  useField,
+  useForm,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
+import type { FieldError, FormHandle, MissingMessageArgumentHandler } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import {
   ErrorSummary,
@@ -17,6 +23,7 @@ import {
   RenderedForm,
   formCopy,
 } from '@azx-pbc/axiom-web';
+import { errorTextOf } from '../controls/shared.js';
 import { message } from './compiled-message.js';
 
 afterEach(cleanup);
@@ -175,6 +182,16 @@ describe('withheld message rendering in controls, availability choices, and Erro
           ],
         },
       },
+      {
+        ruleId: 'r_screen_withheld',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.withheld',
+        params: { secret: { kind: 'path', path: 'f_secret' } },
+        expr: { kind: 'literal', domain: 'boolean', value: false },
+      },
     ],
     layout: [
       {
@@ -200,6 +217,7 @@ describe('withheld message rendering in controls, availability choices, and Erro
       'validate.limit': { en: messageWithArg('Must not exceed ', 'limit') },
       'required.withheld': { en: messageWithArg('Required above ', 'threshold') },
       'gate.withheld': { en: messageWithArg('Blocked by limit ', 'secret') },
+      'screen.withheld': { en: messageWithArg('Screen held on ', 'secret') },
     },
   };
 
@@ -259,6 +277,7 @@ describe('withheld message rendering in controls, availability choices, and Erro
     expect(html).not.toContain('validate.limit');
     expect(html).not.toContain('required.withheld');
     expect(html).not.toContain('gate.withheld');
+    expect(html).not.toContain('screen.withheld');
     expect(html).not.toContain('opt.vip.reason');
 
     // ChoiceList renders the withheld option reason with `withheldMessage()`.
@@ -320,6 +339,59 @@ describe('withheld message rendering in controls, availability choices, and Erro
     expect(optionReason?.textContent).toBe(frenchFallback);
     expect(seen.some((entry) => entry.key === 'validate.limit' && entry.paramsWithheld)).toBe(true);
     expect(seen.some((entry) => entry.key === 'opt.vip.reason' && entry.paramsWithheld)).toBe(true);
+    expect(seen.some((entry) => entry.key === 'screen.withheld' && entry.paramsWithheld)).toBe(
+      true,
+    );
+    expect(screen.getByRole('alert').textContent).not.toContain('screen.withheld');
+  });
+
+  it('forwards screen error params and paramsWithheld through errorTextOf', () => {
+    const screenWithheldError: FieldError = {
+      kind: 'screen',
+      blocking: true,
+      screenId: 'r_screen_withheld',
+      messageKey: 'screen.withheld',
+      paramsWithheld: true,
+      outcome: 'SCREEN_FAIL',
+      reasons: [],
+    };
+    const screenResolvedError: FieldError = {
+      kind: 'screen',
+      blocking: true,
+      screenId: 'r_screen_withheld',
+      messageKey: 'screen.withheld',
+      params: { secret: 42 },
+      outcome: 'SCREEN_FAIL',
+      reasons: [],
+    };
+
+    function ScreenErrorTextView(): ReactElement {
+      const field = useField('f_amount');
+      const translate = useFormatMessage('en');
+      const copy = formCopy('en');
+      return (
+        <>
+          <output data-testid="screen-withheld-text">
+            {errorTextOf(screenWithheldError, field, translate, copy)}
+          </output>
+          <output data-testid="screen-resolved-text">
+            {errorTextOf(screenResolvedError, field, translate, copy)}
+          </output>
+        </>
+      );
+    }
+
+    render(
+      <FormProvider compiled={SCHEMA} initialValues={{ f_amount: 50 }} access={ACCESS}>
+        <ScreenErrorTextView />
+      </FormProvider>,
+    );
+
+    const withheldText = screen.getByTestId('screen-withheld-text').textContent ?? '';
+    const resolvedText = screen.getByTestId('screen-resolved-text').textContent ?? '';
+    expect(withheldText).toBe(formCopy('en').withheldMessage());
+    expect(withheldText).not.toContain('screen.withheld');
+    expect(resolvedText).toBe('Screen held on 42.');
   });
 });
 

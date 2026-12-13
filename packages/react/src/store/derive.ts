@@ -663,6 +663,8 @@ function sameError(left: FieldError, right: FieldError): boolean {
         right.kind === 'screen' &&
         left.screenId === right.screenId &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
+        sameWireParams(left.params, right.params) &&
         left.outcome === right.outcome &&
         sameScreenReasons(left.reasons, right.reasons)
       );

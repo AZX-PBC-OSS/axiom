@@ -1259,18 +1259,209 @@ describe('translations and locale fallbacks', () => {
     expect(store.getState()).toBe(before);
   });
 
-  it('reads every layout member the compiler names a message through', () => {
-    const layoutSlots = MESSAGE_SLOTS.filter((slot) => slot.path.startsWith('layout.'));
-    const members = new Set(
-      layoutSlots.flatMap((slot) => {
-        const member = slot.path.split('.').at(-1);
-        return member === undefined ? [] : [member];
-      }),
+  it('discovers every message slot in MESSAGE_SLOTS via setMessageText and ignores literal param names', () => {
+    const SLOT_KEY_BY_PATH: Readonly<Record<string, string>> = {
+      titleKey: 'slot.doc.title',
+      'fields+.labelKey': 'slot.field.label',
+      'fields+.descriptionKey': 'slot.field.description',
+      'fields+.placeholderKey': 'slot.field.placeholder',
+      'fields+.requiredMessageKey': 'slot.field.required',
+      'fields+.minimumMessageKey': 'slot.field.minimum',
+      'fields+.maximumMessageKey': 'slot.field.maximum',
+      'fields+.minLengthMessageKey': 'slot.field.min_length',
+      'fields+.maxLengthMessageKey': 'slot.field.max_length',
+      'fields+.maxScaleMessageKey': 'slot.field.max_scale',
+      'fields+.options.labelKey': 'slot.option.label',
+      'fields+.options.unavailableMessageKey': 'slot.option.unavailable',
+      'fields+.options.unavailableWithheldMessageKey': 'slot.option.unavailable_withheld',
+      'fields+.options.suggests.labelKey': 'slot.option.suggest',
+      'layout.children*.titleKey': 'slot.layout.title',
+      'layout.children*.textKey': 'slot.layout.text',
+      'layout.children*.descriptionKey': 'slot.layout.description',
+      'layout.children*.readouts.labelKey': 'slot.layout.readout',
+      'rules.messageKey': 'slot.rule.message',
+      'rules.withheldMessageKey': 'slot.rule.withheld',
+      'rules.gate.items.messageKey': 'slot.gate.item.message',
+      'rules.gate.items.withheldMessageKey': 'slot.gate.item.withheld',
+      'rules.reasons.messageKey': 'slot.screen.reason.message',
+      'rules.reasons.withheldMessageKey': 'slot.screen.reason.withheld',
+      'rules.suggests.labelKey': 'slot.rule.suggest',
+    };
+
+    expect(Object.keys(SLOT_KEY_BY_PATH).sort()).toEqual(
+      MESSAGE_SLOTS.map((slot) => slot.path).sort(),
     );
 
-    // `namedMessageKeys` reads exactly these members of a layout node; a slot added to the
-    // compiler's table must extend that reader, and this case is what says so.
-    expect([...members].sort()).toEqual(['descriptionKey', 'labelKey', 'textKey', 'titleKey']);
+    const fixture: AuthoringDocument = {
+      schemaId: 'slot_contract_fixture',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      titleKey: 'slot.doc.title',
+      fields: [
+        {
+          fieldId: 'f_text',
+          primitive: 'string',
+          control: 'text',
+          labelKey: 'slot.field.label',
+          descriptionKey: 'slot.field.description',
+          placeholderKey: 'slot.field.placeholder',
+          required: true,
+          requiredMessageKey: 'slot.field.required',
+          minLength: 1,
+          minLengthMessageKey: 'slot.field.min_length',
+          maxLength: 40,
+          maxLengthMessageKey: 'slot.field.max_length',
+        },
+        {
+          fieldId: 'f_dec',
+          primitive: 'decimal',
+          control: 'decimal',
+          minimum: '0',
+          minimumMessageKey: 'slot.field.minimum',
+          maximum: '100',
+          maximumMessageKey: 'slot.field.maximum',
+          maxScale: 2,
+          maxScaleMessageKey: 'slot.field.max_scale',
+        },
+        {
+          fieldId: 'f_choice',
+          primitive: 'string',
+          control: 'select',
+          options: [
+            {
+              code: 'a',
+              labelKey: 'slot.option.label',
+              availableWhen: 'f_text == "ok"',
+              unavailableMessageKey: 'slot.option.unavailable',
+              unavailableParams: { text: 'f_text' },
+              unavailableWithheldMessageKey: 'slot.option.unavailable_withheld',
+              suggests: [
+                {
+                  labelKey: 'slot.option.suggest',
+                  operations: [{ kind: 'value', ref: { fieldId: 'f_text' }, value: '"ok"' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'slot.layout.title',
+          descriptionKey: 'slot.layout.description',
+          columns: 1,
+          children: [
+            { kind: 'callout', tone: 'info', textKey: 'slot.layout.text' },
+            {
+              kind: 'summary_card',
+              titleKey: 'slot.layout.title',
+              readouts: [{ value: 'f_text', labelKey: 'slot.layout.readout' }],
+            },
+            { kind: 'field', fieldId: 'f_text', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_dec', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_choice', colSpan: 1 },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_val',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_text',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'slot.rule.message',
+          withheldMessageKey: 'slot.rule.withheld',
+          params: { messageKey: 'f_text', withheldMessageKey: 'f_dec' },
+          expr: 'f_text == "ok"',
+          suggests: [
+            {
+              labelKey: 'slot.rule.suggest',
+              operations: [{ kind: 'value', ref: { fieldId: 'f_text' }, value: '"ok"' }],
+            },
+          ],
+        },
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'slot.rule.message',
+          expr: 'true',
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'i_one',
+                messageKey: 'slot.gate.item.message',
+                withheldMessageKey: 'slot.gate.item.withheld',
+                params: { text: 'f_text' },
+                expr: 'true',
+              },
+            ],
+          },
+        },
+        {
+          ruleId: 'r_screen',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'slot.rule.message',
+          expr: 'true',
+          reasons: [
+            {
+              code: 'NEED_REVIEW',
+              messageKey: 'slot.screen.reason.message',
+              withheldMessageKey: 'slot.screen.reason.withheld',
+              params: { text: 'f_text' },
+              when: 'true',
+            },
+          ],
+        },
+      ],
+      messages: {},
+    };
+
+    const store = createAuthoringStore(fixture);
+    for (const [slotPath, messageKey] of Object.entries(SLOT_KEY_BY_PATH)) {
+      const outcome = store.dispatch({
+        kind: 'setMessageText',
+        messageKey,
+        locale: 'en',
+        text: `Copy for ${slotPath}`,
+      });
+      expect(outcome.ok ? undefined : outcome.refusal, slotPath).toBeUndefined();
+      expect(store.getState().document.messages[messageKey], slotPath).toEqual({
+        en: `Copy for ${slotPath}`,
+      });
+    }
+
+    // Values stored under literal `messageKey` / `withheldMessageKey` param entries are valid
+    // message-key spellings, so reaching `UNKNOWN_MESSAGE` proves the typed walk ignores `params`.
+    for (const shadowKey of ['f_text', 'f_dec']) {
+      const refused = store.dispatch({
+        kind: 'setMessageText',
+        messageKey: shadowKey,
+        locale: 'en',
+        text: 'Should not be addressable',
+      });
+      expect(refused.ok ? undefined : refused.refusal.code, shadowKey).toBe('UNKNOWN_MESSAGE');
+    }
+    for (const literalParamName of ['messageKey', 'withheldMessageKey']) {
+      const refused = store.dispatch({
+        kind: 'setMessageText',
+        messageKey: literalParamName,
+        locale: 'en',
+        text: 'Should not be addressable',
+      });
+      expect(refused.ok, literalParamName).toBe(false);
+    }
   });
 
   it('names the actual locale of a fallback source text', () => {

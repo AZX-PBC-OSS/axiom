@@ -595,7 +595,8 @@ the boundary `RULES-1.1.11` states: neither can be keyed by a row this version c
 `options` and `optionSource` are mutually exclusive: they are two authorities for one value domain. A
 `field` source MUST name a declared field other than itself, and MUST name a scalar array whose items
 are `string` or `integer`; a `dependsOn` entry MUST name a declared field. `optionSource` is permitted
-on `string`, `integer`, `timeslot` and a scalar array, and the compiler enforces all of it.
+on `string`, `integer`, `timeslot`, and an array whose `items.primitive` is `string`, `integer`,
+`decimal`, `money`, `date`, or `media_ref`, and the compiler enforces all of it.
 
 A selection a loaded `host` domain no longer offers is reported once, as that field's (or row's)
 `invalidValue` carrying the selected value ([DATA-5.1.3]). The comparison is `sameWireValue`, never
@@ -688,9 +689,9 @@ A scalar or attachment array **with a value domain** (`options` or `optionSource
 codes being unique within the field ([MODEL-3.1.5]).
 
 A scalar or attachment array **without a value domain** (`media_ref[]`, `decimal[]`, `money[]`,
-`date[]`, `boolean[]`, `instant[]`, `time[]`, or a freeform `rank`/`tags` list) MUST declare
-`{ "mode": "assigned" }`: a value it holds is not a code, and nothing else about it identifies a
-row.
+`date[]`, `quantity[]`, `boolean[]`, `instant[]`, `time[]`, or a freeform `rank`/`tags` list) MUST
+declare `{ "mode": "assigned" }`: a value it holds is not a code, and nothing else about it
+identifies a row.
 
 [MODEL-4.1.2] A natural `rowKey` MUST be a `string` or `integer` member of the item declaration and
 MUST NOT itself be computed. The compiler MUST reject any other declaration.

@@ -325,6 +325,8 @@ function screenErrorOf(screen: SessionFormState['screens'][number]): FieldError 
     // The artifact's sentence, or the rule id when it declared none, so a host translates
     // one member and an absent key is visible as the screen it names.
     messageKey: screen.messageKey ?? screen.screenId,
+    ...(screen.params === undefined ? {} : { params: screen.params }),
+    ...(screen.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
     outcome: screen.outcome,
     reasons: Object.freeze(screen.reasons.map((reason) => Object.freeze({ ...reason }))),
   });
@@ -579,7 +581,9 @@ function sameUndeterminedChecks(
           return (
             other.kind === 'screen' &&
             check.screenId === other.screenId &&
-            check.messageKey === other.messageKey
+            check.messageKey === other.messageKey &&
+            check.paramsWithheld === other.paramsWithheld &&
+            sameWireParams(check.params, other.params)
           );
         case 'gate':
           return (
@@ -710,6 +714,8 @@ function sameBlocker(left: FormBlocker, right: FormBlocker): boolean {
         left.screenId === right.screenId &&
         left.outcome === right.outcome &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
+        sameWireParams(left.params, right.params) &&
         sameScreenReasons(left.reasons, right.reasons)
       );
     case 'rule':

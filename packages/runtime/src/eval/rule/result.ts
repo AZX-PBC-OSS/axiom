@@ -141,6 +141,16 @@ export function paramsMembers(evaluated: ParamsEvaluation): {
  * withheld copy remains the answer only where the author declared no alternate.
  */
 export function resolvedMessageKey(
+  messageKey: string,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string;
+export function resolvedMessageKey(
+  messageKey: string | undefined,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string | undefined;
+export function resolvedMessageKey(
   messageKey: string | undefined,
   withheldMessageKey: string | undefined,
   params: ParamsEvaluation,
@@ -532,6 +542,7 @@ export function paramsOf(
     return withScopedQuote(state, () => {
       const params: Record<string, WireValue> = {};
       let withheld = false;
+      let incomplete = false;
       for (const [name, node] of Object.entries(nodes)) {
         const taintMark = state.reader.taintMark();
         const binderMark = state.evaluator.binderQuoteMark();
@@ -555,10 +566,12 @@ export function paramsOf(
         // reason, without turning a decided rule undecided. Distinguish an omission caused by a
         // withheld or server-redacted binding from a genuinely absent input or server-tier
         // compute deferral so hosts know why the arguments were omitted (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
+        // Continue scanning remaining entries so declaration order never hides a withheld binding
+        // or a wire-conversion refusal behind an earlier absent input.
         if (evaluated.kind === 'absent' || isUndetermined(evaluated.value)) {
-          return withheld || quoteWithheld || state.reader.redactedSince(redactedMark)
-            ? { kind: 'withheld' }
-            : NO_PARAMS;
+          if (quoteWithheld || state.reader.redactedSince(redactedMark)) withheld = true;
+          else incomplete = true;
+          continue;
         }
         if (quoteWithheld) {
           withheld = true;
@@ -579,12 +592,15 @@ export function paramsOf(
           return NO_PARAMS;
         }
       }
-      // A parameter that read a value the report must withhold — a hidden, excluded field, a
-      // field whose access withholds delivery, or a `write_only` value this session wrote — is the
-      // one place a report would quote it. A binder read is the same fact for a row scope built
-      // before this window; the parameter list is message payload, so the provenance-free answer
-      // is to state no payload rather than a partially redacted one, and mark the omission.
-      return withheld ? { kind: 'withheld' } : { kind: 'values', params };
+      // A parameter that read a value the report must withhold (a hidden or excluded field, a
+      // field whose access withholds delivery, a server-redacted binding, or a `write_only` value
+      // this session wrote) is the one place a report would quote it. A binder read is the same
+      // fact for a row scope built before this window; the parameter list is message payload, so
+      // the provenance-free answer is to state no payload rather than a partially redacted one,
+      // and mark the omission.
+      if (withheld) return { kind: 'withheld' };
+      if (incomplete) return NO_PARAMS;
+      return { kind: 'values', params };
     });
   } finally {
     state.reader.exitPayload();

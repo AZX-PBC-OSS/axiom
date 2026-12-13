@@ -77,6 +77,8 @@ export interface FormScreenState {
    * `FormUndeterminedCheck`, so a decided and an undecided screen are named alike.
    */
   readonly messageKey?: string;
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
   readonly outcome: ScreenOutcome;
   readonly reasons: readonly ScreenReason[];
 }
@@ -112,6 +114,8 @@ export type FormUndeterminedCheck =
       readonly kind: 'screen';
       readonly screenId: string;
       readonly messageKey?: string;
+      readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     }
   | {
       /**
@@ -359,6 +363,8 @@ export type FormBlocker =
       readonly screenId: string;
       readonly outcome: 'SCREEN_FAIL' | 'SCREEN_REFER';
       readonly messageKey?: string;
+      readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
       readonly reasons: readonly ScreenReason[];
     }
   | {
@@ -729,11 +735,14 @@ function deriveUndeterminedChecks(
         skipped.push({ kind: 'screen', screenId: rule.ruleId });
         continue;
       }
-      const screenMessageKey = screenResult?.messageKey ?? rule.messageKey;
       checks.push({
         kind: 'screen',
         screenId: rule.ruleId,
-        ...(screenMessageKey === undefined ? {} : { messageKey: screenMessageKey }),
+        ...requiredMessage(
+          screenResult?.messageKey ?? rule.messageKey,
+          screenResult?.params,
+          screenResult?.paramsWithheld,
+        ),
       });
       continue;
     }
@@ -1214,11 +1223,15 @@ function deriveScreens(
     // The evaluated result names the sentence the screen states, which is the authored withheld
     // alternate when its arguments were withheld; the declaration is only the fallback for a
     // screen that produced no result at all.
-    const messageKey = rules.firstResult.get(rule.ruleId)?.messageKey ?? rule.messageKey;
+    const result = rules.firstResult.get(rule.ruleId);
     screens.push({
       screenId: rule.ruleId,
       severity: rule.severity ?? 'block',
-      ...(messageKey === undefined ? {} : { messageKey }),
+      ...requiredMessage(
+        result?.messageKey ?? rule.messageKey,
+        result?.params,
+        result?.paramsWithheld,
+      ),
       outcome: report?.outcome ?? 'UNKNOWN',
       reasons: report?.reasons ?? [],
     });
@@ -1413,7 +1426,7 @@ function deriveBlockers(
       kind: 'screen',
       screenId: screen.screenId,
       outcome: screen.outcome,
-      ...(screen.messageKey === undefined ? {} : { messageKey: screen.messageKey }),
+      ...requiredMessage(screen.messageKey, screen.params, screen.paramsWithheld),
       reasons: screen.reasons,
     });
   }

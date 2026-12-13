@@ -43,9 +43,7 @@ export function gateItem(
     itemId: item.itemId,
     ...(ruleId === undefined ? {} : { ruleId }),
     status,
-    // The item's message is required, so the alternate replaces it and never leaves it absent.
-    messageKey:
-      resolvedMessageKey(item.messageKey, item.withheldMessageKey, params) ?? item.messageKey,
+    messageKey: resolvedMessageKey(item.messageKey, item.withheldMessageKey, params),
     ...paramsMembers(params),
     ...(fields.length === 0 ? {} : { fields }),
   };

@@ -137,6 +137,8 @@ export interface ScreenFieldError {
   readonly screenId: string;
   /** The declared sentence, or `screenId` when the artifact declared none. */
   readonly messageKey: string;
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
   readonly outcome: ScreenOutcome;
   readonly reasons: readonly ScreenReason[];
 }

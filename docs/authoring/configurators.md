@@ -367,13 +367,16 @@ into `unavailableOptions` and emits `unavailableOption` blockers if an unavailab
 a loader omits `unavailableMessageKey`, the blocker has no `messageKey` and your app renders a
 fallback message.
 
-Three intentional v1 limits apply to `optionSource`:
+Four intentional v1 limits apply to `optionSource`:
 
 - `availableWhen` and `suggests` cannot be declared on `optionSource` fields.
 - Loader items cannot include `suggests`; repair change sets are authored in schemas.
 - `money`, `media_ref`, and `timeslot` option items do not have scalar code keys, so setting
   `available: false` on them does not emit `unavailableOptions` entries or `unavailableOption`
   blockers.
+- `optionSource` is admitted on scalar `string`, `integer`, and `timeslot` fields, and on arrays
+  whose `items.primitive` is `string`, `integer`, `decimal`, `money`, `date`, or `media_ref`
+  (`quantity`, `duration`, `boolean`, `instant`, and `time` arrays are excluded in v1).
 
 ## Hosting the confirmation
 

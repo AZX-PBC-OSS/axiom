@@ -424,9 +424,11 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
         const reasonParams = paramsOf(state, reason.params, rulePayloadOwner(rule));
         declared.push({
           code: reason.code,
-          messageKey:
-            resolvedMessageKey(reason.messageKey, reason.withheldMessageKey, reasonParams) ??
+          messageKey: resolvedMessageKey(
             reason.messageKey,
+            reason.withheldMessageKey,
+            reasonParams,
+          ),
           ...paramsMembers(reasonParams),
         });
       }

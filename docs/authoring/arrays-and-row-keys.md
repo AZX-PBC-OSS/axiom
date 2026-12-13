@@ -164,10 +164,13 @@ A record array renders as a repeating group with one control per declared member
 key's `fieldId` when your app needs it to initialize a new row. Adding and removing rows are
 structural operations, so your adapter must supply the identity required by the array's `rowKey`.
 
-A scalar or attachment array with a declared option domain renders as a multi-select control. A
-freeform string list renders as comma-separated text. Every other item domain, such as a media
-reference, a boolean, an instant or a clock time, has no plain-text input format and renders
-read-only.
+A scalar or attachment array with a declared option domain renders as a multi-select or rank
+control. An attachment array (`media_ref[]`) renders attachment previews plus attach and remove
+controls when the host wires media capture, and falls back to previews only when media capture is
+omitted. An unsourced freeform `string[]` renders as comma-separated text for `tags` and
+`multiselect`, while an unsourced `rank` has no option domain to rank from and renders read-only.
+Every other unsourced item domain (`integer`, `decimal`, `money`, `date`, `quantity`, `duration`,
+`boolean`, `instant`, and `time`) has no plain-text input format and renders read-only.
 
 Keep containers one level deep: nested records or nested arrays compile and evaluate, while the
 reference renderer rejects drawing them.

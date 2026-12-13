@@ -189,30 +189,28 @@ type FieldMapOf<
         FieldMapOf<Rest, InArray>
     : {};
 
-/** A scalar-array item's wire value, where the item declaration makes it knowable. */
-type ItemWireValue<Primitive extends ItemPrimitive> = Primitive extends
-  | 'string'
-  | 'date'
-  | 'instant'
-  | 'time'
-  ? string
-  : Primitive extends 'boolean'
-    ? boolean
-    : Primitive extends 'integer'
-      ? number
-      : Primitive extends 'decimal'
-        ? DecimalString
-        : Primitive extends 'money'
-          ? MoneyValue
-          : Primitive extends 'quantity'
-            ? QuantityValue
-            : Primitive extends 'media_ref'
-              ? WireRecord
-              : Primitive extends 'duration'
-                ? DurationValue
-                : // An item primitive added to the union before this table learns it degrades to the
-                  // wire union rather than to `never`, so a record member cannot become unassignable.
-                  WireValue;
+/** Wire value type for every admitted scalar-array item primitive. */
+interface ItemWireValueMap {
+  readonly string: string;
+  readonly integer: number;
+  readonly decimal: DecimalString;
+  readonly money: MoneyValue;
+  readonly date: string;
+  readonly media_ref: WireRecord;
+  readonly quantity: QuantityValue;
+  readonly duration: DurationValue;
+  readonly boolean: boolean;
+  readonly instant: string;
+  readonly time: string;
+}
+
+/**
+ * A scalar-array item's wire value.
+ *
+ * Indexing `ItemWireValueMap` by `ItemPrimitive` keeps the map exhaustive: adding a primitive to
+ * `ITEM_PRIMITIVES` without adding its wire type here fails typecheck instead of widening.
+ */
+type ItemWireValue<P extends ItemPrimitive> = ItemWireValueMap[P];
 
 /**
  * An array field's wire value.

@@ -253,7 +253,16 @@ function blockingOf(
         break;
       }
       case 'screen': {
-        items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
+        items.push({
+          message: declaredText(
+            translate,
+            blocker.messageKey,
+            blocker.params,
+            blocker.paramsWithheld,
+            copy.withheldMessage,
+            () => translate(blocker.screenId),
+          ),
+        });
         for (const reason of blocker.reasons) {
           items.push({
             message: translateMessage(
