@@ -539,7 +539,7 @@ function previewEngine(engine: Engine): PreviewEngine {
       }
       return engine.commit(original);
     },
-  } satisfies PreviewEngine & Record<keyof Engine, unknown>;
+  } satisfies PreviewEngine & Record<Exclude<keyof Engine, keyof PreviewEngine>, never>;
 }
 
 /**

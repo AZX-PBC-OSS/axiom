@@ -220,9 +220,8 @@ describe('the YAML front door nesting bound', () => {
   });
 
   it('names where a document crosses the bound, not only that it did', () => {
-    // The profile's walk over the resolved value refuses a deep tree with no source position, so
-    // an offset can only come from the walk over the syntax tree: this pins that the bound is
-    // enforced there, rather than left to the resolved value.
+    // At 129 containers the parser does not exhaust, and the profile's value walk carries no
+    // source position, so a numeric offset proves the syntax-tree walk enforced the bound.
     const diagnostic = yamlRefusal(nestedYamlText(MAX_NESTING_DEPTH + 1));
     expect(diagnostic.detail).toMatch(/nesting deeper than 128 levels/u);
     expect(diagnostic.offset).toBeTypeOf('number');

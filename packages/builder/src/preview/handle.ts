@@ -112,8 +112,10 @@ export type PreviewProposal = {
  * forward it by default, and a runtime is likelier to grow a member that states a report than one
  * that cannot: that addition is exactly the one a deny-list would hand a preview engine
  * unchecked. Under this list the same addition fails `pnpm typecheck` at each producer's
- * `Record<keyof Engine, unknown>` surface, which cannot omit a member `Engine` has. The `Pick`
- * below also rejects a stale key when `Engine` removes or renames one.
+ * `Record<Exclude<keyof Engine, keyof PreviewEngine>, never>` constraint, which rejects both
+ * omitting the new member and forwarding it raw until it is classified here or narrowed on
+ * `PreviewEngine`. The `Pick` below also rejects a stale key when `Engine` removes or renames
+ * one.
  *
  * `@azx-pbc/axiom-react` states the same list for its own preview door, and the two cannot share
  * it: the dependency graph runs builder -> runtime <- react.

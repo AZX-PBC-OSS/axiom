@@ -208,7 +208,7 @@ function previewEngineOf(engine: Engine): PreviewEngine {
       }
       return engine.commit(derived);
     },
-  } satisfies PreviewEngine & Record<keyof Engine, unknown>;
+  } satisfies PreviewEngine & Record<Exclude<keyof Engine, keyof PreviewEngine>, never>;
 }
 
 /** Every rule's declared reads, or `undefined` when the draft's own inspection refuses. */

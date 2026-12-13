@@ -1653,8 +1653,8 @@ export function toEvaluationRecord(
  * the contract promises.
  *
  * A reserved root (`record_date`, `schema_version`) is supplied by the environment, so a record
- * that states one is refused rather than silently ignored. The record is copied, so a caller that
- * keeps writing to the object it passed cannot change the context the evaluation reads.
+ * that states one is refused rather than silently ignored. The top-level record is shallow-copied
+ * here; nested values are copied and validated when a rule reads them.
  *
  * `path` names the door the record arrived on. A submission's context travels on `authority`, not
  * on the body, so a refusal that said `$.context` would point at a member the caller never sent.

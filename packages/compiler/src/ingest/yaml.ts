@@ -479,16 +479,8 @@ export function parseRestrictedYaml(source: string): YamlIngest {
   ) {
     return { ok: false, refusal: refusal('$', 'empty', 'the document is empty') };
   }
-  // The duplicate-key lookup and the tag walk recurse over the parser's tree, so a stack this
-  // host cannot finish is the profile's nesting refusal rather than a document defect reported as
-  // a host stack message. Only an exhaustion is mapped; every other cause stays the parser's own.
-  let parser: YamlRefusal | undefined;
-  try {
-    parser = parserRefusal(document);
-  } catch (cause) {
-    if (isStackExhaustion(cause)) return { ok: false, refusal: nestingRefusal() };
-    throw cause;
-  }
+  // `parserRefusal` maps `RESOURCE_EXHAUSTION` before walking; `locatePair` bounds recursion at `NESTING_LIMIT`.
+  const parser = parserRefusal(document);
   if (parser !== undefined) return { ok: false, refusal: parser };
   const version = document.directives?.yaml;
   if (version?.explicit === true && version.version !== '1.2') {
