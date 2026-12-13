@@ -139,6 +139,10 @@ export {
   wireDeclarationOfColumn,
   wireDeclarationOfDomain,
 } from './model/wire.js';
+// The host-side conversion from a nested context object to the flat dotted-key record the wire
+// reader expects. It sits beside the reader it feeds rather than on `./evaluate`: a host shapes
+// its context once, while a device that only evaluates receives a record already shaped.
+export { toContextRoots } from './model/context-roots.js';
 export type {
   ArtifactAdmission,
   BoundaryRefusal,

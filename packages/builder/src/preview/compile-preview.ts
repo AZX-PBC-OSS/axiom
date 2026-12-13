@@ -13,17 +13,23 @@ import {
   ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  AccessOverlay,
   CompiledRule,
   CompiledSchema,
   Engine,
   EngineCandidate,
+  EngineOperation,
   EvaluationEnv,
   EvaluationInput,
+  ExplainFieldOptions,
   FieldRef,
   FormState,
   LocaleCatalogue,
   ProposedCandidate,
   ReportFacts,
+  SubmissionProjectionOptions,
+  WireValue,
+  WriteOrigin,
 } from '@azx-pbc/axiom-runtime';
 import { formatMessage as formatCompiledMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
@@ -436,11 +442,18 @@ function previewEngine(engine: Engine): PreviewEngine {
     candidates.set(narrowed, candidate);
     return Object.freeze(narrowed);
   };
+  // Every member is forwarded by an explicit arrow rather than spread from the engine: a spread
+  // would forward whatever the runtime grew, which is the open seam the type allow-list closes,
+  // and an arrow keeps the receiver the session's own so a detached method cannot answer from
+  // nowhere (`typescript/unbound-method` is the static half of that same rule).
   return {
-    ...engine,
+    getField: (fieldId: string, rowKey?: string | number) => engine.getField(fieldId, rowKey),
+    getFieldOrAbsent: (fieldId: string, rowKey?: string | number) =>
+      engine.getFieldOrAbsent(fieldId, rowKey),
     getFormState: formState,
     report: () => formState().report,
-    explainField: (fieldId, rowKey, options) => {
+    lastPass: () => engine.lastPass(),
+    explainField: (fieldId: string, rowKey?: string | number, options?: ExplainFieldOptions) => {
       const {
         reportHash: _reportHash,
         behaviorHash: _behaviorHash,
@@ -448,12 +461,46 @@ function previewEngine(engine: Engine): PreviewEngine {
       } = engine.explainField(fieldId, rowKey, options);
       return explanation;
     },
-    preview: (operations) => {
+    inspectFieldDeps: (fieldId: string) => engine.inspectFieldDeps(fieldId),
+    exportSubmission: (options?: SubmissionProjectionOptions) => engine.exportSubmission(options),
+    tryExportSubmission: (options?: SubmissionProjectionOptions) =>
+      engine.tryExportSubmission(options),
+    values: () => engine.values(),
+    rowManifest: (options?: { readonly writableOnly?: boolean | undefined }) =>
+      engine.rowManifest(options),
+    rowIdentity: (options?: SubmissionProjectionOptions) => engine.rowIdentity(options),
+    sessionWrites: () => engine.sessionWrites(),
+    setValue: (ref: FieldRef, value: WireValue, origin: WriteOrigin) =>
+      engine.setValue(ref, value, origin),
+    setNull: (ref: FieldRef, origin: WriteOrigin) => engine.setNull(ref, origin),
+    removeValue: (ref: FieldRef, origin: WriteOrigin) => engine.removeValue(ref, origin),
+    setContext: (root: string, value: WireValue) => engine.setContext(root, value),
+    setEnv: (env: EvaluationEnv) => engine.setEnv(env),
+    setAccess: (overlay: AccessOverlay) => engine.setAccess(overlay),
+    append: (fieldId: string, value: WireValue, origin: WriteOrigin) =>
+      engine.append(fieldId, value, origin),
+    insert: (fieldId: string, index: number, value: WireValue, origin: WriteOrigin) =>
+      engine.insert(fieldId, index, value, origin),
+    remove: (fieldId: string, rowKey: string | number, origin: WriteOrigin) =>
+      engine.remove(fieldId, rowKey, origin),
+    move: (fieldId: string, fromIndex: number, toIndex: number, origin: WriteOrigin) =>
+      engine.move(fieldId, fromIndex, toIndex, origin),
+    moveRow: (fieldId: string, rowKey: string | number, toIndex: number, origin: WriteOrigin) =>
+      engine.moveRow(fieldId, rowKey, toIndex, origin),
+    batch: (operations: readonly EngineOperation[]) => engine.batch(operations),
+    hydrate: (values: unknown, manifest?: Readonly<Record<string, readonly string[]>>) =>
+      engine.hydrate(values, manifest),
+    subscribe: (fieldId: string, rowKey: string | number | undefined, listener: () => void) =>
+      engine.subscribe(fieldId, rowKey, listener),
+    subscribeForm: (listener: () => void) => engine.subscribeForm(listener),
+    subscriptionCount: (fieldId: string, rowKey?: string | number) =>
+      engine.subscriptionCount(fieldId, rowKey),
+    preview: (operations: readonly EngineOperation[]) => {
       const candidate = engine.preview(operations);
       if (candidate.outcome !== 'candidate') return candidate;
       return narrowCandidate(candidate);
     },
-    propose: (operations) => {
+    propose: (operations: readonly EngineOperation[]) => {
       const proposal = engine.propose(operations);
       if (proposal.outcome !== 'proposed') return proposal;
       const candidate = narrowCandidate(proposal.candidate);
@@ -485,14 +532,14 @@ function previewEngine(engine: Engine): PreviewEngine {
       };
       return Object.freeze(narrowed);
     },
-    commit: (candidate) => {
+    commit: (candidate: PreviewCandidate) => {
       const original = candidates.get(candidate);
       if (original === undefined) {
         return { outcome: 'refused', code: 'STALE_BASIS', basis: candidate.basis };
       }
       return engine.commit(original);
     },
-  };
+  } satisfies PreviewEngine & Record<Exclude<keyof Engine, keyof PreviewEngine>, never>;
 }
 
 /**

@@ -76,7 +76,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'rule_ok_in(stepId: string) -> boolean',
     summary:
       'Returns `true` if every rule placed on the specified layout step passes. `stepId` must be a string literal referencing a declared step; an undeclared step raises an engine error.',
-    resultOnUndetermined: 'Returns `UNKNOWN` when any rule on the step is undetermined.',
+    resultOnUndetermined:
+      'Folds the admission outcomes of the placed rules with `and`: `FAIL` beats `UNKNOWN`, `UNKNOWN` beats `DEFERRED`. A step whose only undetermined rule is `DEFERRED` returns `DEFERRED`.',
     errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'rule_ok_in("s_details")', expected: 'UNKNOWN' },
@@ -89,7 +90,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns `true` when no `block`-severity rule on the specified layout step is blocking. Returns `false` if any `block`-severity rule fails, is `UNKNOWN`, or is `DEFERRED`.',
     resultOnUndetermined:
-      'Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`. Propagates an undetermined `stepId` unchanged.',
+      'Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`.',
     errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'no_blocking_in("s_details")', expected: 'UNKNOWN' },
@@ -101,7 +102,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'required_in(stepId: string) -> boolean',
     summary:
       'Returns `true` when every active `required` rule on the specified layout step has a value present. Lets a gate check all required fields in a step with a single call.',
-    resultOnUndetermined: 'Returns `UNKNOWN` when any requirement on the step is undetermined.',
+    resultOnUndetermined:
+      'Folds the requirement outcomes of the step with `and`: `FAIL` beats `UNKNOWN`, `UNKNOWN` beats `DEFERRED`. A step whose only undetermined requirement is `DEFERRED` returns `DEFERRED`.',
     errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'required_in("s_details")', expected: 'UNKNOWN' },
@@ -115,7 +117,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns the exact total of all elements in a list. An empty list of numbers returns decimal `"0"`. An empty list of money, quantities, or durations returns `UNKNOWN` because it has no currency or unit.',
     resultOnUndetermined:
-      'Returns `UNKNOWN` if the list or any element is undetermined, preventing partial totals.',
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial total.',
     errors: ['ENGINE_ERROR', 'UNDECIDED_AGGREGATE'],
     examples: [
       { expr: 'sum([])', expected: '"0"' },
@@ -645,7 +647,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns the exact arithmetic mean of a numeric list as a canonical decimal. Returns `UNKNOWN` for empty lists or non-terminating decimal quotients (use `round(sum(xs) / len(xs), places)` when you want explicit rounding). Rejects money lists because dividing by a count may not land on an exact minor unit.',
     resultOnUndetermined:
-      'Returns `UNKNOWN` if the list or any element is undetermined, preventing partial averages.',
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial average.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'avg([decimal "1", decimal "2", decimal "3"])', expected: '"2"' },
@@ -660,7 +662,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'median(xs: list<integer | decimal>) -> decimal; median(x in xs: expr) -> decimal',
     summary:
       'Returns the middle value of a sorted numeric list, or the exact midpoint of the two middle values when the count is even. Uses exact decimal comparison and division, returning `UNKNOWN` for an empty list.',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list or any element is undetermined.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'median([decimal "1", decimal "2"])', expected: '"1.5"' },
@@ -825,7 +828,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null',
     summary:
       'Returns the most frequent value in a list, breaking ties by picking the smallest value in canonical order. Returns `null` for an empty list. Rejects money lists because mixed currencies have no single canonical order.',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list or any element is undetermined.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'mode([decimal "1", decimal "2", decimal "2"])', expected: '"2"' },
@@ -854,12 +858,14 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'year(d: date) -> integer',
     summary:
       'Returns the civil year (`1` to `9999`) of a date. Call `civil_date` first when extracting the year from an `instant`.',
-    resultOnUndetermined: 'Returns `UNKNOWN` for an undetermined or empty operand.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'year(date "2026-01-31")', expected: '2026' },
       { expr: 'year(date "1999-12-31")', expected: '1999' },
       { expr: 'year(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'year(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -867,24 +873,28 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'month(d: date) -> integer',
     summary:
       'Returns the month number of a civil date (`1` for January through `12` for December).',
-    resultOnUndetermined: 'Returns `UNKNOWN` for an undetermined or empty operand.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'month(date "2026-01-31")', expected: '1' },
       { expr: 'month(date "2026-12-01")', expected: '12' },
       { expr: 'month(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'month(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
     name: 'day',
     signature: 'day(d: date) -> integer',
     summary: 'Returns the day of the month (`1` to `31`) of a civil date.',
-    resultOnUndetermined: 'Returns `UNKNOWN` for an undetermined or empty operand.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'day(date "2026-01-31")', expected: '31' },
       { expr: 'day(date "2024-02-29")', expected: '29' },
       { expr: 'day(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'day(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -892,12 +902,14 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'weekday(d: date) -> integer',
     summary:
       'Returns the ISO 8601 day of the week for a civil date (`1` for Monday through `7` for Sunday). Locale-independent, so `weekday(d) >= 6` matches weekends on every platform.',
-    resultOnUndetermined: 'Returns `UNKNOWN` for an undetermined or empty operand.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'weekday(date "2026-01-01")', expected: '4' },
       { expr: 'weekday(date "2026-01-04")', expected: '7' },
       { expr: 'weekday(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'weekday(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -936,7 +948,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'sort(xs: list<T>) -> list<T>',
     summary:
       'Returns a stably sorted copy of `xs` in canonical ascending order (numeric for numbers, code-point order for strings, chronological for dates and instants).',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list or any element is undetermined.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'sort([decimal "10", decimal "9"])', expected: '["9", "10"]' },
@@ -950,7 +963,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'slice(xs: list<T>, start: integer, count: integer) -> list<T>',
     summary:
       'Returns up to `count` elements from `xs` starting at index `start`. Out-of-bounds indices clamp to the list length. Negative `start` or `count` raises `ENGINE_ERROR`.',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list or an index operand is undetermined.',
+    resultOnUndetermined:
+      'Propagates an undetermined list, element, start, or count with `UNKNOWN` beating `DEFERRED`, and never returns a partial result. A null list, start, or count lifts to `UNKNOWN`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'slice([1, 2, 3, 4], 1, 2)', expected: '[2, 3]' },
@@ -963,7 +977,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'distinct(xs: list<T>) -> list<T>',
     summary:
       'Returns a copy of a primitive list keeping only the first occurrence of each distinct value in input order. Uses Expr v1 value equality (`decimal "1"` and `1` are equal; strings and numbers are distinct).',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list or any element is undetermined.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'distinct([decimal "1", 1, decimal "2"])', expected: '["1", "2"]' },
@@ -976,7 +991,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'reverse(xs: list<T>) -> list<T>',
     summary:
       'Returns a new list with the elements of `xs` in reverse order without mutating the input.',
-    resultOnUndetermined: 'Returns `UNKNOWN` if the list is undetermined.',
+    resultOnUndetermined:
+      'Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'reverse([1, 2, 3])', expected: '[3, 2, 1]' },

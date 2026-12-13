@@ -18,7 +18,12 @@ Both lists align with the interaction lifecycle in [boundaries.md](../architectu
 
 To review a previous submission, render that submission's original compiled artifact in read-only mode using an access overlay. Reviewers permitted to inspect the record receive `read_only` access. Reviewers without permission receive `hidden` access, which omits everything (value, label, required indicator, and withheld message) so the UI never leaks whether a field exists (`ACCESS-1.3.3`).
 
-Keep the previous submission as its own record instead of copying it into `context`. Record-typed context roots are not part of v1 (see [adoption-limits.md](./adoption-limits.md) for flattening related records into scalar roots or passing derived facts). A review screen reads the existing record directly against its own artifact.
+Keep the previous submission as its own record instead of copying it into `context`. A `record`
+context root is read as one value and its members are not readable (`CTX-1.2.1`), so a context that
+must compare individual facts declares each one as its own dotted root; `toContextRoots()` converts
+a nested host object into that shape (see [adoption-limits.md](./adoption-limits.md) for related
+records and derived facts). A review screen reads the existing record directly against its own
+artifact.
 
 ```typescript
 import { evaluate } from '@azx-pbc/axiom-runtime';
@@ -39,8 +44,8 @@ function reviewOverlay(accessVersion: number, mayRead: boolean): AccessOverlay {
 
 /**
  * An earlier stage's submission, rendered for a reviewer from that submission's own artifact.
- * Nothing is lifted into `context`: a record-typed context root is outside v1, so the record
- * stays a record.
+ * Nothing is lifted into `context`: the record stays a record and is reviewed against its own
+ * artifact, because a context is read one root at a time and never member by member.
  */
 export function reviewEarlierStage(
   submitted: {

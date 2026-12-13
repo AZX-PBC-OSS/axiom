@@ -973,10 +973,10 @@ export function applyBuiltin(
       if (operand === undefined) {
         throw new AxiomError('ENGINE_ERROR', `${op} requires a date operand`, path);
       }
-      if (isUndetermined(operand)) return operand;
-      // The empty value lifts to `UNKNOWN`, as it does for every operator that reads a
-      // component: `year(null)` is not the year zero.
-      if (operand === null) return UNKNOWN;
+      // `EXPR-13.1.12` is the clause `EXPR-8.1.7` excepts: a component of an undetermined
+      // date answers `UNKNOWN`, so both sentinels fold here rather than propagating. The empty
+      // value lifts to `UNKNOWN` too, because `year(null)` is not the year zero.
+      if (operand === null || isUndetermined(operand)) return UNKNOWN;
       const date = parsePlainDate(stringArgument(operand, op, path), path);
       switch (op) {
         case 'year':
@@ -1030,7 +1030,13 @@ export function applyBuiltin(
     case 'reverse':
     case 'slice': {
       const read = sequenceOperand(op, args, operandDomains, path);
+      if (read === UNKNOWN) return read;
+      // A deferred list or element still yields to an unknown index; an unknown list or element
+      // has already returned above, so a deferred index cannot mask it.
+      const indexUndetermined = op === 'slice' ? propagated(args.slice(1)) : undefined;
+      if (indexUndetermined === UNKNOWN) return indexUndetermined;
       if (isUndetermined(read)) return read;
+      if (indexUndetermined !== undefined) return indexUndetermined;
       const algebra: SequenceAlgebra = {
         compare: (left, right, operandPath) => compareByDomain(left, right, operandPath),
         equal: (left, right, operandPath) => equalByDomain(left, right, operandPath),

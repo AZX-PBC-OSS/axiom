@@ -55,6 +55,7 @@ import { isEntryPoint, repoRootFrom } from './cli.js';
 import { buildCorpus, buildSchemaVectors } from './extract-doc-examples.js';
 import { compileSchemaVector } from './schema-examples.js';
 import { readCorpusFixture, readCorpusManifest } from './corpus-manifest.js';
+import { CONTEXT_ROOTS_WITNESS } from './hermes-corpus.js';
 import type {
   AdoptedCase,
   AdoptedDocument,
@@ -646,6 +647,7 @@ export async function buildHermesCorpus(
     walkingSkeleton: await readWalkingSkeleton(root),
     vectors: await readCorpusVectors(root),
     utf8: UTF8_VECTORS,
+    contextRoots: CONTEXT_ROOTS_WITNESS,
     plural: PLURAL_CASES,
     message: MESSAGE,
     messages: MESSAGE_CASES,

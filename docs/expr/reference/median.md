@@ -5,7 +5,7 @@
 Returns the middle value of a sorted numeric list, or the exact midpoint of the two middle values when the count is even. Uses exact decimal comparison and division, returning `UNKNOWN` for an empty list.
 
 - **Signature:** `median(xs: list<integer | decimal>) -> decimal; median(x in xs: expr) -> decimal`
-- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
+- **When an operand is undetermined:** Returns `UNKNOWN` when the list or any element is `UNKNOWN`, `DEFERRED` when the list or an element is `DEFERRED` and none is `UNKNOWN`, and never a partial result.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.8`
 

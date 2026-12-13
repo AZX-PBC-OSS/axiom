@@ -15,7 +15,6 @@ import { parseInstant } from '../expr/instant.js';
 import { toMoneyValue } from '../expr/money.js';
 import { toWireQuantityValue } from '../expr/quantity.js';
 import { parsePlainDate, parseWirePlainDate } from '../expr/plain-date.js';
-import { compareCodePoints } from '../expr/strings.js';
 import { parseClockTime } from './time.js';
 import { toDurationValue } from './duration.js';
 import { intrinsicMembers, isIntrinsicPrimitive } from './intrinsic.js';
@@ -23,6 +22,11 @@ import { INTRINSIC_MEMBERS } from './members.generated.js';
 import { AxiomError, LateBoundTypeMismatch } from './errors.js';
 import type { BoundaryRefusal } from './errors.js';
 import { isRecord, ownDataValue } from './guards.js';
+import {
+  declaredContextKeys,
+  reservedContextDetail,
+  undeclaredContextDetail,
+} from './context-roots.js';
 import { isSafeInteger } from './integer.js';
 import { valueDomainOf } from './domain.js';
 import type { ValueDomain } from './domain.js';
@@ -54,7 +58,6 @@ import {
   MIME_TYPE_PATTERN,
   SHA256_HEX_PATTERN,
   TIERS,
-  toContextRootKey,
 } from './types.js';
 
 /** The tier names as one refusal states them, derived from the vocabulary tuple. */
@@ -1629,40 +1632,6 @@ export function toEvaluationRecord(
   return checked;
 }
 
-/** The declared root keys a context record may carry, in code-point order. */
-function declaredContextKeys(compiled: Pick<CompiledSchema, 'context'>): readonly string[] {
-  const keys = new Set<string>();
-  for (const root of compiled.context?.roots ?? []) {
-    const key = toContextRootKey(root.path);
-    // A reserved root is supplied by the environment, and the reader's index lets the reserved
-    // entry win over a declaration the compiler would never have emitted. A record carrying one
-    // is refused by name below rather than silently ignored.
-    if (!isReservedContextRoot(key)) keys.add(key);
-  }
-  return [...keys].sort(compareCodePoints);
-}
-
-/**
- * Why one undeclared context key is not a declared root, naming the root it probably meant.
- *
- * The reported defect is a record keyed `policy` for a declared root `policy.exposure_cap`: the
- * reader looks up the whole path, so the nested value supplied nothing and every rule that read
- * the root reported `UNKNOWN` with no cause. The nested case therefore names the declared path
- * and says how a record supplies it, so the fix is in the message rather than in a re-read.
- */
-function undeclaredContextDetail(key: string, declared: readonly string[]): string {
-  const nested = declared.filter((root) => root.startsWith(`${key}.`));
-  const only = nested[0];
-  if (only !== undefined) {
-    const names = nested.map((root) => `\`${root}\``).join(', ');
-    return `the artifact declares ${names}; a context record keys a root by its whole path, so supply ${JSON.stringify(only)} as a key rather than nesting \`${key}\``;
-  }
-  if (declared.length === 0) {
-    return `the artifact declares no context root, so a context record cannot supply \`${key}\``;
-  }
-  return `the artifact declares no context root \`${key}\`; a context record carries only the roots this artifact declares`;
-}
-
 /**
  * Reads a declared context record against the roots an artifact declares, `toEvaluationContext()`.
  *
@@ -1684,8 +1653,8 @@ function undeclaredContextDetail(key: string, declared: readonly string[]): stri
  * the contract promises.
  *
  * A reserved root (`record_date`, `schema_version`) is supplied by the environment, so a record
- * that states one is refused rather than silently ignored. The record is copied, so a caller that
- * keeps writing to the object it passed cannot change the context the evaluation reads.
+ * that states one is refused rather than silently ignored. The top-level record is shallow-copied
+ * here; nested values are copied and validated when a rule reads them.
  *
  * `path` names the door the record arrived on. A submission's context travels on `authority`, not
  * on the body, so a refusal that said `$.context` would point at a member the caller never sent.
@@ -1701,12 +1670,7 @@ export function toEvaluationContext(
   const known = new Set(declared);
   const checked: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(source)) {
-    if (isReservedContextRoot(key)) {
-      refuse(
-        `${path}.${key}`,
-        `\`${key}\` is supplied by the environment, never by a context record`,
-      );
-    }
+    if (isReservedContextRoot(key)) refuse(`${path}.${key}`, reservedContextDetail(key));
     if (!known.has(key)) refuse(`${path}.${key}`, undeclaredContextDetail(key, declared));
     setOwn(checked, key, entry);
   }

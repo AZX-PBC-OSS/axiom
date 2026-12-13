@@ -11,7 +11,7 @@ import {
 import type { SequenceAlgebra, SequenceElement } from '../../expr/sequences.js';
 import { compareOrdered, valuesEqual } from './compare.js';
 import { elementDomainsFor } from './domains.js';
-import { foldUndetermined, isDecidedValue } from './operands.js';
+import { foldUndetermined, isDecidedValue, undeterminedOperand } from './operands.js';
 import { valueOf } from './value.js';
 import type { Evaluated, EvaluatedValue } from './value.js';
 /** The operators this family answers. */
@@ -57,7 +57,17 @@ export function sequenceCall(
   }
   const operand = context.evaluate(operandNode);
   if (operand.kind === 'absent') return valueOf(UNKNOWN);
-  if (isUndetermined(operand.value)) return operand;
+  if (operand.value === UNKNOWN) return operand;
+  if (isUndetermined(operand.value)) {
+    // A deferred list cannot hide an unknown index. It has no elements to fold, so no later
+    // element can change the answer once the indices have been read.
+    const indices = evaluateIndices(context, rest);
+    const indexUndetermined = indices?.undetermined;
+    if (indexUndetermined?.kind === 'value' && indexUndetermined.value === UNKNOWN) {
+      return indexUndetermined;
+    }
+    return operand;
+  }
   // `null` is the empty value, not an empty list: nothing was read, so the answer is undecided
   // rather than a list that happens not to exist.
   if (operand.value === null) return valueOf(UNKNOWN);
@@ -108,7 +118,14 @@ export function sequenceCall(
       ...(unproduced === undefined ? {} : { undeterminedMembers: unproduced }),
     });
   }
+  if (undetermined === UNKNOWN) return valueOf(undetermined);
+  const indices = evaluateIndices(context, rest);
+  const indexUndetermined = indices?.undetermined;
+  if (indexUndetermined?.kind === 'value' && indexUndetermined.value === UNKNOWN) {
+    return indexUndetermined;
+  }
   if (undetermined !== undefined) return valueOf(undetermined);
+  if (indexUndetermined !== undefined) return indexUndetermined;
 
   switch (op) {
     case 'sort': {
@@ -122,8 +139,8 @@ export function sequenceCall(
     case 'reverse':
       return listResult(reverseElements(elements), elementDomain);
     case 'slice': {
-      const start = integerArgument(context, rest[0], 'slice', 2);
-      const count = integerArgument(context, rest[1], 'slice', 3);
+      const start = integerArgument(rest[0], indices?.evaluated[0], 'slice', 2);
+      const count = integerArgument(rest[1], indices?.evaluated[1], 'slice', 3);
       return listResult(
         sliceElements(elements, start, count, operandPath(operandNode)),
         elementDomain,
@@ -173,17 +190,38 @@ function operandPath(node: ExprNode): string {
   return node.kind === 'path' ? node.path : '';
 }
 
+/** The index operands and their strict fold, including the empty-value rule. */
+interface EvaluatedIndices {
+  readonly evaluated: readonly Evaluated[];
+  readonly undetermined: Evaluated | undefined;
+}
+
+function evaluateIndices(
+  context: SequenceContext,
+  nodes: readonly ExprNode[],
+): EvaluatedIndices | undefined {
+  if (nodes.length === 0) return undefined;
+  const evaluated = nodes.map((node) => context.evaluate(node));
+  const undetermined = undeterminedOperand(evaluated);
+  if (undetermined?.kind === 'value' && undetermined.value === UNKNOWN) {
+    return { evaluated, undetermined };
+  }
+  if (evaluated.some((entry) => entry.kind === 'value' && entry.value === null)) {
+    return { evaluated, undetermined: valueOf(UNKNOWN) };
+  }
+  return { evaluated, undetermined };
+}
+
 /** A decided integer operand, or the refusal that says which position it is. */
 function integerArgument(
-  context: SequenceContext,
   node: ExprNode | undefined,
+  evaluated: Evaluated | undefined,
   op: string,
   position: number,
 ): number {
-  if (node === undefined) {
+  if (node === undefined || evaluated === undefined) {
     throw new AxiomError('ENGINE_ERROR', `${op} requires ${String(position)} operands`);
   }
-  const evaluated = context.evaluate(node);
   if (
     !isDecidedValue(evaluated) ||
     typeof evaluated.value !== 'number' ||

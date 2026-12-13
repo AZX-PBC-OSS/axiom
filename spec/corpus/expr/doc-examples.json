@@ -1731,6 +1731,27 @@
       ]
     },
     {
+      "id": "docs/expr/reference/day.md#example-4-expr-13-1-12/1",
+      "expr": "day(DEFERRED)",
+      "ast": {
+        "kind": "call",
+        "op": "day",
+        "args": [
+          {
+            "kind": "sentinel",
+            "sentinel": "DEFERRED"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "undetermined",
+        "value": "UNKNOWN"
+      },
+      "clauses": [
+        "EXPR-13.1.12"
+      ]
+    },
+    {
       "id": "docs/expr/reference/days_between.md#example-1-expr-13-1-4/1",
       "expr": "days_between(date \"2026-01-31\", date \"2026-03-01\")",
       "ast": {
@@ -3668,6 +3689,27 @@
       },
       "clauses": [
         "EXPR-8.1.7"
+      ]
+    },
+    {
+      "id": "docs/expr/reference/month.md#example-4-expr-13-1-12/1",
+      "expr": "month(DEFERRED)",
+      "ast": {
+        "kind": "call",
+        "op": "month",
+        "args": [
+          {
+            "kind": "sentinel",
+            "sentinel": "DEFERRED"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "undetermined",
+        "value": "UNKNOWN"
+      },
+      "clauses": [
+        "EXPR-13.1.12"
       ]
     },
     {
@@ -5742,6 +5784,27 @@
       ]
     },
     {
+      "id": "docs/expr/reference/weekday.md#example-4-expr-13-1-12/1",
+      "expr": "weekday(DEFERRED)",
+      "ast": {
+        "kind": "call",
+        "op": "weekday",
+        "args": [
+          {
+            "kind": "sentinel",
+            "sentinel": "DEFERRED"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "undetermined",
+        "value": "UNKNOWN"
+      },
+      "clauses": [
+        "EXPR-13.1.12"
+      ]
+    },
+    {
       "id": "docs/expr/reference/year.md#example-1-expr-13-1-12/1",
       "expr": "year(date \"2026-01-31\")",
       "ast": {
@@ -5804,6 +5867,27 @@
       },
       "clauses": [
         "EXPR-8.1.7"
+      ]
+    },
+    {
+      "id": "docs/expr/reference/year.md#example-4-expr-13-1-12/1",
+      "expr": "year(DEFERRED)",
+      "ast": {
+        "kind": "call",
+        "op": "year",
+        "args": [
+          {
+            "kind": "sentinel",
+            "sentinel": "DEFERRED"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "undetermined",
+        "value": "UNKNOWN"
+      },
+      "clauses": [
+        "EXPR-13.1.12"
       ]
     }
   ],

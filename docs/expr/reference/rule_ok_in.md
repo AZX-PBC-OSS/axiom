@@ -5,7 +5,7 @@
 Returns `true` if every rule placed on the specified layout step passes. `stepId` must be a string literal referencing a declared step; an undeclared step raises an engine error.
 
 - **Signature:** `rule_ok_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** Returns `UNKNOWN` when any rule on the step is undetermined.
+- **When an operand is undetermined:** Folds the admission outcomes of the placed rules with `and`: `FAIL` beats `UNKNOWN`, `UNKNOWN` beats `DEFERRED`. A step whose only undetermined rule is `DEFERRED` returns `DEFERRED`.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 

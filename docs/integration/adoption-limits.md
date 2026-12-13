@@ -130,10 +130,17 @@ These behaviors are intentional boundaries in v1, along with the recommended pat
 7. **Derived keys in `is_unique`:** The two-argument form `is_unique(xs, key)` accepts a field path
    only. Use the comprehension form `is_unique(x in xs: <expression>)` to check uniqueness over
    concatenated, normalized, or computed expressions without adding a dedicated field.
-8. **Flat context paths:** Context roots are flat dotted keys looked up via
-   `Object.hasOwn(context, rootPath)`. Passing nested objects like `{ subject: { region: 'US' } }`
-   does not satisfy a `subject.region` root; flatten nested context objects to
-   `{ 'subject.region': 'US' }` before evaluation.
+8. **Flat context paths:** The evaluation reads context roots as flat dotted keys, looked up with
+   `Object.hasOwn(context, rootPath)`, so a `subject.region` root is supplied by that key and not by
+   a nested `{ subject: { region: 'US' } }`. `toContextRoots(compiled.schema, value)` converts a flat,
+   nested, or mixed host object into that record: it copies and validates the input through the
+   restricted JSON profile, keeps every declared structured root (`money`, `quantity`, `duration`,
+   `address`, `coordinate`, `timeslot`, `media_ref`, `signature_ref`, an open `record`, and arrays)
+   whole, and refuses a reserved root, a key no declaration covers, and a root supplied twice
+   instead of dropping it or silently choosing one value. A value's declared domain is judged by
+   the reader when a rule reads the root, so the conversion neither repairs nor re-types a leaf.
+   Pass `'authority.context'` as the third argument when the record travels on a submission, so a
+   refusal names the member the caller sent.
 
 ## 6. Architectural boundary
 
@@ -160,14 +167,14 @@ Axiom is an embedded schema, validation, form-binding, and deterministic evaluat
 
 ### Known v1 feature gaps and future paths
 
-| Feature need                                  | v1 workaround                                                                                                                         | Potential future addition                                                                   |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Rules scoped by tenant or effective date      | Declare a context root and guard the expression using that root and `context.record_date`. Select the artifact in your backend.       | Optional `appliesTo` / `effectiveFrom` rule properties compiling to the same guard.         |
-| Largest-remainder monetary split              | Exact `+`, `-`, and `sum` on money; no built-in partition function because expressions cannot carry a running remainder across items. | An `allocate(total, weights)` built-in returning integer minor units via largest remainder. |
-| Custom host-supplied math functions           | The expression built-in set is closed; every report stamps `exprVersion` and per-rule hashes.                                         | Compile-time plugin references whose ID and version enter `ruleHash`.                       |
-| Role-restricted gate waivers and waiver notes | Gates declare `hard`; overrides include `reasonCode` and `actor`. Enforce role rules in your backend keyed by gate ID.                | Optional `note` property on override records; role enforcement stays in your backend.       |
-| Per-row writers on nested arrays              | Reading across nested arrays works; item-scoped writers on inner arrays fail compilation with `INVALID_RULE_SCOPE`.                   | Composite row addressing in a later version without changing v1 `fieldId` semantics.        |
-| Comparing against a related record            | Context roots are scalar values; flatten required fields from the related record into scalar context roots.                           | Record-typed context roots or a standardized flattening helper.                             |
+| Feature need                                  | v1 workaround                                                                                                                                                                                                                                                          | Potential future addition                                                                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rules scoped by tenant or effective date      | Declare a context root and guard the expression using that root and `context.record_date`. Select the artifact in your backend.                                                                                                                                        | Optional `appliesTo` / `effectiveFrom` rule properties compiling to the same guard.                                                           |
+| Largest-remainder monetary split              | The host money service computes the largest-remainder split and supplies the amounts as declared fields, context roots, or dataset values; exact `+`, `-`, and `sum` on money validate conservation (`EXPR-12.1.6`).                                                   | An `allocate(total, weights)` built-in is an operator-approved Expr v2 proposal, not a v1 addition.                                           |
+| Custom host-supplied math functions           | The expression built-in set is closed; every report stamps `exprVersion` and per-rule hashes.                                                                                                                                                                          | Compile-time plugin references whose ID and version enter `ruleHash`.                                                                         |
+| Role-restricted gate waivers and waiver notes | Gates declare `hard`; overrides include `reasonCode` and `actor`. Enforce role rules in your backend keyed by gate ID.                                                                                                                                                 | Optional `note` property on override records; role enforcement stays in your backend.                                                         |
+| Per-row writers on nested arrays              | Reading across nested arrays works; item-scoped writers on inner arrays fail compilation with `INVALID_RULE_SCOPE`.                                                                                                                                                    | Composite row addressing in a later version without changing v1 `fieldId` semantics.                                                          |
+| Comparing against a related record            | Declare each member a rule compares as its own dotted root (`applicant.region`); a `record` root is read as one value (`present(context.applicant)`), never member by member (`CTX-1.2.1`), and `toContextRoots()` supplies those roots from the host's nested object. | No v1 addition planned: per-member roots already state the comparison, and `ContextRoot.fields` was rejected as disproportionate to the need. |
 
 ## 7. Operational caveats
 

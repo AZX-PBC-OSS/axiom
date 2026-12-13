@@ -360,7 +360,6 @@ other name (`UNKNOWN_IDENTIFIER`) and SHOULD offer a bounded edit-distance sugge
 | `all(xs)`, `any(xs)`                          | `list<boolean> -> boolean`                                                      | see `EXPR-10.2.3`                                      |
 | `present(p)`, `absent(p)`                     | `path -> boolean`                                                               | never undetermined; see `EXPR-9.1.4`                   |
 | `is_relevant(p)`                              | `path -> boolean`                                                               | `false` when access hides it                           |
-| `sum(xs)`                                     | `list<decimal \| integer> -> decimal`                                           | see `EXPR-10.2.2`                                      |
 | `sum(xs)`                                     | `list<decimal \| integer> -> decimal`, `list<money<C,S>> -> money<C,S>`         | see `EXPR-10.2.2`, `EXPR-7.2.13`                       |
 | `count_where(x in xs: pred)`                  | `integer`                                                                       | see `EXPR-10.2.3`                                      |
 | `count_distinct(xs)`                          | `list<T> -> integer`                                                            | see `EXPR-10.2.5`                                      |
@@ -657,7 +656,7 @@ withheld propagates. Inside an `item`-scoped rule `$row` names the rule's own ro
 by a nested comprehension, so a body that iterates that row keeps a stable handle on it.
 
 [EXPR-10.1.3] The role of `body` is fixed by the built-in that consumes the comprehension. For `sum`,
-`sum`, `min`, `max`, `avg`, `median`, `first`, `last` and `mode` the body is a value projection, and
+`min`, `max`, `avg`, `median`, `first`, `last` and `mode` the body is a value projection, and
 the comprehension produces the projected values. `map` produces that list itself, one projected value
 per element (`EXPR-10.2.11`). For `all`, `any`, `count_where` and `filter` the body is a predicate,
 and the comprehension produces the body's outcome per element in source order (`EXPR-10.1.2`); `all`
@@ -743,7 +742,7 @@ divided by a count need not fall on a minor unit and the language has no half-ce
 reason money `sum` is undecided over an empty list (`EXPR-10.2.2`). When the exact quotient has no
 finite decimal spelling inside the 34-digit budget — `avg([1, 2, 2])` — the answer is `UNKNOWN`, never
 a rounded value: the language does not silently choose a precision. An author who wants a stated
-precision writes `round(sum(xs) / count(xs), 4)`. The element rules of `EXPR-10.2.3` and
+precision writes `round(sum(xs) / len(xs), 4)`. The element rules of `EXPR-10.2.3` and
 `EXPR-10.2.4` apply unchanged.
 
 [EXPR-10.2.8] `median(xs)` and `median(x in xs: expr)` return the middle element under the canonical

@@ -13,11 +13,18 @@
  * A vector that does not behave as declared fails the run, on both engines alike: a
  * report printed over a drifted result would be a claim, not a check.
  */
-import { canonicalizeRestricted, evaluate, sha256Hex } from '@azx-pbc/axiom-runtime';
+import {
+  AxiomError,
+  canonicalizeRestricted,
+  evaluate,
+  sha256Hex,
+  toContextRoots,
+} from '@azx-pbc/axiom-runtime';
 import { cardinalCategory, formatMessage } from '@azx-pbc/axiom-runtime/messages';
 import type {
   CompiledMessage,
   CompiledSchema,
+  ContextRoot,
   EvaluationEnv,
   EvaluationInput,
 } from '@azx-pbc/axiom-runtime';
@@ -84,6 +91,21 @@ export interface Utf8Vector {
   readonly sha256: string;
 }
 
+/**
+ * One fixed host context, declared and supplied nested, that the device converts.
+ *
+ * `toContextRoots()` is a host-side helper, so the parity risk is that it reads a dotted
+ * declaration, copies a structured leaf, or assigns a key in a way that only Node provides.
+ * Carrying one witness in the bundle makes the device prove the conversion it performs, and the
+ * Node leg pins the exact flat record it must produce. The declarations mix both authored
+ * spellings (`context.` present and absent) because both reach the artifact the same way.
+ */
+export interface ContextRootsWitness {
+  readonly declarations: readonly ContextRoot[];
+  /** The nested host object, which supplies both nested and flat keys. */
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
 /** One CLDR cardinal category the engine must resolve from `make-plural` alone. */
 export interface PluralCase {
   readonly locale: string;
@@ -103,6 +125,7 @@ export interface HermesCorpus {
   /** Every golden vector the manifest registers, with its expected report. */
   readonly vectors: readonly CorpusCase[];
   readonly utf8: readonly Utf8Vector[];
+  readonly contextRoots: ContextRootsWitness;
   readonly plural: readonly PluralCase[];
   readonly message: CompiledMessage;
   readonly messages: readonly MessageCase[];
@@ -128,6 +151,8 @@ export interface HermesCorpusReport {
     readonly reportHash: string;
   }[];
   readonly utf8: readonly { readonly text: string; readonly sha256: string }[];
+  /** The flat record `toContextRoots()` produced from the carried witness. */
+  readonly contextRoots: Readonly<Record<string, unknown>>;
   readonly plural: readonly {
     readonly locale: string;
     readonly count: string;
@@ -151,6 +176,46 @@ export interface HermesCorpusReport {
 
 function fail(detail: string): never {
   throw new Error(`hermes corpus: ${detail}`);
+}
+
+/**
+ * The context a host hydrates from nested domain objects, declared the way an artifact declares
+ * it, and the nested object the device converts with `toContextRoots()`.
+ *
+ * One declaration carries the `context.` prefix an authored artifact may state and one does not,
+ * because both spellings reach the compiled artifact. The supplied object mixes a nested two-level
+ * root, a flat root and a declared `record` root, so the witness proves the declaration-guided
+ * walk, the leaf-first stop that keeps a structured value whole, and the prefix stripping in one
+ * conversion whose flat result the Node leg pins.
+ */
+export const CONTEXT_ROOTS_WITNESS = {
+  declarations: [
+    { path: 'context.policy.exposure_cap', primitive: 'integer' },
+    { path: 'subject.region', primitive: 'string' },
+    { path: 'applicant', primitive: 'record' },
+  ],
+  input: {
+    policy: { exposure_cap: 5_000_000 },
+    'subject.region': 'US',
+    applicant: { name: 'Aroha', tags: ['vip'] },
+  },
+} as const satisfies ContextRootsWitness;
+
+/**
+ * The flat record the carried witness converts to, or a corpus failure naming what refused it.
+ */
+function convertContextWitness(witness: ContextRootsWitness): Readonly<Record<string, unknown>> {
+  let roots: Readonly<Record<string, unknown>> | undefined;
+  try {
+    roots = toContextRoots({ context: { roots: witness.declarations } }, witness.input);
+  } catch (error) {
+    if (error instanceof AxiomError) {
+      fail(`the context-root witness was refused at ${error.path}: ${error.detail}`);
+    }
+    throw error;
+  }
+  if (roots === undefined) fail('the context-root witness carries no record');
+  return roots;
 }
 
 /**
@@ -195,6 +260,8 @@ export function runHermesCorpus(corpus: HermesCorpus): string {
     }
     return { text: vector.text, sha256: digest };
   });
+
+  const contextRoots = convertContextWitness(corpus.contextRoots);
 
   const plural = corpus.plural.map((vector) => ({
     locale: vector.locale,
@@ -253,6 +320,7 @@ export function runHermesCorpus(corpus: HermesCorpus): string {
     walkingSkeleton: { reportHash: report.reportHash, reportJson },
     vectors,
     utf8,
+    contextRoots,
     plural,
     messages,
     docExamples: docExamples.results,
