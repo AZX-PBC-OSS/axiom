@@ -278,9 +278,15 @@ function convert(
 }
 
 describe('a nested host context converts to the flat record an evaluation reads', () => {
-  it('keys a root by its whole path whether the host supplied it flat, nested or mixed', () => {
+  it('keys a root by its whole path whether supplied flat, nested, partially dotted or mixed', () => {
     expect(convert(HOST, { 'policy.exposure_cap': 5 })).toEqual({ 'policy.exposure_cap': 5 });
     expect(convert(HOST, { policy: { exposure_cap: 5 } })).toEqual({ 'policy.exposure_cap': 5 });
+    expect(convert(HOST, { subject: { 'address.region': 'TAS' } })).toEqual({
+      'subject.address.region': 'TAS',
+    });
+    expect(convert(HOST, { 'subject.address': { region: 'TAS' } })).toEqual({
+      'subject.address.region': 'TAS',
+    });
     expect(convert(HOST, { policy: { exposure_cap: 5 }, 'subject.region': 'US' })).toEqual({
       'policy.exposure_cap': 5,
       'subject.region': 'US',

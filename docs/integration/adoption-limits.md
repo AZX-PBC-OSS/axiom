@@ -132,7 +132,7 @@ These behaviors are intentional boundaries in v1, along with the recommended pat
    concatenated, normalized, or computed expressions without adding a dedicated field.
 8. **Flat context paths:** The evaluation reads context roots as flat dotted keys, looked up with
    `Object.hasOwn(context, rootPath)`, so a `subject.region` root is supplied by that key and not by
-   a nested `{ subject: { region: 'US' } }`. `toContextRoots(compiled, value)` converts a flat,
+   a nested `{ subject: { region: 'US' } }`. `toContextRoots(compiled.schema, value)` converts a flat,
    nested, or mixed host object into that record: it copies and validates the input through the
    restricted JSON profile, keeps every declared structured root (`money`, `quantity`, `duration`,
    `address`, `coordinate`, `timeslot`, `media_ref`, `signature_ref`, an open `record`, and arrays)

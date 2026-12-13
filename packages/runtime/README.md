@@ -91,8 +91,8 @@ Check both `outcome.outcome === 'evaluated'` and `outcome.readiness.verdict === 
 ### Context records
 
 A context record is a flat map from a declared root's whole dotted path, without its `context.`
-prefix, to that root's value. `toContextRoots(compiled, value)` converts a nested host object into
-that shape: it copies and validates the input through the restricted JSON profile, keeps each
+prefix, to that root's value. `toContextRoots(compiled.schema, value)` converts a nested host object
+into that shape: it copies and validates the input through the restricted JSON profile, keeps each
 declared structured root (`money`, `address`, an open `record`, an array, and the rest) whole
 rather than descending into its members, and refuses a reserved root, a key no declaration covers,
 and a root supplied twice instead of dropping it or choosing one value.
