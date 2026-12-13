@@ -6,15 +6,10 @@
  * database, wraps it with one of the two adapters, and gets the schema, the migrations, the two
  * atomic operations and the digest-verified reads stated once instead of copied per host.
  *
- * ```ts
- * import { DatabaseSync } from 'node:sqlite';
- * import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
- *
- * const store = await createSqliteOfflineStore(fromSyncSqlite(new DatabaseSync('offline.db')));
- * ```
- *
- * On Expo, `fromExpoSqlite(await SQLite.openDatabaseAsync('offline.db'))` supplies the same store
- * over the platform's own driver.
+ * The adapters take the host's own connection: `fromSyncSqlite` over a synchronous driver such as
+ * Node's `DatabaseSync`, `fromExpoSqlite` over `expo-sqlite`'s database. Either one is the single
+ * argument `createSqliteOfflineStore` migrates and returns. The wiring for both drivers is
+ * `docs/integration/offline-sql.md`.
  */
 export { createSqliteOfflineStore } from './store.js';
 export { fromExpoSqlite, fromSyncSqlite } from './drivers.js';

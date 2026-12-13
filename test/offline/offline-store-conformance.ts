@@ -225,6 +225,10 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
           datasetPinOf(TABLE),
         ]),
       ).resolves.toEqual([{ ...datasetPinOf(TABLE), document: TABLE }]);
+      // An existing version under the wrong digest is a miss too, not a different byte serving.
+      await expect(
+        store.readDatasets([{ ...datasetPinOf(TABLE), sha256: 'f'.repeat(64) }]),
+      ).resolves.toEqual([]);
 
       // Republishing identical bytes is idempotent: one row per version, not two.
       await expect(
@@ -364,13 +368,17 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
       await expect(store.deleteDraft('draft_contract')).resolves.toBe(false);
     });
 
-    it('keeps a sealed report, answering idempotently and refusing a body its seal no longer describes', async () => {
+    it('keeps a sealed report idempotently and refuses replacement or an invalid seal', async () => {
       const sealed = sealedReport();
       const held = storedReportOf(sealed);
       await expect(store.saveReport(held)).resolves.toBe(true);
       await expect(store.readReport('report_contract')).resolves.toEqual(held);
       // The same report under the same digest is idempotent.
       await expect(store.saveReport(held)).resolves.toBe(true);
+      // A different valid seal at the same key is a conflict, never a replacement.
+      const replacement = storedReportOf(sealedReport('FAIL'));
+      await expect(store.saveReport(replacement)).resolves.toBe(false);
+      await expect(store.readReport('report_contract')).resolves.toEqual(held);
 
       // The same store key and recorded digest, over a body that digest no longer describes.
       const edited: EvaluationReport = { ...sealed, status: 'FAIL' };
@@ -417,7 +425,15 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
       const earlier = envelopeOf('s_earlier', { queuedAt: '2026-09-01T09:00:01.000Z' });
       expect(await store.enqueue(later)).toBe('queued');
       expect(await store.enqueue(earlier)).toBe('queued');
-      expect(await store.enqueue(earlier)).toBe('existing');
+      // Replay under a known id changes nothing, even when the retry carries different fields.
+      expect(
+        await store.enqueue(
+          envelopeOf('s_earlier', {
+            payload: { values: { f_choice: 'two' } },
+            queuedAt: '2026-09-01T09:01:00.000Z',
+          }),
+        ),
+      ).toBe('existing');
 
       const claim = await store.claimNext({ claimant: 'worker', claimToken: 't0', claimedAt: AT });
       expect(claim?.submission.submissionId).toBe('s_earlier');
@@ -536,6 +552,25 @@ export function describeOfflineStoreContract(name: string, open: OpenOfflineStor
         store.reclaimStale({ staleBefore: '2026-09-01T09:02:00.000Z', submissionId: 's_fresh' }),
       ).resolves.toEqual(['s_fresh']);
       await expect(store.markSent('t-live', AT)).resolves.toBe(false);
+    });
+
+    it('returns several reclaimed submission ids in lexicographic order', async () => {
+      await store.enqueue(envelopeOf('s_z_stale', { queuedAt: '2026-09-01T09:00:01.000Z' }));
+      await store.enqueue(envelopeOf('s_a_stale', { queuedAt: '2026-09-01T09:00:02.000Z' }));
+      await store.claimNext({
+        claimant: 'worker',
+        claimToken: 't_z_stale',
+        claimedAt: '2026-09-01T09:00:03.000Z',
+      });
+      await store.claimNext({
+        claimant: 'worker',
+        claimToken: 't_a_stale',
+        claimedAt: '2026-09-01T09:00:04.000Z',
+      });
+
+      await expect(
+        store.reclaimStale({ staleBefore: '2026-09-01T09:00:05.000Z' }),
+      ).resolves.toEqual(['s_a_stale', 's_z_stale']);
     });
 
     it('deletes a submission in any state and reports whether it held one', async () => {
@@ -680,12 +715,16 @@ export function describeOfflineStoreCorruptionContract(
       await fixture.close();
     });
 
-    it('refuses stored artifact bytes that no longer hash to the pin that served them', async () => {
+    it('refuses stored artifact bytes that are unreadable or no longer hash to their pin', async () => {
       const artifact = artifactOf();
       const pin = artifactPinOf(artifact);
       await fixture.store.publish({ artifact, expectedSha256: pin.sha256 });
-      await fixture.editor.replaceArtifactDocument(pin, canonicalizeRestricted(artifactOf(2, [])));
 
+      // Canonical bytes that are not an artifact fail the authoritative reader before hashing.
+      await fixture.editor.replaceArtifactDocument(pin, '{}');
+      await expect(fixture.store.readArtifact(pin)).rejects.toThrow(/not readable/);
+
+      await fixture.editor.replaceArtifactDocument(pin, canonicalizeRestricted(artifactOf(2, [])));
       // The row is still filed under the pin, so the mismatch is the bytes rather than a miss.
       await expect(fixture.store.readArtifact(pin)).rejects.toThrow(
         /does not hash to its recorded digest/,
