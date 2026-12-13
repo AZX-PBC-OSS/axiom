@@ -85,6 +85,7 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
     './copy/it',
     './copy/ru',
     './copy/zh',
+    './offline',
     './styles.css',
     './tokens.css',
   ],

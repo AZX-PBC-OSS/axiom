@@ -164,6 +164,15 @@ const checks = [
     // this entry's 23.30 kB, a 2.6 kB table.
     limit: '24 kB',
   },
+  // The browser offline store is a pure IndexedDB door: a host that never renders a form loads
+  // it without React, the renderer or a stylesheet. It is measured after the built entry rather
+  // than through the renderer's graph, which is the separation the door exists to keep.
+  {
+    name: 'web-offline',
+    path: 'packages/web/dist/offline/index.js',
+    gzip: true,
+    limit: '64 kB',
+  },
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',

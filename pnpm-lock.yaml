@@ -517,6 +517,9 @@ importers:
       entities:
         specifier: 'catalog:'
         version: 9.0.0
+      fake-indexeddb:
+        specifier: 'catalog:'
+        version: 6.2.9
       fast-check:
         specifier: 'catalog:'
         version: 4.11.0

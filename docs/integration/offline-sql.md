@@ -6,17 +6,20 @@ guide documents the `OfflineStore` contract, its reference SQLite schema and tra
 boundary between Axiom guarantees and host responsibilities.
 
 `OfflineStore`, `ClosableOfflineStore`, and a reference `MemoryOfflineStore` (for tests) are
-exported from `@azx-pbc/axiom-runtime/cache`. The durable implementation ships from
-`@azx-pbc/axiom-runtime/offline-sqlite`: `createSqliteOfflineStore` writes this schema and runs
-these transactions over any SQLite driver a host bridges with `fromSyncSqlite` (Node's
-`node:sqlite` and other synchronous drivers) or `fromExpoSqlite` (`expo-sqlite`). A store that owns
-a connection releases it through `ClosableOfflineStore.close()`, and a draft row the store read but
+exported from `@azx-pbc/axiom-runtime/cache`. Two durable implementations ship from this
+repository: `@azx-pbc/axiom-runtime/offline-sqlite` for SQLite and
+`@azx-pbc/axiom-web/offline` for browsers ([Offline IndexedDB store](./offline-indexeddb.md)).
+This guide covers the SQLite one: `createSqliteOfflineStore` writes this schema and runs these
+transactions over any SQLite driver a host bridges with `fromSyncSqlite` (Node's `node:sqlite`
+and other synchronous drivers) or `fromExpoSqlite` (`expo-sqlite`). A store that owns a
+connection releases it through `ClosableOfflineStore.close()`, and a draft row the store read but
 cannot parse is reported as `UnreadableDraftError`, with the parse failure attached as `cause`.
 
 `test/offline/offline-store-conformance.ts` is the executable contract: the base, restart and
 corruption suites it exports run over `MemoryOfflineStore`, over the adapter on a synchronous
-driver, and over the adapter with Expo semantics. A host that adds a store registers it there
-rather than restating the cases. `test/offline/sqlite-adapter.test.ts` covers what only a SQLite
+driver, over the adapter with Expo semantics, and over the IndexedDB adapter with a fresh browser
+factory. A host that adds a store registers it in the test module for that medium rather than
+restating the cases. `test/offline/sqlite-adapter.test.ts` covers what only a SQLite
 file can show: the append-only v1 to v2 migration, a database from a newer release being refused,
 handle release on setup failure, one handle serialising its writers, and claims and publications
 across OS processes.

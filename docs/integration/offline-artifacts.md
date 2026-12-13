@@ -27,9 +27,12 @@ Offline evaluation splits pure verification from device storage and networking:
 
 The table stops at verification, because that is where this door stops. Where the admitted bytes,
 the device's drafts, its sealed reports and its queued submissions are kept is the `OfflineStore`
-contract, also on `@azx-pbc/axiom-runtime/cache`, and the SQLite implementation of it ships from
-`@azx-pbc/axiom-runtime/offline-sqlite`. See [Offline SQL device store](./offline-sql.md) for the
-schema, the two atomic operations and the adapters that connect `node:sqlite` or `expo-sqlite`.
+contract, also on `@azx-pbc/axiom-runtime/cache`. Two durable implementations of it ship from this
+repository: `@azx-pbc/axiom-runtime/offline-sqlite` for Expo devices and Node services, and
+`@azx-pbc/axiom-web/offline` for browsers. See [Offline SQL device store](./offline-sql.md) for
+the SQLite schema, the two atomic operations and the adapters that connect `node:sqlite` or
+`expo-sqlite`, and [Offline IndexedDB store](./offline-indexeddb.md) for the browser schema,
+transaction model and connection lifecycle.
 
 ## 1. Admitting an artifact offline
 

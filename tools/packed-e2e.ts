@@ -96,6 +96,7 @@ const TOOL_OWNERS: Readonly<Record<string, string>> = {
   '@types/react-dom': 'examples/web',
   '@vitejs/plugin-react': 'examples/web',
   'babel-plugin-react-compiler': 'examples/web',
+  'fake-indexeddb': '.',
   tsx: 'examples/web',
   vite: 'examples/web',
   typescript: '.',
@@ -263,6 +264,7 @@ function consumerManifest(
         '@types/react-dom': installedVersion('@types/react-dom'),
         '@vitejs/plugin-react': installedVersion('@vitejs/plugin-react'),
         'babel-plugin-react-compiler': installedVersion('babel-plugin-react-compiler'),
+        'fake-indexeddb': installedVersion('fake-indexeddb'),
         tsx: installedVersion('tsx'),
         typescript: installedVersion('typescript'),
         vite: installedVersion('vite'),
@@ -326,6 +328,7 @@ import * as webCopyIt from '@azx-pbc/axiom-web/copy/it';
 import * as webCopyPt from '@azx-pbc/axiom-web/copy/pt';
 import * as webCopyRu from '@azx-pbc/axiom-web/copy/ru';
 import * as webCopyZh from '@azx-pbc/axiom-web/copy/zh';
+import { openIndexedDbOfflineStore } from '@azx-pbc/axiom-web/offline';
 import { RenderedForm as NativeRenderedForm, theme as nativeTheme } from '@azx-pbc/axiom-native';
 import { hostCopy as nativeHostCopy } from '@azx-pbc/axiom-native/copy';
 import type { HostCopy, HostCopyLocale } from '@azx-pbc/axiom-native/copy';
@@ -463,6 +466,10 @@ export function openOfflineStore(database: SyncSqliteDatabaseLike): Promise<Clos
 export function openDeviceStore(database: ExpoSqliteDatabaseLike): Promise<ClosableOfflineStore> {
   return createSqliteOfflineStore(fromExpoSqlite(database));
 }
+
+export function openBrowserStore(factory: IDBFactory): Promise<ClosableOfflineStore> {
+  return openIndexedDbOfflineStore({ factory });
+}
 `;
 
 /**
@@ -472,13 +479,19 @@ export function openDeviceStore(database: ExpoSqliteDatabaseLike): Promise<Closa
 const PROOF = `
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { IDBFactory } from 'fake-indexeddb';
 import { compile, compileDataset } from '@azx-pbc/axiom-compiler';
 import type { DatasetDeclaration } from '@azx-pbc/axiom-compiler';
 import { createAuthoringStore, createEmptySchema, serializeDocument } from '@azx-pbc/axiom-builder';
-import { canonicalizeRestricted, parseRestrictedJson } from '@azx-pbc/axiom-runtime';
+import { canonicalHash, canonicalizeRestricted, parseRestrictedJson } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { openIndexedDbOfflineStore } from '@azx-pbc/axiom-web/offline';
 import { admitFixture, evaluateAdmitted, FIXTURES, readVector } from '@azx-pbc/example-shared/fixtures';
 
 const corpus = path.resolve(import.meta.dirname, '../../spec/corpus/business-process');
+
+/** The first admitted fixture's artifact, published through the packed browser store below. */
+let browserArtifact: CompiledSchema | undefined;
 
 /** Every table a fixture ships, as the declaration a strict build reads them against. */
 function declarationsOf(name: string): readonly DatasetDeclaration[] {
@@ -511,6 +524,7 @@ for (const source of FIXTURES) {
 
   const admission = admitFixture(source);
   if (admission.kind === 'refused') throw new Error(source.name + ': refused: ' + admission.refusal.reason);
+  browserArtifact ??= admission.artifact;
   const report = evaluateAdmitted(admission, admission.vector.input.values);
   const expected = canonicalizeRestricted(readVector(source.vector, source.name).expectedReport);
   if (report !== expected) throw new Error(source.name + ': the packed runtime produced a different report');
@@ -526,6 +540,25 @@ if (!dispatched.ok) throw new Error('the packed authoring store refused an add: 
 const authored = serializeDocument(store.getState().document);
 if (!authored.includes('f_note')) throw new Error('the authored document does not carry the added field');
 console.log('authoring store: one command committed');
+
+const browserStore = await openIndexedDbOfflineStore({ factory: new IDBFactory(), databaseName: 'packed_offline' });
+try {
+  if (browserArtifact === undefined) throw new Error('no fixture was admitted for the browser store proof');
+  const browserPin = {
+    artifactId: browserArtifact.schemaId,
+    artifactVersion: browserArtifact.schemaVersion,
+    sha256: canonicalHash(browserArtifact),
+  };
+  const browserPublished = await browserStore.publish({ artifact: browserArtifact, expectedSha256: browserPin.sha256 });
+  if (browserPublished.kind !== 'published') {
+    throw new Error('the packed IndexedDB adapter refused ' + browserPin.artifactId + ': ' + browserPublished.reason);
+  }
+  const browserReread = await browserStore.readArtifact(browserPin);
+  if (browserReread === undefined) throw new Error('the packed IndexedDB adapter did not read back what it published');
+  console.log('web offline door: published and reread ' + browserPin.artifactId + ' over IndexedDB');
+} finally {
+  await browserStore.close();
+}
 `;
 
 /** Copies the served application and the fixture corpus into the consumer, minus build output. */

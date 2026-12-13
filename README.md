@@ -114,6 +114,7 @@ Browse the [documentation home](./docs/README.md) or jump straight to a guide:
 - [RBAC and access](./docs/integration/rbac-and-access.md): map application roles onto server-authoritative access overlays.
 - [Offline artifacts](./docs/integration/offline-artifacts.md): artifact admission, dataset pins, readiness checks, and seven-year audit trails.
 - [Offline SQL](./docs/integration/offline-sql.md): device storage for artifacts, datasets, drafts, sealed reports, and queues.
+- [Offline IndexedDB](./docs/integration/offline-indexeddb.md): the browser store for the same offline contract, with its own schema and lifecycle.
 - [Hermes parity](./docs/integration/hermes-parity.md): deterministic evaluation across Node, browsers, and Hermes V1.
 - [Output safety](./docs/integration/output-safety.md): canonical JSON output and sink-specific escaping rules.
 - [Versioning](./docs/integration/versioning.md): package semver, schema versions, dataset versions, and upgrade guarantees.
