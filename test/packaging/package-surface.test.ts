@@ -88,7 +88,22 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
   ],
   // The React Native renderer publishes its root module plus platform-free copy and projection
   // doors so Node tests and host tooling can read copy and accessibility props without loading RN.
-  native: ['.', './copy', './projection'],
+  // Each `<locale>` copy door states one language, so a Metro bundle that already knows its
+  // language instantiates one catalogue rather than the aggregate's nine.
+  native: [
+    '.',
+    './copy',
+    './copy/en',
+    './copy/es',
+    './copy/pt',
+    './copy/fr',
+    './copy/ar',
+    './copy/de',
+    './copy/it',
+    './copy/ru',
+    './copy/zh',
+    './projection',
+  ],
   // The authoring UI publishes the module door and the two stylesheets a host may import:
   // `./styles.css` (tokens plus component rules) and `./rules.css` (component rules only, for
   // hosts that own `--ax-*` tokens). Both are assets with no declaration or `types` condition,
@@ -412,6 +427,22 @@ describe('the packaged manifests', () => {
         .filter((target) => target.door === door)
         .map((target) => target.condition);
       expect(conditions, door).toEqual(['types', 'browser', 'default']);
+    }
+  });
+
+  it('keeps the Native copy doors and their resolution conditions in contract order', () => {
+    const manifest = manifestOf('native');
+    expect(entryDoors(manifest)).toEqual(EXPECTED_DOORS.native);
+
+    const copyDoors = EXPECTED_DOORS.native.filter(
+      (door) => door === './copy' || door.startsWith('./copy/'),
+    );
+    expect(copyDoors).toHaveLength(10);
+    for (const door of copyDoors) {
+      const conditions = entryTargets(manifest)
+        .filter((target) => target.door === door)
+        .map((target) => target.condition);
+      expect(conditions, door).toEqual(['types', 'react-native', 'default']);
     }
   });
 

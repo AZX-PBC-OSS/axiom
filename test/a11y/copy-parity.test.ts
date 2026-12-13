@@ -395,8 +395,8 @@ const NATIVE_SHARED = [
  *
  * `screenUnavailable` states the screen id because this example has no artifact catalogue;
  * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields; and the
- * cache keys belong to the offline draft cache screen. The reasons live in
- * `packages/native/src/copy.ts`.
+ * cache keys belong to the offline draft cache screen. Each locale's reasons live in
+ * `packages/native/src/copy/<locale>.ts`.
  */
 const NATIVE_OWNED = [
   'screenUnavailable',

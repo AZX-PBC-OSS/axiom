@@ -8,9 +8,13 @@ import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import * as axiomRoot from '@azx-pbc/axiom';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
+  BufferParams as NativeBufferParams,
   createHostAbortController,
+  ExtraBufferReason as NativeExtraBufferReason,
   HostAbortSignal as NativeHostAbortSignal,
   HostActions as NativeHostActions,
+  HostCopy as NativeHostCopy,
+  HostCopyLocale as NativeHostCopyLocale,
   HostPositionResult as NativeHostPositionResult,
   isTimeslotValue as nativeIsTimeslotValue,
   MediaCaptureRequest as NativeMediaCaptureRequest,
@@ -21,6 +25,15 @@ import type {
   SignatureCaptureRequest as NativeSignatureCaptureRequest,
 } from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
+import * as nativeCopyAr from '@azx-pbc/axiom-native/copy/ar';
+import * as nativeCopyDe from '@azx-pbc/axiom-native/copy/de';
+import * as nativeCopyEn from '@azx-pbc/axiom-native/copy/en';
+import * as nativeCopyEs from '@azx-pbc/axiom-native/copy/es';
+import * as nativeCopyFr from '@azx-pbc/axiom-native/copy/fr';
+import * as nativeCopyIt from '@azx-pbc/axiom-native/copy/it';
+import * as nativeCopyPt from '@azx-pbc/axiom-native/copy/pt';
+import * as nativeCopyRu from '@azx-pbc/axiom-native/copy/ru';
+import * as nativeCopyZh from '@azx-pbc/axiom-native/copy/zh';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
@@ -347,6 +360,28 @@ const WEB_COPY_EXPORTS = [
 ] as const;
 
 const WEB_LOCALE_COPY_EXPORTS = ['countryNames', 'createFormCopy', 'formCopy'] as const;
+
+/**
+ * The React Native copy doors, reviewed as closed sets.
+ *
+ * `./copy` is the aggregate a host that resolves its language at runtime takes: the locale list,
+ * the two contexts, the hooks and the dispatcher. Each per-locale door states one runtime name,
+ * the catalogue for its own language, so a host cannot reach a second spelling of it.
+ */
+const NATIVE_LOCALE_COPY_EXPORTS = ['hostCopy'] as const;
+
+/** Each published native per-locale copy door beside the language it states. */
+const NATIVE_LOCALE_COPY_DOORS = [
+  ['en', nativeCopyEn],
+  ['es', nativeCopyEs],
+  ['pt', nativeCopyPt],
+  ['fr', nativeCopyFr],
+  ['ar', nativeCopyAr],
+  ['de', nativeCopyDe],
+  ['it', nativeCopyIt],
+  ['ru', nativeCopyRu],
+  ['zh', nativeCopyZh],
+] as const;
 
 /** Each published web per-locale copy door beside the language it states. */
 const WEB_LOCALE_COPY_DOORS = [
@@ -1042,6 +1077,47 @@ describe('the web copy doors', () => {
     expect(unexpectedNames([...WEB_LOCALE_COPY_EXPORTS, 'slug'], WEB_LOCALE_COPY_EXPORTS)).toEqual([
       'slug',
     ]);
+  });
+});
+
+describe('the native copy doors', () => {
+  it.each(NATIVE_LOCALE_COPY_DOORS)(
+    '%s publishes exactly the one runtime name',
+    (_locale, door) => {
+      expect(Object.keys(door).sort()).toEqual([...NATIVE_LOCALE_COPY_EXPORTS]);
+    },
+  );
+
+  it('answers one catalogue per locale, the same object each spelling returns', () => {
+    const projector = () => undefined;
+    for (const [locale, door] of NATIVE_LOCALE_COPY_DOORS) {
+      expect(door.hostCopy(), locale).toBe(nativeCopyDoor.hostCopy(locale));
+      expect(door.hostCopy(), `${locale} is a singleton`).toBe(door.hostCopy());
+      expect(door.hostCopy(projector), `${locale} projected`).toBe(
+        nativeCopyDoor.hostCopy(locale, projector),
+      );
+    }
+  });
+
+  it('publishes the catalogue and its reason types on every locale door', () => {
+    expectTypeOf<nativeCopyEn.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyEs.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyPt.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyFr.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyAr.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyDe.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyIt.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyRu.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyZh.HostCopy>().toEqualTypeOf<NativeHostCopy>();
+    expectTypeOf<nativeCopyDe.BufferParams>().toEqualTypeOf<NativeBufferParams>();
+    expectTypeOf<nativeCopyDe.ExtraBufferReason>().toEqualTypeOf<NativeExtraBufferReason>();
+    expectTypeOf<nativeCopyDe.HostCopyLocale>().toEqualTypeOf<NativeHostCopyLocale>();
+  });
+
+  it('planted extra export: a helper added to a native copy door is reported by name', () => {
+    expect(
+      unexpectedNames([...NATIVE_LOCALE_COPY_EXPORTS, 'slug'], NATIVE_LOCALE_COPY_EXPORTS),
+    ).toEqual(['slug']);
   });
 });
 

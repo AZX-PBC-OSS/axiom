@@ -21,7 +21,6 @@ const COPY_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as c
 /** The package-relative entries `moduleGraphOf` reads from the built package. */
 const AGGREGATE_ENTRY = 'dist/copy.js';
 const MECHANICS_ENTRY = 'dist/copy/mechanics.js';
-
 function doorEntry(locale: (typeof COPY_LOCALES)[number]): string {
   return `dist/copy/${locale}.js`;
 }
@@ -96,6 +95,109 @@ describe('the aggregate copy door', () => {
     expect(modules).toContain('packages/react/dist/copy.js');
     expect(localeModulesIn(modules).toSorted(), 'every language table').toEqual(
       COPY_LOCALES.map(localeTable).toSorted(),
+    );
+  });
+});
+
+/**
+ * The React Native copy doors, read the same way.
+ *
+ * A device host that already knows its language imports `@azx-pbc/axiom-native/copy/<locale>`,
+ * and Metro instantiates every module that door reaches. The aggregate exists for a host that
+ * resolves its language at runtime; a single-locale door that reached it would carry the other
+ * eight languages on the device, which is the cost this door exists to avoid.
+ */
+const NATIVE_PACKAGE = path.join('packages', 'native');
+
+function nativeDoorEntry(locale: (typeof COPY_LOCALES)[number]): string {
+  return `dist/copy/${locale}.js`;
+}
+
+function nativeLocaleModule(locale: (typeof COPY_LOCALES)[number]): string {
+  return `packages/native/dist/copy/${locale}.js`;
+}
+
+const NATIVE_CLOSURES = new Map<string, Promise<readonly string[]>>();
+
+/** The repository-relative modules one built native entry reaches, sorted. */
+function nativeClosureOf(entry: string): Promise<readonly string[]> {
+  const cached = NATIVE_CLOSURES.get(entry);
+  if (cached !== undefined) return cached;
+  const pending = moduleGraphOf(REPOSITORY_ROOT, NATIVE_PACKAGE, entry).then((modules) =>
+    modules.map((file) => path.relative(REPOSITORY_ROOT, file)),
+  );
+  NATIVE_CLOSURES.set(entry, pending);
+  return pending;
+}
+
+/** The native per-locale modules a closure reaches. */
+function nativeLocaleModulesIn(modules: readonly string[]): readonly string[] {
+  return modules.filter((module) =>
+    COPY_LOCALES.some((locale) => module === nativeLocaleModule(locale)),
+  );
+}
+
+describe('a single-locale native copy door', () => {
+  it.each(COPY_LOCALES)('%s reaches its own language and no sibling', async (locale) => {
+    const modules = await nativeClosureOf(nativeDoorEntry(locale));
+
+    expect(modules, `${locale} reaches its own door`).toContain(nativeLocaleModule(locale));
+    expect(modules, `${locale} shared sentences`).toContain(localeTable(locale));
+    expect(nativeLocaleModulesIn(modules), `${locale} reaches another language`).toEqual([
+      nativeLocaleModule(locale),
+    ]);
+    expect(localeModulesIn(modules), `${locale} reaches another language table`).toEqual([
+      localeTable(locale),
+    ]);
+  });
+
+  it.each(COPY_LOCALES)('%s reaches neither aggregate door', async (locale) => {
+    const modules = await nativeClosureOf(nativeDoorEntry(locale));
+    expect(modules).not.toContain('packages/native/dist/copy.js');
+    expect(modules).not.toContain('packages/react/dist/copy.js');
+  });
+
+  it('carries the one catalogue engine and the locale-free mechanics', async () => {
+    const modules = await nativeClosureOf(nativeDoorEntry('de'));
+    expect(modules).toContain('packages/native/dist/copy/core.js');
+    expect(modules).toContain('packages/native/dist/copy/display.js');
+    expect(modules).toContain('packages/native/dist/copy/media.js');
+    expect(modules).toContain('packages/react/dist/copy/mechanics.js');
+    // The renderer's own context and catalogue dispatcher are the aggregate's, not a door's.
+    expect(modules).not.toContain('packages/native/dist/copy/context.js');
+    expect(modules).not.toContain('packages/native/dist/copy/catalogue.js');
+  });
+});
+
+describe('the aggregate native copy door', () => {
+  it('reaches every language exactly once', async () => {
+    const modules = await nativeClosureOf('dist/copy.js');
+
+    expect(modules).toContain('packages/native/dist/copy.js');
+    expect(nativeLocaleModulesIn(modules).toSorted(), 'every native language module').toEqual(
+      COPY_LOCALES.map(nativeLocaleModule).toSorted(),
+    );
+    expect(localeModulesIn(modules).toSorted(), 'every language table').toEqual(
+      COPY_LOCALES.map(localeTable).toSorted(),
+    );
+  });
+});
+
+/**
+ * The renderer's root, which the Native documentation describes as a nine-locale bundle.
+ *
+ * The root's `useHostCopy` auto-localizes an omitted provider from `LocaleContext`, so it reads
+ * the dispatcher and reaches every language. That is the documented closure, not a defect: the
+ * one-language promise belongs to the per-locale copy door, and a change here is a change to the
+ * published statement beside it.
+ */
+describe('the native renderer root', () => {
+  it('reaches the nine-locale aggregate its closure note states', async () => {
+    const modules = await nativeClosureOf('dist/index.js');
+
+    expect(modules).toContain('packages/native/dist/copy.js');
+    expect(nativeLocaleModulesIn(modules).toSorted(), 'every native language module').toEqual(
+      COPY_LOCALES.map(nativeLocaleModule).toSorted(),
     );
   });
 });

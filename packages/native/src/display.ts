@@ -1,7 +1,8 @@
+import { useContext } from 'react';
 import { useOptionalFormValueDisplay } from '@azx-pbc/axiom-react';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
 import { isTimeslotValue } from '@azx-pbc/axiom-runtime';
-import { useHostCopy } from './copy.js';
+import { HostCopyContext, useHostCopy } from './copy.js';
 
 /**
  * The display port the device paints a control's value or an offered option with.
@@ -9,7 +10,9 @@ import { useHostCopy } from './copy.js';
  * The provider's `valueDisplay` is the host's own formatter, so it answers first: a host that
  * states a zone-aware service label there must not also have to clone `HostCopyContext` to have it
  * honoured. `HostCopy.display` is the same host's catalogue and answers next, so a value the port
- * does not format still reads in the host's locale rather than as its canonical spelling.
+ * does not format still reads in the host's locale rather than as its canonical spelling. When the
+ * provider formatter is the explicit base catalogue's own `display`, its projected catalogue
+ * answers instead; otherwise that unprojected port would win before the projection could run.
  *
  * The port is read optionally because this hook also paints a host-built readout through the public
  * `LayoutTree`, which need not sit inside a form session. There the catalogue answers alone rather
@@ -22,12 +25,14 @@ import { useHostCopy } from './copy.js';
  */
 export function useHostValueDisplay(): ValueDisplay {
   const formDisplay = useOptionalFormValueDisplay();
+  const provided = useContext(HostCopyContext);
   const copy = useHostCopy();
+  const isBaseCopyDisplay = formDisplay === provided.display && copy !== provided;
   return (value, primitive, itemPrimitive) => {
     const displayPrimitive = primitive ?? (isTimeslotValue(value) ? 'timeslot' : undefined);
-    return (
-      formDisplay?.(value, displayPrimitive, itemPrimitive) ??
-      copy.display(value, displayPrimitive, itemPrimitive)
-    );
+    const formText = isBaseCopyDisplay
+      ? undefined
+      : formDisplay?.(value, displayPrimitive, itemPrimitive);
+    return formText ?? copy.display(value, displayPrimitive, itemPrimitive);
   };
 }

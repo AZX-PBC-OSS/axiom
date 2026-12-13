@@ -174,6 +174,25 @@ const checks = [
     ignore: ['react-native'],
   },
   { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '46 kB' },
+  // The per-locale copy doors: a host that knows its language carries that language's sentences
+  // and marks plus the one catalogue engine, never the eight languages it does not render.
+  //
+  // Each door is measured at 16.9-19.1 kB gzip, and a door cannot be much smaller: it composes
+  // the React package's one-language shared catalogue (`react-copy-de` alone measures 6.88 kB
+  // gzip), the renderer's value and timeslot helpers, and the runtime's CLDR cardinal registry
+  // that plural selection reads, before any of this package's words arrive. This ceiling is the
+  // heaviest language (Russian, 19.13 kB) plus a 1 kB growth allowance, rounded up. The sibling
+  // leak these lines guard against is held exactly by the `moduleGraphOf` closure cases in
+  // `test/copy-entry-split.test.ts`; the byte ceiling guards machinery growth and a tenth locale.
+  { name: 'native-copy-en', path: 'packages/native/dist/copy/en.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-es', path: 'packages/native/dist/copy/es.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-pt', path: 'packages/native/dist/copy/pt.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-fr', path: 'packages/native/dist/copy/fr.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-ar', path: 'packages/native/dist/copy/ar.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-de', path: 'packages/native/dist/copy/de.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-it', path: 'packages/native/dist/copy/it.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-ru', path: 'packages/native/dist/copy/ru.js', gzip: true, limit: '21 kB' },
+  { name: 'native-copy-zh', path: 'packages/native/dist/copy/zh.js', gzip: true, limit: '21 kB' },
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',

@@ -42,7 +42,7 @@ Each package in detail:
 - **`@azx-pbc/axiom-builder`:** Headless authoring store for editing, previewing, and diffing schemas. Depends on `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-runtime`; has no React or UI dependency, so Node services and tests can drive it directly.
 - **`@azx-pbc/axiom-react`:** Headless React 19 bindings. Depends only on `@azx-pbc/axiom-runtime` and peer `react@^19`.
 - **`@azx-pbc/axiom-web`:** Default web renderer. Depends on `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `react`/`react-dom` peers. Does not depend on the compiler, native renderer, or authoring packages. (The earlier working name `@azx-pbc/axiom-ui` was never published.)
-- **`@azx-pbc/axiom-native`:** Default React Native renderer (mobile L3). Depends on `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `react`/`react-native` (`>=0.78.0`, optional `expo >=53.0.0`) peers. Publishes `./copy` and `./projection` subpath exports with `sideEffects: false`, zero CSS, and no `react-dom`, web renderer, compiler, or authoring dependencies.
+- **`@azx-pbc/axiom-native`:** Default React Native renderer (mobile L3). Depends on `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `react`/`react-native` (`>=0.78.0`, optional `expo >=53.0.0`) peers. Publishes `./copy`, `./copy/<locale>`, and `./projection` subpath exports with `sideEffects: false`, zero CSS, and no `react-dom`, web renderer, compiler, or authoring dependencies.
 - **`@azx-pbc/axiom-form-builder`:** Authoring UI surfaces (rule editor and reference picker). Depends on `@azx-pbc/axiom-builder`, `@azx-pbc/axiom-compiler`, `@azx-pbc/axiom-runtime`, and peer `react`. Leaves the outer editor shell (tray, canvas, inspector rail) to your app's own design system.
 - **`@azx-pbc/axiom`:** Convenience umbrella re-exporting `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime`. Does not depend on `@azx-pbc/axiom-web`, the compiler, or authoring packages, so importing it never pulls build-time code into browser bundles.
 
@@ -143,7 +143,7 @@ export const Page = ({ compiled, record }: { compiled: CompiledSchema; record: W
 
 **Best for:** Apps that want Axiom's built-in controls, CSS tokens, and theming while controlling page composition and surrounding chrome.
 
-**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, and `./format` subpath exports, every built-in control, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./projection`, responsive breakpoints, and a JS `NativeTheme` object.
+**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, and `./format` subpath exports, every built-in control, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./copy/<locale>`, `./projection`, responsive breakpoints, and a JS `NativeTheme` object.
 
 **Out of scope:** Compilation, server evaluation, persistence, and routing. Renders the form body while your app owns navigation and submit actions.
 
