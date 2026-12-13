@@ -289,11 +289,52 @@ import { WALKING_SKELETON_BUILTINS } from '@azx-pbc/axiom-runtime/docs';
 import { compile, parseScenarioCsv, parseScenarioSuite, runScenarioSuite, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import type { CompileResult, ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { FormProvider, getInputHints, useField } from '@azx-pbc/axiom-react';
+import {
+  COPY_LOCALES as sharedCopyLocales,
+  resolveCopyLocale as resolveSharedCopyLocale,
+} from '@azx-pbc/axiom-react/copy/mechanics';
+import type { CopyLocale } from '@azx-pbc/axiom-react/copy/mechanics';
+import type { SharedFormCopy } from '@azx-pbc/axiom-react/copy/en';
+import * as reactCopyAr from '@azx-pbc/axiom-react/copy/ar';
+import * as reactCopyDe from '@azx-pbc/axiom-react/copy/de';
+import * as reactCopyEn from '@azx-pbc/axiom-react/copy/en';
+import * as reactCopyEs from '@azx-pbc/axiom-react/copy/es';
+import * as reactCopyFr from '@azx-pbc/axiom-react/copy/fr';
+import * as reactCopyIt from '@azx-pbc/axiom-react/copy/it';
+import * as reactCopyPt from '@azx-pbc/axiom-react/copy/pt';
+import * as reactCopyRu from '@azx-pbc/axiom-react/copy/ru';
+import * as reactCopyZh from '@azx-pbc/axiom-react/copy/zh';
 import { compilePreview, createAuthoringStore, createEmptySchema, translationGaps } from '@azx-pbc/axiom-builder';
 import type { AuthoringCommand, AuthoringDocument, PreviewCompileResult } from '@azx-pbc/axiom-builder';
 import { RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import {
+  FORM_COPY_LOCALES,
+  FormCopyContext,
+  useFormCopy,
+  useHostCopy,
+} from '@azx-pbc/axiom-web/copy';
+import type { FormCopy, FormCopyLocale } from '@azx-pbc/axiom-web/copy';
+import * as webCopyAr from '@azx-pbc/axiom-web/copy/ar';
+import * as webCopyDe from '@azx-pbc/axiom-web/copy/de';
+import * as webCopyEn from '@azx-pbc/axiom-web/copy/en';
+import * as webCopyEs from '@azx-pbc/axiom-web/copy/es';
+import * as webCopyFr from '@azx-pbc/axiom-web/copy/fr';
+import * as webCopyIt from '@azx-pbc/axiom-web/copy/it';
+import * as webCopyPt from '@azx-pbc/axiom-web/copy/pt';
+import * as webCopyRu from '@azx-pbc/axiom-web/copy/ru';
+import * as webCopyZh from '@azx-pbc/axiom-web/copy/zh';
 import { RenderedForm as NativeRenderedForm, theme as nativeTheme } from '@azx-pbc/axiom-native';
 import { hostCopy as nativeHostCopy } from '@azx-pbc/axiom-native/copy';
+import type { HostCopy, HostCopyLocale } from '@azx-pbc/axiom-native/copy';
+import * as nativeCopyAr from '@azx-pbc/axiom-native/copy/ar';
+import * as nativeCopyDe from '@azx-pbc/axiom-native/copy/de';
+import * as nativeCopyEn from '@azx-pbc/axiom-native/copy/en';
+import * as nativeCopyEs from '@azx-pbc/axiom-native/copy/es';
+import * as nativeCopyFr from '@azx-pbc/axiom-native/copy/fr';
+import * as nativeCopyIt from '@azx-pbc/axiom-native/copy/it';
+import * as nativeCopyPt from '@azx-pbc/axiom-native/copy/pt';
+import * as nativeCopyRu from '@azx-pbc/axiom-native/copy/ru';
+import * as nativeCopyZh from '@azx-pbc/axiom-native/copy/zh';
 import { toNativeProps } from '@azx-pbc/axiom-native/projection';
 import { RULE_TEMPLATES, RuleBuilder } from '@azx-pbc/axiom-form-builder';
 import { evaluate as composedEvaluate } from '@azx-pbc/axiom';
@@ -330,11 +371,86 @@ export function consume(
   };
 }
 
+/**
+ * Every per-locale copy door, bound the way its package's README states it.
+ *
+ * One entry per published door, keyed by locale, so a tarball whose manifest names a door the
+ * declarations cannot resolve fails this compile rather than a host's first build. The composed
+ * web catalogue and its region table exercise the two remaining members of the web doors.
+ */
+const perLocaleCopyDoors: {
+  readonly react: Readonly<Record<CopyLocale, SharedFormCopy>>;
+  readonly web: Readonly<Record<FormCopyLocale, FormCopy>>;
+  readonly webComposed: Readonly<Record<FormCopyLocale, FormCopy>>;
+  readonly webCountryNames: Readonly<
+    Record<FormCopyLocale, Readonly<Record<string, string>>>
+  >;
+  readonly native: Readonly<Record<HostCopyLocale, HostCopy>>;
+} = {
+  react: {
+    ar: reactCopyAr.sharedFormCopy(),
+    de: reactCopyDe.sharedFormCopy(),
+    en: reactCopyEn.sharedFormCopy(),
+    es: reactCopyEs.sharedFormCopy(),
+    fr: reactCopyFr.sharedFormCopy(),
+    it: reactCopyIt.sharedFormCopy(),
+    pt: reactCopyPt.sharedFormCopy(),
+    ru: reactCopyRu.sharedFormCopy(),
+    zh: reactCopyZh.sharedFormCopy(),
+  },
+  web: {
+    ar: webCopyAr.formCopy(),
+    de: webCopyDe.formCopy(),
+    en: webCopyEn.formCopy(),
+    es: webCopyEs.formCopy(),
+    fr: webCopyFr.formCopy(),
+    it: webCopyIt.formCopy(),
+    pt: webCopyPt.formCopy(),
+    ru: webCopyRu.formCopy(),
+    zh: webCopyZh.formCopy(),
+  },
+  webComposed: {
+    ar: webCopyAr.createFormCopy(),
+    de: webCopyDe.createFormCopy(),
+    en: webCopyEn.createFormCopy(),
+    es: webCopyEs.createFormCopy(),
+    fr: webCopyFr.createFormCopy(),
+    it: webCopyIt.createFormCopy(),
+    pt: webCopyPt.createFormCopy(),
+    ru: webCopyRu.createFormCopy(),
+    zh: webCopyZh.createFormCopy(),
+  },
+  webCountryNames: {
+    ar: webCopyAr.countryNames,
+    de: webCopyDe.countryNames,
+    en: webCopyEn.countryNames,
+    es: webCopyEs.countryNames,
+    fr: webCopyFr.countryNames,
+    it: webCopyIt.countryNames,
+    pt: webCopyPt.countryNames,
+    ru: webCopyRu.countryNames,
+    zh: webCopyZh.countryNames,
+  },
+  native: {
+    ar: nativeCopyAr.hostCopy(),
+    de: nativeCopyDe.hostCopy(),
+    en: nativeCopyEn.hostCopy(),
+    es: nativeCopyEs.hostCopy(),
+    fr: nativeCopyFr.hostCopy(),
+    it: nativeCopyIt.hostCopy(),
+    pt: nativeCopyPt.hostCopy(),
+    ru: nativeCopyRu.hostCopy(),
+    zh: nativeCopyZh.hostCopy(),
+  },
+};
+
 void [
   admitOfflineArtifact, MemoryLookupStore, formatMessage, cardinalCategories('en'),
   WALKING_SKELETON_BUILTINS, parseScenarioSuite, parseScenarioCsv, FormProvider, getInputHints,
   useField, translationGaps, RenderedForm, formCopy, NativeRenderedForm, nativeTheme,
   nativeHostCopy, toNativeProps, RULE_TEMPLATES, RuleBuilder, composedEvaluate,
+  perLocaleCopyDoors, sharedCopyLocales, resolveSharedCopyLocale('pt-BR'), FORM_COPY_LOCALES,
+  FormCopyContext, useFormCopy, useHostCopy,
 ];
 `;
 

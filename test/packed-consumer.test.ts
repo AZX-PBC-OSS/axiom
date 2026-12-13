@@ -30,6 +30,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CONSUMER_PARENT = join(ROOT, 'examples', 'web');
 
+/** The per-locale copy doors every renderer publishes, one entry per language. */
+const COPY_DOOR_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
+
 /**
  * A hang guard for the child `pnpm pack`, `npm` and `tsc` processes, never a latency budget.
  *
@@ -83,9 +86,14 @@ function install(name: string, tarball: string): void {
 
 /** One workspace package's dependency, linked from the workspace install into the consumer. */
 function linkDependency(from: string, name: string): void {
-  // An earlier case in this file may already have linked it; the consumer is one install.
-  if (!existsSync(from) || existsSync(join(packed.dir, 'node_modules', name))) return;
   const to = join(packed.dir, 'node_modules', name);
+  // An earlier case in this file may already have linked it; the consumer is one install.
+  if (existsSync(to)) return;
+  // A missing source is a broken owner path, never a skip: a silently absent link once let a
+  // `skipLibCheck: true` case pass with unresolved declaration imports. Fail here, by name.
+  if (!existsSync(from)) {
+    throw new Error(`no install owns ${name} at ${from}; the link source moved or was pruned`);
+  }
   mkdirSync(dirname(to), { recursive: true });
   symlinkSync(realpathSync(from), to, 'dir');
 }
@@ -200,12 +208,7 @@ describe('the packed consumer', () => {
       ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
     ] as const) {
       for (const dependency of dependencies) {
-        const source = join(ROOT, 'packages', from, 'node_modules', dependency);
-        if (!existsSync(source)) continue;
-        const target = join(packed.dir, 'node_modules', dependency);
-        if (existsSync(target)) continue;
-        mkdirSync(dirname(target), { recursive: true });
-        symlinkSync(realpathSync(source), target, 'dir');
+        linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
       }
     }
 
@@ -398,8 +401,9 @@ describe('the packed consumer', () => {
       join(ROOT, 'packages', 'web', 'node_modules', 'react-day-picker'),
       'react-day-picker',
     );
-    linkDependency(join(ROOT, 'node_modules', 'date-fns'), 'date-fns');
-    linkDependency(join(ROOT, 'node_modules', '@date-fns', 'tz'), '@date-fns/tz');
+    // The catalogue's declarations type their calendar member through `date-fns`, which the web
+    // package's own install owns; the root has no copy for a link to reach.
+    linkDependency(join(ROOT, 'packages', 'web', 'node_modules', 'date-fns'), 'date-fns');
 
     writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
     writeFileSync(
@@ -447,6 +451,103 @@ describe('the packed consumer', () => {
       );
     }
     expect(reported).toBe('');
+  }, 120_000);
+
+  it('ships every per-locale copy door and typechecks it under nodenext and bundler', () => {
+    const reactTarball = tarballOf('react');
+    const webTarball = tarballOf('web');
+    const reactListing = execFileSync('tar', ['-tzf', reactTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    const webListing = execFileSync('tar', ['-tzf', webTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(reactListing).toContain('package/dist/copy/mechanics.d.ts');
+    expect(webListing).toContain('package/dist/copy.d.ts');
+    for (const locale of COPY_DOOR_LOCALES) {
+      expect(reactListing, `${locale} declaration in the react tarball`).toContain(
+        `package/dist/copy/${locale}.d.ts`,
+      );
+      expect(webListing, `${locale} declaration in the web tarball`).toContain(
+        `package/dist/copy/${locale}.d.ts`,
+      );
+    }
+
+    install('axiom-runtime', tarballOf('runtime'));
+    install('axiom-react', reactTarball);
+    install('axiom-web', webTarball);
+    for (const dependency of ['@noble/hashes', 'decimal.js', 'make-plural']) {
+      linkDependency(join(ROOT, 'packages', 'runtime', 'node_modules', dependency), dependency);
+    }
+    linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
+    linkDependency(
+      join(ROOT, 'examples', 'web', 'node_modules', '@types', 'react'),
+      '@types/react',
+    );
+    // The web catalogue's declarations type their calendar member through `date-fns`, which the
+    // web package's own install owns: this link is what makes `date-fns/locale` resolvable for a
+    // consumer whose tsconfig checks the declaration files it reaches (`skipLibCheck: false`).
+    linkDependency(join(ROOT, 'packages', 'web', 'node_modules', 'date-fns'), 'date-fns');
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(join(packed.dir, 'consumer-copy-doors.ts'), COPY_DOORS_CONSUMER, 'utf8');
+
+    // Two projects over the same consumer file: the doors must resolve through the exports map
+    // under the resolution a Node host sees (`nodenext`) and the one a bundler host sees
+    // (`preserve` implies bundler resolution for this compiler).
+    const project = (name: string, module: string, resolution: string): string => {
+      const file = join(packed.dir, name);
+      writeFileSync(
+        file,
+        JSON.stringify(
+          {
+            compilerOptions: {
+              strict: true,
+              noUncheckedIndexedAccess: true,
+              exactOptionalPropertyTypes: true,
+              noImplicitOverride: true,
+              noPropertyAccessFromIndexSignature: true,
+              verbatimModuleSyntax: true,
+              module,
+              moduleResolution: resolution,
+              target: 'es2023',
+              lib: ['es2023'],
+              types: [],
+              noEmit: true,
+              skipLibCheck: false,
+            },
+            include: ['consumer-copy-doors.ts'],
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+      return file;
+    };
+
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    for (const [name, module, resolution] of [
+      ['tsconfig.json', 'nodenext', 'nodenext'],
+      ['tsconfig.copy-doors-bundler.json', 'preserve', 'bundler'],
+    ] as const) {
+      try {
+        const reported = execFileSync(tsc, ['-p', project(name, module, resolution)], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          stdio: 'pipe',
+          timeout: HANG_GUARD_MS,
+        });
+        expect(reported, `${resolution} reported diagnostics`).toBe('');
+      } catch (error) {
+        const failure = error as { readonly stdout?: string; readonly stderr?: string };
+        throw new Error(
+          `tsc refused the packed copy-door consumer under ${resolution}:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+        );
+      }
+    }
   }, 120_000);
 
   it('packs one lockstep version and resolves every public entry door', () => {
@@ -1407,4 +1508,162 @@ import {
 } from '@azx-pbc/axiom-form-builder';
 
 export const REMOVED = [FormBuilder, FormCanvas, FieldPalette, FieldInspector];
+`;
+
+/**
+ * A consumer of the per-locale copy doors: one import per new door, every value export bound
+ * and every exported type named.
+ *
+ * It is never executed: `tsc` is the proof, under the resolution each tsconfig states. The
+ * records are keyed by the doors' own locale unions, so a door a package names in its manifest
+ * but cannot resolve, or a record that misses one language, fails the compile rather than a
+ * host's first build.
+ */
+const COPY_DOORS_CONSUMER = `
+import * as reactAr from '@azx-pbc/axiom-react/copy/ar';
+import * as reactDe from '@azx-pbc/axiom-react/copy/de';
+import * as reactEn from '@azx-pbc/axiom-react/copy/en';
+import * as reactEs from '@azx-pbc/axiom-react/copy/es';
+import * as reactFr from '@azx-pbc/axiom-react/copy/fr';
+import * as reactIt from '@azx-pbc/axiom-react/copy/it';
+import * as reactPt from '@azx-pbc/axiom-react/copy/pt';
+import * as reactRu from '@azx-pbc/axiom-react/copy/ru';
+import * as reactZh from '@azx-pbc/axiom-react/copy/zh';
+import {
+  COPY_LOCALES,
+  countForm,
+  countedText,
+  resolveCopyLocale,
+} from '@azx-pbc/axiom-react/copy/mechanics';
+import type { CopyLocale, PluralForms } from '@azx-pbc/axiom-react/copy/mechanics';
+import type {
+  BufferParams,
+  MediaConstraint,
+  MediaConstraintFormatters,
+  RestatedBufferReason,
+  SharedFormCopy,
+} from '@azx-pbc/axiom-react/copy/en';
+import {
+  FORM_COPY_LOCALES,
+  FormCopyContext,
+  formCopy,
+  useFormCopy,
+  useHostCopy,
+} from '@azx-pbc/axiom-web/copy';
+import type { FormCopy, FormCopyLocale, HostCopy } from '@azx-pbc/axiom-web/copy';
+import * as webAr from '@azx-pbc/axiom-web/copy/ar';
+import * as webDe from '@azx-pbc/axiom-web/copy/de';
+import * as webEn from '@azx-pbc/axiom-web/copy/en';
+import * as webEs from '@azx-pbc/axiom-web/copy/es';
+import * as webFr from '@azx-pbc/axiom-web/copy/fr';
+import * as webIt from '@azx-pbc/axiom-web/copy/it';
+import * as webPt from '@azx-pbc/axiom-web/copy/pt';
+import * as webRu from '@azx-pbc/axiom-web/copy/ru';
+import * as webZh from '@azx-pbc/axiom-web/copy/zh';
+
+// The React sentence doors: every locale door binds the same three values, so each record is
+// keyed by the mechanics door's own locale union and a missing door fails the compile.
+const reactShared: Readonly<Record<CopyLocale, SharedFormCopy>> = {
+  ar: reactAr.sharedFormCopy(),
+  de: reactDe.sharedFormCopy(),
+  en: reactEn.sharedFormCopy(),
+  es: reactEs.sharedFormCopy(),
+  fr: reactFr.sharedFormCopy(),
+  it: reactIt.sharedFormCopy(),
+  pt: reactPt.sharedFormCopy(),
+  ru: reactRu.sharedFormCopy(),
+  zh: reactZh.sharedFormCopy(),
+};
+
+const reactSigned: Readonly<Record<CopyLocale, string>> = {
+  ar: reactAr.signedTimeText('2026-12-12T00:00:00Z'),
+  de: reactDe.signedTimeText('2026-12-12T00:00:00Z'),
+  en: reactEn.signedTimeText('2026-12-12T00:00:00Z'),
+  es: reactEs.signedTimeText('2026-12-12T00:00:00Z'),
+  fr: reactFr.signedTimeText('2026-12-12T00:00:00Z'),
+  it: reactIt.signedTimeText('2026-12-12T00:00:00Z'),
+  pt: reactPt.signedTimeText('2026-12-12T00:00:00Z'),
+  ru: reactRu.signedTimeText('2026-12-12T00:00:00Z'),
+  zh: reactZh.signedTimeText('2026-12-12T00:00:00Z'),
+};
+
+const formatters: MediaConstraintFormatters = {
+  formatBytes: (bytes) => String(bytes) + ' B',
+  mediaTypeName: (_locale, mediaType) => mediaType,
+  mediaTypePlural: (_locale, mediaType) => mediaType,
+  mediaTypeSeparator: () => ' or ',
+};
+const reactMedia: Readonly<Record<CopyLocale, MediaConstraint>> = {
+  ar: reactAr.createMediaConstraint(formatters),
+  de: reactDe.createMediaConstraint(formatters),
+  en: reactEn.createMediaConstraint(formatters),
+  es: reactEs.createMediaConstraint(formatters),
+  fr: reactFr.createMediaConstraint(formatters),
+  it: reactIt.createMediaConstraint(formatters),
+  pt: reactPt.createMediaConstraint(formatters),
+  ru: reactRu.createMediaConstraint(formatters),
+  zh: reactZh.createMediaConstraint(formatters),
+};
+
+// The web catalogue doors: the shipped singleton, a fresh composed catalogue and the region
+// table each door carries, bound under the aggregate door's own locale union.
+const webShipped: Readonly<Record<FormCopyLocale, FormCopy>> = {
+  ar: webAr.formCopy(),
+  de: webDe.formCopy(),
+  en: webEn.formCopy(),
+  es: webEs.formCopy(),
+  fr: webFr.formCopy(),
+  it: webIt.formCopy(),
+  pt: webPt.formCopy(),
+  ru: webRu.formCopy(),
+  zh: webZh.formCopy(),
+};
+
+const webComposed: Readonly<Record<FormCopyLocale, FormCopy>> = {
+  ar: webAr.createFormCopy(),
+  de: webDe.createFormCopy(),
+  en: webEn.createFormCopy(),
+  es: webEs.createFormCopy(),
+  fr: webFr.createFormCopy(),
+  it: webIt.createFormCopy(),
+  pt: webPt.createFormCopy(),
+  ru: webRu.createFormCopy(),
+  zh: webZh.createFormCopy(),
+};
+
+const webRegions: Readonly<Record<FormCopyLocale, Readonly<Record<string, string>>>> = {
+  ar: webAr.countryNames,
+  de: webDe.countryNames,
+  en: webEn.countryNames,
+  es: webEs.countryNames,
+  fr: webFr.countryNames,
+  it: webIt.countryNames,
+  pt: webPt.countryNames,
+  ru: webRu.countryNames,
+  zh: webZh.countryNames,
+};
+
+// The aggregate web door and the mechanics door: the same bindings a single-locale host reads,
+// plus the hooks the context door serves.
+const webAggregate: FormCopy = formCopy();
+const aggregateLocales: readonly FormCopyLocale[] = FORM_COPY_LOCALES;
+const copyContext: typeof FormCopyContext = FormCopyContext;
+const mechanicsLocales: readonly CopyLocale[] = COPY_LOCALES;
+const resolved: CopyLocale | undefined = resolveCopyLocale('pt-BR');
+const counted: string = countForm('en', 2, { one: '1 item', other: '2 items' });
+const countedNoun: string = countedText('en', 2, { one: 'page', other: 'pages' });
+const doorTypes: readonly [BufferParams, RestatedBufferReason, PluralForms] = [
+  { scale_exceeded: 2 },
+  'buffer.quantity.scale_exceeded',
+  { one: 'item', other: 'items' },
+];
+
+export function consumeCopyHooks(): { readonly form: FormCopy; readonly host: HostCopy } {
+  return { form: useFormCopy(), host: useHostCopy() };
+}
+
+void [
+  reactShared, reactSigned, reactMedia, webShipped, webComposed, webRegions, webAggregate,
+  aggregateLocales, copyContext, mechanicsLocales, resolved, counted, countedNoun, doorTypes,
+];
 `;
