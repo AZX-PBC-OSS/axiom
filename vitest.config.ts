@@ -43,6 +43,10 @@ export default defineConfig({
     // (unlike `vmThreads`, where cross-realm `Object.prototype` breaks strict prototype checks).
     pool: 'threads',
     environment: 'node',
+    // jsdom implements no layout, and a component that measures what it draws throws while doing
+    // so in a file that never touched a layout helper. The three missing methods are installed
+    // once per realm here rather than per suite; in a `node` environment the file is a no-op.
+    setupFiles: ['./test/support/jsdom-layout.setup.ts'],
     restoreMocks: true,
     // `restoreMocks` only covers spies. A `vi.stubGlobal` or `vi.stubEnv` a case forgets is a
     // leak the next case inherits; these two undo both after every case, so the leak fails
