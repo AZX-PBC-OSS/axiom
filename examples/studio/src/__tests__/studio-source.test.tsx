@@ -2,6 +2,7 @@
 import { createEmptySchema, serializeDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { schemaDiagnosticRepair } from '@azx-pbc/axiom-compiler';
+import { undo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,8 +32,8 @@ import { restoreProperty } from '../../../../test/support/properties.js';
  * so "unchanged" means the document the store would publish, not merely a field count.
  *
  * Presentation is asserted as what an author sees: the editor's text, the format control that
- * re-spells it, and the actions that hand it on. The editor is driven through its keyboard, so the
- * panel's own change handling is what a case exercises.
+ * re-spells it, and the actions that hand it on. The editor is driven through its own commands and
+ * paste events, so the panel's own change handling is what a case exercises.
  */
 
 afterEach(() => {
@@ -748,6 +749,33 @@ describe('the source panel', () => {
     expect(container.querySelector('[data-source-build-problems]')).toBeNull();
   });
 
+  it('replaces the whole document when the pasted text is empty', async () => {
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+    expect(sourceEditorText()).not.toBe('');
+
+    await replaceSourceEditorText('');
+
+    expect(sourceEditorText()).toBe('');
+    expect(document.activeElement).toBe(sourceEditorElement());
+    expect(status().getAttribute('data-source-status')).toBe('edited');
+  });
+
+  it('undoes a full-document paste back to the clean buffer', async () => {
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+    const original = sourceEditorText();
+    await replaceSourceEditorText(INVALID);
+    expect(status().getAttribute('data-source-status')).toBe('edited');
+
+    act(() => {
+      expect(undo(sourceEditorView())).toBe(true);
+    });
+
+    expect(sourceEditorText()).toBe(original);
+    expect(status().getAttribute('data-source-status')).toBe('idle');
+  });
+
   it('destroys the editor and removes its DOM when the panel unmounts', () => {
     const session = openDraft(VALID);
     const rendered = render(<Harness session={session} />);
@@ -759,5 +787,53 @@ describe('the source panel', () => {
     expect(destroy).toHaveBeenCalledOnce();
     expect(editorDom.isConnected).toBe(false);
     expect(rendered.container.querySelector('.cm-editor')).toBeNull();
+  });
+
+  it('measures a mounted source editor without errors before any text replacement runs', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+
+    await new Promise<void>((resolve) => {
+      globalThis.requestAnimationFrame(() => {
+        globalThis.requestAnimationFrame(() => resolve());
+      });
+    });
+
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('replaces the whole editor document without concatenating stale text when selection shifts in a queued task', async () => {
+    const session = openDraft(VALID);
+    render(<Harness session={session} />);
+    const replacement = JSON.stringify({ ...VALID, schemaId: 'atomic_replace' });
+    const timers: ReturnType<typeof globalThis.setTimeout>[] = [];
+
+    // The former keyboard path yielded through several macrotasks before pasting. This chain
+    // collapses the DOM selection in that window, as a deferred focus or observer callback does;
+    // an atomic replacement completes before the chain can run.
+    try {
+      timers.push(
+        globalThis.setTimeout(() => {
+          timers.push(
+            globalThis.setTimeout(() => {
+              timers.push(
+                globalThis.setTimeout(() => {
+                  globalThis.getSelection()?.collapse(sourceEditorElement(), 0);
+                }, 0),
+              );
+            }, 0),
+          );
+        }, 0),
+      );
+
+      await replaceSourceEditorText(replacement);
+    } finally {
+      for (const timer of timers) globalThis.clearTimeout(timer);
+    }
+
+    expect(sourceEditorText()).toBe(replacement);
+    expect(JSON.parse(sourceEditorText())).toMatchObject({ schemaId: 'atomic_replace' });
+    expect(status().getAttribute('data-source-status')).toBe('edited');
   });
 });

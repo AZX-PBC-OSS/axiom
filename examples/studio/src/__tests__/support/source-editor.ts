@@ -1,30 +1,16 @@
+import { selectAll } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import userEvent from '@testing-library/user-event';
 
 /**
  * Driving the source editor the way a person drives it.
  *
- * jsdom implements no layout, and CodeMirror measures the text it draws: without a range's
- * rectangles a mounted editor throws while measuring on the first input. The stubs below answer
- * with empty geometry, which is all jsdom can honestly say; every real measurement belongs to the
- * browser lane.
- *
  * Reading goes through `EditorView.findFromDOM`, the public way to reach the view a DOM node
  * belongs to, so a test reads the document the editor holds rather than a copy the panel keeps.
- * Writing goes through real keyboard events, so the panel's own change handling is what runs.
+ * Writing goes through the editor's own commands and a real paste event, so the panel's change
+ * handling is what runs. jsdom's missing layout prototypes are installed for every suite by
+ * `test/support/jsdom-layout.setup.ts`; nothing here patches the DOM.
  */
-
-let layoutInstalled = false;
-
-function installLayout(): void {
-  if (layoutInstalled) return;
-  layoutInstalled = true;
-  Range.prototype.getClientRects = () => Object.assign([], { item: (): null => null });
-  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
-  if (typeof Element.prototype.scrollIntoView !== 'function') {
-    Element.prototype.scrollIntoView = () => undefined;
-  }
-}
 
 /** The contenteditable textbox the source panel mounts. */
 export function sourceEditorElement(): HTMLElement {
@@ -45,12 +31,20 @@ export function sourceEditorText(): string {
   return sourceEditorView().state.doc.toString();
 }
 
-/** Replaces the editor's whole text, as a select-all and a paste does. */
+/**
+ * Replaces the editor's whole text, as a select-all and a paste does.
+ *
+ * The selection is set with the editor's own `selectAll` command rather than a synthesised
+ * `Control+a`: which command that key reaches is decided by CodeMirror from `navigator.platform`
+ * once, at module load, and that value belongs to the environment (jsdom 31 reports an empty
+ * platform, so the key happens to bind to `selectAll`; a Mac platform binds it to
+ * `cursorLineStart`). Selecting through the command depends on no environment-owned keymap, and
+ * pasting with no inter-key delay keeps both steps in one turn, so a task queued in between cannot
+ * collapse the DOM selection and turn the paste into an insert in front of the old document.
+ */
 export async function replaceSourceEditorText(text: string): Promise<void> {
-  installLayout();
-  const element = sourceEditorElement();
-  element.focus();
-  const user = userEvent.setup();
-  await user.keyboard('{Control>}a{/Control}');
-  await user.paste(text);
+  const view = sourceEditorView();
+  view.focus();
+  selectAll(view);
+  await userEvent.setup({ delay: null }).paste(text);
 }
