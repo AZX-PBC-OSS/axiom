@@ -8,8 +8,8 @@ import type { CompiledSchema, LookupTableDocument } from '@azx-pbc/axiom-runtime
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import type { ArtifactPin, DatasetPin } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SqliteOfflineStore } from '../offline/sqlite-store.js';
 
 /**
  * The 300-field offline path, timed from a cold SQLite read.
@@ -149,8 +149,7 @@ describe('a 300-field artifact, read cold and evaluated offline', () => {
   it('stays inside the field-device budget on this host', async () => {
     const file = path.join(scratchRoot, 'device.db');
     const seedDb = new DatabaseSync(file, { timeout: 5_000 });
-    const seed = new SqliteOfflineStore(seedDb);
-    seed.migrate();
+    const seed = await createSqliteOfflineStore(fromSyncSqlite(seedDb));
     expect(
       await seed.publish({
         artifact: ARTIFACT,
@@ -158,7 +157,7 @@ describe('a 300-field artifact, read cold and evaluated offline', () => {
         datasets: [BAND],
       }),
     ).toMatchObject({ kind: 'published' });
-    seedDb.close();
+    await seed.close();
 
     const samples: number[] = [];
     for (let sample = 0; sample < SAMPLES; sample += 1) {
@@ -166,8 +165,7 @@ describe('a 300-field artifact, read cold and evaluated offline', () => {
       // A new connection, and therefore a new SQLite statement cache: the read the device pays
       // after a process restart, not the one a warm store answered from memory.
       const db = new DatabaseSync(file, { timeout: 5_000 });
-      const store = new SqliteOfflineStore(db);
-      store.migrate();
+      const store = await createSqliteOfflineStore(fromSyncSqlite(db));
       const stored = await store.readArtifact(ARTIFACT_PIN);
       if (stored === undefined) throw new Error('the artifact was not stored');
       const datasets = await store.readDatasets(DATASET_PINS);
@@ -187,7 +185,7 @@ describe('a 300-field artifact, read cold and evaluated offline', () => {
       });
       expect(report.reportHash).toMatch(/^[0-9a-f]{64}$/);
       samples.push(Number(process.hrtime.bigint() - started) / 1e6);
-      db.close();
+      await store.close();
     }
 
     const p50 = percentile(samples, 0.5);

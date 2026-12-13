@@ -84,6 +84,7 @@ Both components take `fields` optionally. Omit it and each reads `useFormFields(
 - **Inline audio playback**: when you supply a preview URI through `HostActions.mediaSrc`, audio references (`audio/*`) render an inline `<audio controls>` player so recordings play back in place. A recording the browser cannot decode is replaced by the neutral type glyph and a link to the same URL, so a missing codec never leaves a silent control. A `media_ref[]` list keys its rows by the session's own row identity, so attaching or removing one file leaves the players of the others mounted and whatever was playing keeps playing. That also holds when the list holds the same reference twice and only one of them is removed.
 - **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically. `isTimeslotValue` is `@azx-pbc/axiom-runtime`'s canonical guard, re-exported rather than restated: it answers `true` only for a slot the wire would accept, so a host page offering an impossible civil date, a non-canonical instant, an empty or reversed range, an undeclared member, or a non-plain record offers nothing a reader can book.
 - **Formatting subpath (`@azx-pbc/axiom-web/format`)**: `resolveLocale`, `formatDecimal`, `formatMoney`, `formatCivilDate`, and digit policies backed by bundled locale tables with zero `Intl` calls.
+- **Offline storage subpath (`@azx-pbc/axiom-web/offline`)**: `openIndexedDbOfflineStore` returns a `ClosableOfflineStore` over the browser's IndexedDB for the `@azx-pbc/axiom-runtime/cache` contract: artifact and dataset pins, drafts, sealed reports, and a claim-safe submission queue. Pass the `IDBFactory` your host owns, so the door works in a tab, a worker, or a test. The module imports no React, renderer, stylesheet or locale table. See [Offline IndexedDB store](https://azx-pbc-oss.github.io/axiom/integration/offline-indexeddb/).
 - **Stylesheets**: `@azx-pbc/axiom-web/tokens.css` (CSS custom properties) and `@azx-pbc/axiom-web/styles.css` (component rules using `.ax-*` classes).
 
 ## Customizing controls and containers
@@ -121,7 +122,7 @@ For paginated option sources, controls render a load-more button (`FormCopy.load
 
 ## What your app owns
 
-`@azx-pbc/axiom-web` renders controls and formats values. Your application owns artifact and record storage, draft persistence, submission transport and retries, authentication and authorization, blob storage and file uploads, and signature verification services.
+`@azx-pbc/axiom-web` renders controls and formats values. Your application owns artifact distribution and record retention policy, submission transport and retries, authentication and authorization, blob storage and file uploads, signature verification services, and the choice of durable medium: the browser store ships on `./offline`, and the SQLite store for Expo devices and Node services ships on `@azx-pbc/axiom-runtime/offline-sqlite`.
 
 ## Links
 

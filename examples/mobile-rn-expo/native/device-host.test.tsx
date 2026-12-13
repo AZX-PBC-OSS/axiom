@@ -7,6 +7,7 @@ import type { OptionLoader, RenderControlNode, RenderTranslate } from '@azx-pbc/
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, FieldAccess, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import type { ClosableOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import {
   Control,
   HOST_COPY_LOCALES,
@@ -22,7 +23,6 @@ import { closableStore } from '../src/__tests__/closable-store';
 import type { ClosableStoreOverrides } from '../src/__tests__/closable-store';
 import { hostChrome } from '../src/host-chrome';
 import CacheScreen from '../src/offline/CacheScreen';
-import type { ClosableOfflineStore } from '../src/offline/store';
 import { availabilitySource } from '../src/options';
 import { admitFixture } from '../src/readiness';
 import type { AdmittedFixture } from '../src/readiness';

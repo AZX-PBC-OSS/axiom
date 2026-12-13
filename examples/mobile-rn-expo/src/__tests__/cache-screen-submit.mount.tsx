@@ -3,22 +3,24 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OptionItem } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import type {
+  ClosableOfflineStore,
   EnqueueOutcome,
   StoredDraft,
   StoredReport,
   StoredSubmission,
 } from '@azx-pbc/axiom-runtime/cache';
+import { createSqliteOfflineStore, fromExpoSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import type { ExpoSqliteDatabaseLike } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { hostCopy } from '@azx-pbc/axiom-native';
-import { wrapNodeSqliteForDeviceStore } from '../../../../test/offline/device-sqlite-adapter.js';
+import { withExpoSemantics } from '../../../../test/offline/expo-sqlite-semantics.js';
 import CacheScreen from '../offline/CacheScreen';
 import { draftIdOf } from '../offline/drafts';
-import { openMigratedStore, SqliteDeviceStore } from '../offline/store';
-import type { ClosableOfflineStore, DeviceSqliteDatabase } from '../offline/store';
+import { openDeviceStore } from '../offline/store';
 import { availabilityItems } from '../options';
 import { closableStore } from './closable-store';
 import { pressEnabled } from '../../native/press-responder';
@@ -30,9 +32,9 @@ import { pressEnabled } from '../../native/press-responder';
  * settles, so rapid taps never mint duplicate reports or queue rows; a blocked form and a
  * refused write each paint their own sentence instead of a shared "something went wrong".
  *
- * The last case is the assembled journey: the production screen over `SqliteDeviceStore` on a
- * real SQLite file, with only the native `expo-sqlite` binding replaced by Node's built-in one.
- * The store, its migrations, the artifact publication, the host option source, the sealed report
+ * The last case is the assembled journey: the production screen over the SQLite adapter on a real
+ * SQLite file, with only the native `expo-sqlite` binding replaced by Node's built-in one. The
+ * store, its migrations, the artifact publication, the host option source, the sealed report
  * and the principal-scoped draft are the shipping ones, so a screen that stopped reaching any of
  * them would fail here rather than in the field.
  */
@@ -210,10 +212,10 @@ const SCHEDULING_SCHEMA = 's_scheduling';
 /**
  * The app's store over Node's own SQLite module.
  *
- * `wrapNodeSqliteForDeviceStore` is the adapter the device-store parity suite uses: it models
- * `expo-sqlite`'s connection, transaction and close surface over `DatabaseSync`, so the SQL the
- * app ships is the SQL that runs. Each open takes a fresh handle on the same file, and the count
- * of releases is kept because a mount that forgets to close would otherwise still pass.
+ * `withExpoSemantics` is the bridge the shared conformance suite uses: it models `expo-sqlite`'s
+ * fresh transaction connection and close surface over `DatabaseSync`, so the adapter the app
+ * ships is the code that runs. Each open takes a handle of its own on the same file, and the
+ * count of releases is kept because a mount that forgets to close would otherwise still pass.
  */
 function deviceStoreOn(file: string): {
   readonly openStore: () => Promise<ClosableOfflineStore>;
@@ -222,19 +224,16 @@ function deviceStoreOn(file: string): {
   const handles = { opened: 0, closed: 0 };
   const openStore = async (): Promise<ClosableOfflineStore> => {
     handles.opened += 1;
-    return openMigratedStore(async (): Promise<DeviceSqliteDatabase> => {
-      const db = wrapNodeSqliteForDeviceStore(new DatabaseSync(file));
-      // The adapter hands back a plain object, so spreading it keeps every method and replaces
-      // the one release that has to be counted. A version rewritten as a class would drop the
-      // methods here and fail loudly on the first call.
-      return {
-        ...db,
+    const bridge = withExpoSemantics(new DatabaseSync(file));
+    return createSqliteOfflineStore(
+      fromExpoSqlite({
+        ...bridge,
         closeAsync: async () => {
-          await db.closeAsync();
+          await bridge.closeAsync();
           handles.closed += 1;
         },
-      };
-    });
+      }),
+    );
   };
   return { openStore, handles };
 }
@@ -266,7 +265,9 @@ async function committedJourney(file: string): Promise<{
   readonly ownDraft: StoredDraft | undefined;
   readonly otherDraft: StoredDraft | undefined;
 }> {
-  const store = new SqliteDeviceStore(wrapNodeSqliteForDeviceStore(new DatabaseSync(file)));
+  const store = await createSqliteOfflineStore(
+    fromExpoSqlite(withExpoSemantics(new DatabaseSync(file))),
+  );
   try {
     const submissions = await store.readSubmissions();
     const first = submissions[0];
@@ -282,6 +283,81 @@ async function committedJourney(file: string): Promise<{
     await store.close();
   }
 }
+
+describe('the device store opener', () => {
+  let nativeOpener: ((fileName: string) => Promise<ExpoSqliteDatabaseLike>) | undefined;
+
+  beforeEach(() => {
+    nativeOpener = undefined;
+    vi.doMock('expo-sqlite', () => ({
+      openDatabaseAsync: async (fileName: string) => {
+        const open = nativeOpener;
+        if (open === undefined) throw new Error('the test supplied no native database');
+        return open(fileName);
+      },
+    }));
+  });
+
+  afterEach(() => {
+    nativeOpener = undefined;
+    vi.doUnmock('expo-sqlite');
+  });
+
+  it('opens, migrates and closes through the lazy native boundary', async () => {
+    const file = path.join(scratchRoot, 'device-opener.db');
+    const raw = new DatabaseSync(file);
+    const bridge = withExpoSemantics(raw);
+    const requested: string[] = [];
+    nativeOpener = async (fileName) => {
+      requested.push(fileName);
+      return bridge;
+    };
+
+    try {
+      const store = await openDeviceStore(file);
+      const draft = {
+        draftId: 'draft_opener',
+        schemaId: 's_opener',
+        schemaVersion: 1,
+        values: { f_name: 'kept' },
+        rowKeys: {},
+        updatedAt: '2026-09-01T09:00:00.000Z',
+      } as const;
+      await store.saveDraft(draft);
+      await expect(store.readDraft(draft.draftId)).resolves.toEqual(draft);
+      await store.close();
+
+      expect(requested).toEqual([file]);
+      expect(raw.isOpen).toBe(false);
+    } finally {
+      if (raw.isOpen) raw.close();
+    }
+  });
+
+  it('closes the native handle when the adapter refuses an in-memory database', async () => {
+    let closes = 0;
+    const unexpected = async (): Promise<never> => {
+      throw new Error('the file-backed refusal must happen before a statement runs');
+    };
+    const database: ExpoSqliteDatabaseLike = {
+      databasePath: ':memory:',
+      execAsync: unexpected,
+      runAsync: unexpected,
+      getFirstAsync: unexpected,
+      getAllAsync: unexpected,
+      withExclusiveTransactionAsync: unexpected,
+      closeAsync: async () => {
+        closes += 1;
+      },
+    };
+    nativeOpener = async () => database;
+
+    // `:memory:` is a valid Expo filename. The adapter refuses it because its transaction would
+    // open a different empty database, but the opener has already acquired this native handle.
+    await expect(openDeviceStore(':memory:')).rejects.toThrow(/file-backed/u);
+    expect(closes).toBe(1);
+  });
+});
 
 describe('the assembled cached journey over the device database', () => {
   it('books a cached slot into SQLite, resumes it for its principal, and starts the next one fresh', async () => {

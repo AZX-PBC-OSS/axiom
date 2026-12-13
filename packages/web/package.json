@@ -93,6 +93,11 @@
       "browser": "./dist/copy/zh.js",
       "default": "./dist/copy/zh.js"
     },
+    "./offline": {
+      "types": "./dist/offline/index.d.ts",
+      "browser": "./dist/offline/index.js",
+      "default": "./dist/offline/index.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./tokens.css": "./dist/tokens.css",
     "./package.json": "./package.json"

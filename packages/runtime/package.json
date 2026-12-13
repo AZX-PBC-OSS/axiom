@@ -61,6 +61,12 @@
       "browser": "./dist/cache/index.js",
       "default": "./dist/cache/index.js"
     },
+    "./offline-sqlite": {
+      "types": "./dist/offline-sqlite/index.d.ts",
+      "react-native": "./dist/offline-sqlite/index.js",
+      "browser": "./dist/offline-sqlite/index.js",
+      "default": "./dist/offline-sqlite/index.js"
+    },
     "./messages": {
       "types": "./dist/expr/messages.d.ts",
       "react-native": "./dist/expr/messages.js",

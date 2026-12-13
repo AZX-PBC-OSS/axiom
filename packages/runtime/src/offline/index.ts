@@ -329,12 +329,12 @@ export interface OfflineStore {
   /**
    * Claims the oldest queued submission by `(queuedAt, submissionId)` for one claimant.
    *
-   * This operation is atomic across processes: exactly one caller may observe a claim for one
-   * submission, and every later caller sees the next queued row or `undefined`. A host
-   * implements it with a single conditional update (or an exclusive transaction that selects and
-   * updates), never with a read followed by an unconditional write.
+   * This operation is atomic across processes: at most one caller holds an active lease for a
+   * given submission at a time, and every concurrent caller sees the next queued row or
+   * `undefined`. A host implements it with a single conditional update (or an exclusive
+   * transaction that selects and updates), never with a read followed by an unconditional write.
    *
-   * A claim token identifies one claim. A token that already owns a claimed row is answered
+   * A claim token identifies one active lease. A token that already owns a claimed row is answered
    * `undefined` (never throwing a constraint error), so `markSent` and `requeue` can never be
    * ambiguous about which row the caller means. In SQL, the conditional update guards against an
    * active token with `NOT EXISTS` while `claim_token TEXT UNIQUE` remains as a schema invariant.
@@ -370,11 +370,41 @@ export interface OfflineStore {
    * Atomically returns stale claimed submissions (`claimedAt < staleBefore`) back to `queued`,
    * clearing their claim tokens so dead claimants cannot later complete or requeue them.
    *
+   * Crash recovery yields at-least-once delivery: a worker that crashed or stalled after
+   * transmitting to the server may have its lease reclaimed before `markSent` runs, so the
+   * receiving server must deduplicate on `submissionId` and verify `reportHash`.
+   *
    * When `request.submissionId` is supplied, only that row is eligible; when omitted, every
    * claimed row earlier than `request.staleBefore` is reopened. Never touches `queued` or `sent`
    * rows, reads no clock, and returns the reopened `submissionId`s in lexicographic order.
    */
   reclaimStale(request: ReclaimStaleRequest): Promise<readonly string[]>;
+}
+
+/**
+ * A store that owns a connection and can release it.
+ *
+ * The release stays off `OfflineStore`: the screen or process that opened the durable medium owns
+ * it, and a `close` on the storage contract itself would let every reader of that contract close a
+ * handle it never opened.
+ */
+export interface ClosableOfflineStore extends OfflineStore {
+  /** Releases the medium. Closing an already closed store is a no-op. */
+  close(): Promise<void>;
+}
+
+/**
+ * The bytes one draft id holds are not a draft this build can read.
+ *
+ * A caller answers this one by discarding the draft: the row was read, so retrying the same read
+ * can only find the same bytes. A store that could not read at all states its own error instead,
+ * and that one is worth a retry because the draft behind it may still be a person's work.
+ */
+export class UnreadableDraftError extends Error {
+  constructor(draftId: string, options?: ErrorOptions) {
+    super(`the stored draft ${draftId} is not one this build can read`, options);
+    this.name = 'UnreadableDraftError';
+  }
 }
 
 /** A sealed report this reader accepted, or the refusal that says why it did not. */
@@ -534,9 +564,9 @@ function compareEnvelopeOrder(left: SubmissionEnvelope, right: SubmissionEnvelop
  *
  * It is deliberately small and synchronous underneath: every method validates before it writes,
  * so `publish` is atomic in the only sense a single-threaded runtime can offer. It is not the
- * offline proof. A host that needs durability implements this interface over its own store; the
- * SQLite proof in `test/offline` is the executable contract for the transaction and claim
- * semantics.
+ * offline proof. A host that needs durability can use the SQLite adapter or implement this
+ * interface over its own medium; `test/offline/offline-store-conformance.ts` is the executable
+ * contract for the transaction and claim semantics.
  */
 export class MemoryOfflineStore implements OfflineStore {
   private readonly artifacts = new Map<string, StoredArtifact>();

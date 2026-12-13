@@ -1,13 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import { MemoryOfflineStore, UnreadableDraftError } from '@azx-pbc/axiom-runtime/cache';
 import { hostCopy } from '@azx-pbc/axiom-native';
 import { FIXTURES } from '../artifacts';
 import { DEMO_HOST_ACTIONS } from '../demo-host';
 import CacheScreen from '../offline/CacheScreen';
 import type { CacheDiagnostic } from '../offline/CacheScreen';
 import { draftIdOf } from '../offline/drafts';
-import { UnreadableDraftError } from '../offline/store';
 import { readArtifact, readVector } from '../schema';
 import { closableStore } from './closable-store';
 

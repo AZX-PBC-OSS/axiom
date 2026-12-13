@@ -47,6 +47,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact, readSealedReport } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
 import type {
   ControlComponentProps,
@@ -54,15 +55,14 @@ import type {
   HostActions,
   HostPositionResult,
 } from '@azx-pbc/axiom-web';
-import { SqliteOfflineStore } from '../offline/sqlite-store.js';
 
 /**
  * Full-stack end-to-end equipment-inspection workflow across Axiom's public package doors:
  * authoring (`@azx-pbc/axiom-builder` + `@azx-pbc/axiom-form-builder`), compilation
  * (`@azx-pbc/axiom-compiler`), web rendering with custom controls and host capture actions
  * (`@azx-pbc/axiom-react` + `@azx-pbc/axiom-web`), durable SQLite draft and submission queue
- * persistence (`SqliteOfflineStore`), sealed-report verification, and authoritative server
- * re-evaluation (`@azx-pbc/axiom-runtime`).
+ * persistence (`@azx-pbc/axiom-runtime/offline-sqlite`), sealed-report verification, and
+ * authoritative server re-evaluation (`@azx-pbc/axiom-runtime`).
  */
 
 const RECORD_DATE = '2026-09-15';
@@ -955,8 +955,7 @@ describe('full-stack equipment inspection workflow across public package doors',
 
     const db1 = new DatabaseSync(dbFile);
     openDbs.push(db1);
-    const offlineStore1 = new SqliteOfflineStore(db1);
-    offlineStore1.migrate();
+    const offlineStore1 = await createSqliteOfflineStore(fromSyncSqlite(db1));
 
     const clientSha256 = canonicalHash(clientArtifact);
     const published = await offlineStore1.publish({
@@ -977,13 +976,12 @@ describe('full-stack equipment inspection workflow across public package doors',
 
     // Unmount form and close SQLite connection to prove durable restart semantics.
     firstMount.unmount();
-    db1.close();
+    await offlineStore1.close();
 
     // Reopen SQLite file, verify offline admission, and load draft back into a fresh FormProvider.
     const db2 = new DatabaseSync(dbFile);
     openDbs.push(db2);
-    const offlineStore2 = new SqliteOfflineStore(db2);
-    offlineStore2.migrate();
+    const offlineStore2 = await createSqliteOfflineStore(fromSyncSqlite(db2));
 
     const storedArtifact = await offlineStore2.readArtifact({
       artifactId: clientArtifact.schemaId,
@@ -1209,5 +1207,6 @@ describe('full-stack equipment inspection workflow across public package doors',
     expect(tamperedSigCheck.kind).toBe('tampered');
 
     secondMount.unmount();
+    await offlineStore2.close();
   });
 });

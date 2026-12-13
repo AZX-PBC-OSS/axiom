@@ -27,18 +27,18 @@ import {
   nativeDefer,
 } from '@azx-pbc/axiom-native';
 import type { HostPositionResult } from '@azx-pbc/axiom-native';
-import { wrapNodeSqliteForDeviceStore } from '../../../test/offline/device-sqlite-adapter.js';
+import type { ClosableOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import { createSqliteOfflineStore, fromExpoSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import { withExpoSemantics } from '../../../test/offline/expo-sqlite-semantics.js';
 import App from '../App';
 import CacheScreen from '../src/offline/CacheScreen';
-import { openMigratedStore, SqliteDeviceStore } from '../src/offline/store';
-import type { ClosableOfflineStore, DeviceSqliteDatabase } from '../src/offline/store';
 import { DEVICE_OPTION_SOURCES, statesSource } from '../src/options';
 import { pressEnabled } from './press-responder';
 
 /**
  * Mounted end-to-end user journeys on the React Native renderer:
  * 1. Multi-step wizard completion (`home-inspection`) with gating, Next/Previous, and row reorder.
- * 2. Full offline lifecycle (`CacheScreen` + `SqliteDeviceStore`) with ErrorSummary, queue, retry,
+ * 2. Full offline lifecycle (`CacheScreen` + the SQLite adapter) with ErrorSummary, queue, retry,
  *    requeue, markSent, and deduplicated resume.
  * 3. RTL (`ar`) end-to-end completion with built-in direction, non-text focus jumps, and
  *    locale-independent canonical report hashes.
@@ -93,11 +93,7 @@ function inputIn(fieldId: string, rowKey?: string | number): HTMLInputElement {
 }
 
 function openSqliteFileStore(file: string): () => Promise<ClosableOfflineStore> {
-  return () =>
-    openMigratedStore(
-      async (): Promise<DeviceSqliteDatabase> =>
-        wrapNodeSqliteForDeviceStore(new DatabaseSync(file)),
-    );
+  return () => createSqliteOfflineStore(fromExpoSqlite(withExpoSemantics(new DatabaseSync(file))));
 }
 
 describe('multi-step wizard user journey (home-inspection)', () => {
@@ -376,7 +372,7 @@ describe('multi-step wizard user journey (home-inspection)', () => {
   });
 });
 
-describe('offline lifecycle user journey (CacheScreen + SqliteDeviceStore)', () => {
+describe('offline lifecycle user journey (CacheScreen + SQLite adapter)', () => {
   it('shows ErrorSummary on blocked offline submit, queues sealed report, retries via requeue, drains, and deduplicates on reopen', async () => {
     const dbFile = path.join(scratchRoot, 'offline-lifecycle.db');
     const openStore = openSqliteFileStore(dbFile);
@@ -414,8 +410,8 @@ describe('offline lifecycle user journey (CacheScreen + SqliteDeviceStore)', () 
     firstMount.unmount();
 
     // Simulate the background reconnect worker draining the SQLite queue with a transient retry.
-    const workerStore = new SqliteDeviceStore(
-      wrapNodeSqliteForDeviceStore(new DatabaseSync(dbFile)),
+    const workerStore = await createSqliteOfflineStore(
+      fromExpoSqlite(withExpoSemantics(new DatabaseSync(dbFile))),
     );
     try {
       const queued = await workerStore.readSubmissions();
@@ -465,8 +461,8 @@ describe('offline lifecycle user journey (CacheScreen + SqliteDeviceStore)', () 
     expect(existingStatus.textContent).toBe(copy.cacheSavedExisting());
     secondMount.unmount();
 
-    const auditStore = new SqliteDeviceStore(
-      wrapNodeSqliteForDeviceStore(new DatabaseSync(dbFile)),
+    const auditStore = await createSqliteOfflineStore(
+      fromExpoSqlite(withExpoSemantics(new DatabaseSync(dbFile))),
     );
     try {
       const afterReopen = await auditStore.readSubmissions();

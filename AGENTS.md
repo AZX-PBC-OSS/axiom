@@ -12,8 +12,8 @@ the conventions the toolchain cannot check.
 `isolatedModules`, `isolatedDeclarations`, `verbatimModuleSyntax`, `erasableSyntaxOnly`.
 No published package under `packages/*` lowers any of the twelve. Non-emitting example, tool, and
 test projects (`tsconfig.tools.json`, `tsconfig.hermes-tools.json`,
-`test/a11y/tsconfig.copy-parity.json`, `test/offline/tsconfig.device-store.json`, and the
-non-library example apps) set `isolatedDeclarations: false` only because they never emit `.d.ts`
+`test/a11y/tsconfig.copy-parity.json`, and the non-library example apps) set
+`isolatedDeclarations: false` only because they never emit `.d.ts`
 declaration surfaces for external consumers (`tsconfig.tools.json` emits cache-only declarations
 into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the native example,
 `examples/mobile-rn-expo/tsconfig.json` is the shipped application floor (`lib: ["es2022"]`,
@@ -221,6 +221,11 @@ What stays hand-rolled, and why:
   a data-only AST; a runtime formatter would take that contract away and ship a parser to the
   device. Plural selection uses the vendored CLDR registry as the contract; the host's
   `Intl.PluralRules` is never read: the registry, not the device, decides a category.
+- **Callback-chained IndexedDB transactions (`packages/web/src/offline/transaction.ts`)**:
+  `idb` was evaluated and ruled out by two hard constraints: structural zero-`await` callback
+  chaining so multi-request IndexedDB transactions never auto-commit across microtasks, and zero
+  ambient `IDB*` global lookups so the browser offline door works over any injected `IDBFactory`
+  (including hermetic tests with no browser globals).
 
 Adding a dependency is a design change: name it in the pull request with its licence and
 the mechanism it replaces.

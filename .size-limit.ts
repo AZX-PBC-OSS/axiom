@@ -37,6 +37,13 @@ const checks = [
     limit: '28 kB',
   },
   {
+    name: 'runtime-offline-sqlite',
+    path: 'packages/runtime/dist/offline-sqlite/index.js',
+    gzip: true,
+    // Measured at 36.36 kB gzip plus ~15% growth headroom.
+    limit: '42 kB',
+  },
+  {
     name: 'runtime-messages',
     path: 'packages/runtime/dist/expr/messages.js',
     gzip: true,
@@ -157,6 +164,16 @@ const checks = [
     // this line rather than hiding in the door's headroom: the measured door is 25.87 kB against
     // this entry's 23.30 kB, a 2.6 kB table.
     limit: '24 kB',
+  },
+  // The browser offline store is a pure IndexedDB door: a host that never renders a form loads
+  // it without React, the renderer or a stylesheet. It is measured after the built entry rather
+  // than through the renderer's graph, which is the separation the door exists to keep.
+  {
+    name: 'web-offline',
+    path: 'packages/web/dist/offline/index.js',
+    gzip: true,
+    // Measured at 37.39 kB gzip plus ~15% growth headroom.
+    limit: '43 kB',
   },
   {
     name: 'form-builder-root',

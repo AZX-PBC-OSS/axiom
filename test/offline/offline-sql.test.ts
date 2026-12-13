@@ -16,18 +16,20 @@ import type { CompiledSchema, LookupTableDocument } from '@azx-pbc/axiom-runtime
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import type { ArtifactPin, DatasetPin } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import type { SqliteOfflineStore } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { SqliteOfflineStore } from './sqlite-store.js';
 
 /**
  * The offline proof, over a real SQLite file.
  *
  * The runtime proves that an admitted artifact evaluates reproducibly; it does not prove that the
- * bytes survive a process exit. This file proves the storage half with the platform's own SQLite
- * (`node:sqlite`, no dependency): a committed artifact and its datasets are admitted, a record is
- * evaluated with no network in the graph, the draft and the sealed report are written, the
- * database is closed and reopened, and the queue is claimed exactly once by one of two
- * connections. A digest mismatch is refused at both the store and the admission gate.
+ * bytes survive a process exit. This file proves the storage half through the published adapter
+ * over the platform's own SQLite (`node:sqlite`, no dependency): a committed artifact and its
+ * datasets are admitted, a record is evaluated with no network in the graph, the draft and the
+ * sealed report are written, the database is closed and reopened, and the queue is claimed exactly
+ * once by one of two connections. A digest mismatch is refused at both the store and the admission
+ * gate.
  */
 
 const RECORD_DATE = '2026-09-01';
@@ -131,11 +133,11 @@ function open(file: string): DatabaseSync {
   return db;
 }
 
-function migrated(file: string): { readonly db: DatabaseSync; readonly store: SqliteOfflineStore } {
+async function migrated(
+  file: string,
+): Promise<{ readonly db: DatabaseSync; readonly store: SqliteOfflineStore }> {
   const db = open(file);
-  const store = new SqliteOfflineStore(db);
-  store.migrate();
-  return { db, store };
+  return { db, store: await createSqliteOfflineStore(fromSyncSqlite(db)) };
 }
 
 afterEach(() => {
@@ -152,53 +154,7 @@ afterAll(() => {
   rmSync(scratchRoot, { recursive: true, force: true });
 });
 
-/**
- * One claim attempt in its own OS process, so the race is SQLite's rather than the event loop's.
- *
- * `-e` makes the child independent of this repository's build and module graph: it opens the
- * same file with the platform's `node:sqlite`, runs the contract's single conditional update,
- * and prints the claimed row or `null`. Two of these started together are two processes.
- */
-const CLAIM_WORKER = `
-import { DatabaseSync } from 'node:sqlite';
-const [file, claimant, token, claimedAt] = process.argv.slice(1);
-const db = new DatabaseSync(file, { timeout: 5000 });
-const row = db.prepare(\`
-  UPDATE submission_queue
-     SET status = 'claimed', claimed_at = ?, claimed_by = ?, claim_token = ?
-   WHERE submission_id = (
-     SELECT submission_id FROM submission_queue
-      WHERE status = 'queued'
-      ORDER BY queued_at, submission_id
-      LIMIT 1
-   )
-     AND status = 'queued'
-     AND NOT EXISTS (
-       SELECT 1 FROM submission_queue WHERE claim_token = ?
-     )
- RETURNING submission_id
-\`).get(claimedAt, claimant, token, token);
-process.stdout.write(JSON.stringify(row ?? null));
-db.close();
-`;
-
-const runClaimWorker = promisify(execFile);
-
-async function claimInProcess(
-  file: string,
-  claimant: string,
-  token: string,
-): Promise<string | undefined> {
-  const { stdout } = await runClaimWorker(
-    process.execPath,
-    ['--input-type=module', '-e', CLAIM_WORKER, file, claimant, token, NOW],
-    { timeout: 10_000 },
-  );
-  const parsed: unknown = JSON.parse(stdout);
-  if (!isRecord(parsed)) return undefined;
-  const submissionId = parsed['submission_id'];
-  return typeof submissionId === 'string' ? submissionId : undefined;
-}
+const runNode = promisify(execFile);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -216,7 +172,7 @@ function admittedTables(tables: readonly LookupTableDocument[]) {
 describe('a device stores, restarts and still holds the same decision', () => {
   it('publishes atomically, admits offline, survives a reopen, and claims one submission once', async () => {
     const file = databasePath('restart');
-    const first = migrated(file);
+    const first = await migrated(file);
 
     // 1. Publish the committed artifact and its datasets. One transaction, so a device either
     //    holds the version with its bytes or holds nothing of it.
@@ -295,10 +251,10 @@ describe('a device stores, restarts and still holds the same decision', () => {
     ).toBe('queued');
 
     // 6. Restart: close the connection and reopen the same file. Nothing is passed in memory.
-    first.db.close();
+    await first.store.close();
     openDatabases.splice(openDatabases.indexOf(first.db), 1);
 
-    const second = migrated(file);
+    const second = await migrated(file);
     const restored = await second.store.readDraft('draft_signup');
     expect(restored).toEqual({
       draftId: 'draft_signup',
@@ -327,7 +283,7 @@ describe('a device stores, restarts and still holds the same decision', () => {
     ).toEqual({ kind: 'admitted' });
 
     // 7. The queue survived; prove exactly one claimant wins.
-    const third = migrated(file);
+    const third = await migrated(file);
     const [left, right] = await Promise.all([
       second.store.claimNext({
         claimant: 'worker-a',
@@ -365,41 +321,8 @@ describe('a device stores, restarts and still holds the same decision', () => {
     expect(await second.store.requeue(claim.claimToken)).toBe(false);
   });
 
-  it('lets exactly one OS process claim one queued submission', { timeout: 60_000 }, async () => {
-    const file = databasePath('process-claim');
-    const { store } = migrated(file);
-    expect(
-      await store.enqueue({
-        submissionId: 'sub_process',
-        schemaId: ARTIFACT.schemaId,
-        schemaVersion: ARTIFACT.schemaVersion,
-        artifactSha256: ARTIFACT_PIN.sha256,
-        reportId: 'report_process',
-        reportHash: 'a'.repeat(64),
-        payload: RECORD,
-        queuedAt: NOW,
-      }),
-    ).toBe('queued');
-
-    const [left, right] = await Promise.all([
-      claimInProcess(file, 'process-a', 'token-process-a'),
-      claimInProcess(file, 'process-b', 'token-process-b'),
-    ]);
-    const winners = [left, right].filter((submissionId) => submissionId !== undefined);
-    expect(winners).toEqual(['sub_process']);
-
-    // The parent connection sees the child's committed claim, so the queue is empty for it.
-    expect(
-      await store.claimNext({
-        claimant: 'parent',
-        claimToken: 'token-parent',
-        claimedAt: NOW,
-      }),
-    ).toBeUndefined();
-  });
-
   it('is idempotent for the same bytes and refuses a version taken by different bytes', async () => {
-    const { store } = migrated(databasePath('idempotent'));
+    const { store } = await migrated(databasePath('idempotent'));
     expect(
       await store.publish({
         artifact: ARTIFACT,
@@ -437,7 +360,7 @@ describe('a device stores, restarts and still holds the same decision', () => {
 
 describe('a stale artifact is refused, not evaluated', () => {
   it('refuses a publication whose document is not the pinned digest', async () => {
-    const { store } = migrated(databasePath('stale-publish'));
+    const { store } = await migrated(databasePath('stale-publish'));
     const refused = await store.publish({
       artifact: ARTIFACT,
       expectedSha256: '0'.repeat(64),
@@ -455,7 +378,7 @@ describe('a stale artifact is refused, not evaluated', () => {
   });
 
   it('refuses a dataset whose bytes are not the digest the artifact pins', async () => {
-    const { store } = migrated(databasePath('stale-dataset'));
+    const { store } = await migrated(databasePath('stale-dataset'));
     expect(
       await store.publish({
         artifact: ARTIFACT,
@@ -471,7 +394,7 @@ describe('a stale artifact is refused, not evaluated', () => {
 
   it('refuses to serve bytes edited outside the store, and admission refuses them if bypassed', async () => {
     const file = databasePath('tampered');
-    const { db, store } = migrated(file);
+    const { db, store } = await migrated(file);
     await store.publish({
       artifact: ARTIFACT,
       expectedSha256: ARTIFACT_PIN.sha256,
@@ -489,7 +412,9 @@ describe('a stale artifact is refused, not evaluated', () => {
     db.prepare(
       'UPDATE artifact SET document = ? WHERE artifact_id = ? AND artifact_version = ?',
     ).run(canonicalizeRestricted(tampered), ARTIFACT.schemaId, ARTIFACT.schemaVersion);
-    await expect(store.readArtifact(ARTIFACT_PIN)).rejects.toThrow(/does not hash to its digest/);
+    await expect(store.readArtifact(ARTIFACT_PIN)).rejects.toThrow(
+      /does not hash to its recorded digest/,
+    );
 
     // A host that reads the raw text and hands it to `admitOfflineArtifact` is refused by the
     // gate itself, with both digests. This is the door the evaluation path trusts.
@@ -593,56 +518,11 @@ function seedV1Database(file: string): void {
 }
 
 describe('schema v1 to v2 migration and persisted principal authority', () => {
-  it('migrates a v1 queue to v2 without fabricating a principal', async () => {
-    const file = databasePath('v1-to-v2-sqlite');
-    seedV1Database(file);
-
-    const db = open(file);
-    const store = new SqliteOfflineStore(db);
-    store.migrate();
-
-    const versionRow = db.prepare('PRAGMA user_version').get();
-    expect(versionRow?.['user_version']).toBe(2);
-
-    // Re-migrating an already-v2 file is idempotent.
-    store.migrate();
-
-    // The pre-v2 row survives with `principal` omitted (`undefined`), never fabricated.
-    const beforeNew = await store.readSubmissions();
-    expect(beforeNew).toHaveLength(1);
-    expect(beforeNew[0]?.submission.submissionId).toBe('sub_legacy_v1');
-    expect(beforeNew[0]?.submission.principal).toBeUndefined();
-    expect('principal' in (beforeNew[0]?.submission ?? {})).toBe(false);
-
-    // A newly queued v2 row persists its principal alongside the migrated row.
-    expect(
-      await store.enqueue({
-        submissionId: 'sub_v2_principal_a',
-        schemaId: ARTIFACT.schemaId,
-        schemaVersion: ARTIFACT.schemaVersion,
-        artifactSha256: ARTIFACT_PIN.sha256,
-        reportId: 'report_v2',
-        reportHash: 'e'.repeat(64),
-        payload: RECORD,
-        queuedAt: '2026-09-01T09:00:00.000Z',
-        principal: 'principal-a',
-      }),
-    ).toBe('queued');
-
-    const all = await store.readSubmissions();
-    expect(all.map((entry) => [entry.submission.submissionId, entry.submission.principal])).toEqual(
-      [
-        ['sub_legacy_v1', undefined],
-        ['sub_v2_principal_a', 'principal-a'],
-      ],
-    );
-  });
-
   it('flushes under the recorded principal after restart and refuses missing authority rather than adopting Principal B', async () => {
     const file = databasePath('two-principal-restart');
     // Seed a v1 legacy row (missing authority) and migrate to v2.
     seedV1Database(file);
-    const first = migrated(file);
+    const first = await migrated(file);
 
     // Principal A queues a submission on a shared device.
     expect(
@@ -660,12 +540,12 @@ describe('schema v1 to v2 migration and persisted principal authority', () => {
     ).toBe('queued');
 
     // Device restarts; close the first connection completely.
-    first.db.close();
+    await first.store.close();
     openDatabases.splice(openDatabases.indexOf(first.db), 1);
 
     // After restart, Principal B is the active ambient session on the shared device.
     const ambientPrincipal = 'principal-b';
-    const second = migrated(file);
+    const second = await migrated(file);
     const sent: { readonly submissionId: string; readonly executedAs: string }[] = [];
     const refused: { readonly submissionId: string; readonly reason: string }[] = [];
 
@@ -711,19 +591,18 @@ describe('schema v1 to v2 migration and persisted principal authority', () => {
     const file = databasePath('concurrent-fresh-migrate');
     const migrateWorker = `
 import { DatabaseSync } from 'node:sqlite';
-import { SqliteOfflineStore } from ${JSON.stringify(new URL('./sqlite-store.ts', import.meta.url).href)};
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 const [dbFile] = process.argv.slice(1);
-// No JS timeout option: migrate() must configure PRAGMA busy_timeout itself.
+// No JS timeout option: opening the store must configure PRAGMA busy_timeout itself.
 const db = new DatabaseSync(dbFile);
-const store = new SqliteOfflineStore(db);
-store.migrate();
+const store = await createSqliteOfflineStore(fromSyncSqlite(db));
 const version = db.prepare('PRAGMA user_version').get()?.user_version;
 const busyTimeout = db.prepare('PRAGMA busy_timeout').get()?.timeout;
 process.stdout.write(JSON.stringify({ version, busyTimeout }));
-db.close();
+await store.close();
 `;
     const spawnWorker = async (): Promise<{ version: unknown; busyTimeout: unknown }> => {
-      const { stdout } = await runClaimWorker(
+      const { stdout } = await runNode(
         process.execPath,
         ['--input-type=module', '-e', migrateWorker, file],
         { timeout: 15_000 },

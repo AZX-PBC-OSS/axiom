@@ -17,6 +17,7 @@ Axiom packages expose both a root entry point and narrower subpath exports (such
 - [Multi-tenant RBAC and access overlays](./rbac-and-access.md): Map your role-based access control model onto `AccessOverlay`.
 - [Offline artifacts and seven-year records](./offline-artifacts.md): Handle offline artifact verification, lookup table provenance, schema upcasting, and long-term signature audits.
 - [Offline SQL device store](./offline-sql.md): Back offline workflows with SQLite for artifacts, datasets, drafts, sealed reports, and a claim-safe submission queue.
+- [Offline IndexedDB store](./offline-indexeddb.md): Back the same offline contract with a browser's IndexedDB, including the schema, transaction model, and connection lifecycle.
 - [Versioning and compatibility](./versioning.md): Understand what package semver, `exprVersion`, `schemaVersion`, and `tableVersion` guarantee, and what your app needs to pin and retain.
 - [Embedding an Admin Studio](./admin-studio.md): Embed the headless authoring store and form-builder UI, including visual rule editing, live previews, scenario suites, and the publish gate.
 - [Output safety](./output-safety.md): Learn which outputs Axiom returns byte-exact and what your spreadsheet, HTML, or CSV exporter must escape (including CSV formula neutralization).

@@ -1,5 +1,4 @@
-import type { OfflineStore } from '@azx-pbc/axiom-runtime/cache';
-import type { ClosableOfflineStore } from '../offline/store';
+import type { ClosableOfflineStore, OfflineStore } from '@azx-pbc/axiom-runtime/cache';
 
 /**
  * The methods of the store handle a case replaces; every other method forwards to the backing.

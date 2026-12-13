@@ -89,6 +89,7 @@ nav:
           - Output safety: integration/output-safety.md
           - Offline artifacts: integration/offline-artifacts.md
           - Offline SQL: integration/offline-sql.md
+          - Offline IndexedDB: integration/offline-indexeddb.md
           - Hermes parity: integration/hermes-parity.md
           - Versioning: integration/versioning.md
           - Adoption limits: integration/adoption-limits.md

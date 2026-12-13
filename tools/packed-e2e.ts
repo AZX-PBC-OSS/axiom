@@ -96,6 +96,7 @@ const TOOL_OWNERS: Readonly<Record<string, string>> = {
   '@types/react-dom': 'examples/web',
   '@vitejs/plugin-react': 'examples/web',
   'babel-plugin-react-compiler': 'examples/web',
+  'fake-indexeddb': '.',
   tsx: 'examples/web',
   vite: 'examples/web',
   typescript: '.',
@@ -263,6 +264,7 @@ function consumerManifest(
         '@types/react-dom': installedVersion('@types/react-dom'),
         '@vitejs/plugin-react': installedVersion('@vitejs/plugin-react'),
         'babel-plugin-react-compiler': installedVersion('babel-plugin-react-compiler'),
+        'fake-indexeddb': installedVersion('fake-indexeddb'),
         tsx: installedVersion('tsx'),
         typescript: installedVersion('typescript'),
         vite: installedVersion('vite'),
@@ -282,7 +284,10 @@ const CONSUMER = `
 import { canonicalizeRestricted, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, EvaluationEnv, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
+import type { ClosableOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { createSqliteOfflineStore, fromExpoSqlite, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import type { ExpoSqliteDatabaseLike, SyncSqliteDatabaseLike } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { formatMessage } from '@azx-pbc/axiom-runtime/messages';
 import { cardinalCategories } from '@azx-pbc/axiom-runtime/messages/categories';
 import { WALKING_SKELETON_BUILTINS } from '@azx-pbc/axiom-runtime/docs';
@@ -323,6 +328,7 @@ import * as webCopyIt from '@azx-pbc/axiom-web/copy/it';
 import * as webCopyPt from '@azx-pbc/axiom-web/copy/pt';
 import * as webCopyRu from '@azx-pbc/axiom-web/copy/ru';
 import * as webCopyZh from '@azx-pbc/axiom-web/copy/zh';
+import { openIndexedDbOfflineStore } from '@azx-pbc/axiom-web/offline';
 import { RenderedForm as NativeRenderedForm, theme as nativeTheme } from '@azx-pbc/axiom-native';
 import { hostCopy as nativeHostCopy } from '@azx-pbc/axiom-native/copy';
 import type { HostCopy, HostCopyLocale } from '@azx-pbc/axiom-native/copy';
@@ -452,6 +458,18 @@ void [
   perLocaleCopyDoors, sharedCopyLocales, resolveSharedCopyLocale('pt-BR'), FORM_COPY_LOCALES,
   FormCopyContext, useFormCopy, useHostCopy,
 ];
+
+export function openOfflineStore(database: SyncSqliteDatabaseLike): Promise<ClosableOfflineStore> {
+  return createSqliteOfflineStore(fromSyncSqlite(database));
+}
+
+export function openDeviceStore(database: ExpoSqliteDatabaseLike): Promise<ClosableOfflineStore> {
+  return createSqliteOfflineStore(fromExpoSqlite(database));
+}
+
+export function openBrowserStore(factory: IDBFactory): Promise<ClosableOfflineStore> {
+  return openIndexedDbOfflineStore({ factory });
+}
 `;
 
 /**
@@ -461,13 +479,19 @@ void [
 const PROOF = `
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { IDBFactory } from 'fake-indexeddb';
 import { compile, compileDataset } from '@azx-pbc/axiom-compiler';
 import type { DatasetDeclaration } from '@azx-pbc/axiom-compiler';
 import { createAuthoringStore, createEmptySchema, serializeDocument } from '@azx-pbc/axiom-builder';
-import { canonicalizeRestricted, parseRestrictedJson } from '@azx-pbc/axiom-runtime';
+import { canonicalHash, canonicalizeRestricted, parseRestrictedJson } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { openIndexedDbOfflineStore } from '@azx-pbc/axiom-web/offline';
 import { admitFixture, evaluateAdmitted, FIXTURES, readVector } from '@azx-pbc/example-shared/fixtures';
 
 const corpus = path.resolve(import.meta.dirname, '../../spec/corpus/business-process');
+
+/** The first admitted fixture's artifact, published through the packed browser store below. */
+let browserArtifact: CompiledSchema | undefined;
 
 /** Every table a fixture ships, as the declaration a strict build reads them against. */
 function declarationsOf(name: string): readonly DatasetDeclaration[] {
@@ -500,6 +524,7 @@ for (const source of FIXTURES) {
 
   const admission = admitFixture(source);
   if (admission.kind === 'refused') throw new Error(source.name + ': refused: ' + admission.refusal.reason);
+  browserArtifact ??= admission.artifact;
   const report = evaluateAdmitted(admission, admission.vector.input.values);
   const expected = canonicalizeRestricted(readVector(source.vector, source.name).expectedReport);
   if (report !== expected) throw new Error(source.name + ': the packed runtime produced a different report');
@@ -515,6 +540,25 @@ if (!dispatched.ok) throw new Error('the packed authoring store refused an add: 
 const authored = serializeDocument(store.getState().document);
 if (!authored.includes('f_note')) throw new Error('the authored document does not carry the added field');
 console.log('authoring store: one command committed');
+
+const browserStore = await openIndexedDbOfflineStore({ factory: new IDBFactory(), databaseName: 'packed_offline' });
+try {
+  if (browserArtifact === undefined) throw new Error('no fixture was admitted for the browser store proof');
+  const browserPin = {
+    artifactId: browserArtifact.schemaId,
+    artifactVersion: browserArtifact.schemaVersion,
+    sha256: canonicalHash(browserArtifact),
+  };
+  const browserPublished = await browserStore.publish({ artifact: browserArtifact, expectedSha256: browserPin.sha256 });
+  if (browserPublished.kind !== 'published') {
+    throw new Error('the packed IndexedDB adapter refused ' + browserPin.artifactId + ': ' + browserPublished.reason);
+  }
+  const browserReread = await browserStore.readArtifact(browserPin);
+  if (browserReread === undefined) throw new Error('the packed IndexedDB adapter did not read back what it published');
+  console.log('web offline door: published and reread ' + browserPin.artifactId + ' over IndexedDB');
+} finally {
+  await browserStore.close();
+}
 `;
 
 /** Copies the served application and the fixture corpus into the consumer, minus build output. */
@@ -559,7 +603,9 @@ function copyApp(consumerRoot: string): void {
 const RUNTIME_ONLY_PROOF = `
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { evaluate, parseRestrictedJson, readArtifact, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
+import { DatabaseSync } from 'node:sqlite';
+import { canonicalHash, evaluate, parseRestrictedJson, readArtifact, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 
 const directory = import.meta.dirname;
 const fixture = path.join(directory, 'signup');
@@ -599,7 +645,21 @@ try {
 }
 if (!refusedUnknownMember) throw new Error('a record naming an undeclared authority member was accepted');
 
-console.log('runtime-only consumer: axiom-runtime alone admitted s_signup, refused expression version 2, reproduced reportHash ' + report.reportHash.slice(0, 12) + ', and refused an undeclared member');
+const offline = await createSqliteOfflineStore(fromSyncSqlite(new DatabaseSync(':memory:')));
+const artifactSha256 = canonicalHash(admission.artifact);
+const published = await offline.publish({ artifact: admission.artifact, expectedSha256: artifactSha256 });
+if (published.kind !== 'published') {
+  throw new Error('the packed offline adapter refused the committed artifact: ' + published.reason);
+}
+const reread = await offline.readArtifact({
+  artifactId: admission.artifact.schemaId,
+  artifactVersion: admission.artifact.schemaVersion,
+  sha256: artifactSha256,
+});
+if (reread === undefined) throw new Error('the packed offline adapter did not read back what it published');
+await offline.close();
+
+console.log('runtime-only consumer: axiom-runtime alone admitted s_signup, refused expression version 2, reproduced reportHash ' + report.reportHash.slice(0, 12) + ', refused an undeclared member, and published and reread the artifact through the offline-sqlite door');
 `;
 
 /**
