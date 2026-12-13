@@ -28,6 +28,7 @@ import { optionAvailabilityMessageKey, suggestionMessageKey } from '../schema/do
  */
 
 const CPU = 'f_cpu';
+const SHARED_WITHHELD = 'option.shared.withheld';
 
 function commit(store: AuthoringStore, outcome: DispatchOutcome): void {
   if (!outcome.ok) throw new Error(`${outcome.refusal.path}: ${outcome.refusal.detail}`);
@@ -59,6 +60,37 @@ function store(): AuthoringStore {
     }),
   );
   return created;
+}
+
+/** Two options that legitimately share one imported, parameter-free sentence. */
+function storeWithSharedAlternate(): AuthoringStore {
+  const base = documentOf(store());
+  const [field] = base.fields;
+  if (field === undefined) throw new Error('the fixture lost its processor field');
+  const imported: AuthoringDocument = {
+    ...base,
+    fields: [
+      {
+        ...field,
+        options: (field.options ?? []).map((option) => ({
+          ...option,
+          availableWhen: `f_cpu != "${String(option.code)}"`,
+          unavailableMessageKey: `option.f_cpu.${String(option.code)}.unavailable`,
+          unavailableParams: { selected: 'f_cpu' },
+          unavailableWithheldMessageKey: SHARED_WITHHELD,
+        })),
+      },
+    ],
+    messages: {
+      ...base.messages,
+      'option.f_cpu.c40.unavailable': { en: 'Not with the {selected} processor.' },
+      'option.f_cpu.c24.unavailable': { en: 'Not with the {selected} processor.' },
+      [SHARED_WITHHELD]: { en: 'The processor requirement is restricted.' },
+    },
+  };
+  const read = readDocument(JSON.parse(JSON.stringify(imported)));
+  if (!read.ok) throw new Error(read.refusal.detail);
+  return createAuthoringStore(read.document);
 }
 
 /** The compiled option, read from the artifact a device receives. */
@@ -188,6 +220,55 @@ describe('authoring an option’s availability', () => {
       },
     );
     expect(documentOf(authoring).messages[alternateKey]).toBeUndefined();
+  });
+
+  it('keeps a shared alternate retained when only the condition moves', () => {
+    const sharedKey = SHARED_WITHHELD;
+    const authoring = storeWithSharedAlternate();
+
+    const outcome = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: {
+        availableWhen: 'f_cpu == "c40"',
+        reason: { key: 'option.f_cpu.c24.unavailable' },
+        params: { selected: 'f_cpu' },
+        withheldMessageKey: sharedKey,
+      },
+    });
+
+    expect(outcome.ok, outcome.ok ? '' : outcome.refusal.detail).toBe(true);
+    const options = documentOf(authoring).fields[0]?.options ?? [];
+    expect(options.find((option) => option.code === 'c24')?.availableWhen).toBe('f_cpu == "c40"');
+    expect(options.map((option) => option.unavailableWithheldMessageKey)).toEqual([
+      sharedKey,
+      sharedKey,
+    ]);
+    expect(documentOf(authoring).messages[sharedKey]).toEqual({
+      en: 'The processor requirement is restricted.',
+    });
+    expect(buildArtifact(documentOf(authoring))).toBeDefined();
+  });
+
+  it('refuses a changed alternate that adopts another option’s message key', () => {
+    const authoring = storeWithSharedAlternate();
+    const before = authoring.getState();
+
+    const outcome = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: {
+        availableWhen: 'f_cpu == "c40"',
+        reason: { key: 'option.f_cpu.c24.unavailable' },
+        params: { selected: 'f_cpu' },
+        withheldMessageKey: 'option.f_cpu.c40.unavailable',
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(authoring.getState()).toBe(before);
   });
 
   it('refuses an alternate with no reason or arguments to replace', () => {

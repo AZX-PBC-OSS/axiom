@@ -552,6 +552,9 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
             expression: { mode: 'advanced' as const, source: item.source },
             ...(declared === undefined ? {} : { messageKey: declared.messageKey }),
             ...(declared?.params === undefined ? {} : { params: declared.params }),
+            ...(declared?.withheldMessageKey === undefined
+              ? {}
+              : { withheldMessageKey: declared.withheldMessageKey }),
           };
         });
         const [firstItem, ...restItems] = stated;

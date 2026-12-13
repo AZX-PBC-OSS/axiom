@@ -64,7 +64,8 @@ compiler rejects undeclared fields, non-boolean expressions, unresolved message 
 
 An option may also declare `unavailableWithheldMessageKey`, the parameter-free sentence shown in
 place of the reason when one of `unavailableParams` reads a value the reader may not see. It
-requires the reason and its arguments, which it replaces, and it may not interpolate anything.
+requires the reason and its arguments, which it replaces, so it also requires the `availableWhen`
+that reason answers; it may not interpolate anything.
 
 Option availability has three distinct states:
 

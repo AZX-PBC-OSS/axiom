@@ -849,7 +849,7 @@ describe('an availability member and the condition it belongs to', () => {
       unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
     });
     board['messages'] = {
-      ...(board['messages'] as Record<string, unknown>),
+      ...MESSAGES,
       'msg.ram.reason.withheld': { en: 'Withheld at {cores} cores.' },
     };
     const diagnostic = refusal(board);

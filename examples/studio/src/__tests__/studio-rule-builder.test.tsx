@@ -590,9 +590,14 @@ describe('editing a declared check', () => {
       const item = gate.gate.items[0];
       if (item === undefined) throw new Error('the fixture gate has no item');
       item['params'] = { budget: 'f_budget' };
+      item['withheldMessageKey'] = 'gate.i_budget.withheld';
       authored.messages['gate.i_budget'] = {
         en: 'The requested budget {budget} needs approval.',
         es: 'El presupuesto {budget} necesita aprobación.',
+      };
+      authored.messages['gate.i_budget.withheld'] = {
+        en: 'The requested budget is withheld.',
+        es: 'El presupuesto solicitado está oculto.',
       };
       return JSON.stringify(authored);
     });
@@ -614,8 +619,14 @@ describe('editing a declared check', () => {
           expr: 'f_budget <= 2000',
           messageKey: 'gate.i_budget',
           params: { budget: 'f_budget' },
+          withheldMessageKey: 'gate.i_budget.withheld',
         },
       ],
+    });
+    // The sentence the alternate names is still the one the item reads when the argument is withheld.
+    expect(draft().messages['gate.i_budget.withheld']).toEqual({
+      en: 'The requested budget is withheld.',
+      es: 'El presupuesto solicitado está oculto.',
     });
   });
 

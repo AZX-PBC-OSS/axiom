@@ -630,6 +630,12 @@ function copyAvailabilityCommands(
     if (option.unavailableMessageKey !== undefined) {
       texts.push(...inheritedTexts(document, option.unavailableMessageKey, reasonKey));
     }
+    // The alternate replaces the sentence and arguments the copy restates, so it moves with them
+    // and keeps every language the source filed under it.
+    const withheldKey = `${reasonKey}.withheld`;
+    if (option.unavailableWithheldMessageKey !== undefined) {
+      texts.push(...inheritedTexts(document, option.unavailableWithheldMessageKey, withheldKey));
+    }
     const params =
       option.unavailableParams === undefined || option.unavailableMessageKey === undefined
         ? undefined
@@ -647,6 +653,9 @@ function copyAvailabilityCommands(
         availableWhen: renameExpression(option.availableWhen, field.fieldId, copyId),
         ...(option.unavailableMessageKey === undefined ? {} : { reason: { key: reasonKey } }),
         ...(params === undefined ? {} : { params }),
+        ...(option.unavailableWithheldMessageKey === undefined
+          ? {}
+          : { withheldMessageKey: withheldKey }),
         ...(suggests.length === 0 ? {} : { suggests }),
       },
     });

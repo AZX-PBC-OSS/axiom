@@ -92,6 +92,7 @@ function choice(): AuthoringStore {
         availableWhen: 'f_choice == "alpha"',
         reason: { text: 'Beta opens with Alpha.' },
         params: { answer: 'f_choice' },
+        withheldMessageKey: 'option.f_choice.beta.withheld',
         suggests: [
           {
             label: { text: 'Choose Alpha instead' },
@@ -99,6 +100,12 @@ function choice(): AuthoringStore {
           },
         ],
       },
+    },
+    {
+      kind: 'setMessageText',
+      messageKey: 'option.f_choice.beta.withheld',
+      locale: 'en',
+      text: 'Your answer is withheld.',
     },
   ]);
   return authoring;
@@ -349,6 +356,12 @@ describe('duplicating a question', () => {
     expect(copy?.availableWhen).toBe(`${copyId} == "alpha"`);
     expect(copy?.unavailableParams).toEqual({ answer: copyId });
     expect(textOf(document, copy?.unavailableMessageKey)).toBe('Beta opens with Alpha.');
+    expect(textOf(document, source?.unavailableWithheldMessageKey)).toBe(
+      'Your answer is withheld.',
+    );
+    expect(copy?.unavailableWithheldMessageKey).toBeDefined();
+    expect(copy?.unavailableWithheldMessageKey).not.toBe(source?.unavailableWithheldMessageKey);
+    expect(textOf(document, copy?.unavailableWithheldMessageKey)).toBe('Your answer is withheld.');
     const alternative = copy?.suggests?.[0];
     expect(textOf(document, alternative?.labelKey)).toBe('Choose Alpha instead');
     expect(alternative?.operations).toEqual([
@@ -412,6 +425,12 @@ describe('duplicating a question', () => {
       },
       {
         kind: 'setMessageText',
+        messageKey: 'option.f_choice.beta.withheld',
+        locale: 'es',
+        text: 'Tu respuesta está oculta.',
+      },
+      {
+        kind: 'setMessageText',
         messageKey: 'option.f_choice.beta.suggestion.choose_alpha_instead',
         locale: 'es',
         text: 'Elige Alfa.',
@@ -426,6 +445,12 @@ describe('duplicating a question', () => {
     expect(document.messages[String(copy?.unavailableMessageKey)]).toEqual({
       en: 'Beta opens with Alpha.',
       es: 'Beta se abre con Alfa.',
+    });
+    // The alternate inherits every language the source states too, so a translated replacement
+    // sentence reaches the copy beside the reason it belongs with.
+    expect(document.messages[String(copy?.unavailableWithheldMessageKey)]).toEqual({
+      en: 'Your answer is withheld.',
+      es: 'Tu respuesta está oculta.',
     });
     const alternativeKey = String(copy?.suggests?.[0]?.labelKey);
     expect(alternativeKey).toBe(`option.${copyId}.beta.suggestion.choose_alpha_instead`);

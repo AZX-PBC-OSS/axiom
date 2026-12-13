@@ -184,9 +184,15 @@ export function setOptionAvailabilityIn(
   const spec = command.availability;
   const written: MintedMessage[] = [];
   const claimed: string[] = [];
+  const adoptionClaims: string[] = [];
   let availability: OptionAvailability = {};
   if (spec !== null) {
-    if (spec.withheldMessageKey !== undefined) claimed.push(spec.withheldMessageKey);
+    if (spec.withheldMessageKey !== undefined) {
+      claimed.push(spec.withheldMessageKey);
+      if (spec.withheldMessageKey !== option.unavailableWithheldMessageKey) {
+        adoptionClaims.push(spec.withheldMessageKey);
+      }
+    }
     const keyCounts = namedMessageKeyCounts(document);
     const priorReasonKey = option.unavailableMessageKey;
     const reason = spec.reason;
@@ -196,6 +202,7 @@ export function setOptionAvailabilityIn(
     } else if (typeof reason !== 'string' && 'key' in reason) {
       reasonKey = reason.key;
       claimed.push(reasonKey);
+      adoptionClaims.push(reasonKey);
     } else {
       // The option's reason is one stable slot. Reuse its imported key so an edit keeps every
       // translation; a key another member also names is theirs, so this option moves to the
@@ -218,6 +225,7 @@ export function setOptionAvailabilityIn(
     if (built !== undefined) {
       written.push(...built.written);
       claimed.push(...built.claimed);
+      adoptionClaims.push(...built.claimed);
     }
     availability = {
       availableWhen: spec.availableWhen,
@@ -231,8 +239,13 @@ export function setOptionAvailabilityIn(
   }
   // A textless slot writes nothing, so the collision check below cannot see it. Its key is still a
   // claim: adopting another member's slot would render that member's sentence here and let the next
-  // availability edit rewrite it. The option's own availability keys are its to restate.
-  const adopted = foreignMessageKey(document, optionAvailabilityMessageKeys(option), claimed);
+  // availability edit rewrite it. The option's own availability keys are its to restate, and an
+  // unchanged alternate is retained rather than adopted again when another option shares its text.
+  const adopted = foreignMessageKey(
+    document,
+    optionAvailabilityMessageKeys(option),
+    adoptionClaims,
+  );
   if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted, '$.fields');
   const sameCommand = sameCommandMessageKeyCollision(written, claimed);
   if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.fields');
