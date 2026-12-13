@@ -26,6 +26,7 @@ import {
   MEDIA_EXTENSION_TYPES,
   isDurationUnit,
   isRecord,
+  isTimeslotValue,
   tryParsePlainDate,
 } from '@azx-pbc/axiom-runtime';
 import type { DurationUnit, Primitive } from '@azx-pbc/axiom-runtime';
@@ -33,7 +34,6 @@ import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { hostCopyLocale } from './locale.js';
 import type { HostCopyLocale } from './locale.js';
-import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
 import { isWireArray } from './wire-value.js';
 
 /**
@@ -734,7 +734,7 @@ function timeslotTextFor(
   locale: HostCopyLocale,
   projectTimeslot?: TimeslotClockProjector,
 ): string | undefined {
-  if (!isValidTimeslotRecord(value)) return undefined;
+  if (!isTimeslotValue(value)) return undefined;
   const { start, end } = value;
   const showSeconds = start.slice(17, 23) !== '00.000' || end.slice(17, 23) !== '00.000';
   if (projectTimeslot !== undefined) {
@@ -766,6 +766,24 @@ function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean
     typeof ownMember(value, 'signerRole') === 'string' &&
     typeof ownMember(value, 'signedAt') === 'string' &&
     typeof ownMember(value, 'dataHash') === 'string'
+  );
+}
+
+/**
+ * Whether a record carries the four members of a timeslot, readable window or not.
+ *
+ * Deliberately shallower than `isTimeslotValue`: an array of records is excluded from being
+ * counted as repeating rows by what the records claim to be, so a slot whose window the device
+ * cannot police must still not read as `1 row`. It is left to the per-item display port, which
+ * refuses it and paints the record it actually holds.
+ */
+function isTimeslotRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof value['slotId'] === 'string' &&
+    value['slotId'] !== '' &&
+    typeof value['localDate'] === 'string' &&
+    typeof value['start'] === 'string' &&
+    typeof value['end'] === 'string'
   );
 }
 

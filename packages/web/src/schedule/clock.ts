@@ -5,7 +5,7 @@ import {
   validateTimeslotClockProjection,
 } from '@azx-pbc/axiom-react';
 import type { TimeslotClockProjector } from '@azx-pbc/axiom-react';
-import { isRecord } from '@azx-pbc/axiom-runtime';
+import { isTimeslotValue } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
 import {
   dateTimeGlue,
@@ -46,18 +46,13 @@ export interface ProjectedTimeslot {
   readonly zoneLabel: string | undefined;
 }
 
-/** Whether a value is the `{ slotId, localDate, start, end }` record a timeslot carries. */
-export function isTimeslotValue(value: unknown): value is TimeslotValue {
-  if (!isRecord(value)) return false;
-  return (
-    // An empty `slotId` is not an identifier, matching the wire's refusal and Native's read.
-    typeof value['slotId'] === 'string' &&
-    value['slotId'] !== '' &&
-    typeof value['localDate'] === 'string' &&
-    typeof value['start'] === 'string' &&
-    typeof value['end'] === 'string'
-  );
-}
+/**
+ * Whether a value is one canonical `timeslot`, as the wire reads it.
+ *
+ * The rule is `@azx-pbc/axiom-runtime`'s, re-exported rather than restated so Web and Native judge a
+ * slot by the engine's own rule: one predicate is the only way two doors can agree.
+ */
+export { isTimeslotValue };
 
 /** The UTC clock reading an ISO instant spells, in minutes after midnight, or `undefined`. */
 export function clockMinutes(iso: string): number | undefined {

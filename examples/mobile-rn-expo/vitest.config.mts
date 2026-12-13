@@ -117,7 +117,7 @@ export default defineConfig({
       // Measures the eighteen `@azx-pbc/axiom-native` modules executed in the mounted device lane:
       // the React Native UI modules that require this lane's `react-native-web` alias, plus their
       // mounted-only internal helpers (`capture.js`, `display.js`). Pure modules (`copy.ts`,
-      // `timeslot.ts`, `render/native.ts`) stay measured in the root `vitest.config.ts` lane.
+      // `render/native.ts`) stay measured in the root `vitest.config.ts` lane.
       // The module set is `tools/native-coverage.ts`, which the root lane's exclusion list reads
       // too, so the two lanes cannot drift apart.
       include: [...deviceNativeIncludes()],

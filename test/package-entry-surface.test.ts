@@ -5,12 +5,14 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as builderRoot from '@azx-pbc/axiom-builder';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
+import * as axiomRoot from '@azx-pbc/axiom';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
   createHostAbortController,
   HostAbortSignal as NativeHostAbortSignal,
   HostActions as NativeHostActions,
   HostPositionResult as NativeHostPositionResult,
+  isTimeslotValue as nativeIsTimeslotValue,
   MediaCaptureRequest as NativeMediaCaptureRequest,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
@@ -66,6 +68,7 @@ import type {
   PreOverrideDefaultEvidence as RuntimePreOverrideDefaultEvidence,
   RuleExplanation as RuntimeRuleExplanation,
   SubmissionRowIdentity,
+  TimeslotValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
   ExplainFieldOptions as NarrowExplainFieldOptions,
@@ -405,6 +408,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'declaresAlternatives',
   'effectiveColumns',
   'hostCopy',
+  'isTimeslotValue',
   'nativeDefer',
   'renderNativeFormError',
   'sizeClassForWidth',
@@ -797,6 +801,18 @@ describe('the web host door', () => {
     const exported = Object.keys(webRoot).sort();
     expect(exported).toEqual([...WEB_ROOT_EXPORTS]);
     expect(exported).not.toContain('resetCaptureMemory');
+  });
+
+  it('publishes one timeslot guard, by reference, across runtime, web, native and the umbrella', () => {
+    expectTypeOf(runtimeRoot.isTimeslotValue).toEqualTypeOf<
+      (value: unknown) => value is TimeslotValue
+    >();
+    expect(axiomRoot.isTimeslotValue).toBe(runtimeRoot.isTimeslotValue);
+    expect(webRoot.isTimeslotValue).toBe(runtimeRoot.isTimeslotValue);
+    expectTypeOf(webRoot.isTimeslotValue).toEqualTypeOf(runtimeRoot.isTimeslotValue);
+    // The native root imports `react-native`, whose Flow entry cannot run here, so this suite
+    // proves the type across that door and the mounted device lane proves the value.
+    expectTypeOf<typeof nativeIsTimeslotValue>().toEqualTypeOf(runtimeRoot.isTimeslotValue);
   });
 
   it('planted extra export: a helper added to the door is reported by name', () => {

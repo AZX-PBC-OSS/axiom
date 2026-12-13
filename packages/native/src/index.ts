@@ -1,4 +1,7 @@
 export { createHostAbortController } from './capture.js';
+// The canonical `timeslot` guard is the runtime's, re-exported rather than restated: a slot the
+// runtime refuses must not paint here as an offered window.
+export { isTimeslotValue } from '@azx-pbc/axiom-runtime';
 export { NativeConfigurator, declaresAlternatives, useConfirmationStage } from './configurator.js';
 export type { ConfirmationStage } from './configurator.js';
 export { ControlComponentsContext, useControlComponents } from './controls.js';

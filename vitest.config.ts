@@ -136,7 +136,7 @@ export default defineConfig({
         // by `examples/mobile-rn-expo/vitest.config.mts`, where `react-native` resolves through
         // `react-native-web`. `pnpm coverage` runs that native pass right after this one with
         // dedicated thresholds over these eighteen modules, while the pure native modules
-        // (`copy.js`, `timeslot.js`, `render/native.js`) remain measured here. `capture.js` and
+        // (`copy.js`, `render/native.js`) remain measured here. `capture.js` and
         // `display.js` are internal helpers reached only through mounted components, so they are
         // measured in the device lane rather than this one. The list is `tools/native-coverage.ts`,
         // which the device lane reads too, so the two lanes cannot disagree about the set.

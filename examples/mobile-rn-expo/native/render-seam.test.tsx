@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { FormProvider, renderLayout, seededIdFactory, useFormHandle } from '@azx-pbc/axiom-react';
 import type { FormHandle, RenderControlNode, RenderNode } from '@azx-pbc/axiom-react';
-import { isRecord } from '@azx-pbc/axiom-runtime';
+import { isRecord, isTimeslotValue as runtimeIsTimeslotValue } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
   CompiledSchema,
@@ -22,6 +22,7 @@ import {
   LayoutTree,
   RenderedForm,
   hostCopy,
+  isTimeslotValue,
 } from '@azx-pbc/axiom-native';
 import type { HostAbortSignal, HostActions } from '@azx-pbc/axiom-native';
 
@@ -37,6 +38,8 @@ import type { HostAbortSignal, HostActions } from '@azx-pbc/axiom-native';
  * - F4: undecided summary readouts, summary fields and read-only values paint the shared dash
  *   instead of blank text, while withheld values paint no dash.
  * - F5: container headings carry `accessibilityLevel` through to `h2`..`h6` on web-mapped targets.
+ * - The root door publishes the runtime's canonical `timeslot` guard by reference, so a device
+ *   control and the engine judge one slot by one rule.
  * - Rows and the controls inside them mount on the session's `renderKey`, so an in-place
  *   natural-key edit keeps every element (and its local draft, focus and host capture) where it
  *   was while the committed `testID`, focus registration and summary shortcut follow the new key.
@@ -1371,5 +1374,20 @@ describe('row-local drafts and host work follow the mounted row lifetime', () =>
     const replacement = entryIn('row_1', 'f_count');
     expect(replacement).not.toBe(count);
     expect(replacement.value).toBe('');
+  });
+});
+
+describe('the native root door', () => {
+  const slot = {
+    slotId: 'slot-1',
+    localDate: '2026-09-02',
+    start: '2026-09-02T09:00:00.000Z',
+    end: '2026-09-02T10:00:00.000Z',
+  };
+
+  it('publishes the runtime canonical timeslot guard by reference', () => {
+    expect(isTimeslotValue).toBe(runtimeIsTimeslotValue);
+    expect(isTimeslotValue(slot)).toBe(true);
+    expect(isTimeslotValue({ ...slot, localDate: '2026-02-30' })).toBe(false);
   });
 });

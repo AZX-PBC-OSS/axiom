@@ -228,6 +228,18 @@ function LayoutReaders({ log }: { readonly log: Log }): React.ReactElement {
     useMessage('msg.money', { amount: MONEY }),
     useMessage('msg.timeslot', { slot: SLOT }),
   ]);
+  // A bare value carries no declared meaning, so its shape decides: the wire's own slot rule
+  // names one, and a record the wire would refuse stays an ordinary record.
+  log.messages.set('bareShape', [
+    format('msg.timeslot', { slot: SLOT }),
+    format('msg.timeslot', {
+      slot: {
+        slotId: 'slot-1',
+        start: '2026-03-01T09:00:00.000Z',
+        end: '2026-03-01T09:30:00.000Z',
+      },
+    }),
+  ]);
   return (
     <div>
       <span data-testid="layout-nodes">{layout.length}</span>
@@ -571,6 +583,14 @@ describe('messages', () => {
       'msg.money',
       'msg.timeslot',
     ]);
+  });
+
+  it('classifies a bare value by the wire rule rather than by its member names', () => {
+    const log = createLog();
+    render(<Harness log={log} />);
+    // The canonical slot is named by its shape; the three-member lookalike is a record the wire
+    // refuses, so the host port is asked about a record and the message falls back to its key.
+    expect(log.messages.get('bareShape')).toEqual(['the 09:00 slot', 'msg.timeslot']);
   });
 
   it('never consults the host locale database', () => {

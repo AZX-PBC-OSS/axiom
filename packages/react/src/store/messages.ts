@@ -1,5 +1,5 @@
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
-import { assertNever, AxiomError, isRecord } from '@azx-pbc/axiom-runtime';
+import { assertNever, AxiomError, isRecord, isTimeslotValue } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import type { ValueDisplay } from '../render/value-text.js';
 import type { SessionPresentation } from '../session-source.js';
@@ -323,7 +323,7 @@ function shapeKind(value: WireValue): MessageValueKind {
   if (typeof value === 'number') return 'integer';
   if (Array.isArray(value)) return 'array';
   if (isMoney(value)) return 'money';
-  if (isTimeslot(value)) return 'timeslot';
+  if (isTimeslotValue(value)) return 'timeslot';
   return 'record';
 }
 
@@ -334,16 +334,6 @@ function isMoney(value: WireValue): boolean {
     typeof raw['minor'] === 'string' &&
     typeof raw['currency'] === 'string' &&
     typeof raw['scale'] === 'number'
-  );
-}
-
-function isTimeslot(value: WireValue): boolean {
-  const raw: unknown = value;
-  return (
-    isRecord(raw) &&
-    typeof raw['slotId'] === 'string' &&
-    typeof raw['start'] === 'string' &&
-    typeof raw['end'] === 'string'
   );
 }
 
