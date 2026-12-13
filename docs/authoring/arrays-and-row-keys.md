@@ -4,7 +4,8 @@ An array field holds a list of rows. Choose one of two mutually exclusive shapes
 
 - `fields`: a record array, where each row is an object with declared member fields.
 - `items`: a scalar or attachment array, where each row is a single value (`string`, `integer`,
-  `decimal`, `money`, `date`, `media_ref`, `quantity`, or `duration`).
+  `decimal`, `money`, `date`, `media_ref`, `quantity`, `duration`, `boolean`, `instant`, or
+  `time`).
 
 A row key tracks a row across edits during a session. It is separate from the row's business
 identifier and its index in the list.
@@ -163,11 +164,16 @@ A record array renders as a repeating group with one control per declared member
 key's `fieldId` when your app needs it to initialize a new row. Adding and removing rows are
 structural operations, so your adapter must supply the identity required by the array's `rowKey`.
 
-A scalar or attachment array with a declared option domain renders as a multi-select control. A
-freeform string list renders as comma-separated text. A list of structured items such as media
-references has no plain-text input format and renders read-only. Keep containers one level deep:
-nested records or nested arrays compile and evaluate, while the reference renderer rejects drawing
-them.
+A scalar or attachment array with a declared option domain renders as a multi-select or rank
+control. An attachment array (`media_ref[]`) renders attachment previews plus attach and remove
+controls when the host wires media capture, and falls back to previews only when media capture is
+omitted. An unsourced freeform `string[]` renders as comma-separated text for `tags` and
+`multiselect`, while an unsourced `rank` has no option domain to rank from and renders read-only.
+Every other unsourced item domain (`integer`, `decimal`, `money`, `date`, `quantity`, `duration`,
+`boolean`, `instant`, and `time`) has no plain-text input format and renders read-only.
+
+Keep containers one level deep: nested records or nested arrays compile and evaluate, while the
+reference renderer rejects drawing them.
 
 ## Related
 

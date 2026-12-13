@@ -3424,6 +3424,10 @@ export const SCHEMA_V1: Schema = {
             "$ref": "#/$defs/expr"
           }
         },
+        "unavailableWithheldMessageKey": {
+          "description": "The parameter-free sentence a reader sees beside an unavailable option when an argument of `unavailableMessageKey` reads a withheld binding. It states no arguments of its own, so it must not interpolate anything, and the runtime selects it only when the argument list is withheld.",
+          "$ref": "#/$defs/messageKey"
+        },
         "suggests": {
           "description": "The alternatives offered while the held code is unavailable, in the order the host offers them. They are evaluated only for the code the record holds and only while that code is unavailable.",
           "type": "array",
@@ -3441,10 +3445,31 @@ export const SCHEMA_V1: Schema = {
           "availableWhen",
           "unavailableMessageKey"
         ],
+        "unavailableWithheldMessageKey": [
+          "availableWhen",
+          "unavailableMessageKey",
+          "unavailableParams"
+        ],
         "suggests": [
           "availableWhen"
         ]
       },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "unavailableWithheldMessageKey"
+            ]
+          },
+          "then": {
+            "properties": {
+              "unavailableParams": {
+                "minProperties": 1
+              }
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "suggestion": {
@@ -3689,7 +3714,10 @@ export const SCHEMA_V1: Schema = {
             "date",
             "media_ref",
             "quantity",
-            "duration"
+            "duration",
+            "boolean",
+            "instant",
+            "time"
           ]
         },
         "currency": {
@@ -6447,8 +6475,33 @@ export const SCHEMA_V1: Schema = {
           "additionalProperties": {
             "$ref": "#/$defs/expr"
           }
+        },
+        "withheldMessageKey": {
+          "description": "The parameter-free sentence a reader sees instead of `messageKey` when an argument of it reads a withheld binding. It states no arguments of its own, so it must not interpolate anything, and the runtime selects it only when the item's argument list is withheld.",
+          "$ref": "#/$defs/messageKey"
         }
       },
+      "dependentRequired": {
+        "withheldMessageKey": [
+          "params"
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "withheldMessageKey"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "minProperties": 1
+              }
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "screenReasonDeclaration": {
@@ -6480,8 +6533,33 @@ export const SCHEMA_V1: Schema = {
         "when": {
           "description": "The condition under which the screen states this reason. Only a definite true states it: an undecided condition claims nothing about why the record needs attention.",
           "$ref": "#/$defs/expr"
+        },
+        "withheldMessageKey": {
+          "description": "The parameter-free sentence a reader sees instead of `messageKey` when an argument of it reads a withheld binding. It states no arguments of its own, so it must not interpolate anything, and the runtime selects it only when the reason's argument list is withheld.",
+          "$ref": "#/$defs/messageKey"
         }
       },
+      "dependentRequired": {
+        "withheldMessageKey": [
+          "params"
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "withheldMessageKey"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "minProperties": 1
+              }
+            }
+          }
+        }
+      ],
       "unevaluatedProperties": false
     },
     "rule": {
@@ -6566,6 +6644,10 @@ export const SCHEMA_V1: Schema = {
           "additionalProperties": {
             "$ref": "#/$defs/expr"
           }
+        },
+        "withheldMessageKey": {
+          "description": "The parameter-free sentence a reader sees instead of `messageKey` when an argument of it reads a withheld binding. It states no arguments of its own, so it must not interpolate anything, and the runtime selects it only when the rule's argument list is withheld. A rule that states it also states the `messageKey` and non-empty `params` it replaces.",
+          "$ref": "#/$defs/messageKey"
         },
         "referWhen": {
           "description": "Screen rules only: when this expression holds, the screen outcome is SCREEN_REFER rather than binary PASS/FAIL.",
@@ -6854,8 +6936,28 @@ export const SCHEMA_V1: Schema = {
               "suggests": false
             }
           }
+        },
+        {
+          "if": {
+            "required": [
+              "withheldMessageKey"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "minProperties": 1
+              }
+            }
+          }
         }
       ],
+      "dependentRequired": {
+        "withheldMessageKey": [
+          "messageKey",
+          "params"
+        ]
+      },
       "unevaluatedProperties": false
     },
     "datasetRef": {

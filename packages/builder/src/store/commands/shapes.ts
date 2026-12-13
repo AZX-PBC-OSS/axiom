@@ -170,6 +170,14 @@ export interface OptionAvailabilitySpec {
   readonly reason?: AuthoredMessage | undefined;
   /** The reason's message arguments, each an expression. */
   readonly params?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The parameter-free sentence the option states when an argument of the reason reads a
+   * withheld binding, as the key it is already filed under.
+   *
+   * The alternate is key-only: it binds no arguments, so it cannot be minted from text. It
+   * requires the reason and its arguments, which it replaces.
+   */
+  readonly withheldMessageKey?: string | undefined;
   /** The alternatives the option offers while its held code is unavailable. */
   readonly suggests?: readonly SuggestionSpec[] | undefined;
 }
@@ -458,6 +466,12 @@ export interface GateItemSpec {
   readonly messageKey?: string | undefined;
   /** The item's own message arguments, each an expression source. */
   readonly params?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The key of the parameter-free sentence the item states when an argument of its message reads
+   * a withheld binding, `RULES-1.1.8`. Key-only: the alternate binds no arguments, so it is
+   * filed by the host rather than minted from text. It requires `params`.
+   */
+  readonly withheldMessageKey?: string | undefined;
 }
 
 /** A gate rule's own payload, `schema.v1.json` `rule.gate`. */
@@ -480,6 +494,11 @@ export interface ScreenReasonSpec {
   readonly message: string;
   /** The reason's own message arguments, each an expression source. */
   readonly params?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The key of the parameter-free sentence the reason states when an argument of its message
+   * reads a withheld binding, `RULES-1.1.8`. Key-only, and it requires `params`.
+   */
+  readonly withheldMessageKey?: string | undefined;
 }
 
 /**
@@ -560,6 +579,12 @@ export interface AddRuleSpec {
    */
   readonly messageKey?: string | undefined;
   readonly params?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The key of the parameter-free sentence the rule states when an argument of its message reads
+   * a withheld binding, `RULES-1.1.8`. Key-only: it binds no arguments, so it is filed by the
+   * host rather than minted from text. It requires the rule's message and a non-empty `params`.
+   */
+  readonly withheldMessageKey?: string | undefined;
   /** A screen rule's referral condition, `schema.v1.json` `rule.referWhen`. */
   readonly referWhen?: RuleExpression | undefined;
   /** A screen's declared reasons, in the order the report lists them. */
@@ -634,6 +659,13 @@ export interface EditRuleSpec {
   /** The literal text under `rule.<ruleId>`; `null` removes the key. */
   readonly message?: string | null | undefined;
   readonly params?: Readonly<Record<string, string>> | null | undefined;
+  /**
+   * The key of the rule's parameter-free sentence, or `null` to clear it.
+   *
+   * A stated key requires the rule to keep (or gain) a message and a non-empty `params` block.
+   * The alternate is key-only, so it is filed by the host rather than minted from text.
+   */
+  readonly withheldMessageKey?: string | null | undefined;
   readonly referWhen?: RuleExpression | null | undefined;
   /** A screen's reasons, replacing the list; a reason whose code it already stated keeps its text. */
   readonly reasons?: readonly ScreenReasonSpec[] | null | undefined;

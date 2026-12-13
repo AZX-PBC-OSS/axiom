@@ -23,6 +23,7 @@ const CASES: Record<RuleKind, () => CompiledRule> = {
     targetFieldId: 'm_a',
     messageKey: 'validate.a',
     params: { p: PATH },
+    withheldMessageKey: 'validate.a.withheld',
     expr: TRUE,
     testCases: [{ caseId: 'c' }],
   }),
@@ -81,7 +82,13 @@ const CASES: Record<RuleKind, () => CompiledRule> = {
       hard: true,
       onReadOnlyError: 'defer',
       items: [
-        { itemId: 'i_a', messageKey: 'gate.item', params: { p: PATH }, expr: PATH },
+        {
+          itemId: 'i_a',
+          messageKey: 'gate.item',
+          params: { p: PATH },
+          withheldMessageKey: 'gate.item.withheld',
+          expr: PATH,
+        },
         { itemId: 'i_b', messageKey: 'gate.item', expr: TRUE },
       ],
     },
@@ -93,9 +100,19 @@ const CASES: Record<RuleKind, () => CompiledRule> = {
     evaluateOn: 'server',
     severity: 'block',
     messageKey: 'screen.a',
+    params: { p: PATH },
+    withheldMessageKey: 'screen.a.withheld',
     expr: TRUE,
     referWhen: PATH,
-    reasons: [{ code: 'SCREEN_A', messageKey: 'screen.reason', when: PATH }],
+    reasons: [
+      {
+        code: 'SCREEN_A',
+        messageKey: 'screen.reason',
+        params: { p: PATH },
+        withheldMessageKey: 'screen.reason.withheld',
+        when: PATH,
+      },
+    ],
   }),
 };
 
@@ -128,6 +145,7 @@ describe('the client stub of a server-tier rule', () => {
     for (const [kind, make] of Object.entries(CASES)) {
       const stub = clientStub(make());
       expect(stub.params, `${kind} kept params`).toBeUndefined();
+      expect(stub.withheldMessageKey, `${kind} kept withheldMessageKey`).toBeUndefined();
       expect(stub.referWhen, `${kind} kept referWhen`).toBeUndefined();
       expect(stub.testCases, `${kind} kept testCases`).toBeUndefined();
       expect('reasons' in stub && stub.reasons !== undefined, `${kind} kept reasons`).toBe(false);
@@ -155,6 +173,7 @@ describe('the client stub of a server-tier rule', () => {
     for (const item of stub.gate.items) {
       expect(item.expr).toEqual(TRUE);
       expect(item.params).toBeUndefined();
+      expect(item.withheldMessageKey).toBeUndefined();
       expect(item.messageKey).toBe('gate.item');
     }
     expect(stub.gate.items.map((item) => item.itemId)).toEqual(['i_a', 'i_b']);

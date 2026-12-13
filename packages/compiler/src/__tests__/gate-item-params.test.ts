@@ -22,6 +22,7 @@ const document = (items: readonly Record<string, unknown>[]): Record<string, unk
     'gate.closeout': { en: 'Close-out needs {count} more checks.' },
     'gate.limit': { en: 'At most {limit} remain.' },
     'gate.plain': { en: 'The close-out check did not pass.' },
+    'gate.withheld': { en: 'The close-out check needs a count this record does not show.' },
   },
   primaryGateId: 'r_gate',
   rules: [
@@ -72,6 +73,51 @@ describe('gate item params', () => {
         params: { count: 3 },
         fields: [{ fieldId: 'f_count' }],
       },
+    ]);
+  });
+
+  it('selects the parameter-free alternate when the item’s arguments are withheld', () => {
+    const result = compile(
+      JSON.stringify(
+        document([item({ params: { count: 'f_count' }, withheldMessageKey: 'gate.withheld' })]),
+      ),
+    );
+    expect(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics)).toBe(true);
+    if (!result.ok) return;
+    const report = evaluate(
+      result.schema,
+      {
+        values: { f_count: 3, f_limit: 9 },
+        access: [{ fieldId: 'f_count', access: 'write_only' }],
+        sessionWrites: [{ fieldId: 'f_count' }],
+      },
+      {},
+    );
+    // The item names the sentence it can render, while `paramsWithheld` still marks why the
+    // argument list is absent.
+    expect(gateItemsOf(report.gates?.['r_gate'])).toEqual([
+      {
+        itemId: 'i_count',
+        status: 'PASS',
+        messageKey: 'gate.withheld',
+        paramsWithheld: true,
+        fields: [{ fieldId: 'f_count' }],
+      },
+    ]);
+  });
+
+  it('refuses a withheld alternate beside an empty argument block', () => {
+    const result = compile(
+      JSON.stringify(document([item({ params: {}, withheldMessageKey: 'gate.withheld' })])),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'SCHEMA_INVALID',
+        keyword: 'minProperties',
+        path: '$.rules[0].gate.items[0].params',
+      }),
     ]);
   });
 

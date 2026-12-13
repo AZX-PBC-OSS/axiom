@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AccessEntry,
   CompiledMessage,
@@ -14,16 +14,21 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import {
   FormProvider,
+  deriveIssueItems,
   translateMessage,
   useField,
+  useFormState,
   useFormatMessage,
   useLayoutNode,
   useMessage,
+  useWarnings,
 } from '@azx-pbc/axiom-react';
 import type {
   FieldError,
   FieldProps,
   FormSummary,
+  FormWarning,
+  IssueCopy,
   MissingMessageArgumentDetails,
   MissingMessageArgumentHandler,
   RenderTranslate,
@@ -32,6 +37,7 @@ import { bindingErrors } from '../store/errors.js';
 import { sameFieldErrors, sameFieldProps, sameScreenReasons } from '../store/derive.js';
 import { sameFormSummary } from '../store/form-channel.js';
 import { hostMessageFormatter } from '../store/messages.js';
+import { sameFormWarnings } from '../store/warnings.js';
 import { compiledPresentation } from '../session-source.js';
 
 afterEach(cleanup);
@@ -365,6 +371,36 @@ describe('paramsWithheld propagation and equality comparators', () => {
     };
     expect(sameFieldErrors([gateErrBase], [{ ...gateErrBase, paramsWithheld: true }])).toBe(false);
 
+    const screenErrBase: FieldError = {
+      kind: 'screen',
+      blocking: true,
+      screenId: 's_1',
+      messageKey: 'm.screen',
+      outcome: 'SCREEN_FAIL',
+      reasons: [],
+    };
+    expect(sameFieldErrors([screenErrBase], [{ ...screenErrBase, paramsWithheld: true }])).toBe(
+      false,
+    );
+    expect(sameFieldErrors([screenErrBase], [{ ...screenErrBase, params: { limit: 10 } }])).toBe(
+      false,
+    );
+
+    const screenWarningBase: FormWarning = {
+      kind: 'screen',
+      screenId: 's_warn',
+      severity: 'warn',
+      outcome: 'SCREEN_REFER',
+      messageKey: 'm.screen',
+      reasons: [],
+    };
+    expect(
+      sameFormWarnings([screenWarningBase], [{ ...screenWarningBase, paramsWithheld: true }]),
+    ).toBe(false);
+    expect(
+      sameFormWarnings([screenWarningBase], [{ ...screenWarningBase, params: { limit: 10 } }]),
+    ).toBe(false);
+
     const reasonBase: ScreenReason = { code: 'C1', messageKey: 'm.reason' };
     expect(sameScreenReasons([reasonBase], [{ ...reasonBase, paramsWithheld: true }])).toBe(false);
 
@@ -418,6 +454,28 @@ describe('paramsWithheld propagation and equality comparators', () => {
           paramsWithheld: true,
         },
       ],
+      [
+        { kind: 'screen', screenId: 's_1', outcome: 'SCREEN_FAIL', messageKey: 'm.1', reasons: [] },
+        {
+          kind: 'screen',
+          screenId: 's_1',
+          outcome: 'SCREEN_FAIL',
+          messageKey: 'm.1',
+          paramsWithheld: true,
+          reasons: [],
+        },
+      ],
+      [
+        { kind: 'screen', screenId: 's_1', outcome: 'SCREEN_FAIL', messageKey: 'm.1', reasons: [] },
+        {
+          kind: 'screen',
+          screenId: 's_1',
+          outcome: 'SCREEN_FAIL',
+          messageKey: 'm.1',
+          params: { limit: 10 },
+          reasons: [],
+        },
+      ],
     ];
     for (const [left, right] of blockerPairs) {
       expect(
@@ -436,6 +494,14 @@ describe('paramsWithheld propagation and equality comparators', () => {
       [
         { kind: 'required', fieldId: 'f_1', messageKey: 'm.1' },
         { kind: 'required', fieldId: 'f_1', messageKey: 'm.1', paramsWithheld: true },
+      ],
+      [
+        { kind: 'screen', screenId: 's_1', messageKey: 'm.1' },
+        { kind: 'screen', screenId: 's_1', messageKey: 'm.1', paramsWithheld: true },
+      ],
+      [
+        { kind: 'screen', screenId: 's_1', messageKey: 'm.1' },
+        { kind: 'screen', screenId: 's_1', messageKey: 'm.1', params: { limit: 10 } },
       ],
     ];
     for (const [left, right] of checkPairs) {
@@ -497,5 +563,215 @@ describe('paramsWithheld propagation and equality comparators', () => {
         { ...capturedProps, unavailableOptions: [{ ...baseOption, paramsWithheld: true }] },
       ),
     ).toBe(false);
+  });
+});
+
+describe('an authored withheld alternate', () => {
+  const ALTERNATE_SCHEMA: CompiledSchema = {
+    schemaId: 'react_withheld_alternate',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_amount', primitive: 'integer', control: 'integer' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_limit',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.limit',
+        withheldMessageKey: 'validate.limit.withheld',
+        params: { limit: { kind: 'path', path: 'f_secret' } },
+        expr: {
+          kind: 'compare',
+          op: '<=',
+          args: [
+            { kind: 'path', path: 'f_amount' },
+            { kind: 'path', path: 'f_secret' },
+          ],
+        },
+      },
+    ],
+    messages: {
+      'validate.limit': { en: MSG_WITH_ARG },
+      'validate.limit.withheld': {
+        en: {
+          source: 'Amount exceeds a restricted limit.',
+          locale: 'en',
+          nodes: [{ kind: 'content', value: 'Amount exceeds a restricted limit.' }],
+        },
+      },
+    },
+  };
+
+  it('renders the alternate without consulting onMissingArgument or the generic copy', () => {
+    const onMissingArgument = vi.fn(() => 'HOST FALLBACK');
+    let rendered = '';
+
+    function Reader(): ReactElement {
+      const format = useFormatMessage('en');
+      const field = useField('f_amount');
+      rendered = field.errors
+        .flatMap((error) =>
+          error.kind === 'validate' || error.kind === 'deferred'
+            ? [
+                translateMessage(
+                  format,
+                  error.messageKey,
+                  error.params,
+                  error.paramsWithheld,
+                  () => 'GENERIC WITHHELD COPY',
+                ),
+              ]
+            : [],
+        )
+        .join('|');
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={ALTERNATE_SCHEMA}
+        initialValues={{ f_secret: 50, f_amount: 99 }}
+        access={[
+          { fieldId: 'f_secret', access: 'masked' },
+          { fieldId: 'f_amount', access: 'read_write' },
+        ]}
+        onMissingArgument={onMissingArgument}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(rendered).toBe('Amount exceeds a restricted limit.');
+    expect(onMissingArgument).not.toHaveBeenCalled();
+  });
+
+  it('routes a withheld screen without an alternate through onMissingArgument and falls back to withheldMessage', () => {
+    const screenSchema: CompiledSchema = {
+      schemaId: 'react_screen_withheld_no_alternate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_secret', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_flag', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_screen_block',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'screen.limit',
+          params: { limit: { kind: 'path', path: 'f_secret' } },
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+        {
+          ruleId: 'r_screen_warn',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'warn',
+          evaluateOn: 'client',
+          messageKey: 'screen.limit',
+          params: { limit: { kind: 'path', path: 'f_secret' } },
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+        {
+          ruleId: 'r_screen_unknown',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'screen.limit',
+          params: { limit: { kind: 'path', path: 'f_secret' } },
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: 'f_flag' },
+              { kind: 'literal', domain: 'string', value: 'ok' },
+            ],
+          },
+        },
+      ],
+      messages: {
+        'screen.limit': { en: MSG_WITH_ARG },
+      },
+    };
+
+    const copy: IssueCopy = {
+      required: (label) => `${label} required`,
+      cardinality: () => undefined,
+      mediaConstraint: (label) => `${label} media`,
+      rowCount: (label) => `${label} rows`,
+      invalidValue: (label) => `${label} invalid`,
+      unavailableOption: (label) => `${label} unavailable`,
+      withheldMessage: () => 'Restricted screen notice.',
+    };
+
+    const seen: MissingMessageArgumentDetails[] = [];
+    let summarySnapshot: FormSummary | undefined;
+    let warningsSnapshot: readonly FormWarning[] = [];
+    let issueMessages: readonly string[] = [];
+
+    function Reader(): ReactElement {
+      const translate = useFormatMessage('en');
+      summarySnapshot = useFormState();
+      warningsSnapshot = useWarnings();
+      issueMessages = deriveIssueItems({
+        summary: summarySnapshot,
+        fields: screenSchema.fields,
+        translate,
+        copy,
+        idPrefix: 'scr',
+      }).items.map((item) => item.message);
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={screenSchema}
+        initialValues={{ f_secret: 50 }}
+        access={[
+          { fieldId: 'f_secret', access: 'masked' },
+          { fieldId: 'f_flag', access: 'read_write' },
+        ]}
+        showErrors="always"
+        onMissingArgument={(details) => {
+          seen.push(details);
+          return undefined;
+        }}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    const screenError = summarySnapshot?.errors.find((error) => error.kind === 'screen');
+    expect(screenError?.kind === 'screen' ? screenError.paramsWithheld : undefined).toBe(true);
+    const screenBlocker = summarySnapshot?.blockers.find((blocker) => blocker.kind === 'screen');
+    expect(screenBlocker?.kind === 'screen' ? screenBlocker.paramsWithheld : undefined).toBe(true);
+    const screenCheck = summarySnapshot?.undeterminedChecks.find(
+      (check) => check.kind === 'screen',
+    );
+    expect(screenCheck?.kind === 'screen' ? screenCheck.paramsWithheld : undefined).toBe(true);
+    const screenWarning = warningsSnapshot.find((warning) => warning.kind === 'screen');
+    expect(screenWarning?.kind === 'screen' ? screenWarning.paramsWithheld : undefined).toBe(true);
+
+    expect(seen).toContainEqual({
+      key: 'screen.limit',
+      argumentName: 'limit',
+      locale: 'en',
+      paramsWithheld: true,
+    });
+    expect(issueMessages).toEqual(['Restricted screen notice.']);
   });
 });

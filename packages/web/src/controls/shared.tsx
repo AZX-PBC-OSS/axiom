@@ -225,8 +225,8 @@ export function errorTextOf(
       const sentence = translateMessage(
         translate,
         error.messageKey,
-        undefined,
-        undefined,
+        error.params,
+        error.paramsWithheld,
         copy.withheldMessage,
       );
       const reasons = error.reasons.map((reason) =>

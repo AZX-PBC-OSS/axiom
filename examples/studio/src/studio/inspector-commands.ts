@@ -17,7 +17,9 @@ export type { InspectorOutcome } from '@azx-pbc/axiom-form-builder';
  *
  * The condition, the sentence and the alternatives are one declaration in the store, so an edit to
  * any of them restates all three: replacing the condition cannot leave a reason or an alternative
- * attached to a condition the author has already changed.
+ * attached to a condition the author has already changed. The withheld alternate is the one member
+ * of that declaration this rail does not edit, so it travels as the pass-through the store will
+ * otherwise read as a removal.
  */
 export interface OptionAvailabilityDraft {
   /** The condition under which the choice may be picked, as Expr v1 source; empty means always. */
@@ -26,6 +28,12 @@ export interface OptionAvailabilityDraft {
   readonly reason?: AuthoredMessage | undefined;
   /** The reason's message arguments, which this host carries through without editing. */
   readonly params?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The key of the sentence a person reads when the reason's arguments were withheld, which this
+   * host carries through without editing. The store states it only beside the reason and arguments
+   * it replaces, so it is written only while both are.
+   */
+  readonly withheldReasonKey?: string | undefined;
   readonly suggests?: readonly SuggestionSpec[] | undefined;
 }
 
@@ -57,6 +65,11 @@ export function optionAvailabilityCommands(
       : stated !== undefined && 'text' in stated && stated.text.trim() === '';
   const reason = stated === undefined || empty ? undefined : stated;
   const suggests = draft.suggests ?? [];
+  // The arguments and the withheld alternate belong to the sentence: the store refuses either
+  // without it. Blanking the sentence therefore clears them with it, rather than sending keys the
+  // command cannot state.
+  const params = reason === undefined ? undefined : draft.params;
+  const withheldReasonKey = params === undefined ? undefined : draft.withheldReasonKey;
   return {
     commands: [
       {
@@ -66,7 +79,8 @@ export function optionAvailabilityCommands(
         availability: {
           availableWhen,
           ...(reason === undefined ? {} : { reason }),
-          ...(draft.params === undefined || reason === undefined ? {} : { params: draft.params }),
+          ...(params === undefined ? {} : { params }),
+          ...(withheldReasonKey === undefined ? {} : { withheldMessageKey: withheldReasonKey }),
           ...(suggests.length === 0 ? {} : { suggests }),
         },
       },

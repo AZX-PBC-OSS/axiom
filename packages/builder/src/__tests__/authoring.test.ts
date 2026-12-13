@@ -349,6 +349,23 @@ describe('the field palette', () => {
       covers: false,
     });
     expect(rowFor('media_ref:rank')?.needs.rowKey).toBe(true);
+    // A boolean, instant or time array has no option domain, so every one of its rows states a
+    // row key exactly as a freeform media array's does.
+    for (const item of ['boolean', 'instant', 'time'] as const) {
+      const rows = FIELD_PALETTE.filter(
+        (entry) => entry.kind === 'scalar_array' && entry.item === item,
+      );
+      expect(rows).toHaveLength(CONTROLS_BY_PRIMITIVE.array.length);
+      for (const row of rows) {
+        expect(row.needs).toEqual({
+          options: false,
+          moneyDomain: false,
+          rowKey: true,
+          members: false,
+          covers: false,
+        });
+      }
+    }
     // A slider paints a value between two bounds, so the row states the ordinary 0–100 track:
     // the compiler refuses a slider without both, and each bound carries its sentence.
     const integerSlider = rowFor('integer:slider');
@@ -2014,6 +2031,28 @@ describe('the rule a command states', () => {
     expect(store.getState()).toBe(before);
   });
 
+  it('refuses a key-only alternative that claims text minted by the same add command', () => {
+    const store = cleanMeasureStore();
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ...positiveRule({ message: 'Must be positive', messageKey: 'check.positive' }),
+        suggests: [
+          {
+            label: { key: 'check.positive' },
+            operations: [{ kind: 'value', ref: { fieldId: 'f_measure' }, value: '1' }],
+          },
+        ],
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('check.positive');
+    expect(store.getState()).toBe(before);
+  });
+
   it('refuses a minted gate item key that an existing key-only rule already names', () => {
     const store = cleanMeasureStore();
     store.dispatch({
@@ -2882,5 +2921,340 @@ describe('a 200-step run of the editing commands', () => {
     }
     expect(serializeDocument(store.getState().document)).toBe(after);
     expect(store.canRedo()).toBe(false);
+  });
+});
+
+describe('withheld message alternates', () => {
+  const RULE: AddRuleSpec = {
+    ruleId: 'r_measure',
+    kind: 'validate',
+    scope: 'field',
+    fieldId: 'f_measure',
+    expression: { mode: 'advanced', source: 'f_measure > 0' },
+    message: 'The measure must be positive.',
+    params: { limit: 'f_measure' },
+    withheldMessageKey: 'rule.r_measure.withheld',
+  };
+
+  function storeWithRule(): AuthoringStore {
+    const store = storeWithMeasure();
+    const outcome = store.dispatch({ kind: 'addRule', rule: RULE });
+    if (!outcome.ok) throw new Error(`the rule was refused: ${outcome.refusal.detail}`);
+    return store;
+  }
+
+  it('keeps a key-only alternate on the rule without minting text under it', () => {
+    const store = storeWithRule();
+    const document = store.getState().document;
+    expect(document.rules?.[0]).toMatchObject({
+      ruleId: 'r_measure',
+      messageKey: 'rule.r_measure',
+      params: { limit: 'f_measure' },
+      withheldMessageKey: 'rule.r_measure.withheld',
+    });
+    expect(document.messages['rule.r_measure']).toEqual({
+      en: 'The measure must be positive.',
+    });
+    expect(document.messages['rule.r_measure.withheld']).toBeUndefined();
+  });
+
+  it('keeps an alternate on a gate item and a screen reason', () => {
+    const store = storeWithMeasure();
+    const gate = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        expression: { mode: 'advanced', source: 'true' },
+        message: 'The gate did not pass.',
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_measure',
+              expression: { mode: 'advanced', source: 'f_measure > 0' },
+              message: 'The measure needs a check.',
+              params: { limit: 'f_measure' },
+              withheldMessageKey: 'gate.r_gate.i_measure.withheld',
+            },
+          ],
+        },
+      },
+    });
+    expect(gate.ok, gate.ok ? '' : gate.refusal.detail).toBe(true);
+
+    const screen = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        expression: { mode: 'advanced', source: 'true' },
+        message: 'The record needs review.',
+        reasons: [
+          {
+            code: 'MEASURE_LOW',
+            when: { mode: 'advanced', source: 'f_measure > 0' },
+            message: 'The measure is restricted.',
+            params: { limit: 'f_measure' },
+            withheldMessageKey: 'screen.r_screen.low.withheld',
+          },
+        ],
+      },
+    });
+    expect(screen.ok, screen.ok ? '' : screen.refusal.detail).toBe(true);
+
+    const document = store.getState().document;
+    expect(document.rules?.find((rule) => rule.ruleId === 'r_gate')?.gate?.items[0]).toMatchObject({
+      itemId: 'i_measure',
+      params: { limit: 'f_measure' },
+      withheldMessageKey: 'gate.r_gate.i_measure.withheld',
+    });
+    expect(document.rules?.find((rule) => rule.ruleId === 'r_screen')?.reasons?.[0]).toMatchObject({
+      code: 'MEASURE_LOW',
+      params: { limit: 'f_measure' },
+      withheldMessageKey: 'screen.r_screen.low.withheld',
+    });
+  });
+
+  it('sets and clears a rule alternate through the three-state edit', () => {
+    const store = storeWithMeasure();
+    const added = store.dispatch({
+      kind: 'addRule',
+      rule: { ...RULE, withheldMessageKey: undefined },
+    });
+    expect(added.ok, added.ok ? '' : added.refusal.detail).toBe(true);
+
+    expect(
+      store.dispatch({
+        kind: 'editRule',
+        ruleId: 'r_measure',
+        rule: { withheldMessageKey: 'rule.r_measure.withheld' },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(store.getState().document.rules?.[0]?.withheldMessageKey).toBe(
+      'rule.r_measure.withheld',
+    );
+
+    const before = store.getState();
+    expect(
+      store.dispatch({ kind: 'editRule', ruleId: 'r_measure', rule: { params: null } }).ok,
+    ).toBe(false);
+    // The alternate replaces an argument list, so removing that list while keeping the alternate
+    // is refused rather than written into a document the compiler would reject.
+    expect(store.getState()).toBe(before);
+
+    expect(
+      store.dispatch({
+        kind: 'editRule',
+        ruleId: 'r_measure',
+        rule: { withheldMessageKey: null },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(store.getState().document.rules?.[0]?.withheldMessageKey).toBeUndefined();
+  });
+
+  it('refuses an alternate that adopts a message key another member already names', () => {
+    const store = storeWithMeasure();
+    const before = store.getState();
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: { ...RULE, withheldMessageKey: 'field.f_measure' },
+    });
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('field.f_measure');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('prunes a filed alternate from the catalogue when its rule is removed', () => {
+    const store = storeWithRule();
+    expect(
+      store.dispatch({
+        kind: 'setMessageText',
+        messageKey: 'rule.r_measure.withheld',
+        locale: 'en',
+        text: 'The measure is restricted.',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(store.getState().document.messages['rule.r_measure.withheld']).toEqual({
+      en: 'The measure is restricted.',
+    });
+
+    expect(store.dispatch({ kind: 'removeRule', ruleId: 'r_measure' }).ok).toBe(true);
+    expect(store.getState().document.messages['rule.r_measure.withheld']).toBeUndefined();
+  });
+
+  it('refuses an alternate that collides with text minted by the same add command', () => {
+    const store = storeWithMeasure();
+    const before = store.getState();
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: { ...RULE, withheldMessageKey: 'rule.r_measure' },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('rule.r_measure');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses an edit that makes an alternate share the retained primary message key', () => {
+    const store = storeWithMeasure();
+    const added = store.dispatch({
+      kind: 'addRule',
+      rule: { ...RULE, withheldMessageKey: undefined },
+    });
+    expect(added.ok, added.ok ? '' : added.refusal.detail).toBe(true);
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_measure',
+      rule: { withheldMessageKey: 'rule.r_measure' },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('rule.r_measure');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses a new gate alternate that shares another item’s retained alternate', () => {
+    const store = storeWithMeasure();
+    const items = [
+      {
+        itemId: 'i_first',
+        expression: { mode: 'advanced', source: 'f_measure > 0' },
+        message: 'The first check needs attention.',
+        params: { limit: 'f_measure' },
+        withheldMessageKey: 'gate.r_gate.shared',
+      },
+      {
+        itemId: 'i_second',
+        expression: { mode: 'advanced', source: 'f_measure > 1' },
+        message: 'The second check needs attention.',
+        params: { limit: 'f_measure' },
+      },
+    ] as const;
+    const added = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        expression: { mode: 'advanced', source: 'true' },
+        message: 'The gate did not pass.',
+        gate: { hard: true, items },
+      },
+    });
+    expect(added.ok, added.ok ? '' : added.refusal.detail).toBe(true);
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_gate',
+      rule: {
+        gate: {
+          hard: true,
+          items: [items[0], { ...items[1], withheldMessageKey: 'gate.r_gate.shared' }],
+        },
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('gate.r_gate.shared');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses a new gate alternate that shares a restated rule alternate', () => {
+    const store = storeWithMeasure();
+    const item = {
+      itemId: 'i_first',
+      expression: { mode: 'advanced', source: 'f_measure > 0' },
+      message: 'The first check needs attention.',
+    } as const;
+    const added = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        expression: { mode: 'advanced', source: 'true' },
+        message: 'The gate did not pass.',
+        params: { limit: 'f_measure' },
+        withheldMessageKey: 'rule.r_gate.withheld',
+        gate: { hard: true, items: [item] },
+      },
+    });
+    expect(added.ok, added.ok ? '' : added.refusal.detail).toBe(true);
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_gate',
+      rule: {
+        // An editor may restate an unchanged member beside the gate payload it replaced.
+        withheldMessageKey: 'rule.r_gate.withheld',
+        gate: {
+          hard: true,
+          items: [
+            item,
+            {
+              itemId: 'i_second',
+              expression: { mode: 'advanced', source: 'f_measure > 1' },
+              message: 'The second check needs attention.',
+              params: { limit: 'f_measure' },
+              withheldMessageKey: 'rule.r_gate.withheld',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('DUPLICATE_ID');
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('rule.r_gate.withheld');
+    expect(store.getState()).toBe(before);
+  });
+
+  it('does not count expression parameters named like message slots as declarations', () => {
+    const store = storeWithMeasure();
+    const rule = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_named_param',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_measure',
+        expression: { mode: 'advanced', source: 'f_measure > 0' },
+        message: 'The measure must be positive.',
+        // These parameters are arguments of the sentence, and their values are expression source.
+        // A recursive property-name walk read them as declared message keys and refused the gate
+        // item below as an adoption of that slot.
+        params: { messageKey: 'f_measure', withheldMessageKey: 'f_measure' },
+      },
+    });
+    expect(rule.ok, rule.ok ? '' : rule.refusal.detail).toBe(true);
+
+    const item = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        expression: { mode: 'advanced', source: 'true' },
+        message: 'The gate did not pass.',
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_measure',
+              expression: { mode: 'advanced', source: 'f_measure > 0' },
+              messageKey: 'f_measure',
+              message: 'The measure needs a check.',
+            },
+          ],
+        },
+      },
+    });
+    expect(item.ok, item.ok ? '' : item.refusal.detail).toBe(true);
   });
 });

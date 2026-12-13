@@ -6,7 +6,7 @@ import type {
   Outcome,
   RuleGate,
 } from '../../model/types.js';
-import { NO_PARAMS, paramsMembers } from './result.js';
+import { NO_PARAMS, paramsMembers, resolvedMessageKey } from './result.js';
 import type { ParamsEvaluation } from './result.js';
 
 /**
@@ -43,7 +43,7 @@ export function gateItem(
     itemId: item.itemId,
     ...(ruleId === undefined ? {} : { ruleId }),
     status,
-    messageKey: item.messageKey,
+    messageKey: resolvedMessageKey(item.messageKey, item.withheldMessageKey, params),
     ...paramsMembers(params),
     ...(fields.length === 0 ? {} : { fields }),
   };

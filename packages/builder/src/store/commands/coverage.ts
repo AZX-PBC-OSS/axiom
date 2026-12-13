@@ -139,6 +139,7 @@ export const COMMAND_COVERAGE: readonly MemberCoverage<SchemaCommandAuthor>[] = 
       fieldIds: 'addRule',
       messageKey: 'addRule',
       params: 'addRule',
+      withheldMessageKey: 'addRule',
       referWhen: 'addRule',
       reasons: 'addRule',
       overrideFieldId: 'addRule',
@@ -163,6 +164,7 @@ export const COMMAND_COVERAGE: readonly MemberCoverage<SchemaCommandAuthor>[] = 
       expr: 'addRule',
       messageKey: 'addRule',
       params: 'addRule',
+      withheldMessageKey: 'addRule',
     },
   },
   {
@@ -172,6 +174,7 @@ export const COMMAND_COVERAGE: readonly MemberCoverage<SchemaCommandAuthor>[] = 
       messageKey: 'addRule',
       params: 'addRule',
       when: 'addRule',
+      withheldMessageKey: 'addRule',
     },
   },
   {
@@ -246,6 +249,7 @@ export const COMMAND_COVERAGE: readonly MemberCoverage<SchemaCommandAuthor>[] = 
       availableWhen: 'setOptionAvailability',
       unavailableMessageKey: 'setOptionAvailability',
       unavailableParams: 'setOptionAvailability',
+      unavailableWithheldMessageKey: 'setOptionAvailability',
       suggests: 'setOptionAvailability',
     },
   },

@@ -23,6 +23,7 @@ interface CompiledOptionAvailability {
   readonly availableWhen?: ExprNode;
   readonly unavailableMessageKey?: string;
   readonly unavailableParams?: Readonly<Record<string, ExprNode>>;
+  readonly unavailableWithheldMessageKey?: string;
   readonly suggests?: readonly CompiledSuggestion[];
 }
 
@@ -113,6 +114,7 @@ function compileOption(
     'unavailableParams',
   );
   const messageKey = textAt(option, 'unavailableMessageKey');
+  const withheldMessageKey = textAt(option, 'unavailableWithheldMessageKey');
   if (messageKey !== undefined) {
     crossCheckMessageBinding(compilation, {
       key: messageKey,
@@ -144,6 +146,11 @@ function compileOption(
     ...(conditionSlot === undefined ? {} : { availableWhen: conditionSlot.node }),
     ...(messageKey === undefined ? {} : { unavailableMessageKey: messageKey }),
     ...(Object.keys(params.nodes).length === 0 ? {} : { unavailableParams: params.nodes }),
+    // The alternate stands only beside the arguments it replaces; a document whose every
+    // argument failed to compile already has that refusal and earns no second one.
+    ...(withheldMessageKey === undefined || Object.keys(params.nodes).length === 0
+      ? {}
+      : { unavailableWithheldMessageKey: withheldMessageKey }),
     ...(suggestions.suggestions === undefined ? {} : { suggests: suggestions.suggestions }),
   };
 }

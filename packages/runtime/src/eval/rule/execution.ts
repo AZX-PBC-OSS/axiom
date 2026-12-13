@@ -35,6 +35,7 @@ import {
   paramsMembers,
   paramsOf,
   recordAlternativeBudget,
+  resolvedMessageKey,
   withScopedQuote,
 } from './result.js';
 import type { ParamsEvaluation, PayloadOwner, RuleBody } from './result.js';
@@ -423,7 +424,11 @@ function evaluateBodyAt(state: EvaluationState, rule: CompiledRule): RuleBody {
         const reasonParams = paramsOf(state, reason.params, rulePayloadOwner(rule));
         declared.push({
           code: reason.code,
-          messageKey: reason.messageKey,
+          messageKey: resolvedMessageKey(
+            reason.messageKey,
+            reason.withheldMessageKey,
+            reasonParams,
+          ),
           ...paramsMembers(reasonParams),
         });
       }

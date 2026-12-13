@@ -422,7 +422,8 @@ function OptionAvailabilityPanel(props: {
  * The availability one choice states, with the member this edit moves replaced.
  *
  * The arguments a reason interpolates are carried through untouched: this panel edits the
- * sentence, and a document that already names them keeps them. A reason or an alternative whose
+ * sentence, and a document that already names them keeps them, as it keeps the alternate the
+ * store reads when those arguments were withheld. A reason or an alternative whose
  * text this language has not written is carried as the key that holds it, so an edit of the
  * condition cannot file the key itself as the sentence.
  */
@@ -440,6 +441,9 @@ function availabilityDraftOf(
     availableWhen: edit.availableWhen ?? option.availableWhen ?? '',
     reason: edit.reason ?? authoredMessageOf(document, option.unavailableMessageKey, locale),
     ...(option.unavailableParams === undefined ? {} : { params: option.unavailableParams }),
+    ...(option.unavailableWithheldMessageKey === undefined
+      ? {}
+      : { withheldReasonKey: option.unavailableWithheldMessageKey }),
     suggests: edit.suggests ?? suggestionSpecsOf(document, option.suggests ?? [], locale),
   };
 }

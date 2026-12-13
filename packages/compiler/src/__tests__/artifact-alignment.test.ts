@@ -4,7 +4,12 @@ import { Validator } from '@cfworker/json-schema';
 import type { Schema } from '@cfworker/json-schema';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { compile, CONTROLS_BY_PRIMITIVE } from '@azx-pbc/axiom-compiler';
-import { canonicalizeRestricted, CONTROLS } from '@azx-pbc/axiom-runtime';
+import {
+  artifactBehaviour,
+  canonicalizeRestricted,
+  CONTROLS,
+  evaluate,
+} from '@azx-pbc/axiom-runtime';
 import { artifactOnlyMemberNames } from '../compile/artifact-members.js';
 import { documentField } from '../schema/validate.js';
 import type {
@@ -214,6 +219,7 @@ const OPTION_MEMBERS: Record<keyof FieldOption, true> = {
   availableWhen: true,
   unavailableMessageKey: true,
   unavailableParams: true,
+  unavailableWithheldMessageKey: true,
   suggests: true,
 };
 const ITEM_MEMBERS: Record<keyof FieldItem, true> = {
@@ -398,7 +404,7 @@ describe('the document-to-artifact narrowing', () => {
       'a row key of an unknown mode',
       { primitive: 'array', items: { primitive: 'string' }, rowKey: { mode: 'value' } },
     ],
-    ['an item of an unknown primitive', { primitive: 'array', items: { primitive: 'boolean' } }],
+    ['an item of an unknown primitive', { primitive: 'array', items: { primitive: 'blob' } }],
     ['an option source of an unknown kind', { optionSource: { kind: 'remote' } }],
     ['an annotation that is not a governed value', { annotations: { pii: 1 } }],
     ['a hiding policy the metaschema does not state', { onHide: 'drop' }],
@@ -551,5 +557,140 @@ describe('the artifact contract and the metaschema', () => {
     expect(ranking?.items).toEqual({ primitive: 'string' });
     expect(ranking?.options).toBeUndefined();
     expect(ranking?.rowKey).toBeUndefined();
+  });
+
+  it('emits the four withheld alternates as behaviour and nothing when they are unauthored', () => {
+    const document = (alternates: boolean): Record<string, unknown> => ({
+      schemaId: 'withheld_alternates',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          options: [
+            { code: 'std', labelKey: 'm.std' },
+            {
+              code: 'vip',
+              labelKey: 'm.vip',
+              availableWhen: 'len(f_pin) >= 12',
+              unavailableMessageKey: 'm.vip.reason',
+              unavailableParams: { pin: 'f_pin' },
+              ...(alternates ? { unavailableWithheldMessageKey: 'm.vip.reason.withheld' } : {}),
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_pin',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_pin',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.pin',
+          params: { pin: 'f_pin' },
+          ...(alternates ? { withheldMessageKey: 'm.pin.withheld' } : {}),
+          expr: 'len(f_pin) >= 12',
+        },
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.gate',
+          expr: 'true',
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'i_pin',
+                messageKey: 'm.item',
+                params: { pin: 'f_pin' },
+                ...(alternates ? { withheldMessageKey: 'm.item.withheld' } : {}),
+                expr: 'len(f_pin) >= 12',
+              },
+            ],
+          },
+        },
+        {
+          ruleId: 'r_screen',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'm.screen',
+          params: { pin: 'f_pin' },
+          ...(alternates ? { withheldMessageKey: 'm.screen.withheld' } : {}),
+          expr: 'true',
+          reasons: [
+            {
+              code: 'PIN_HIDDEN',
+              messageKey: 'm.reason',
+              params: { pin: 'f_pin' },
+              ...(alternates ? { withheldMessageKey: 'm.reason.withheld' } : {}),
+              when: 'true',
+            },
+          ],
+        },
+      ],
+      primaryGateId: 'r_gate',
+      primaryScreenId: 'r_screen',
+      messages: {
+        'm.pin': { en: 'At least {pin}.' },
+        'm.pin.withheld': { en: 'The pin is restricted.' },
+        'm.gate': { en: 'The gate did not pass.' },
+        'm.item': { en: 'The pin is {pin}.' },
+        'm.item.withheld': { en: 'The pin is restricted.' },
+        'm.screen': { en: 'The pin is {pin}.' },
+        'm.screen.withheld': { en: 'The pin is restricted.' },
+        'm.reason': { en: 'The pin is {pin}.' },
+        'm.reason.withheld': { en: 'The pin is restricted.' },
+        'm.std': { en: 'Standard' },
+        'm.vip': { en: 'VIP' },
+        'm.vip.reason': { en: 'Requires a pin of {pin}.' },
+        'm.vip.reason.withheld': { en: 'The pin is restricted.' },
+      },
+    });
+
+    const compileOrThrow = (source: Record<string, unknown>) => {
+      const result = compile(JSON.stringify(source));
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      return result.schema;
+    };
+    const without = compileOrThrow(document(false));
+    const withAlternates = compileOrThrow(document(true));
+
+    // A document that authors none keeps the bytes it always had: no alternate is invented on
+    // the artifact, so its hashes are the hashes of the same document before the members existed.
+    const withoutText = canonicalizeRestricted(without);
+    expect(withoutText).not.toContain('withheldMessageKey');
+    expect(withoutText).not.toContain('unavailableWithheldMessageKey');
+
+    expect(artifactBehaviour(withAlternates).behaviorHash).not.toBe(
+      artifactBehaviour(without).behaviorHash,
+    );
+    const rulesMoved = artifactBehaviour(withAlternates).rules.filter(
+      (entry, index) => entry.ruleHash !== artifactBehaviour(without).rules[index]?.ruleHash,
+    );
+    expect(rulesMoved.map((entry) => entry.ruleId)).toEqual(['r_pin', 'r_gate', 'r_screen']);
+
+    const input = {
+      values: { f_pin: 'short', f_plan: 'vip' },
+      access: [{ fieldId: 'f_pin' as const, access: 'write_only' as const }],
+      sessionWrites: [{ fieldId: 'f_pin' }],
+    };
+    const reportWithout = evaluate(without, input, {});
+    const reportWith = evaluate(withAlternates, input, {});
+    expect(reportWithout.reportHash).not.toBe(reportWith.reportHash);
+    expect(reportWith.rules.find((rule) => rule.ruleId === 'r_pin')?.messageKey).toBe(
+      'm.pin.withheld',
+    );
   });
 });

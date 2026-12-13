@@ -126,6 +126,9 @@ export function withMintedText(
 export function optionAvailabilityMessageKeys(option: AuthoringOption): readonly string[] {
   return [
     ...(option.unavailableMessageKey === undefined ? [] : [option.unavailableMessageKey]),
+    ...(option.unavailableWithheldMessageKey === undefined
+      ? []
+      : [option.unavailableWithheldMessageKey]),
     ...(option.suggests ?? []).map((suggestion) => suggestion.labelKey),
   ];
 }
@@ -163,8 +166,15 @@ export function fieldOwnedMessageKeys(declaration: AuthoredField): readonly stri
 function ruleNonSuggestionMessageKeys(rule: AuthoringRule): readonly string[] {
   return [
     ...(rule.messageKey === undefined ? [] : [rule.messageKey]),
-    ...(rule.gate?.items ?? []).map((item) => item.messageKey),
-    ...(rule.reasons ?? []).map((reason) => reason.messageKey),
+    ...(rule.withheldMessageKey === undefined ? [] : [rule.withheldMessageKey]),
+    ...(rule.gate?.items ?? []).flatMap((item) => [
+      item.messageKey,
+      ...(item.withheldMessageKey === undefined ? [] : [item.withheldMessageKey]),
+    ]),
+    ...(rule.reasons ?? []).flatMap((reason) => [
+      reason.messageKey,
+      ...(reason.withheldMessageKey === undefined ? [] : [reason.withheldMessageKey]),
+    ]),
   ];
 }
 

@@ -308,13 +308,16 @@ describe('paramsWithheld on gate items and gate verdict blockers', () => {
   });
 });
 
-describe('paramsWithheld on screen reasons', () => {
-  it('propagates paramsWithheld: true on ScreenReason in report, FormScreenState, and screen FormBlocker', () => {
+describe('paramsWithheld on screen messages and reasons', () => {
+  it('propagates params and paramsWithheld across FormScreenState, screen FormBlocker, and screen FormUndeterminedCheck', () => {
     const schema: CompiledSchema = {
       schemaId: 'params_withheld_screen',
       schemaVersion: 1,
       exprVersion: 1,
-      fields: [{ fieldId: 'f_pin', primitive: 'string', control: 'password' }],
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        { fieldId: 'f_flag', primitive: 'string', control: 'text' },
+      ],
       rules: [
         {
           ruleId: 'r_screen',
@@ -323,6 +326,7 @@ describe('paramsWithheld on screen reasons', () => {
           severity: 'block',
           evaluateOn: 'client',
           messageKey: 'screen.review',
+          params: { pin: path('f_pin') },
           expr: bool(true),
           referWhen: bool(true),
           reasons: [
@@ -333,6 +337,16 @@ describe('paramsWithheld on screen reasons', () => {
               params: { pin: path('f_pin') },
             },
           ],
+        },
+        {
+          ruleId: 'r_screen_unknown',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'screen.pending',
+          params: { pin: path('f_pin') },
+          expr: { kind: 'compare', op: '==', args: [path('f_flag'), str('ok')] },
         },
       ],
     };
@@ -353,21 +367,88 @@ describe('paramsWithheld on screen reasons', () => {
 
     const state = describeFormState(schema, input, {});
     const screen = state.screens.find((entry) => entry.screenId === 'r_screen');
-    expect(screen?.reasons).toEqual([
-      {
-        code: 'PIN_REVIEW',
-        messageKey: 'screen.reason.pin',
-        paramsWithheld: true,
-      },
-    ]);
+    expect(screen).toEqual({
+      screenId: 'r_screen',
+      severity: 'block',
+      messageKey: 'screen.review',
+      paramsWithheld: true,
+      outcome: 'SCREEN_REFER',
+      reasons: [
+        {
+          code: 'PIN_REVIEW',
+          messageKey: 'screen.reason.pin',
+          paramsWithheld: true,
+        },
+      ],
+    });
     const blocker = state.blockers.find((entry) => entry.kind === 'screen');
-    expect(blocker?.kind === 'screen' ? blocker.reasons : undefined).toEqual([
+    expect(blocker).toEqual({
+      kind: 'screen',
+      screenId: 'r_screen',
+      outcome: 'SCREEN_REFER',
+      messageKey: 'screen.review',
+      paramsWithheld: true,
+      reasons: [
+        {
+          code: 'PIN_REVIEW',
+          messageKey: 'screen.reason.pin',
+          paramsWithheld: true,
+        },
+      ],
+    });
+    expect(state.undeterminedChecks).toContainEqual({
+      kind: 'screen',
+      screenId: 'r_screen_unknown',
+      messageKey: 'screen.pending',
+      paramsWithheld: true,
+    });
+
+    // When the parameter is readable, screen params propagate instead of paramsWithheld.
+    const readableState = describeFormState(
+      schema,
       {
-        code: 'PIN_REVIEW',
-        messageKey: 'screen.reason.pin',
-        paramsWithheld: true,
+        values: { f_pin: 'VISIBLE-PIN' },
+        access: [
+          { fieldId: 'f_pin', access: 'read_write' },
+          { fieldId: 'f_flag', access: 'read_write' },
+        ],
       },
-    ]);
+      {},
+    );
+    expect(readableState.screens.find((entry) => entry.screenId === 'r_screen')).toEqual({
+      screenId: 'r_screen',
+      severity: 'block',
+      messageKey: 'screen.review',
+      params: { pin: 'VISIBLE-PIN' },
+      outcome: 'SCREEN_REFER',
+      reasons: [
+        {
+          code: 'PIN_REVIEW',
+          messageKey: 'screen.reason.pin',
+          params: { pin: 'VISIBLE-PIN' },
+        },
+      ],
+    });
+    expect(readableState.blockers.find((entry) => entry.kind === 'screen')).toEqual({
+      kind: 'screen',
+      screenId: 'r_screen',
+      outcome: 'SCREEN_REFER',
+      messageKey: 'screen.review',
+      params: { pin: 'VISIBLE-PIN' },
+      reasons: [
+        {
+          code: 'PIN_REVIEW',
+          messageKey: 'screen.reason.pin',
+          params: { pin: 'VISIBLE-PIN' },
+        },
+      ],
+    });
+    expect(readableState.undeterminedChecks).toContainEqual({
+      kind: 'screen',
+      screenId: 'r_screen_unknown',
+      messageKey: 'screen.pending',
+      params: { pin: 'VISIBLE-PIN' },
+    });
   });
 });
 
@@ -1542,5 +1623,301 @@ describe('paramsWithheld separates access redaction from server-tier DEFERRED co
     expect(Object.hasOwn(ruleOkServerFoldedFirst ?? {}, 'paramsWithheld')).toBe(false);
     expect(ruleOkServerGateFirst?.params).toBeUndefined();
     expect(Object.hasOwn(ruleOkServerGateFirst ?? {}, 'paramsWithheld')).toBe(false);
+  });
+});
+
+describe('an authored parameter-free withheld alternate', () => {
+  const schema: CompiledSchema = {
+    schemaId: 'params_withheld_alternates',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+      { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      { fieldId: 'f_mask', primitive: 'string', control: 'text' },
+      {
+        fieldId: 'f_mode',
+        primitive: 'string',
+        control: 'select',
+        options: [
+          {
+            code: 'fast',
+            labelKey: 'opt.fast',
+            availableWhen: bool(false),
+            unavailableMessageKey: 'opt.fast.unavailable',
+            unavailableParams: { pin: path('f_pin') },
+            unavailableWithheldMessageKey: 'opt.fast.withheld',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_pin',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_pin',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.pin',
+        withheldMessageKey: 'validate.pin.withheld',
+        expr: pinLengthAtLeast('f_pin', 12),
+        params: { entered: path('f_pin') },
+      },
+      {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'gate.plain',
+        expr: bool(true),
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_pin',
+              messageKey: 'gate.pin',
+              withheldMessageKey: 'gate.pin.withheld',
+              params: { pin: path('f_pin') },
+              expr: pinLengthAtLeast('f_pin', 12),
+            },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.note',
+        withheldMessageKey: 'screen.note.withheld',
+        params: { note: path('f_note') },
+        expr: bool(true),
+        referWhen: bool(false),
+        reasons: [
+          {
+            code: 'NOTE_HIDDEN',
+            messageKey: 'screen.note.reason',
+            withheldMessageKey: 'screen.note.reason.withheld',
+            params: { note: path('f_note') },
+            when: bool(true),
+          },
+        ],
+      },
+      {
+        ruleId: 'r_screen_unknown',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.mask',
+        withheldMessageKey: 'screen.mask.withheld',
+        params: { note: path('f_note') },
+        expr: { kind: 'compare', op: '==', args: [path('f_mask'), str('x')] },
+      },
+    ],
+  };
+
+  const withheldInput: EvaluationInput = {
+    // `f_mask` is left unfilled rather than masked: an unfilled read is an open question the
+    // respondent can answer, so readiness states the screen's own alternate as a check.
+    values: { f_pin: SESSION_PIN, f_note: 'session note', f_mode: 'fast' },
+    access: [
+      { fieldId: 'f_pin', access: 'write_only' },
+      { fieldId: 'f_note', access: 'write_only' },
+      { fieldId: 'f_mask', access: 'read_write' },
+    ],
+    sessionWrites: [{ fieldId: 'f_pin' }, { fieldId: 'f_note' }],
+  };
+
+  it('selects each authored alternate while keeping paramsWithheld and omitting params', () => {
+    const report = evaluate(schema, withheldInput, {});
+
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_pin');
+    expect(rule?.messageKey).toBe('validate.pin.withheld');
+    expect(rule?.paramsWithheld).toBe(true);
+    expect(rule?.params).toBeUndefined();
+
+    const items = report.gates?.['r_gate'];
+    if (items === undefined || !('items' in items)) throw new Error('the gate did not report');
+    expect(items.items[0]).toMatchObject({
+      itemId: 'i_pin',
+      messageKey: 'gate.pin.withheld',
+      paramsWithheld: true,
+    });
+    expect(items.items[0]?.params).toBeUndefined();
+
+    expect(report.rules.find((entry) => entry.ruleId === 'r_screen')?.messageKey).toBe(
+      'screen.note.withheld',
+    );
+    expect(report.screens?.['r_screen']?.reasons).toEqual([
+      {
+        code: 'NOTE_HIDDEN',
+        messageKey: 'screen.note.reason.withheld',
+        paramsWithheld: true,
+      },
+    ]);
+
+    const state = describeFormState(schema, withheldInput, {});
+    expect(state.fields.find((entry) => entry.fieldId === 'f_mode')?.unavailableOptions).toEqual([
+      {
+        code: 'fast',
+        state: 'unavailable',
+        messageKey: 'opt.fast.withheld',
+        paramsWithheld: true,
+      },
+    ]);
+    // The screen's own sentence is the evaluated one, not the declaration's primary key.
+    expect(state.screens?.find((entry) => entry.screenId === 'r_screen')?.messageKey).toBe(
+      'screen.note.withheld',
+    );
+    expect(state.screens?.find((entry) => entry.screenId === 'r_screen_unknown')?.messageKey).toBe(
+      'screen.mask.withheld',
+    );
+    expect(state.undeterminedChecks).toContainEqual({
+      kind: 'screen',
+      screenId: 'r_screen_unknown',
+      messageKey: 'screen.mask.withheld',
+      paramsWithheld: true,
+    });
+  });
+
+  it('classifies mixed absent and withheld params identically regardless of parameter key order', () => {
+    const schemaWithOrder = (params: Readonly<Record<string, ExprNode>>): CompiledSchema => ({
+      schemaId: 'params_withheld_mixed_order',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_pin', primitive: 'string', control: 'password' },
+        { fieldId: 'f_secret', primitive: 'string', control: 'text' },
+        { fieldId: 'f_missing', primitive: 'string', control: 'text' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_mixed',
+          kind: 'validate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.mixed',
+          withheldMessageKey: 'validate.mixed.withheld',
+          expr: bool(false),
+          params,
+        },
+      ],
+    });
+
+    const writeOnlyFirst = evaluate(
+      schemaWithOrder({ pin: path('f_pin'), missing: path('f_missing') }),
+      writeOnlyInput({ f_pin: SESSION_PIN }),
+      {},
+    );
+    const missingBeforeWriteOnly = evaluate(
+      schemaWithOrder({ missing: path('f_missing'), pin: path('f_pin') }),
+      writeOnlyInput({ f_pin: SESSION_PIN }),
+      {},
+    );
+    expect(REPORT_VALIDATOR.validate(writeOnlyFirst).valid).toBe(true);
+    expect(REPORT_VALIDATOR.validate(missingBeforeWriteOnly).valid).toBe(true);
+    expect(writeOnlyFirst.rules[0]?.paramsWithheld).toBe(true);
+    expect(writeOnlyFirst.rules[0]?.messageKey).toBe('validate.mixed.withheld');
+    expect(missingBeforeWriteOnly.rules[0]?.paramsWithheld).toBe(true);
+    expect(missingBeforeWriteOnly.rules[0]?.messageKey).toBe('validate.mixed.withheld');
+    expect(missingBeforeWriteOnly.reportHash).toBe(writeOnlyFirst.reportHash);
+
+    const redactedInput: EvaluationInput = {
+      values: {},
+      access: [
+        { fieldId: 'f_secret', access: 'read_write' },
+        { fieldId: 'f_missing', access: 'read_write' },
+      ],
+      redacted: [{ fieldId: 'f_secret' }],
+    };
+    const redactedFirst = evaluate(
+      schemaWithOrder({ secret: path('f_secret'), missing: path('f_missing') }),
+      redactedInput,
+      {},
+    );
+    const missingBeforeRedacted = evaluate(
+      schemaWithOrder({ missing: path('f_missing'), secret: path('f_secret') }),
+      redactedInput,
+      {},
+    );
+    expect(REPORT_VALIDATOR.validate(redactedFirst).valid).toBe(true);
+    expect(REPORT_VALIDATOR.validate(missingBeforeRedacted).valid).toBe(true);
+    expect(redactedFirst.rules[0]?.paramsWithheld).toBe(true);
+    expect(redactedFirst.rules[0]?.messageKey).toBe('validate.mixed.withheld');
+    expect(missingBeforeRedacted.rules[0]?.paramsWithheld).toBe(true);
+    expect(missingBeforeRedacted.rules[0]?.messageKey).toBe('validate.mixed.withheld');
+    expect(missingBeforeRedacted.reportHash).toBe(redactedFirst.reportHash);
+  });
+
+  it('keeps the primary sentence when an argument is missing rather than withheld', () => {
+    const input: EvaluationInput = {
+      values: {},
+      access: [
+        { fieldId: 'f_pin', access: 'read_write' },
+        { fieldId: 'f_note', access: 'read_write' },
+        { fieldId: 'f_mask', access: 'read_write' },
+        { fieldId: 'f_mode', access: 'read_write' },
+      ],
+    };
+    const report = evaluate(schema, input, {});
+
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_pin');
+    expect(rule?.messageKey).toBe('validate.pin');
+    expect(rule?.params).toBeUndefined();
+    expect(rule?.paramsWithheld).toBeUndefined();
+
+    const gate = report.gates?.['r_gate'];
+    if (gate === undefined || !('items' in gate)) throw new Error('the gate did not report');
+    expect(gate.items[0]?.messageKey).toBe('gate.pin');
+    expect(gate.items[0]?.paramsWithheld).toBeUndefined();
+
+    expect(report.rules.find((entry) => entry.ruleId === 'r_screen')?.messageKey).toBe(
+      'screen.note',
+    );
+    expect(report.screens?.['r_screen']?.reasons).toEqual([
+      { code: 'NOTE_HIDDEN', messageKey: 'screen.note.reason' },
+    ]);
+    expect(
+      describeFormState(schema, input, {}).fields.find((entry) => entry.fieldId === 'f_mode')
+        ?.unavailableOptions,
+    ).toEqual([{ code: 'fast', state: 'unavailable', messageKey: 'opt.fast.unavailable' }]);
+  });
+
+  it('keeps the primary sentence when the arguments resolve', () => {
+    const input: EvaluationInput = {
+      values: { f_pin: '123456789012', f_note: 'visible note', f_mask: 'x', f_mode: 'fast' },
+      access: [
+        { fieldId: 'f_pin', access: 'read_write' },
+        { fieldId: 'f_note', access: 'read_write' },
+        { fieldId: 'f_mask', access: 'read_write' },
+      ],
+    };
+    const report = evaluate(schema, input, {});
+    const rule = report.rules.find((entry) => entry.ruleId === 'r_pin');
+    expect(rule?.messageKey).toBe('validate.pin');
+    expect(rule?.params).toEqual({ entered: '123456789012' });
+    expect(Object.hasOwn(rule ?? {}, 'paramsWithheld')).toBe(false);
+    expect(report.rules.find((entry) => entry.ruleId === 'r_screen')?.messageKey).toBe(
+      'screen.note',
+    );
+    expect(report.screens?.['r_screen']?.reasons).toEqual([
+      { code: 'NOTE_HIDDEN', messageKey: 'screen.note.reason', params: { note: 'visible note' } },
+    ]);
+    expect(
+      describeFormState(schema, input, {}).fields.find((entry) => entry.fieldId === 'f_mode')
+        ?.unavailableOptions,
+    ).toEqual([
+      {
+        code: 'fast',
+        state: 'unavailable',
+        messageKey: 'opt.fast.unavailable',
+        params: { pin: '123456789012' },
+      },
+    ]);
   });
 });

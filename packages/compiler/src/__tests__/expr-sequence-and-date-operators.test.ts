@@ -21,12 +21,14 @@ const field = (
 const DECLARATIONS: ExpressionDeclarations = {
   fields: [
     field('f_flag', 'boolean'),
+    field('f_flags', 'array', { items: { primitive: 'boolean' } }),
     field('f_text', 'string'),
     field('f_date', 'date'),
     field('f_at', 'instant'),
     field('f_ints', 'array', { items: { primitive: 'integer' } }),
     field('f_amounts', 'array', { items: { primitive: 'decimal' } }),
     field('f_names', 'array', { items: { primitive: 'string' } }),
+    field('f_times', 'array', { items: { primitive: 'time' } }),
     field('f_rows', 'array', { fields: [field('r_code', 'string')] }),
     field('f_open', 'array'),
   ],
@@ -119,5 +121,15 @@ describe('list operators keep the element type', () => {
     expect(refusal('slice(f_names, 0) == []').detail).toContain('takes 3 arguments, found 2');
     expect(refusal('sort() == []').detail).toContain('takes 1 argument, found 0');
     expect(refusal('reverse(f_names, 1) == []').detail).toContain('takes 1 argument, found 2');
+  });
+});
+
+describe('aggregate repairs name every orderable domain', () => {
+  it.each(['min(f_flags)', 'max(f_flags)'])('names times in the repair for %s', (source) => {
+    expect(refusal(source).detail).toContain('instants, times, money');
+  });
+
+  it('accepts min and max over a time list', () => {
+    expect(() => accepts('min(f_times) < max(f_times)')).not.toThrow();
   });
 });

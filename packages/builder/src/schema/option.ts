@@ -29,6 +29,11 @@ export interface AuthoringOption {
   readonly unavailableMessageKey?: string;
   /** The message arguments of `unavailableMessageKey`, each as Expr v1 source. */
   readonly unavailableParams?: Readonly<Record<string, string>>;
+  /**
+   * The parameter-free sentence the option states when an argument of its reason reads a
+   * withheld binding, `RULES-1.1.8`. It binds no arguments of its own.
+   */
+  readonly unavailableWithheldMessageKey?: string;
   /** The alternatives offered while this option's held code is unavailable, `RULES-7.1.4`. */
   readonly suggests?: readonly AuthoringSuggestion[];
 }

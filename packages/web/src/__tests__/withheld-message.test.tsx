@@ -7,8 +7,14 @@ import type {
   CompiledSchema,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, translateMessage, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
-import type { FormHandle, MissingMessageArgumentHandler } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  translateMessage,
+  useField,
+  useForm,
+  useFormatMessage,
+} from '@azx-pbc/axiom-react';
+import type { FieldError, FormHandle, MissingMessageArgumentHandler } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import {
   ErrorSummary,
@@ -17,6 +23,7 @@ import {
   RenderedForm,
   formCopy,
 } from '@azx-pbc/axiom-web';
+import { errorTextOf } from '../controls/shared.js';
 import { message } from './compiled-message.js';
 
 afterEach(cleanup);
@@ -175,6 +182,16 @@ describe('withheld message rendering in controls, availability choices, and Erro
           ],
         },
       },
+      {
+        ruleId: 'r_screen_withheld',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.withheld',
+        params: { secret: { kind: 'path', path: 'f_secret' } },
+        expr: { kind: 'literal', domain: 'boolean', value: false },
+      },
     ],
     layout: [
       {
@@ -200,6 +217,7 @@ describe('withheld message rendering in controls, availability choices, and Erro
       'validate.limit': { en: messageWithArg('Must not exceed ', 'limit') },
       'required.withheld': { en: messageWithArg('Required above ', 'threshold') },
       'gate.withheld': { en: messageWithArg('Blocked by limit ', 'secret') },
+      'screen.withheld': { en: messageWithArg('Screen held on ', 'secret') },
     },
   };
 
@@ -259,6 +277,7 @@ describe('withheld message rendering in controls, availability choices, and Erro
     expect(html).not.toContain('validate.limit');
     expect(html).not.toContain('required.withheld');
     expect(html).not.toContain('gate.withheld');
+    expect(html).not.toContain('screen.withheld');
     expect(html).not.toContain('opt.vip.reason');
 
     // ChoiceList renders the withheld option reason with `withheldMessage()`.
@@ -320,5 +339,260 @@ describe('withheld message rendering in controls, availability choices, and Erro
     expect(optionReason?.textContent).toBe(frenchFallback);
     expect(seen.some((entry) => entry.key === 'validate.limit' && entry.paramsWithheld)).toBe(true);
     expect(seen.some((entry) => entry.key === 'opt.vip.reason' && entry.paramsWithheld)).toBe(true);
+    expect(seen.some((entry) => entry.key === 'screen.withheld' && entry.paramsWithheld)).toBe(
+      true,
+    );
+    expect(screen.getByRole('alert').textContent).not.toContain('screen.withheld');
+  });
+
+  it('forwards screen error params and paramsWithheld through errorTextOf', () => {
+    const screenWithheldError: FieldError = {
+      kind: 'screen',
+      blocking: true,
+      screenId: 'r_screen_withheld',
+      messageKey: 'screen.withheld',
+      paramsWithheld: true,
+      outcome: 'SCREEN_FAIL',
+      reasons: [],
+    };
+    const screenResolvedError: FieldError = {
+      kind: 'screen',
+      blocking: true,
+      screenId: 'r_screen_withheld',
+      messageKey: 'screen.withheld',
+      params: { secret: 42 },
+      outcome: 'SCREEN_FAIL',
+      reasons: [],
+    };
+
+    function ScreenErrorTextView(): ReactElement {
+      const field = useField('f_amount');
+      const translate = useFormatMessage('en');
+      const copy = formCopy('en');
+      return (
+        <>
+          <output data-testid="screen-withheld-text">
+            {errorTextOf(screenWithheldError, field, translate, copy)}
+          </output>
+          <output data-testid="screen-resolved-text">
+            {errorTextOf(screenResolvedError, field, translate, copy)}
+          </output>
+        </>
+      );
+    }
+
+    render(
+      <FormProvider compiled={SCHEMA} initialValues={{ f_amount: 50 }} access={ACCESS}>
+        <ScreenErrorTextView />
+      </FormProvider>,
+    );
+
+    const withheldText = screen.getByTestId('screen-withheld-text').textContent ?? '';
+    const resolvedText = screen.getByTestId('screen-resolved-text').textContent ?? '';
+    expect(withheldText).toBe(formCopy('en').withheldMessage());
+    expect(withheldText).not.toContain('screen.withheld');
+    expect(resolvedText).toBe('Screen held on 42.');
   });
 });
+
+describe('an authored withheld alternate', () => {
+  const SCHEMA: CompiledSchema = {
+    schemaId: 'web_authored_withheld_alternate',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer', labelKey: 'l.secret' },
+      { fieldId: 'f_amount', primitive: 'integer', control: 'integer', labelKey: 'l.amount' },
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.plan',
+        options: [
+          { code: 'std', labelKey: 'opt.std' },
+          {
+            code: 'vip',
+            labelKey: 'opt.vip',
+            availableWhen: {
+              kind: 'compare',
+              op: '>=',
+              args: [
+                { kind: 'path', path: 'f_secret' },
+                { kind: 'literal', domain: 'integer', value: 100 },
+              ],
+            },
+            unavailableMessageKey: 'opt.vip.reason',
+            unavailableParams: { threshold: { kind: 'path', path: 'f_secret' } },
+            unavailableWithheldMessageKey: 'opt.vip.reason.withheld',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_limit',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.limit',
+        withheldMessageKey: 'validate.limit.withheld',
+        params: { limit: { kind: 'path', path: 'f_secret' } },
+        expr: {
+          kind: 'compare',
+          op: '<=',
+          args: [
+            { kind: 'path', path: 'f_amount' },
+            { kind: 'path', path: 'f_secret' },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'gate.plain',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_secret',
+              messageKey: 'gate.item',
+              withheldMessageKey: 'gate.item.withheld',
+              params: { secret: { kind: 'path', path: 'f_secret' } },
+              expr: {
+                kind: 'compare',
+                op: '<=',
+                args: [
+                  { kind: 'path', path: 'f_amount' },
+                  { kind: 'path', path: 'f_secret' },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.hold',
+        withheldMessageKey: 'screen.hold.withheld',
+        params: { secret: { kind: 'path', path: 'f_secret' } },
+        expr: { kind: 'literal', domain: 'boolean', value: false },
+        reasons: [
+          {
+            code: 'SECRET_HIDDEN',
+            messageKey: 'screen.reason',
+            withheldMessageKey: 'screen.reason.withheld',
+            params: { secret: { kind: 'path', path: 'f_secret' } },
+            when: { kind: 'literal', domain: 'boolean', value: true },
+          },
+        ],
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_amount', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_plan', colSpan: 1 },
+        ],
+      },
+    ],
+    messages: {
+      'l.section': { en: message('Order') },
+      'l.secret': { en: message('Secret') },
+      'l.amount': { en: message('Amount') },
+      'l.plan': { en: message('Plan') },
+      'opt.std': { en: message('Standard') },
+      'opt.vip': { en: message('VIP') },
+      'opt.vip.reason': { en: messageWithArg('Requires ', 'threshold') },
+      'opt.vip.reason.withheld': { en: message('VIP needs a value this record does not show.') },
+      'validate.limit': { en: messageWithArg('Must not exceed ', 'limit') },
+      'validate.limit.withheld': { en: message('The amount exceeds a restricted limit.') },
+      'gate.plain': { en: message('The close-out check did not pass.') },
+      'gate.item': { en: messageWithArg('Blocked by ', 'secret') },
+      'gate.item.withheld': { en: message('The close-out check is restricted.') },
+      'screen.hold': { en: messageWithArg('On hold for ', 'secret') },
+      'screen.hold.withheld': { en: message('The record is on hold for a restricted value.') },
+      'screen.reason': { en: messageWithArg('Restricted ', 'secret') },
+      'screen.reason.withheld': { en: message('A restricted value needs review.') },
+    },
+  };
+
+  it('renders the authored sentence ahead of onMissingArgument and the generic copy', () => {
+    let handle: FormHandle | undefined;
+    const seen: string[] = [];
+    const onMissingArgument: MissingMessageArgumentHandler = (details) => {
+      seen.push(details.key);
+      return 'HOST FALLBACK';
+    };
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{ f_amount: 50, f_plan: 'vip' }}
+        access={[
+          { fieldId: 'f_secret', access: 'write_only' },
+          { fieldId: 'f_amount', access: 'read_write' },
+          { fieldId: 'f_plan', access: 'read_write' },
+        ]}
+        showErrors="always"
+        onMissingArgument={onMissingArgument}
+        idPrefix="alternate"
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <AuthoredAlternateHarness
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+    // The write-only value exists for evaluation, so the rule, gate and reason arguments are
+    // withheld while the option's condition still decides.
+    act(() => {
+      handle?.setValue('f_secret', 10);
+    });
+
+    const amountError = document.getElementById('alternate-f_amount@error');
+    expect(amountError?.textContent).toBe('The amount exceeds a restricted limit.');
+    const optionReason = document.querySelector('[data-option-reason]');
+    expect(optionReason?.textContent).toBe('VIP needs a value this record does not show.');
+
+    const summary = screen.getByRole('alert').textContent ?? '';
+    expect(summary).toContain('The close-out check is restricted.');
+    expect(summary).toContain('The record is on hold for a restricted value.');
+    expect(summary).toContain('A restricted value needs review.');
+    expect(summary).not.toContain('HOST FALLBACK');
+    expect(summary).not.toContain(formCopy('en').withheldMessage());
+    expect(seen).toEqual([]);
+  });
+});
+
+function AuthoredAlternateHarness({
+  onHandle,
+}: {
+  readonly onHandle: (handle: FormHandle) => void;
+}): ReactElement {
+  const translate = useFormatMessage('en');
+  onHandle(useForm());
+  return (
+    <>
+      <ErrorSummary translate={translate} />
+      <RenderedForm translate={translate} locale="en" />
+    </>
+  );
+}

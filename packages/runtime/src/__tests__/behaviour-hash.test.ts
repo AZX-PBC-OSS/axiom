@@ -121,6 +121,7 @@ const OPTION_MEMBERS: Record<keyof FieldOption, Decision> = {
   availableWhen: 'include',
   unavailableMessageKey: 'include',
   unavailableParams: 'include',
+  unavailableWithheldMessageKey: 'include',
   suggests: 'include',
 };
 
@@ -167,6 +168,7 @@ const RULE_MEMBERS: Record<AllKeys<CompiledRule>, Decision> = {
   fieldId: 'include',
   messageKey: 'include',
   params: 'include',
+  withheldMessageKey: 'include',
   referWhen: 'include',
   overrideFieldId: 'include',
   gate: 'include',
@@ -195,6 +197,7 @@ const GATE_ITEM_MEMBERS: Record<keyof GateItemDeclaration, Decision> = {
   expr: 'include',
   messageKey: 'include',
   params: 'include',
+  withheldMessageKey: 'include',
 };
 
 /** Every member a screen's declared reason states. */
@@ -203,6 +206,7 @@ const SCREEN_REASON_MEMBERS: Record<keyof ScreenReasonDeclaration, Decision> = {
   messageKey: 'include',
   when: 'include',
   params: 'include',
+  withheldMessageKey: 'include',
 };
 
 /** One contract's classification, named beside the record so a failure says which contract. */
@@ -265,6 +269,7 @@ const accept: CompiledRule = {
   evaluateOn: 'client',
   fieldId: 'f_record',
   messageKey: 'm.validate',
+  withheldMessageKey: 'm.validate.withheld',
   expr: { kind: 'literal', domain: 'boolean', value: true },
   testCases: [{ caseId: 'c_one', values: {}, expected: 'PASS' }],
   // A failing validation offers an alternative: a value write and a current-row removal, so the
@@ -310,6 +315,7 @@ function richArtifact(): CompiledSchema {
         availableWhen: { kind: 'literal', domain: 'boolean', value: true },
         unavailableMessageKey: 'm.option_unavailable',
         unavailableParams: { labelKey: { kind: 'path', path: 'f_other' } },
+        unavailableWithheldMessageKey: 'm.option_unavailable.withheld',
         suggests: [
           {
             labelKey: 'suggestion.option.repair',
@@ -417,6 +423,7 @@ function richArtifact(): CompiledSchema {
     severity: 'warn',
     evaluateOn: 'client',
     messageKey: 'm.gate',
+    withheldMessageKey: 'm.gate.withheld',
     note: 'why this gate exists',
     expr: { kind: 'literal', domain: 'boolean', value: true },
     gate: {
@@ -427,6 +434,7 @@ function richArtifact(): CompiledSchema {
         {
           itemId: 'i_one',
           messageKey: 'm.item',
+          withheldMessageKey: 'm.item.withheld',
           expr: { kind: 'literal', domain: 'boolean', value: true },
           // One argument is spelled like a presentation member: a `params` key is a message
           // argument name, so the projection must read it as data rather than as the field
@@ -446,12 +454,14 @@ function richArtifact(): CompiledSchema {
     severity: 'block',
     evaluateOn: 'client',
     messageKey: 'm.screen',
+    withheldMessageKey: 'm.screen.withheld',
     expr: { kind: 'literal', domain: 'boolean', value: true },
     referWhen: { kind: 'literal', domain: 'boolean', value: false },
     reasons: [
       {
         code: 'ONE',
         messageKey: 'm.reason',
+        withheldMessageKey: 'm.reason.withheld',
         when: { kind: 'literal', domain: 'boolean', value: true },
         params: { amount: { kind: 'literal', domain: 'integer', value: 1 } },
       },

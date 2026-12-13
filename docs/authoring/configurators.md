@@ -31,14 +31,15 @@ before changing any value.
 
 ## An option that is only sometimes available
 
-A declared option accepts four properties for conditional availability and recovery:
+A declared option accepts five properties for conditional availability and recovery:
 
-| Property                | Purpose                                                                    |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `availableWhen`         | Expr v1 boolean expression specifying when this code can be selected       |
-| `unavailableMessageKey` | Message key shown beside the code when it cannot be selected               |
-| `unavailableParams`     | Expressions binding parameters for `unavailableMessageKey`                 |
-| `suggests`              | Alternatives offered when the record currently holds this unavailable code |
+| Property                        | Purpose                                                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `availableWhen`                 | Expr v1 boolean expression specifying when this code can be selected                            |
+| `unavailableMessageKey`         | Message key shown beside the code when it cannot be selected                                    |
+| `unavailableParams`             | Expressions binding parameters for `unavailableMessageKey`                                      |
+| `unavailableWithheldMessageKey` | Parameter-free message key shown instead of the reason when its arguments read a withheld value |
+| `suggests`                      | Alternatives offered when the record currently holds this unavailable code                      |
 
 In the laptop schema, the 128 GB RAM option requires the 40-core processor:
 
@@ -60,6 +61,11 @@ In the laptop schema, the 128 GB RAM option requires the 40-core processor:
 `availableWhen` is evaluated as a boolean expression in the scope of the field declaring it. The
 compiler rejects undeclared fields, non-boolean expressions, unresolved message keys, and any
 `availableWhen` placed on a field whose options come from `optionSource`.
+
+An option may also declare `unavailableWithheldMessageKey`, the parameter-free sentence shown in
+place of the reason when one of `unavailableParams` reads a value the reader may not see. It
+requires the reason and its arguments, which it replaces, so it also requires the `availableWhen`
+that reason answers; it may not interpolate anything.
 
 Option availability has three distinct states:
 
@@ -361,13 +367,16 @@ into `unavailableOptions` and emits `unavailableOption` blockers if an unavailab
 a loader omits `unavailableMessageKey`, the blocker has no `messageKey` and your app renders a
 fallback message.
 
-Three intentional v1 limits apply to `optionSource`:
+Four intentional v1 limits apply to `optionSource`:
 
 - `availableWhen` and `suggests` cannot be declared on `optionSource` fields.
 - Loader items cannot include `suggests`; repair change sets are authored in schemas.
 - `money`, `media_ref`, and `timeslot` option items do not have scalar code keys, so setting
   `available: false` on them does not emit `unavailableOptions` entries or `unavailableOption`
   blockers.
+- `optionSource` is admitted on scalar `string`, `integer`, and `timeslot` fields, and on arrays
+  whose `items.primitive` is `string`, `integer`, `decimal`, `money`, `date`, or `media_ref`
+  (`quantity`, `duration`, `boolean`, `instant`, and `time` arrays are excluded in v1).
 
 ## Hosting the confirmation
 

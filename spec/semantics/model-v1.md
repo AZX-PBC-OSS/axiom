@@ -119,9 +119,10 @@ database and never derives one from an instant, so `localDate` is a host commitm
 `slotId` is the slot's option identity, so two resources may share one range.
 
 [MODEL-2.1.14] A scalar or attachment array's `items` declares one of `string`, `integer`, `decimal`,
-`money`, `date` or `media_ref`, so `media_ref[]` needs no wrapper record. A `contextRoot` whose
-primitive is `array` MAY declare the same `items` shape. An element that is not of the declared item
-primitive is invalid input, exactly as a scalar of the wrong domain is.
+`money`, `date`, `media_ref`, `quantity`, `duration`, `boolean`, `instant` or `time`, so
+`media_ref[]` needs no wrapper record. A `contextRoot` whose primitive is `array` MAY declare the
+same `items` shape. An element that is not of the declared item primitive is invalid input, exactly
+as a scalar of the wrong domain is.
 
 [MODEL-2.1.15] Every field whose primitive is `money`, and every array item whose primitive is
 `money`, MUST declare `currency` and `scale` together; a half declaration is `SCHEMA_INVALID`. The
@@ -527,20 +528,24 @@ its track; the bounds and step are the presentation hints the compiled field car
 value is the same `integer` or `decimal` the plain number controls hold.
 
 [MODEL-3.1.5] `options` declares a closed domain of `{ code, labelKey, deprecated? }` and is permitted
-only where a primitive's values are codes: `string`, `integer`, `boolean` (whose codes are `true` and
-`false` with localised labels), `duration` (whose codes are positive whole amounts in the field's
-declared unit) and a scalar array whose `items` are `string`, `integer` or `duration`. An option
-`code` MUST be unique within the field, and its wire type MUST match the field's primitive (or the
-array's item primitive): a `string` domain has string codes, an `integer` domain has safe-integer
-codes, and a `duration` domain has positive safe-integer amount codes. A boolean's codes are the
-strings `true` and `false`, which its control maps to the boolean values.
+only where a primitive's values are codes: `string`, `integer`, `boolean` (whose codes are the
+strings `true` and `false` with localised labels, for a scalar boolean only, because an array of
+booleans has no codes), `duration` (whose codes are positive whole amounts in the field's declared
+unit) and a scalar array whose `items` are `string`, `integer` or `duration`. An option `code` MUST be
+unique within the field, and its wire type MUST match the field's primitive (or the array's item
+primitive): a `string` domain has string codes, an `integer` domain has safe-integer codes, and a
+`duration` domain has positive safe-integer amount codes. A boolean's codes are the strings `true`
+and `false`, which its control maps to the boolean values.
 
-An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams` and `suggests`
+An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams`,
+`unavailableWithheldMessageKey` and `suggests`
 (`MODEL-3.1.12`, `RULES-7.1.1`, `RULES-7.1.4`). An option that states no `availableWhen` is
 unconditionally available. `unavailableMessageKey`, `unavailableParams` and `suggests` each require
 `availableWhen`, and `unavailableParams` also requires `unavailableMessageKey`, because the closed
 metaschema refuses a reason, its arguments or an alternative with no condition to be unavailable
-under, and arguments with no sentence to bind.
+under, and arguments with no sentence to bind. `unavailableWithheldMessageKey` requires
+`availableWhen`, `unavailableMessageKey` and `unavailableParams`, because it replaces a sentence and
+its arguments when they are withheld.
 
 `rating` and `likert` MUST declare `options`: the point count of a star rating and of a 4- or 5-point
 Likert scale is read from the declared domain, so a renderer with none has nothing to draw.
@@ -590,7 +595,8 @@ the boundary `RULES-1.1.11` states: neither can be keyed by a row this version c
 `options` and `optionSource` are mutually exclusive: they are two authorities for one value domain. A
 `field` source MUST name a declared field other than itself, and MUST name a scalar array whose items
 are `string` or `integer`; a `dependsOn` entry MUST name a declared field. `optionSource` is permitted
-on `string`, `integer`, `timeslot` and a scalar array, and the compiler enforces all of it.
+on `string`, `integer`, `timeslot`, and an array whose `items.primitive` is `string`, `integer`,
+`decimal`, `money`, `date`, or `media_ref`, and the compiler enforces all of it.
 
 A selection a loaded `host` domain no longer offers is reported once, as that field's (or row's)
 `invalidValue` carrying the selected value ([DATA-5.1.3]). The comparison is `sameWireValue`, never
@@ -642,10 +648,11 @@ reads a new field is outside that invariant because the field read is a new eval
 reordering.
 
 [MODEL-3.1.12] A declared option MAY state the availability members `MODEL-3.1.5` lists, and a rule
-MAY state `suggests` only on `kind: validate` (`RULES-6.1.1`, `RULES-7.1.1`). An option's four members
-are one declaration: the condition it may be chosen under, the sentence and arguments a reader sees
-when it may not, and the alternatives it offers instead. A rule's alternatives and an option's state
-the same shape, `{ labelKey, operations }`, so one operation type serves both.
+MAY state `suggests` only on `kind: validate` (`RULES-6.1.1`, `RULES-7.1.1`). An option's five
+members are one declaration: the condition it may be chosen under, the sentence and arguments a
+reader sees when it may not, the parameter-free sentence for a withheld argument list, and the
+alternatives it offers instead. A rule's alternatives and an option's state the same shape,
+`{ labelKey, operations }`, so one operation type serves both.
 
 An operation is one of five closed shapes tagged by `kind`: `value` with a `ref` and a `value`
 expression, `null` and `remove` with a `ref`, `append` with a field id and a row template of
@@ -682,8 +689,9 @@ A scalar or attachment array **with a value domain** (`options` or `optionSource
 codes being unique within the field ([MODEL-3.1.5]).
 
 A scalar or attachment array **without a value domain** (`media_ref[]`, `decimal[]`, `money[]`,
-`date[]`, or a freeform `rank`/`tags` list) MUST declare `{ "mode": "assigned" }`: a value it holds is
-not a code, and nothing else about it identifies a row.
+`date[]`, `quantity[]`, `boolean[]`, `instant[]`, `time[]`, or a freeform `rank`/`tags` list) MUST
+declare `{ "mode": "assigned" }`: a value it holds is not a code, and nothing else about it
+identifies a row.
 
 [MODEL-4.1.2] A natural `rowKey` MUST be a `string` or `integer` member of the item declaration and
 MUST NOT itself be computed. The compiler MUST reject any other declaration.
@@ -727,7 +735,9 @@ consults no other locale database, and formatting a value for display remains th
 [MODEL-6.1.4] A message key is a dotted lower-case path. In a schema document, every `titleKey`,
 `labelKey`, `descriptionKey`, `placeholderKey`, `textKey` and `messageKey` (a rule's, a gate item's,
 a screen reason's and a layout node's alike) MUST resolve to a declared message; an unresolved key is
-a compile error. A field's `requiredMessageKey`, `minimumMessageKey`, `maximumMessageKey`,
+a compile error. The withheld alternates `withheldMessageKey` and
+`unavailableWithheldMessageKey` name messages the same way. A field's `requiredMessageKey`,
+`minimumMessageKey`, `maximumMessageKey`,
 `minLengthMessageKey`, `maxLengthMessageKey` and `maxScaleMessageKey` name the sentence its
 required, bound, length or scale failure shows; each is params-less and resolves the same way. An
 option's `unavailableMessageKey` names the sentence a reader sees when the code may not be chosen,
@@ -741,8 +751,9 @@ schema document's to declare.
 binds the message's arguments (a rule, a gate item, a screen reason, a layout `callout`, `sop_block`
 or `summary_card`, or an option's `unavailableParams` beside its `unavailableMessageKey`), and
 **params-less** otherwise
-(a document or node title, a field's label, help text or placeholder, an option label). The slot
-table states which class a member belongs to, and for a member whose owners _may_ declare a
+(a document or node title, a field's label, help text or placeholder, an option label, and a
+withheld alternate). The slot table states which class a member belongs to, and for a member whose
+owners _may_ declare a
 parameter block the compiler asks the owning declaration: a rule without a `params` block is
 params-less for its messages even though a sibling rule binds arguments, and an option without
 `unavailableParams` is params-less for its reason. A message referenced by a

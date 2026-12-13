@@ -45,7 +45,12 @@ import { readSuggestionList } from './suggestions.js';
 function readGateItem(draftIn: ParseDraft, value: unknown, path: string): GateItemSpec | undefined {
   const item = readRecord(draftIn, value, path, 'a gate item');
   if (item === undefined) return undefined;
-  onlyMembers(draftIn, item, ['itemId', 'expression', 'message', 'messageKey', 'params'], path);
+  onlyMembers(
+    draftIn,
+    item,
+    ['itemId', 'expression', 'message', 'messageKey', 'params', 'withheldMessageKey'],
+    path,
+  );
   const itemId = readIdentifier(draftIn, item, 'itemId', path);
   const expression = readRuleExpression(draftIn, item['expression'], `${path}.expression`);
   const message = hasDefinedOwn(item, 'message')
@@ -53,6 +58,7 @@ function readGateItem(draftIn: ParseDraft, value: unknown, path: string): GateIt
     : undefined;
   const messageKey = readMessageKey(draftIn, item, 'messageKey', path);
   const params = readParams(draftIn, item, path);
+  const withheldMessageKey = readMessageKey(draftIn, item, 'withheldMessageKey', path);
   if (itemId === undefined || expression === undefined) return undefined;
   // A gate item raises a sentence of its own, so the metaschema requires a `messageKey` there:
   // the text to mint one from, or the key a host fills afterwards.
@@ -64,12 +70,21 @@ function readGateItem(draftIn: ParseDraft, value: unknown, path: string): GateIt
     );
   }
   if (draftIn.refusal !== undefined) return undefined;
+  const missingParams = params === undefined || Object.keys(params).length === 0;
+  if (withheldMessageKey !== undefined && missingParams) {
+    return fail(
+      draftIn,
+      `${path}.params`,
+      '`withheldMessageKey` replaces the arguments of `messageKey` when they are withheld, so the item also states the non-empty `params` it replaces',
+    );
+  }
   return {
     itemId,
     expression,
     ...(message === undefined ? {} : { message }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
   };
 }
 
@@ -123,17 +138,27 @@ function readScreenReason(
 ): ScreenReasonSpec | undefined {
   const reason = readRecord(draftIn, value, path, 'a screen reason');
   if (reason === undefined) return undefined;
-  onlyMembers(draftIn, reason, ['code', 'when', 'message', 'params'], path);
+  onlyMembers(draftIn, reason, ['code', 'when', 'message', 'params', 'withheldMessageKey'], path);
   const code = readDiagnosticCode(draftIn, reason, 'code', path);
   const when = readRuleExpression(draftIn, reason['when'], `${path}.when`);
   const message = readLiteral(draftIn, reason, 'message', path);
   const params = readParams(draftIn, reason, path);
+  const withheldMessageKey = readMessageKey(draftIn, reason, 'withheldMessageKey', path);
   if (code === undefined || when === undefined || message === undefined) return undefined;
+  const missingParams = params === undefined || Object.keys(params).length === 0;
+  if (withheldMessageKey !== undefined && missingParams) {
+    return fail(
+      draftIn,
+      `${path}.params`,
+      '`withheldMessageKey` replaces the arguments of the reason when they are withheld, so the reason also states the non-empty `params` it replaces',
+    );
+  }
   return {
     code,
     when,
     message,
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
   };
 }
 
@@ -304,6 +329,7 @@ export function readRule(
       'message',
       'messageKey',
       'params',
+      'withheldMessageKey',
       'referWhen',
       'reasons',
       'overrideFieldId',
@@ -330,6 +356,7 @@ export function readRule(
   const message = readOptionalLiteral(draftIn, spec, 'message', path);
   const messageKey = readMessageKey(draftIn, spec, 'messageKey', path);
   const params = readParams(draftIn, spec, path);
+  const withheldMessageKey = readMessageKey(draftIn, spec, 'withheldMessageKey', path);
   const referWhen = readOptionalRuleExpression(draftIn, spec, 'referWhen', path);
   const overrideFieldId = readOptionalIdentifier(draftIn, spec, 'overrideFieldId', path);
   const gate = hasDefinedOwn(spec, 'gate')
@@ -439,6 +466,22 @@ export function readRule(
         `a \`${scope}\`-scoped rule names the field it addresses in \`fieldId\``,
       );
     }
+    if (withheldMessageKey !== undefined && draftIn.refusal === undefined) {
+      if (message === undefined && messageKey === undefined) {
+        fail(
+          draftIn,
+          `${path}.withheldMessageKey`,
+          '`withheldMessageKey` replaces the message when its arguments are withheld, so the rule also states the `message` or `messageKey` it replaces',
+        );
+      }
+      if (params === undefined || Object.keys(params).length === 0) {
+        fail(
+          draftIn,
+          `${path}.params`,
+          '`withheldMessageKey` replaces the arguments of the message when they are withheld, so the rule also states the non-empty `params` it replaces',
+        );
+      }
+    }
   }
 
   if (
@@ -464,6 +507,7 @@ export function readRule(
     ...(message === undefined ? {} : { message }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     ...(referWhen === undefined ? {} : { referWhen }),
     ...(reasons === undefined ? {} : { reasons }),
     ...(overrideFieldId === undefined ? {} : { overrideFieldId }),
@@ -501,6 +545,7 @@ export function readEditRule(
       'targetFieldId',
       'message',
       'params',
+      'withheldMessageKey',
       'referWhen',
       'reasons',
       'overrideFieldId',
@@ -528,6 +573,9 @@ export function readEditRule(
   );
   const message = readEditable(spec, 'message', () => readLiteral(draftIn, spec, 'message', path));
   const params = readEditable(spec, 'params', () => readParams(draftIn, spec, path));
+  const withheldMessageKey = readEditable(spec, 'withheldMessageKey', () =>
+    readMessageKey(draftIn, spec, 'withheldMessageKey', path),
+  );
   const referWhen = readEditable(spec, 'referWhen', () =>
     readRuleExpression(draftIn, spec['referWhen'], `${path}.referWhen`),
   );
@@ -554,6 +602,7 @@ export function readEditRule(
     ...(targetFieldId === undefined ? {} : { targetFieldId }),
     ...(message === undefined ? {} : { message }),
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     ...(referWhen === undefined ? {} : { referWhen }),
     ...(reasons === undefined ? {} : { reasons }),
     ...(overrideFieldId === undefined ? {} : { overrideFieldId }),
@@ -565,7 +614,7 @@ export function readEditRule(
     return fail(
       draftIn,
       path,
-      'a rule edit states at least one member to change: `expression`, `evaluateOn`, `severity`, `fieldId`, `fieldIds`, `targetFieldId`, `message`, `params`, `referWhen`, `reasons`, `overrideFieldId`, `gate`, `suggests` or `testCases`',
+      'a rule edit states at least one member to change: `expression`, `evaluateOn`, `severity`, `fieldId`, `fieldIds`, `targetFieldId`, `message`, `params`, `withheldMessageKey`, `referWhen`, `reasons`, `overrideFieldId`, `gate`, `suggests` or `testCases`',
     );
   }
   return edited;

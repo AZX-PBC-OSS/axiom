@@ -129,9 +129,12 @@ describe('optionCodeKindFor', () => {
     ['string', 'text'],
     ['integer', 'ordinal'],
     ['duration', 'amount'],
+    ['boolean', undefined],
     ['decimal', undefined],
     ['money', undefined],
     ['date', undefined],
+    ['instant', undefined],
+    ['time', undefined],
     ['media_ref', undefined],
     ['quantity', undefined],
   ])('maps array of `%s` items to option code kind `%s`', (itemPrimitive, expected) => {

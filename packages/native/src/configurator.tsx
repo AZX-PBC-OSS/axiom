@@ -592,7 +592,13 @@ function blockerSentence(
     case 'screen':
       return blocker.messageKey === undefined
         ? copy.blocker.screen
-        : translateMessage(translate, blocker.messageKey, undefined, undefined, withheldMessage);
+        : translateMessage(
+            translate,
+            blocker.messageKey,
+            blocker.params,
+            blocker.paramsWithheld,
+            withheldMessage,
+          );
     case 'scale':
     case 'cardinality':
     case 'rowCount':

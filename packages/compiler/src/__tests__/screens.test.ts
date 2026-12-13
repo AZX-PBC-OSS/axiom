@@ -26,6 +26,9 @@ const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'screen.refer': { en: 'The record needs review.' },
   'screen.refer.amount': { en: 'The amount of {count} needs a second look.' },
   'screen.refer.note': { en: 'A note was left, so a reviewer reads it.' },
+  'screen.refer.note.withheld': {
+    en: 'A note was left, and this reader does not see its text.',
+  },
 };
 
 function screenRule(
@@ -66,7 +69,9 @@ function compiledOrThrow(source: string): CompiledSchema {
   return result.schema;
 }
 
-function diagnosticsOf(source: string): readonly { code: string; path: string }[] {
+function diagnosticsOf(
+  source: string,
+): readonly { code: string; path: string; keyword?: string }[] {
   const result: CompileResult = compile(source);
   if (result.ok) throw new Error('the document compiled when it should have been refused');
   return result.diagnostics;
@@ -94,6 +99,75 @@ describe('an authored reason', () => {
     expect(reason?.messageKey).toBe('screen.refer.amount');
     expect(reason?.when).toMatchObject({ kind: 'compare', op: '>' });
     expect(reason?.params).toEqual({ count: { kind: 'path', path: 'f_count' } });
+  });
+
+  it('selects the parameter-free sentence when the screen’s arguments are withheld', () => {
+    const artifact = compiledOrThrow(
+      document(
+        [
+          screenRule('r_screen', {
+            messageKey: 'screen.refer.note',
+            params: { note: 'f_note' },
+            withheldMessageKey: 'screen.refer.note.withheld',
+            reasons: [
+              {
+                code: 'REVIEW_NOTE',
+                messageKey: 'screen.refer.note',
+                params: { note: 'f_note' },
+                withheldMessageKey: 'screen.refer.note.withheld',
+                when: 'f_amount > 10',
+              },
+            ],
+          }),
+        ],
+        { primaryScreenId: 'r_screen' },
+      ),
+    );
+    const rule = artifact.rules?.[0];
+    if (rule?.kind !== 'screen') throw new Error('the artifact lost its screen rule');
+    expect(rule.withheldMessageKey).toBe('screen.refer.note.withheld');
+    expect(rule.reasons?.[0]?.withheldMessageKey).toBe('screen.refer.note.withheld');
+
+    const report = evaluate(
+      artifact,
+      {
+        values: { f_amount: '11', f_note: 'secret' },
+        access: [{ fieldId: 'f_note', access: 'write_only' }],
+        sessionWrites: [{ fieldId: 'f_note' }],
+      },
+      {},
+    );
+    expect(report.rules[0]?.messageKey).toBe('screen.refer.note.withheld');
+    expect(report.rules[0]?.paramsWithheld).toBe(true);
+    expect(report.screens?.['r_screen']?.reasons).toEqual([
+      { code: 'REVIEW_NOTE', messageKey: 'screen.refer.note.withheld', paramsWithheld: true },
+    ]);
+  });
+
+  it('refuses a withheld alternate beside an empty argument block', () => {
+    const diagnostics = diagnosticsOf(
+      document(
+        [
+          screenRule('r_screen', {
+            reasons: [
+              {
+                ...AMOUNT_REASON,
+                params: {},
+                withheldMessageKey: 'screen.refer.note.withheld',
+              },
+            ],
+          }),
+        ],
+        { primaryScreenId: 'r_screen' },
+      ),
+    );
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'SCHEMA_INVALID',
+        keyword: 'minProperties',
+        path: '$.rules[0].reasons[0].params',
+      }),
+    ]);
   });
 
   it('is hashed as behaviour', () => {

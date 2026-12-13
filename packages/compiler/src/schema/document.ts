@@ -266,7 +266,7 @@ function documentOption(option: unknown): FieldOption {
   };
 }
 
-/** The item domain of a scalar array, narrowed to the six primitives `items` admits. */
+/** The item domain of a scalar array, narrowed to the primitives `ITEM_PRIMITIVES` admits. */
 export function documentItem(item: unknown): FieldItem | undefined {
   if (item === undefined) return undefined;
   if (!isRecord(item)) return impossible('an item declaration that is not an object');

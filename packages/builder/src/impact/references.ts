@@ -306,6 +306,9 @@ function declarationMessageKeys(field: AuthoringField): readonly string[] {
   for (const option of field.options ?? []) {
     keys.add(option.labelKey);
     if (option.unavailableMessageKey !== undefined) keys.add(option.unavailableMessageKey);
+    if (option.unavailableWithheldMessageKey !== undefined) {
+      keys.add(option.unavailableWithheldMessageKey);
+    }
     for (const suggestion of option.suggests ?? []) keys.add(suggestion.labelKey);
   }
   return [...keys];

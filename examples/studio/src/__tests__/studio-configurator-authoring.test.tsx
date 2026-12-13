@@ -103,6 +103,52 @@ async function importDraft(next: AuthoringDocument): Promise<void> {
   fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
 }
 
+/**
+ * The survey's fifth score as an imported document states it: an availability whose reason names an
+ * argument and whose replacement sentence states every declared language.
+ *
+ * The alternate is key-only, so the Source door is the one surface that writes it; the rail then
+ * edits the same choice, which is where a restatement could drop what it does not show.
+ */
+function surveyWithWithheldAlternate(document: AuthoringDocument): AuthoringDocument {
+  return {
+    ...document,
+    fields: document.fields.map((field) =>
+      field.fieldId === 'f_score' && field.options !== undefined
+        ? {
+            ...field,
+            options: field.options.map((option) =>
+              option.code === 5
+                ? {
+                    ...option,
+                    availableWhen: 'f_ease >= 4',
+                    unavailableMessageKey: 'custom.unavailable',
+                    unavailableParams: { ease: 'f_ease' },
+                    unavailableWithheldMessageKey: 'custom.unavailable.withheld',
+                  }
+                : option,
+            ),
+          }
+        : field,
+    ),
+    messages: {
+      ...document.messages,
+      'custom.unavailable': {
+        en: 'Ease {ease} is too low.',
+        es: 'La facilidad es baja.',
+        pt: 'A facilidade é baixa.',
+        fr: 'La facilité est trop basse.',
+      },
+      'custom.unavailable.withheld': {
+        en: 'Ease is hidden.',
+        es: 'La facilidad está oculta.',
+        pt: 'A facilidade está oculta.',
+        fr: 'La facilité est masquée.',
+      },
+    },
+  };
+}
+
 describe('a choice’s availability', () => {
   it('writes the condition, the reason and an alternative onto the choice', () => {
     const container = openSurvey();
@@ -233,6 +279,50 @@ describe('a choice’s availability', () => {
     expect(option?.suggests?.[0]?.labelKey).toBe('custom.alternative');
     expect(draft().messages['custom.unavailable']?.['es']).toBe('Puntuación menor.');
     expect(draft().messages['custom.alternative']?.['es']).toBe('Usa cuatro');
+  });
+
+  it('keeps an imported withheld alternate and its translations through a rail edit', async () => {
+    const container = openSurvey();
+    await importDraft(surveyWithWithheldAlternate(draft()));
+
+    const rail = selectRow(container, 'f_score');
+    writeRow(availabilityOf(rail, 5), 'Picked only when', 'f_ease >= 5');
+    expect(optionOf(draft(), 'f_score', 5)?.unavailableWithheldMessageKey).toBe(
+      'custom.unavailable.withheld',
+    );
+
+    writeRow(
+      availabilityOf(rail, 5),
+      'Why it cannot be picked',
+      'Only an easy survey can score five.',
+    );
+    const option = optionOf(draft(), 'f_score', 5);
+    expect(option?.unavailableMessageKey).toBe('custom.unavailable');
+    expect(option?.unavailableWithheldMessageKey).toBe('custom.unavailable.withheld');
+    expect(draft().messages['custom.unavailable.withheld']).toEqual({
+      en: 'Ease is hidden.',
+      es: 'La facilidad está oculta.',
+      pt: 'A facilidade está oculta.',
+      fr: 'La facilité est masquée.',
+    });
+    // The reason now says something else, and the compile still finds a document it can build.
+    expect(buildProblems(draft())).toEqual([]);
+  });
+
+  it('clears an alternate with the unavailable sentence it replaces', async () => {
+    const container = openSurvey();
+    await importDraft(surveyWithWithheldAlternate(draft()));
+
+    // The store refuses an alternate whose reason and arguments are gone, so clearing the sentence
+    // clears the alternate and its catalogue entry rather than sending a command that is refused.
+    const rail = selectRow(container, 'f_score');
+    writeRow(availabilityOf(rail, 5), 'Why it cannot be picked', '');
+
+    const option = optionOf(draft(), 'f_score', 5);
+    expect(option?.unavailableMessageKey).toBeUndefined();
+    expect(option?.unavailableWithheldMessageKey).toBeUndefined();
+    expect(draft().messages['custom.unavailable.withheld']).toBeUndefined();
+    expect(buildProblems(draft())).toEqual([]);
   });
 
   it('writes the reason in the form’s main language while another language is shown', () => {

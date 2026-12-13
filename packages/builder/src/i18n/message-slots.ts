@@ -1,5 +1,4 @@
 import { readLayout } from '@azx-pbc/axiom-compiler';
-import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { AuthoringDocument } from '../schema/document.js';
 import {
   authoredFields,
@@ -17,25 +16,13 @@ import {
  * is not harmless — the next declaration whose id or option code slugs to that key is refused as
  * a duplicate, so a typo silently reserves the slot for a field the author has not written yet.
  *
- * The three walks below are the builder's answer to a question the compiler already answers for
+ * The walks below are the builder's answer to a question the compiler already answers for
  * the opposite direction (`unresolvedMessageKeys` reports a key *used* but not declared). Reading
  * the layout through the compiler's own `readLayout` keeps the node shape in one place; the
  * member names a layout slot may use are pinned against the compiler's `MESSAGE_SLOTS` by a test.
  */
 
 /** Every string a document names as a message key through a member the slot table declares. */
-function countKeys(value: unknown, counts: Map<string, number>): void {
-  if (Array.isArray(value)) {
-    for (const entry of value) countKeys(entry, counts);
-    return;
-  }
-  if (!isRecord(value)) return;
-  for (const [name, member] of Object.entries(value)) {
-    if (name === 'messageKey' && typeof member === 'string') countKey(counts, member);
-    else countKeys(member, counts);
-  }
-}
-
 function countKey(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
@@ -76,16 +63,28 @@ export function namedMessageKeyCounts(document: AuthoringDocument): ReadonlyMap<
       countKey(counts, optionMessageKey(trail, option.code));
       if (option.unavailableMessageKey !== undefined)
         countKey(counts, option.unavailableMessageKey);
+      if (option.unavailableWithheldMessageKey !== undefined) {
+        countKey(counts, option.unavailableWithheldMessageKey);
+      }
       for (const suggestion of option.suggests ?? []) countKey(counts, suggestion.labelKey);
     }
   }
-  // A rule's own messages sit under `messageKey`: its own, its gate items' and its screen
-  // reasons'. One walk over the rule list names those without restating the shapes. An
-  // alternative's label sits under `labelKey` like a field's, so it is named beside them.
+  // A rule's messages sit on the rule, its gate items and its screen reasons. The walk is typed
+  // rather than recursive by property name, so an expression parameter literally named
+  // `messageKey` or `withheldMessageKey` is an argument of a sentence and never a slot.
   for (const rule of document.rules ?? []) {
+    if (rule.messageKey !== undefined) countKey(counts, rule.messageKey);
+    if (rule.withheldMessageKey !== undefined) countKey(counts, rule.withheldMessageKey);
+    for (const item of rule.gate?.items ?? []) {
+      countKey(counts, item.messageKey);
+      if (item.withheldMessageKey !== undefined) countKey(counts, item.withheldMessageKey);
+    }
+    for (const reason of rule.reasons ?? []) {
+      countKey(counts, reason.messageKey);
+      if (reason.withheldMessageKey !== undefined) countKey(counts, reason.withheldMessageKey);
+    }
     for (const suggestion of rule.suggests ?? []) countKey(counts, suggestion.labelKey);
   }
-  countKeys(document.rules ?? [], counts);
   countLayoutKeys(readLayout(document), counts);
   return counts;
 }

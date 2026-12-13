@@ -100,6 +100,57 @@ describe('a freeform string list', () => {
   });
 });
 
+describe('a list with no freeform text entry', () => {
+  it('paints boolean, instant and time arrays through the read-only fallback', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_flags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'boolean' },
+          rowKey: { mode: 'assigned' },
+          labelKey: 'l.flags',
+        },
+        {
+          fieldId: 'f_moments',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'instant' },
+          rowKey: { mode: 'assigned' },
+          labelKey: 'l.moments',
+        },
+        {
+          fieldId: 'f_clock',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'time' },
+          rowKey: { mode: 'assigned' },
+          labelKey: 'l.clock',
+        },
+      ],
+      {
+        f_flags: [true, false],
+        f_moments: ['2026-11-20T00:00:00.000Z'],
+        f_clock: ['09:00', '10:00'],
+      },
+      'f_flags',
+    );
+
+    // A boolean and a list have no locale-neutral spelling in the library, so the host copy
+    // words them; a time keeps its canonical clock reading.
+    expect(within(controlOf('f_flags')).getByText('Yes, No')).toBeDefined();
+    expect(within(controlOf('f_clock')).getByText('09:00, 10:00')).toBeDefined();
+    const instants = controlOf('f_moments').textContent ?? '';
+    expect(instants).toContain('20 November 2026');
+    expect(instants).toContain('UTC');
+    expect(instants).not.toContain('2026-11-20T00:00:00.000Z');
+    // Read-only means no entry: a text box would write values the wire refuses.
+    expect(within(controlOf('f_flags')).queryByRole('textbox')).toBeNull();
+    expect(within(controlOf('f_clock')).queryByRole('textbox')).toBeNull();
+  });
+});
+
 describe('the scalar domains the adapter used to print', () => {
   it('paints an input for a datetime field and writes the instant', () => {
     mount(

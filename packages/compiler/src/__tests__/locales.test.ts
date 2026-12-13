@@ -31,6 +31,8 @@ interface LocaleDocument {
   layout?: Record<string, unknown>[];
   messages: Record<string, Record<string, string | CompiledMessage>>;
   rules?: Record<string, unknown>[];
+  primaryGateId?: string;
+  primaryScreenId?: string;
 }
 
 const LOCALES = ['en', 'es', 'pt', 'fr'] as const;
@@ -393,6 +395,116 @@ describe('message arguments in a params-less slot', () => {
       },
     ],
     [
+      'rule withheldMessageKey',
+      '$.rules[0].withheldMessageKey',
+      (document: LocaleDocument) => {
+        document.rules = [
+          {
+            ruleId: 'r_choice_noted',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_choice',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'validate.choice',
+            params: { n: '1' },
+            withheldMessageKey: 'validate.withheld',
+            expr: 'present(f_choice)',
+          },
+        ];
+        document.messages['validate.choice'] = messages('Choice {n}');
+        document.messages['validate.withheld'] = messages('Withheld {n}');
+      },
+    ],
+    [
+      'gate item withheldMessageKey',
+      '$.rules[0].gate.items[0].withheldMessageKey',
+      (document: LocaleDocument) => {
+        document.rules = [
+          {
+            ruleId: 'r_gate',
+            kind: 'gate',
+            scope: 'record',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'gate.plain',
+            expr: 'true',
+            gate: {
+              hard: true,
+              items: [
+                {
+                  itemId: 'i_choice',
+                  messageKey: 'gate.choice',
+                  params: { n: '1' },
+                  withheldMessageKey: 'gate.withheld',
+                  expr: 'present(f_choice)',
+                },
+              ],
+            },
+          },
+        ];
+        document.primaryGateId = 'r_gate';
+        document.messages['gate.plain'] = messages('Gate');
+        document.messages['gate.choice'] = messages('Choice {n}');
+        document.messages['gate.withheld'] = messages('Withheld {n}');
+      },
+    ],
+    [
+      'screen reason withheldMessageKey',
+      '$.rules[0].reasons[0].withheldMessageKey',
+      (document: LocaleDocument) => {
+        document.rules = [
+          {
+            ruleId: 'r_screen',
+            kind: 'screen',
+            scope: 'record',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'screen.plain',
+            expr: 'true',
+            reasons: [
+              {
+                code: 'REVIEW_CHOICE',
+                messageKey: 'screen.choice',
+                params: { n: '1' },
+                withheldMessageKey: 'screen.withheld',
+                when: 'true',
+              },
+            ],
+          },
+        ];
+        document.primaryScreenId = 'r_screen';
+        document.messages['screen.plain'] = messages('Screen');
+        document.messages['screen.choice'] = messages('Choice {n}');
+        document.messages['screen.withheld'] = messages('Withheld {n}');
+      },
+    ],
+    [
+      'option unavailableWithheldMessageKey',
+      '$.fields[0].options[1].unavailableWithheldMessageKey',
+      (document: LocaleDocument) => {
+        document.fields[0] = {
+          fieldId: 'f_choice',
+          primitive: 'string',
+          control: 'select',
+          labelKey: 'field.choice',
+          options: [
+            { code: 'A', labelKey: 'option.a' },
+            {
+              code: 'B',
+              labelKey: 'option.a',
+              availableWhen: 'false',
+              unavailableMessageKey: 'option.unavailable',
+              unavailableParams: { n: '1' },
+              unavailableWithheldMessageKey: 'option.withheld',
+            },
+          ],
+        };
+        document.messages['option.unavailable'] = messages('Unavailable {n}');
+        document.messages['option.withheld'] = messages('Withheld {n}');
+      },
+    ],
+    [
       'document titleKey',
       '$.titleKey',
       (document: LocaleDocument) => {
@@ -421,7 +533,11 @@ describe('message arguments in a params-less slot', () => {
   ] as const)('refuses {param} in a %s, naming that slot', (_label, expected, place) => {
     const document = baseDocument();
     place(document);
-    const binding = diagnosticsOf(document).filter((entry) => entry.code === 'MESSAGE_BINDING');
+    const diagnostics = diagnosticsOf(document);
+    const binding = diagnostics.filter((entry) => entry.code === 'MESSAGE_BINDING');
+    expect(diagnostics.map((entry) => `${entry.code} ${entry.path}`)).toEqual([
+      `MESSAGE_BINDING ${expected}`,
+    ]);
     // The path is the assertion that matters: a row missing from `MESSAGE_SLOTS` would let the
     // other slots of the same message refuse, so "some refusal happened" would stay green.
     expect(binding.map((entry) => entry.path)).toEqual([expected]);

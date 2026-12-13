@@ -70,13 +70,15 @@ export interface FormScreenState {
   /**
    * The sentence the artifact declared for this screen, when it declared one.
    *
-   * The report states only the outcome and the reasons, so this is read from the compiled rule:
-   * a host that renders a blocked screen translates this key, and an artifact that declared
-   * none leaves the screen's own rule id as the visible fallback. The same key is stated on the
-   * `screen` arm of `FormUndeterminedCheck`, so a decided and an undecided screen are named
-   * alike.
+   * The evaluated rule result states this key, including its selected withheld alternate; the
+   * declaration is the fallback when no result exists. A host that renders a blocked screen
+   * translates this key, and an artifact that declared none leaves the screen's own rule id as
+   * the visible fallback. The same key is stated on the `screen` arm of
+   * `FormUndeterminedCheck`, so a decided and an undecided screen are named alike.
    */
   readonly messageKey?: string;
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
   readonly outcome: ScreenOutcome;
   readonly reasons: readonly ScreenReason[];
 }
@@ -112,6 +114,8 @@ export type FormUndeterminedCheck =
       readonly kind: 'screen';
       readonly screenId: string;
       readonly messageKey?: string;
+      readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
     }
   | {
       /**
@@ -359,6 +363,8 @@ export type FormBlocker =
       readonly screenId: string;
       readonly outcome: 'SCREEN_FAIL' | 'SCREEN_REFER';
       readonly messageKey?: string;
+      readonly params?: Readonly<Record<string, WireValue>>;
+      readonly paramsWithheld?: true;
       readonly reasons: readonly ScreenReason[];
     }
   | {
@@ -574,7 +580,7 @@ export function deriveReadiness(
   const rowLookup = createRowLookup(fieldsById);
   const addressing = addressingByField(compiled);
   const gates = deriveGates(compiled, snapshot, rules);
-  const screens = deriveScreens(compiled, snapshot);
+  const screens = deriveScreens(compiled, snapshot, rules);
   // A held code's availability is one fact with two answers: an unavailable code blocks, and an
   // undetermined one is an open question. Both are read in one pass so the two lists cannot
   // disagree about what the record holds.
@@ -732,7 +738,11 @@ function deriveUndeterminedChecks(
       checks.push({
         kind: 'screen',
         screenId: rule.ruleId,
-        ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
+        ...requiredMessage(
+          screenResult?.messageKey ?? rule.messageKey,
+          screenResult?.params,
+          screenResult?.paramsWithheld,
+        ),
       });
       continue;
     }
@@ -1204,15 +1214,24 @@ function deriveGates(
 function deriveScreens(
   compiled: CompiledSchema,
   snapshot: FormSnapshot,
+  rules: DerivedRules,
 ): readonly FormScreenState[] {
   const screens: FormScreenState[] = [];
   for (const rule of compiled.rules ?? []) {
     if (rule.kind !== 'screen') continue;
     const report = snapshot.report.screens?.[rule.ruleId];
+    // The evaluated result names the sentence the screen states, which is the authored withheld
+    // alternate when its arguments were withheld; the declaration is only the fallback for a
+    // screen that produced no result at all.
+    const result = rules.firstResult.get(rule.ruleId);
     screens.push({
       screenId: rule.ruleId,
       severity: rule.severity ?? 'block',
-      ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
+      ...requiredMessage(
+        result?.messageKey ?? rule.messageKey,
+        result?.params,
+        result?.paramsWithheld,
+      ),
       outcome: report?.outcome ?? 'UNKNOWN',
       reasons: report?.reasons ?? [],
     });
@@ -1407,7 +1426,7 @@ function deriveBlockers(
       kind: 'screen',
       screenId: screen.screenId,
       outcome: screen.outcome,
-      ...(screen.messageKey === undefined ? {} : { messageKey: screen.messageKey }),
+      ...requiredMessage(screen.messageKey, screen.params, screen.paramsWithheld),
       reasons: screen.reasons,
     });
   }

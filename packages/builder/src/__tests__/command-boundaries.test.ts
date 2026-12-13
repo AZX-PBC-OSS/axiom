@@ -466,6 +466,73 @@ const CASES: readonly RefusalCase[] = [
     member: 'messageKey',
   },
   {
+    label: 'a rule alternate with no arguments to replace',
+    command: untyped({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_validate',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_text',
+        message: 'No',
+        expression: { mode: 'advanced', source: 'true' },
+        withheldMessageKey: 'validate.withheld',
+      },
+    }),
+    code: 'MALFORMED_COMMAND',
+    member: 'params',
+  },
+  {
+    label: 'a gate item alternate beside an empty argument block',
+    command: untyped({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        message: 'The gate did not pass',
+        expression: { mode: 'advanced', source: 'true' },
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_one',
+              message: 'First',
+              expression: { mode: 'advanced', source: 'true' },
+              params: {},
+              withheldMessageKey: 'gate.withheld',
+            },
+          ],
+        },
+      },
+    }),
+    code: 'MALFORMED_COMMAND',
+    member: 'params',
+  },
+  {
+    label: 'a screen reason alternate with no arguments to replace',
+    command: untyped({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        message: 'Review',
+        expression: { mode: 'advanced', source: 'true' },
+        reasons: [
+          {
+            code: 'REVIEW',
+            message: 'Because',
+            when: { mode: 'advanced', source: 'true' },
+            withheldMessageKey: 'screen.withheld',
+          },
+        ],
+      },
+    }),
+    code: 'MALFORMED_COMMAND',
+    member: 'params',
+  },
+  {
     label: 'a gate item that states neither text nor a key',
     command: untyped({
       kind: 'addRule',

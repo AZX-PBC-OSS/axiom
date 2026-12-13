@@ -44,6 +44,8 @@ export interface ScreenFormWarning {
   readonly severity: WarningSeverity;
   readonly outcome: 'SCREEN_FAIL' | 'SCREEN_REFER';
   readonly messageKey: string;
+  readonly params?: Readonly<Record<string, WireValue>>;
+  readonly paramsWithheld?: true;
   readonly reasons: readonly ScreenReason[];
 }
 
@@ -128,6 +130,8 @@ export function deriveFormWarnings(
         severity: screen.severity,
         outcome: screen.outcome,
         messageKey: screen.messageKey ?? screen.screenId,
+        ...(screen.params === undefined ? {} : { params: screen.params }),
+        ...(screen.paramsWithheld === true ? { paramsWithheld: true as const } : {}),
         reasons: Object.freeze(screen.reasons.map((reason) => Object.freeze({ ...reason }))),
       }),
     );
@@ -363,6 +367,8 @@ function sameFormWarning(left: FormWarning, right: FormWarning): boolean {
         left.severity === right.severity &&
         left.outcome === right.outcome &&
         left.messageKey === right.messageKey &&
+        left.paramsWithheld === right.paramsWithheld &&
+        sameWireParams(left.params, right.params) &&
         sameScreenReasons(left.reasons, right.reasons)
       );
     case 'gate':

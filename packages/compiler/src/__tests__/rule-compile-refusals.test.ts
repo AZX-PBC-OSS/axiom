@@ -17,6 +17,7 @@ interface RuleSpec {
   severity?: string;
   evaluateOn: string;
   messageKey?: string;
+  withheldMessageKey?: string;
   expr: unknown;
   params?: Record<string, unknown>;
   overrideFieldId?: string;
@@ -385,5 +386,75 @@ describe('an `in` list restating a field option domain', () => {
     if (result.ok) return;
     expect(result.diagnostics[0]?.code).toBe('UNKNOWN_OPTION');
     expect(result.diagnostics[0]?.detail).toContain('M01');
+  });
+});
+
+describe('a rule’s parameter-free withheld alternate', () => {
+  function ruleWith(members: Partial<RuleSpec>): RuleTestDocument {
+    const document = baseRuleDocument();
+    document.messages['msg.hidden'] = { en: 'The total is restricted.' };
+    document.messages['msg.hidden.withheld'] = { en: 'The total is restricted.' };
+    document.rules = [
+      {
+        ruleId: 'r_total',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_total',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'msg.hidden',
+        expr: 'f_total > 0',
+        ...members,
+      },
+    ];
+    return document;
+  }
+
+  it('is refused when the arguments it replaces are absent', () => {
+    const result = compile(source(ruleWith({ withheldMessageKey: 'msg.hidden.withheld' })));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({
+      code: 'SCHEMA_INVALID',
+      keyword: 'dependentRequired',
+      path: '$.rules[0]',
+    });
+    expect(result.diagnostics[0]?.detail).toContain('`withheldMessageKey`');
+    expect(result.diagnostics[0]?.detail).toContain('`params`');
+  });
+
+  it('is refused when the arguments it replaces are an empty block', () => {
+    const result = compile(
+      source(ruleWith({ params: {}, withheldMessageKey: 'msg.hidden.withheld' })),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({
+      code: 'SCHEMA_INVALID',
+      keyword: 'minProperties',
+      path: '$.rules[0].params',
+    });
+  });
+
+  it('states no second refusal when every argument it replaces was already refused', () => {
+    const result = compile(
+      source(
+        ruleWith({
+          // The one argument does not parse, so the artifact can carry neither the argument
+          // list nor an alternate that would stand in for it.
+          params: { bound: 'f_total >' },
+          withheldMessageKey: 'msg.hidden.withheld',
+        }),
+      ),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // The parse refusal is the author's defect; a refusal about the alternate's missing
+    // argument list would report the same cause a second time.
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]?.code).toBe('EXPR_PARSE_ERROR');
+    expect(result.diagnostics[0]?.path).toBe('$.rules[0].params.bound');
   });
 });

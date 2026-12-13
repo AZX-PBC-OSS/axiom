@@ -23,6 +23,7 @@ import type {
   EngineOutcome,
   FieldIdsOf,
   MoneyValue,
+  QuantityValue,
   RecordOf,
   RowKeyRequirementOf,
   RuleIdsOf,
@@ -59,6 +60,11 @@ const DOCUMENT = {
     'field.row_id.label': { en: 'Row id' },
     'field.row_name.label': { en: 'Row name' },
     'field.tags.label': { en: 'Tags' },
+    'field.flags.label': { en: 'Flags' },
+    'field.moments.label': { en: 'Moments' },
+    'field.clock.label': { en: 'Clock' },
+    'field.mass.label': { en: 'Mass' },
+    'field.weights.label': { en: 'Weights' },
     'rule.note.message': { en: 'Write a note' },
   },
   fields: [
@@ -99,6 +105,45 @@ const DOCUMENT = {
       labelKey: 'field.tags.label',
       rowKey: { mode: 'assigned' },
       items: { primitive: 'string' },
+    },
+    {
+      fieldId: 'f_flags',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'field.flags.label',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'boolean' },
+    },
+    {
+      fieldId: 'f_moments',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'field.moments.label',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'instant' },
+    },
+    {
+      fieldId: 'f_clock',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'field.clock.label',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'time' },
+    },
+    {
+      fieldId: 'f_mass',
+      primitive: 'quantity',
+      control: 'quantity',
+      units: ['kg'],
+      labelKey: 'field.mass.label',
+    },
+    {
+      fieldId: 'f_weights',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'field.weights.label',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'quantity', units: ['kg'] },
     },
   ],
   layout: [],
@@ -146,6 +191,11 @@ const INITIAL_VALUES: Readonly<Record<string, WireValue>> = {
   f_due: '2026-01-31',
   f_rows: [{ f_row_id: 'row_1', f_row_name: 'One' }],
   f_tags: ['a'],
+  f_flags: [true, false],
+  f_moments: ['2026-01-31T00:00:00.000Z'],
+  f_clock: ['09:30'],
+  f_mass: { value: '2', unit: 'kg' },
+  f_weights: [{ value: '2', unit: 'kg' }],
 };
 
 afterEach(cleanup);
@@ -165,7 +215,18 @@ function Provider({ children }: { readonly children: ReactNode }): ReactElement 
 describe('the definition carries the declared shape', () => {
   it('states the declared field ids, not a widened string', () => {
     expectTypeOf<FieldIdsOf<Shape>>().toEqualTypeOf<
-      'f_total' | 'f_note' | 'f_due' | 'f_rows' | 'f_row_id' | 'f_row_name' | 'f_tags'
+      | 'f_total'
+      | 'f_note'
+      | 'f_due'
+      | 'f_rows'
+      | 'f_row_id'
+      | 'f_row_name'
+      | 'f_tags'
+      | 'f_flags'
+      | 'f_moments'
+      | 'f_clock'
+      | 'f_mass'
+      | 'f_weights'
     >();
     // If an id widened to `string` this assertion fails and every `@ts-expect-error` on a
     // misspelled id below becomes unused, so widening cannot pass the gate.
@@ -191,6 +252,17 @@ describe('the definition carries the declared shape', () => {
     // A date is canonical text, not a `Date`: the wire contract states a spelling, not a class.
     expectTypeOf<RecordOf<Shape>['f_due']>().toEqualTypeOf<string | null | undefined>();
     expectTypeOf<NonNullable<RecordOf<Shape>['f_tags']>[number]>().toEqualTypeOf<string | null>();
+    expectTypeOf<NonNullable<RecordOf<Shape>['f_flags']>[number]>().toEqualTypeOf<boolean | null>();
+    expectTypeOf<NonNullable<RecordOf<Shape>['f_moments']>[number]>().toEqualTypeOf<
+      string | null
+    >();
+    expectTypeOf<NonNullable<RecordOf<Shape>['f_clock']>[number]>().toEqualTypeOf<string | null>();
+    // A quantity declares a unit and a scale at runtime; the typed value is the exact wire shape
+    // rather than the open `WireValue` union the table used to fall back to.
+    expectTypeOf<
+      NonNullable<RecordOf<Shape>['f_weights']>[number]
+    >().toEqualTypeOf<QuantityValue | null>();
+    expectTypeOf<RecordOf<Shape>['f_mass']>().toEqualTypeOf<QuantityValue | null | undefined>();
     expectTypeOf<NonNullable<RecordOf<Shape>['f_rows']>[number]['f_row_name']>().toEqualTypeOf<
       string | null | undefined
     >();
@@ -200,6 +272,11 @@ describe('the definition carries the declared shape', () => {
 
   it('states one field wire value, or the empty null', () => {
     expectTypeOf<WireValueOf<Shape, 'f_total'>>().toEqualTypeOf<MoneyValue>();
+    expectTypeOf<WireValueOf<Shape, 'f_flags'>[number]>().toEqualTypeOf<boolean | null>();
+    expectTypeOf<WireValueOf<Shape, 'f_moments'>[number]>().toEqualTypeOf<string | null>();
+    expectTypeOf<WireValueOf<Shape, 'f_clock'>[number]>().toEqualTypeOf<string | null>();
+    expectTypeOf<WireValueOf<Shape, 'f_weights'>[number]>().toEqualTypeOf<QuantityValue | null>();
+    expectTypeOf<WireValueOf<Shape, 'f_mass'>>().toEqualTypeOf<QuantityValue>();
     expectTypeOf<WireValueOf<Shape, 'f_rows'>[number]['f_row_name']>().toEqualTypeOf<
       string | null | undefined
     >();

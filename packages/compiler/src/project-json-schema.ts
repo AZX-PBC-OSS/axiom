@@ -599,12 +599,18 @@ function projectItem(item: FieldItem, parent: CompiledField): WireRecord {
         ...(values === undefined ? {} : { enum: values }),
       };
     }
+    case 'boolean':
+      return { type: 'boolean' };
     case 'decimal':
       return decimalSchema();
     case 'money':
       return moneySchema(item.currency, item.scale);
     case 'date':
       return dateSchema();
+    case 'time':
+      return timeSchema();
+    case 'instant':
+      return instantSchema();
     case 'media_ref':
       return mediaRefSchema(parent.minBytes, parent.maxBytes);
     case 'quantity':

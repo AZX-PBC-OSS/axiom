@@ -395,6 +395,48 @@ describe('non-expression references', () => {
   it('reports the message keys the declaration itself names', () => {
     expect(referencesOf(DOCUMENT, 'f_signature').messageKeys).toEqual(['field.f_signature']);
   });
+
+  it('reports an option’s withheld alternate as one of the declaration’s message keys', () => {
+    const document: AuthoringDocument = {
+      schemaId: 'option_withheld_references',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      layout: [],
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          labelKey: 'field.f_plan',
+          options: [
+            {
+              code: 'vip',
+              labelKey: 'option.f_plan.vip',
+              availableWhen: 'true',
+              unavailableMessageKey: 'option.f_plan.vip.unavailable',
+              unavailableParams: { limit: 'f_plan' },
+              unavailableWithheldMessageKey: 'option.f_plan.vip.withheld',
+            },
+          ],
+        },
+      ],
+      messages: {
+        'field.f_plan': { en: 'Plan' },
+        'option.f_plan.vip': { en: 'VIP' },
+        'option.f_plan.vip.unavailable': { en: 'Not available' },
+        'option.f_plan.vip.withheld': { en: 'Not available' },
+      },
+    };
+
+    expect(referencesOf(document, 'f_plan').messageKeys).toEqual([
+      'field.f_plan',
+      'option.f_plan.vip',
+      'option.f_plan.vip.unavailable',
+      'option.f_plan.vip.withheld',
+    ]);
+  });
 });
 
 /** The command door narrows a visual expression or refuses it; it never accepts a half-shape. */

@@ -126,6 +126,40 @@ export function paramsMembers(evaluated: ParamsEvaluation): {
   }
 }
 
+/**
+ * The message key one result states, after the withheld alternate is weighed.
+ *
+ * A rule, gate item, screen reason or declared option may author a parameter-free alternate
+ * beside its message (`RULES-1.1.8`). The alternate replaces the primary key strictly when the
+ * argument list is withheld: that is the one case a reader cannot render the primary sentence,
+ * because its arguments are absent rather than merely unset. Every other outcome keeps the
+ * primary key, including a payload dropped by a missing input or an engine refusal, so an
+ * authored alternate never speaks in place of a sentence it was not written for.
+ *
+ * The result keeps `paramsWithheld: true` and omits `params`; only the key changes. A consumer
+ * therefore requests no `onMissingArgument` fallback for an authored alternate, and the generic
+ * withheld copy remains the answer only where the author declared no alternate.
+ */
+export function resolvedMessageKey(
+  messageKey: string,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string;
+export function resolvedMessageKey(
+  messageKey: string | undefined,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string | undefined;
+export function resolvedMessageKey(
+  messageKey: string | undefined,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string | undefined {
+  return params.kind === 'withheld' && withheldMessageKey !== undefined
+    ? withheldMessageKey
+    : messageKey;
+}
+
 /** The result fields every rule outcome carries. */
 export function baseResult(
   state: EvaluationState,
@@ -135,6 +169,7 @@ export function baseResult(
   params: ParamsEvaluation,
 ): RuleResult {
   const rowKey = statedRowKey(state);
+  const messageKey = resolvedMessageKey(rule.messageKey, rule.withheldMessageKey, params);
   return {
     ruleId: rule.ruleId,
     ruleHash: ruleHashOf(state, rule),
@@ -143,7 +178,7 @@ export function baseResult(
     severity,
     evaluateOn: rule.evaluateOn,
     status,
-    ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
+    ...(messageKey === undefined ? {} : { messageKey }),
     ...paramsMembers(params),
     ...(rowKey === undefined ? {} : { rowKey }),
   };
@@ -507,6 +542,7 @@ export function paramsOf(
     return withScopedQuote(state, () => {
       const params: Record<string, WireValue> = {};
       let withheld = false;
+      let incomplete = false;
       for (const [name, node] of Object.entries(nodes)) {
         const taintMark = state.reader.taintMark();
         const binderMark = state.evaluator.binderQuoteMark();
@@ -530,10 +566,12 @@ export function paramsOf(
         // reason, without turning a decided rule undecided. Distinguish an omission caused by a
         // withheld or server-redacted binding from a genuinely absent input or server-tier
         // compute deferral so hosts know why the arguments were omitted (`[RULES-1.1.8]`, `[ACCESS-1.3.4]`).
+        // Continue scanning remaining entries so declaration order never hides a withheld binding
+        // or a wire-conversion refusal behind an earlier absent input.
         if (evaluated.kind === 'absent' || isUndetermined(evaluated.value)) {
-          return withheld || quoteWithheld || state.reader.redactedSince(redactedMark)
-            ? { kind: 'withheld' }
-            : NO_PARAMS;
+          if (quoteWithheld || state.reader.redactedSince(redactedMark)) withheld = true;
+          else incomplete = true;
+          continue;
         }
         if (quoteWithheld) {
           withheld = true;
@@ -554,12 +592,15 @@ export function paramsOf(
           return NO_PARAMS;
         }
       }
-      // A parameter that read a value the report must withhold — a hidden, excluded field, a
-      // field whose access withholds delivery, or a `write_only` value this session wrote — is the
-      // one place a report would quote it. A binder read is the same fact for a row scope built
-      // before this window; the parameter list is message payload, so the provenance-free answer
-      // is to state no payload rather than a partially redacted one, and mark the omission.
-      return withheld ? { kind: 'withheld' } : { kind: 'values', params };
+      // A parameter that read a value the report must withhold (a hidden or excluded field, a
+      // field whose access withholds delivery, a server-redacted binding, or a `write_only` value
+      // this session wrote) is the one place a report would quote it. A binder read is the same
+      // fact for a row scope built before this window; the parameter list is message payload, so
+      // the provenance-free answer is to state no payload rather than a partially redacted one,
+      // and mark the omission.
+      if (withheld) return { kind: 'withheld' };
+      if (incomplete) return NO_PARAMS;
+      return { kind: 'values', params };
     });
   } finally {
     state.reader.exitPayload();

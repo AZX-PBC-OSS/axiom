@@ -442,6 +442,7 @@ const OPTION_AVAILABILITY_MEMBERS = [
   'availableWhen',
   'unavailableMessageKey',
   'unavailableParams',
+  'unavailableWithheldMessageKey',
   'suggests',
 ] as const;
 
