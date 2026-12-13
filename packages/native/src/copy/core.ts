@@ -23,7 +23,7 @@ import type { MediaWords } from './media.js';
  *
  * The sentences a browser and a device both state are composed from `@azx-pbc/axiom-react/copy`,
  * so a translation is written once and `test/a11y/copy-parity.test.ts` holds this catalogue to
- * the reference renderer's for every shared key. This example owns what only its surfaces say:
+ * the reference renderer's for every shared key. This renderer owns what only its surfaces say:
  * offered-option search, the wizard footer, the instant and time formats its confirmation panel
  * states, and the offline draft cache's sentences, together with the `display` port, which this
  * bundle writes without `Intl`. `HostCopy` is what a control reads.
@@ -52,7 +52,7 @@ export interface HostCopy extends SharedFormCopy {
    * A block-severity screen that did not pass.
    *
    * Native-only: see the module docblock. The Web renderer states the screen's own message key;
-   * this example states the screen id because it carries no artifact catalogue.
+   * this renderer states the screen id because it carries no artifact catalogue.
    */
   readonly screenUnavailable: (screenId: string) => string;
   /** The locale text for a value whose canonical spelling is not display text. */

@@ -2268,9 +2268,12 @@ describe('a quantity entry', () => {
 
     // The next keystroke arrives at a binding the session no longer lets write. The guard paints
     // the refusal beside the field rather than throwing it out of the keystroke handler, and the
-    // committed amount stays the one the reader was allowed to write.
+    // committed amount stays the one the reader was allowed to write. The entry itself is refused
+    // before it becomes a draft, so the field goes on showing that committed amount rather than
+    // claiming a measurement the record does not hold.
     fireEvent.change(input, { target: { value: '2' } });
     expect(valueOf('f_qty')).toBe('{"value":"1","unit":"kg"}');
+    expect(input.value).toBe('1');
     expect(controlOf('f_qty').querySelector('[role="alert"]')).not.toBeNull();
 
     // Leaving the field is total as well: the refused commit reports through the same guard instead

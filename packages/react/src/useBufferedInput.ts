@@ -221,6 +221,10 @@ export function useBufferedInput(
         const { committed, contract: currentContract, writeValue } = latest.current;
         const entry = parseEntry(next, currentContract);
         if (entry.kind === 'value') {
+          // A refused write throws before the buffer moves, so the control keeps showing the value
+          // the record holds and the caller's guard paints the session's reason beside it. Storing
+          // the refused entry here would leave the control claiming a value the record does not
+          // have, which is the state the refusal exists to prevent.
           if (entryDirty(entry, committed)) writeValue(entry.value);
           // The value the write installed is the buffer's new baseline, so a later external
           // update is a change to a clean buffer and replaces the text rather than being

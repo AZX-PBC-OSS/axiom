@@ -39,6 +39,11 @@ export function useLocale(): string | undefined {
  */
 const DEFAULT_HOST_COPY: HostCopy = Object.freeze({ ...hostCopy('en') });
 
+/** Whether a context value is the omitted-provider sentinel, for the display-port composition. */
+export function isDefaultHostCopy(copy: HostCopy): boolean {
+  return copy === DEFAULT_HOST_COPY;
+}
+
 /** The copy the rendered tree reads; omit a provider to auto-localize from `LocaleContext`. */
 export const HostCopyContext: Context<HostCopy> = createContext<HostCopy>(DEFAULT_HOST_COPY);
 

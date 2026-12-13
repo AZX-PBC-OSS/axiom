@@ -779,8 +779,8 @@ export function BufferedEntry({
   ]
     .filter((entry) => entry !== undefined)
     .join(' ');
-  // A dirty buffer is an entry the record does not hold yet: a half-typed `12.` or a refused
-  // write. Disabling the stepper while dirty prevents an enabled handle from silently no-oping or
+  // A dirty buffer is an entry the record does not hold yet, such as a half-typed `12.`.
+  // Disabling the stepper while dirty prevents an enabled handle from silently no-oping or
   // discarding the reader's draft before it commits.
   const stepperDisabled = field.disabled || field.readOnly || !stepUsable || buffer.dirty;
   const stepTo = (delta: number): void => {
@@ -824,8 +824,8 @@ export function BufferedEntry({
       }
       {...(!integer || minimum === undefined ? {} : { min: String(minimum) })}
       {...(!integer || maximum === undefined ? {} : { max: String(maximum) })}
-      // Escape forgets the half-typed or refused entry and shows the committed value again;
-      // focus stays in the entry and the refusal pattern is unchanged. Arrow keys step a whole
+      // Escape forgets a partial or invalid entry and shows the committed value again; focus
+      // stays in the entry and the refusal pattern is unchanged. Arrow keys step a whole
       // number and never scroll the page: they run only for an integer entry with a usable
       // step, and `preventDefault` is what keeps a focused input from moving the viewport.
       onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {

@@ -280,8 +280,8 @@ const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map<string, string>([
 /**
  * Where a locale writes the currency mark, and the gap before it, in CLDR 48's own spelling.
  *
- * Authored from CLDR 48 through Node 26.13.0's ICU, the same source and version as the country
- * names, so the shipped path calls no `Intl`. English and Chinese write the mark first with no
+ * Authored from CLDR 48, the same data release as the country names, so the shipped path calls
+ * no `Intl`. English and Chinese write the mark first with no
  * gap, Portuguese writes it first after a no-break space, and the other six write it last after
  * one. Arabic's pattern also states a leading right-to-left mark; the renderer isolates the value
  * instead, so the table carries placement and nothing invisible.

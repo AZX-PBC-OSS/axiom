@@ -348,7 +348,7 @@ describe('LocaleContext, sentinel HostCopyContext, and useHostCopy auto-localiza
   });
 });
 
-describe('an explicit shipped catalogue under FormProvider.projectTimeslot', () => {
+describe('a shipped catalogue under FormProvider.projectTimeslot', () => {
   const sessionProjector: TimeslotClockProjector = () => ({
     localDate: '2026-09-01',
     startMinutes: 600,
@@ -434,6 +434,29 @@ describe('an explicit shipped catalogue under FormProvider.projectTimeslot', () 
     renderWithProvidedDisplay(provided, provided.display, (text) => {
       observed = text;
     });
+
+    expect(observed).toBe('1. September 2026, 10:00–11:00 EDT');
+  });
+
+  it('projects the display port when LocaleContext supplies the shipped catalogue', () => {
+    let observed: string | undefined;
+    render(
+      <LocaleContext.Provider value="de">
+        <FormProvider
+          compiled={MINIMAL_SCHEMA}
+          initialValues={{}}
+          access={[{ fieldId: 'f_note', access: 'read_write' }]}
+          projectTimeslot={sessionProjector}
+          valueDisplay={hostCopy('de').display}
+        >
+          <DisplayObserver
+            onRead={(text) => {
+              observed = text;
+            }}
+          />
+        </FormProvider>
+      </LocaleContext.Provider>,
+    );
 
     expect(observed).toBe('1. September 2026, 10:00–11:00 EDT');
   });

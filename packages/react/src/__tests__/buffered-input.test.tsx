@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { WriteRefusedError } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormProvider, useBufferedInput, useField, useForm } from '@azx-pbc/axiom-react';
 import type {
@@ -185,10 +186,13 @@ function BufferedReader({
   fieldId,
   format,
   log,
+  onRefusal,
 }: {
   readonly fieldId: string;
   readonly format: BufferedFormat;
   readonly log: CaptureLog;
+  /** Stands in for the guard a control installs: the hook rethrows the session's refusal. */
+  readonly onRefusal?: (error: unknown) => void;
 }): ReactElement {
   const input = useBufferedInput(fieldId, format);
   const field = useField(fieldId);
@@ -201,7 +205,14 @@ function BufferedReader({
         aria-label={fieldId}
         data-testid={`${fieldId}-kind`}
         value={input.text}
-        onChange={(event) => input.setText(event.target.value)}
+        onChange={(event) => {
+          try {
+            input.setText(event.target.value);
+          } catch (error) {
+            if (onRefusal === undefined) throw error;
+            onRefusal(error);
+          }
+        }}
         onBlur={() => input.onBlur()}
       />
       <span data-testid={`${fieldId}-dirty`}>{input.dirty ? 'dirty' : 'clean'}</span>
@@ -351,6 +362,38 @@ describe('a decimal buffer', () => {
     expect(at('f_line', 'value')).toBe('"99"');
     expect(text('f_line')).toBe('99');
     expect(log.publishes).toHaveLength(published);
+  });
+
+  it('leaves the committed value in place when the session refuses a complete entry', () => {
+    const log = createLog();
+    let refusal: unknown;
+    const page = (writable: boolean): ReactElement => (
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={writable ? ADVANCED_ACCESS : []}
+      >
+        <BufferedReader
+          fieldId="f_line"
+          format={{ kind: 'decimal' }}
+          log={log}
+          onRefusal={(error) => {
+            refusal = error;
+          }}
+        />
+      </FormProvider>
+    );
+    const view = render(page(true));
+    type('f_line', '5');
+    view.rerender(page(false));
+
+    // The refusal reaches the guard outside the hook, and the entry never becomes a draft: the
+    // control goes on showing the value the record holds rather than one the session refused.
+    type('f_line', '6');
+    expect(refusal).toBeInstanceOf(WriteRefusedError);
+    expect(at('f_line', 'value')).toBe('"5"');
+    expect(text('f_line')).toBe('5');
+    expect(at('f_line', 'dirty')).toBe('clean');
   });
 
   it('starts a fresh buffer when the control is reused for another field', () => {

@@ -213,7 +213,8 @@ const tool: Tool = {
     };
   },
   check: async () => {
-    const problems = renderGeneratedFiles()
+    const files = renderGeneratedFiles();
+    const problems = files
       .filter((file) => readCommitted(root, file.path) !== file.content)
       .map(
         (file) =>
@@ -221,7 +222,7 @@ const tool: Tool = {
       );
     if (problems.length > 0) return { message: '', problems };
     return {
-      message: `${String(COUNTRY_NAME_LOCALES.length)} country-name modules match Node ${RELEASE_NODE} (ICU ${RELEASE_ICU})`,
+      message: `${String(files.length)} country-name modules match Node ${RELEASE_NODE} (ICU ${RELEASE_ICU})`,
     };
   },
 };
