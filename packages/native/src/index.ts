@@ -1,3 +1,4 @@
+export { createHostAbortController } from './capture.js';
 export { NativeConfigurator, declaresAlternatives, useConfirmationStage } from './configurator.js';
 export type { ConfirmationStage } from './configurator.js';
 export { ControlComponentsContext, useControlComponents } from './controls.js';

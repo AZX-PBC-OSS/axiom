@@ -7,6 +7,7 @@ import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
+  createHostAbortController,
   HostAbortSignal as NativeHostAbortSignal,
   HostActions as NativeHostActions,
   HostPositionResult as NativeHostPositionResult,
@@ -26,6 +27,7 @@ import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
   ExplainFieldOptions as ReactExplainFieldOptions,
   FormHandle,
+  HostAbortControllerResult,
   NaturalRowIdentity as ReactNaturalRowIdentity,
   PreOverrideDefaultBase as ReactPreOverrideDefaultBase,
   PreOverrideDefaultEvidence as ReactPreOverrideDefaultEvidence,
@@ -397,6 +399,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'RenderedForm',
   'columnStyle',
   'controlA11yProps',
+  'createHostAbortController',
   'createNativeTheme',
   'darkTheme',
   'declaresAlternatives',
@@ -544,6 +547,14 @@ const RUNTIME_TESTING_EXPORTS = [
   'sealsPerformed',
   'wireValidations',
 ] as const;
+
+/**
+ * The `createController` option `useCaptureRequest` reads, instantiated at the native signal: the
+ * exact shape a custom native control hands the published factory as.
+ */
+type NativeCaptureControllerOption = Parameters<
+  typeof reactRoot.useCaptureRequest<NativeHostAbortSignal>
+>[0]['createController'];
 
 /** Every name `exported` states that `allowed` does not, sorted so a report reads as a list. */
 function unexpectedNames(
@@ -901,6 +912,15 @@ describe('the native host doors', () => {
         ) => Promise<NativeHostPositionResult>)
       | undefined
     >();
+  });
+
+  it('publishes the capture controller factory useCaptureRequest reads', () => {
+    // The factory is imported type-only because the root door imports `react-native`, which this
+    // Node suite must not execute; the mounted device lane proves the value wiring.
+    expectTypeOf<typeof createHostAbortController>().toEqualTypeOf<
+      () => HostAbortControllerResult<NativeHostAbortSignal>
+    >();
+    expectTypeOf<NativeCaptureControllerOption>().toEqualTypeOf<typeof createHostAbortController>();
   });
 
   it('planted extra export: a helper added to the native door is reported by name', () => {

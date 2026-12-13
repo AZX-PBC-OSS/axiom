@@ -328,6 +328,49 @@ If you omit a capability from `HostActions`, its control stays read-only so user
 
 Every capture request also carries an optional `signal`, typed as `HostAbortSignal`: `aborted`, plus the `addEventListener` and `removeEventListener` a host needs. At runtime it is the platform's own `AbortSignal`, the same object a native module observes; a host whose own code names React Native's wider type states that at its own boundary. Register an `'abort'` listener, check `signal?.aborted` before opening a scanner, camera, signing sheet or permission prompt, dismiss that foreground UI or release the hardware when it fires, and remove the listener on every exit. The signal aborts when the control leaves the screen (including `access: 'hidden'` and a keyed rebind) or when `handle.reset()` replaces the record. An ordinary answer never aborts it, and a host that ignores the member keeps working because the renderer still drops a late answer. A runtime that provides no `AbortController` refuses the capture and states the failure rather than opening work nothing can cancel.
 
+### Custom capture controllers
+
+The built-in capture controls ask the package root for the controller every request carries. A custom control that runs its own capture obtains the same one from the same place: import `createHostAbortController` from `@azx-pbc/axiom-native` and pass it straight to `useCaptureRequest`'s `createController` option. The factory answers `{ outcome: 'ready', controller }` with the platform's own `AbortController`, or `{ outcome: 'unavailable' }` when the runtime has none; in the unavailable case the hook calls the request's `onUnavailable` instead of starting work nothing can cancel. The hook aborts the controller when the binding is replaced or the control unmounts, and releases it after a normal answer, so the host is never told that a capture it completed was cancelled:
+
+```tsx no-extract
+import type { ReactElement } from 'react';
+import { Pressable } from 'react-native';
+import { useCaptureRequest } from '@azx-pbc/axiom-react';
+import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-native';
+import { createHostAbortController } from '@azx-pbc/axiom-native';
+
+function CustomScanControl(props: ControlComponentProps): ReactElement {
+  const capture = useCaptureRequest({
+    // A record reset that replaces this writer, or an unmount, aborts the capture through the
+    // controller the hook created.
+    writer: props.field.setValue,
+    retire: () => undefined,
+    createController: createHostAbortController,
+  });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Scan"
+      disabled={capture.pending}
+      onPress={() => {
+        capture.start({
+          invoke: (signal) => scanWith(signal),
+          onSuccess: props.setValue,
+          onError: () => undefined,
+          onUnavailable: () => undefined,
+        });
+      }}
+    />
+  );
+}
+
+const components: ControlComponents = {
+  barcode: CustomScanControl,
+};
+```
+
+Here `scanWith(signal)` is your app's own scanner, running with the platform's `AbortSignal` and dismissing its foreground UI when the signal aborts.
+
 ### The Expo example's stand-in signer
 
 The Expo example ships a reference signer (`examples/mobile-rn-expo/src/signer.ts`) so its signature fields are reachable with no native signing product wired in, and it says so on screen. The stand-in reads every covered target, hashes the exact values it attests, commits the record with `origin: 'system'`, and links a media reference it obtains through `captureMediaRef`: with no host recorder that reference is the demo media port's stand-in image rather than bytes a camera produced. A fixture that declares a record date signs at that date; otherwise the reference signer's usual clock applies. It demonstrates the contract rather than performing a signing ceremony; a shipped application supplies its own `captureSignature`, and the notice disappears as soon as it does.
