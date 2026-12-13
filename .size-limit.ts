@@ -103,7 +103,7 @@ const checks = [
     limit: '110 kB',
     ignore: ['react-native'],
   },
-  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '45 kB' },
+  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '46 kB' },
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',

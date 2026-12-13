@@ -55,8 +55,7 @@ export function hasUnpairedSurrogate(text: string): boolean {
 
 /** The prototype of `value`, or `null` when it has none. */
 export function prototypeOf(value: object): object | null {
-  const prototype: unknown = Reflect.getPrototypeOf(value);
-  return typeof prototype === 'object' && prototype !== null ? prototype : null;
+  return Reflect.getPrototypeOf(value);
 }
 
 /**

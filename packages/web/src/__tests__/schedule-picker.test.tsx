@@ -291,19 +291,47 @@ describe('the windows a scheduler offers', () => {
     ).toBeUndefined();
   });
 
-  it('refuses an empty slotId as the wire and Native do', () => {
-    const valid = slot(
-      'morning',
-      '2026-09-02',
-      '2026-09-02T09:00:00.000Z',
-      '2026-09-02T10:00:00.000Z',
-    );
-    expect(isTimeslotValue(valid)).toBe(true);
-    expect(slotOf(valid)?.value.slotId).toBe('morning');
+  const morning = slot(
+    'morning',
+    '2026-09-02',
+    '2026-09-02T09:00:00.000Z',
+    '2026-09-02T10:00:00.000Z',
+  );
 
-    const unnamed = { ...valid, slotId: '' };
+  it('refuses an empty slotId as the wire and Native do', () => {
+    expect(isTimeslotValue(morning)).toBe(true);
+    expect(slotOf(morning)?.value.slotId).toBe('morning');
+
+    const unnamed = { ...morning, slotId: '' };
     expect(isTimeslotValue(unnamed)).toBe(false);
     expect(slotOf(unnamed)).toBeUndefined();
+  });
+
+  /**
+   * The classes of value the published guard has to refuse now that it is the wire's own rule.
+   *
+   * A host page is untrusted input: a slot whose date no calendar states, whose instant is not the
+   * canonical spelling, whose range is empty or reversed, or that carries a member the shape does
+   * not declare must not be offered as a bookable window.
+   */
+  const REFUSED: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+    ['a day no calendar states', { localDate: '2026-02-30' }],
+    ['a start with no milliseconds', { start: '2026-09-02T09:00:00Z' }],
+    ['a window that ends where it starts', { end: '2026-09-02T09:00:00.000Z' }],
+    ['a reversed window', { start: '2026-09-02T11:00:00.000Z' }],
+    ['an undeclared member', { seat: 'A1' }],
+  ];
+
+  it.each(REFUSED)('refuses %s as the wire does', (_name, member) => {
+    const refused = { ...morning, ...member };
+    expect(isTimeslotValue(refused)).toBe(false);
+    expect(slotOf(refused)).toBeUndefined();
+  });
+
+  it('refuses a class instance that carries the four members', () => {
+    const instance = Object.assign(new Map<string, string>(), morning);
+    expect(isTimeslotValue(instance)).toBe(false);
+    expect(slotOf(instance)).toBeUndefined();
   });
 
   it.each([

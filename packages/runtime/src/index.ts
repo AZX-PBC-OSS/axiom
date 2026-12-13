@@ -60,7 +60,16 @@ export * from './expr/logic.js';
 export * from './expr/money.js';
 export * from './expr/quantity.js';
 export * from './expr/plain-date.js';
-export * from './expr/instant.js';
+// The instant helpers a host reads. `isCanonicalInstant` stays internal: it is the non-throwing
+// question `isTimeslotValue` asks about a `start` and an `end`, not another public guard.
+export {
+  addMinutesToInstant,
+  civilDateOfInstant,
+  instantToEpochMilliseconds,
+  minutesBetweenInstants,
+  parseInstant,
+  startOfDayInstant,
+} from './expr/instant.js';
 export * from './expr/builtins.js';
 export * from './expr/validation.js';
 export * from './expr/pattern.js';
@@ -112,10 +121,12 @@ export type {
 } from './canonical/jcs.js';
 export * from './canonical/restricted-value.js';
 export * from './canonical/signature.js';
-// The wire boundary's readers and the refusal a host branches on. The wire-validation counter is
+// The wire boundary's readers, the one non-throwing shape guard a renderer needs to decide what
+// it was handed, and the refusal a host branches on. The wire-validation counter is
 // a measurement hook and stays off this door; its reader is on
 // `@azx-pbc/axiom-runtime/testing`.
 export {
+  isTimeslotValue,
   memberOf,
   readArtifact,
   refusalOf,

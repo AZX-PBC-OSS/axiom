@@ -450,6 +450,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'isRuntimeDiagnosticCode',
     'isScalarPrimitive',
     'isTier',
+    'isTimeslotValue',
     'isUndetermined',
     'isVersionText',
     'isWireValue',

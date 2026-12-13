@@ -1,6 +1,6 @@
 import { AxiomError } from '../model/errors.js';
 import { INSTANT_PATTERN } from '../model/types.js';
-import { civilFromDays, daysFromCivil, parsePlainDate } from './plain-date.js';
+import { civilFromDays, daysFromCivil, parsePlainDate, tryParsePlainDate } from './plain-date.js';
 
 /**
  * A UTC instant with exactly three fractional digits and
@@ -17,6 +17,19 @@ export function parseInstant(text: string, path = ''): string {
   const [, year, month, day] = match;
   parsePlainDate(`${year ?? ''}-${month ?? ''}-${day ?? ''}`, path);
   return text;
+}
+
+/**
+ * Whether `text` is one canonical instant: the fixed-millisecond UTC spelling, on a real day.
+ *
+ * `parseInstant` states the same rule by refusing, which is what a boundary wants because the
+ * refusal carries the reason. A guard that decides whether a value it was handed is an instant has
+ * to answer for values that are not, and catching an `AxiomError` per negative answer makes the
+ * no case the expensive one. The grammar and the calendar check are therefore asked again here as
+ * a question, so `2026-02-30T00:00:00.000Z` matches the shape and is still not an instant.
+ */
+export function isCanonicalInstant(text: string): boolean {
+  return INSTANT_PATTERN.test(text) && tryParsePlainDate(text.slice(0, 10)) !== undefined;
 }
 
 const MILLISECONDS_PER_MINUTE = 60_000;

@@ -5,11 +5,14 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as builderRoot from '@azx-pbc/axiom-builder';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
+import * as axiomRoot from '@azx-pbc/axiom';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
+  createHostAbortController,
   HostAbortSignal as NativeHostAbortSignal,
   HostActions as NativeHostActions,
   HostPositionResult as NativeHostPositionResult,
+  isTimeslotValue as nativeIsTimeslotValue,
   MediaCaptureRequest as NativeMediaCaptureRequest,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
@@ -26,6 +29,7 @@ import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
   ExplainFieldOptions as ReactExplainFieldOptions,
   FormHandle,
+  HostAbortControllerResult,
   NaturalRowIdentity as ReactNaturalRowIdentity,
   PreOverrideDefaultBase as ReactPreOverrideDefaultBase,
   PreOverrideDefaultEvidence as ReactPreOverrideDefaultEvidence,
@@ -64,6 +68,7 @@ import type {
   PreOverrideDefaultEvidence as RuntimePreOverrideDefaultEvidence,
   RuleExplanation as RuntimeRuleExplanation,
   SubmissionRowIdentity,
+  TimeslotValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
   ExplainFieldOptions as NarrowExplainFieldOptions,
@@ -397,11 +402,13 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'RenderedForm',
   'columnStyle',
   'controlA11yProps',
+  'createHostAbortController',
   'createNativeTheme',
   'darkTheme',
   'declaresAlternatives',
   'effectiveColumns',
   'hostCopy',
+  'isTimeslotValue',
   'nativeDefer',
   'renderNativeFormError',
   'sizeClassForWidth',
@@ -544,6 +551,14 @@ const RUNTIME_TESTING_EXPORTS = [
   'sealsPerformed',
   'wireValidations',
 ] as const;
+
+/**
+ * The `createController` option `useCaptureRequest` reads, instantiated at the native signal: the
+ * exact shape a custom native control hands the published factory as.
+ */
+type NativeCaptureControllerOption = Parameters<
+  typeof reactRoot.useCaptureRequest<NativeHostAbortSignal>
+>[0]['createController'];
 
 /** Every name `exported` states that `allowed` does not, sorted so a report reads as a list. */
 function unexpectedNames(
@@ -788,6 +803,18 @@ describe('the web host door', () => {
     expect(exported).not.toContain('resetCaptureMemory');
   });
 
+  it('publishes one timeslot guard, by reference, across runtime, web, native and the umbrella', () => {
+    expectTypeOf(runtimeRoot.isTimeslotValue).toEqualTypeOf<
+      (value: unknown) => value is TimeslotValue
+    >();
+    expect(axiomRoot.isTimeslotValue).toBe(runtimeRoot.isTimeslotValue);
+    expect(webRoot.isTimeslotValue).toBe(runtimeRoot.isTimeslotValue);
+    expectTypeOf(webRoot.isTimeslotValue).toEqualTypeOf(runtimeRoot.isTimeslotValue);
+    // The native root imports `react-native`, whose Flow entry cannot run here, so this suite
+    // proves the type across that door and the mounted device lane proves the value.
+    expectTypeOf<typeof nativeIsTimeslotValue>().toEqualTypeOf(runtimeRoot.isTimeslotValue);
+  });
+
   it('planted extra export: a helper added to the door is reported by name', () => {
     expect(unexpectedNames([...WEB_ROOT_EXPORTS, 'resetCaptureMemory'], WEB_ROOT_EXPORTS)).toEqual([
       'resetCaptureMemory',
@@ -901,6 +928,15 @@ describe('the native host doors', () => {
         ) => Promise<NativeHostPositionResult>)
       | undefined
     >();
+  });
+
+  it('publishes the capture controller factory useCaptureRequest reads', () => {
+    // The factory is imported type-only because the root door imports `react-native`, which this
+    // Node suite must not execute; the mounted device lane proves the value wiring.
+    expectTypeOf<typeof createHostAbortController>().toEqualTypeOf<
+      () => HostAbortControllerResult<NativeHostAbortSignal>
+    >();
+    expectTypeOf<NativeCaptureControllerOption>().toEqualTypeOf<typeof createHostAbortController>();
   });
 
   it('planted extra export: a helper added to the native door is reported by name', () => {

@@ -15,9 +15,18 @@ import {
   HostActionsContext,
   HostCopyContext,
   RenderedForm,
+  createHostAbortController,
   hostCopy,
 } from '@azx-pbc/axiom-native';
-import type { HostAbortSignal, HostActions, HostPositionResult } from '@azx-pbc/axiom-native';
+import type {
+  ControlComponent,
+  ControlComponentProps,
+  HostAbortSignal,
+  HostActions,
+  HostPositionResult,
+} from '@azx-pbc/axiom-native';
+import { useCaptureRequest } from '@azx-pbc/axiom-react';
+import { Pressable } from 'react-native';
 
 /**
  * Cancellation of the device work a capture starts.
@@ -528,5 +537,148 @@ describe('a capture control rebound to another binding', () => {
         .getAttribute('aria-disabled'),
     ).not.toBe('true');
     expect(host.signalOf('f_code')?.aborted).toBe(true);
+  });
+});
+
+const CUSTOM_CAPTURE_SCHEMA: CompiledSchema = {
+  schemaId: 'native_custom_capture_controller',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [{ fieldId: 'f_code', primitive: 'string', control: 'barcode', labelKey: 'l.code' }],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_code', colSpan: 1 }],
+    },
+  ],
+};
+
+/** What the custom scan control reports to the test that mounted it. */
+interface CustomCaptureSink {
+  readonly onSignal: (signal: HostAbortSignal) => void;
+  /** The promise `invoke` returns, so the test can release a capture it never answered. */
+  readonly settled: Promise<string | undefined>;
+}
+
+/**
+ * A custom barcode control that asks the published native root for its controller.
+ *
+ * This is the wiring a custom control outside the package uses: `createHostAbortController`
+ * imported from `@azx-pbc/axiom-native` and handed straight to `useCaptureRequest`, with no
+ * built-in capture control in sight.
+ */
+function customScanControl(sink: CustomCaptureSink): ControlComponent {
+  return function CustomScanControl(props: ControlComponentProps): ReactElement {
+    const capture = useCaptureRequest({
+      writer: props.field.setValue,
+      retire: () => undefined,
+      createController: createHostAbortController,
+    });
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="custom scan"
+        disabled={capture.pending}
+        onPress={() => {
+          capture.start({
+            invoke: (signal) => {
+              sink.onSignal(signal);
+              return sink.settled;
+            },
+            onSuccess: () => undefined,
+            onError: () => undefined,
+            onUnavailable: () => undefined,
+          });
+        }}
+      />
+    );
+  };
+}
+
+function CustomCaptureSurface(props: {
+  readonly control: ControlComponent;
+  readonly onHandle: (handle: FormHandle) => void;
+}): ReactElement {
+  return (
+    <HostCopyContext.Provider value={ENGLISH}>
+      <FormProvider
+        compiled={CUSTOM_CAPTURE_SCHEMA}
+        initialValues={{ f_code: null }}
+        access={[{ fieldId: 'f_code', access: 'read_write' }]}
+        idPrefix="custom-capture"
+        idFactory={seededIdFactory('custom-capture')}
+      >
+        <RenderedForm
+          fields={CUSTOM_CAPTURE_SCHEMA.fields}
+          translate={(key) => key}
+          components={{ barcode: props.control }}
+        />
+        <HandleBridge publish={props.onHandle} />
+      </FormProvider>
+    </HostCopyContext.Provider>
+  );
+}
+
+/** One capture started on a mounted custom control, and the exits that cancel it. */
+interface MountedCustomCapture {
+  /** The signal the active capture handed the host, recorded once. */
+  readonly signal: HostAbortSignal | undefined;
+  readonly leave: () => void;
+  readonly reset: () => void;
+  /** Releases the capture's never-settled invoke promise, so nothing dangles past the test. */
+  readonly release: () => void;
+}
+
+/** Mounts the custom control on a session and starts one capture by pressing its trigger. */
+function mountedCustomCapture(): MountedCustomCapture {
+  const signals: HostAbortSignal[] = [];
+  const settled = Promise.withResolvers<string | undefined>();
+  const CustomScan = customScanControl({
+    onSignal: (signal) => signals.push(signal),
+    settled: settled.promise,
+  });
+  let handle: FormHandle | undefined;
+  const view = render(
+    <CustomCaptureSurface
+      control={CustomScan}
+      onHandle={(next) => {
+        handle = next;
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'custom scan' }));
+  return {
+    signal: signals[0],
+    leave: () => view.unmount(),
+    reset: () => {
+      act(() => {
+        handle?.reset({});
+      });
+    },
+    release: () => settled.resolve(undefined),
+  };
+}
+
+describe('a custom control requests its controller from the native root', () => {
+  it('delivers a live platform signal to the host and aborts it when the control unmounts', () => {
+    const mounted = mountedCustomCapture();
+    expect(mounted.signal).toBeInstanceOf(AbortSignal);
+    expect(mounted.signal?.aborted).toBe(false);
+
+    mounted.leave();
+    expect(mounted.signal?.aborted).toBe(true);
+    mounted.release();
+  });
+
+  it('delivers a live platform signal to the host and aborts it when the record resets', () => {
+    const mounted = mountedCustomCapture();
+    expect(mounted.signal).toBeInstanceOf(AbortSignal);
+    expect(mounted.signal?.aborted).toBe(false);
+
+    mounted.reset();
+    expect(mounted.signal?.aborted).toBe(true);
+    mounted.release();
   });
 });

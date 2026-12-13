@@ -1,7 +1,7 @@
 import { useOptionalFormValueDisplay } from '@azx-pbc/axiom-react';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
+import { isTimeslotValue } from '@azx-pbc/axiom-runtime';
 import { useHostCopy } from './copy.js';
-import { isValidTimeslotRecord } from './timeslot.js';
 
 /**
  * The display port the device paints a control's value or an offered option with.
@@ -24,7 +24,7 @@ export function useHostValueDisplay(): ValueDisplay {
   const formDisplay = useOptionalFormValueDisplay();
   const copy = useHostCopy();
   return (value, primitive, itemPrimitive) => {
-    const displayPrimitive = primitive ?? (isValidTimeslotRecord(value) ? 'timeslot' : undefined);
+    const displayPrimitive = primitive ?? (isTimeslotValue(value) ? 'timeslot' : undefined);
     return (
       formDisplay?.(value, displayPrimitive, itemPrimitive) ??
       copy.display(value, displayPrimitive, itemPrimitive)

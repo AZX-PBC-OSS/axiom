@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { isRecord } from '@azx-pbc/axiom-runtime';
+import { isRecord, isTimeslotValue } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServedServer } from '../../server.js';
@@ -49,16 +49,6 @@ async function sessionCookie(running: RunningServer, principal: string): Promise
   const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
   if (cookie === undefined) throw new Error(`no session cookie issued for ${principal}`);
   return cookie;
-}
-
-function isTimeslotValue(value: unknown): value is TimeslotValue {
-  return (
-    isRecord(value) &&
-    typeof value['slotId'] === 'string' &&
-    typeof value['localDate'] === 'string' &&
-    typeof value['start'] === 'string' &&
-    typeof value['end'] === 'string'
-  );
 }
 
 function parseSlotPage(body: unknown): ServedSlotPage {

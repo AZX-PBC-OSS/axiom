@@ -11,10 +11,10 @@ import {
   canonicalizeDecimalText,
   compareDecimalTexts,
 } from '../expr/decimal.js';
-import { parseInstant } from '../expr/instant.js';
+import { isCanonicalInstant, parseInstant } from '../expr/instant.js';
 import { toMoneyValue } from '../expr/money.js';
 import { toWireQuantityValue } from '../expr/quantity.js';
-import { parsePlainDate, parseWirePlainDate } from '../expr/plain-date.js';
+import { parsePlainDate, parseWirePlainDate, tryParsePlainDate } from '../expr/plain-date.js';
 import { parseClockTime } from './time.js';
 import { toDurationValue } from './duration.js';
 import { intrinsicMembers, isIntrinsicPrimitive } from './intrinsic.js';
@@ -46,6 +46,7 @@ import type {
   ItemPrimitive,
   LookupPort,
   Primitive,
+  TimeslotValue,
   WireRecord,
   WireValue,
 } from './types.js';
@@ -364,10 +365,19 @@ export function toCoveredTargetsWireValue(value: unknown, path: string): WireVal
   return validateCoveredTargets(copied, path);
 }
 
+/**
+ * The four members a `timeslot` carries, stated once for the reader and the guard below.
+ *
+ * `localDate` is the service-local civil date the host committed to, which need not be the UTC
+ * date of `start`: a window that crosses midnight in the service's zone is one night, not a
+ * malformed slot.
+ */
+const TIMESLOT_MEMBERS = ['slotId', 'localDate', 'start', 'end'] as const;
+
 /** The closed `timeslot` shape, including the `start < end` clause. */
 function checkTimeslot(value: unknown, path: string): WireValue {
   const slot = expectRecord(value, path, 'timeslot');
-  checkMembers(slot, path, ['slotId', 'localDate', 'start', 'end'], []);
+  checkMembers(slot, path, TIMESLOT_MEMBERS, []);
   const slotId = expectText(slot['slotId'], `${path}.slotId`, 'timeslot.slotId');
   if (slotId === '') refuse(`${path}.slotId`, 'timeslot.slotId must not be empty');
   parseWirePlainDate(
@@ -383,6 +393,47 @@ function checkTimeslot(value: unknown, path: string): WireValue {
   // order and the range needs no timezone database to decide.
   if (start >= end) refuse(`${path}.start`, 'timeslot.start must be before timeslot.end');
   return slot as WireRecord;
+}
+
+/**
+ * Whether `value` is the canonical `timeslot` record `toWireValue` admits, decided without throwing.
+ *
+ * A renderer asks this of every untyped value it paints, including scalars, records and row arrays,
+ * so the refusal path cannot be the only statement of the shape: constructing an `AxiomError` to answer
+ * "no" would make the common answer the expensive one, and validating the value at the boundary
+ * would copy a tree the caller only wants a verdict about. The same questions `checkTimeslot` asks
+ * are asked here as a decision, so a value this accepts is a value the boundary accepts.
+ *
+ * The plain-object check and the restricted profile's own object rule run before any member is
+ * read: an accessor's getter is code the caller wrote, and a guard that invoked one would let the
+ * value decide whether it is a value. `null` is not a slot here even though the wire reads it as
+ * the empty `timeslot`, because a caller asking this question holds a record it means to paint.
+ */
+export function isTimeslotValue(value: unknown): value is TimeslotValue {
+  try {
+    if (!isRecord(value)) return false;
+    const prototype = prototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    if (objectShapeViolation(value) !== undefined) return false;
+    // The profile above proved every own member is enumerable data, so the four keys it names are
+    // the whole record: an extra, missing or hidden member cannot pass both clauses.
+    if (Object.keys(value).length !== TIMESLOT_MEMBERS.length) return false;
+    for (const member of TIMESLOT_MEMBERS) {
+      if (!Object.hasOwn(value, member)) return false;
+    }
+    const slotId = value['slotId'];
+    if (typeof slotId !== 'string' || slotId === '' || hasUnpairedSurrogate(slotId)) return false;
+    const localDate = value['localDate'];
+    if (typeof localDate !== 'string' || tryParsePlainDate(localDate) === undefined) return false;
+    const start = value['start'];
+    if (typeof start !== 'string' || !isCanonicalInstant(start)) return false;
+    const end = value['end'];
+    if (typeof end !== 'string' || !isCanonicalInstant(end)) return false;
+    return start < end;
+  } catch {
+    // A Proxy or exotic host object can throw from a reflection trap; it is not a canonical record.
+    return false;
+  }
 }
 
 /**

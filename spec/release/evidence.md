@@ -113,7 +113,7 @@ percentages), and both stay well inside the 1800 s the release gate allows:
 to measure the React Native component modules of `@azx-pbc/axiom-native` (`capture.js`,
 `configurator.js`, `controls.js`, `display.js`, `fields.js`, `host.js`, `input-chain.js`,
 `theme.js`, `render/layout.js`, `render/tree.js`, and `render/viewport.js`), while pure native
-modules (`copy.js`, `timeslot.js`, `render/native.js`) are measured in the root pass. The module
+modules (`copy.js`, `render/native.js`) are measured in the root pass. The module
 set is `tools/native-coverage.ts`, which both configurations read, so the root lane's exclusions
 and the device lane's inclusions cannot drift apart. The counters move by a few units between runs
 because the suite shuffles cases and the property tests draw fresh values; every floor sits where
@@ -188,14 +188,17 @@ be the existence oracle `[ACCESS-1.3.3]` refuses.
 
 Two tools answer two questions. `pnpm size:check` (`size-limit`, `.size-limit.ts`) is the
 shipped-bytes budget: one entry per published browser/device door, bundled and minified by esbuild,
-gzipped, with a limit measured + 3%. `test/packaging/size-budget.test.ts` re-measures the module
-graph every door reaches and keeps the architecture checks; its own byte ceiling is the Node bin
-alone, because a bundler cannot measure a `node:`-importing CLI.
+gzipped, held to a ceiling stated in whole kilobytes. A ceiling is set at a re-seed from that door's
+own measurement with the rounding headroom a renamed local or a reshaped statement needs and an
+accidental import does not; a deliberate change that grows a door re-measures it, moves the ceiling
+in `.size-limit.ts`, and names the growth and its cause. `test/packaging/size-budget.test.ts`
+re-measures the module graph every door reaches and keeps the architecture checks; its own byte
+ceiling is the Node bin alone, because a bundler cannot measure a `node:`-importing CLI.
 
 All 26 published doors (including `@azx-pbc/axiom-native`'s root, `./copy`, and `./projection`
-doors) were re-seeded on the 0.0.1 release tree (2026-11-28). Each `limitKb` in
-`.size-limit.ts` is derived mechanically as `measuredBytes * 1.03` rounded up to 0.1 kB
-(`test/packaging/size-budget.test.ts` enforces the derivation):
+doors) were first seeded on the 0.0.1 release tree (2026-11-28) as `measuredBytes * 1.03` rounded up
+to 0.1 kB. That table is that release's record: a later re-seed moves the ceiling in
+`.size-limit.ts` and leaves these rows as the 0.0.1 measurement and the seed it produced.
 
 | Door                         | measured  | seed     |
 | ---------------------------- | --------- | -------- |

@@ -435,8 +435,10 @@ describe('a timeslot in the display port', () => {
     ['an empty slot id', { ...SLOT, slotId: '' }],
     ['a zero-length window', { ...SLOT, end: SLOT.start }],
     ['a backward window', { ...SLOT, start: SLOT.end, end: SLOT.start }],
+    ['an undeclared extra member', { ...SLOT, seat: 'A1' }],
+    ['a four-member class instance', Object.assign(new Map<string, string>(), SLOT)],
   ] as const)('leaves %s to the renderer rather than inventing prose', (_name, value) => {
-    expect(hostCopy('en').display(value)).toBeUndefined();
+    expect(Reflect.apply(hostCopy('en').display, undefined, [value])).toBeUndefined();
   });
 
   it('reads a timeslot list as its windows rather than as a count of rows', () => {
@@ -455,8 +457,8 @@ describe('a timeslot in the display port', () => {
     // A record shaped like a timeslot is a slot the device cannot police, not a repeating record:
     // counting it as one would claim the record holds a table where it holds a broken window.
     const unreadable = { ...SLOT, localDate: '2026-02-30' };
-    const text = hostCopy('en').display([unreadable]) ?? '';
-    expect(text).toContain('2026-02-30');
+    const text = hostCopy('en').display([unreadable]);
+    expect(text).toBe('');
     expect(text).not.toBe('1 row');
   });
 });
