@@ -12,8 +12,8 @@ the conventions the toolchain cannot check.
 `isolatedModules`, `isolatedDeclarations`, `verbatimModuleSyntax`, `erasableSyntaxOnly`.
 No published package under `packages/*` lowers any of the twelve. Non-emitting example, tool, and
 test projects (`tsconfig.tools.json`, `tsconfig.hermes-tools.json`,
-`test/a11y/tsconfig.copy-parity.json`, `test/offline/tsconfig.device-store.json`, and the
-non-library example apps) set `isolatedDeclarations: false` only because they never emit `.d.ts`
+`test/a11y/tsconfig.copy-parity.json`, and the non-library example apps) set
+`isolatedDeclarations: false` only because they never emit `.d.ts`
 declaration surfaces for external consumers (`tsconfig.tools.json` emits cache-only declarations
 into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the native example,
 `examples/mobile-rn-expo/tsconfig.json` is the shipped application floor (`lib: ["es2022"]`,

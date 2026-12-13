@@ -3,7 +3,6 @@
   "references": [
     { "path": "./tsconfig.tools.json" },
     { "path": "./test/a11y/tsconfig.copy-parity.json" },
-    { "path": "./test/offline/tsconfig.device-store.json" },
     { "path": "./tsconfig.hermes-tools.json" },
     { "path": "./packages/runtime" },
     { "path": "./packages/compiler" },

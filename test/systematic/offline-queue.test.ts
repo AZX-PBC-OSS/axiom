@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluate } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore, readSealedReport } from '@azx-pbc/axiom-runtime/cache';
-import { SqliteOfflineStore } from '../offline/sqlite-store.js';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { announce, assertAsyncProperty } from '../support/systematic.js';
 import { offlineOpArbitrary, runSequence } from './offline-machine.js';
 
@@ -17,7 +17,7 @@ import { offlineOpArbitrary, runSequence } from './offline-machine.js';
  * Five operations and five invariants: at most one claim per token, no duplicate delivery under
  * replay, stale-claim recovery reopens abandoned claims without letting dead tokens complete,
  * terminal sends never resurrect, and the stored envelope (including principal authority) survives
- * its own reader. Both `MemoryOfflineStore` and `SqliteOfflineStore` run the same generated
+ * its own reader. Both `MemoryOfflineStore` and the published SQLite adapter run the same generated
  * operation sequences so database constraints and SQL semantics are proved alongside the reference.
  *
  * The `saveReport` case is the storage half: a report the runtime sealed is accepted, read back
@@ -54,29 +54,28 @@ describe('the offline queue state machine', () => {
     });
   });
 
-  it('holds queue invariants on SqliteOfflineStore', { timeout: 300_000 }, async () => {
+  it('holds queue invariants on the SQLite adapter', { timeout: 300_000 }, async () => {
     expect.hasAssertions();
     await assertAsyncProperty({
-      name: 'an enqueue/claim/send/requeue/reclaimStale sequence holds invariants on SqliteOfflineStore',
+      name: 'an enqueue/claim/send/requeue/reclaimStale sequence holds invariants on the SQLite adapter',
       area: 'offline',
       arbitrary: fc.array(offlineOpArbitrary, { maxLength: 12 }),
       render: (ops) => JSON.stringify(ops),
       async: true,
       imports: [
         "import { DatabaseSync } from 'node:sqlite';",
-        "import { SqliteOfflineStore } from '../../../test/offline/sqlite-store.js';",
+        "import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';",
         "import { runSequence } from '../../../test/systematic/offline-machine.js';",
       ],
       regression: (ops) =>
         [
           `const ops = ${JSON.stringify(ops)};`,
           "const db = new DatabaseSync(':memory:');",
+          'const store = await createSqliteOfflineStore(fromSyncSqlite(db));',
           'try {',
-          '  const store = new SqliteOfflineStore(db);',
-          '  store.migrate();',
           '  await runSequence(ops, store);',
           '} finally {',
-          '  db.close();',
+          '  await store.close();',
           '}',
         ].join('\n'),
       predicate: async (ops) => {
@@ -84,11 +83,16 @@ describe('the offline queue state machine', () => {
         const file = path.join(sqliteScratch, `run-${String(sqliteCaseCount)}.db`);
         const db = new DatabaseSync(file, { timeout: 5_000 });
         try {
-          const store = new SqliteOfflineStore(db);
-          store.migrate();
-          await runSequence(ops, store);
+          const store = await createSqliteOfflineStore(fromSyncSqlite(db));
+          try {
+            await runSequence(ops, store);
+          } finally {
+            await store.close();
+          }
         } finally {
-          db.close();
+          // Opening the store closes its own handle on a setup failure, and `store.close()`
+          // released it otherwise; a handle still open here follows a refused release.
+          if (db.isOpen) db.close();
           rmSync(file, { force: true });
           rmSync(`${file}-wal`, { force: true });
           rmSync(`${file}-shm`, { force: true });

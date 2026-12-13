@@ -60,6 +60,11 @@ function sqliteEditorOf(database: DatabaseSync): StoredBytesEditor {
     async replaceDraftValues(draftId: string, values: string): Promise<void> {
       database.prepare('UPDATE draft SET values_json = ? WHERE draft_id = ?').run(values, draftId);
     },
+    async replaceDraftRowKeys(draftId: string, rowKeys: string): Promise<void> {
+      database
+        .prepare('UPDATE draft SET row_keys_json = ? WHERE draft_id = ?')
+        .run(rowKeys, draftId);
+    },
     async replaceReportBody(reportId: string, report: string): Promise<void> {
       database
         .prepare('UPDATE report SET report_json = ? WHERE report_id = ?')

@@ -170,12 +170,25 @@ export function fromExpoSqlite(database: ExpoSqliteDatabaseLike): SqliteDatabase
     ...connection,
     async transaction<T>(task: (transaction: SqliteConnection) => Promise<T>): Promise<T> {
       let outcome: { readonly value: T } | undefined;
-      await database.withExclusiveTransactionAsync(async (transaction) => {
-        await transaction.execAsync('COMMIT;');
-        await transaction.execAsync(TRANSACTION_PRAGMAS);
-        await transaction.execAsync('BEGIN IMMEDIATE;');
-        outcome = { value: await task(expoConnection(transaction)) };
-      });
+      let taskFailure: { readonly error: unknown } | undefined;
+      try {
+        await database.withExclusiveTransactionAsync(async (transaction) => {
+          try {
+            await transaction.execAsync('COMMIT;');
+            await transaction.execAsync(TRANSACTION_PRAGMAS);
+            await transaction.execAsync('BEGIN IMMEDIATE;');
+            outcome = { value: await task(expoConnection(transaction)) };
+          } catch (error) {
+            taskFailure = { error };
+            throw error;
+          }
+        });
+      } catch (error) {
+        // Expo closes the transaction connection in `finally`; a close refusal must not replace
+        // the statement or migration failure that already explains why the task did not commit.
+        if (taskFailure !== undefined) throw taskFailure.error;
+        throw error;
+      }
       if (outcome === undefined) {
         throw new Error('the exclusive transaction did not run its task');
       }

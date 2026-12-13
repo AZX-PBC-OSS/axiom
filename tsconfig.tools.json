@@ -69,10 +69,6 @@
     // both examples can be read under (`test/a11y/tsconfig.copy-parity.json`). It is excluded
     // here rather than imported across projects, which the composite project refuses.
     "test/a11y/copy-parity.test.ts",
-    // The device-store parity suite imports `examples/mobile-rn-expo/src/offline/store.ts`, so
-    // it owns `test/offline/tsconfig.device-store.json` for the same reason.
-    "test/offline/device-sqlite-adapter.ts",
-    "test/offline/device-store-parity.test.ts",
     "reports/**",
     "test-results/**",
     "playwright-report/**",

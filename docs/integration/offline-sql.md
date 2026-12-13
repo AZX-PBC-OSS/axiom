@@ -123,8 +123,9 @@ ALTER TABLE submission_queue ADD COLUMN principal TEXT;
 Two schema choices are intentional:
 
 - **Store canonical restricted JSON instead of `JSON.stringify`.** Offline admission checks the
-  SHA-256 of canonical restricted JSON. Storing canonical text directly avoids re-canonicalizing on
-  every read and prevents formatting differences from altering digests.
+  SHA-256 of canonical restricted JSON. Storing canonical text directly keeps the persisted bytes
+  identical to the bytes the pinned digest covers and prevents formatting differences from
+  altering digests.
 - **Use `WITHOUT ROWID` on `artifact` and `dataset`.** Both tables are always queried by their
   composite primary key, so an extra hidden rowid column adds overhead without value.
 

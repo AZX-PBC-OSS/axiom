@@ -48,6 +48,8 @@ export interface StoredBytesEditor {
   replaceDatasetDocument(pin: DatasetPin, document: string): Promise<void>;
   /** Replaces the stored draft `values` text. */
   replaceDraftValues(draftId: string, values: string): Promise<void>;
+  /** Replaces the stored draft `rowKeys` text. */
+  replaceDraftRowKeys(draftId: string, rowKeys: string): Promise<void>;
   /** Replaces the stored report body text. */
   replaceReportBody(reportId: string, report: string): Promise<void>;
 }
@@ -732,6 +734,12 @@ export function describeOfflineStoreCorruptionContract(
       // Bytes that parsed and are not a draft, then bytes that do not parse at all. Both were
       // read, so the caller discards this draft; a store that could not read says so differently.
       await fixture.editor.replaceDraftValues('draft_contract', '[]');
+      await expect(fixture.store.readDraft('draft_contract')).rejects.toBeInstanceOf(
+        UnreadableDraftError,
+      );
+
+      await fixture.editor.replaceDraftValues('draft_contract', '{"f_name":"kept"}');
+      await fixture.editor.replaceDraftRowKeys('draft_contract', '{"f_rows":[true]}');
       await expect(fixture.store.readDraft('draft_contract')).rejects.toBeInstanceOf(
         UnreadableDraftError,
       );

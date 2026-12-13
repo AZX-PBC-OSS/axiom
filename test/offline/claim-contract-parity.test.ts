@@ -6,12 +6,12 @@ import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type { EvaluationReport } from '@azx-pbc/axiom-runtime';
 import type { OfflineStore, StoredReport, SubmissionEnvelope } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SqliteOfflineStore } from './sqlite-store.js';
 
 /**
- * One contract, asked of both Node-side stores (`MemoryOfflineStore` and `SqliteOfflineStore`);
- * `test/offline/device-store-parity.test.ts` asks the same questions of `SqliteDeviceStore`.
+ * One contract, asked of both Node-side stores (`MemoryOfflineStore` and the published SQLite
+ * adapter over `node:sqlite`).
  *
  * Every store must agree on colliding claim tokens (returning `undefined`, never throwing),
  * oldest-first claim ordering by `(queuedAt, submissionId)`, seal verification before idempotency
@@ -71,12 +71,11 @@ async function openSqliteStore(file = nextDatabasePath('parity')): Promise<{
 }> {
   const db = new DatabaseSync(file, { timeout: 5_000 });
   openDatabases.push(db);
-  const store = new SqliteOfflineStore(db);
-  store.migrate();
+  const store = await createSqliteOfflineStore(fromSyncSqlite(db));
   return {
     store,
     close: async () => {
-      db.close();
+      await store.close();
     },
   };
 }
@@ -94,7 +93,7 @@ afterAll(() => {
 
 const STORES: readonly { readonly name: string; readonly open: () => Promise<OfflineStore> }[] = [
   { name: 'MemoryOfflineStore', open: async () => new MemoryOfflineStore() },
-  { name: 'SqliteOfflineStore', open: async () => (await openSqliteStore()).store },
+  { name: 'the SQLite adapter', open: async () => (await openSqliteStore()).store },
 ];
 
 const DURABLE_STORES: readonly {
@@ -103,7 +102,7 @@ const DURABLE_STORES: readonly {
     readonly store: OfflineStore;
     readonly close: () => Promise<void>;
   }>;
-}[] = [{ name: 'SqliteOfflineStore', openAt: openSqliteStore }];
+}[] = [{ name: 'the SQLite adapter', openAt: openSqliteStore }];
 
 describe('a claim token that already owns a claim', () => {
   it.each(STORES)('is answered undefined by $name', async ({ open }) => {
