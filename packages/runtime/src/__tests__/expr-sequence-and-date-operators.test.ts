@@ -102,7 +102,7 @@ describe('date components', () => {
   });
 
   it.each(['year', 'month', 'day', 'weekday'] as const)(
-    '%s propagates a redacted date as DEFERRED and lifts the empty value to UNKNOWN',
+    '%s answers UNKNOWN for a redacted date and the empty value',
     (op) => {
       const compiled = compileExpr(`${op}(f_date)`, DECLARATIONS);
       if (!compiled.ok) {
@@ -110,11 +110,13 @@ describe('date components', () => {
           `\`${op}(f_date)\` was refused: ${compiled.diagnostics[0]?.code ?? 'unknown'}`,
         );
       }
-      const deferred = evaluateExpr(compiled.expression, {
+      // EXPR-13.1.12 gives these four operators a specific rule: every undetermined operand,
+      // including a redacted date, answers UNKNOWN rather than propagating DEFERRED.
+      const redacted = evaluateExpr(compiled.expression, {
         values: { f_date: '2026-01-31' },
         redacted: [{ fieldId: 'f_date' }],
       });
-      expect(deferred.kind === 'outcome' ? deferred.outcome : deferred.kind).toBe('DEFERRED');
+      expect(redacted.kind === 'outcome' ? redacted.outcome : redacted.kind).toBe('UNKNOWN');
       expect(run(`${op}(f_date)`, { f_date: null })).toMatchObject({ outcome: 'UNKNOWN' });
     },
   );

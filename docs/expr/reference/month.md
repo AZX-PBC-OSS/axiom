@@ -5,7 +5,7 @@
 Returns the month number of a civil date (`1` for January through `12` for December).
 
 - **Signature:** `month(d: date) -> integer`
-- **When an operand is undetermined:** Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
@@ -29,6 +29,13 @@ expect: 12
 
 ```axiom
 expr: month(UNKNOWN)
+expect: UNKNOWN
+```
+
+### Example 4 (`EXPR-13.1.12`)
+
+```axiom
+expr: month(DEFERRED)
 expect: UNKNOWN
 ```
 

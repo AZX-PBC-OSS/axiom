@@ -5,7 +5,7 @@
 Returns the day of the month (`1` to `31`) of a civil date.
 
 - **Signature:** `day(d: date) -> integer`
-- **When an operand is undetermined:** Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
@@ -29,6 +29,13 @@ expect: 29
 
 ```axiom
 expr: day(UNKNOWN)
+expect: UNKNOWN
+```
+
+### Example 4 (`EXPR-13.1.12`)
+
+```axiom
+expr: day(DEFERRED)
 expect: UNKNOWN
 ```
 

@@ -859,12 +859,13 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns the civil year (`1` to `9999`) of a date. Call `civil_date` first when extracting the year from an `instant`.',
     resultOnUndetermined:
-      'Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.',
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'year(date "2026-01-31")', expected: '2026' },
       { expr: 'year(date "1999-12-31")', expected: '1999' },
       { expr: 'year(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'year(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -873,12 +874,13 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns the month number of a civil date (`1` for January through `12` for December).',
     resultOnUndetermined:
-      'Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.',
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'month(date "2026-01-31")', expected: '1' },
       { expr: 'month(date "2026-12-01")', expected: '12' },
       { expr: 'month(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'month(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -886,12 +888,13 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'day(d: date) -> integer',
     summary: 'Returns the day of the month (`1` to `31`) of a civil date.',
     resultOnUndetermined:
-      'Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.',
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'day(date "2026-01-31")', expected: '31' },
       { expr: 'day(date "2024-02-29")', expected: '29' },
       { expr: 'day(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'day(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
@@ -900,12 +903,13 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Returns the ISO 8601 day of the week for a civil date (`1` for Monday through `7` for Sunday). Locale-independent, so `weekday(d) >= 6` matches weekends on every platform.',
     resultOnUndetermined:
-      'Propagates an undetermined operand unchanged; the empty value `null` lifts to `UNKNOWN`.',
+      'Returns `UNKNOWN` for an undetermined or empty operand; unlike most operators, a `DEFERRED` date does not propagate.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'weekday(date "2026-01-01")', expected: '4' },
       { expr: 'weekday(date "2026-01-04")', expected: '7' },
       { expr: 'weekday(UNKNOWN)', expected: 'UNKNOWN' },
+      { expr: 'weekday(DEFERRED)', expected: 'UNKNOWN' },
     ],
   },
   {
