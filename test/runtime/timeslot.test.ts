@@ -232,6 +232,11 @@ describe('the canonical timeslot guard', () => {
       false,
     ],
     [
+      'a record with a function as its prototype',
+      Object.setPrototypeOf({ ...canonical }, () => undefined),
+      false,
+    ],
+    [
       'a record with an own symbol key',
       Object.assign({}, canonical, { [Symbol('seat')]: 'A1' }),
       false,
@@ -264,6 +269,19 @@ describe('the canonical timeslot guard', () => {
     expect(wireAdmits(guarded)).toBe(false);
     // Neither path may have run the getter: a guard that did would let the value decide.
     expect(reads).toBe(0);
+  });
+
+  it('refuses a proxy whose reflection traps throw without throwing', () => {
+    const unreadable = new Proxy(
+      { ...canonical },
+      {
+        getPrototypeOf: () => {
+          throw new Error('the host object cannot be inspected');
+        },
+      },
+    );
+
+    expect(isTimeslotValue(unreadable)).toBe(false);
   });
 
   it('answers without validating at the wire boundary', () => {

@@ -330,7 +330,7 @@ Every capture request also carries an optional `signal`, typed as `HostAbortSign
 
 ### Custom capture controllers
 
-The built-in capture controls ask the package root for the controller every request carries. A custom control that runs its own capture obtains the same one from the same place: import `createHostAbortController` from `@azx-pbc/axiom-native` and pass it straight to `useCaptureRequest`'s `createController` option. The factory answers `{ outcome: 'ready', controller }` with the platform's own `AbortController`, or `{ outcome: 'unavailable' }` when the runtime has none; in the unavailable case the hook calls the request's `onUnavailable` instead of starting work nothing can cancel. The hook aborts the controller when the binding is replaced or the control unmounts, and releases it after a normal answer, so the host is never told that a capture it completed was cancelled:
+The built-in capture controls use the controller every request carries. A custom control that runs its own capture obtains the same factory from the package root: import `createHostAbortController` from `@azx-pbc/axiom-native` and pass it straight to `useCaptureRequest`'s `createController` option. The factory answers `{ outcome: 'ready', controller }` with the platform's own `AbortController`, or `{ outcome: 'unavailable' }` when the runtime has none; in the unavailable case the hook calls the request's `onUnavailable` instead of starting work nothing can cancel. The hook aborts the controller when the binding is replaced or the control unmounts, and releases it after a normal answer, so the host is never told that a capture it completed was cancelled:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';

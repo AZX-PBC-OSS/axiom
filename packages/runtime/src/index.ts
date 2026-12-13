@@ -60,9 +60,8 @@ export * from './expr/logic.js';
 export * from './expr/money.js';
 export * from './expr/quantity.js';
 export * from './expr/plain-date.js';
-// The instant helpers a host reads. `isCanonicalInstant` is deliberately not among them: it is the
-// question `isTimeslotValue` asks about a `start` and an `end`, and a host's answer to "is this an
-// instant?" is a guard this package publishes rather than a grammar a host restates.
+// The instant helpers a host reads. `isCanonicalInstant` stays internal: it is the non-throwing
+// question `isTimeslotValue` asks about a `start` and an `end`, not another public guard.
 export {
   addMinutesToInstant,
   civilDateOfInstant,

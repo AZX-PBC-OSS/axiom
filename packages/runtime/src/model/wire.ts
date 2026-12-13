@@ -410,25 +410,30 @@ function checkTimeslot(value: unknown, path: string): WireValue {
  * the empty `timeslot`, because a caller asking this question holds a record it means to paint.
  */
 export function isTimeslotValue(value: unknown): value is TimeslotValue {
-  if (!isRecord(value)) return false;
-  const prototype = prototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) return false;
-  if (objectShapeViolation(value) !== undefined) return false;
-  // The profile above proved every own member is enumerable data, so the four keys it names are
-  // the whole record: an extra, missing or hidden member cannot pass both clauses.
-  if (Object.keys(value).length !== TIMESLOT_MEMBERS.length) return false;
-  for (const member of TIMESLOT_MEMBERS) {
-    if (!Object.hasOwn(value, member)) return false;
+  try {
+    if (!isRecord(value)) return false;
+    const prototype = prototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    if (objectShapeViolation(value) !== undefined) return false;
+    // The profile above proved every own member is enumerable data, so the four keys it names are
+    // the whole record: an extra, missing or hidden member cannot pass both clauses.
+    if (Object.keys(value).length !== TIMESLOT_MEMBERS.length) return false;
+    for (const member of TIMESLOT_MEMBERS) {
+      if (!Object.hasOwn(value, member)) return false;
+    }
+    const slotId = value['slotId'];
+    if (typeof slotId !== 'string' || slotId === '' || hasUnpairedSurrogate(slotId)) return false;
+    const localDate = value['localDate'];
+    if (typeof localDate !== 'string' || tryParsePlainDate(localDate) === undefined) return false;
+    const start = value['start'];
+    if (typeof start !== 'string' || !isCanonicalInstant(start)) return false;
+    const end = value['end'];
+    if (typeof end !== 'string' || !isCanonicalInstant(end)) return false;
+    return start < end;
+  } catch {
+    // A Proxy or exotic host object can throw from a reflection trap; it is not a canonical record.
+    return false;
   }
-  const slotId = value['slotId'];
-  if (typeof slotId !== 'string' || slotId === '' || hasUnpairedSurrogate(slotId)) return false;
-  const localDate = value['localDate'];
-  if (typeof localDate !== 'string' || tryParsePlainDate(localDate) === undefined) return false;
-  const start = value['start'];
-  if (typeof start !== 'string' || !isCanonicalInstant(start)) return false;
-  const end = value['end'];
-  if (typeof end !== 'string' || !isCanonicalInstant(end)) return false;
-  return start < end;
 }
 
 /**
