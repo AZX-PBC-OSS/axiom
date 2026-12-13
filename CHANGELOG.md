@@ -3,6 +3,22 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.21](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.20...v0.0.21) (2026-12-13)
+
+
+### Added
+
+* **react,web,native:** add per-locale copy doors, English default closure, and buffered numeric locale parity ([#105](https://github.com/AZX-PBC-OSS/axiom/issues/105)) ([d75ff8b](https://github.com/AZX-PBC-OSS/axiom/commit/d75ff8bc4bcd469ba14e1dc0988a2ce06c98e20f))
+* **runtime,builder,compiler:** add toContextRoots, preview allow-lists, YAML depth bounds, and Expr v1 sentinel fixes ([#102](https://github.com/AZX-PBC-OSS/axiom/issues/102)) ([3a24cf9](https://github.com/AZX-PBC-OSS/axiom/commit/3a24cf91bc75febf3a4f0ef83b9a5f50521eb37b))
+* **runtime,compiler,builder,web:** admit boolean/instant/time scalar arrays and authored withheldMessageKey alternates ([#107](https://github.com/AZX-PBC-OSS/axiom/issues/107)) ([edd48b9](https://github.com/AZX-PBC-OSS/axiom/commit/edd48b93938a34a2ca1d057748fbda38d78886d3))
+* **runtime,web,native:** export canonical isTimeslotValue and native createHostAbortController ([#104](https://github.com/AZX-PBC-OSS/axiom/issues/104)) ([f44dbbd](https://github.com/AZX-PBC-OSS/axiom/commit/f44dbbdbf2da5c24453eefbc8f6abd29f89b27a6))
+* **runtime,web:** publish durable SQLite and IndexedDB OfflineStore adapters ([#108](https://github.com/AZX-PBC-OSS/axiom/issues/108)) ([e87d5fa](https://github.com/AZX-PBC-OSS/axiom/commit/e87d5fa8fd40f2a4f5d90a23c0f9d81d2f6cb49c))
+
+
+### Fixed
+
+* **studio:** install jsdom layout stubs globally and make source text replacement atomic ([#109](https://github.com/AZX-PBC-OSS/axiom/issues/109)) ([d2259dc](https://github.com/AZX-PBC-OSS/axiom/commit/d2259dce712817a54be736be1f52813fa7bf4e18))
+
 ## [0.0.20](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.19...v0.0.20) (2026-12-12)
 
 
