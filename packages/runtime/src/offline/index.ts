@@ -377,6 +377,32 @@ export interface OfflineStore {
   reclaimStale(request: ReclaimStaleRequest): Promise<readonly string[]>;
 }
 
+/**
+ * A store that owns a connection and can release it.
+ *
+ * The release stays off `OfflineStore`: the screen or process that opened the durable medium owns
+ * it, and a `close` on the storage contract itself would let every reader of that contract close a
+ * handle it never opened.
+ */
+export interface ClosableOfflineStore extends OfflineStore {
+  /** Releases the medium. Closing an already closed store is a no-op. */
+  close(): Promise<void>;
+}
+
+/**
+ * The bytes one draft id holds are not a draft this build can read.
+ *
+ * A caller answers this one by discarding the draft: the row was read, so retrying the same read
+ * can only find the same bytes. A store that could not read at all states its own error instead,
+ * and that one is worth a retry because the draft behind it may still be a person's work.
+ */
+export class UnreadableDraftError extends Error {
+  constructor(draftId: string, options?: ErrorOptions) {
+    super(`the stored draft ${draftId} is not one this build can read`, options);
+    this.name = 'UnreadableDraftError';
+  }
+}
+
 /** A sealed report this reader accepted, or the refusal that says why it did not. */
 export type SealedReportAdmission =
   | { readonly ok: true; readonly report: EvaluationReport }
@@ -534,9 +560,9 @@ function compareEnvelopeOrder(left: SubmissionEnvelope, right: SubmissionEnvelop
  *
  * It is deliberately small and synchronous underneath: every method validates before it writes,
  * so `publish` is atomic in the only sense a single-threaded runtime can offer. It is not the
- * offline proof. A host that needs durability implements this interface over its own store; the
- * SQLite proof in `test/offline` is the executable contract for the transaction and claim
- * semantics.
+ * offline proof. A host that needs durability can use the SQLite adapter or implement this
+ * interface over its own medium; `test/offline/offline-store-conformance.ts` is the executable
+ * contract for the transaction and claim semantics.
  */
 export class MemoryOfflineStore implements OfflineStore {
   private readonly artifacts = new Map<string, StoredArtifact>();

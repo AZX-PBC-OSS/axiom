@@ -37,6 +37,12 @@ const checks = [
     limit: '28 kB',
   },
   {
+    name: 'runtime-offline-sqlite',
+    path: 'packages/runtime/dist/offline-sqlite/index.js',
+    gzip: true,
+    limit: '64 kB',
+  },
+  {
     name: 'runtime-messages',
     path: 'packages/runtime/dist/expr/messages.js',
     gzip: true,

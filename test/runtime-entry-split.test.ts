@@ -10,6 +10,7 @@ import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
 import * as runtimeLookup from '@azx-pbc/axiom-runtime/lookup';
 import * as runtimeMessages from '@azx-pbc/axiom-runtime/messages';
 import * as runtimeCategories from '@azx-pbc/axiom-runtime/messages/categories';
+import * as runtimeOfflineSqlite from '@azx-pbc/axiom-runtime/offline-sqlite';
 import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 
 /**
@@ -23,7 +24,14 @@ import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const SOURCE_ROOT = path.join(repoRoot, 'packages/runtime/src');
 
-const ENTRY_NAMES = ['root', 'evaluate', 'messages', 'categories'] as const;
+const ENTRY_NAMES = [
+  'root',
+  'evaluate',
+  'messages',
+  'categories',
+  'cache',
+  'offlineSqlite',
+] as const;
 type EntryName = (typeof ENTRY_NAMES)[number];
 
 const ENTRIES: Readonly<Record<EntryName, string>> = {
@@ -31,6 +39,8 @@ const ENTRIES: Readonly<Record<EntryName, string>> = {
   evaluate: path.join(SOURCE_ROOT, 'evaluate.ts'),
   messages: path.join(SOURCE_ROOT, 'expr/messages.ts'),
   categories: path.join(SOURCE_ROOT, 'expr/plural-categories.ts'),
+  cache: path.join(SOURCE_ROOT, 'cache/index.ts'),
+  offlineSqlite: path.join(SOURCE_ROOT, 'offline-sqlite/index.ts'),
 };
 
 const EVALUATION_MODULE = path.join(SOURCE_ROOT, 'eval/evaluate.ts');
@@ -45,6 +55,8 @@ const LOOKUP_INSTALL_MODULE = path.join(SOURCE_ROOT, 'lookup/install.ts');
 const LOOKUP_STORE_MODULE = path.join(SOURCE_ROOT, 'lookup/store.ts');
 const RULES_MODULE = path.join(SOURCE_ROOT, 'expr/plural.ts');
 const DESCRIBE_MODULE = path.join(SOURCE_ROOT, 'describe/index.ts');
+const OFFLINE_MODULE = path.join(SOURCE_ROOT, 'offline/index.ts');
+const OFFLINE_SQLITE_DIRECTORY = `${path.join(SOURCE_ROOT, 'offline-sqlite')}${path.sep}`;
 const MESSAGES_MODULE = ENTRIES.messages;
 const BUNDLED_DEPENDENCIES = ['decimal.js', '@noble/hashes', 'make-plural'] as const;
 
@@ -207,6 +219,25 @@ describe('runtime entry split', () => {
     expect(includesModule(categories, CARDINALS_MODULE)).toBe(false);
     expect(includesModule(categories, RULES_MODULE)).toBe(false);
   });
+
+  it('keeps the storage contract off the SQLite adapter, its drivers and Node', () => {
+    const cache = modulesFor('cache');
+    const adapter = modulesFor('offlineSqlite');
+
+    // The contract door is what a store-independent host imports; the adapter that owns SQL,
+    // migrations and a driver is a separate door, so it must not arrive with it.
+    expect(cache.filter((module) => module.startsWith(OFFLINE_SQLITE_DIRECTORY))).toEqual([]);
+    expect(cache.some((module) => /expo-sqlite|node:sqlite/u.test(module))).toBe(false);
+    expect(includesModule(cache, OFFLINE_MODULE)).toBe(true);
+    // Pairing the exclusion keeps it non-vacuous: the adapter door really does reach the contract,
+    // and it carries no driver of its own because the host supplies it.
+    expect(
+      adapter.filter((module) => module.startsWith(OFFLINE_SQLITE_DIRECTORY)).length,
+    ).toBeGreaterThan(0);
+    expect(includesModule(adapter, OFFLINE_MODULE)).toBe(true);
+    expect(adapter.some((module) => /expo-sqlite|node:sqlite/u.test(module))).toBe(false);
+    expect(unexpectedModules(adapter)).toEqual([]);
+  });
 });
 
 /**
@@ -236,6 +267,7 @@ const EXPORT_DOORS = {
   categories: runtimeCategories,
   lookup: runtimeLookup,
   cache: runtimeCache,
+  offlineSqlite: runtimeOfflineSqlite,
   docs: runtimeDocs,
   testing: runtimeTesting,
 } as const;
@@ -248,6 +280,7 @@ const DOOR_NAMES = [
   'categories',
   'lookup',
   'cache',
+  'offlineSqlite',
   'docs',
   'testing',
 ] as const satisfies readonly (keyof typeof EXPORT_DOORS)[];
@@ -264,6 +297,7 @@ const NARROW_DOORS = [
   'categories',
   'lookup',
   'cache',
+  'offlineSqlite',
   'docs',
   'testing',
 ] as const satisfies readonly (typeof DOOR_NAMES)[number][];
@@ -605,11 +639,13 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
   ],
   cache: [
     'MemoryOfflineStore',
+    'UnreadableDraftError',
     'admitOfflineArtifact',
     'checkReadiness',
     'readSealedReport',
     'verifyArtifactHash',
   ],
+  offlineSqlite: ['createSqliteOfflineStore', 'fromExpoSqlite', 'fromSyncSqlite'],
   docs: [
     'WALKING_SKELETON_BUILTINS',
     'containsSentinel',

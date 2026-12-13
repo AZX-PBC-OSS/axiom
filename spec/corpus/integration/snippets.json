@@ -308,7 +308,7 @@
     {
       "id": "docs/integration/offline-artifacts.md#1",
       "file": "docs/integration/offline-artifacts.md",
-      "line": 90,
+      "line": 96,
       "language": "ts",
       "reactNative": false,
       "source": "import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';\nimport type { OfflineAdmission } from '@azx-pbc/axiom-runtime/cache';\nimport type { CompiledSchema } from '@azx-pbc/axiom-runtime';\nimport type { LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';\n\nexport function admitArtifact(\n  artifact: CompiledSchema,\n  expectedSha256: string,\n  tables: readonly LookupTableDocument[],\n  recordDate: string | undefined,\n): OfflineAdmission {\n  // The artifact states the tables it needs; the host states what this device holds and the\n  // date the record is dated, when it has one. Nothing is fetched, and no clock is read.\n  return admitOfflineArtifact({ artifact, expectedSha256, tables, recordDate });\n}"
@@ -316,7 +316,7 @@
     {
       "id": "docs/integration/offline-artifacts.md#2",
       "file": "docs/integration/offline-artifacts.md",
-      "line": 147,
+      "line": 153,
       "language": "ts",
       "reactNative": false,
       "source": "import { MemoryLookupStore, toProvenance } from '@azx-pbc/axiom-runtime/lookup';\nimport type { LookupTableDocument, LookupProvenance } from '@azx-pbc/axiom-runtime/lookup';\n\n// A pure in-memory port for tests and offline hosts; production storage is yours,\n// behind the same LookupPort.\nexport function provenanceOf(\n  tables: readonly LookupTableDocument[],\n  tableId: string,\n  key: string,\n  recordDate: string,\n): LookupProvenance | undefined {\n  const store = new MemoryLookupStore(tables);\n  const resolution = store.contains(tableId, key, recordDate);\n  // `undefined` only when the outcome carries no provenance; a miss is provenance too:\n  // the version asked, the reason, the record date.\n  return toProvenance(resolution);\n}"
@@ -324,7 +324,7 @@
     {
       "id": "docs/integration/offline-artifacts.md#3",
       "file": "docs/integration/offline-artifacts.md",
-      "line": 174,
+      "line": 180,
       "language": "ts",
       "reactNative": false,
       "source": "import { selectEffectiveSchema, upcastRecord, verifySignature } from '@azx-pbc/axiom-runtime';\nimport type {\n  CompiledSchema,\n  EvaluationInput,\n  SchemaCatalogue,\n  StoredSignature,\n  UpcastOutcome,\n  UpcastRequest,\n  Upcasters,\n} from '@azx-pbc/axiom-runtime';\n\nexport function readStoredRecord(\n  values: Readonly<Record<string, unknown>>,\n  recordedVersion: number,\n  currentVersion: number,\n  catalogue: SchemaCatalogue,\n  upcasters: Upcasters,\n): UpcastOutcome {\n  const request: UpcastRequest = {\n    values,\n    from: recordedVersion,\n    to: currentVersion,\n    catalogue,\n    upcasters,\n  };\n  // Same version is the identity result; a missing retained version is\n  // `version_not_retained`, never a best-effort read.\n  return upcastRecord(request);\n}\n\nexport function effectiveSchemas(\n  catalogue: SchemaCatalogue,\n  recordedVersion: number,\n  adoptInFlight: boolean,\n): readonly CompiledSchema[] {\n  const selection = selectEffectiveSchema(catalogue, { recordedVersion, adoptInFlight });\n  if (selection.kind !== 'selected') return [];\n  // Without `adoptInFlight` the draft keeps the recorded version; with it, a draft evaluates\n  // under the newest retained schema beside the one it was opened with.\n  return selection.second === undefined ? [selection.first] : [selection.first, selection.second];\n}\n\nexport function signatureStillHolds(\n  catalogue: SchemaCatalogue,\n  input: EvaluationInput,\n  signatureFieldId: string,\n  signature: StoredSignature,\n): 'verified' | 'tampered' | 'uncovered' | 'unverifiable' {\n  const answer = verifySignature(catalogue, input, signatureFieldId, signature);\n  // Verification resolves the signature's *recorded* version through the catalogue, so a\n  // faithful seven-year-old signature is not reported tampered because the layout moved.\n  return answer.kind;\n}"

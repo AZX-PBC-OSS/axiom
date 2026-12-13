@@ -25,6 +25,12 @@ Offline evaluation splits pure verification from device storage and networking:
 | `verifySignature()` recomputes the binding digest over current record values.                                                           | Signing, key custody, revocation, signer identity, and trust policy.                       |
 | Marks server-tier rules as `DEFERRED` on the device so you know server checks remain pending.                                           | Running server-tier checks on your backend and acting on the server verdict.               |
 
+The table stops at verification, because that is where this door stops. Where the admitted bytes,
+the device's drafts, its sealed reports and its queued submissions are kept is the `OfflineStore`
+contract, also on `@azx-pbc/axiom-runtime/cache`, and the SQLite implementation of it ships from
+`@azx-pbc/axiom-runtime/offline-sqlite`. See [Offline SQL device store](./offline-sql.md) for the
+schema, the two atomic operations and the adapters that connect `node:sqlite` or `expo-sqlite`.
+
 ## 1. Admitting an artifact offline
 
 Call `admitOfflineArtifact()` before opening a form session offline. It checks whether the cached

@@ -282,7 +282,10 @@ const CONSUMER = `
 import { canonicalizeRestricted, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, EvaluationEnv, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
+import type { ClosableOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { createSqliteOfflineStore, fromExpoSqlite, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+import type { ExpoSqliteDatabaseLike, SyncSqliteDatabaseLike } from '@azx-pbc/axiom-runtime/offline-sqlite';
 import { formatMessage } from '@azx-pbc/axiom-runtime/messages';
 import { cardinalCategories } from '@azx-pbc/axiom-runtime/messages/categories';
 import { WALKING_SKELETON_BUILTINS } from '@azx-pbc/axiom-runtime/docs';
@@ -452,6 +455,14 @@ void [
   perLocaleCopyDoors, sharedCopyLocales, resolveSharedCopyLocale('pt-BR'), FORM_COPY_LOCALES,
   FormCopyContext, useFormCopy, useHostCopy,
 ];
+
+export function openOfflineStore(database: SyncSqliteDatabaseLike): Promise<ClosableOfflineStore> {
+  return createSqliteOfflineStore(fromSyncSqlite(database));
+}
+
+export function openDeviceStore(database: ExpoSqliteDatabaseLike): Promise<ClosableOfflineStore> {
+  return createSqliteOfflineStore(fromExpoSqlite(database));
+}
 `;
 
 /**
@@ -559,7 +570,9 @@ function copyApp(consumerRoot: string): void {
 const RUNTIME_ONLY_PROOF = `
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { evaluate, parseRestrictedJson, readArtifact, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
+import { DatabaseSync } from 'node:sqlite';
+import { canonicalHash, evaluate, parseRestrictedJson, readArtifact, toEvaluationEnv, toEvaluationInput } from '@azx-pbc/axiom-runtime';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
 
 const directory = import.meta.dirname;
 const fixture = path.join(directory, 'signup');
@@ -599,7 +612,21 @@ try {
 }
 if (!refusedUnknownMember) throw new Error('a record naming an undeclared authority member was accepted');
 
-console.log('runtime-only consumer: axiom-runtime alone admitted s_signup, refused expression version 2, reproduced reportHash ' + report.reportHash.slice(0, 12) + ', and refused an undeclared member');
+const offline = await createSqliteOfflineStore(fromSyncSqlite(new DatabaseSync(':memory:')));
+const artifactSha256 = canonicalHash(admission.artifact);
+const published = await offline.publish({ artifact: admission.artifact, expectedSha256: artifactSha256 });
+if (published.kind !== 'published') {
+  throw new Error('the packed offline adapter refused the committed artifact: ' + published.reason);
+}
+const reread = await offline.readArtifact({
+  artifactId: admission.artifact.schemaId,
+  artifactVersion: admission.artifact.schemaVersion,
+  sha256: artifactSha256,
+});
+if (reread === undefined) throw new Error('the packed offline adapter did not read back what it published');
+await offline.close();
+
+console.log('runtime-only consumer: axiom-runtime alone admitted s_signup, refused expression version 2, reproduced reportHash ' + report.reportHash.slice(0, 12) + ', refused an undeclared member, and published and reread the artifact through the offline-sqlite door');
 `;
 
 /**

@@ -42,6 +42,7 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
     './describe',
     './lookup',
     './cache',
+    './offline-sqlite',
     './messages',
     './messages/categories',
     './docs',

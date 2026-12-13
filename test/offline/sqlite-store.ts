@@ -162,6 +162,29 @@ function datasetKey(tableId: string, tableVersion: number): string {
   return `${tableId}\u0000${String(tableVersion)}`;
 }
 
+/** Maximum attempts for the one-time brand-new-file `DELETE -> WAL` header transition race. */
+const WAL_INIT_MAX_ATTEMPTS = 8;
+
+/**
+ * Whether a SQLite failure is a transient lock refusal (`SQLITE_BUSY` / `database is locked`).
+ *
+ * Two connections opening a brand-new file at once can both run `PRAGMA journal_mode = WAL`, and
+ * SQLite may detect the SHARED-to-EXCLUSIVE upgrade deadlock and answer `SQLITE_BUSY` immediately
+ * instead of waiting on `busy_timeout`. Retrying the failed statement unwinds its lock so the
+ * loser sees WAL already active, or waits for the winner's header write.
+ */
+function isSqliteBusyError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (
+    'errstr' in error &&
+    typeof error.errstr === 'string' &&
+    /database is locked|busy/iu.test(error.errstr)
+  ) {
+    return true;
+  }
+  return /database is locked|SQLITE_BUSY/iu.test(error.message);
+}
+
 export class SqliteOfflineStore implements OfflineStore {
   private readonly db: DatabaseSync;
 
@@ -175,7 +198,14 @@ export class SqliteOfflineStore implements OfflineStore {
    */
   migrate(): void {
     this.db.exec('PRAGMA busy_timeout = 5000;');
-    this.db.exec('PRAGMA journal_mode = WAL;');
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        this.db.exec('PRAGMA journal_mode = WAL;');
+        break;
+      } catch (error) {
+        if (!isSqliteBusyError(error) || attempt >= WAL_INIT_MAX_ATTEMPTS) throw error;
+      }
+    }
     this.db.exec('PRAGMA synchronous = FULL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec('BEGIN IMMEDIATE;');

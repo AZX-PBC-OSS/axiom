@@ -5,13 +5,21 @@ leaving durable persistence, crash recovery, and submission leasing to your stor
 guide documents the `OfflineStore` contract, its reference SQLite schema and transactions, and the
 boundary between Axiom guarantees and host responsibilities.
 
-`OfflineStore` and a reference `MemoryOfflineStore` (for tests) are exported from
-`@azx-pbc/axiom-runtime/cache`. Two implementations live in this repository:
+`OfflineStore`, `ClosableOfflineStore`, and a reference `MemoryOfflineStore` (for tests) are
+exported from `@azx-pbc/axiom-runtime/cache`. The durable implementation ships from
+`@azx-pbc/axiom-runtime/offline-sqlite`: `createSqliteOfflineStore` writes this schema and runs
+these transactions over any SQLite driver a host bridges with `fromSyncSqlite` (Node's
+`node:sqlite` and other synchronous drivers) or `fromExpoSqlite` (`expo-sqlite`). A store that owns
+a connection releases it through `ClosableOfflineStore.close()`, and a draft row the store read but
+cannot parse is reported as `UnreadableDraftError`, with the parse failure attached as `cause`.
 
-- [`test/offline/offline-sql.test.ts`](../../test/offline/offline-sql.test.ts): executable SQLite
-  test suite using Node's built-in `node:sqlite`.
-- [`examples/mobile-rn-expo/src/offline/store.ts`](../../examples/mobile-rn-expo/src/offline/store.ts):
-  React Native / Expo device adapter built on `expo-sqlite`.
+`test/offline/offline-store-conformance.ts` is the executable contract: the base, restart and
+corruption suites it exports run over `MemoryOfflineStore`, over the adapter on a synchronous
+driver, and over the adapter with Expo semantics. A host that adds a store registers it there
+rather than restating the cases. `test/offline/sqlite-adapter.test.ts` covers what only a SQLite
+file can show: the append-only v1 to v2 migration, a database from a newer release being refused,
+handle release on setup failure, one handle serialising its writers, and claims and publications
+across OS processes.
 
 ## 1. The `OfflineStore` contract
 
@@ -34,6 +42,8 @@ store.markSent(claim.claimToken, sentAt)                     // the token owns t
 store.requeue(claim.claimToken)                              // active worker returns its own claim to queued
 store.reclaimStale({ staleBefore, submissionId? })           // host reopens dead claims with claimedAt < staleBefore
 store.deleteSubmission(submissionId)                         // removes one submission in any state
+
+store.close()                                               // ClosableOfflineStore: release the connection
 ```
 
 Your application supplies every timestamp and claim token. No store method reads the system clock,
@@ -118,10 +128,13 @@ Two schema choices are intentional:
 - **Use `WITHOUT ROWID` on `artifact` and `dataset`.** Both tables are always queried by their
   composite primary key, so an extra hidden rowid column adds overhead without value.
 
-Migrations are strictly append-only. The reference stores apply migration 1
+Migrations are strictly append-only. The published adapter applies migration 1
 (`PRAGMA user_version = 1`) followed by migration 2 (`PRAGMA user_version = 2`) without modifying
-earlier migrations, and fail to open any database whose `user_version` is newer than the running
-code supports.
+earlier migrations, and refuses to open any database whose `user_version` is newer than the running
+code supports. There is no down migration, and the adapter never tries to read a schema it does not
+know. What a host then does is its own recovery: the artifact and dataset tables hold bytes the
+server can serve again, but drafts and the submission queue are the device's own unsent work, so a
+host that meets a newer schema exports or asks the person before it discards that file.
 
 ### Migration 2 backfill policy (`principal`)
 
@@ -302,59 +315,84 @@ process restarts.
 - **Access enforcement:** Resolving and enforcing the runtime access projection for drafts and
   submissions.
 
-## 7. Expo / React Native adapter
+## 7. The published SQLite adapter
 
-`examples/mobile-rn-expo/src/offline/store.ts` implements `OfflineStore` over `expo-sqlite` using
-the exact schema and transactions above. `openDeviceStore()` opens the database and applies
-migrations before returning, and `src/offline/CacheScreen.tsx` demonstrates publishing a fixture,
-admitting it, rendering the form, offering the saved answers one principal kept, sealing the
-report, and enqueueing the submission.
+`@azx-pbc/axiom-runtime/offline-sqlite` implements `OfflineStore` and `ClosableOfflineStore` over
+the exact schema and transactions above, for Node services and Expo devices. A host opens its own
+database, wraps it in the adapter for its driver, and receives a configured, migrated store:
 
-Four device-specific facts are worth knowing when you port this adapter:
+```ts no-extract
+import { DatabaseSync } from 'node:sqlite';
+import { createSqliteOfflineStore, fromSyncSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+
+const store = await createSqliteOfflineStore(fromSyncSqlite(new DatabaseSync('axiom-offline.db')));
+```
+
+```ts no-extract
+import * as SQLite from 'expo-sqlite';
+import { createSqliteOfflineStore, fromExpoSqlite } from '@azx-pbc/axiom-runtime/offline-sqlite';
+
+const store = await createSqliteOfflineStore(
+  fromExpoSqlite(await SQLite.openDatabaseAsync('axiom-offline.db')),
+);
+```
+
+`createSqliteOfflineStore` states the connection settings, retries the one-time WAL header write
+that races a second process opening the same new file, applies the append-only migrations inside one
+`BEGIN IMMEDIATE`, and refuses a database whose `user_version` is newer than the build. If setup or
+migration fails it closes the handle it was given before rethrowing, so a persistent refusal does
+not leak a connection per retry, and the original failure is the one the caller sees. The returned
+store closes idempotently.
+
+Four device-specific facts are worth knowing:
 
 - **The exclusive transaction has its own connection.** `withExclusiveTransactionAsync` opens a
-  fresh native connection, so the pragmas applied to the store's connection do not reach it. The
-  adapter sets `busy_timeout`, `synchronous`, and `foreign_keys` again on the transaction
-  connection, and takes the write lock (see section 3) before reading.
-- **A failed migration releases the handle.** `openDeviceStore()` closes the connection it opened
-  when `migrate()` rejects, so a persistent schema refusal or I/O failure does not leak one native
-  connection per retry. A failure while closing is discarded; the migration error is the one that
-  reaches the caller.
+  fresh native connection, so the pragmas applied to the store's connection do not reach it.
+  `fromExpoSqlite` sets `busy_timeout`, `synchronous`, and `foreign_keys` again on the transaction
+  connection, and takes the write lock (see section 3) before reading. Use a file-backed Expo
+  database: a `:memory:` handle cannot share its bytes with that separate connection, so the
+  adapter refuses it when wrapped rather than migrating an empty database.
+- **A synchronous driver is serialised per handle.** `fromSyncSqlite` queues every call behind the
+  previous one, so two concurrent `publish()` calls on one handle cannot nest `BEGIN` and each one
+  runs its conflict checks under the write lock. A rollback after a statement that already aborted
+  its transaction is best-effort; the failing statement's error is what reaches the caller.
 - **Submit writes the queue entry last.** `commitSubmission()` (`src/offline/submit.ts`) writes the
   draft, then the sealed report, then the queue entry. Every interruption short of the last write
   leaves a state no sender can claim, so a queued row never names a report that was not already
   durable. A stop after the report write can leave a sealed report no queue row references; the
   host's retention policy owns its eventual cleanup.
-- **A read failure is not a missing draft.** The cached screen separates the two: a draft the
-  store could not read stops the screen with a retry, because opening an empty form would
-  overwrite answers nobody has read, while a draft that was read and cannot seed this version of
-  the form is passed over and reported through the screen's `onDiagnostic` channel. A resume
-  replays the saved row ids as the provider's `rowManifest`, and a submit reads the live manifest
-  directly from `form.getRowManifest()` and reconciles it against the submitted projection in the
-  example's draft-key helper (keeping an assigned field's ids when their count matches the
-  submitted rows, and omitting that field's manifest entry if a filtered projection dropped rows
-  rather than pairing an id with the wrong row), so a row that survives a removal keeps its
-  identity and a row added since keeps the one it was minted.
+- **A read failure is not a missing draft.** A draft the store read but cannot parse is reported
+  as `UnreadableDraftError` (from `@azx-pbc/axiom-runtime/cache`) with the parse failure attached
+  as `cause`, so a caller discards that one draft; a store that could not read at all states its
+  own error instead, and that one is worth a retry. The cached screen separates the two: a draft it
+  could not read stops the screen with a retry, because opening an empty form would overwrite
+  answers nobody has read, while a draft that was read and cannot seed this version of the form is
+  passed over and reported through the screen's `onDiagnostic` channel. A resume replays the saved
+  row ids as the provider's `rowManifest`, and a submit reads the live manifest directly from
+  `form.getRowManifest()` and reconciles it against the submitted projection in the example's
+  draft-key helper (keeping an assigned field's ids when their count matches the submitted rows,
+  and omitting that field's manifest entry if a filtered projection dropped rows rather than
+  pairing an id with the wrong row), so a row that survives a removal keeps its identity and a row
+  added since keeps the one it was minted.
 
-`test/offline/device-store-parity.test.ts` runs this module against real SQLite files through
-`test/offline/device-sqlite-adapter.ts`, which models Expo's fresh-connection, deferred-`BEGIN`
-transaction rather than taking `BEGIN IMMEDIATE` on the opening connection. The adapter cases
-cover publication round trips and refusals, draft read/write/delete, corrupt stored bytes,
-contention with another OS process holding the write lock, and handle release when migration
-fails.
+The Expo path is executed on Node by `test/offline/expo-sqlite-semantics.ts`, a test-only bridge
+that wraps `node:sqlite` in `expo-sqlite`'s async surface: `withExclusiveTransactionAsync` runs its
+task on a fresh connection to the same file, started with a deferred `BEGIN`, so the adapter is the
+only thing that configures that connection and takes the write lock. The bridge contains no store
+SQL.
 
-`examples/mobile-rn-expo/src/__tests__/cache-screen-submit.mount.tsx` mounts the shipping screen
-over that same adapter, so the whole journey is one test against a real database file: publish the
-cached artifact, admit it, offer the saved answers its principal kept, answer the timeslot the host
-source offers, submit through `commitSubmission`, read the queue row, the sealed report and the
-draft back, reopen to resume, and open as a second principal to find a fresh record.
+`examples/mobile-rn-expo/src/offline/CacheScreen.tsx` demonstrates the whole journey: publishing a
+fixture, admitting it, rendering the form, offering the saved answers one principal kept, sealing
+the report, and enqueueing the submission. `examples/mobile-rn-expo/src/__tests__/cache-screen-submit.mount.tsx`
+mounts that screen over an Expo-semantics bridge, so the journey is one test against a real database file:
+publish the cached artifact, admit it, offer the saved answers its principal kept, answer the
+timeslot the host source offers, submit through `commitSubmission`, read the queue row, the sealed
+report and the draft back, reopen to resume, and open as a second principal to find a fresh record.
 
 Because `expo-sqlite` is a native module, the Expo example lazy-loads the cache screen via `React.lazy`
-so the jsdom test lane mounts the app without importing native bindings. The adapter is typechecked
-by the Node store project (`test/offline/tsconfig.device-store.json`, reached through the root
-`tsc -b`) and by the native lane's `tsc -p tsconfig.native.json`, which compiles the assembled
-journey that imports it; it is exercised by the native render suite
-(`pnpm --dir examples/mobile-rn-expo run test:native`).
+so the jsdom test lane mounts the app without importing native bindings. The example's store module
+is compiled by the native lane's `tsc -p tsconfig.native.json` and exercised by the native render
+suite (`pnpm --dir examples/mobile-rn-expo run test:native`).
 
 ## 8. Performance benchmarks
 
@@ -371,7 +409,7 @@ fields and 300 rules on a four-year-old tablet.
 ## 9. Running the verification suite
 
 ```sh
-pnpm exec vitest run test/offline                  # restart, stale-claim, and multi-process contention tests
+pnpm exec vitest run test/offline                  # conformance, restart, stale-claim, and multi-process contention tests
 pnpm exec tsc -b                                   # typecheck workspace, adapter, and tests
 pnpm --dir examples/mobile-rn-expo run test:native # device render lane
 ```
