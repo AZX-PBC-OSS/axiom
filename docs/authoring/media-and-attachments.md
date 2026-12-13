@@ -242,6 +242,46 @@ The demo server in `examples/web` stores uploads under random lowercase IDs, ver
 type from the file bytes instead of trusting the request header, and returns the `media_ref`. In
 production, wire your `store` callback to your own object storage.
 
+### Foreground capture vs host-owned resumable uploads
+
+Only closed `media_ref` records enter Axiom field values. Raw file bytes, chunk offsets, upload
+progress, retry queues, and pending transfer state stay in your application and never enter record
+values or `FormSummary`.
+
+`HostActions.captureMedia` and `MediaCaptureProps.store` are foreground hooks with distinct abort
+contracts:
+
+- **`HostActions.captureMedia`:** Its `AbortSignal` aborts when the control unmounts (including
+  when a user leaves a wizard step) or when `form.reset(...)` replaces the binding. It has no
+  in-panel cancel or retake abort; when the user cancels in your dialog, resolve the capture
+  promise with `undefined` to leave the field untouched. Ignoring the signal does not allow a late
+  upload to land, because the adapter drops any `media_ref` that resolves after unmount or reset.
+- **`MediaCaptureProps.store`:** Its `AbortSignal` aborts when the user cancels, retakes, or
+  leaves or unmounts the `MediaCapture` panel. Because `MediaCapture` does not independently
+  observe form resets, a host bridging `HostActions.captureMedia` to `MediaCapture` (as in
+  `examples/web/src/capture-host.tsx`) should close or unmount the panel when the outer request
+  aborts so `store` aborts too.
+- Foreground chunked or resumable uploads work inside `captureMedia` or `store` as long as they
+  complete while the control and panel remain mounted.
+
+When large files, slow connections, or multi-step wizards require uploads to continue after leaving
+a control or step, keep the upload lifecycle in a host-owned `UploadManager` mounted outside
+individual steps and commit each finished `media_ref` through the form handle. If repeating rows
+hold background attachments and users may edit row fields while transfers are running, prefer
+`rowKey: { "mode": "assigned" }` so row addresses stay immutable across edits.
+
+In-session wizard survival and process-restart recovery are distinct responsibilities. An in-memory
+`UploadManager` mounted above wizard steps survives step navigation within one open session, but a
+browser reload or mobile app restart destroys in-memory handles and browser `File` or `Blob`
+references. Surviving a full restart requires durable host storage (such as IndexedDB, OPFS, or
+native file storage for queued payloads or resumable upload URLs) paired with your persisted draft
+values and `form.getRowManifest()`, re-attaching finished `media_ref` records when the session
+reopens.
+
+For React wiring, safe array appends, natural-key handling, reset teardown, and submit sealing, see
+[Custom components: host-owned resumable and background uploads](../integration/custom-components.md#host-owned-resumable-and-background-uploads)
+and [Host a form: sealing host uploads before handleSubmit](../integration/host-a-form.md#sealing-host-uploads-before-handlesubmit).
+
 ## Related
 
 - [Fields and controls](./fields-and-controls.md): complete primitive and control matrix.

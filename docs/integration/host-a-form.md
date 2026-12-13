@@ -260,6 +260,54 @@ Always check `summary.verdict` before submitting. It combines all gate verdicts 
 
 On your backend, `evaluate(compiled, input, env)` returns the sealed report whose `status` summarizes rule outcomes alone, while `evaluateReadiness(compiled, input, env, options)` computes full admission readiness (`verdict`, `blockers`, and `undeterminedChecks`). Constraints such as `minItems`, media limits, `rowsFrom` counts, or hidden sections can leave `report.status` as `PASS` while `readiness.verdict` is `BLOCKED`. Always gate server acceptance on `readiness.verdict` (from `evaluateSubmission().readiness`) or `submissionVerdict().outcome`.
 
+### Sealing host uploads before `handleSubmit`
+
+When your application runs background or resumable media uploads in a host-owned manager outside individual controls (see [Custom components: host-owned resumable and background uploads](./custom-components.md#host-owned-resumable-and-background-uploads)), coordinate pending transfers **before** calling `form.handleSubmit(onValid, onInvalid)`:
+
+- **Waiting inside `onValid` is too late:** `form.handleSubmit` evaluates committed state, computes `readiness.verdict` (including `required`, `minItems`, `accept`, and `maxBytes`), and runs `exportSubmission({ writableOnly: true })` before invoking `onValid`. Any `media_ref` that finishes uploading inside `onValid` misses both readiness validation and the exported payload.
+- **A bare pending-count check races:** Checking `uploads.pendingCount > 0` without first closing admission leaves a race window where an open file picker, drop handler, or retry can admit a new upload between the check (or during a drain) and `form.handleSubmit`.
+
+Wrap `form.handleSubmit` in a host submit coordinator that synchronously seals upload admission before any `await`, applies your host completion policy, and keeps admission sealed until `handleSubmit` settles:
+
+- **Block:** If any upload is still in flight after sealing admission, immediately report an accessible status/alert message and unseal so the user can wait or cancel.
+- **Bounded drain:** Wait up to a fixed host deadline for already-in-flight uploads to finish and commit their closed `media_ref` records (using safe array appends). If the deadline expires, unseal and report the remaining uploads to the user.
+- **Exclude:** Cancel or detach optional in-flight uploads after sealing admission so Axiom evaluates readiness against only the already-committed `media_ref` records.
+
+```ts
+import type { FormHandle } from '@azx-pbc/axiom-react';
+import type { WireRecord } from '@azx-pbc/axiom-runtime';
+
+interface HostUploadCoordinator {
+  /** Synchronously rejects new pickers and queues for the active form generation. */
+  sealAdmission(): () => void;
+  /** Waits up to `timeoutMs` for in-flight uploads to commit their `media_ref` records. */
+  drainInFlight(timeoutMs: number): Promise<'drained' | 'timed-out'>;
+}
+
+export async function submitWithUploadDrain(
+  form: FormHandle,
+  uploads: HostUploadCoordinator,
+  timeoutMs: number,
+  onValid: (values: WireRecord) => Promise<void>,
+  onDrainTimeout: () => void,
+): Promise<void> {
+  // Seal admission synchronously before any await so pickers and drop targets cannot race submit.
+  const unseal = uploads.sealAdmission();
+  try {
+    const settled = await uploads.drainInFlight(timeoutMs);
+    if (settled === 'timed-out') {
+      onDrainTimeout();
+      return;
+    }
+    await form.handleSubmit(onValid);
+  } finally {
+    unseal();
+  }
+}
+```
+
+If submission succeeds and you reset the form afterward, detach the upload manager's current form-attachment generation before calling `form.reset(...)` so no cancelled or late upload can land in the next draft. For the full foreground-versus-background contract, see [Media and attachments: foreground capture vs host-owned resumable uploads](../authoring/media-and-attachments.md#foreground-capture-vs-host-owned-resumable-uploads).
+
 ### Writable projections and server-side verification
 
 `handleSubmit` passes `exportSubmission({ writableOnly: true })` to your submit callback: only fields the user is allowed to write, plus natural row-key fields (for row identity) and `signature_ref` values (which your server verifies). Non-writable fields (`read_only` totals, untouched `write_only` fields, and `masked` fields) stay on the server and are omitted from client payloads. Treat every client payload as an untrusted proposal and authorize each write on your API (`[ACCESS-7.1.4]`). Calling `exportSubmission()` with no options returns the full readable projection used for server persistence.
