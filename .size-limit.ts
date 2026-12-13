@@ -111,23 +111,20 @@ const checks = [
   // bundler actually emits: a form component must not carry the nine catalogues it never reads,
   // and a country-free catalogue must not carry the region table the host opted out of.
   //
-  // Each ceiling is that door's measured shipped bytes plus a 1 kB growth allowance, rounded up to
-  // the whole kB; the aggregate adds 4.5 kB, because it carries all nine and absorbs drift in the
-  // machinery they share. The nine doors share one ceiling, set by the heaviest language (Russian,
-  // 28.65 kB): a per-language ceiling would be nine numbers that all move whenever a shared
-  // sentence changes, and the React package's nine catalogue doors are pinned the same way.
+  // Each ceiling is that door's measured shipped bytes plus a small growth allowance, rounded up to
+  // the whole kB; the aggregate adds extra headroom because it carries all nine and absorbs drift
+  // in the machinery they share. The nine doors share one ceiling, set by the heaviest language
+  // (Russian, 29.38 kB): a per-language ceiling would be nine numbers that all move whenever a
+  // shared sentence changes, and the React package's nine catalogue doors are pinned the same way.
   //
-  // A door cannot be much smaller than this. Of the German door's 72.9 kB minified, 35.6 kB
-  // carries no German at all: the CLDR cardinal registry 10.9 kB, the React runtime 8.0, the
-  // renderer's nine-language media table 6.8, the React package's value and timeslot helpers 5.1,
-  // the runtime 4.8. Another 16.2 kB is the renderer's own code and the door's table, and only
-  // then does the language arrive: calendar 8.5, shared catalogue 8.4, region table 4.2. Those five
-  // parts are the whole door, and roughly half of its 25.2 kB gzip is spent before one sentence is
-  // printed.
+  // A door cannot be much smaller than this: roughly half of a door's gzipped weight is shared
+  // machinery (the CLDR cardinal registry, the React runtime, the nine-language media table, value
+  // and timeslot helpers, and the runtime's canonical timeslot guard) before the language's own
+  // calendar, shared catalogue, and region table arrive.
   //
   // What these ceilings are for: `web-copy` trips on machinery growth or a tenth catalogue; the
   // door entry trips on the regression its line exists to catch, a door shipping a sibling's
-  // region table (4.0 kB minified for English, 15.4 for Russian) or calendar (7.0 and 22.0).
+  // region table or calendar.
   //
   // Lowering these ceilings further requires three shared-machinery splits: keeping
   // `renderValueText` and the timeslot-clock helpers off the React runtime, addressing the CLDR
@@ -154,9 +151,9 @@ const checks = [
     path: 'packages/web/dist/copy/de.js',
     import: '{ createFormCopy }',
     gzip: true,
-    // The same 1 kB allowance, and far enough below the door's ceiling (30 kB) that the German
-    // region table reappearing trips this line rather than hiding in the door's headroom: the
-    // measured door is 25.16 kB against this entry's 22.57, a 2.6 kB table.
+    // Far enough below the door's ceiling (30 kB) that the German region table reappearing trips
+    // this line rather than hiding in the door's headroom: the measured door is 25.87 kB against
+    // this entry's 23.30 kB, a 2.6 kB table.
     limit: '24 kB',
   },
   {
@@ -173,17 +170,18 @@ const checks = [
     limit: '110 kB',
     ignore: ['react-native'],
   },
-  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '46 kB' },
+  { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '47 kB' },
   // The per-locale copy doors: a host that knows its language carries that language's sentences
   // and marks plus the one catalogue engine, never the eight languages it does not render.
   //
-  // Each door is measured at 16.9-19.1 kB gzip, and a door cannot be much smaller: it composes
+  // Each door is measured at 17.8-20.0 kB gzip, and a door cannot be much smaller: it composes
   // the React package's one-language shared catalogue (`react-copy-de` alone measures 6.88 kB
-  // gzip), the renderer's value and timeslot helpers, and the runtime's CLDR cardinal registry
-  // that plural selection reads, before any of this package's words arrive. This ceiling is the
-  // heaviest language (Russian, 19.13 kB) plus a 1 kB growth allowance, rounded up. The sibling
-  // leak these lines guard against is held exactly by the `moduleGraphOf` closure cases in
-  // `test/copy-entry-split.test.ts`; the byte ceiling guards machinery growth and a tenth locale.
+  // gzip), the renderer's value and timeslot helpers, the runtime's canonical `isTimeslotValue`
+  // guard, and the runtime's CLDR cardinal registry that plural selection reads, before any of
+  // this package's words arrive. This ceiling is the heaviest language (Russian, 19.96 kB) plus a
+  // 1 kB growth allowance, rounded up. The sibling leak these lines guard against is held exactly
+  // by the `moduleGraphOf` closure cases in `test/copy-entry-split.test.ts`; the byte ceiling
+  // guards machinery growth and a tenth locale.
   { name: 'native-copy-en', path: 'packages/native/dist/copy/en.js', gzip: true, limit: '21 kB' },
   { name: 'native-copy-es', path: 'packages/native/dist/copy/es.js', gzip: true, limit: '21 kB' },
   { name: 'native-copy-pt', path: 'packages/native/dist/copy/pt.js', gzip: true, limit: '21 kB' },
