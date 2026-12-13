@@ -315,6 +315,8 @@ const REACT_COPY_MECHANICS_EXPORTS = [
   'COPY_LOCALES',
   'countForm',
   'countedText',
+  'percentageReasonOf',
+  'quantityReasonOf',
   'resolveCopyLocale',
 ] as const;
 
@@ -932,6 +934,27 @@ describe('the react copy mechanics door', () => {
         reactCopyDoor.resolveCopyLocale(tag),
       );
     }
+  });
+
+  it('restates whole-number percentage and over-scale quantity refusals without altering other keys', () => {
+    expect(reactCopyMechanics.percentageReasonOf('buffer.integer.digits')).toBe(
+      'buffer.percentage.digits',
+    );
+    expect(reactCopyMechanics.percentageReasonOf('buffer.integer.no_point')).toBe(
+      'buffer.percentage.no_point',
+    );
+    expect(reactCopyMechanics.percentageReasonOf('buffer.integer.not_safe')).toBe(
+      'buffer.percentage.not_safe',
+    );
+    expect(reactCopyMechanics.percentageReasonOf('buffer.decimal.one_point')).toBe(
+      'buffer.decimal.one_point',
+    );
+    expect(reactCopyMechanics.quantityReasonOf('buffer.money.scale_exceeded')).toBe(
+      'buffer.quantity.scale_exceeded',
+    );
+    expect(reactCopyMechanics.quantityReasonOf('buffer.decimal.digits')).toBe(
+      'buffer.decimal.digits',
+    );
   });
 });
 

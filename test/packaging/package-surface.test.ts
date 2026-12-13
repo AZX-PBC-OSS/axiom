@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { COPY_LOCALES } from '@azx-pbc/axiom-react/copy/mechanics';
 import { describe, expect, it } from 'vitest';
 import {
   HANG_GUARD_MS,
@@ -443,6 +444,16 @@ describe('the packaged manifests', () => {
         .filter((target) => target.door === door)
         .map((target) => target.condition);
       expect(conditions, door).toEqual(['types', 'react-native', 'default']);
+    }
+  });
+
+  it('publishes one ./copy/<locale> door per COPY_LOCALES entry across react, web, and native', () => {
+    const expectedLocaleDoors = COPY_LOCALES.map((locale) => `./copy/${locale}`);
+    for (const directory of ['react', 'web', 'native'] as const) {
+      const publishedLocaleDoors = entryDoors(manifestOf(directory)).filter(
+        (door) => door.startsWith('./copy/') && door !== './copy/mechanics',
+      );
+      expect(publishedLocaleDoors, `${directory} locale copy doors`).toEqual(expectedLocaleDoors);
     }
   });
 

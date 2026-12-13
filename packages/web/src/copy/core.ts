@@ -683,12 +683,24 @@ function structuredRecordText(
   );
 }
 
-const SHIPPED_FORM_DISPLAYS: WeakSet<ValueDisplay> = new WeakSet();
+/** What a shipped `display` port was composed for, and how it projects onto a display clock. */
+interface FormCopyOrigin {
+  /** The language this `display` port formats values in. */
+  readonly locale: Locale;
+  /**
+   * Rebuilds this `display` port for a projector, or `undefined` on a port this module already
+   * projected, whose clock is fixed. A host's custom `display` function has no entry here at all,
+   * which is what keeps it out of the projection path.
+   */
+  readonly project: ((projectTimeslot: TimeslotClockProjector) => ValueDisplay) | undefined;
+}
+
+const SHIPPED_DISPLAY_ORIGINS: WeakMap<ValueDisplay, FormCopyOrigin> = new WeakMap();
 const SHIPPED_DISPLAY_PROJECTORS: WeakMap<ValueDisplay, TimeslotClockProjector> = new WeakMap();
 
 /** Whether a display callback is one of this module's shipped `display` ports. */
 export function isShippedFormDisplay(display: ValueDisplay): boolean {
-  return SHIPPED_FORM_DISPLAYS.has(display);
+  return SHIPPED_DISPLAY_ORIGINS.has(display);
 }
 
 /** The `TimeslotClockProjector` bound to a shipped projected `display` port, if any. */
@@ -805,41 +817,31 @@ function displayFor(
     }
     return undefined;
   };
-  SHIPPED_FORM_DISPLAYS.add(display);
+  SHIPPED_DISPLAY_ORIGINS.set(display, {
+    locale: spec.locale,
+    project: projectTimeslot === undefined ? (projector) => displayFor(spec, projector) : undefined,
+  });
   if (projectTimeslot !== undefined) {
     SHIPPED_DISPLAY_PROJECTORS.set(display, projectTimeslot);
   }
   return display;
 }
 
-/** What a shipped catalogue was composed for, and how it projects onto a display clock. */
-interface FormCopyOrigin {
-  /** The language this catalogue states. */
-  readonly locale: Locale;
-  /**
-   * Rebuilds this catalogue's `display` for a projector, or `undefined` on a copy this module
-   * already projected, whose port is bound to one clock. A host's own object has no entry here at
-   * all, which is what keeps it out of the projection path.
-   */
-  readonly project: ((projectTimeslot: TimeslotClockProjector) => ValueDisplay) | undefined;
-}
-
-const FORM_COPY_ORIGINS: WeakMap<FormCopy, FormCopyOrigin> = new WeakMap();
 const FORM_COPY_PROJECTIONS: WeakMap<
   FormCopy,
   WeakMap<TimeslotClockProjector, FormCopy>
 > = new WeakMap();
-const FORM_COPY_PROJECTORS: WeakMap<FormCopy, TimeslotClockProjector> = new WeakMap();
 
 /**
  * One locale's catalogue, composed from the parts its door states.
  *
- * The result is registered as a base catalogue, so `useFormCopy` recognises it as one this module
- * shipped and can project it onto a provider's display clock. Two calls compose two catalogues:
- * that is what makes `createFormCopy` a fresh copy a host may keep beside the shipped singleton.
+ * Its unprojected `display` port is registered in `SHIPPED_DISPLAY_ORIGINS`, so `useFormCopy`
+ * recognises any catalogue carrying that port (including a host spread over a shipped catalogue)
+ * and can project it onto a provider's display clock. Two calls compose two catalogues: that is
+ * what makes `createFormCopy` a fresh copy a host may keep beside the shipped singleton.
  */
 export function createLocaleFormCopy(spec: LocaleFormCopySpec): FormCopy {
-  const copy: FormCopy = {
+  return {
     ...spec.shared,
     mediaConstraint: spec.mediaConstraint,
     mediaTypeName: (mediaType) => mediaTypeNameIn(spec.locale, mediaType),
@@ -848,25 +850,21 @@ export function createLocaleFormCopy(spec: LocaleFormCopySpec): FormCopy {
     display: displayFor(spec),
     ...spec.owned,
   };
-  FORM_COPY_ORIGINS.set(copy, {
-    locale: spec.locale,
-    project: (projectTimeslot) => displayFor(spec, projectTimeslot),
-  });
-  return copy;
 }
 
 /**
- * A base catalogue's copy bound to a projector, cached per base and projector.
+ * A catalogue's copy bound to a projector, cached per input catalogue and projector.
  *
- * A catalogue the host composed itself is returned untouched: nothing here may replace a host's
- * words or its own `display`. A catalogue that is already projected is returned as it stands, so
- * a copy the page bound to its own clock is not silently rebound to the provider's.
+ * Any catalogue whose `display` port is a shipped unprojected port (including `{ ...formCopy(l),
+ * ... }`) gets a copy with `display` bound to `projectTimeslot` while preserving every spread
+ * override. A catalogue with a custom `display` port, or one whose `display` port is already bound
+ * to a clock, is returned untouched.
  */
 export function projectShippedFormCopy(
   copy: FormCopy,
   projectTimeslot: TimeslotClockProjector,
 ): FormCopy {
-  const origin = FORM_COPY_ORIGINS.get(copy);
+  const origin = SHIPPED_DISPLAY_ORIGINS.get(copy.display);
   if (origin?.project === undefined) return copy;
   let byProjector = FORM_COPY_PROJECTIONS.get(copy);
   if (byProjector === undefined) {
@@ -876,24 +874,21 @@ export function projectShippedFormCopy(
   const cached = byProjector.get(projectTimeslot);
   if (cached !== undefined) return cached;
   const projected: FormCopy = { ...copy, display: origin.project(projectTimeslot) };
-  FORM_COPY_ORIGINS.set(projected, { locale: origin.locale, project: undefined });
-  FORM_COPY_PROJECTORS.set(projected, projectTimeslot);
   byProjector.set(projectTimeslot, projected);
   return projected;
 }
 
 /** The `TimeslotClockProjector` bound to a projected shipped catalogue, if any. */
 export function projectorOfFormCopy(copy: FormCopy): TimeslotClockProjector | undefined {
-  return FORM_COPY_PROJECTORS.get(copy);
+  return projectorOfFormDisplay(copy.display);
 }
 
 /**
- * The language a catalogue states: the one its door composed it with, or the one a host's
- * `createFormCopy()` composed it with. `undefined` means nothing here composed it - a host object
- * literal that spread a shipped catalogue, whose language only the host knows.
+ * The language a catalogue's shipped `display` port formats values in, or `undefined` when the
+ * catalogue carries a custom host `display` function.
  */
 export function localeOfFormCopy(copy: FormCopy): Locale | undefined {
-  return FORM_COPY_ORIGINS.get(copy)?.locale;
+  return SHIPPED_DISPLAY_ORIGINS.get(copy.display)?.locale;
 }
 
 /**

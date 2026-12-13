@@ -15,6 +15,7 @@ import type {
   FieldProps,
   RenderControlNode,
 } from '@azx-pbc/axiom-react';
+import { percentageReasonOf, quantityReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import {
   AxiomDecimal,
   COUNTRY_CODE_PATTERN,
@@ -61,16 +62,6 @@ interface PendingQuantityUnit {
   readonly key: string;
   readonly sessionWriter: FieldProps['setValue'];
   readonly unit: string;
-}
-
-/**
- * An over-scale refusal restated for a quantity, whose parse key names the money family.
- *
- * The parser states one over-scale key because the money and quantity amounts share one decimal
- * reader; a quantity that printed that key would accuse a currency it does not hold.
- */
-function quantityReasonOf(reason: BufferRefusalReason): BufferRefusalReason | ExtraBufferReason {
-  return reason === 'buffer.money.scale_exceeded' ? 'buffer.quantity.scale_exceeded' : reason;
 }
 
 /**
@@ -891,19 +882,6 @@ function steppedSliderValue(
   } catch {
     return undefined;
   }
-}
-
-/**
- * A whole-number refusal restated for a percentage, which names the percent instead.
- *
- * Only the three reasons that talk about whole numbers are restated; a neutral decimal reason
- * passes through unchanged, so a decimal percentage keeps the decimal wording it earned.
- */
-function percentageReasonOf(reason: BufferRefusalReason): BufferRefusalReason | ExtraBufferReason {
-  if (reason === 'buffer.integer.digits') return 'buffer.percentage.digits';
-  if (reason === 'buffer.integer.no_point') return 'buffer.percentage.no_point';
-  if (reason === 'buffer.integer.not_safe') return 'buffer.percentage.not_safe';
-  return reason;
 }
 
 export function BufferedEntry({

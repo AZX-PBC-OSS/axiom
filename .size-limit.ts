@@ -118,17 +118,19 @@ const checks = [
   // shared sentence changes, and the React package's nine catalogue doors are pinned the same way.
   //
   // A door cannot be much smaller than this: roughly half of a door's gzipped weight is shared
-  // machinery (the CLDR cardinal registry, the React runtime, the nine-language media table, value
-  // and timeslot helpers, and the runtime's canonical timeslot guard) before the language's own
-  // calendar, shared catalogue, and region table arrive.
+  // machinery (the CLDR cardinal registry, the React runtime, value and timeslot helpers, the
+  // runtime's canonical timeslot guard, and small shared nine-locale formatting and value tables
+  // such as `format/media-type.ts`, `YES_NO`/`ROW_NOUNS`, and runtime-tag formatting tables)
+  // alongside the isolated per-locale catalogue, calendar, and region table.
   //
   // What these ceilings are for: `web-copy` trips on machinery growth or a tenth catalogue; the
   // door entry trips on the regression its line exists to catch, a door shipping a sibling's
   // region table or calendar.
   //
-  // Lowering these ceilings further requires three shared-machinery splits: keeping
+  // Lowering these ceilings further requires splitting the shared machinery: keeping
   // `renderValueText` and the timeslot-clock helpers off the React runtime, addressing the CLDR
-  // cardinal registry one locale at a time, and splitting `format/media-type.ts` by language.
+  // cardinal registry one locale at a time, and splitting `format/media-type.ts` and the small
+  // shared nine-locale value/formatting tables by language.
   { name: 'web-copy', path: 'packages/web/dist/copy.js', gzip: true, limit: '84 kB' },
   { name: 'web-copy-en', path: 'packages/web/dist/copy/en.js', gzip: true, limit: '30 kB' },
   { name: 'web-copy-es', path: 'packages/web/dist/copy/es.js', gzip: true, limit: '30 kB' },
@@ -170,6 +172,7 @@ const checks = [
     limit: '110 kB',
     ignore: ['react-native'],
   },
+  // Covers the nine catalogues plus the base-copy projection registry and canonical runtime timeslot guard.
   { name: 'native-copy', path: 'packages/native/dist/copy.js', gzip: true, limit: '47 kB' },
   // The per-locale copy doors: a host that knows its language carries that language's sentences
   // and marks plus the one catalogue engine, never the eight languages it does not render.

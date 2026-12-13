@@ -143,7 +143,7 @@ export const Page = ({ compiled, record }: { compiled: CompiledSchema; record: W
 
 **Best for:** Apps that want Axiom's built-in controls, CSS tokens, and theming while controlling page composition and surrounding chrome.
 
-**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, and `./format` subpath exports, every built-in control, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./copy/<locale>`, `./projection`, responsive breakpoints, and a JS `NativeTheme` object.
+**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, `./format`, `./copy`, and `./copy/<locale>` subpath exports, every built-in control, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./copy/<locale>`, `./projection`, responsive breakpoints, and a JS `NativeTheme` object.
 
 **Out of scope:** Compilation, server evaluation, persistence, and routing. Renders the form body while your app owns navigation and submit actions.
 

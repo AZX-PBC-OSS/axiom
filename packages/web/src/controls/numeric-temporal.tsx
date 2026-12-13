@@ -7,6 +7,7 @@ import type {
   RenderTranslate,
 } from '@azx-pbc/axiom-react';
 import type { RestatedBufferReason } from '@azx-pbc/axiom-react/copy';
+import { percentageReasonOf, quantityReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { useState } from 'react';
@@ -646,27 +647,6 @@ function integerBoundsOf(
     return { reason: 'buffer.integer.maximum', params: { maximum } };
   }
   return undefined;
-}
-
-/**
- * A whole-number refusal restated for a percentage, which names the percent instead.
- *
- * Only the three reasons that talk about whole numbers are restated; a neutral decimal reason
- * passes through unchanged.
- */
-function percentageReasonOf(
-  reason: BufferRefusalReason,
-): BufferRefusalReason | RestatedBufferReason {
-  if (reason === 'buffer.integer.digits') return 'buffer.percentage.digits';
-  if (reason === 'buffer.integer.no_point') return 'buffer.percentage.no_point';
-  if (reason === 'buffer.integer.not_safe') return 'buffer.percentage.not_safe';
-  return reason;
-}
-
-/** An over-scale refusal restated for a quantity, whose parser key names the money family. */
-function quantityReasonOf(reason: BufferRefusalReason): BufferRefusalReason | RestatedBufferReason {
-  if (reason === 'buffer.money.scale_exceeded') return 'buffer.quantity.scale_exceeded';
-  return reason;
 }
 
 /** A text entry whose raw keystrokes are not the value, `[MODEL-7.1.1]`. */

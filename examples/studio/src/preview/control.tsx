@@ -13,6 +13,7 @@ import type {
   FieldProps,
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
+import { percentageReasonOf } from '@azx-pbc/axiom-react/copy/mechanics';
 import type { CompiledField, UnavailableOption, WireValue } from '@azx-pbc/axiom-runtime';
 import {
   WriteRefusedError,
@@ -954,9 +955,15 @@ function BufferedPreviewInput(props: {
     if (!readOnly) onValueChange(props.field.fieldId, value);
   }, [props.field.fieldId, value, readOnly, onValueChange]);
   const refusalId = `${props.field.a11y.controlId}@buffer`;
+  const parseReason =
+    buffer.parseError === undefined
+      ? undefined
+      : props.field.descriptor.control === 'percentage' && props.format.kind === 'integer'
+        ? percentageReasonOf(buffer.parseError)
+        : buffer.parseError;
   const parseRefusal =
-    buffer.parseKind === 'invalid' && buffer.parseError !== undefined
-      ? copy.form.buffer(buffer.parseError, buffer.parseErrorParams)
+    buffer.parseKind === 'invalid' && parseReason !== undefined
+      ? copy.form.buffer(parseReason, buffer.parseErrorParams)
       : undefined;
   const reason = refusal ?? parseRefusal;
   // The control is described by the engine's text and, when the entry is refused, by the reason

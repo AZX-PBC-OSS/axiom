@@ -76,6 +76,8 @@ jobs:
           pnpm packages:check
       - name: metaschema drift
         run: pnpm metaschema:check
+      - name: country names drift
+        run: pnpm country-names:check
       - name: generated docs and documentation examples
         run: pnpm docs:check
       - name: sealed expression answers and the corpus

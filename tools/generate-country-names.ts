@@ -11,13 +11,10 @@ import type { Tool } from './cli.js';
  * The shipped modules must answer the same names on Node, in a browser and on Hermes, so they
  * hold data and never a formatter. This tool is the rule that produced the data: `Intl.DisplayNames`
  * for each catalogue locale, one name per code the address picker offers, written into one
- * module per language under `packages/web/src/format/country-names/` plus the aggregate barrel
- * `packages/web/src/format/country-names.ts`.
+ * module per language under `packages/web/src/format/country-names/`.
  *
  * The split is what lets a host that states one language load one table: the copy door for a
  * locale imports that locale's module, and a bundler that never reaches `formCopy` drops it.
- * The barrel keeps the earlier single-module path working, and it is generated from the nine
- * per-locale modules so the two spellings cannot disagree.
  *
  * The header names the pinned Node and ICU releases, and it is written from the constants rather
  * than from `process.versions`: the data is decided by ICU, and a Node patch release keeps the ICU
@@ -41,9 +38,6 @@ type CountryNameLocale = (typeof COUNTRY_NAME_LOCALES)[number];
 
 /** The directory the per-locale modules live in, relative to the repository root. */
 const OUTPUT_DIRECTORY = 'packages/web/src/format/country-names';
-
-/** The aggregate barrel, relative to the repository root. */
-const BARREL_PATH = 'packages/web/src/format/country-names.ts';
 
 /**
  * The Node release the committed tables are pinned to.
@@ -83,7 +77,7 @@ function countryNamesHeader(node: string, icu: string): string {
  */
 export function writeRefusal(runnerIcu: string = runningIcu()): string | undefined {
   if (runnerIcu === RELEASE_ICU) return undefined;
-  return `refusing to write ${BARREL_PATH} and its per-locale modules: this runner reports ICU ${runnerIcu}, but the tables are pinned to ICU ${RELEASE_ICU}; run the generator on the pinned release (Node ${RELEASE_NODE}, ICU ${RELEASE_ICU}) or move the pin in this tool deliberately`;
+  return `refusing to write ${OUTPUT_DIRECTORY} modules: this runner reports ICU ${runnerIcu}, but the tables are pinned to ICU ${RELEASE_ICU}; run the generator on the pinned release (Node ${RELEASE_NODE}, ICU ${RELEASE_ICU}) or move the pin in this tool deliberately`;
 }
 
 /** The English name of each generated language, for the module summary line. */
@@ -157,44 +151,12 @@ function renderLocaleModule(locale: CountryNameLocale): string {
   ].join('\n');
 }
 
-/**
- * The aggregate barrel: the nine per-locale modules, re-stated under the earlier single-module
- * path's three names.
- *
- * It reads the per-locale modules rather than regenerating their rows, so the barrel and a door
- * can never publish two spellings of one country's name.
- */
-function renderBarrel(): string {
-  const imports = [...COUNTRY_NAME_LOCALES]
-    .toSorted()
-    .map((locale) => `import { COUNTRY_NAMES as ${locale} } from './country-names/${locale}.js';`);
-  const members = COUNTRY_NAME_LOCALES.map((locale) => `  ${locale},`);
-  return [
-    ...moduleHeader('The localised region names the address readout paints, one table per locale.'),
-    ...imports,
-    "import type { CountryNames } from './country-names/types.js';",
-    '',
-    `export const COUNTRY_NAME_LOCALES = [${COUNTRY_NAME_LOCALES.map((locale) => `'${locale}'`).join(', ')}] as const;`,
-    '',
-    '/** One locale the tables carry. */',
-    'export type CountryLocale = (typeof COUNTRY_NAME_LOCALES)[number];',
-    '',
-    'export const COUNTRY_NAMES: Readonly<Record<CountryLocale, CountryNames>> = Object.freeze({',
-    ...members,
-    '});',
-    '',
-  ].join('\n');
-}
-
-/** Every generated module the pinned ICU renders, per-locale modules first. */
+/** Every generated per-locale module the pinned ICU renders. */
 function renderGeneratedFiles(): readonly GeneratedFile[] {
-  return [
-    ...COUNTRY_NAME_LOCALES.map((locale) => ({
-      path: `${OUTPUT_DIRECTORY}/${locale}.ts`,
-      content: renderLocaleModule(locale),
-    })),
-    { path: BARREL_PATH, content: renderBarrel() },
-  ];
+  return COUNTRY_NAME_LOCALES.map((locale) => ({
+    path: `${OUTPUT_DIRECTORY}/${locale}.ts`,
+    content: renderLocaleModule(locale),
+  }));
 }
 
 const root = repoRootFrom(import.meta.url);

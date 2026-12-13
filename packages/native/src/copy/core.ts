@@ -138,17 +138,10 @@ export interface LocaleHostCopySpec {
   readonly media: MediaWords;
 }
 
-/** What a shipped catalogue was composed for, and how it projects onto a display clock. */
-interface HostCopyOrigin {
-  /**
-   * Rebuilds this catalogue's `display` for a projector, or `undefined` on a copy this module
-   * already projected, whose port is bound to one clock. A host's own object has no entry here at
-   * all, which is what keeps it out of the projection path.
-   */
-  readonly project: ((projectTimeslot: TimeslotClockProjector) => ValueDisplay) | undefined;
-}
-
-const HOST_COPY_ORIGINS: WeakMap<HostCopy, HostCopyOrigin> = new WeakMap();
+const UNPROJECTED_HOST_DISPLAYS: WeakMap<
+  ValueDisplay,
+  (projectTimeslot: TimeslotClockProjector) => ValueDisplay
+> = new WeakMap();
 const HOST_COPY_PROJECTIONS: WeakMap<
   HostCopy,
   WeakMap<TimeslotClockProjector, HostCopy>
@@ -157,37 +150,38 @@ const HOST_COPY_PROJECTIONS: WeakMap<
 /**
  * One language's catalogue, composed from the parts its door states.
  *
- * The result is registered as a base catalogue, so `useHostCopy` recognises it as one this module
- * shipped and can project it onto a provider's display clock rather than leaving its timeslots
- * unformatted. A host's own object literal is never registered.
+ * Its unprojected `display` port is registered so `useHostCopy` can project any catalogue carrying
+ * that port (including a host object that spread a shipped catalogue to override other strings)
+ * onto a provider's display clock. A host's custom `display` port and an already-projected
+ * `display` port are never registered, so neither is rebound.
  */
 export function createLocaleHostCopy(spec: LocaleHostCopySpec): HostCopy {
-  const copy: HostCopy = {
+  const display = displayFor(spec.locale, spec.display, spec.media, spec.shared.signed);
+  UNPROJECTED_HOST_DISPLAYS.set(display, (projectTimeslot) =>
+    displayFor(spec.locale, spec.display, spec.media, spec.shared.signed, projectTimeslot),
+  );
+  return {
     ...spec.shared,
     mediaConstraint: spec.mediaConstraint,
-    display: displayFor(spec.locale, spec.display, spec.media, spec.shared.signed),
+    display,
     ...spec.owned,
   };
-  HOST_COPY_ORIGINS.set(copy, {
-    project: (projectTimeslot) =>
-      displayFor(spec.locale, spec.display, spec.media, spec.shared.signed, projectTimeslot),
-  });
-  return copy;
 }
 
 /**
- * A base catalogue's copy bound to a projector, cached per base and projector.
+ * A catalogue's copy bound to a projector, cached per input catalogue and projector.
  *
- * A catalogue the host composed itself is returned untouched: nothing here may replace a host's
- * words or its own `display`. A catalogue that is already projected is returned as it stands, so
- * a copy the page bound to its own clock is not silently rebound to the provider's.
+ * Any catalogue whose `display` port is a shipped unprojected port (including `{ ...hostCopy(l),
+ * ... }`) gets a frozen copy with that port bound to `projectTimeslot`, preserving every spread
+ * override. A catalogue with a custom `display` port, or one whose `display` port is already bound
+ * to a projector, is returned untouched.
  */
 export function projectShippedHostCopy(
   copy: HostCopy,
   projectTimeslot: TimeslotClockProjector,
 ): HostCopy {
-  const origin = HOST_COPY_ORIGINS.get(copy);
-  if (origin?.project === undefined) return copy;
+  const project = UNPROJECTED_HOST_DISPLAYS.get(copy.display);
+  if (project === undefined) return copy;
   let byProjector = HOST_COPY_PROJECTIONS.get(copy);
   if (byProjector === undefined) {
     byProjector = new WeakMap();
@@ -195,8 +189,7 @@ export function projectShippedHostCopy(
   }
   const cached = byProjector.get(projectTimeslot);
   if (cached !== undefined) return cached;
-  const projected: HostCopy = Object.freeze({ ...copy, display: origin.project(projectTimeslot) });
-  HOST_COPY_ORIGINS.set(projected, { project: undefined });
+  const projected: HostCopy = Object.freeze({ ...copy, display: project(projectTimeslot) });
   byProjector.set(projectTimeslot, projected);
   return projected;
 }

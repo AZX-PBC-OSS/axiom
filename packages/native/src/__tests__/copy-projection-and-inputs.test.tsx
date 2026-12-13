@@ -484,20 +484,131 @@ describe('a shipped catalogue under FormProvider.projectTimeslot', () => {
     expect(observed?.display(SLOT, 'timeslot')).toBe('1 septembre 2026, 09:00–10:30 PDT');
   });
 
-  it('leaves a catalogue the host composed itself exactly as written', () => {
-    const provided: HostCopy = {
-      ...hostCopy('fr'),
-      required: (label) => `${label} est obligatoire`,
+  it('projects a spread over a shipped catalogue in German while keeping host overrides', () => {
+    const spread: HostCopy = {
+      ...hostCopy('de'),
+      searchOptions: (label) => `Suche ${label}`,
     };
-    let observed: HostCopy | undefined;
-    renderWithProvidedCopy(provided, (copy) => {
-      observed = copy;
+    let observedCopy: HostCopy | undefined;
+    renderWithProvidedCopy(spread, (copy) => {
+      observedCopy = copy;
     });
 
-    expect(observed).toBe(provided);
-    expect(observed?.required('Montant')).toBe('Montant est obligatoire');
-    // A host's own object has no composed `display`, so nothing here rebinds its timeslots.
-    expect(observed?.display(SLOT, 'timeslot')).toBe('1 septembre 2026, 09:00–10:30 UTC');
+    expect(observedCopy).not.toBe(spread);
+    expect(observedCopy?.searchOptions('Ort')).toBe('Suche Ort');
+    expect(observedCopy?.display(SLOT, 'timeslot')).toBe('1. September 2026, 10:00–11:00 EDT');
+
+    // Passing the spread catalogue's own unprojected `display` to `FormProvider.valueDisplay`
+    // steps aside in `useHostValueDisplay` so the projected German port still answers.
+    let observedDisplay: string | undefined;
+    renderWithProvidedDisplay(spread, spread.display, (text) => {
+      observedDisplay = text;
+    });
+
+    expect(observedDisplay).toBe('1. September 2026, 10:00–11:00 EDT');
+  });
+
+  it('leaves a catalogue with a custom display port untouched', () => {
+    const customDisplay: ValueDisplay = (_value, primitive) =>
+      primitive === 'timeslot' ? 'Eigenes Zeitfenster' : undefined;
+    const provided: HostCopy = {
+      ...hostCopy('de'),
+      display: customDisplay,
+    };
+    let observedCopy: HostCopy | undefined;
+    renderWithProvidedCopy(provided, (copy) => {
+      observedCopy = copy;
+    });
+
+    expect(observedCopy).toBe(provided);
+    expect(observedCopy?.display(SLOT, 'timeslot')).toBe('Eigenes Zeitfenster');
+
+    let observedDisplay: string | undefined;
+    renderWithProvidedDisplay(provided, customDisplay, (text) => {
+      observedDisplay = text;
+    });
+
+    expect(observedDisplay).toBe('Eigenes Zeitfenster');
+  });
+
+  it('reprojects in French when HostCopyContext or LocaleContext switches from de to fr', () => {
+    let observedExplicit: string | undefined;
+    const explicitView = render(
+      <FormProvider
+        compiled={MINIMAL_SCHEMA}
+        initialValues={{}}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        projectTimeslot={sessionProjector}
+      >
+        <HostCopyContext.Provider value={hostCopy('de')}>
+          <DisplayObserver
+            onRead={(text) => {
+              observedExplicit = text;
+            }}
+          />
+        </HostCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(observedExplicit).toBe('1. September 2026, 10:00–11:00 EDT');
+
+    explicitView.rerender(
+      <FormProvider
+        compiled={MINIMAL_SCHEMA}
+        initialValues={{}}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        projectTimeslot={sessionProjector}
+      >
+        <HostCopyContext.Provider value={hostCopy('fr')}>
+          <DisplayObserver
+            onRead={(text) => {
+              observedExplicit = text;
+            }}
+          />
+        </HostCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(observedExplicit).toBe('1 septembre 2026, 10:00–11:00 EDT');
+
+    let observedLocale: string | undefined;
+    const localeView = render(
+      <FormProvider
+        compiled={MINIMAL_SCHEMA}
+        initialValues={{}}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        projectTimeslot={sessionProjector}
+      >
+        <LocaleContext.Provider value="de">
+          <DisplayObserver
+            onRead={(text) => {
+              observedLocale = text;
+            }}
+          />
+        </LocaleContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(observedLocale).toBe('1. September 2026, 10:00–11:00 EDT');
+
+    localeView.rerender(
+      <FormProvider
+        compiled={MINIMAL_SCHEMA}
+        initialValues={{}}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        projectTimeslot={sessionProjector}
+      >
+        <LocaleContext.Provider value="fr">
+          <DisplayObserver
+            onRead={(text) => {
+              observedLocale = text;
+            }}
+          />
+        </LocaleContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(observedLocale).toBe('1 septembre 2026, 10:00–11:00 EDT');
   });
 });
 

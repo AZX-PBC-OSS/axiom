@@ -34,6 +34,8 @@
     "corpus:answers": "tsx tools/corpus-answers.ts",
     "corpus:manifest:check": "tsx tools/corpus-manifest.ts --check",
     "precorpus:manifest:check": "tsc -b packages/compiler/tsconfig.browser.json",
+    "country-names:check": "tsx tools/generate-country-names.ts --check",
+    "country-names:gen": "tsx tools/generate-country-names.ts --write",
     "expr-lock:check": "tsx tools/expr-lock.ts --check",
     "expr-lock:seal": "tsx tools/expr-lock.ts --write",
     "format": "biome format --write .",

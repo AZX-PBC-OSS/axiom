@@ -26,3 +26,30 @@ export type RestatedBufferReason =
 export type BufferWords = Readonly<
   Record<BufferRefusalReason | RestatedBufferReason, (params: BufferParams) => string>
 >;
+
+/**
+ * A whole-number refusal restated for a percentage, which names the percent instead.
+ *
+ * Only the three reasons that talk about whole numbers are restated; a neutral decimal reason
+ * passes through unchanged, so a decimal percentage keeps the decimal wording it earned.
+ */
+export function percentageReasonOf(
+  reason: BufferRefusalReason,
+): BufferRefusalReason | RestatedBufferReason {
+  if (reason === 'buffer.integer.digits') return 'buffer.percentage.digits';
+  if (reason === 'buffer.integer.no_point') return 'buffer.percentage.no_point';
+  if (reason === 'buffer.integer.not_safe') return 'buffer.percentage.not_safe';
+  return reason;
+}
+
+/**
+ * An over-scale refusal restated for a quantity, whose parser key names the money family.
+ *
+ * The parser states one over-scale key because money and quantity amounts share one decimal
+ * reader; a quantity that printed that key would name a currency it does not hold.
+ */
+export function quantityReasonOf(
+  reason: BufferRefusalReason,
+): BufferRefusalReason | RestatedBufferReason {
+  return reason === 'buffer.money.scale_exceeded' ? 'buffer.quantity.scale_exceeded' : reason;
+}

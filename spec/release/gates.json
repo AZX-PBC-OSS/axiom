@@ -53,6 +53,10 @@
       "escrow": false
     },
     {
+      "command": "pnpm country-names:check",
+      "escrow": false
+    },
+    {
       "command": "pnpm docs:check",
       "escrow": false
     },

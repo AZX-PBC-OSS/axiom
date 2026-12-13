@@ -25,10 +25,11 @@ export const FormCopyContext: Context<FormCopy> = createContext<FormCopy>(formCo
 /**
  * The copy in force for the tree.
  *
- * When the enclosing provider supplies `projectTimeslot` and the active catalogue is one this
- * package composed and has not already bound to a clock, it is upgraded to the cached copy
- * projected onto that clock, so `copy.display` honours the session's display clock. A catalogue
- * the host composed itself, and one already bound to a projector, are returned untouched.
+ * When the enclosing provider supplies `projectTimeslot` and the active catalogue carries a
+ * shipped unprojected `display` port (including `{ ...formCopy('de'), ... }`), it is upgraded to
+ * the cached copy projected onto that clock while preserving spread overrides, so `copy.display`
+ * honours the session's display clock. A catalogue with a custom `display` port, and one already
+ * bound to a projector, are returned untouched.
  */
 export function useFormCopy(): FormCopy {
   const copy = useContext(FormCopyContext);

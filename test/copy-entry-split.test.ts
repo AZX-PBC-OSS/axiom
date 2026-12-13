@@ -1,8 +1,13 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { COPY_LOCALES } from '@azx-pbc/axiom-react/copy/mechanics';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'tsdown';
-import { REPOSITORY_ROOT, moduleGraphOf } from '../tools/verify-package-size.js';
+import {
+  REPOSITORY_ROOT,
+  importSpecifiersOf,
+  moduleGraphOf,
+} from '../tools/verify-package-size.js';
 
 /**
  * The module closure of the React copy doors, read from the built `dist`.
@@ -15,8 +20,6 @@ import { REPOSITORY_ROOT, moduleGraphOf } from '../tools/verify-package-size.js'
  */
 
 const REACT_PACKAGE = path.join('packages', 'react');
-
-const COPY_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
 
 /** The package-relative entries `moduleGraphOf` reads from the built package. */
 const AGGREGATE_ENTRY = 'dist/copy.js';
@@ -211,15 +214,27 @@ describe('the native renderer root', () => {
  * modules reach `copy/context.js`, which reaches English out of the per-locale file and nothing
  * else, and the aggregate exists only for a page that resolves its language at runtime.
  *
- * `date-fns` locale modules are not in this walk, because the walker resolves relative and
- * workspace specifiers only; which calendar a door carries is decided by the bundler case below.
+ * `moduleGraphOf` resolves relative and workspace specifiers only; the `date-fns/locale/*`
+ * specifiers each door reaches are read directly from every emitted `dist` file in that closure
+ * through `importSpecifiersOf`, and the bundler cases below prove named-import tree-shaking.
  */
 
 const WEB_PACKAGE = path.join('packages', 'web');
 
 const WEB_COPY_ENTRY = 'dist/copy.js';
 const WEB_CONTEXT_ENTRY = 'dist/copy/context.js';
-const WEB_COUNTRY_BARREL = 'packages/web/dist/format/country-names.js';
+
+const EXPECTED_DATE_FNS_LOCALE: Readonly<Record<(typeof COPY_LOCALES)[number], string>> = {
+  en: 'date-fns/locale/en-US',
+  es: 'date-fns/locale/es',
+  pt: 'date-fns/locale/pt',
+  fr: 'date-fns/locale/fr',
+  ar: 'date-fns/locale/ar',
+  de: 'date-fns/locale/de',
+  it: 'date-fns/locale/it',
+  ru: 'date-fns/locale/ru',
+  zh: 'date-fns/locale/zh-CN',
+};
 
 function webDoorEntry(locale: (typeof COPY_LOCALES)[number]): string {
   return `dist/copy/${locale}.js`;
@@ -265,10 +280,28 @@ describe('a single-locale web copy door', () => {
     ]);
   });
 
-  it.each(COPY_LOCALES)('%s reaches neither nine-locale aggregate', async (locale) => {
+  it.each(COPY_LOCALES)(
+    '%s reaches only its own date-fns/locale calendar module',
+    async (locale) => {
+      const modules = await webClosureOf(webDoorEntry(locale));
+      const calendarSpecifiers = new Set<string>();
+      for (const module of modules) {
+        const text = await readFile(path.join(REPOSITORY_ROOT, module), 'utf8');
+        for (const specifier of importSpecifiersOf(text)) {
+          if (specifier === 'date-fns/locale' || specifier.startsWith('date-fns/locale/')) {
+            calendarSpecifiers.add(specifier);
+          }
+        }
+      }
+      expect([...calendarSpecifiers].sort(), `${locale} date-fns/locale imports`).toEqual([
+        EXPECTED_DATE_FNS_LOCALE[locale],
+      ]);
+    },
+  );
+
+  it.each(COPY_LOCALES)('%s does not reach the nine-locale aggregate', async (locale) => {
     const modules = await webClosureOf(webDoorEntry(locale));
     expect(modules).not.toContain(`packages/web/${WEB_COPY_ENTRY}`);
-    expect(modules).not.toContain(WEB_COUNTRY_BARREL);
   });
 
   it('reaches the schedule mechanics and the calendar-free date core', async () => {
@@ -301,7 +334,6 @@ describe('the renderer’s own copy path', () => {
   it.each(RENDERER_ENTRIES)('%s reaches no nine-locale aggregate', async (entry) => {
     const modules = await webClosureOf(entry);
     expect(modules).not.toContain(`packages/web/${WEB_COPY_ENTRY}`);
-    expect(modules).not.toContain(WEB_COUNTRY_BARREL);
   });
 
   it.each(RENDERER_ENTRIES)('%s reaches English and no other language', async (entry) => {
@@ -423,7 +455,6 @@ describe('a consumer import through the published doors', () => {
     expect(modules).toContain('packages/web/dist/copy/context.js');
     expect(modules).toContain('packages/web/dist/copy/en.js');
     expect(modules, 'the aggregate door').not.toContain('packages/web/dist/copy.js');
-    expect(modules, 'the region-barrel').not.toContain(WEB_COUNTRY_BARREL);
     for (const locale of COPY_LOCALES) {
       if (locale === 'en') continue;
       expect(modules, `${locale} door`).not.toContain(`packages/web/dist/copy/${locale}.js`);
@@ -437,7 +468,6 @@ describe('a consumer import through the published doors', () => {
 
     expect(modules).toContain('packages/web/dist/copy/de.js');
     expect(modules, 'the German region table').not.toContain(webCountryTable('de'));
-    expect(modules).not.toContain(WEB_COUNTRY_BARREL);
     // Every other language stays out too: a country-free German catalogue is not a licence to
     // carry the eight catalogues `formCopy` would have reached.
     expect(modules).not.toContain('packages/web/dist/copy.js');

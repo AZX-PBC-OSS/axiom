@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALPHA2_COUNTRY_CODES } from '../countries.js';
-import { COUNTRY_NAME_LOCALES, COUNTRY_NAMES } from '../format/country-names.js';
 import * as countryNamesAr from '../format/country-names/ar.js';
 import * as countryNamesDe from '../format/country-names/de.js';
 import * as countryNamesEn from '../format/country-names/en.js';
@@ -11,6 +10,7 @@ import * as countryNamesPt from '../format/country-names/pt.js';
 import * as countryNamesRu from '../format/country-names/ru.js';
 import * as countryNamesZh from '../format/country-names/zh.js';
 import { LOCALES } from '../format/locale.js';
+import type { Locale } from '../format/locale.js';
 import { FORM_COPY_LOCALES, formCopy } from '../copy.js';
 import * as copyAr from '../copy/ar.js';
 import * as copyDe from '../copy/de.js';
@@ -28,8 +28,8 @@ import * as copyZh from '../copy/zh.js';
  * The tables are committed data, so the shipped modules never build a host `Intl.DisplayNames`:
  * a device's ICU release would decide the words and two hosts would paint different names for one
  * code. The generator's byte comparison is its own gate
- * (`pnpm exec tsx tools/generate-country-names.ts --check`); what is asserted here is the
- * behaviour a host observes, one language at a time and through the door that publishes it.
+ * (`pnpm country-names:check`); what is asserted here is the behaviour a host observes, one
+ * language at a time and through the door that publishes it.
  */
 
 /** Three codes per locale, so a table that translated one code and left the rest English fails. */
@@ -43,9 +43,7 @@ const TRANSLATED_SAMPLES = {
   it: { DE: 'Germania', JP: 'Giappone', BR: 'Brasile' },
   ru: { DE: 'Германия', JP: 'Япония', BR: 'Бразилия' },
   zh: { DE: '德国', JP: '日本', BR: '巴西' },
-} as const satisfies Readonly<
-  Record<(typeof COUNTRY_NAME_LOCALES)[number], Readonly<Record<'DE' | 'JP' | 'BR', string>>>
->;
+} as const satisfies Readonly<Record<Locale, Readonly<Record<'DE' | 'JP' | 'BR', string>>>>;
 
 /** Each per-locale module beside the door that publishes it, in the manifest's order. */
 const DOORS = [
@@ -62,23 +60,22 @@ const DOORS = [
 
 describe('the vendored region tables', () => {
   it('carries the same locales, in the same order, as the locale authority', () => {
-    expect([...COUNTRY_NAME_LOCALES]).toEqual([...LOCALES]);
-    expect([...COUNTRY_NAME_LOCALES]).toEqual([...FORM_COPY_LOCALES]);
+    expect(DOORS.map(([locale]) => locale)).toEqual([...LOCALES]);
+    expect([...LOCALES]).toEqual([...FORM_COPY_LOCALES]);
   });
 
   it('names every offered code in every locale, and nothing else', () => {
     const offered = [...ALPHA2_COUNTRY_CODES].sort();
-    for (const locale of COUNTRY_NAME_LOCALES) {
-      const names = COUNTRY_NAMES[locale];
+    for (const [locale, module] of DOORS) {
+      const names = module.COUNTRY_NAMES;
       expect(Object.keys(names).sort(), `${locale} codes`).toEqual(offered);
       const missing = ALPHA2_COUNTRY_CODES.filter((code) => (names[code] ?? '') === '');
       expect(missing, `${locale} missing region names`).toEqual([]);
     }
   });
 
-  it('composes the aggregate table from the per-locale modules a door publishes', () => {
+  it('publishes each per-locale module directly through its copy door', () => {
     for (const [locale, module, door] of DOORS) {
-      expect(COUNTRY_NAMES[locale], `${locale} aggregate row`).toBe(module.COUNTRY_NAMES);
       expect(door.countryNames, `${locale} door table`).toBe(module.COUNTRY_NAMES);
     }
   });

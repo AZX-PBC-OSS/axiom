@@ -51,10 +51,10 @@ export const HostCopyContext: Context<HostCopy> = createContext<HostCopy>(DEFAUL
  * The host copy in force for the tree being rendered.
  *
  * With no provider, the catalogue is the one `LocaleContext` names, projected onto the session's
- * display clock. An explicit provider states the language, and its shipped catalogue is still
- * upgraded to the session's clock: a host that supplied `hostCopy('de')` asked for German, not
- * for unprojected timeslots. A catalogue this renderer did not compose, and one already bound to
- * a clock, are returned exactly as the host wrote them.
+ * display clock. An explicit provider states the language, and any catalogue carrying a shipped
+ * unprojected `display` port (including `{ ...hostCopy('de'), ... }`) is still upgraded to the
+ * session's clock while keeping its spread overrides. A catalogue with a custom `display` port,
+ * and one already bound to a clock, are returned exactly as the host wrote them.
  */
 export function useHostCopy(): HostCopy {
   const provided = useContext(HostCopyContext);

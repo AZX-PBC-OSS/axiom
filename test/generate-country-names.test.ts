@@ -6,7 +6,7 @@ import { RELEASE_ICU, RELEASE_NODE, writeRefusal } from '../tools/generate-count
  *
  * `--check` proves the committed region tables are the pinned ICU release's, and the byte
  * comparison is that gate's job. What `--check` can never prove is the other half of the pair:
- * that `--write` refuses to replace ten committed modules with a table some other ICU answered,
+ * that `--write` refuses to replace nine committed modules with a table some other ICU answered,
  * under a header that names the pin. That refusal is the only thing standing between an
  * off-pin runner and a data change nobody reviewed, so it is asserted here rather than left to
  * the gate that never writes.
