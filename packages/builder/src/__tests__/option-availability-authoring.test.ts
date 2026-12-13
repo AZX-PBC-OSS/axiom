@@ -133,6 +133,96 @@ describe('authoring an option’s availability', () => {
     ]);
   });
 
+  it('writes, reloads and compiles the parameter-free sentence for a withheld reason', () => {
+    const authoring = store();
+    const alternateKey = 'option.f_cpu.c24.withheld';
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'f_cpu != "c40"',
+          reason: { text: 'The {selected} processor does not support this.' },
+          params: { selected: 'f_cpu' },
+          withheldMessageKey: alternateKey,
+        },
+      }),
+    );
+    // The alternate is key-only: the host files its sentence, and the store writes no text of its
+    // own under it.
+    expect(documentOf(authoring).messages[alternateKey]).toBeUndefined();
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setMessageText',
+        messageKey: alternateKey,
+        locale: 'en',
+        text: 'A hidden processor does not support this.',
+      }),
+    );
+
+    const bytes = serializeDocument(documentOf(authoring));
+    const loaded = readDocument(JSON.parse(bytes));
+    if (!loaded.ok) throw new Error(`${loaded.refusal.path}: ${loaded.refusal.detail}`);
+    expect(serializeDocument(loaded.document)).toBe(bytes);
+
+    const option = compiledOption(buildArtifact(loaded.document), 'c24');
+    expect(option?.unavailableWithheldMessageKey).toBe(alternateKey);
+
+    // Clearing the availability removes the alternate with the reason and arguments it replaced.
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: null,
+      }),
+    );
+    expect(documentOf(authoring).fields[0]?.options?.find((entry) => entry.code === 'c24')).toEqual(
+      {
+        code: 'c24',
+        labelKey: 'option.f_cpu.c24',
+      },
+    );
+    expect(documentOf(authoring).messages[alternateKey]).toBeUndefined();
+  });
+
+  it('refuses an alternate with no reason or arguments to replace', () => {
+    const authoring = store();
+    const before = authoring.getState();
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'true', withheldMessageKey: 'option.f_cpu.c24.withheld' },
+    });
+    expect(refused.ok ? undefined : refused.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(refused.ok ? undefined : refused.refusal.detail).toContain('`withheldMessageKey`');
+    expect(authoring.getState()).toBe(before);
+  });
+
+  it('refuses an alternate beside an empty argument block', () => {
+    const authoring = store();
+    const before = authoring.getState();
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: {
+        availableWhen: 'true',
+        reason: 'Not with this processor.',
+        params: {},
+        withheldMessageKey: 'option.f_cpu.c24.withheld',
+      },
+    });
+    expect(refused.ok ? undefined : refused.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(refused.ok ? undefined : refused.refusal.detail).toContain('`withheldMessageKey`');
+    expect(authoring.getState()).toBe(before);
+  });
+
   it('undoes, redoes and re-reads the bytes the document had', () => {
     const authoring = store();
     const before = serializeDocument(documentOf(authoring));

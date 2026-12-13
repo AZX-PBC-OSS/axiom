@@ -414,6 +414,14 @@ export interface FieldOption {
   readonly unavailableMessageKey?: string;
   /** The message arguments of `unavailableMessageKey`, each evaluated against the record. */
   readonly unavailableParams?: Readonly<Record<string, ExprNode>>;
+  /**
+   * The parameter-free sentence an unavailable option states in place of
+   * `unavailableMessageKey` when an argument of it read a withheld binding, `RULES-1.1.8`.
+   *
+   * Selected into the answer's `messageKey` only on a withheld argument list. It binds no
+   * arguments of its own, so the compiler refuses any interpolation in it.
+   */
+  readonly unavailableWithheldMessageKey?: string;
   /** The alternatives offered while this option's held code is unavailable, `RULES-7.1.4`. */
   readonly suggests?: readonly CompiledSuggestion[];
 }
@@ -898,6 +906,12 @@ export interface GateItemDeclaration {
   readonly messageKey: string;
   /** The message arguments this item binds; validated against its message. */
   readonly params?: Readonly<Record<string, ExprNode>>;
+  /**
+   * The parameter-free sentence this item states when an argument of `messageKey` read a
+   * withheld binding, `RULES-1.1.8`. Selected into the item result's `messageKey` only on a
+   * withheld argument list.
+   */
+  readonly withheldMessageKey?: string;
 }
 
 /**
@@ -935,6 +949,12 @@ export interface ScreenReasonDeclaration {
   readonly messageKey: string;
   readonly when: ExprNode;
   readonly params?: Readonly<Record<string, ExprNode>>;
+  /**
+   * The parameter-free sentence this reason states when an argument of `messageKey` read a
+   * withheld binding, `RULES-1.1.8`. Selected into the reported reason's `messageKey` only on a
+   * withheld argument list.
+   */
+  readonly withheldMessageKey?: string;
 }
 
 /**
@@ -961,6 +981,15 @@ interface CompiledRuleBase {
   readonly fieldId?: string;
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, ExprNode>>;
+  /**
+   * The parameter-free sentence this rule states when an argument of `messageKey` read a
+   * withheld binding, `RULES-1.1.8`.
+   *
+   * Selected into the result's `messageKey` only on a withheld argument list, so a consumer needs
+   * no second fallback: the result names the sentence it can render, and `paramsWithheld` still
+   * marks why the argument list is absent.
+   */
+  readonly withheldMessageKey?: string;
   readonly referWhen?: ExprNode;
   readonly overrideFieldId?: string;
   readonly gate?: RuleGate;

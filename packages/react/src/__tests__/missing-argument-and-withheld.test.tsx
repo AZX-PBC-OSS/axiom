@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AccessEntry,
   CompiledMessage,
@@ -497,5 +497,93 @@ describe('paramsWithheld propagation and equality comparators', () => {
         { ...capturedProps, unavailableOptions: [{ ...baseOption, paramsWithheld: true }] },
       ),
     ).toBe(false);
+  });
+});
+
+describe('an authored withheld alternate', () => {
+  const ALTERNATE_SCHEMA: CompiledSchema = {
+    schemaId: 'react_withheld_alternate',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer' },
+      { fieldId: 'f_amount', primitive: 'integer', control: 'integer' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_limit',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.limit',
+        withheldMessageKey: 'validate.limit.withheld',
+        params: { limit: { kind: 'path', path: 'f_secret' } },
+        expr: {
+          kind: 'compare',
+          op: '<=',
+          args: [
+            { kind: 'path', path: 'f_amount' },
+            { kind: 'path', path: 'f_secret' },
+          ],
+        },
+      },
+    ],
+    messages: {
+      'validate.limit': { en: MSG_WITH_ARG },
+      'validate.limit.withheld': {
+        en: {
+          source: 'Amount exceeds a restricted limit.',
+          locale: 'en',
+          nodes: [{ kind: 'content', value: 'Amount exceeds a restricted limit.' }],
+        },
+      },
+    },
+  };
+
+  it('renders the alternate without consulting onMissingArgument or the generic copy', () => {
+    const onMissingArgument = vi.fn(() => 'HOST FALLBACK');
+    let rendered = '';
+
+    function Reader(): ReactElement {
+      const format = useFormatMessage('en');
+      const field = useField('f_amount');
+      rendered = field.errors
+        .flatMap((error) =>
+          error.kind === 'validate' || error.kind === 'deferred'
+            ? [
+                translateMessage(
+                  format,
+                  error.messageKey,
+                  error.params,
+                  error.paramsWithheld,
+                  () => 'GENERIC WITHHELD COPY',
+                ),
+              ]
+            : [],
+        )
+        .join('|');
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={ALTERNATE_SCHEMA}
+        initialValues={{ f_secret: 50, f_amount: 99 }}
+        access={[
+          { fieldId: 'f_secret', access: 'masked' },
+          { fieldId: 'f_amount', access: 'read_write' },
+        ]}
+        onMissingArgument={onMissingArgument}
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    expect(rendered).toBe('Amount exceeds a restricted limit.');
+    expect(onMissingArgument).not.toHaveBeenCalled();
   });
 });

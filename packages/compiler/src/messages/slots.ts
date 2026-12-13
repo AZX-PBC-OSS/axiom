@@ -61,13 +61,21 @@ export const MESSAGE_SLOTS: readonly MessageSlot[] = [
   // An option's availability states the sentence a reader sees when the code may not be chosen,
   // with its arguments in `unavailableParams`, so the slot binds them like a rule's message.
   { path: 'fields+.options.unavailableMessageKey', params: 'optional' },
+  // The parameter-free sentence an option states when its reason's arguments were withheld. It
+  // binds nothing, so a message in it may not interpolate anything.
+  { path: 'fields+.options.unavailableWithheldMessageKey', params: 'none' },
   { path: 'layout.children*.titleKey', params: 'optional' },
   { path: 'layout.children*.textKey', params: 'optional' },
   { path: 'layout.children*.descriptionKey', params: 'none' },
   { path: 'layout.children*.readouts.labelKey', params: 'none' },
   { path: 'rules.messageKey', params: 'optional' },
+  // The parameter-free sentences a rule, gate item or screen reason states when their message's
+  // arguments were withheld. Each binds nothing, so a message in one may not interpolate.
+  { path: 'rules.withheldMessageKey', params: 'none' },
   { path: 'rules.gate.items.messageKey', params: 'optional' },
+  { path: 'rules.gate.items.withheldMessageKey', params: 'none' },
   { path: 'rules.reasons.messageKey', params: 'optional' },
+  { path: 'rules.reasons.withheldMessageKey', params: 'none' },
   // An alternative's label names the alternative for a reader. It states no arguments of its own,
   // so a message that interpolates anything would render with a missing argument on every record.
   { path: 'rules.suggests.labelKey', params: 'none' },

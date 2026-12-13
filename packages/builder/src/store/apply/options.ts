@@ -132,7 +132,11 @@ export function buildSuggestions(
 type OptionAvailability = Partial<
   Pick<
     AuthoringOption,
-    'availableWhen' | 'unavailableMessageKey' | 'unavailableParams' | 'suggests'
+    | 'availableWhen'
+    | 'unavailableMessageKey'
+    | 'unavailableParams'
+    | 'unavailableWithheldMessageKey'
+    | 'suggests'
   >
 >;
 
@@ -182,6 +186,7 @@ export function setOptionAvailabilityIn(
   const claimed: string[] = [];
   let availability: OptionAvailability = {};
   if (spec !== null) {
+    if (spec.withheldMessageKey !== undefined) claimed.push(spec.withheldMessageKey);
     const keyCounts = namedMessageKeyCounts(document);
     const priorReasonKey = option.unavailableMessageKey;
     const reason = spec.reason;
@@ -218,6 +223,9 @@ export function setOptionAvailabilityIn(
       availableWhen: spec.availableWhen,
       ...(reasonKey === undefined ? {} : { unavailableMessageKey: reasonKey }),
       ...(spec.params === undefined ? {} : { unavailableParams: spec.params }),
+      ...(spec.withheldMessageKey === undefined
+        ? {}
+        : { unavailableWithheldMessageKey: spec.withheldMessageKey }),
       ...(built === undefined ? {} : { suggests: built.suggestions }),
     };
   }

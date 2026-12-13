@@ -159,6 +159,11 @@ export interface AuthoringGateItem {
   readonly expr: string;
   readonly messageKey: string;
   readonly params?: Readonly<Record<string, string>>;
+  /**
+   * The parameter-free sentence the item states when an argument of `messageKey` reads a
+   * withheld binding, `RULES-1.1.8`. It binds no arguments of its own.
+   */
+  readonly withheldMessageKey?: string;
 }
 
 /** A gate rule's own payload, `schema.v1.json` `rule` `gate`. */
@@ -175,6 +180,8 @@ export interface AuthoringScreenReason {
   readonly messageKey: string;
   readonly when: string;
   readonly params?: Readonly<Record<string, string>>;
+  /** The parameter-free sentence the reason states when its arguments were withheld. */
+  readonly withheldMessageKey?: string;
 }
 
 /**
@@ -244,6 +251,11 @@ export interface AuthoringRule {
   readonly targetFieldId?: string;
   readonly messageKey?: string;
   readonly params?: Readonly<Record<string, string>>;
+  /**
+   * The parameter-free sentence the rule states when an argument of `messageKey` reads a
+   * withheld binding, `RULES-1.1.8`. The runtime selects it into the result's `messageKey`.
+   */
+  readonly withheldMessageKey?: string;
   /** A screen rule's referral condition, `schema.v1.json` `rule` `referWhen`. */
   readonly referWhen?: string;
   /** A screen rule's declared reasons, in the order the report lists them. */

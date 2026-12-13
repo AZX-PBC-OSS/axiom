@@ -322,3 +322,205 @@ describe('withheld message rendering in controls, availability choices, and Erro
     expect(seen.some((entry) => entry.key === 'opt.vip.reason' && entry.paramsWithheld)).toBe(true);
   });
 });
+
+describe('an authored withheld alternate', () => {
+  const SCHEMA: CompiledSchema = {
+    schemaId: 'web_authored_withheld_alternate',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer', labelKey: 'l.secret' },
+      { fieldId: 'f_amount', primitive: 'integer', control: 'integer', labelKey: 'l.amount' },
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.plan',
+        options: [
+          { code: 'std', labelKey: 'opt.std' },
+          {
+            code: 'vip',
+            labelKey: 'opt.vip',
+            availableWhen: {
+              kind: 'compare',
+              op: '>=',
+              args: [
+                { kind: 'path', path: 'f_secret' },
+                { kind: 'literal', domain: 'integer', value: 100 },
+              ],
+            },
+            unavailableMessageKey: 'opt.vip.reason',
+            unavailableParams: { threshold: { kind: 'path', path: 'f_secret' } },
+            unavailableWithheldMessageKey: 'opt.vip.reason.withheld',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_limit',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.limit',
+        withheldMessageKey: 'validate.limit.withheld',
+        params: { limit: { kind: 'path', path: 'f_secret' } },
+        expr: {
+          kind: 'compare',
+          op: '<=',
+          args: [
+            { kind: 'path', path: 'f_amount' },
+            { kind: 'path', path: 'f_secret' },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'gate.plain',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_secret',
+              messageKey: 'gate.item',
+              withheldMessageKey: 'gate.item.withheld',
+              params: { secret: { kind: 'path', path: 'f_secret' } },
+              expr: {
+                kind: 'compare',
+                op: '<=',
+                args: [
+                  { kind: 'path', path: 'f_amount' },
+                  { kind: 'path', path: 'f_secret' },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'screen.hold',
+        withheldMessageKey: 'screen.hold.withheld',
+        params: { secret: { kind: 'path', path: 'f_secret' } },
+        expr: { kind: 'literal', domain: 'boolean', value: false },
+        reasons: [
+          {
+            code: 'SECRET_HIDDEN',
+            messageKey: 'screen.reason',
+            withheldMessageKey: 'screen.reason.withheld',
+            params: { secret: { kind: 'path', path: 'f_secret' } },
+            when: { kind: 'literal', domain: 'boolean', value: true },
+          },
+        ],
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_amount', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_plan', colSpan: 1 },
+        ],
+      },
+    ],
+    messages: {
+      'l.section': { en: message('Order') },
+      'l.secret': { en: message('Secret') },
+      'l.amount': { en: message('Amount') },
+      'l.plan': { en: message('Plan') },
+      'opt.std': { en: message('Standard') },
+      'opt.vip': { en: message('VIP') },
+      'opt.vip.reason': { en: messageWithArg('Requires ', 'threshold') },
+      'opt.vip.reason.withheld': { en: message('VIP needs a value this record does not show.') },
+      'validate.limit': { en: messageWithArg('Must not exceed ', 'limit') },
+      'validate.limit.withheld': { en: message('The amount exceeds a restricted limit.') },
+      'gate.plain': { en: message('The close-out check did not pass.') },
+      'gate.item': { en: messageWithArg('Blocked by ', 'secret') },
+      'gate.item.withheld': { en: message('The close-out check is restricted.') },
+      'screen.hold': { en: messageWithArg('On hold for ', 'secret') },
+      'screen.hold.withheld': { en: message('The record is on hold for a restricted value.') },
+      'screen.reason': { en: messageWithArg('Restricted ', 'secret') },
+      'screen.reason.withheld': { en: message('A restricted value needs review.') },
+    },
+  };
+
+  it('renders the authored sentence ahead of onMissingArgument and the generic copy', () => {
+    let handle: FormHandle | undefined;
+    const seen: string[] = [];
+    const onMissingArgument: MissingMessageArgumentHandler = (details) => {
+      seen.push(details.key);
+      return 'HOST FALLBACK';
+    };
+
+    render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{ f_amount: 50, f_plan: 'vip' }}
+        access={[
+          { fieldId: 'f_secret', access: 'write_only' },
+          { fieldId: 'f_amount', access: 'read_write' },
+          { fieldId: 'f_plan', access: 'read_write' },
+        ]}
+        showErrors="always"
+        onMissingArgument={onMissingArgument}
+        idPrefix="alternate"
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <AuthoredAlternateHarness
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+    // The write-only value exists for evaluation, so the rule, gate and reason arguments are
+    // withheld while the option's condition still decides.
+    act(() => {
+      handle?.setValue('f_secret', 10);
+    });
+
+    const amountError = document.getElementById('alternate-f_amount@error');
+    expect(amountError?.textContent).toBe('The amount exceeds a restricted limit.');
+    const optionReason = document.querySelector('[data-option-reason]');
+    expect(optionReason?.textContent).toBe('VIP needs a value this record does not show.');
+
+    const summary = screen.getByRole('alert').textContent ?? '';
+    expect(summary).toContain('The close-out check is restricted.');
+    expect(summary).toContain('The record is on hold for a restricted value.');
+    expect(summary).toContain('A restricted value needs review.');
+    expect(summary).not.toContain('HOST FALLBACK');
+    expect(summary).not.toContain(formCopy('en').withheldMessage());
+    expect(seen).toEqual([]);
+  });
+});
+
+function AuthoredAlternateHarness({
+  onHandle,
+}: {
+  readonly onHandle: (handle: FormHandle) => void;
+}): ReactElement {
+  const translate = useFormatMessage('en');
+  onHandle(useForm());
+  return (
+    <>
+      <ErrorSummary translate={translate} />
+      <RenderedForm translate={translate} locale="en" />
+    </>
+  );
+}

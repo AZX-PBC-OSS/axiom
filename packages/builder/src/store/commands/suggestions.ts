@@ -16,6 +16,7 @@ import {
   readExpressionSource,
   readIdentifier,
   readLiteral,
+  readMessageKey,
   readMessageKeyValue,
   readParams,
   readRecord,
@@ -268,7 +269,12 @@ export function readOptionAvailability(
 ): OptionAvailabilitySpec | undefined {
   const record = readRecord(draftIn, value, path, 'an option availability');
   if (record === undefined) return undefined;
-  onlyMembers(draftIn, record, ['availableWhen', 'reason', 'params', 'suggests'], path);
+  onlyMembers(
+    draftIn,
+    record,
+    ['availableWhen', 'reason', 'params', 'withheldMessageKey', 'suggests'],
+    path,
+  );
   const availableWhen = readExpressionSource(
     draftIn,
     record['availableWhen'],
@@ -277,6 +283,7 @@ export function readOptionAvailability(
   );
   const reason = readAuthoredMessage(draftIn, record, 'reason', path);
   const params = readParams(draftIn, record, path);
+  const withheldMessageKey = readMessageKey(draftIn, record, 'withheldMessageKey', path);
   // Arguments fill one sentence, so an availability that states them states the sentence too,
   // whether written here or filed under a key a translator fills. The refusal is at the authored
   // member, beside the text it is missing.
@@ -287,12 +294,25 @@ export function readOptionAvailability(
       '`params` states arguments for the sentence an unavailable option shows, so the availability also states that sentence: `reason`, holding its `text` or the `key` it is filed under',
     );
   }
+  // The withheld alternate replaces the reason's sentence when its arguments were withheld, so
+  // the availability must also state that sentence and the non-empty arguments it replaces.
+  if (
+    withheldMessageKey !== undefined &&
+    (reason === undefined || params === undefined || Object.keys(params).length === 0)
+  ) {
+    return fail(
+      draftIn,
+      `${path}.withheldMessageKey`,
+      '`withheldMessageKey` replaces the sentence and arguments an unavailable option shows when they are withheld, so the availability also states `reason` and its `params`',
+    );
+  }
   const suggests = readSuggestionList(draftIn, record, 'suggests', path);
   if (availableWhen === undefined || draftIn.refusal !== undefined) return undefined;
   return {
     availableWhen,
     ...(reason === undefined ? {} : { reason }),
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     ...(suggests === undefined ? {} : { suggests }),
   };
 }

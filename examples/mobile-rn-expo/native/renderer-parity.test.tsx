@@ -992,3 +992,195 @@ describe('field.maySign gate in SignatureEntry and mergeDefined slot composition
     expect(screen.getByTestId('outer-section-slot')).toBeDefined();
   });
 });
+
+describe('an authored withheld alternate on a device', () => {
+  const ALTERNATE_SCHEMA = compileDocument({
+    schemaId: 's_authored_withheld_native',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_secret', primitive: 'integer', control: 'integer', labelKey: 'l.secret' },
+      { fieldId: 'f_amount', primitive: 'integer', control: 'integer', labelKey: 'l.amount' },
+      {
+        fieldId: 'f_plan',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.plan',
+        options: [
+          { code: 'std', labelKey: 'o.std' },
+          {
+            code: 'vip',
+            labelKey: 'o.vip',
+            availableWhen: 'f_secret >= 100',
+            unavailableMessageKey: 'm.vip_reason',
+            unavailableParams: { threshold: 'f_secret' },
+            unavailableWithheldMessageKey: 'm.vip_reason_withheld',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_limit',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'm.limit',
+        params: { limit: 'f_secret' },
+        withheldMessageKey: 'm.limit_withheld',
+        expr: 'f_amount <= f_secret',
+      },
+      {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'm.gate',
+        expr: 'true',
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_secret',
+              messageKey: 'm.item',
+              params: { secret: 'f_secret' },
+              withheldMessageKey: 'm.item_withheld',
+              expr: 'f_amount <= f_secret',
+            },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_screen',
+        kind: 'screen',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'm.screen',
+        params: { secret: 'f_secret' },
+        withheldMessageKey: 'm.screen_withheld',
+        expr: 'false',
+        reasons: [
+          {
+            code: 'SECRET_HIDDEN',
+            messageKey: 'm.reason',
+            params: { secret: 'f_secret' },
+            withheldMessageKey: 'm.reason_withheld',
+            when: 'true',
+          },
+        ],
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_secret', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_amount', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_plan', colSpan: 1 },
+        ],
+      },
+    ],
+    messages: {
+      'l.section': { en: 'Order' },
+      'l.secret': { en: 'Secret' },
+      'l.amount': { en: 'Amount' },
+      'l.plan': { en: 'Plan' },
+      'o.std': { en: 'Standard' },
+      'o.vip': { en: 'VIP' },
+      'm.vip_reason': { en: 'VIP needs {threshold}.' },
+      'm.vip_reason_withheld': { en: 'VIP needs a value this record does not show.' },
+      'm.limit': { en: 'Amount must not exceed {limit}.' },
+      'm.limit_withheld': { en: 'The amount exceeds a restricted limit.' },
+      'm.gate': { en: 'The gate did not pass.' },
+      'm.item': { en: 'Blocked by {secret}.' },
+      'm.item_withheld': { en: 'The close-out check is restricted.' },
+      'm.screen': { en: 'On hold for {secret}.' },
+      'm.screen_withheld': { en: 'The record is on hold for a restricted value.' },
+      'm.reason': { en: 'Restricted {secret}.' },
+      'm.reason_withheld': { en: 'A restricted value needs review.' },
+    },
+    primaryGateId: 'r_gate',
+    primaryScreenId: 'r_screen',
+  });
+
+  function AlternateHarness({
+    onMissingArgument,
+  }: {
+    readonly onMissingArgument: (details: {
+      readonly key: string;
+      readonly argumentName: string;
+      readonly locale: string;
+      readonly paramsWithheld: boolean;
+    }) => string | undefined;
+  }): ReactElement {
+    return (
+      <LocaleContext.Provider value="en">
+        <FormProvider
+          compiled={ALTERNATE_SCHEMA}
+          initialValues={{ f_amount: 50, f_plan: 'vip' }}
+          access={[
+            { fieldId: 'f_secret', access: 'write_only' },
+            { fieldId: 'f_amount', access: 'read_write' },
+            { fieldId: 'f_plan', access: 'read_write' },
+          ]}
+          idPrefix="alternate-native"
+          idFactory={seededIdFactory('alternate-native')}
+          showErrors="always"
+          onMissingArgument={onMissingArgument}
+        >
+          <AlternateBody />
+        </FormProvider>
+      </LocaleContext.Provider>
+    );
+  }
+
+  function AlternateBody(): ReactElement {
+    const translate = useFormatMessage('en');
+    return (
+      <>
+        <ErrorSummary translate={translate} />
+        <RenderedForm translate={translate} locale="en" />
+      </>
+    );
+  }
+
+  it('renders each authored sentence ahead of onMissingArgument and hostCopy.withheldMessage', () => {
+    const seen: string[] = [];
+    render(
+      <AlternateHarness
+        onMissingArgument={(details) => {
+          seen.push(details.key);
+          return 'Host custom notice';
+        }}
+      />,
+    );
+
+    const secretInput = document.querySelector('[data-testid="control:f_secret:"] input');
+    if (!(secretInput instanceof HTMLInputElement)) throw new Error('expected the secret input');
+    fireEvent.change(secretInput, { target: { value: '10' } });
+    fireEvent.blur(secretInput);
+
+    const amount = screen.getByTestId('control:f_amount:');
+    expect(amount.textContent).toContain('The amount exceeds a restricted limit.');
+    expect(amount.textContent).not.toContain('Host custom notice');
+
+    const plan = screen.getByTestId('control:f_plan:');
+    expect(plan.textContent).toContain('VIP needs a value this record does not show.');
+
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('The close-out check is restricted.');
+    expect(alert).toContain('The record is on hold for a restricted value.');
+    expect(alert).toContain('A restricted value needs review.');
+    expect(alert).not.toContain('Host custom notice');
+    expect(alert).not.toContain(hostCopy('en').withheldMessage());
+    expect(seen).toEqual([]);
+  });
+});

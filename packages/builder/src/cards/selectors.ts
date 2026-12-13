@@ -81,9 +81,13 @@ function messageKeysOf(field: AuthoringField, trail: readonly string[]): readonl
   ];
   for (const option of field.options ?? []) {
     // An option is named by the key it states and by the key its code derives; both spellings
-    // resolve to the same card. Its availability reason and alternatives belong there too.
+    // resolve to the same card. Its availability reason, the parameter-free sentence it states
+    // when that reason's arguments are withheld, and its alternatives belong there too.
     keys.push(option.labelKey, optionMessageKey(trail, option.code));
     if (option.unavailableMessageKey !== undefined) keys.push(option.unavailableMessageKey);
+    if (option.unavailableWithheldMessageKey !== undefined) {
+      keys.push(option.unavailableWithheldMessageKey);
+    }
     for (const suggestion of option.suggests ?? []) keys.push(suggestion.labelKey);
   }
   return keys.filter((key) => key !== '');
@@ -114,13 +118,16 @@ function cardIndexOf(document: AuthoringDocument): CardIndex {
       if (!cardOfMessage.has(key)) cardOfMessage.set(key, outer);
     }
   }
-  // A rule's own and alternatives' messages are its card's too: the card their diagnostics and
-  // translation gaps are placed on.
+  // A rule's own messages, its gate items', its screen reasons' and every withheld alternate are
+  // its card's too: the card their diagnostics and translation gaps are placed on.
   for (const rule of document.rules ?? []) {
     const owner = cardOfFieldId.get(rule.fieldId ?? rule.targetFieldId ?? '');
     if (owner === undefined) continue;
     const keys = [
       rule.messageKey,
+      rule.withheldMessageKey,
+      ...(rule.gate?.items ?? []).flatMap((item) => [item.messageKey, item.withheldMessageKey]),
+      ...(rule.reasons ?? []).flatMap((reason) => [reason.messageKey, reason.withheldMessageKey]),
       ...(rule.suggests ?? []).map((suggestion) => suggestion.labelKey),
     ];
     for (const key of keys) {

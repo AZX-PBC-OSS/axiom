@@ -126,6 +126,30 @@ export function paramsMembers(evaluated: ParamsEvaluation): {
   }
 }
 
+/**
+ * The message key one result states, after the withheld alternate is weighed.
+ *
+ * A rule, gate item, screen reason or declared option may author a parameter-free alternate
+ * beside its message (`RULES-1.1.8`). The alternate replaces the primary key strictly when the
+ * argument list is withheld: that is the one case a reader cannot render the primary sentence,
+ * because its arguments are absent rather than merely unset. Every other outcome keeps the
+ * primary key, including a payload dropped by a missing input or an engine refusal, so an
+ * authored alternate never speaks in place of a sentence it was not written for.
+ *
+ * The result keeps `paramsWithheld: true` and omits `params`; only the key changes. A consumer
+ * therefore requests no `onMissingArgument` fallback for an authored alternate, and the generic
+ * withheld copy remains the answer only where the author declared no alternate.
+ */
+export function resolvedMessageKey(
+  messageKey: string | undefined,
+  withheldMessageKey: string | undefined,
+  params: ParamsEvaluation,
+): string | undefined {
+  return params.kind === 'withheld' && withheldMessageKey !== undefined
+    ? withheldMessageKey
+    : messageKey;
+}
+
 /** The result fields every rule outcome carries. */
 export function baseResult(
   state: EvaluationState,
@@ -135,6 +159,7 @@ export function baseResult(
   params: ParamsEvaluation,
 ): RuleResult {
   const rowKey = statedRowKey(state);
+  const messageKey = resolvedMessageKey(rule.messageKey, rule.withheldMessageKey, params);
   return {
     ruleId: rule.ruleId,
     ruleHash: ruleHashOf(state, rule),
@@ -143,7 +168,7 @@ export function baseResult(
     severity,
     evaluateOn: rule.evaluateOn,
     status,
-    ...(rule.messageKey === undefined ? {} : { messageKey: rule.messageKey }),
+    ...(messageKey === undefined ? {} : { messageKey }),
     ...paramsMembers(params),
     ...(rowKey === undefined ? {} : { rowKey }),
   };

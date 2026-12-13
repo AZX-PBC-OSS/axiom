@@ -229,6 +229,8 @@ describe('the field cards', () => {
         expression: { mode: 'advanced', source: 'f_measure > 0' },
         severity: 'block',
         message: 'Must be positive',
+        params: { limit: 'f_measure' },
+        withheldMessageKey: 'rule.r_positive.withheld',
       },
     });
 
@@ -237,7 +239,45 @@ describe('the field cards', () => {
     expect(owners.get('field.f_measure')).toBe('f_measure');
     expect(owners.get('field.f_note')).toBe('f_note');
     expect(owners.get('rule.r_positive')).toBe('f_measure');
+    expect(owners.get('rule.r_positive.withheld')).toBe('f_measure');
     expect(owners.get('form.title')).toBeUndefined();
+  });
+
+  it('places an option’s withheld alternate on the card that declares the option', () => {
+    const document: AuthoringDocument = {
+      schemaId: 'option_withheld_card',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      layout: [],
+      fields: [
+        {
+          fieldId: 'f_plan',
+          primitive: 'string',
+          control: 'select',
+          labelKey: 'field.f_plan',
+          options: [
+            {
+              code: 'vip',
+              labelKey: 'option.f_plan.vip',
+              availableWhen: 'true',
+              unavailableMessageKey: 'option.f_plan.vip.unavailable',
+              unavailableParams: { limit: 'f_plan' },
+              unavailableWithheldMessageKey: 'option.f_plan.vip.withheld',
+            },
+          ],
+        },
+      ],
+      messages: {
+        'field.f_plan': { en: 'Plan' },
+        'option.f_plan.vip': { en: 'VIP' },
+        'option.f_plan.vip.unavailable': { en: 'Not available' },
+        'option.f_plan.vip.withheld': { en: 'Not available' },
+      },
+    };
+
+    expect(messageCardFieldIds(document).get('option.f_plan.vip.withheld')).toBe('f_plan');
   });
 
   it('places a locale gap on the card whose label is missing it', () => {

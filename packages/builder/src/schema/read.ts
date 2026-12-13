@@ -337,6 +337,7 @@ function fieldOption(value: unknown, path: string): Read<AuthoringOption> {
   }
   const deprecated = source['deprecated'];
   const unavailableMessageKey = optionalText(source, 'unavailableMessageKey');
+  const unavailableWithheldMessageKey = optionalText(source, 'unavailableWithheldMessageKey');
   return {
     ok: true,
     value: {
@@ -345,6 +346,7 @@ function fieldOption(value: unknown, path: string): Read<AuthoringOption> {
       ...(deprecated === undefined ? {} : { deprecated: booleanMember(source, 'deprecated') }),
       ...(availableWhen === undefined ? {} : { availableWhen: availableWhen.value }),
       ...(unavailableMessageKey === undefined ? {} : { unavailableMessageKey }),
+      ...(unavailableWithheldMessageKey === undefined ? {} : { unavailableWithheldMessageKey }),
       ...(unavailableParams === undefined ? {} : { unavailableParams: unavailableParams.value }),
       ...(suggests.length === 0 ? {} : { suggests }),
     },
@@ -693,6 +695,7 @@ function gateItem(value: unknown, path: string): Read<AuthoringGateItem> {
   const params = source['params'];
   const readParams = params === undefined ? undefined : expressionParams(params, `${path}.params`);
   if (readParams !== undefined && !readParams.ok) return readParams;
+  const withheldMessageKey = optionalText(source, 'withheldMessageKey');
   return {
     ok: true,
     value: {
@@ -700,6 +703,7 @@ function gateItem(value: unknown, path: string): Read<AuthoringGateItem> {
       expr: expr.value,
       messageKey: text(source, 'messageKey'),
       ...(readParams === undefined ? {} : { params: readParams.value }),
+      ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     },
   };
 }
@@ -737,6 +741,7 @@ function screenReason(value: unknown, path: string): Read<AuthoringScreenReason>
   const params = source['params'];
   const readParams = params === undefined ? undefined : expressionParams(params, `${path}.params`);
   if (readParams !== undefined && !readParams.ok) return readParams;
+  const withheldMessageKey = optionalText(source, 'withheldMessageKey');
   return {
     ok: true,
     value: {
@@ -744,6 +749,7 @@ function screenReason(value: unknown, path: string): Read<AuthoringScreenReason>
       messageKey: text(source, 'messageKey'),
       when: when.value,
       ...(readParams === undefined ? {} : { params: readParams.value }),
+      ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     },
   };
 }
@@ -780,6 +786,7 @@ function authoringRule(value: unknown, path: string): Read<AuthoringRule> {
   const fieldId = optionalText(source, 'fieldId');
   const targetFieldId = optionalText(source, 'targetFieldId');
   const messageKey = optionalText(source, 'messageKey');
+  const withheldMessageKey = optionalText(source, 'withheldMessageKey');
   const overrideFieldId = optionalText(source, 'overrideFieldId');
   const suggests: AuthoringSuggestion[] = [];
   for (const [index, entry] of members(source, 'suggests').entries()) {
@@ -804,6 +811,7 @@ function authoringRule(value: unknown, path: string): Read<AuthoringRule> {
       ...(targetFieldId === undefined ? {} : { targetFieldId }),
       ...(messageKey === undefined ? {} : { messageKey }),
       ...(readParams === undefined ? {} : { params: readParams.value }),
+      ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
       ...(readRefer === undefined ? {} : { referWhen: readRefer.value }),
       ...(reasons.length === 0 ? {} : { reasons }),
       ...(overrideFieldId === undefined ? {} : { overrideFieldId }),

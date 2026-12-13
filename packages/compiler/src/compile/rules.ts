@@ -154,6 +154,7 @@ export function compileRule(
       if (!isRecord(item)) return [];
       const itemId = textAt(item, 'itemId');
       const messageKey = textAt(item, 'messageKey');
+      const withheldMessageKey = textAt(item, 'withheldMessageKey');
       const compiledExpr = compileExpressionSlot(
         compilation,
         item['expr'],
@@ -175,6 +176,12 @@ export function compileRule(
           messageKey,
           expr: compiledExpr.node,
           ...(Object.keys(itemParams.nodes).length === 0 ? {} : { params: itemParams.nodes }),
+          // The alternate stands only when the item also states the arguments it replaces: an
+          // item whose every argument failed to compile already has its refusal, so adding one
+          // for a missing replacement would report the same defect twice.
+          ...(withheldMessageKey === undefined || Object.keys(itemParams.nodes).length === 0
+            ? {}
+            : { withheldMessageKey }),
         },
       ];
     });
@@ -214,6 +221,7 @@ export function compileRule(
     if (!isRecord(reason)) return [];
     const code = textAt(reason, 'code');
     const messageKey = textAt(reason, 'messageKey');
+    const withheldMessageKey = textAt(reason, 'withheldMessageKey');
     const reasonAt = `${at}.reasons[${String(reasonIndex)}]`;
     const compiledWhen = compileExpressionSlot(
       compilation,
@@ -237,6 +245,9 @@ export function compileRule(
         messageKey,
         when: compiledWhen.node,
         ...(Object.keys(reasonParams.nodes).length === 0 ? {} : { params: reasonParams.nodes }),
+        ...(withheldMessageKey === undefined || Object.keys(reasonParams.nodes).length === 0
+          ? {}
+          : { withheldMessageKey }),
       },
     ];
   });
@@ -244,6 +255,7 @@ export function compileRule(
   const testCases = rule['testCases'];
   const severity = textAt(rule, 'severity');
   const messageKey = textAt(rule, 'messageKey');
+  const withheldMessageKey = textAt(rule, 'withheldMessageKey');
   const overrideFieldId = textAt(rule, 'overrideFieldId');
   // Author-facing documentation travels with the compiled rule unchanged: it is not a decision,
   // so it stays out of the behaviour identity, but a shipped artifact remains self-describing.
@@ -265,6 +277,9 @@ export function compileRule(
     ...(fieldIds.length === 0 ? {} : { fieldIds }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(Object.keys(params.nodes).length === 0 ? {} : { params: params.nodes }),
+    ...(withheldMessageKey === undefined || Object.keys(params.nodes).length === 0
+      ? {}
+      : { withheldMessageKey }),
     ...(suggestions.suggestions === undefined ? {} : { suggests: suggestions.suggestions }),
     ...(referWhen === undefined ? {} : { referWhen }),
     ...(reasons.length === 0 ? {} : { reasons }),

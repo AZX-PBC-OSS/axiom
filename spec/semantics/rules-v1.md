@@ -81,6 +81,15 @@ reports without withheld arguments keep identical canonical bytes and `reportHas
 argument is therefore never a value the report's own restricted reader would refuse
 (`CANON-3.1.5`, `ACCESS-1.3.4`).
 
+A rule, gate item or screen reason MAY also declare `withheldMessageKey`, and a declared option MAY
+declare `unavailableWithheldMessageKey`, as the parameter-free sentence a reader sees in place of
+the primary message. The runtime MUST select it into the message key of the result or availability
+answer strictly when the argument list is withheld, and MUST keep `paramsWithheld: true` while
+omitting `params`. On every other outcome the primary key stands. An alternate binds no arguments,
+so it MUST resolve to a declared message and MUST NOT interpolate anything. A result or
+availability answer that names an authored alternate renders it directly, so no host
+missing-argument fallback is consulted for it.
+
 [RULES-1.1.9] `no_blocking(kind)` reads every block rule of that kind other than the rule asking the
 question, so a `warn` or `info` rule of the same kind may `FAIL` without making it `false`. It is a
 folding query, not a filter: a `block` rule that is `UNKNOWN` or `DEFERRED` makes it `false`, because
@@ -257,7 +266,10 @@ left to the rules that do block — exactly the answer `no_blocking("gate")` giv
 (`RULES-2.1.9`).
 
 [RULES-2.1.3] A `screen` rule returns a five-state `ScreenOutcome` (`SCREEN_PASS`, `SCREEN_FAIL`,
-`SCREEN_REFER`, `UNKNOWN`, `DEFERRED`) plus structured `reasons[]`. `SCREEN_REFER` is produced when the
+`SCREEN_REFER`, `UNKNOWN`, `DEFERRED`) plus structured `reasons[]`. An authored reason is
+`{ code, messageKey, params?, withheldMessageKey?, when }`; its `withheldMessageKey` replaces
+`messageKey` when the reason's arguments are withheld, exactly as a rule's alternate does
+(`RULES-1.1.8`). `SCREEN_REFER` is produced when the
 rule's `referWhen` expression is `true` and models "needs manual review" as distinct from binary pass
 or fail. `SCREEN_REFER` never masks `UNKNOWN` or `DEFERRED`.
 
@@ -275,8 +287,9 @@ promoted to a pass. `SCREEN_FAIL` and `SCREEN_REFER` both report rule status `FA
 decision rather than a pass; `UNKNOWN` and `DEFERRED` report their own status.
 
 A reason is one of two origins, and the reason list is the only place both appear. An **authored**
-reason is declared by the rule as `{ code, messageKey, params?, when }` and is a value the artifact
-stores: it is reported when its own `when` condition decides `true`, in declaration order, and an
+reason is declared by the rule as
+`{ code, messageKey, params?, withheldMessageKey?, when }` and is a value the artifact stores: it
+is reported when its own `when` condition decides `true`, in declaration order, and an
 undecided condition states nothing. An **engine** reason is derived from the diagnostics the
 evaluation recorded while deciding the screen, and is never stored a second time. Every engine reason
 therefore corresponds to a diagnostic in the report with the same `code`; a cause the engine reports
@@ -658,7 +671,10 @@ every member participates unless it is named as presentation: `layout`, `message
 and `note`, the root `primaryGateId`/`primaryScreenId` designation, the `producerVersion` release
 stamp and the
 `target` packaging tier. A gate's `activeWhen` and a screen's declared
-`reasons` are rule members, so they are behaviour and travel in that rule's `ruleHash`. A declaration
+`reasons` are rule members, so they are behaviour and travel in that rule's `ruleHash`. The
+withheld alternate a rule, gate item, screen reason or declared option states is behaviour too: it
+changes the sentence a result or an availability answer names, so it travels in `behaviorHash`
+and, for a rule owner, in that rule's `ruleHash`. A declaration
 list of fields is stated in `fieldId` order, and a `visible` or `enabled` rule's `fieldIds` takes part
 in that form in code-point order (`RULES-1.1.4`), so listing the same targets in another order leaves
 the hash unchanged. Layout, labels, message text and the designation are excluded, so relabelling a
@@ -756,7 +772,9 @@ option suggestion is not a rule result: it travels on the blocker that states th
 
 [RULES-7.1.1] A declared option MAY state `availableWhen`, the condition under which its code may be
 chosen, together with `unavailableMessageKey` and optional `unavailableParams` stating why it may not.
-The condition is an Expr v1 boolean evaluated in the scope of the field that declares the option,
+It MAY also state `unavailableWithheldMessageKey`, the parameter-free sentence selected in place of
+`unavailableMessageKey` when the reason's arguments are withheld (`RULES-1.1.8`). The condition is
+an Expr v1 boolean evaluated in the scope of the field that declares the option,
 against the record as it is.
 
 Availability has three states. An option is available when its condition decides true, unavailable

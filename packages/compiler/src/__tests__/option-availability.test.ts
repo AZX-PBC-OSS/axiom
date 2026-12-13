@@ -29,6 +29,7 @@ const AVAILABILITY_MEMBERS: ReadonlySet<string> = new Set([
   'availableWhen',
   'unavailableMessageKey',
   'unavailableParams',
+  'unavailableWithheldMessageKey',
   'suggests',
 ]);
 
@@ -38,6 +39,9 @@ const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'msg.ram.r64': { en: '64 GB' },
   'msg.ram.r128': { en: '128 GB' },
   'msg.ram.reason': { en: '128 GB needs a 40-core processor; the record holds {cores} cores.' },
+  'msg.ram.reason.withheld': {
+    en: '128 GB needs a processor whose detail this record does not show.',
+  },
   'msg.speed.fast': { en: 'Fast' },
   'msg.speed.slow': { en: 'Slow' },
   'msg.gift.yes': { en: 'Include a gift' },
@@ -399,6 +403,16 @@ describe('a declared option’s availability', () => {
     expect(optionOf(schema, 'f_ram', 'r64')).toEqual({ code: 'r64', labelKey: 'msg.ram.r64' });
   });
 
+  it('compiles the parameter-free sentence it states when the reason’s arguments are withheld', () => {
+    const board = withOption(baseDocument(), 'f_ram', 'r128', {
+      unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
+    });
+    const option = optionOf(compiledOf(board), 'f_ram', 'r128');
+    expect(option.unavailableMessageKey).toBe('msg.ram.reason');
+    expect(option.unavailableWithheldMessageKey).toBe('msg.ram.reason.withheld');
+    expect(print(option.unavailableParams?.['cores'])).toBe('f_cores');
+  });
+
   it('recompiles to an identical artifact after the printer writes the conditions back', () => {
     const document = baseDocument();
     const schema = compiledOf(document);
@@ -755,8 +769,9 @@ describe('an option’s alternatives', () => {
 describe('an availability member and the condition it belongs to', () => {
   const OPTION_PATH = '$.fields[2].options[1]';
 
-  it('accepts all four members together', () => {
+  it('accepts every availability member together', () => {
     const board = withOption(baseDocument(), 'f_ram', 'r128', {
+      unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
       suggests: [
         {
           labelKey: 'msg.alt.ram',
@@ -768,6 +783,7 @@ describe('an availability member and the condition it belongs to', () => {
     expect(print(option.availableWhen)).toBe('f_cpu == "c40"');
     expect(option.unavailableMessageKey).toBe('msg.ram.reason');
     expect(print(option.unavailableParams?.['cores'])).toBe('f_cores');
+    expect(option.unavailableWithheldMessageKey).toBe('msg.ram.reason.withheld');
     expect(option.suggests).toHaveLength(1);
   });
 
@@ -826,6 +842,46 @@ describe('an availability member and the condition it belongs to', () => {
     expect(diagnostic.path).toBe(OPTION_PATH);
     expect(diagnostic.detail).toContain('`unavailableParams`');
     expect(diagnostic.detail).toContain('`unavailableMessageKey`');
+  });
+
+  it('refuses an alternate that interpolates an argument it does not bind', () => {
+    const board = withOption(baseDocument(), 'f_ram', 'r128', {
+      unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
+    });
+    board['messages'] = {
+      ...(board['messages'] as Record<string, unknown>),
+      'msg.ram.reason.withheld': { en: 'Withheld at {cores} cores.' },
+    };
+    const diagnostic = refusal(board);
+    expect(diagnostic.code).toBe('MESSAGE_BINDING');
+    expect(diagnostic.path).toBe(`${OPTION_PATH}.unavailableWithheldMessageKey`);
+    expect(diagnostic.detail).toContain('declares no `params`');
+  });
+
+  it('refuses an alternate with no arguments to replace', () => {
+    const diagnostic = refusal(
+      withOption(baseDocument(), 'f_ram', 'r128', {
+        unavailableParams: undefined,
+        unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
+      }),
+    );
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe(OPTION_PATH);
+    expect(diagnostic.keyword).toBe('dependentRequired');
+    expect(diagnostic.detail).toContain('`unavailableWithheldMessageKey`');
+    expect(diagnostic.detail).toContain('`unavailableParams`');
+  });
+
+  it('refuses an alternate beside an empty argument block', () => {
+    const diagnostic = refusal(
+      withOption(baseDocument(), 'f_ram', 'r128', {
+        unavailableParams: {},
+        unavailableWithheldMessageKey: 'msg.ram.reason.withheld',
+      }),
+    );
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe(`${OPTION_PATH}.unavailableParams`);
+    expect(diagnostic.keyword).toBe('minProperties');
   });
 
   it('refuses alternatives that no condition makes reachable', () => {

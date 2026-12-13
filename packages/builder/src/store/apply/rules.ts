@@ -91,6 +91,7 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
 
   const minted: MintedMessage[] = [];
   const textless: string[] = [];
+  const withheldClaims: string[] = [];
   // The rule's own slot: the author's when they named one, otherwise the key literal text is
   // minted under. A rule that states neither member stays keyless unless its kind needs a
   // message, which the command parse has already refused.
@@ -100,6 +101,10 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
     if (spec.message === undefined) textless.push(messageKey);
     else minted.push([messageKey, spec.message]);
   }
+  // The withheld alternate is key-only: nothing is written, but the key is a claim like any other
+  // slot's. It replaces the arguments above when they are withheld, so the command parse already
+  // refused it unless the rule states that message and a non-empty `params` block.
+  if (spec.withheldMessageKey !== undefined) withheldClaims.push(spec.withheldMessageKey);
 
   let gate: AuthoringGate | undefined;
   if (spec.gate !== undefined) {
@@ -110,11 +115,15 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
       const itemKey = item.messageKey ?? gateItemMessageKey(spec.ruleId, item.itemId);
       if (item.message === undefined) textless.push(itemKey);
       else minted.push([itemKey, item.message]);
+      if (item.withheldMessageKey !== undefined) withheldClaims.push(item.withheldMessageKey);
       items.push({
         itemId: item.itemId,
         expr: itemSource.source,
         messageKey: itemKey,
         ...(item.params === undefined ? {} : { params: item.params }),
+        ...(item.withheldMessageKey === undefined
+          ? {}
+          : { withheldMessageKey: item.withheldMessageKey }),
       });
     }
     const activeWhen =
@@ -144,11 +153,15 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
     if (!when.ok) return when;
     const reasonKey = screenReasonMessageKey(spec.ruleId, reason.code);
     minted.push([reasonKey, reason.message]);
+    if (reason.withheldMessageKey !== undefined) withheldClaims.push(reason.withheldMessageKey);
     reasons.push({
       code: reason.code,
       messageKey: reasonKey,
       when: when.source,
       ...(reason.params === undefined ? {} : { params: reason.params }),
+      ...(reason.withheldMessageKey === undefined
+        ? {}
+        : { withheldMessageKey: reason.withheldMessageKey }),
     });
   }
 
@@ -162,14 +175,34 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
     if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.rules');
     textless.push(...builtSuggestions.claimed);
   }
+  // Key-only primaries may deliberately share one sentence, as a gate rule and its item do. An
+  // alternate is different: it must not borrow any sibling slot's key, including another
+  // alternate's, because its params-less sentence is selected independently of that sibling.
+  const mintedKeys = new Set(minted.map(([key]) => key));
+  const textlessKeys = new Set(textless);
+  const seenWithheld = new Set<string>();
+  let withheldCollision: string | undefined;
+  for (const key of withheldClaims) {
+    if (mintedKeys.has(key) || textlessKeys.has(key) || seenWithheld.has(key)) {
+      withheldCollision = key;
+      break;
+    }
+    seenWithheld.add(key);
+  }
+  if (withheldCollision !== undefined) {
+    return refuseCollision({ key: withheldCollision, scope: 'command' }, '$.rules');
+  }
 
   const collision = collidingKey(document, minted);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
   // A key-only slot has no minted entry for the collision check above. Its name is still a claim:
   // adopting another member's slot would show that member's sentence here and let an edit rewrite it.
-  if (textless.length > 0) {
+  const keyOnlyClaims = [...textless, ...withheldClaims];
+  if (keyOnlyClaims.length > 0) {
     const owned = namedMessageKeys(document);
-    const adopted = textless.find((key) => Object.hasOwn(document.messages, key) || owned.has(key));
+    const adopted = keyOnlyClaims.find(
+      (key) => Object.hasOwn(document.messages, key) || owned.has(key),
+    );
     if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted, '$.rules');
   }
   // A validate rule defaults to `block`: the metaschema requires it to state a severity, and a
@@ -188,6 +221,9 @@ export function addRuleToDocument(document: AuthoringDocument, rule: AddRuleComm
     ...(spec.targetFieldId === undefined ? {} : { targetFieldId: spec.targetFieldId }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(spec.params === undefined ? {} : { params: spec.params }),
+    ...(spec.withheldMessageKey === undefined
+      ? {}
+      : { withheldMessageKey: spec.withheldMessageKey }),
     ...(referWhen === undefined || !referWhen.ok ? {} : { referWhen: referWhen.source }),
     ...(reasons.length === 0 ? {} : { reasons }),
     ...(spec.overrideFieldId === undefined ? {} : { overrideFieldId: spec.overrideFieldId }),
@@ -407,6 +443,9 @@ function buildGate(
       expr: itemSource.source,
       messageKey: itemKey,
       ...(item.params === undefined ? {} : { params: item.params }),
+      ...(item.withheldMessageKey === undefined
+        ? {}
+        : { withheldMessageKey: item.withheldMessageKey }),
     });
   }
   let activeWhenSource: string | undefined;
@@ -522,6 +561,24 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
   if (!expr.ok) return expr;
 
   const written: MintedMessage[] = [];
+  const claimedWithheld: string[] = [];
+  const retainedWithheld = new Set<string>();
+  const withheldMessageKey = editedMember(rule.withheldMessageKey, spec.withheldMessageKey);
+  if (
+    rule.withheldMessageKey !== undefined &&
+    (spec.withheldMessageKey === undefined || spec.withheldMessageKey === rule.withheldMessageKey)
+  ) {
+    // Restating the same key leaves the slot retained too: another slot in this edit may not
+    // claim it merely because the caller included the unchanged value in the payload.
+    retainedWithheld.add(rule.withheldMessageKey);
+  }
+  if (
+    spec.withheldMessageKey !== undefined &&
+    spec.withheldMessageKey !== null &&
+    spec.withheldMessageKey !== rule.withheldMessageKey
+  ) {
+    claimedWithheld.push(spec.withheldMessageKey);
+  }
   let messageKey = rule.messageKey;
   if (spec.message !== undefined) {
     if (spec.message === null) {
@@ -545,8 +602,22 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
     if (!built.ok) return built;
     gate = built.gate;
     written.push(...built.written);
+    const priorItemWithheld = new Map(
+      (rule.gate?.items ?? []).map((item) => [item.itemId, item.withheldMessageKey]),
+    );
+    for (const item of gate.items) {
+      if (item.withheldMessageKey === undefined) continue;
+      if (item.withheldMessageKey !== priorItemWithheld.get(item.itemId)) {
+        claimedWithheld.push(item.withheldMessageKey);
+      } else {
+        retainedWithheld.add(item.withheldMessageKey);
+      }
+    }
   } else if (spec.gate === undefined) {
     gate = rule.gate;
+    for (const item of gate?.items ?? []) {
+      if (item.withheldMessageKey !== undefined) retainedWithheld.add(item.withheldMessageKey);
+    }
   }
 
   const priorReasonKeys = new Map(
@@ -558,23 +629,39 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
       reasons = undefined;
     } else {
       const built: AuthoringScreenReason[] = [];
+      const priorReasonWithheld = new Map(
+        (rule.reasons ?? []).map((reason) => [reason.code, reason.withheldMessageKey]),
+      );
       for (const reason of spec.reasons) {
         const when = storeExpression(document, reason.when, { ...target, kind: 'screen' });
         if (!when.ok) return when;
         const reasonKey =
           priorReasonKeys.get(reason.code) ?? screenReasonMessageKey(rule.ruleId, reason.code);
         written.push([reasonKey, reason.message]);
+        if (reason.withheldMessageKey !== undefined) {
+          if (reason.withheldMessageKey !== priorReasonWithheld.get(reason.code)) {
+            claimedWithheld.push(reason.withheldMessageKey);
+          } else {
+            retainedWithheld.add(reason.withheldMessageKey);
+          }
+        }
         built.push({
           code: reason.code,
           messageKey: reasonKey,
           when: when.source,
           ...(reason.params === undefined ? {} : { params: reason.params }),
+          ...(reason.withheldMessageKey === undefined
+            ? {}
+            : { withheldMessageKey: reason.withheldMessageKey }),
         });
       }
       reasons = built;
     }
   } else {
     reasons = rule.reasons;
+    for (const reason of reasons ?? []) {
+      if (reason.withheldMessageKey !== undefined) retainedWithheld.add(reason.withheldMessageKey);
+    }
   }
 
   let suggests: readonly AuthoringSuggestion[] | undefined;
@@ -630,6 +717,9 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
   if (spec.reasons === undefined) {
     for (const reason of rule.reasons ?? []) protectedKeys.add(reason.messageKey);
   }
+  // A retained withheld alternate is a slot this edit does not touch, so no text another member
+  // writes may take its key.
+  for (const key of retainedWithheld) protectedKeys.add(key);
   if (spec.suggests === undefined) {
     for (const suggestion of rule.suggests ?? []) protectedKeys.add(suggestion.labelKey);
   }
@@ -668,6 +758,25 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
   if (adoptedItem !== undefined) {
     return refuseAdoptedMessageKey(document, adoptedItem, '$.rules');
   }
+  // A newly stated withheld alternate may move a key another alternate slot releases in this
+  // edit, but it may not adopt a primary message or alternative label that stays behind.
+  const priorWithheldKeys = [
+    ...(rule.withheldMessageKey === undefined ? [] : [rule.withheldMessageKey]),
+    ...(rule.gate?.items ?? []).flatMap((item) =>
+      item.withheldMessageKey === undefined ? [] : [item.withheldMessageKey],
+    ),
+    ...(rule.reasons ?? []).flatMap((reason) =>
+      reason.withheldMessageKey === undefined ? [] : [reason.withheldMessageKey],
+    ),
+  ];
+  const adoptedWithheld = foreignMessageKey(
+    document,
+    priorWithheldKeys.filter((key) => !retainedWithheld.has(key)),
+    claimedWithheld,
+  );
+  if (adoptedWithheld !== undefined) {
+    return refuseAdoptedMessageKey(document, adoptedWithheld, '$.rules');
+  }
   if (claimedItems.length > 0 && gate !== undefined) {
     const claimedSet = new Set(claimedItems);
     const seenGateKeys = new Set<string>();
@@ -685,7 +794,10 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
   if (adoptedSuggestion !== undefined) {
     return refuseAdoptedMessageKey(document, adoptedSuggestion, '$.rules');
   }
-  const sameCommand = sameCommandMessageKeyCollision(written, claimedSuggestions, textlessItems);
+  const sameCommand = sameCommandMessageKeyCollision(written, claimedSuggestions, [
+    ...textlessItems,
+    ...claimedWithheld,
+  ]);
   if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.rules');
   const collision = foreignKeyCollision(document, written, allowed);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
@@ -701,6 +813,24 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
   const fieldIds = spec.fieldIds === undefined ? rule.fieldIds : (spec.fieldIds ?? undefined);
   const targetFieldId = editedMember(rule.targetFieldId, spec.targetFieldId);
   const params = spec.params === undefined ? rule.params : (spec.params ?? undefined);
+  if (withheldMessageKey !== undefined) {
+    // The alternate replaces a sentence that has arguments to withhold. A rule whose message or
+    // `params` the edit removed cannot keep one.
+    if (messageKey === undefined) {
+      return refuse(
+        'INVALID_STRUCTURE',
+        '$.rules',
+        `rule \`${rule.ruleId}\` states \`withheldMessageKey\`, which replaces a message when its arguments are withheld; the rule also needs the \`messageKey\` it replaces`,
+      );
+    }
+    if (params === undefined || Object.keys(params).length === 0) {
+      return refuse(
+        'INVALID_STRUCTURE',
+        '$.rules',
+        `rule \`${rule.ruleId}\` states \`withheldMessageKey\`, which replaces a message when its arguments are withheld; the rule also needs the non-empty \`params\` it replaces`,
+      );
+    }
+  }
   const overrideFieldId = editedMember(rule.overrideFieldId, spec.overrideFieldId);
   const testCases =
     spec.testCases === undefined
@@ -722,6 +852,7 @@ export function editRuleIn(document: AuthoringDocument, command: EditRuleCommand
     ...(targetFieldId === undefined ? {} : { targetFieldId }),
     ...(messageKey === undefined ? {} : { messageKey }),
     ...(params === undefined ? {} : { params }),
+    ...(withheldMessageKey === undefined ? {} : { withheldMessageKey }),
     ...(referWhen === undefined ? {} : { referWhen }),
     ...(reasons === undefined ? {} : { reasons }),
     ...(overrideFieldId === undefined ? {} : { overrideFieldId }),

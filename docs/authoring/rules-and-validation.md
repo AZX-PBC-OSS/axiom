@@ -48,20 +48,35 @@ Scope constraints enforced by the compiler:
 
 ## Rule properties
 
-| Property     | Purpose                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ruleId`     | Permanent, document-unique identifier. Stored reports and gate overrides reference it, so keep published IDs stable and avoid reusing them. |
-| `kind`       | One of the eight rule kinds listed above.                                                                                                   |
-| `scope`      | One of the four scopes listed above.                                                                                                        |
-| `evaluateOn` | `client` or `server`. Server rules return `DEFERRED` when evaluated on client devices.                                                      |
-| `severity`   | `block`, `warn`, or `info`. Required on `validate` rules; defaults to `block` on other kinds.                                               |
-| `messageKey` | A key declared in `messages`. Required on `validate`, `gate`, and `screen` rules.                                                           |
-| `params`     | Expressions bound to placeholders in `messageKey`. Unbound placeholders fail compilation.                                                   |
-| `note`       | Internal engineering note explaining why the rule exists. Plain text (1 to 500 characters after trimming); never rendered or translated.    |
-| `testCases`  | Embedded test cases checked by `axiom-cli test`. See [Publishing](./publishing.md).                                                         |
-| `suggests`   | Optional guided fixes offered when a `validate` rule fails. See below and [Configurators](./configurators.md).                              |
+| Property             | Purpose                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ruleId`             | Permanent, document-unique identifier. Stored reports and gate overrides reference it, so keep published IDs stable and avoid reusing them.                                                   |
+| `kind`               | One of the eight rule kinds listed above.                                                                                                                                                     |
+| `scope`              | One of the four scopes listed above.                                                                                                                                                          |
+| `evaluateOn`         | `client` or `server`. Server rules return `DEFERRED` when evaluated on client devices.                                                                                                        |
+| `severity`           | `block`, `warn`, or `info`. Required on `validate` rules; defaults to `block` on other kinds.                                                                                                 |
+| `messageKey`         | A key declared in `messages`. Required on `validate`, `gate`, and `screen` rules.                                                                                                             |
+| `params`             | Expressions bound to placeholders in `messageKey`. Unbound placeholders fail compilation.                                                                                                     |
+| `withheldMessageKey` | A key declared in `messages` for the parameter-free sentence shown when a `params` expression reads a withheld value. Requires `messageKey` and a non-empty `params`; it may not interpolate. |
+| `note`               | Internal engineering note explaining why the rule exists. Plain text (1 to 500 characters after trimming); never rendered or translated.                                                      |
+| `testCases`          | Embedded test cases checked by `axiom-cli test`. See [Publishing](./publishing.md).                                                                                                           |
+| `suggests`           | Optional guided fixes offered when a `validate` rule fails. See below and [Configurators](./configurators.md).                                                                                |
 
 You do not author `reads[]` by hand. The compiler automatically extracts every `(fieldId, rowKey?)` read by each expression, including inside comprehensions, so `axiom-cli explain-deps` can report exact field and context dependencies.
+
+## Messages when a value is withheld
+
+When a `params` expression reads a value the reader may not see, such as a `write_only` field, a hidden field, or a value the server redacted, the engine omits the whole argument list and reports `paramsWithheld: true`. Without an authored sentence, the host's `onMissingArgument` handler and then its generic withheld copy provide the fallback, which tells the reader that a value is restricted but not which check it supports.
+
+Declare `withheldMessageKey` beside the message to state that sentence yourself:
+
+```json
+"messageKey": "validate.amount_limit",
+"withheldMessageKey": "validate.amount_limit.hidden",
+"params": { "limit": "f_account_limit" }
+```
+
+The alternate is parameter-free by design: it may not interpolate anything, because the values it would read are the ones being withheld. The engine selects it only when the arguments are withheld, so a record whose values the reader can see still shows the primary sentence. Gate items and screen reasons declare the same member for their own messages, and a declared option declares `unavailableWithheldMessageKey` for its unavailable reason. Gate alternates and screen-reason alternates follow the same rule: they require a non-empty `params` block and a primary message.
 
 ## Where a note goes
 
@@ -112,7 +127,7 @@ Suggestions are evaluated only when the rule returns `FAIL`. The evaluation repo
 
 ## Gates and screens
 
-A **gate** combines multiple check items into a single pass/fail decision. Each item defines an `itemId`, `messageKey`, `expr`, and optional `params`. Setting `hard: true` prevents any app-supplied override from bypassing the gate; non-hard gates accept an approved override passed into evaluation. Setting `activeWhen` allows a gate to deactivate conditionally: when inactive, it reports `active: false` with no item verdicts and skips reading its items' inputs.
+A **gate** combines multiple check items into a single pass/fail decision. Each item defines an `itemId`, `messageKey`, `expr`, optional `params`, and optional `withheldMessageKey` for the case its arguments read a withheld value. Setting `hard: true` prevents any app-supplied override from bypassing the gate; non-hard gates accept an approved override passed into evaluation. Setting `activeWhen` allows a gate to deactivate conditionally: when inactive, it reports `active: false` with no item verdicts and skips reading its items' inputs.
 
 Inside a gate expression, you can query other rules and wizard steps without repeating their expressions:
 

@@ -80,6 +80,12 @@ key is a value too: a row whose key declaration answers `write_only` is a row th
 diagnostics and the derived row entries never name, while every rule about it still decides — the
 refusal is the identity's spelling, never the verdict.
 
+An author may state a parameter-free sentence for the case the arguments are withheld
+(`RULES-1.1.8`). It names no value and interpolates nothing, because the compiler refuses any
+interpolation in a params-less slot, so selecting it discloses no more than the fact that a value
+the reader may not see was read. Where the author declared none, the host's missing-argument
+handler and then its generic withheld copy provide the answer.
+
 ## 2. The overlay and precedence
 
 [ACCESS-2.1.1] The overlay is

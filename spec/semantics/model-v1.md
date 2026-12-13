@@ -537,12 +537,15 @@ primitive): a `string` domain has string codes, an `integer` domain has safe-int
 `duration` domain has positive safe-integer amount codes. A boolean's codes are the strings `true`
 and `false`, which its control maps to the boolean values.
 
-An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams` and `suggests`
+An option MAY also state `availableWhen`, `unavailableMessageKey`, `unavailableParams`,
+`unavailableWithheldMessageKey` and `suggests`
 (`MODEL-3.1.12`, `RULES-7.1.1`, `RULES-7.1.4`). An option that states no `availableWhen` is
 unconditionally available. `unavailableMessageKey`, `unavailableParams` and `suggests` each require
 `availableWhen`, and `unavailableParams` also requires `unavailableMessageKey`, because the closed
 metaschema refuses a reason, its arguments or an alternative with no condition to be unavailable
-under, and arguments with no sentence to bind.
+under, and arguments with no sentence to bind. `unavailableWithheldMessageKey` requires
+`availableWhen`, `unavailableMessageKey` and `unavailableParams`, because it replaces a sentence and
+its arguments when they are withheld.
 
 `rating` and `likert` MUST declare `options`: the point count of a star rating and of a 4- or 5-point
 Likert scale is read from the declared domain, so a renderer with none has nothing to draw.
@@ -644,10 +647,11 @@ reads a new field is outside that invariant because the field read is a new eval
 reordering.
 
 [MODEL-3.1.12] A declared option MAY state the availability members `MODEL-3.1.5` lists, and a rule
-MAY state `suggests` only on `kind: validate` (`RULES-6.1.1`, `RULES-7.1.1`). An option's four members
-are one declaration: the condition it may be chosen under, the sentence and arguments a reader sees
-when it may not, and the alternatives it offers instead. A rule's alternatives and an option's state
-the same shape, `{ labelKey, operations }`, so one operation type serves both.
+MAY state `suggests` only on `kind: validate` (`RULES-6.1.1`, `RULES-7.1.1`). An option's five
+members are one declaration: the condition it may be chosen under, the sentence and arguments a
+reader sees when it may not, the parameter-free sentence for a withheld argument list, and the
+alternatives it offers instead. A rule's alternatives and an option's state the same shape,
+`{ labelKey, operations }`, so one operation type serves both.
 
 An operation is one of five closed shapes tagged by `kind`: `value` with a `ref` and a `value`
 expression, `null` and `remove` with a `ref`, `append` with a field id and a row template of
@@ -730,7 +734,9 @@ consults no other locale database, and formatting a value for display remains th
 [MODEL-6.1.4] A message key is a dotted lower-case path. In a schema document, every `titleKey`,
 `labelKey`, `descriptionKey`, `placeholderKey`, `textKey` and `messageKey` (a rule's, a gate item's,
 a screen reason's and a layout node's alike) MUST resolve to a declared message; an unresolved key is
-a compile error. A field's `requiredMessageKey`, `minimumMessageKey`, `maximumMessageKey`,
+a compile error. The withheld alternates `withheldMessageKey` and
+`unavailableWithheldMessageKey` name messages the same way. A field's `requiredMessageKey`,
+`minimumMessageKey`, `maximumMessageKey`,
 `minLengthMessageKey`, `maxLengthMessageKey` and `maxScaleMessageKey` name the sentence its
 required, bound, length or scale failure shows; each is params-less and resolves the same way. An
 option's `unavailableMessageKey` names the sentence a reader sees when the code may not be chosen,
@@ -744,8 +750,9 @@ schema document's to declare.
 binds the message's arguments (a rule, a gate item, a screen reason, a layout `callout`, `sop_block`
 or `summary_card`, or an option's `unavailableParams` beside its `unavailableMessageKey`), and
 **params-less** otherwise
-(a document or node title, a field's label, help text or placeholder, an option label). The slot
-table states which class a member belongs to, and for a member whose owners _may_ declare a
+(a document or node title, a field's label, help text or placeholder, an option label, and a
+withheld alternate). The slot table states which class a member belongs to, and for a member whose
+owners _may_ declare a
 parameter block the compiler asks the owning declaration: a rule without a `params` block is
 params-less for its messages even though a sibling rule binds arguments, and an option without
 `unavailableParams` is params-less for its reason. A message referenced by a

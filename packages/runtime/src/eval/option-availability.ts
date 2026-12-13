@@ -23,6 +23,7 @@ import { bindRow, restoreRow, saveRow, statedRowKey } from './rule/current-row.j
 import {
   paramsMembers,
   paramsOf,
+  resolvedMessageKey,
   rowIdentityStateable,
   withScopedDelivery,
   withScopedQuote,
@@ -625,12 +626,15 @@ function availabilityOf(
   const alternatives = holdsOption(field, option.code, held)
     ? evaluateSuggestions(state, option.suggests ?? [], statedRowKey(state))
     : { suggestions: [] };
+  const messageKey = resolvedMessageKey(
+    option.unavailableMessageKey,
+    option.unavailableWithheldMessageKey,
+    params,
+  );
   return {
     code: option.code,
     kind: 'unavailable',
-    ...(option.unavailableMessageKey === undefined
-      ? {}
-      : { messageKey: option.unavailableMessageKey }),
+    ...(messageKey === undefined ? {} : { messageKey }),
     ...paramsMembers(params),
     ...(alternatives.suggestions.length === 0 ? {} : { suggestions: alternatives.suggestions }),
   };
