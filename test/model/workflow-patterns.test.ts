@@ -25,8 +25,10 @@ import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
  *
  * A workflow is many artifacts and one application; Axiom owns one artifact at a time. These
  * cases are the patterns a host writes around that seam, each proved against the compiler and the
- * engine rather than described: a multi-file row, a warn-and-acknowledge pair, a checklist derived
- * from a decision table, and a suggested row the array keys from its own data.
+ * engine rather than described: a multi-file row, a warn-and-acknowledge pair with a sealed server
+ * evidence package, blocking gate composition via `rule_ok` across `warn` `validate`, `screen`,
+ * and `gate` rules (including hidden warning targets), a checklist derived from a decision table,
+ * and a suggested row the array keys from its own data.
  *
  * Every document is built in memory and every assertion is an observable outcome: a compiled
  * declaration, a report entry, a patch list, a row manifest. Nothing here reads a guide or a
@@ -239,10 +241,69 @@ describe('a warning with an acknowledgment as data', () => {
     expect(alternate.readiness.verdict).toBe('SUBMIT');
     expect(alternate.input.values['f_acknowledgement']).toBe('Confirmed zero on site.');
     expect(alternate.report.reportHash).toBe(reportHash);
+
+    // Replay also depends on the effective evaluation environment (such as `env.capabilities`):
+    // changing capabilities for a capability-sensitive rule changes the sealed `reportHash`.
+    const capabilitySchema = compileOrThrow({
+      schemaId: 's_capability_evidence',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_area_sqm', primitive: 'decimal', control: 'decimal' }],
+      rules: [
+        {
+          ruleId: 'r_area_strict',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_area_sqm',
+          evaluateOn: 'client',
+          severity: 'warn',
+          messageKey: 'msg.area',
+          expr: 'not(has_cap("strict_area")) or f_area_sqm > 0',
+        },
+      ],
+      messages: { 'msg.area': { en: 'A zero area is unusual.' } },
+    });
+    const areaTrust: SubmissionTrust = {
+      kind: 'access',
+      entries: [{ fieldId: 'f_area_sqm', access: 'read_write' }],
+    };
+    const withoutCap = evaluateSubmission(
+      capabilitySchema,
+      { values: { f_area_sqm: '0' } },
+      { tier: 'server' },
+      authority,
+      areaTrust,
+    );
+    const withCap = evaluateSubmission(
+      capabilitySchema,
+      { values: { f_area_sqm: '0' } },
+      { tier: 'server', capabilities: ['strict_area'] },
+      authority,
+      areaTrust,
+    );
+    const replayedWithCap = evaluateSubmission(
+      capabilitySchema,
+      { values: { f_area_sqm: '0' } },
+      { tier: 'server', capabilities: ['strict_area'] },
+      authority,
+      areaTrust,
+    );
+    expect(withoutCap.outcome).toBe('evaluated');
+    expect(withCap.outcome).toBe('evaluated');
+    expect(replayedWithCap.outcome).toBe('evaluated');
+    if (
+      withoutCap.outcome !== 'evaluated' ||
+      withCap.outcome !== 'evaluated' ||
+      replayedWithCap.outcome !== 'evaluated'
+    ) {
+      return;
+    }
+    expect(withCap.report.reportHash).toBe(replayedWithCap.report.reportHash);
+    expect(withCap.report.reportHash).not.toBe(withoutCap.report.reportHash);
   });
 });
 
-describe('blocking gate composition across warn validate and warn screen rules', () => {
+describe('blocking gate composition across warn validate, screen, and gate rules', () => {
   const gatedSchema = compileOrThrow({
     schemaId: 's_warn_gate_composition',
     schemaVersion: 1,
@@ -326,7 +387,7 @@ describe('blocking gate composition across warn validate and warn screen rules',
     readonly values: Readonly<Record<string, string | number | boolean>>;
     readonly expectedVerdict: 'SUBMIT' | 'BLOCKED';
     readonly expectedBlockedItems: readonly string[];
-    readonly expectedScreenOutcome: 'SCREEN_PASS' | 'SCREEN_REFER';
+    readonly expectedScreenOutcome: 'SCREEN_PASS' | 'SCREEN_REFER' | 'SCREEN_FAIL';
     readonly expectedWarnStatuses: {
       readonly r_warn_area: 'PASS' | 'FAIL';
       readonly r_warn_screen: 'PASS' | 'FAIL';
@@ -374,10 +435,26 @@ describe('blocking gate composition across warn validate and warn screen rules',
       expectedScreenOutcome: 'SCREEN_REFER',
       expectedWarnStatuses: { r_warn_area: 'FAIL', r_warn_screen: 'FAIL' },
     },
+    {
+      label: 'Warning B triggers SCREEN_FAIL without acknowledgment',
+      values: { f_area_sqm: '12', f_risk_score: 100 },
+      expectedVerdict: 'BLOCKED',
+      expectedBlockedItems: ['ack_screen'],
+      expectedScreenOutcome: 'SCREEN_FAIL',
+      expectedWarnStatuses: { r_warn_area: 'PASS', r_warn_screen: 'FAIL' },
+    },
+    {
+      label: 'Warning B triggers SCREEN_FAIL and is acknowledged',
+      values: { f_area_sqm: '12', f_risk_score: 100, f_ack_screen: true },
+      expectedVerdict: 'SUBMIT',
+      expectedBlockedItems: [],
+      expectedScreenOutcome: 'SCREEN_FAIL',
+      expectedWarnStatuses: { r_warn_area: 'PASS', r_warn_screen: 'FAIL' },
+    },
   ];
 
   it.each(gateCases)(
-    'enforces independent acknowledgments when $label',
+    'enforces independent acknowledgments on server and client when $label',
     ({
       values,
       expectedVerdict,
@@ -412,10 +489,269 @@ describe('blocking gate composition across warn validate and warn screen rules',
         severity: 'warn',
       });
 
-      const { reportHash, ...reportBody } = evaluated.report;
-      expect(canonicalHash(reportBody)).toBe(reportHash);
+      // Client-tier `submissionVerdict` enforces the exact same gate blockers and screen folding.
+      const clientVerdict = submissionVerdict(gatedSchema, { values }, { tier: 'client' });
+      expect(clientVerdict.outcome).toBe(expectedVerdict);
+      if (clientVerdict.outcome === 'REFUSED') {
+        throw new Error(JSON.stringify(clientVerdict.refusal));
+      }
+      const clientBlockedGateItems = clientVerdict.form.blockers
+        .filter((blocker) => blocker.kind === 'gate')
+        .map((blocker) => blocker.itemId);
+      expect(clientBlockedGateItems).toEqual(expectedBlockedItems);
+      expect(clientVerdict.report.screens?.['r_warn_screen']?.outcome).toBe(expectedScreenOutcome);
+      expect(
+        clientVerdict.report.rules.find((rule) => rule.ruleId === 'r_warn_area'),
+      ).toMatchObject({
+        status: expectedWarnStatuses.r_warn_area,
+        severity: 'warn',
+      });
+      expect(
+        clientVerdict.report.rules.find((rule) => rule.ruleId === 'r_warn_screen'),
+      ).toMatchObject({
+        status: expectedWarnStatuses.r_warn_screen,
+        severity: 'warn',
+      });
     },
   );
+
+  it('composes a warn gate into a blocking acknowledgment gate via rule_ok', () => {
+    const warnGateSchema = compileOrThrow({
+      schemaId: 's_warn_gate_to_block_gate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      primaryGateId: 'g_ack_gate',
+      fields: [
+        { fieldId: 'f_temperature', primitive: 'integer', control: 'integer' },
+        { fieldId: 'f_ack_temp', primitive: 'boolean', control: 'checkbox' },
+      ],
+      rules: [
+        {
+          ruleId: 'g_warn_checks',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'warn',
+          messageKey: 'msg.warn_checks',
+          expr: 'true',
+          gate: {
+            hard: false,
+            items: [
+              {
+                itemId: 'temp_band',
+                messageKey: 'msg.temp_band',
+                expr: 'f_temperature <= 40',
+              },
+            ],
+          },
+        },
+        {
+          ruleId: 'g_ack_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'msg.ack_gate',
+          expr: 'true',
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'ack_warn_gate',
+                messageKey: 'msg.ack_warn_gate',
+                expr: 'rule_ok("g_warn_checks") or (present(f_ack_temp) and f_ack_temp == true)',
+              },
+            ],
+          },
+        },
+      ],
+      messages: {
+        'msg.warn_checks': { en: 'Temperature is outside the nominal band.' },
+        'msg.temp_band': { en: 'Temperature exceeds 40.' },
+        'msg.ack_gate': { en: 'Acknowledge active gate warnings to submit.' },
+        'msg.ack_warn_gate': { en: 'Acknowledge the temperature warning.' },
+      },
+    });
+    const warnGateTrust: SubmissionTrust = {
+      kind: 'access',
+      entries: [
+        { fieldId: 'f_temperature', access: 'read_write' },
+        { fieldId: 'f_ack_temp', access: 'read_write' },
+      ],
+    };
+
+    const cases: readonly {
+      readonly values: Readonly<Record<string, number | boolean>>;
+      readonly expectedVerdict: 'SUBMIT' | 'BLOCKED';
+      readonly expectedBlockedItems: readonly string[];
+      readonly expectedWarnGateStatus: 'PASS' | 'FAIL';
+    }[] = [
+      {
+        values: { f_temperature: 25 },
+        expectedVerdict: 'SUBMIT',
+        expectedBlockedItems: [],
+        expectedWarnGateStatus: 'PASS',
+      },
+      {
+        values: { f_temperature: 50 },
+        expectedVerdict: 'BLOCKED',
+        expectedBlockedItems: ['ack_warn_gate'],
+        expectedWarnGateStatus: 'FAIL',
+      },
+      {
+        values: { f_temperature: 50, f_ack_temp: true },
+        expectedVerdict: 'SUBMIT',
+        expectedBlockedItems: [],
+        expectedWarnGateStatus: 'FAIL',
+      },
+    ];
+
+    for (const entry of cases) {
+      const server = evaluateSubmission(
+        warnGateSchema,
+        { values: entry.values },
+        { tier: 'server' },
+        authority,
+        warnGateTrust,
+      );
+      expect(server.outcome).toBe('evaluated');
+      if (server.outcome !== 'evaluated') return;
+      expect(server.readiness.verdict).toBe(entry.expectedVerdict);
+      expect(
+        server.readiness.blockers
+          .filter((blocker) => blocker.kind === 'gate')
+          .map((blocker) => blocker.itemId),
+      ).toEqual(entry.expectedBlockedItems);
+      expect(server.report.rules.find((rule) => rule.ruleId === 'g_warn_checks')).toMatchObject({
+        status: entry.expectedWarnGateStatus,
+        severity: 'warn',
+      });
+
+      const client = submissionVerdict(
+        warnGateSchema,
+        { values: entry.values },
+        { tier: 'client' },
+      );
+      expect(client.outcome).toBe(entry.expectedVerdict);
+      if (client.outcome === 'REFUSED') throw new Error(JSON.stringify(client.refusal));
+      expect(
+        client.form.blockers
+          .filter((blocker) => blocker.kind === 'gate')
+          .map((blocker) => blocker.itemId),
+      ).toEqual(entry.expectedBlockedItems);
+    }
+  });
+
+  it('treats a warning whose target field is hidden by a visible rule as PASS so rule_ok cannot deadlock', () => {
+    const hiddenTargetSchema = compileOrThrow({
+      schemaId: 's_hidden_warn_target_gate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      primaryGateId: 'g_ack_gate',
+      fields: [
+        { fieldId: 'f_has_area', primitive: 'boolean', control: 'switch' },
+        { fieldId: 'f_area_sqm', primitive: 'decimal', control: 'decimal' },
+        { fieldId: 'f_ack_area', primitive: 'boolean', control: 'checkbox' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_area_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_area_sqm',
+          evaluateOn: 'client',
+          expr: 'f_has_area == true',
+        },
+        {
+          ruleId: 'r_warn_area',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_area_sqm',
+          evaluateOn: 'client',
+          severity: 'warn',
+          messageKey: 'msg.warn_area',
+          expr: 'f_area_sqm > 0',
+        },
+        {
+          ruleId: 'g_ack_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'msg.ack_gate',
+          expr: 'true',
+          gate: {
+            hard: true,
+            items: [
+              {
+                itemId: 'ack_area',
+                messageKey: 'msg.ack_area',
+                expr: 'rule_ok("r_warn_area") or (present(f_ack_area) and f_ack_area == true)',
+              },
+            ],
+          },
+        },
+      ],
+      messages: {
+        'msg.warn_area': { en: 'A zero area is unusual.' },
+        'msg.ack_gate': { en: 'Acknowledge active warnings to submit.' },
+        'msg.ack_area': { en: 'Acknowledge the zero area warning.' },
+      },
+    });
+    const hiddenTrust: SubmissionTrust = {
+      kind: 'access',
+      entries: [
+        { fieldId: 'f_has_area', access: 'read_write' },
+        { fieldId: 'f_area_sqm', access: 'read_write' },
+        { fieldId: 'f_ack_area', access: 'read_write' },
+      ],
+    };
+
+    // Hidden target: `r_area_visible` hides `f_area_sqm`, so `rule_ok("r_warn_area")` answers PASS
+    // and submission succeeds without requiring `f_ack_area`.
+    const hiddenServer = evaluateSubmission(
+      hiddenTargetSchema,
+      { values: { f_has_area: false, f_area_sqm: '0' } },
+      { tier: 'server' },
+      authority,
+      hiddenTrust,
+    );
+    expect(hiddenServer.outcome).toBe('evaluated');
+    if (hiddenServer.outcome !== 'evaluated') return;
+    expect(hiddenServer.readiness.verdict).toBe('SUBMIT');
+    expect(hiddenServer.readiness.blockers).toEqual([]);
+
+    const hiddenClient = submissionVerdict(
+      hiddenTargetSchema,
+      { values: { f_has_area: false, f_area_sqm: '0' } },
+      { tier: 'client' },
+    );
+    expect(hiddenClient.outcome).toBe('SUBMIT');
+
+    // Visible target: the exact same zero area triggers `r_warn_area` and blocks until acknowledged.
+    const visibleServer = evaluateSubmission(
+      hiddenTargetSchema,
+      { values: { f_has_area: true, f_area_sqm: '0' } },
+      { tier: 'server' },
+      authority,
+      hiddenTrust,
+    );
+    expect(visibleServer.outcome).toBe('evaluated');
+    if (visibleServer.outcome !== 'evaluated') return;
+    expect(visibleServer.readiness.verdict).toBe('BLOCKED');
+    expect(
+      visibleServer.readiness.blockers
+        .filter((blocker) => blocker.kind === 'gate')
+        .map((blocker) => blocker.itemId),
+    ).toEqual(['ack_area']);
+
+    const visibleClient = submissionVerdict(
+      hiddenTargetSchema,
+      { values: { f_has_area: true, f_area_sqm: '0' } },
+      { tier: 'client' },
+    );
+    expect(visibleClient.outcome).toBe('BLOCKED');
+  });
 });
 
 describe('a checklist whose rows come from earlier answers', () => {

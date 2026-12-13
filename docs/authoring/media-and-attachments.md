@@ -248,16 +248,21 @@ Only closed `media_ref` records enter Axiom field values. Raw file bytes, chunk 
 progress, retry queues, and pending transfer state stay in your application and never enter record
 values or `FormSummary`.
 
-`HostActions.captureMedia` and `MediaCaptureProps.store` are foreground hooks scoped to the
-mounted control's lifetime:
+`HostActions.captureMedia` and `MediaCaptureProps.store` are foreground hooks with distinct abort
+contracts:
 
-- Their `AbortSignal` aborts when the control unmounts (including when a user leaves a wizard step),
-  when the user cancels or retakes inside `MediaCapture`, or when `form.reset(...)` resets the
-  session.
-- Ignoring the abort signal does not allow a late upload to land: the adapter drops any `media_ref`
-  that resolves after unmount or reset instead of adopting it into the record.
+- **`HostActions.captureMedia`:** Its `AbortSignal` aborts when the control unmounts (including
+  when a user leaves a wizard step) or when `form.reset(...)` replaces the binding. It has no
+  in-panel cancel or retake abort; when the user cancels in your dialog, resolve the capture
+  promise with `undefined` to leave the field untouched. Ignoring the signal does not allow a late
+  upload to land, because the adapter drops any `media_ref` that resolves after unmount or reset.
+- **`MediaCaptureProps.store`:** Its `AbortSignal` aborts when the user cancels, retakes, or
+  leaves or unmounts the `MediaCapture` panel. Because `MediaCapture` does not independently
+  observe form resets, a host bridging `HostActions.captureMedia` to `MediaCapture` (as in
+  `examples/web/src/capture-host.tsx`) should close or unmount the panel when the outer request
+  aborts so `store` aborts too.
 - Foreground chunked or resumable uploads work inside `captureMedia` or `store` as long as they
-  complete while the control remains mounted.
+  complete while the control and panel remain mounted.
 
 When large files, slow connections, or multi-step wizards require uploads to continue after leaving
 a control or step, keep the upload lifecycle in a host-owned `UploadManager` mounted outside
