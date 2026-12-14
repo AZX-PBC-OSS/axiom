@@ -19,14 +19,7 @@ export type CaptureDevice = 'camera' | 'microphone';
 
 /** The outcomes a request can end in, one tag each. */
 export type CapturePermissionKind =
-  | 'granted'
-  | 'denied'
-  | 'dismissed'
-  | 'missing'
-  | 'busy'
-  | 'insecure'
-  | 'unsupported'
-  | 'error';
+  'granted' | 'denied' | 'dismissed' | 'missing' | 'busy' | 'insecure' | 'unsupported' | 'error';
 
 /** What one permission request answered. */
 export type CapturePermission =

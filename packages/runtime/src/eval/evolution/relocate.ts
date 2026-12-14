@@ -275,8 +275,7 @@ function stopAt(
 
 /** What a relocation writes once its containers are in place: a value, or structure alone. */
 type LeafWrite =
-  | { readonly kind: 'value'; readonly value: unknown }
-  | { readonly kind: 'structure' };
+  { readonly kind: 'value'; readonly value: unknown } | { readonly kind: 'structure' };
 
 /**
  * Writes one declaration's position into a draft the caller owns.

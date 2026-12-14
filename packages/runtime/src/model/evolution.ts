@@ -160,10 +160,7 @@ export interface ValueRefusedRefusal {
 
 /** Everything an upcast can refuse, each naming the versions it was working between. */
 export type UpcastRefusal =
-  | VersionNotRetainedRefusal
-  | NoPathRefusal
-  | FieldUnresolvedRefusal
-  | ValueRefusedRefusal;
+  VersionNotRetainedRefusal | NoPathRefusal | FieldUnresolvedRefusal | ValueRefusedRefusal;
 
 /** A record after an upcast, and the version its values now satisfy. */
 export interface UpcastedRecord {

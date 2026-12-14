@@ -5,12 +5,7 @@ import type { ReadableRule, RuleContext } from './types.js';
 
 /** The comparison word a condition sentence uses. */
 type ComparisonWord =
-  | 'equals'
-  | 'not_equals'
-  | 'greater_than'
-  | 'less_than'
-  | 'greater_or_equal'
-  | 'less_or_equal';
+  'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'greater_or_equal' | 'less_or_equal';
 
 /** A condition rendered as clauses; `raw` is the source of a shape the recogniser does not know. */
 type ConditionSentence =

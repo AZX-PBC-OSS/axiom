@@ -18,13 +18,7 @@ import type { PublishedDiffResult } from '@azx-pbc/axiom-builder';
 
 /** One question the publish gate asks. */
 export type ReadinessId =
-  | 'compiler'
-  | 'messages'
-  | 'machine'
-  | 'gates'
-  | 'datasets'
-  | 'evidence'
-  | 'revision';
+  'compiler' | 'messages' | 'machine' | 'gates' | 'datasets' | 'evidence' | 'revision';
 
 /** The evidence a checklist sentence is made from, before it is put into words. */
 export type ReadinessDetail =

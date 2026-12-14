@@ -68,7 +68,7 @@ const DECIMAL: VerifiedDependency = {
 const NOBLE_HASHES: VerifiedDependency = {
   name: '@noble/hashes',
   packageDir: 'packages/runtime',
-  verified: '2.4.0',
+  verified: '2.5.0',
   role: 'SHA-256 of the canonical bytes, and therefore the digest itself',
 };
 

@@ -2457,8 +2457,7 @@ export function chromeFor(locale: string | undefined): HostChrome {
  * same fact instead of leaving the previous language on screen.
  */
 export type SubmitFailure =
-  | { readonly kind: 'refused' }
-  | { readonly kind: 'failed'; readonly detail?: string };
+  { readonly kind: 'refused' } | { readonly kind: 'failed'; readonly detail?: string };
 
 /**
  * The sentence a submission failure states, and the diagnostic that travels beside it.

@@ -179,8 +179,7 @@ function moneyLiteral(field: RuleField, text: string): LiteralBuild {
 }
 
 type MinorResult =
-  | { readonly ok: true; readonly minor: string }
-  | { readonly ok: false; readonly detail: string };
+  { readonly ok: true; readonly minor: string } | { readonly ok: false; readonly detail: string };
 
 /**
  * The minor-unit integer for an amount written in major units, exactly.

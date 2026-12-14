@@ -33,9 +33,7 @@ export type { BindingView } from './binding-view.js';
  * derived from the stored value or its length.
  */
 export type MaskedDisplay =
-  | string
-  | Readonly<Record<string, string>>
-  | ((fieldId: string) => string | undefined);
+  string | Readonly<Record<string, string>> | ((fieldId: string) => string | undefined);
 
 /** The display-only inputs a provider supplies; none of them reaches an evaluation. */
 export interface DisplayOptions {

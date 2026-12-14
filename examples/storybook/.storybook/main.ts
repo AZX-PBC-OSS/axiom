@@ -9,7 +9,7 @@ import type { StorybookConfig } from '@storybook/react-vite';
  * Storybook and its addons are devDependencies of this package and appear in no published
  * manifest.
  *
- * `@storybook/react-vite` 10.6.8 is the release whose peer ranges name Vite 8 and React 19,
+ * `@storybook/react-vite` 11 supports Vite 8, React 19, and TypeScript 7,
  * so the stories are compiled by the same Vite line the examples build with rather than a
  * second bundler with its own React transform.
  */

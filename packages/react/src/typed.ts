@@ -95,8 +95,7 @@ export type TypedFieldProps<Shape extends ArtifactShape, Id extends FieldIdsOf<S
  * states the set at compile time.
  */
 export type BindingKeyOf<Shape extends ArtifactShape> =
-  | FieldIdsOf<Shape>
-  | `${FieldIdsOf<Shape>}@${string}`;
+  FieldIdsOf<Shape> | `${FieldIdsOf<Shape>}@${string}`;
 
 /**
  * One binding a summary key names, parsed into the field and the row it addresses.

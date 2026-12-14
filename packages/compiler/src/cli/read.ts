@@ -42,8 +42,7 @@ export interface BoundedTextReadOptions {
 }
 
 export type TextRead =
-  | { readonly ok: true; readonly text: string }
-  | { readonly ok: false; readonly exitCode: number };
+  { readonly ok: true; readonly text: string } | { readonly ok: false; readonly exitCode: number };
 
 /** Whether this run has already drained standard input. */
 let standardInputRead = false;

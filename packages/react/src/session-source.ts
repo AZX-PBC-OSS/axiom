@@ -87,8 +87,7 @@ export interface SessionSource {
 
 /** What a session opens over: a compiled artifact, or an opaque preview handle. */
 export type SessionMount =
-  | { readonly compiled: CompiledSchema }
-  | { readonly preview: PreviewFormSource };
+  { readonly compiled: CompiledSchema } | { readonly preview: PreviewFormSource };
 
 /** The shared empty read map of an artifact or draft that states no rule reads. */
 const NO_RULE_READS: ReadonlyMap<string, readonly FieldRef[]> = new Map();

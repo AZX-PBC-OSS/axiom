@@ -148,8 +148,7 @@ function setGeneratedMessage(
 }
 
 type ValueBoundResolution =
-  | { readonly ok: true; readonly value: number | string }
-  | { readonly ok: false };
+  { readonly ok: true; readonly value: number | string } | { readonly ok: false };
 
 /**
  * Validates and normalises one `minimum` or `maximum` bound against the compiler-owned

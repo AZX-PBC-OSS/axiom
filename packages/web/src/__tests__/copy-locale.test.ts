@@ -159,12 +159,7 @@ describe('a count in a new locale', () => {
 const COUNT_CASES = [0, 1, 2, 5, 21] as const;
 
 type CountKey =
-  | 'unanswered'
-  | 'freeformTagsCount'
-  | 'rowRemoved'
-  | 'rankRemoved'
-  | 'signed'
-  | 'cardinality';
+  'unanswered' | 'freeformTagsCount' | 'rowRemoved' | 'rankRemoved' | 'signed' | 'cardinality';
 
 type OtherLocale = 'en' | 'es' | 'pt' | 'fr' | 'de' | 'it' | 'zh';
 

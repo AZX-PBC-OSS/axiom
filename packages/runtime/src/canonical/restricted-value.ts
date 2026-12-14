@@ -82,11 +82,7 @@ export function restrictedNumberTextRefusal(text: string): RestrictedNumberRefus
  * while a YAML document can reach both through an alias and a tag.
  */
 export type RestrictedValueReason =
-  | RestrictedNumberReason
-  | 'unpaired_surrogate'
-  | 'nesting'
-  | 'cycle'
-  | 'non_json_value';
+  RestrictedNumberReason | 'unpaired_surrogate' | 'nesting' | 'cycle' | 'non_json_value';
 
 /** One reason a plain value is outside the profile, with the path the walk reached it by. */
 export interface RestrictedValueRefusal {
