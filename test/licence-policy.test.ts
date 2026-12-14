@@ -28,7 +28,7 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
 const LANE_SEVERITIES = 'UNKNOWN,MEDIUM,HIGH,CRITICAL';
 
 /** The Trivy version pinned across CI, release, and audit workflows. */
-const PINNED_TRIVY_VERSION = 'v0.76.2';
+const PINNED_TRIVY_VERSION = 'v0.77.0';
 
 /**
  * Whether Trivy is installed. Checked in `beforeAll`, not at module scope: collection-time work

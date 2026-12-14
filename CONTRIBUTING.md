@@ -2,10 +2,10 @@
 
 ## Toolchain and setup
 
-Node `26.13.1` and pnpm `12.22.0` are pinned in `mise.toml`, and the root `package.json` declares `packageManager: pnpm@12.22.0`. Install the pinned toolchain and workspace dependencies:
+Node `26.15.0` and pnpm `12.22.0` are pinned in `mise.toml`, and the root `package.json` declares `packageManager: pnpm@12.22.0`. Install the pinned toolchain and workspace dependencies:
 
 ```sh
-mise install # or install Node 26.13.1 and pnpm 12.22.0 another way
+mise install # or install Node 26.15.0 and pnpm 12.22.0 another way
 pnpm install --frozen-lockfile
 ```
 

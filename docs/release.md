@@ -14,7 +14,7 @@ Axiom publishes all eight `@azx-pbc/axiom*` packages to npm in lockstep at a sin
      ```
 
 3. `.github/workflows/publish.yml` separates verification, release asset attachment, and npm upload into **three jobs** under one `release` concurrency group (`cancel-in-progress: false`) so concurrent tags never race on `dist-tags.latest`:
-   - **Job 1: `verify` (`contents: read`, no environment, `ubuntu-24.04`, Node 26.13.1, no pnpm cache, `persist-credentials: false`).** Runs all repository code and checks with no publish or write credentials:
+   - **Job 1: `verify` (`contents: read`, no environment, `ubuntu-24.04`, Node 26.15.0, no pnpm cache, `persist-credentials: false`).** Runs all repository code and checks with no publish or write credentials:
      - Verifies the repository is `public` (required for Sigstore provenance).
      - Queries npm anonymously (`npm view <pkg> versions --json`) for all eight packages and writes already-published names to `already-published.txt` so interrupted releases resume safely without burning a version.
      - Installs dependencies with `pnpm install --frozen-lockfile`.
