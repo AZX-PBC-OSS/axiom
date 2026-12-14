@@ -457,13 +457,13 @@ describe('the resolution limits', () => {
 });
 
 describe('the runtime floor and the peer floor', () => {
-  it('declares Node >=24 in every package and Node >=26.13.1 for the repository', () => {
+  it('declares Node >=24 in every package and Node >=26.15.0 for the repository', () => {
     for (const directory of PACKAGE_DIRECTORIES) {
       const engines = recordAt(manifest(directory)['engines'], `${directory} engines`);
       expect(engines['node']).toBe('>=24');
     }
     const rootEngines = recordAt(rootManifest()['engines'], 'root engines');
-    expect(rootEngines['node']).toBe('>=26.13.1');
+    expect(rootEngines['node']).toBe('>=26.15.0');
 
     // The emitted JavaScript must not need a library newer than the declared floor. A build
     // target of ES2024 is syntax downlevelling; these are the runtime APIs a consumer would

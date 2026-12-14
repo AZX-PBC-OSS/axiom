@@ -19,13 +19,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  NODE_VERSION: 26.13.1
+  NODE_VERSION: 26.15.0
   # Two different facts, quoted so neither is read as the other:
   #   * the range consumers must satisfy is `engines.node >= 24`, which all eight packages publish;
-  #   * 24.22.2 is only the exact patch this lane pins to exercise that range. It is a
+  #   * 24.24.0 is only the exact patch this lane pins to exercise that range. It is a
   #     reproducible build of the floor, not the floor itself and not a range.
   # Kept beside the development version so the claim and the lane that tests it are read together.
-  NODE_MINIMUM_VERSION: 24.22.2
+  NODE_MINIMUM_VERSION: 24.24.0
 
 jobs:
   # Fast fail static gate: builds declarations and stylesheets, then runs typecheck (including the
@@ -146,7 +146,7 @@ jobs:
         # closed when the binary is absent, so CI installs the pinned scanner before vitest.
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: true
       - name: build packages and stylesheets
         run: |
@@ -186,7 +186,7 @@ jobs:
       - name: install Trivy for the licence-policy tests
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: true
       - name: build packages and stylesheets
         run: |
@@ -539,7 +539,7 @@ jobs:
       - name: install Trivy for the licence-policy tests
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: true
       - name: stylesheets and typecheck
         run: |

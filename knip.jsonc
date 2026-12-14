@@ -39,8 +39,8 @@
   },
   // - `build`: knip's GitHub Actions parser misreads `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`
   //   in `.github/workflows/ci.yml` as invoking a standalone binary named `build`.
-  // - `trivy`: external Aqua Security Trivy CLI binary (v0.76.2) spawned by `test/licence-policy.test.ts`;
+  // - `trivy`: external Aqua Security Trivy CLI binary (v0.77.0) spawned by `test/licence-policy.test.ts`;
   //   it is not an npm package. CI and release lanes provision it via `aquasecurity/setup-trivy`
-  //   pinned at `v0.76.2`, and `test/licence-policy.test.ts` fails explicitly if it is absent.
+  //   pinned at `v0.77.0`, and `test/licence-policy.test.ts` fails explicitly if it is absent.
   "ignoreBinaries": ["build", "trivy"]
 }

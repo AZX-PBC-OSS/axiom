@@ -47,7 +47,7 @@ const OUTPUT_DIRECTORY = 'packages/web/src/format/country-names';
  * `renderGeneratedFiles` always writes these constants. That keeps the committed bytes stable
  * across a patch bump instead of making every byte comparison a statement about the runner.
  */
-export const RELEASE_NODE = '26.13.1';
+export const RELEASE_NODE = '26.15.0';
 
 /** The ICU release the committed tables were generated with. */
 export const RELEASE_ICU = '78.3';

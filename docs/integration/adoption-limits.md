@@ -19,7 +19,7 @@ responsibilities that stay in your application, and deliberate v1 language limit
 | React Native and Hermes | `@azx-pbc/axiom`, `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `@azx-pbc/axiom-native` publish a `react-native` condition and compile to ES2022 (`target` and `lib`) for Hermes. `@azx-pbc/axiom-native` peers on `react@^19.0.0`, `react-native>=0.78.0`, and optional `expo>=53.0.0`.                                                                                                                              | Hermes runtimes relying on ES2023 change-array-by-copy methods or ES2024 globals and string methods. Axiom avoids both so packages run cleanly on Hermes V1.                                                                                          |
 | Bundlers                | Any bundler that resolves package `exports` maps and `types` conditions (including Vite and Metro with package exports enabled).                                                                                                                                                                                                                                                                                              | Resolvers that ignore `exports` and look for `main` or root index files. All entry points are exports-only; deep imports into `dist/` are blocked.                                                                                                    |
 
-Node 24 is the runtime floor for consumers. Contributing to this repository requires Node 26.13.1 to
+Node 24 is the runtime floor for consumers. Contributing to this repository requires Node 26.15.0 to
 match the pinned lockfile and CI toolchain.
 
 ## 2. Required host configuration
