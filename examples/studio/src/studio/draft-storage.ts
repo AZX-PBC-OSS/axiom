@@ -65,13 +65,7 @@ export type DraftSurface =
 
 /** The seven tabs a session can leave open: the tab strip is the editor's navigation. */
 export type EditorTab =
-  | 'fields'
-  | 'rules'
-  | 'translations'
-  | 'scenarios'
-  | 'source'
-  | 'preview'
-  | 'publish';
+  'fields' | 'rules' | 'translations' | 'scenarios' | 'source' | 'preview' | 'publish';
 
 /** The published identity the publish panel compares a draft against. */
 export interface StoredPublishState {
@@ -157,8 +151,7 @@ export type SaveFailure = 'conflict' | 'quota' | 'unavailable' | 'serialise';
 
 /** The outcome of one write. */
 export type SaveResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: SaveFailure };
+  { readonly ok: true } | { readonly ok: false; readonly reason: SaveFailure };
 
 /** What the autosave writer last observed about this session's entry. */
 export type DraftSaveState =

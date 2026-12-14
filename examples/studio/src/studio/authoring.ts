@@ -42,8 +42,7 @@ export function useDraft(store: AuthoringStore): AuthoringState {
  * it. A refusal states no announcement: the refusal banner owns that fact.
  */
 export type CommandOutcome =
-  | { readonly accepted: true; readonly announcement?: string }
-  | { readonly accepted: false };
+  { readonly accepted: true; readonly announcement?: string } | { readonly accepted: false };
 
 /** One command or an atomic batch of commands, with the sentence a specific edit wants announced on success. */
 export type CommandHandler = (

@@ -39,8 +39,7 @@ export type CommandAuthor = SchemaCommandAuthor | DatasetCommandAuthor;
  * an option's list it cannot reach.
  */
 export type MemberAuthors<Author extends CommandAuthor = CommandAuthor> =
-  | Author
-  | readonly Author[];
+  Author | readonly Author[];
 
 /** One metaschema definition and the command that authors each of its members. */
 export interface MemberCoverage<Author extends CommandAuthor = CommandAuthor> {

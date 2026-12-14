@@ -17,13 +17,7 @@ import { meetAccess } from './overlay.js';
  * (`[ACCESS-1.3.1]`).
  */
 type DeliveryReason =
-  | 'read_write'
-  | 'read_only'
-  | 'write_only'
-  | 'written'
-  | 'masked'
-  | 'hidden'
-  | 'redacted';
+  'read_write' | 'read_only' | 'write_only' | 'written' | 'masked' | 'hidden' | 'redacted';
 
 /** What one binding's access answer permits, and the reason it permits or withholds it. */
 export interface DeliveryAnswer {

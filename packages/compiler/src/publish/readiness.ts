@@ -65,10 +65,7 @@ export type PublishGapKind =
  * reporting executed evidence it never ran.
  */
 export type DeclaredGapKind =
-  | 'no_evidence'
-  | 'no_firing'
-  | 'no_non_firing'
-  | 'unreadable_expectation';
+  'no_evidence' | 'no_firing' | 'no_non_firing' | 'unreadable_expectation';
 
 /**
  * The declaration member that carries the evidence for a rule a declaration compiles to.
@@ -168,8 +165,7 @@ export type DeclaredGap = PublishGap & { readonly kind: DeclaredGapKind };
  * evidence a run executed; `axiom-cli test` reports it.
  */
 export type PublishReadiness =
-  | { readonly ready: true }
-  | { readonly ready: false; readonly gaps: readonly PublishGap[] };
+  { readonly ready: true } | { readonly ready: false; readonly gaps: readonly PublishGap[] };
 
 /**
  * What one artifact's declared vectors leave unproven, which is never a publish verdict.

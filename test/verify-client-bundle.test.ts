@@ -528,7 +528,7 @@ describe('the dependency allowlist', () => {
             '../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/index.js',
             '../../node_modules/.pnpm/scheduler@0.28.0/node_modules/scheduler/index.js',
             '../../node_modules/.pnpm/decimal.js@10.6.0/node_modules/decimal.js/decimal.mjs',
-            '../../node_modules/.pnpm/@noble+hashes@2.4.0/node_modules/@noble/hashes/sha2.js',
+            '../../node_modules/.pnpm/@noble+hashes@2.5.0/node_modules/@noble/hashes/sha2.js',
             '../../node_modules/.pnpm/make-plural@8.2.0/node_modules/make-plural/cardinals.js',
           ],
           { file: 'app.js' },

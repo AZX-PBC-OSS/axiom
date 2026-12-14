@@ -379,8 +379,7 @@ export interface CommittedInputBatch {
  * session it publishes from them) for a batch that moved none.
  */
 export type CommittedInputChange =
-  | { readonly kind: 'unchanged' }
-  | { readonly kind: 'changed'; readonly inputs: SessionInputs };
+  { readonly kind: 'unchanged' } | { readonly kind: 'changed'; readonly inputs: SessionInputs };
 
 /**
  * States the session inputs one committed batch installed, folded over the store's own copies.

@@ -198,14 +198,7 @@ export function evaluateExample(node: ExampleNode): RuntimeValue {
  * most likely to copy, and it must fail here rather than in a reader's schema.
  */
 type ParameterDomain =
-  | 'decimal'
-  | 'integer'
-  | 'date'
-  | 'instant'
-  | 'money'
-  | 'string'
-  | 'numeric'
-  | 'numeric-list';
+  'decimal' | 'integer' | 'date' | 'instant' | 'money' | 'string' | 'numeric' | 'numeric-list';
 
 const PARAMETER_DOMAINS: Partial<Record<ImplementedOperator, readonly ParameterDomain[]>> = {
   sum: ['numeric-list'],

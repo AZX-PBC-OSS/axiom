@@ -16,15 +16,7 @@ import type { AddFieldSpec, AuthoringCommand, MemberSpec } from '@azx-pbc/axiom-
  */
 
 type Blueprint =
-  | 'text'
-  | 'textarea'
-  | 'integer'
-  | 'decimal'
-  | 'boolean'
-  | 'date'
-  | 'money'
-  | 'select'
-  | 'rating';
+  'text' | 'textarea' | 'integer' | 'decimal' | 'boolean' | 'date' | 'money' | 'select' | 'rating';
 
 const BLUEPRINTS: readonly Blueprint[] = [
   'text',

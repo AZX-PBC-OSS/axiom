@@ -71,7 +71,7 @@ const preview: Preview = {
 /**
  * The scheme switch, as a preview toolbar item.
  *
- * Storybook 10 reads it from `globalTypes`; the decorator above is what paints the answer, so a
+ * Storybook reads it from `globalTypes`; the decorator above is what paints the answer, so a
  * reviewer can inspect and axe-test every story in light, dark and system-following mode.
  */
 export const globalTypes = {
@@ -91,7 +91,7 @@ export const globalTypes = {
 } as const;
 
 /**
- * Storybook 10 reads the a11y `manual` switch from a global, not from story parameters.
+ * Storybook reads the a11y `manual` switch from a global, not from story parameters.
  * Setting it here keeps the addon installed and its panel usable while leaving the iframe idle
  * for `@axe-core/playwright` in the CI sweep.
  */

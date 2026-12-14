@@ -19,13 +19,7 @@ import { useStudioCopy } from '../copy.js';
 
 /** One editor section the rail lists and the centre paints. */
 export type StudioSection =
-  | 'fields'
-  | 'rules'
-  | 'translations'
-  | 'scenarios'
-  | 'source'
-  | 'preview'
-  | 'publish';
+  'fields' | 'rules' | 'translations' | 'scenarios' | 'source' | 'preview' | 'publish';
 
 /**
  * Every section the tab strip offers, in reading order.

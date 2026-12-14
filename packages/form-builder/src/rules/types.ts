@@ -149,8 +149,7 @@ export type ExpressionBuild =
 
 /** The compiler's verdict on an expression's source. */
 export type CompileCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly diagnostics: readonly ExprDiagnostic[] };
+  { readonly ok: true } | { readonly ok: false; readonly diagnostics: readonly ExprDiagnostic[] };
 
 /** One value an operator may compare against. */
 export type ValueOperand =
@@ -168,12 +167,7 @@ export type ListOperand =
 
 /** The operators that compare one typed value. */
 export type ComparisonValidationOperator =
-  | 'equals'
-  | 'not_equals'
-  | 'greater_than'
-  | 'less_than'
-  | 'greater_or_equal'
-  | 'less_or_equal';
+  'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'greater_or_equal' | 'less_or_equal';
 
 /** The operators that match text. */
 export type TextValidationOperator = 'contains' | 'starts_with' | 'ends_with';

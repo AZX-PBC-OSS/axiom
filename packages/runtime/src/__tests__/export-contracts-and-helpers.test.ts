@@ -61,12 +61,7 @@ import { restoreProperty } from '../../../../test/support/properties.js';
 
 /** Standard recursive JSON value shape used to prove wire type alias assignability. */
 type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue };
+  string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 function makeIdFactory(prefix = 'id'): () => string {
   let count = 0;

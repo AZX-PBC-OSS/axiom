@@ -152,8 +152,7 @@ function draftOf(tree: unknown): SourceRead {
 
 /** What applying source text did. */
 export type SourceApply =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly problems: readonly SourceProblem[] };
+  { readonly ok: true } | { readonly ok: false; readonly problems: readonly SourceProblem[] };
 
 /**
  * Reads source text and, where it is a document, opens it as the draft in one undo step.

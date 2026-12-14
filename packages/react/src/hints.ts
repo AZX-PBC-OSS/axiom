@@ -55,21 +55,10 @@ export interface NativeInputHints {
 }
 
 export type NativeKeyboardType =
-  | 'default'
-  | 'numeric'
-  | 'number-pad'
-  | 'decimal-pad'
-  | 'email-address'
-  | 'phone-pad'
-  | 'url';
+  'default' | 'numeric' | 'number-pad' | 'decimal-pad' | 'email-address' | 'phone-pad' | 'url';
 
 export type NativeTextContentType =
-  | 'none'
-  | 'name'
-  | 'emailAddress'
-  | 'telephoneNumber'
-  | 'URL'
-  | 'oneTimeCode';
+  'none' | 'name' | 'emailAddress' | 'telephoneNumber' | 'URL' | 'oneTimeCode';
 
 export type NativeAutoCapitalize = 'none' | 'sentences' | 'words' | 'characters';
 

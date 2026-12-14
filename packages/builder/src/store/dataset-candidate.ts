@@ -20,8 +20,7 @@ import type { AuthoringRefusal } from './refusals.js';
 
 /** Whether a candidate dataset may become the store's state, and why it may not. */
 export type DatasetCandidateCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly refusal: AuthoringRefusal };
+  { readonly ok: true } | { readonly ok: false; readonly refusal: AuthoringRefusal };
 
 /** The first reason the compiler refuses one document, as the store's refusal. */
 function refused(diagnostics: readonly DatasetDiagnostic[]): DatasetCandidateCheck {

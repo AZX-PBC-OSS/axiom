@@ -6,17 +6,7 @@ import { useColorScheme } from 'react-native';
  * Portable React Native font weight values accepted across iOS, Android, and react-native-web.
  */
 export type NativeFontWeight =
-  | 'normal'
-  | 'bold'
-  | '100'
-  | '200'
-  | '300'
-  | '400'
-  | '500'
-  | '600'
-  | '700'
-  | '800'
-  | '900';
+  'normal' | 'bold' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800' | '900';
 
 /** Color roles read by every native control, layout container, and confirmation surface. */
 export interface NativeThemeColors {

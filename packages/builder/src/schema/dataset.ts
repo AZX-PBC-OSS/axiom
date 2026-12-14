@@ -121,9 +121,7 @@ export type AuthoredDecisionTable = AuthoredDatasetIdentity &
 
 /** Every dataset document the authoring store holds. */
 export type AuthoredDatasetDocument =
-  | AuthoredSetTable
-  | AuthoredLookupTable
-  | AuthoredDecisionTable;
+  AuthoredSetTable | AuthoredLookupTable | AuthoredDecisionTable;
 
 /**
  * What a caller states to start a table.

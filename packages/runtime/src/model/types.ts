@@ -186,8 +186,7 @@ export const ROW_COUNT_CEILING = 1000;
  * `spec/semantics/expr-v1.md`.
  */
 export type Undetermined =
-  | { readonly undetermined: 'UNKNOWN' }
-  | { readonly undetermined: 'DEFERRED' };
+  { readonly undetermined: 'UNKNOWN' } | { readonly undetermined: 'DEFERRED' };
 
 /** A required local reading is missing or unreadable. */
 export const UNKNOWN: Undetermined = Object.freeze({ undetermined: 'UNKNOWN' });
@@ -1311,14 +1310,7 @@ export type HitPolicy = 'UNIQUE' | 'FIRST' | 'COLLECT';
  * are invalid, so a column's domain is this narrower set rather than `Primitive`.
  */
 export type ScalarPrimitive =
-  | 'string'
-  | 'boolean'
-  | 'integer'
-  | 'decimal'
-  | 'money'
-  | 'quantity'
-  | 'date'
-  | 'instant';
+  'string' | 'boolean' | 'integer' | 'decimal' | 'money' | 'quantity' | 'date' | 'instant';
 
 /**
  * The dataset scalar primitives, `spec/metaschema/dataset.v1.json` `$defs/scalarPrimitive`.
