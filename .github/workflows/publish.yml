@@ -70,7 +70,7 @@ jobs:
       # turns the cache on by itself when the manifest declares `packageManager`, so the disable is
       # explicit rather than the absence of a `cache:` key. The lane is rare and its install is
       # reproducible from the lockfile, so it pays for a cold store.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -397,7 +397,7 @@ jobs:
       # the runner image carries. `package-manager-cache: false` because this manifest declares
       # `packageManager`, which turns setup-node's automatic cache on by default — and a cache
       # written by other runs has no business in the job that mints the attestation.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: "https://registry.npmjs.org"
