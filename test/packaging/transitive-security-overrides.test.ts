@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * The three transitive overrides that cross a major line, checked against the call shape their
- * parent actually makes.
+ * parent actually makes, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
  *
  * `tar`, `minimatch`, and `css-what` are pinned by `overrides` in `pnpm-workspace.yaml` because
  * the 7.x, 10.x, and 6.x lines carry HIGH and moderate advisories. An override crosses a major
@@ -37,10 +37,16 @@ import { describe, expect, it } from 'vitest';
  * `cheerio`, which delegates selector queries to `cheerio-select` and `css-select`; the cases
  * below exercise both the ESM and CJS `cheerio` entry points against the overridden `css-what`.
  *
+ * `semver@>=7.0.0 <7.8.6` is overridden to `^7.8.6` because `@cyclonedx/cdxgen` pins `7.8.5`,
+ * which is affected by GHSA-rfgr-cjwv-66j6 (CVE-2026-137201). Scoping the override to the
+ * vulnerable 7.x range lifts `@cyclonedx/cdxgen` to `7.8.6` while leaving `@babel/core` on its
+ * already-patched `6.3.2` line. The cases below pin both resolved versions and exercise the
+ * `semver` API surface `@cyclonedx/cdxgen` calls from its resolved module.
+ *
  * What this does not cover: the daemon's own image export needs a reachable Docker socket, so the
  * two `input`-shape sites are pinned here as tar's documented contract rather than executed
- * through `exportImage`. The minimatch and css-what cases execute their real parent paths;
- * end-to-end Expo native builds and non-pnpm cdxgen invocations remain tool-level lanes.
+ * through `exportImage`. The minimatch, css-what, and semver cases execute their real parent
+ * paths; end-to-end Expo native builds and non-pnpm cdxgen invocations remain tool-level lanes.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -109,6 +115,62 @@ async function tarFromCdxgen(): Promise<TarModule> {
 
 const MINIMATCH_MINIMUM_VERSION = '11.0.10';
 const CSS_WHAT_MINIMUM_VERSION = '8.1.0';
+const SEMVER_MINIMUM_VERSION = '7.8.6';
+const BABEL_SEMVER_MINIMUM_VERSION = '6.3.2';
+
+/** Subset of the `semver` surface `@cyclonedx/cdxgen` imports across its helpers and Arborist. */
+interface CdxgenSemverModule {
+  readonly clean: (version: string) => string | null;
+  readonly coerce: (version: string) => { readonly version: string } | null;
+  readonly compareLoose: (a: string, b: string) => -1 | 0 | 1;
+  readonly gte: (a: string, b: string) => boolean;
+  readonly intersects: (r1: string, r2: string) => boolean;
+  readonly maxSatisfying: (versions: readonly string[], range: string) => string | null;
+  readonly parse: (version: string) => { readonly version: string } | null;
+  readonly satisfies: (
+    version: string,
+    range: string,
+    optionsOrLoose?: boolean | { readonly includePrerelease?: boolean; readonly loose?: boolean },
+  ) => boolean;
+  readonly valid: (version: string) => string | null;
+}
+
+function isCdxgenSemverModule(value: unknown): value is CdxgenSemverModule {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'clean' in value &&
+    typeof value.clean === 'function' &&
+    'coerce' in value &&
+    typeof value.coerce === 'function' &&
+    'compareLoose' in value &&
+    typeof value.compareLoose === 'function' &&
+    'gte' in value &&
+    typeof value.gte === 'function' &&
+    'intersects' in value &&
+    typeof value.intersects === 'function' &&
+    'maxSatisfying' in value &&
+    typeof value.maxSatisfying === 'function' &&
+    'parse' in value &&
+    typeof value.parse === 'function' &&
+    'satisfies' in value &&
+    typeof value.satisfies === 'function' &&
+    'valid' in value &&
+    typeof value.valid === 'function'
+  );
+}
+
+/** The `semver` module resolved from the installed `@cyclonedx/cdxgen` consumer. */
+function semverFromCdxgen(): CdxgenSemverModule {
+  const cdxgenManifest = realpathSync(
+    path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
+  );
+  const loaded: unknown = createRequire(cdxgenManifest)('semver');
+  if (!isCdxgenSemverModule(loaded)) {
+    throw new Error('semver resolved from @cyclonedx/cdxgen is missing expected exports');
+  }
+  return loaded;
+}
 
 /** Minimal Cheerio selector surface exercised by `@cyclonedx/cdxgen` and selector checks. */
 interface CheerioSelection {
@@ -406,5 +468,60 @@ describe('the transitive security overrides', () => {
         `${label} resolved css-what@${version}, expected >= ${CSS_WHAT_MINIMUM_VERSION}`,
       ).toBe(true);
     }
+  });
+
+  it('resolves semver >= 7.8.6 for cdxgen while keeping @babel/core on patched 6.x', () => {
+    const cdxgenManifest = realpathSync(
+      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
+    );
+    const cdxgenSemverVersion = dependencyVersionFrom(cdxgenManifest, 'semver');
+    expect(
+      semver.valid(cdxgenSemverVersion),
+      `@cyclonedx/cdxgen resolved invalid semver version ${cdxgenSemverVersion}`,
+    ).toBeTruthy();
+    expect(
+      semver.gte(cdxgenSemverVersion, SEMVER_MINIMUM_VERSION),
+      `@cyclonedx/cdxgen resolved semver@${cdxgenSemverVersion}, expected >= ${SEMVER_MINIMUM_VERSION}`,
+    ).toBe(true);
+
+    const requireFromReact = createRequire(path.join(ROOT, 'packages/react/package.json'));
+    const babelCoreManifest = realpathSync(requireFromReact.resolve('@babel/core/package.json'));
+    const babelSemverVersion = dependencyVersionFrom(babelCoreManifest, 'semver');
+    expect(
+      semver.valid(babelSemverVersion),
+      `@babel/core resolved invalid semver version ${babelSemverVersion}`,
+    ).toBeTruthy();
+    expect(
+      semver.gte(babelSemverVersion, BABEL_SEMVER_MINIMUM_VERSION),
+      `@babel/core resolved semver@${babelSemverVersion}, expected >= ${BABEL_SEMVER_MINIMUM_VERSION}`,
+    ).toBe(true);
+    expect(
+      semver.lt(babelSemverVersion, '7.0.0'),
+      `@babel/core resolved semver@${babelSemverVersion}, expected to stay on 6.x`,
+    ).toBe(true);
+  });
+
+  it('executes cdxgen semver helpers and range matching through its resolved semver module', () => {
+    const cdxgenSemver = semverFromCdxgen();
+
+    expect(cdxgenSemver.satisfies('7.8.6', '^7.8.6')).toBe(true);
+    expect(cdxgenSemver.satisfies('7.8.5', '>=7.0.0 <7.8.6')).toBe(true);
+    expect(cdxgenSemver.satisfies('7.8.6', '>=7.0.0 <7.8.6')).toBe(false);
+    expect(cdxgenSemver.satisfies('1.2.3', '=v1.2.3', true)).toBe(true);
+    expect(
+      cdxgenSemver.satisfies('2.0.0-alpha.1', '^2.0.0-alpha.0', { includePrerelease: true }),
+    ).toBe(true);
+
+    expect(cdxgenSemver.intersects('^7.8.0', '>=7.8.6 <8.0.0')).toBe(true);
+    expect(cdxgenSemver.intersects('^6.3.2', '>=7.0.0 <7.8.6')).toBe(false);
+    expect(cdxgenSemver.maxSatisfying(['7.8.5', '7.8.6', '8.0.0'], '^7.8.0')).toBe('7.8.6');
+
+    expect(cdxgenSemver.clean('  =v7.8.6  ')).toBe('7.8.6');
+    expect(cdxgenSemver.coerce('v7.8')?.version).toBe('7.8.0');
+    expect(cdxgenSemver.parse('7.8.6')?.version).toBe('7.8.6');
+    expect(cdxgenSemver.valid('7.8.6')).toBe('7.8.6');
+    expect(cdxgenSemver.valid('not-a-version')).toBeNull();
+    expect(cdxgenSemver.compareLoose('v7.8.6', '7.8.5')).toBe(1);
+    expect(cdxgenSemver.gte('7.8.6', '7.8.5')).toBe(true);
   });
 });
