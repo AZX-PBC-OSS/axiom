@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.22](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.21...v0.0.22) (2026-12-17)
+
+
+### Fixed
+
+* **security:** override vulnerable semver &lt;7.8.6 for cdxgen ([#115](https://github.com/AZX-PBC-OSS/axiom/issues/115)) ([250687e](https://github.com/AZX-PBC-OSS/axiom/commit/250687eb3702f748e593a2dd8a5c1e0a4a653cae))
+
 ## [0.0.21](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.20...v0.0.21) (2026-12-13)
 
 
