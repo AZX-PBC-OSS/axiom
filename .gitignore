@@ -172,6 +172,10 @@ __pycache__/
 # ShipWright local workspace state
 .shipwright/
 
+# Isolated feature worktrees live here; ignoring the directory keeps it out of status and out of
+# every tool that honours this file, including the lint walk.
+/.worktrees/
+
 # Local review references (audits, blueprints) are working input, never tracked content.
 # Anchored to the repository root so a source or documentation directory that happens to be
 # named `references` deeper in the tree stays trackable.
