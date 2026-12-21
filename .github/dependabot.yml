@@ -29,6 +29,28 @@ updates:
     ignore:
       - dependency-name: "@babel/core"
         update-types: ["version-update:semver-major"]
+      # Verified pins in tools/check-dependency-pins.ts; bump only after re-verifying the pinned
+      # bytes or behavior and updating the gate in the same change.
+      - dependency-name: "@noble/hashes"
+      - dependency-name: "@cfworker/json-schema"
+      - dependency-name: "decimal.js"
+      - dependency-name: "make-plural"
+      - dependency-name: "@messageformat/parser"
+      - dependency-name: "yaml"
+      - dependency-name: "semver"
+      # Hold jsdom below 31.3.0 while vitest 5.1.2 rejects its Blob internals; bump both together.
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Expo SDK 58 pairs with react-native 0.88.x; keep minor and major RN bumps manual.
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Expo SDK majors pin a new react-native minor; upgrade the SDK pair manually.
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "expo-sqlite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "expo-system-ui"
+        update-types: ["version-update:semver-major"]
     labels: ["dependencies"]
     commit-message:
       prefix: "chore(deps)"
