@@ -172,7 +172,6 @@ export function createEvaluationState(
     new Set(env.capabilities ?? []),
     (code, fieldId) => recordDiagnostic(state, code, { fieldId }),
     (fieldId) => isFieldVisible(state, fieldId),
-    () => state.currentRule?.ruleId,
     {
       candidates: prepared.withholdable,
       isWithheld,

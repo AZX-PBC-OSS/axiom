@@ -119,8 +119,6 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
   readonly index: RecordIndex;
   readonly input: EvaluationInput;
   private readonly onAccessDenied: AccessDeniedSink;
-  /** The rule whose expression is being evaluated, so a refusal is attributed to its reader. */
-  private readonly ruleIdOf: () => string | undefined;
   private readonly capabilities: ReadonlySet<string>;
   readonly access: AccessWindow;
   /**
@@ -168,7 +166,6 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
     capabilities: ReadonlySet<string>,
     onAccessDenied: AccessDeniedSink,
     visibility: FieldVisibility,
-    ruleIdOf: () => string | undefined = () => undefined,
     withheld?: WithheldFields,
     computed?: ComputedValues,
     currentRowKey: () => string | number | undefined = () => undefined,
@@ -178,7 +175,6 @@ export class RecordReader implements PathResolution, PathQuestions, ContextSourc
     this.capabilities = capabilities;
     this.onAccessDenied = onAccessDenied;
     this.visibility = visibility;
-    this.ruleIdOf = ruleIdOf;
     this.currentRowKey = currentRowKey;
     this.computed = computed;
     this.declarationPaths = buildDeclarationPaths(index.fieldsByPath);
