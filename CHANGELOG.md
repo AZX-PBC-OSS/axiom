@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.23](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.22...v0.0.23) (2026-12-22)
+
+
+### Fixed
+
+* **security:** override vulnerable plist and parse5 transitive ranges ([9955015](https://github.com/AZX-PBC-OSS/axiom/commit/9955015626161afb95eb42d81e425ebc68ee0928))
+
 ## [0.0.22](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.21...v0.0.22) (2026-12-17)
 
 
