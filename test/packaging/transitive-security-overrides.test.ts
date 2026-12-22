@@ -204,7 +204,10 @@ interface CheerioModule {
   readonly stringStream: (
     options: Readonly<Record<string, never>>,
     callback: (error: Error | null | undefined, loaded: CheerioApi) => void,
-  ) => { readonly end: (chunk: string) => void };
+  ) => {
+    readonly write: (chunk: string) => void;
+    readonly end: (chunk: string) => void;
+  };
 }
 
 /** The ESM entry cdxgen's `import { load } from "cheerio"` resolves, from the installed consumer. */
@@ -682,7 +685,7 @@ describe('the transitive security overrides', () => {
 
     const xml = simplePlist.stringify(bundle);
     expect(xml).toContain('<key>CFBundleIdentifier</key>');
-    expect(simplePlist.parse(xml)).toEqual(bundle);
+    expect(simplePlist.parse(Buffer.from(xml))).toEqual(bundle);
 
     const workspace = mkdtempSync(path.join(tmpdir(), 'axiom-xcode-project-'));
     try {
@@ -784,7 +787,8 @@ describe('the transitive security overrides', () => {
         if (error) reject(error);
         else resolve(loaded);
       });
-      stream.end(`<main><p>${text}</p></main>`);
+      stream.write('<main><p>streamed\uDC00');
+      stream.end('\uDC00</p></main>');
     });
     expect($('main > p').text()).toBe(text);
   });
