@@ -192,11 +192,13 @@ allowBuilds:
 # - qs: @stryker-mutator/core -> typed-rest-client (resolves 4 moderate qs advisories)
 # - semver (>=7.0.0 <7.8.6): @cyclonedx/cdxgen pins 7.8.5; GHSA-rfgr-cjwv-66j6 (CVE-2026-137201)
 #   is patched in 7.8.6 (and 6.3.2, so @babel/core's 6.x edge stays untouched).
-# Three of these cross a major line, so each parent's call shape is checked against them, not only
+# Six of these cross a major line, so each parent's call shape is checked against them, not only
 # its import:
 # - css-what 6 -> 8: @cyclonedx/cdxgen -> cheerio -> cheerio-select -> (css-select ->) css-what
 #   pins 6.x. GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff are patched in
 #   8.1.0.
+# - glob 13 -> 14: @cyclonedx/cdxgen, @npmcli/map-workspaces, and @npmcli/package-json declare
+#   glob 13.x; the test module resolves the overridden glob and pins the minimatch it uses.
 # - tar 7 -> 8: @cyclonedx/cdxgen pins tar 7.5.22 and calls `x()` as a writable stream, which tar 8
 #   rejects (`extract needs input or file`). Every 7.x release carries a HIGH or moderate archive
 #   advisory, so the override stays and the patch below moves the three call sites to the `file` /
@@ -205,12 +207,21 @@ allowBuilds:
 # - minimatch 10 -> 11: @expo/fingerprint, @npmcli/map-workspaces, and @stryker-mutator/core
 #   import `minimatch` / `Minimatch`. GHSA-c859-jr93-m5j4 is patched in 11.0.8 and
 #   GHSA-3924-r96c-gp9w is patched in 11.0.10.
+# - plist 3 -> 5: expo -> @expo/config-plugins -> xcode -> simple-plist pins plist 3.x.
+#   GHSA-rwwr-mcmf-whxp is patched in 5.0.1; plist 5 is ESM and simple-plist is CJS, so the
+#   installed default-import interop is proved in
+#   `test/packaging/transitive-security-overrides.test.ts`.
+# - parse5 7 -> 8: @cyclonedx/cdxgen -> cheerio and its 7.x adapter and stream packages pin
+#   parse5 7.x. GHSA-wp8c-jm64-5g84 is patched in 8.1.1, while the older parse5 5 and 6
+#   copies under @arethetypeswrong/cli stay untouched.
 overrides:
   body-parser: ^2.4.0
   cross-spawn: ^7.1.2
   css-what: ^8.1.0
   glob: ^14.0.2
   minimatch: ^11.0.10
+  "parse5@>=7.0.0 <8.1.1": ^8.1.1
+  "plist@<5.0.1": ^5.0.1
   qs: ^6.17.1
   "semver@>=7.0.0 <7.8.6": ^7.8.6
   tar: ^8.0.2

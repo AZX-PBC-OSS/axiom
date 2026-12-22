@@ -18,8 +18,9 @@ import semver from 'semver';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The three transitive overrides that cross a major line, checked against the call shape their
- * parent actually makes, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
+ * The six transitive overrides that cross a major line, checked against the call shape each
+ * parent actually makes except `glob`, whose overridden manifest is checked through the
+ * `minimatch` edge it depends on, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
  *
  * `tar`, `minimatch`, and `css-what` are pinned by `overrides` in `pnpm-workspace.yaml` because
  * the 7.x, 10.x, and 6.x lines carry HIGH and moderate advisories. An override crosses a major
@@ -37,6 +38,22 @@ import { describe, expect, it } from 'vitest';
  * `cheerio`, which delegates selector queries to `cheerio-select` and `css-select`; the cases
  * below exercise both the ESM and CJS `cheerio` entry points against the overridden `css-what`.
  *
+ * `plist@<5.0.1` is overridden to `^5.0.1` because `expo` -> `@expo/config-plugins` -> `xcode`
+ * -> `simple-plist` pins `plist@3.1.1`, whose binary parser resolves shared object references
+ * without memoisation and recurses without bound on cycles (GHSA-rwwr-mcmf-whxp). `plist@5` is
+ * ESM while `simple-plist` is CommonJS and reaches it through `__importDefault(require("plist"))`;
+ * the cases below resolve `plist` from the installed `simple-plist`/`xcode` chain, exercise
+ * `simple-plist` XML parse and build and `xcode`'s project parse path, and prove a chained cyclic
+ * binary plist is rejected instead of recursing without bound.
+ *
+ * `parse5@>=7.0.0 <8.1.1` is overridden to `^8.1.1` because `@cyclonedx/cdxgen` -> `cheerio`
+ * pins `parse5@7.3.0` along with its 7.x tree adapter and parser stream. Two consecutive low
+ * surrogates threw an uncaught `RangeError` in the 7.x parser (GHSA-wp8c-jm64-5g84); the cases
+ * below resolve `parse5` through the installed `cheerio` consumer, exercise selector extraction
+ * through both the ESM and CJS entries and streaming through the 7.x parser stream, and prove the
+ * low-surrogate input parses without throwing. The older `parse5@5.1.1` and `parse5@6.0.1` copies
+ * under `@arethetypeswrong/cli` -> `cli-highlight` stay outside the override range.
+ *
  * `semver@>=7.0.0 <7.8.6` is overridden to `^7.8.6` because `@cyclonedx/cdxgen` pins `7.8.5`,
  * which is affected by GHSA-rfgr-cjwv-66j6 (CVE-2026-137201). Scoping the override to the
  * vulnerable 7.x range lifts `@cyclonedx/cdxgen` to `7.8.6` while leaving `@babel/core` on its
@@ -45,11 +62,17 @@ import { describe, expect, it } from 'vitest';
  *
  * What this does not cover: the daemon's own image export needs a reachable Docker socket, so the
  * two `input`-shape sites are pinned here as tar's documented contract rather than executed
- * through `exportImage`. The minimatch, css-what, and semver cases execute their real parent
- * paths; end-to-end Expo native builds and non-pnpm cdxgen invocations remain tool-level lanes.
+ * through `exportImage`. The minimatch, css-what, plist, parse5, and semver cases execute their
+ * real parent paths; end-to-end Expo native builds and non-pnpm cdxgen invocations remain
+ * tool-level lanes.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+/** The installed `@cyclonedx/cdxgen` manifest the SBOM path runs through. */
+function cdxgenManifest(): string {
+  return realpathSync(path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'));
+}
 
 /** A one-file archive: `h`, containing `hello`. */
 const ONE_FILE_ARCHIVE = gunzipSync(
@@ -100,10 +123,7 @@ interface TarModule {
 /** The ESM entry cdxgen's `import { x } from "tar"` resolves, from the installed consumer. */
 async function tarFromCdxgen(): Promise<TarModule> {
   // Resolve from the real installed consumer, not the workspace root or an unrelated store.
-  const cdxgenManifest = realpathSync(
-    path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-  );
-  const requireFromCdxgen = createRequire(cdxgenManifest);
+  const requireFromCdxgen = createRequire(cdxgenManifest());
   const tarManifestPath = realpathSync(requireFromCdxgen.resolve('tar/package.json'));
   const tarManifest = requireFromCdxgen(tarManifestPath) as { readonly module?: unknown };
   if (typeof tarManifest.module !== 'string') throw new Error('tar states no ESM entry');
@@ -115,6 +135,8 @@ async function tarFromCdxgen(): Promise<TarModule> {
 
 const MINIMATCH_MINIMUM_VERSION = '11.0.10';
 const CSS_WHAT_MINIMUM_VERSION = '8.1.0';
+const PLIST_MINIMUM_VERSION = '5.0.1';
+const PARSE5_MINIMUM_VERSION = '8.1.1';
 const SEMVER_MINIMUM_VERSION = '7.8.6';
 const BABEL_SEMVER_MINIMUM_VERSION = '6.3.2';
 
@@ -162,10 +184,7 @@ function isCdxgenSemverModule(value: unknown): value is CdxgenSemverModule {
 
 /** The `semver` module resolved from the installed `@cyclonedx/cdxgen` consumer. */
 function semverFromCdxgen(): CdxgenSemverModule {
-  const cdxgenManifest = realpathSync(
-    path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-  );
-  const loaded: unknown = createRequire(cdxgenManifest)('semver');
+  const loaded: unknown = createRequire(cdxgenManifest())('semver');
   if (!isCdxgenSemverModule(loaded)) {
     throw new Error('semver resolved from @cyclonedx/cdxgen is missing expected exports');
   }
@@ -183,14 +202,18 @@ type CheerioApi = (selector: string) => CheerioSelection;
 
 interface CheerioModule {
   readonly load: (html: string) => CheerioApi;
+  readonly stringStream: (
+    options: Readonly<Record<string, never>>,
+    callback: (error: Error | null | undefined, loaded: CheerioApi) => void,
+  ) => {
+    readonly write: (chunk: string) => void;
+    readonly end: (chunk: string) => void;
+  };
 }
 
 /** The ESM entry cdxgen's `import { load } from "cheerio"` resolves, from the installed consumer. */
 async function cheerioEsmFromCdxgen(): Promise<CheerioModule> {
-  const cdxgenManifest = realpathSync(
-    path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-  );
-  const requireFromCdxgen = createRequire(cdxgenManifest);
+  const requireFromCdxgen = createRequire(cdxgenManifest());
   const cheerioManifestPath = realpathSync(requireFromCdxgen.resolve('cheerio/package.json'));
   const cheerioManifest = requireFromCdxgen(cheerioManifestPath) as { readonly module?: unknown };
   if (typeof cheerioManifest.module !== 'string') throw new Error('cheerio states no ESM entry');
@@ -202,32 +225,158 @@ async function cheerioEsmFromCdxgen(): Promise<CheerioModule> {
 
 /** The CJS entry resolved from `@cyclonedx/cdxgen` to verify synchronous `require(esm)` on Node. */
 function cheerioCjsFromCdxgen(): CheerioModule {
-  const cdxgenManifest = realpathSync(
-    path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-  );
-  return createRequire(cdxgenManifest)('cheerio') as CheerioModule;
+  return createRequire(cdxgenManifest())('cheerio') as CheerioModule;
 }
 
-/** Resolves `${packageName}/package.json` from a specific installed consumer file inside `ROOT`. */
-function dependencyVersionFrom(consumerFilePath: string, packageName: string): string {
+function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readJsonObject(filePath: string): Readonly<Record<string, unknown>> {
+  const value: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+  if (!isJsonObject(value)) throw new Error(`${filePath} is not a JSON object`);
+  return value;
+}
+
+/** Resolves the installed manifest of `packageName` reached from a specific consumer file. */
+function dependencyManifestFrom(consumerFilePath: string, packageName: string): string {
   const canonicalRoot = realpathSync(ROOT);
   const requireFromConsumer = createRequire(realpathSync(consumerFilePath));
-  const dependencyManifestPath = realpathSync(
-    requireFromConsumer.resolve(`${packageName}/package.json`),
+  const entry = realpathSync(requireFromConsumer.resolve(packageName));
+  for (let directory = path.dirname(entry); ; directory = path.dirname(directory)) {
+    const candidate = path.join(directory, 'package.json');
+    if (existsSync(candidate)) {
+      const manifestPath = realpathSync(candidate);
+      if (readJsonObject(manifestPath)['name'] === packageName) {
+        if (!manifestPath.startsWith(`${canonicalRoot}${path.sep}`)) {
+          throw new Error(`${packageName} resolved outside workspace root: ${manifestPath}`);
+        }
+        return manifestPath;
+      }
+    }
+    if (path.dirname(directory) === directory) {
+      throw new Error(`${packageName} resolved to ${entry}, which has no package manifest`);
+    }
+  }
+}
+
+/** Resolves the version of `packageName` installed for a specific consumer file inside `ROOT`. */
+function dependencyVersionFrom(consumerFilePath: string, packageName: string): string {
+  const manifestPath = dependencyManifestFrom(consumerFilePath, packageName);
+  const manifest = readJsonObject(manifestPath);
+  const version = manifest['version'];
+  if (typeof version !== 'string') {
+    throw new Error(`${manifestPath} declares no string version`);
+  }
+  return version;
+}
+
+/** The `@expo/config-plugins` manifest the mobile example reaches through `expo`. */
+function expoConfigPluginsManifest(): string {
+  const requireFromExample = createRequire(path.join(ROOT, 'examples/mobile-rn-expo/package.json'));
+  const expoManifest = realpathSync(requireFromExample.resolve('expo/package.json'));
+  return dependencyManifestFrom(expoManifest, '@expo/config-plugins');
+}
+
+interface SimplePlistModule {
+  readonly parse: (value: string | Buffer) => unknown;
+  readonly stringify: (value: Readonly<Record<string, unknown>>) => string;
+}
+
+interface PlistModule {
+  readonly parseBinary: (data: Uint8Array) => unknown;
+}
+
+interface XcodeProject {
+  readonly parseSync: () => XcodeProject;
+  readonly writeSync: () => string;
+  readonly getFirstProject: () => {
+    readonly uuid: string;
+    readonly firstProject: { readonly isa: string };
+  };
+}
+
+interface XcodeModule {
+  readonly project: (filePath: string) => XcodeProject;
+}
+
+interface ExpoPlistConsumer {
+  readonly xcode: XcodeModule;
+  readonly simplePlist: SimplePlistModule;
+  readonly plist: PlistModule;
+}
+
+/** The installed xcode, simple-plist, and plist modules reached from the Expo chain. */
+function expoPlistConsumer(): ExpoPlistConsumer {
+  const configPluginsManifest = expoConfigPluginsManifest();
+  const requireFromConfigPlugins = createRequire(configPluginsManifest);
+  const xcodeManifest = dependencyManifestFrom(configPluginsManifest, 'xcode');
+  const requireFromXcode = createRequire(xcodeManifest);
+  const simplePlistEntry = realpathSync(requireFromXcode.resolve('simple-plist'));
+  return {
+    xcode: requireFromConfigPlugins('xcode') as XcodeModule,
+    simplePlist: requireFromXcode('simple-plist') as SimplePlistModule,
+    plist: createRequire(simplePlistEntry)('plist') as PlistModule,
+  };
+}
+
+/** The `cli-highlight` manifest reached from the type-checker CLI's `marked-terminal` edge. */
+function cliHighlightManifest(): string {
+  const attwManifest = realpathSync(
+    path.join(ROOT, 'node_modules/@arethetypeswrong/cli/package.json'),
   );
-  if (!dependencyManifestPath.startsWith(`${canonicalRoot}${path.sep}`)) {
-    throw new Error(`${packageName} resolved outside workspace root: ${dependencyManifestPath}`);
+  return dependencyManifestFrom(
+    dependencyManifestFrom(attwManifest, 'marked-terminal'),
+    'cli-highlight',
+  );
+}
+
+/** A minimal Xcode project document in the shape `xcode.project().parseSync()` reads. */
+const XCODE_PROJECT_FIXTURE = `// !$*UTF8*$!
+{
+\tarchiveVersion = 1;
+\tclasses = {
+\t};
+\tobjectVersion = 46;
+\tobjects = {
+
+/* Begin PBXProject section */
+\t\tA00000000000000000000001 /* Project object */ = {
+\t\t\tisa = PBXProject;
+\t\t\tbuildConfigurationList = A00000000000000000000002 /* Build configuration list for PBXProject */;
+\t\t\tcompatibilityVersion = "Xcode 3.2";
+\t\t\tdevelopmentRegion = English;
+\t\t\thasScannedForEncodings = 0;
+\t\t\tknownRegions = (
+\t\t\t\ten,
+\t\t\t);
+\t\t\tmainGroup = A00000000000000000000003;
+\t\t\ttargets = (
+\t\t\t);
+\t\t};
+/* End PBXProject section */
+\t};
+\trootObject = A00000000000000000000001 /* Project object */;
+}
+`;
+
+/** Serialises small objects into a binary plist with one-byte offsets and object references. */
+function smallBinaryPlist(objects: readonly Uint8Array[]): Uint8Array {
+  const header = Buffer.from('bplist00', 'ascii');
+  const body = Buffer.concat(objects);
+  const offsets: number[] = [];
+  let offset = header.length;
+  for (const object of objects) {
+    offsets.push(offset);
+    offset += object.length;
   }
-  const manifest: unknown = requireFromConsumer(dependencyManifestPath);
-  if (
-    typeof manifest !== 'object' ||
-    manifest === null ||
-    !('version' in manifest) ||
-    typeof manifest.version !== 'string'
-  ) {
-    throw new Error(`${dependencyManifestPath} declares no string version`);
-  }
-  return manifest.version;
+  const trailer = Buffer.alloc(32);
+  trailer.writeUInt8(1, 6);
+  trailer.writeUInt8(1, 7);
+  trailer.writeBigUInt64BE(BigInt(objects.length), 8);
+  trailer.writeBigUInt64BE(0n, 16);
+  trailer.writeBigUInt64BE(BigInt(header.length + body.length), 24);
+  return Buffer.concat([header, body, Buffer.from(offsets), trailer]);
 }
 
 describe('the transitive security overrides', () => {
@@ -284,10 +433,7 @@ describe('the transitive security overrides', () => {
   });
 
   it('preserves workspace exclusion and re-inclusion through map-workspaces', () => {
-    const cdxgenManifest = realpathSync(
-      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-    );
-    const mapWorkspaces = createRequire(cdxgenManifest)('@npmcli/map-workspaces') as {
+    const mapWorkspaces = createRequire(cdxgenManifest())('@npmcli/map-workspaces') as {
       readonly virtual: (options: {
         readonly cwd: string;
         readonly lockfile: {
@@ -356,10 +502,7 @@ describe('the transitive security overrides', () => {
   });
 
   it('resolves minimatch >= 11.0.10 for every workspace consumer', () => {
-    const cdxgenManifest = realpathSync(
-      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-    );
-    const requireFromCdxgen = createRequire(cdxgenManifest);
+    const requireFromCdxgen = createRequire(cdxgenManifest());
     const mapWorkspacesManifest = requireFromCdxgen.resolve('@npmcli/map-workspaces/package.json');
     const globManifest = requireFromCdxgen.resolve('glob/package.json');
 
@@ -442,10 +585,7 @@ describe('the transitive security overrides', () => {
   );
 
   it('resolves css-what >= 8.1.0 for every workspace consumer under cdxgen', () => {
-    const cdxgenManifest = realpathSync(
-      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-    );
-    const requireFromCdxgen = createRequire(cdxgenManifest);
+    const requireFromCdxgen = createRequire(cdxgenManifest());
     const cheerioManifest = realpathSync(requireFromCdxgen.resolve('cheerio/package.json'));
     const requireFromCheerio = createRequire(cheerioManifest);
     const cheerioSelectEntry = realpathSync(requireFromCheerio.resolve('cheerio-select'));
@@ -471,10 +611,7 @@ describe('the transitive security overrides', () => {
   });
 
   it('resolves semver >= 7.8.6 for cdxgen while keeping @babel/core on patched 6.x', () => {
-    const cdxgenManifest = realpathSync(
-      path.join(ROOT, 'node_modules/@cyclonedx/cdxgen/package.json'),
-    );
-    const cdxgenSemverVersion = dependencyVersionFrom(cdxgenManifest, 'semver');
+    const cdxgenSemverVersion = dependencyVersionFrom(cdxgenManifest(), 'semver');
     expect(
       semver.valid(cdxgenSemverVersion),
       `@cyclonedx/cdxgen resolved invalid semver version ${cdxgenSemverVersion}`,
@@ -523,5 +660,140 @@ describe('the transitive security overrides', () => {
     expect(cdxgenSemver.valid('not-a-version')).toBeNull();
     expect(cdxgenSemver.compareLoose('v7.8.6', '7.8.5')).toBe(1);
     expect(cdxgenSemver.gte('7.8.6', '7.8.5')).toBe(true);
+  });
+
+  it('resolves plist >= 5.0.1 from simple-plist under xcode', () => {
+    const xcodeManifest = dependencyManifestFrom(expoConfigPluginsManifest(), 'xcode');
+    const simplePlistManifest = dependencyManifestFrom(xcodeManifest, 'simple-plist');
+    const plistVersion = dependencyVersionFrom(simplePlistManifest, 'plist');
+    expect(
+      semver.valid(plistVersion),
+      `simple-plist resolved invalid plist version ${plistVersion}`,
+    ).toBeTruthy();
+    expect(
+      semver.gte(plistVersion, PLIST_MINIMUM_VERSION),
+      `simple-plist resolved plist@${plistVersion}, expected >= ${PLIST_MINIMUM_VERSION}`,
+    ).toBe(true);
+  });
+
+  it('parses and builds XML plists through simple-plist and loads xcode to parse a project', () => {
+    const { xcode, simplePlist } = expoPlistConsumer();
+    const bundle = {
+      CFBundleIdentifier: 'com.example.axiom',
+      CFBundleShortVersionString: '1.2.3',
+      UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'],
+    };
+
+    const xml = simplePlist.stringify(bundle);
+    expect(xml).toContain('<key>CFBundleIdentifier</key>');
+    expect(simplePlist.parse(Buffer.from(xml))).toEqual(bundle);
+
+    const workspace = mkdtempSync(path.join(tmpdir(), 'axiom-xcode-project-'));
+    try {
+      const projectPath = path.join(workspace, 'project.pbxproj');
+      writeFileSync(projectPath, XCODE_PROJECT_FIXTURE, 'utf8');
+      const project = xcode.project(projectPath).parseSync();
+      expect(project.getFirstProject().firstProject.isa).toBe('PBXProject');
+      expect(project.writeSync()).toContain('A00000000000000000000001');
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('parses shared binary plist references and rejects chained cycles', () => {
+    const { plist } = expoPlistConsumer();
+    const shared = smallBinaryPlist([
+      Buffer.from([0xa2, 0x01, 0x01]),
+      Buffer.from([0xa1, 0x02]),
+      Buffer.from([0x51, 0x78]),
+    ]);
+    const parsed = plist.parseBinary(shared);
+    expect(parsed).toEqual([['x'], ['x']]);
+    if (!Array.isArray(parsed)) throw new Error('shared binary plist did not parse to an array');
+    expect(parsed[0]).toBe(parsed[1]);
+
+    const depth = 16;
+    const cyclic = Array.from({ length: depth }, (_, index) =>
+      Buffer.from([0xa2, (index + 1) % depth, (index + 1) % depth]),
+    );
+    expect(() => plist.parseBinary(smallBinaryPlist(cyclic))).toThrowError(
+      'circular object reference',
+    );
+  });
+
+  it('resolves parse5 >= 8.1.1 under cheerio without moving the legacy pins', () => {
+    const cheerioManifest = dependencyManifestFrom(cdxgenManifest(), 'cheerio');
+    const upgradedConsumers = [
+      ['cheerio', cheerioManifest],
+      [
+        'parse5-htmlparser2-tree-adapter (via cheerio)',
+        dependencyManifestFrom(cheerioManifest, 'parse5-htmlparser2-tree-adapter'),
+      ],
+      [
+        'parse5-parser-stream (via cheerio)',
+        dependencyManifestFrom(cheerioManifest, 'parse5-parser-stream'),
+      ],
+    ] as const;
+
+    for (const [label, consumerManifest] of upgradedConsumers) {
+      const version = dependencyVersionFrom(consumerManifest, 'parse5');
+      expect(
+        semver.valid(version),
+        `${label} resolved invalid parse5 version ${version}`,
+      ).toBeTruthy();
+      expect(
+        semver.gte(version, PARSE5_MINIMUM_VERSION),
+        `${label} resolved parse5@${version}, expected >= ${PARSE5_MINIMUM_VERSION}`,
+      ).toBe(true);
+    }
+
+    const cliHighlight = cliHighlightManifest();
+    const legacyConsumers = [
+      ['cli-highlight', cliHighlight, '5.1.1'],
+      [
+        'parse5-htmlparser2-tree-adapter (via cli-highlight)',
+        dependencyManifestFrom(cliHighlight, 'parse5-htmlparser2-tree-adapter'),
+        '6.0.1',
+      ],
+    ] as const;
+
+    for (const [label, consumerManifest, expectedVersion] of legacyConsumers) {
+      const version = dependencyVersionFrom(consumerManifest, 'parse5');
+      expect(
+        semver.valid(version),
+        `${label} resolved invalid parse5 version ${version}`,
+      ).toBeTruthy();
+      expect(
+        version,
+        `${label} resolved parse5@${version}, expected untouched ${expectedVersion}`,
+      ).toBe(expectedVersion);
+    }
+  });
+
+  it.each([
+    ['ESM', () => cheerioEsmFromCdxgen()],
+    ['CJS', () => Promise.resolve(cheerioCjsFromCdxgen())],
+  ] as const)(
+    'parses consecutive low surrogates through the installed cheerio consumer (%s)',
+    async (_mode, loadCheerio) => {
+      const cheerio = await loadCheerio();
+      const text = 'before\uDC00\uDC00after';
+      const $ = cheerio.load(`<main><p>${text}</p></main>`);
+      expect($('main > p').text()).toBe(text);
+    },
+  );
+
+  it('streams low-surrogate HTML through cheerio with its 7.x parse5 parser stream', async () => {
+    const cheerio = await cheerioEsmFromCdxgen();
+    const text = 'streamed\uDC00\uDC00';
+    const $ = await new Promise<CheerioApi>((resolve, reject) => {
+      const stream = cheerio.stringStream({}, (error, loaded) => {
+        if (error) reject(error);
+        else resolve(loaded);
+      });
+      stream.write('<main><p>streamed\uDC00');
+      stream.end('\uDC00</p></main>');
+    });
+    expect($('main > p').text()).toBe(text);
   });
 });
