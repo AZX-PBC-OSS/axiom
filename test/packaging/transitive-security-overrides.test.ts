@@ -18,8 +18,9 @@ import semver from 'semver';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The five transitive overrides that cross a major line, checked against the call shape their
- * parent actually makes, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
+ * The six transitive overrides that cross a major line, checked against the call shape each
+ * parent actually makes except `glob`, whose overridden manifest is checked through the
+ * `minimatch` edge it depends on, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
  *
  * `tar`, `minimatch`, and `css-what` are pinned by `overrides` in `pnpm-workspace.yaml` because
  * the 7.x, 10.x, and 6.x lines carry HIGH and moderate advisories. An override crosses a major
@@ -675,7 +676,7 @@ describe('the transitive security overrides', () => {
     ).toBe(true);
   });
 
-  it('parses and builds XML plists through simple-plist and the xcode project path', () => {
+  it('parses and builds XML plists through simple-plist and loads xcode to parse a project', () => {
     const { xcode, simplePlist } = expoPlistConsumer();
     const bundle = {
       CFBundleIdentifier: 'com.example.axiom',
@@ -706,7 +707,10 @@ describe('the transitive security overrides', () => {
       Buffer.from([0xa1, 0x02]),
       Buffer.from([0x51, 0x78]),
     ]);
-    expect(plist.parseBinary(shared)).toEqual([['x'], ['x']]);
+    const parsed = plist.parseBinary(shared);
+    expect(parsed).toEqual([['x'], ['x']]);
+    if (!Array.isArray(parsed)) throw new Error('shared binary plist did not parse to an array');
+    expect(parsed[0]).toBe(parsed[1]);
 
     const depth = 16;
     const cyclic = Array.from({ length: depth }, (_, index) =>
