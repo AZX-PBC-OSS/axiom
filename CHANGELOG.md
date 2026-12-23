@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.24](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.23...v0.0.24) (2026-12-23)
+
+
+### Fixed
+
+* **security:** pin dev-only domutils to patched 4.1.2 ([#124](https://github.com/AZX-PBC-OSS/axiom/issues/124)) ([97ca113](https://github.com/AZX-PBC-OSS/axiom/commit/97ca113727806d3545275ae733547d8c51f13173))
+
 ## [0.0.23](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.22...v0.0.23) (2026-12-22)
 
 
