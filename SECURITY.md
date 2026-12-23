@@ -68,11 +68,18 @@ example declares Expo as one, so its toolchain is audited there too (today it re
 (`@cyclonedx/cdxgen`). Two overrides cost a patch, both carried by `patchedDependencies` in
 `pnpm-workspace.yaml`: `@cyclonedx/cdxgen` pins `tar@7.5.22` and calls its `x()` export as a
 writable stream, which `tar@8` refuses, so the tar patch moves those three call sites to the
-`file` / `input` form; and the patched `domutils@4.1.x` line is ESM-only and dropped `isTag`
-from its surface, which css-select's default adapter and cheerio-select's `find` still call, so
-the domutils patch re-exports it from `domhandler`. Each override and its patch are removed
-together when the parent moves: cdxgen declaring `tar@8`, and every installed cheerio,
-cheerio-select, and css-select consumer line working against `domutils@4` unpatched.
+`file` / `input` form; and the override pins `domutils` to exact `4.1.2` to match its
+`patchedDependencies` key, because that release is ESM-only and dropped `isTag` from its
+surface, which css-select's default adapter and cheerio-select's `find` still call, so the
+domutils patch re-exports it from `domhandler`. The installed direct parents of `domutils` are
+`cheerio`, `cheerio-select`, `css-select`, and `htmlparser2` (all currently declare `domutils`
+3.x ranges), reached dev-only through `@cyclonedx/cdxgen@12.9.3 -> cheerio@1.2.0` (`cheerio`
+directly depends on `htmlparser2` and `cheerio-select`, and `cheerio-select` depends on
+`css-select`). Each override and its patch are removed together when the parent moves: cdxgen
+declaring `tar@8`, and every installed `cheerio`, `cheerio-select`, `css-select`, and
+`htmlparser2` consumer line working against `domutils@4` unpatched. All four direct parents
+must move before removal; the consumer-proof test resolves each edge, so a missed parent is
+reported there.
 
 ## Disclosure
 

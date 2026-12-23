@@ -60,18 +60,22 @@ import { describe, expect, it } from 'vitest';
  * already-patched `6.3.2` line. The cases below pin both resolved versions and exercise the
  * `semver` API surface `@cyclonedx/cdxgen` calls from its resolved module.
  *
- * `domutils@<4.1.0` is overridden to `^4.1.2` because `@cyclonedx/cdxgen` -> `cheerio` ->
- * (cheerio-select -> css-select and htmlparser2) pin `domutils@3.2.2`, affected by two high
- * advisories (GHSA-42h4-gpjh-8xhf removeSubsets excessive CPU, GHSA-67qx-9g9r-35qr getFeed
- * nested-media multiplication) and four moderate ones (quadratic find/findAll, text-extraction
- * and findOne/existsOne stack overflows, compareDocumentPosition quadratic time), all patched
- * in 4.1.0. domutils 4.1.x is ESM-only and dropped `isTag` from its surface while css-select's
- * default adapter and cheerio-select's `find` still call it, so
- * `patches/domutils@4.1.2.patch` re-exports it from `domhandler`; the cases below pin the
- * resolved version on all four consumer edges, execute cheerio's parse, selector, text and
- * traversal paths plus `getFeed`'s nested-media handling through the installed consumers, and
- * prove the patched iterative search reaches the bottom of a deep tree and the end of a wide
- * sibling list where the recursive 3.x line overflowed.
+ * `domutils@<4.1.0` is overridden to exact `4.1.2` because the four installed direct parents of
+ * `domutils` are `cheerio`, `cheerio-select`, `css-select`, and `htmlparser2` (all currently
+ * declare `domutils` 3.x ranges), reached dev-only through
+ * `@cyclonedx/cdxgen@12.9.3 -> cheerio@1.2.0` (`cheerio` directly depends on `htmlparser2` and
+ * `cheerio-select`, and `cheerio-select` depends on `css-select`). `domutils@3.2.2` is affected
+ * by two high advisories (GHSA-42h4-gpjh-8xhf removeSubsets excessive CPU, GHSA-67qx-9g9r-35qr
+ * getFeed feed-item collection and nested media) and four moderate ones (quadratic find/findAll,
+ * text-extraction and findOne/existsOne stack overflows, compareDocumentPosition quadratic
+ * time), all patched in 4.1.0. The version pin on `4.1.2` (asserted below as `>= 4.1.2`)
+ * carries the CPU/quadratic and stack-overflow advisories; the cases below are output
+ * compatibility checks, not bounded-work proofs. `domutils@4.1.2` is ESM-only and dropped
+ * `isTag` from its surface while css-select's default adapter and cheerio-select's `find` still
+ * call it, so `patches/domutils@4.1.2.patch` re-exports it from `domhandler`; the cases below
+ * pin the resolved version on all four consumer edges, execute cheerio's parse, selector, text
+ * and traversal paths plus `getFeed`'s outermost-item and nested-media handling through the
+ * installed consumers, and check deep and wide tree traversal output.
  *
  * What this does not cover: the daemon's own image export needs a reachable Docker socket, so the
  * two `input`-shape sites are pinned here as tar's documented contract rather than executed
@@ -268,18 +272,59 @@ interface DomutilsModule {
   readonly uniqueSort: <T>(nodes: readonly T[]) => T[];
 }
 
+function isDomutilsDocumentPosition(value: unknown): value is DomutilsModule['DocumentPosition'] {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'PRECEDING' in value &&
+    typeof value.PRECEDING === 'number' &&
+    'FOLLOWING' in value &&
+    typeof value.FOLLOWING === 'number' &&
+    'CONTAINS' in value &&
+    typeof value.CONTAINS === 'number' &&
+    'CONTAINED_BY' in value &&
+    typeof value.CONTAINED_BY === 'number'
+  );
+}
+
+function isDomutilsModule(value: unknown): value is DomutilsModule {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'DocumentPosition' in value &&
+    isDomutilsDocumentPosition(value.DocumentPosition) &&
+    'compareDocumentPosition' in value &&
+    typeof value.compareDocumentPosition === 'function' &&
+    'findAll' in value &&
+    typeof value.findAll === 'function' &&
+    'findOne' in value &&
+    typeof value.findOne === 'function' &&
+    'getAttributeValue' in value &&
+    typeof value.getAttributeValue === 'function' &&
+    'getFeed' in value &&
+    typeof value.getFeed === 'function' &&
+    'getElementById' in value &&
+    typeof value.getElementById === 'function' &&
+    'getName' in value &&
+    typeof value.getName === 'function' &&
+    'isTag' in value &&
+    typeof value.isTag === 'function' &&
+    'removeSubsets' in value &&
+    typeof value.removeSubsets === 'function' &&
+    'textContent' in value &&
+    typeof value.textContent === 'function' &&
+    'uniqueSort' in value &&
+    typeof value.uniqueSort === 'function'
+  );
+}
+
 /** The `domutils` module the CJS consumers `require(esm)`-load, from a specific consumer. */
 function domutilsFromConsumer(consumerManifest: string): DomutilsModule {
   const loaded: unknown = createRequire(consumerManifest)('domutils');
-  if (
-    typeof loaded !== 'object' ||
-    loaded === null ||
-    typeof (loaded as DomutilsModule).removeSubsets !== 'function' ||
-    typeof (loaded as DomutilsModule).getFeed !== 'function'
-  ) {
-    throw new Error('domutils resolved from a consumer is missing expected exports');
+  if (!isDomutilsModule(loaded)) {
+    throw new Error(`domutils resolved from ${consumerManifest} is missing expected exports`);
   }
-  return loaded as DomutilsModule;
+  return loaded;
 }
 
 /** A parsed feed: the shape `getFeed` produces from an RSS or Atom document. */
@@ -297,9 +342,24 @@ interface Htmlparser2Module {
   readonly parseFeed: (feed: string) => ParsedFeed | null;
 }
 
+function isHtmlparser2Module(value: unknown): value is Htmlparser2Module {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'parseDocument' in value &&
+    typeof value.parseDocument === 'function' &&
+    'parseFeed' in value &&
+    typeof value.parseFeed === 'function'
+  );
+}
+
 /** The htmlparser2 module resolved from the installed `cheerio` consumer. */
 function htmlparser2FromCheerio(cheerioManifest: string): Htmlparser2Module {
-  return createRequire(cheerioManifest)('htmlparser2') as Htmlparser2Module;
+  const loaded: unknown = createRequire(cheerioManifest)('htmlparser2');
+  if (!isHtmlparser2Module(loaded)) {
+    throw new Error(`htmlparser2 resolved from ${cheerioManifest} is missing expected exports`);
+  }
+  return loaded;
 }
 
 /** The domutils and htmlparser2 modules reached from the installed cdxgen -> cheerio chain. */
@@ -964,12 +1024,14 @@ describe('the transitive security overrides', () => {
     if (!isNode(list)) throw new Error('<main> parsed without a <ul> element');
     const [first, second, third] = list.children as [unknown, unknown, unknown];
 
-    // GHSA-42h4-gpjh-8xhf's subject: an ancestor set collapses to its outermost members.
+    // Output compatibility for GHSA-42h4-gpjh-8xhf (removeSubsets CPU): the version pin carries
+    // the advisory fix, and this checks that an ancestor set collapses to its outermost members.
     const outermost = domutils.removeSubsets([third, list, main, document, second, first]);
     expect(outermost.length).toBe(1);
     expect(outermost[0]).toBe(document);
 
-    // GHSA-pvqx-4ghw-x6gp's subject: document-order comparisons and the sort they feed.
+    // Output compatibility for GHSA-pvqx-4ghw-x6gp (compareDocumentPosition quadratic time):
+    // document-order comparisons and the sort they feed.
     const { PRECEDING, FOLLOWING, CONTAINS, CONTAINED_BY } = domutils.DocumentPosition;
     expect(domutils.compareDocumentPosition(first, second) & PRECEDING).toBeTruthy();
     expect(domutils.compareDocumentPosition(third, second) & FOLLOWING).toBeTruthy();
@@ -989,20 +1051,21 @@ describe('the transitive security overrides', () => {
     const items = domutils.findAll((node) => domutils.getName(node) === 'li', [document]);
     expect(items).toHaveLength(40);
 
-    // At 32 unique nodes uniqueSort switches from pairwise comparisons to its single tree walk.
-    // Include ancestors and a duplicate so that branch proves containment, ordering and deduping.
+    // Output compatibility for GHSA-pvqx-4ghw-x6gp's quadratic-time uniqueSort; the version pin
+    // carries the fixing algorithm. At 32 unique nodes uniqueSort switches from pairwise
+    // comparisons to its single tree walk, so include ancestors and a duplicate to check
+    // containment, ordering and deduping.
     const sorted = domutils.uniqueSort([...items.toReversed(), list, main, document, list]);
     expect(sorted).toEqual([document, main, list, ...items]);
   });
 
-  it('searches deep and wide trees through the installed domutils without overflow', () => {
+  it('searches deep and wide trees through the installed domutils', () => {
     const { domutils, htmlparser2 } = domutilsConsumer();
 
-    // The vulnerable 3.x line recursed per level (overflowing on deep documents:
-    // GHSA-f3vc-4w2g-4762 text extraction, GHSA-5pwf-qwq7-cwxj findOne/existsOne/getElementById)
-    // and rescanned per candidate (GHSA-qx47-vpjg-465w find/findAll). The patched 4.1.x search
-    // is iterative end to end, so it reaches the bottom of a deep tree and the end of a wide
-    // sibling list, and reports the one miss it owes.
+    // Output compatibility for the stack-overflow and quadratic find advisories
+    // (GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-qx47-vpjg-465w). The version pin on
+    // 4.1.2 carries the iterative implementation; these checks cover deep and wide traversal
+    // results, not bounded work.
     const depth = 10_000;
     const deep = htmlparser2.parseDocument(
       `<main>${'<div>'.repeat(depth)}<p class="bottom">deep</p>${'</div>'.repeat(depth)}</main>`,
@@ -1014,6 +1077,7 @@ describe('the transitive security overrides', () => {
     if (!bottom) throw new Error('findOne did not reach the bottom of a deep tree');
     expect(domutils.textContent(bottom)).toBe('deep');
     expect(domutils.textContent([deep])).toBe('deep');
+    expect(domutils.findAll((node) => domutils.getName(node) === 'p', [deep])).toHaveLength(1);
 
     const width = 10_000;
     const wide = htmlparser2.parseDocument(
@@ -1034,17 +1098,21 @@ describe('the transitive security overrides', () => {
     const cheerioManifest = dependencyManifestFrom(cdxgenManifest(), 'cheerio');
     const htmlparser2 = htmlparser2FromCheerio(cheerioManifest);
 
-    // GHSA-67qx-9g9r-35qr's subject: nested and grouped media multiply instead of staying one
-    // entry per element. `parseFeed` is htmlparser2's own path into domutils' `getFeed`.
+    // GHSA-67qx-9g9r-35qr's subject: getFeed collects only the outermost item or entry elements
+    // below the feed root, with each media element collected once. `parseFeed` is htmlparser2's
+    // own path into domutils' `getFeed`.
     const feed = htmlparser2.parseFeed(
       [
         '<?xml version="1.0"?>',
         '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">',
         '<channel><title>security fixes</title>',
-        '<item><title>nested</title>',
+        '<item><title>outer</title>',
         '  <media:content url="https://m/outer.jpg" medium="image">',
         '    <media:content url="https://m/inner.mp4" medium="video"/>',
         '  </media:content>',
+        '  <item><title>nested item</title>',
+        '    <media:content url="https://m/nested-item.jpg" medium="image"/>',
+        '  </item>',
         '</item>',
         '<item><title>grouped</title>',
         '  <media:group>',
@@ -1061,10 +1129,11 @@ describe('the transitive security overrides', () => {
       feed?.items.map((item) => [item.title, item.media.map((m) => [m.url, m.medium])]),
     ).toEqual([
       [
-        'nested',
+        'outer',
         [
           ['https://m/outer.jpg', 'image'],
           ['https://m/inner.mp4', 'video'],
+          ['https://m/nested-item.jpg', 'image'],
         ],
       ],
       [
