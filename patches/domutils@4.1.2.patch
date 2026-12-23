@@ -1,0 +1,28 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index c55fb099d336a6ce734af89296e6e9538ceafb7b..d7c6ab45fa521ca66807eaf25f49aeeebdd6250b 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1,3 +1,4 @@
++export { isTag } from "domhandler";
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";
+diff --git a/dist/index.js b/dist/index.js
+index 6ad123e0a01223041414bdc70c94fc6e0815e1c2..a7329a71b8d4196b5c6b7408cbf013b78e8a2315 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1,3 +1,8 @@
++// `isTag` moved to `domhandler` in the 4.x line, but css-select's default adapter and
++// cheerio-select's `find` still reach it through this package's namespace, so it is
++// re-exported here for the consumers pinned on the 5.x / 2.x lines.
++import { isTag } from "domhandler";
++
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";
+@@ -5,4 +10,5 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++export { isTag };
+ //# sourceMappingURL=index.js.map
