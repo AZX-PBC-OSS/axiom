@@ -978,6 +978,23 @@ describe('the transitive security overrides', () => {
     expect(domutils.uniqueSort([third, first, third, second])).toEqual([first, second, third]);
   });
 
+  it('sorts large mixed ancestor and sibling selections in document order', () => {
+    const { domutils, htmlparser2 } = domutilsConsumer();
+    const document = htmlparser2.parseDocument(
+      `<main><ul>${Array.from({ length: 40 }, (_, index) => `<li>${index}</li>`).join('')}</ul></main>`,
+    );
+    const main = domutils.findOne((node) => domutils.getName(node) === 'main', [document]);
+    const list = domutils.findOne((node) => domutils.getName(node) === 'ul', [document]);
+    if (!main || !list) throw new Error('document parsed without its main and list elements');
+    const items = domutils.findAll((node) => domutils.getName(node) === 'li', [document]);
+    expect(items).toHaveLength(40);
+
+    // At 32 unique nodes uniqueSort switches from pairwise comparisons to its single tree walk.
+    // Include ancestors and a duplicate so that branch proves containment, ordering and deduping.
+    const sorted = domutils.uniqueSort([...items.toReversed(), list, main, document, list]);
+    expect(sorted).toEqual([document, main, list, ...items]);
+  });
+
   it('searches deep and wide trees through the installed domutils without overflow', () => {
     const { domutils, htmlparser2 } = domutilsConsumer();
 

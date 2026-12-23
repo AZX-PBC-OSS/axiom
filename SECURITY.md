@@ -71,8 +71,8 @@ writable stream, which `tar@8` refuses, so the tar patch moves those three call 
 `file` / `input` form; and the patched `domutils@4.1.x` line is ESM-only and dropped `isTag`
 from its surface, which css-select's default adapter and cheerio-select's `find` still call, so
 the domutils patch re-exports it from `domhandler`. Each override and its patch are removed
-together when the parent moves: cdxgen declaring `tar@8`, and cheerio or css-select releasing a
-line that works against `domutils@4` unpatched.
+together when the parent moves: cdxgen declaring `tar@8`, and every installed cheerio,
+cheerio-select, and css-select consumer line working against `domutils@4` unpatched.
 
 ## Disclosure
 
