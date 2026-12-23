@@ -65,11 +65,21 @@ example declares Expo as one, so its toolchain is audited there too (today it re
 `node-forge` advisory, `low`, below the audit floor). No published package declares `tar` or
 `minimatch` in `dependencies`: `pnpm why minimatch` shows four parents (`@expo/fingerprint`,
 `@npmcli/map-workspaces`, `@stryker-mutator/core`, and `glob`) and `pnpm why tar` shows one
-(`@cyclonedx/cdxgen`). `tar` is the one override that costs a patch: `@cyclonedx/cdxgen` pins
-`tar@7.5.22` and calls its `x()` export as a writable stream, which `tar@8` refuses, so
-`pnpm-workspace.yaml`'s `patchedDependencies` carries a one-file patch moving those three call
-sites to the `file` / `input` form. The override and the patch are removed together when cdxgen
-declares `tar@8` itself.
+(`@cyclonedx/cdxgen`). Two overrides cost a patch, both carried by `patchedDependencies` in
+`pnpm-workspace.yaml`: `@cyclonedx/cdxgen` pins `tar@7.5.22` and calls its `x()` export as a
+writable stream, which `tar@8` refuses, so the tar patch moves those three call sites to the
+`file` / `input` form; and the override pins `domutils` to exact `4.1.2` to match its
+`patchedDependencies` key, because that release is ESM-only and dropped `isTag` from its
+surface, which css-select's default adapter and cheerio-select's `find` still call, so the
+domutils patch re-exports it from `domhandler`. The installed direct parents of `domutils` are
+`cheerio`, `cheerio-select`, `css-select`, and `htmlparser2` (all currently declare `domutils`
+3.x ranges), reached dev-only through `@cyclonedx/cdxgen@12.9.3 -> cheerio@1.2.0` (`cheerio`
+directly depends on `htmlparser2` and `cheerio-select`, and `cheerio-select` depends on
+`css-select`). Each override and its patch are removed together when the parent moves: cdxgen
+declaring `tar@8`, and every installed `cheerio`, `cheerio-select`, `css-select`, and
+`htmlparser2` consumer line working against `domutils@4` unpatched. All four direct parents
+must move before removal; the consumer-proof test resolves each edge, so a missed parent is
+reported there.
 
 ## Disclosure
 

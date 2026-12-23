@@ -18,7 +18,7 @@ import semver from 'semver';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The six transitive overrides that cross a major line, checked against the call shape each
+ * The seven transitive overrides that cross a major line, checked against the call shape each
  * parent actually makes except `glob`, whose overridden manifest is checked through the
  * `minimatch` edge it depends on, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
  *
@@ -60,11 +60,28 @@ import { describe, expect, it } from 'vitest';
  * already-patched `6.3.2` line. The cases below pin both resolved versions and exercise the
  * `semver` API surface `@cyclonedx/cdxgen` calls from its resolved module.
  *
+ * `domutils@<4.1.0` is overridden to exact `4.1.2` because the four installed direct parents of
+ * `domutils` are `cheerio`, `cheerio-select`, `css-select`, and `htmlparser2` (all currently
+ * declare `domutils` 3.x ranges), reached dev-only through
+ * `@cyclonedx/cdxgen@12.9.3 -> cheerio@1.2.0` (`cheerio` directly depends on `htmlparser2` and
+ * `cheerio-select`, and `cheerio-select` depends on `css-select`). `domutils@3.2.2` is affected
+ * by two high advisories (GHSA-42h4-gpjh-8xhf removeSubsets excessive CPU, GHSA-67qx-9g9r-35qr
+ * getFeed feed-item collection and nested media) and four moderate ones (quadratic find/findAll,
+ * text-extraction and findOne/existsOne stack overflows, compareDocumentPosition quadratic
+ * time), all patched in 4.1.0. The version pin on `4.1.2` (asserted below as `>= 4.1.2`)
+ * carries the CPU/quadratic and stack-overflow advisories; the cases below are output
+ * compatibility checks, not bounded-work proofs. `domutils@4.1.2` is ESM-only and dropped
+ * `isTag` from its surface while css-select's default adapter and cheerio-select's `find` still
+ * call it, so `patches/domutils@4.1.2.patch` re-exports it from `domhandler`; the cases below
+ * pin the resolved version on all four consumer edges, execute cheerio's parse, selector, text
+ * and traversal paths plus `getFeed`'s outermost-item and nested-media handling through the
+ * installed consumers, and check deep and wide tree traversal output.
+ *
  * What this does not cover: the daemon's own image export needs a reachable Docker socket, so the
  * two `input`-shape sites are pinned here as tar's documented contract rather than executed
- * through `exportImage`. The minimatch, css-what, plist, parse5, and semver cases execute their
- * real parent paths; end-to-end Expo native builds and non-pnpm cdxgen invocations remain
- * tool-level lanes.
+ * through `exportImage`. The minimatch, css-what, domutils, plist, parse5, and semver cases
+ * execute their real parent paths; end-to-end Expo native builds and non-pnpm cdxgen invocations
+ * remain tool-level lanes.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -135,6 +152,7 @@ async function tarFromCdxgen(): Promise<TarModule> {
 
 const MINIMATCH_MINIMUM_VERSION = '11.0.10';
 const CSS_WHAT_MINIMUM_VERSION = '8.1.0';
+const DOMUTILS_MINIMUM_VERSION = '4.1.2';
 const PLIST_MINIMUM_VERSION = '5.0.1';
 const PARSE5_MINIMUM_VERSION = '8.1.1';
 const SEMVER_MINIMUM_VERSION = '7.8.6';
@@ -196,6 +214,11 @@ interface CheerioSelection {
   readonly length: number;
   readonly text: () => string;
   readonly attr: (name: string) => string | undefined;
+  readonly first: () => CheerioSelection;
+  readonly last: () => CheerioSelection;
+  readonly next: () => CheerioSelection;
+  readonly prev: () => CheerioSelection;
+  readonly siblings: () => CheerioSelection;
 }
 
 type CheerioApi = (selector: string) => CheerioSelection;
@@ -226,6 +249,130 @@ async function cheerioEsmFromCdxgen(): Promise<CheerioModule> {
 /** The CJS entry resolved from `@cyclonedx/cdxgen` to verify synchronous `require(esm)` on Node. */
 function cheerioCjsFromCdxgen(): CheerioModule {
   return createRequire(cdxgenManifest())('cheerio') as CheerioModule;
+}
+
+/** The `domutils` surface css-select's default adapter, cheerio-select, and the feed path use. */
+interface DomutilsModule {
+  readonly DocumentPosition: {
+    readonly PRECEDING: number;
+    readonly FOLLOWING: number;
+    readonly CONTAINS: number;
+    readonly CONTAINED_BY: number;
+  };
+  readonly compareDocumentPosition: (nodeA: unknown, nodeB: unknown) => number;
+  readonly findAll: (isMatch: (node: unknown) => boolean, nodes: readonly unknown[]) => unknown[];
+  readonly findOne: (isMatch: (node: unknown) => boolean, nodes: readonly unknown[]) => unknown;
+  readonly getAttributeValue: (element: unknown, name: string) => string | undefined;
+  readonly getFeed: (document: readonly unknown[]) => unknown;
+  readonly getElementById: (id: string, nodes: readonly unknown[]) => unknown;
+  readonly getName: (element: unknown) => string;
+  readonly isTag: (node: unknown) => boolean;
+  readonly removeSubsets: (nodes: readonly unknown[]) => unknown[];
+  readonly textContent: (node: unknown) => string;
+  readonly uniqueSort: <T>(nodes: readonly T[]) => T[];
+}
+
+function isDomutilsDocumentPosition(value: unknown): value is DomutilsModule['DocumentPosition'] {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'PRECEDING' in value &&
+    typeof value.PRECEDING === 'number' &&
+    'FOLLOWING' in value &&
+    typeof value.FOLLOWING === 'number' &&
+    'CONTAINS' in value &&
+    typeof value.CONTAINS === 'number' &&
+    'CONTAINED_BY' in value &&
+    typeof value.CONTAINED_BY === 'number'
+  );
+}
+
+function isDomutilsModule(value: unknown): value is DomutilsModule {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'DocumentPosition' in value &&
+    isDomutilsDocumentPosition(value.DocumentPosition) &&
+    'compareDocumentPosition' in value &&
+    typeof value.compareDocumentPosition === 'function' &&
+    'findAll' in value &&
+    typeof value.findAll === 'function' &&
+    'findOne' in value &&
+    typeof value.findOne === 'function' &&
+    'getAttributeValue' in value &&
+    typeof value.getAttributeValue === 'function' &&
+    'getFeed' in value &&
+    typeof value.getFeed === 'function' &&
+    'getElementById' in value &&
+    typeof value.getElementById === 'function' &&
+    'getName' in value &&
+    typeof value.getName === 'function' &&
+    'isTag' in value &&
+    typeof value.isTag === 'function' &&
+    'removeSubsets' in value &&
+    typeof value.removeSubsets === 'function' &&
+    'textContent' in value &&
+    typeof value.textContent === 'function' &&
+    'uniqueSort' in value &&
+    typeof value.uniqueSort === 'function'
+  );
+}
+
+/** The `domutils` module the CJS consumers `require(esm)`-load, from a specific consumer. */
+function domutilsFromConsumer(consumerManifest: string): DomutilsModule {
+  const loaded: unknown = createRequire(consumerManifest)('domutils');
+  if (!isDomutilsModule(loaded)) {
+    throw new Error(`domutils resolved from ${consumerManifest} is missing expected exports`);
+  }
+  return loaded;
+}
+
+/** A parsed feed: the shape `getFeed` produces from an RSS or Atom document. */
+interface ParsedFeed {
+  readonly type: string;
+  readonly items: readonly {
+    readonly title?: string;
+    readonly media: readonly { readonly url?: string; readonly medium?: string }[];
+  }[];
+}
+
+/** The htmlparser2 entry cheerio's htmlparser2 parse path runs through. */
+interface Htmlparser2Module {
+  readonly parseDocument: (html: string) => unknown;
+  readonly parseFeed: (feed: string) => ParsedFeed | null;
+}
+
+function isHtmlparser2Module(value: unknown): value is Htmlparser2Module {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'parseDocument' in value &&
+    typeof value.parseDocument === 'function' &&
+    'parseFeed' in value &&
+    typeof value.parseFeed === 'function'
+  );
+}
+
+/** The htmlparser2 module resolved from the installed `cheerio` consumer. */
+function htmlparser2FromCheerio(cheerioManifest: string): Htmlparser2Module {
+  const loaded: unknown = createRequire(cheerioManifest)('htmlparser2');
+  if (!isHtmlparser2Module(loaded)) {
+    throw new Error(`htmlparser2 resolved from ${cheerioManifest} is missing expected exports`);
+  }
+  return loaded;
+}
+
+/** The domutils and htmlparser2 modules reached from the installed cdxgen -> cheerio chain. */
+function domutilsConsumer(): {
+  readonly domutils: DomutilsModule;
+  readonly htmlparser2: Htmlparser2Module;
+} {
+  const cheerioManifest = dependencyManifestFrom(cdxgenManifest(), 'cheerio');
+  const cheerioSelectManifest = dependencyManifestFrom(cheerioManifest, 'cheerio-select');
+  return {
+    domutils: domutilsFromConsumer(dependencyManifestFrom(cheerioSelectManifest, 'css-select')),
+    htmlparser2: htmlparser2FromCheerio(cheerioManifest),
+  };
 }
 
 function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -795,5 +942,210 @@ describe('the transitive security overrides', () => {
       stream.end('\uDC00</p></main>');
     });
     expect($('main > p').text()).toBe(text);
+  });
+
+  it('resolves domutils >= 4.1.2 for every consumer under cdxgen', () => {
+    const cheerioManifest = dependencyManifestFrom(cdxgenManifest(), 'cheerio');
+    const cheerioSelectManifest = dependencyManifestFrom(cheerioManifest, 'cheerio-select');
+
+    const consumers = [
+      ['cheerio', cheerioManifest],
+      ['cheerio-select (via cheerio)', cheerioSelectManifest],
+      [
+        'css-select (via cheerio -> cheerio-select)',
+        dependencyManifestFrom(cheerioSelectManifest, 'css-select'),
+      ],
+      ['htmlparser2 (via cheerio)', dependencyManifestFrom(cheerioManifest, 'htmlparser2')],
+    ] as const;
+
+    for (const [label, consumerManifest] of consumers) {
+      const version = dependencyVersionFrom(consumerManifest, 'domutils');
+      expect(
+        semver.valid(version),
+        `${label} resolved invalid domutils version ${version}`,
+      ).toBeTruthy();
+      expect(
+        semver.gte(version, DOMUTILS_MINIMUM_VERSION),
+        `${label} resolved domutils@${version}, expected >= ${DOMUTILS_MINIMUM_VERSION}`,
+      ).toBe(true);
+    }
+  });
+
+  it.each([
+    ['ESM', () => cheerioEsmFromCdxgen()],
+    ['CJS', () => Promise.resolve(cheerioCjsFromCdxgen())],
+  ] as const)(
+    'traverses parsed HTML in document order through the installed cheerio consumer (%s)',
+    async (_mode, loadCheerio) => {
+      const cheerio = await loadCheerio();
+      const $ = cheerio.load(
+        [
+          '<main>',
+          '  <ul>',
+          '    <li>first</li>',
+          '    <li>second</li>',
+          '    <li>third</li>',
+          '  </ul>',
+          '</main>',
+        ].join('\n'),
+      );
+
+      // cheerio's traversing delegates to domutils' nextElementSibling / prevElementSibling /
+      // getSiblings / uniqueSort, so document order and sibling sets come from the overridden
+      // module on every call.
+      const items = $('main li');
+      expect(items.length).toBe(3);
+      expect(items.first().text()).toBe('first');
+      expect(items.first().next().text()).toBe('second');
+      expect(items.last().prev().text()).toBe('second');
+      expect(items.last().text()).toBe('third');
+      expect($('li:first').siblings().length).toBe(2);
+    },
+  );
+
+  it('removes contained subsets and orders siblings through the installed domutils', () => {
+    const { domutils, htmlparser2 } = domutilsConsumer();
+
+    // css-select's default adapter is this namespace and its first call is `isTag`, the export
+    // domutils 4 dropped; without the patch the selector queries below cannot even compile.
+    expect(typeof domutils.isTag).toBe('function');
+
+    const document = htmlparser2.parseDocument(
+      '<main><ul><li>first</li><li>second</li><li>third</li></ul></main>',
+    );
+    const isNode = (value: unknown): value is { readonly children: unknown[] } =>
+      typeof value === 'object' &&
+      value !== null &&
+      Array.isArray((value as { children?: unknown }).children);
+    if (!isNode(document)) throw new Error('htmlparser2 parsed no document node');
+    const main = document.children.at(-1);
+    if (!isNode(main)) throw new Error('document parsed without a <main> element');
+    const list = main.children.at(-1);
+    if (!isNode(list)) throw new Error('<main> parsed without a <ul> element');
+    const [first, second, third] = list.children as [unknown, unknown, unknown];
+
+    // Output compatibility for GHSA-42h4-gpjh-8xhf (removeSubsets CPU): the version pin carries
+    // the advisory fix, and this checks that an ancestor set collapses to its outermost members.
+    const outermost = domutils.removeSubsets([third, list, main, document, second, first]);
+    expect(outermost.length).toBe(1);
+    expect(outermost[0]).toBe(document);
+
+    // Output compatibility for GHSA-pvqx-4ghw-x6gp (compareDocumentPosition quadratic time):
+    // document-order comparisons and the sort they feed.
+    const { PRECEDING, FOLLOWING, CONTAINS, CONTAINED_BY } = domutils.DocumentPosition;
+    expect(domutils.compareDocumentPosition(first, second) & PRECEDING).toBeTruthy();
+    expect(domutils.compareDocumentPosition(third, second) & FOLLOWING).toBeTruthy();
+    expect(domutils.compareDocumentPosition(main, third) & CONTAINS).toBeTruthy();
+    expect(domutils.compareDocumentPosition(third, main) & CONTAINED_BY).toBeTruthy();
+    expect(domutils.uniqueSort([third, first, third, second])).toEqual([first, second, third]);
+  });
+
+  it('sorts large mixed ancestor and sibling selections in document order', () => {
+    const { domutils, htmlparser2 } = domutilsConsumer();
+    const document = htmlparser2.parseDocument(
+      `<main><ul>${Array.from({ length: 40 }, (_, index) => `<li>${index}</li>`).join('')}</ul></main>`,
+    );
+    const main = domutils.findOne((node) => domutils.getName(node) === 'main', [document]);
+    const list = domutils.findOne((node) => domutils.getName(node) === 'ul', [document]);
+    if (!main || !list) throw new Error('document parsed without its main and list elements');
+    const items = domutils.findAll((node) => domutils.getName(node) === 'li', [document]);
+    expect(items).toHaveLength(40);
+
+    // Output compatibility for GHSA-pvqx-4ghw-x6gp's quadratic-time uniqueSort; the version pin
+    // carries the fixing algorithm. At 32 unique nodes uniqueSort switches from pairwise
+    // comparisons to its single tree walk, so include ancestors and a duplicate to check
+    // containment, ordering and deduping.
+    const sorted = domutils.uniqueSort([...items.toReversed(), list, main, document, list]);
+    expect(sorted).toEqual([document, main, list, ...items]);
+  });
+
+  it('searches deep and wide trees through the installed domutils', () => {
+    const { domutils, htmlparser2 } = domutilsConsumer();
+
+    // Output compatibility for the stack-overflow and quadratic find advisories
+    // (GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-qx47-vpjg-465w). The version pin on
+    // 4.1.2 carries the iterative implementation; these checks cover deep and wide traversal
+    // results, not bounded work.
+    const depth = 10_000;
+    const deep = htmlparser2.parseDocument(
+      `<main>${'<div>'.repeat(depth)}<p class="bottom">deep</p>${'</div>'.repeat(depth)}</main>`,
+    );
+    const bottom = domutils.findOne(
+      (node) => domutils.getAttributeValue(node, 'class') === 'bottom',
+      [deep],
+    );
+    if (!bottom) throw new Error('findOne did not reach the bottom of a deep tree');
+    expect(domutils.textContent(bottom)).toBe('deep');
+    expect(domutils.textContent([deep])).toBe('deep');
+    expect(domutils.findAll((node) => domutils.getName(node) === 'p', [deep])).toHaveLength(1);
+
+    const width = 10_000;
+    const wide = htmlparser2.parseDocument(
+      `<ul>${Array.from({ length: width }, (_, index) => `<li id="s${index}">x</li>`).join('')}</ul>`,
+    );
+    const last = domutils.getElementById(`s${width - 1}`, [wide]);
+    if (!last) throw new Error('getElementById missed the end of a wide sibling list');
+    expect(domutils.findAll((node) => domutils.getName(node) === 'li', [wide]).length).toBe(width);
+    expect(
+      domutils.findOne(
+        (node) => domutils.getAttributeValue(node, 'data-kind') === 'missing',
+        [wide],
+      ),
+    ).toBeNull();
+  });
+
+  it('collects each feed media entry once through the installed htmlparser2 getFeed', () => {
+    const cheerioManifest = dependencyManifestFrom(cdxgenManifest(), 'cheerio');
+    const htmlparser2 = htmlparser2FromCheerio(cheerioManifest);
+
+    // GHSA-67qx-9g9r-35qr's subject: getFeed collects only the outermost item or entry elements
+    // below the feed root, with each media element collected once. `parseFeed` is htmlparser2's
+    // own path into domutils' `getFeed`.
+    const feed = htmlparser2.parseFeed(
+      [
+        '<?xml version="1.0"?>',
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">',
+        '<channel><title>security fixes</title>',
+        '<item><title>outer</title>',
+        '  <media:content url="https://m/outer.jpg" medium="image">',
+        '    <media:content url="https://m/inner.mp4" medium="video"/>',
+        '  </media:content>',
+        '  <item><title>nested item</title>',
+        '    <media:content url="https://m/nested-item.jpg" medium="image"/>',
+        '  </item>',
+        '</item>',
+        '<item><title>grouped</title>',
+        '  <media:group>',
+        '    <media:content url="https://m/g1.jpg" medium="image"/>',
+        '    <media:content url="https://m/g2.mp4" medium="video"/>',
+        '  </media:group>',
+        '</item>',
+        '</channel></rss>',
+      ].join('\n'),
+    );
+
+    expect(feed?.type).toBe('rss');
+    expect(
+      feed?.items.map((item) => [item.title, item.media.map((m) => [m.url, m.medium])]),
+    ).toEqual([
+      [
+        'outer',
+        [
+          ['https://m/outer.jpg', 'image'],
+          ['https://m/inner.mp4', 'video'],
+          ['https://m/nested-item.jpg', 'image'],
+        ],
+      ],
+      [
+        'grouped',
+        [
+          ['https://m/g1.jpg', 'image'],
+          ['https://m/g2.mp4', 'video'],
+        ],
+      ],
+    ]);
+
+    // A document without feed items is reported as no feed rather than an empty one.
+    expect(htmlparser2.parseFeed('<main><p>not a feed</p></main>')).toBeNull();
   });
 });
