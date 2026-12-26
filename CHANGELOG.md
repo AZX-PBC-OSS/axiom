@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.26](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.25...v0.0.26) (2026-12-26)
+
+
+### Added
+
+* **runtime,react,builder:** export consumer introspection, warning, source, and pinned-dataset helpers ([38c3822](https://github.com/AZX-PBC-OSS/axiom/commit/38c3822f62e621233ec9a1a0ed4dd36a14c43f52))
+
 ## [0.0.25](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.24...v0.0.25) (2026-12-26)
 
 
