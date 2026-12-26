@@ -22,7 +22,8 @@ const checks = [
     name: 'runtime-describe',
     path: 'packages/runtime/dist/describe/index.js',
     gzip: true,
-    limit: '2 kB',
+    // Measured at 2.29 kB gzip plus ~15% growth headroom.
+    limit: '2.6 kB',
   },
   {
     name: 'runtime-lookup',

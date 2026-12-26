@@ -20,6 +20,7 @@ import {
   tryCanonicalizeRestricted,
   tryDescribeFormState,
   tryEvaluateGate,
+  tryEvaluateSubmission,
   tryExportSubmission,
   tryFieldRef,
   tryParseRestrictedJson,
@@ -28,6 +29,7 @@ import {
 import {
   findUnattestedWriteOnly as narrowFindUnattestedWriteOnly,
   tryEvaluateGate as narrowTryEvaluateGate,
+  tryEvaluateSubmission as narrowTryEvaluateSubmission,
   tryExportSubmission as narrowTryExportSubmission,
 } from '@azx-pbc/axiom-runtime/evaluate';
 import { MemoryLookupStore, createMemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
@@ -728,6 +730,41 @@ describe('6 Result doors with domain-named success properties', () => {
     // Invalid artifact receipt throws TypeError on both doors.
     expect(() => exportSubmission({} as CompiledSchema, { values: {} })).toThrow(TypeError);
     expect(() => tryExportSubmission({} as CompiledSchema, { values: {} })).toThrow(TypeError);
+  });
+
+  it('tryEvaluateSubmission folds CLIENT_ARTIFACT_AT_SERVER_TIER into refused, matches evaluateSubmission on evaluated and body-refused submissions, keeps receipt TypeError, and is exported from both . and ./evaluate', () => {
+    expect(typeof tryEvaluateSubmission).toBe('function');
+    expect(tryEvaluateSubmission).toBe(narrowTryEvaluateSubmission);
+    const input = { values: { f_amount: 10 } };
+    const serverEnv = { tier: 'server' as const };
+
+    for (const door of [tryEvaluateSubmission, narrowTryEvaluateSubmission]) {
+      const tierRefused = door(CLIENT_SCHEMA, input, serverEnv);
+      expect(tierRefused.outcome).toBe('refused');
+      if (tierRefused.outcome === 'refused') {
+        expect(tierRefused.refusal.code).toBe('CLIENT_ARTIFACT_AT_SERVER_TIER');
+        expect(tierRefused.refusal.path).toBe('$.target');
+      }
+
+      const evaluated = door(SERVER_SCHEMA, input, serverEnv);
+      const baseline = evaluateSubmission(SERVER_SCHEMA, input, serverEnv);
+      expect(evaluated).toEqual(baseline);
+      expect(evaluated.outcome).toBe('evaluated');
+      if (evaluated.outcome === 'evaluated') {
+        expect(evaluated.readiness.verdict).toBe('SUBMIT');
+      }
+
+      const bodyRefused = door(SERVER_SCHEMA, { values: 'not-a-record' }, serverEnv);
+      const baselineRefused = evaluateSubmission(
+        SERVER_SCHEMA,
+        { values: 'not-a-record' },
+        serverEnv,
+      );
+      expect(bodyRefused).toEqual(baselineRefused);
+      expect(bodyRefused.outcome).toBe('refused');
+
+      expect(() => door({} as CompiledSchema, { values: {} })).toThrow(TypeError);
+    }
   });
 });
 

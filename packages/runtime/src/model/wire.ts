@@ -23,6 +23,10 @@ import { AxiomError, LateBoundTypeMismatch } from './errors.js';
 import type { BoundaryRefusal } from './errors.js';
 import { isRecord, ownDataValue } from './guards.js';
 import {
+  contextDeclarationProblem,
+  formatContextDeclarationProblem,
+} from './context-declaration.js';
+import {
   declaredContextKeys,
   reservedContextDetail,
   undeclaredContextDetail,
@@ -1940,6 +1944,15 @@ function artifactProblems(value: unknown): BoundaryRefusal | undefined {
         : `the artifact states composition member \`${outside}\`, which the composition contract does not declare`,
     );
   }
+  // Every context walker reads these roots before a decision. The check runs through one shared
+  // own-data validator so this door and the throwing receipts cannot drift apart.
+  const contextProblem = contextDeclarationProblem(artifact, 'context');
+  if (contextProblem !== undefined) {
+    return artifactRefusal(
+      `$.${contextProblem.path}`,
+      `the artifact ${formatContextDeclarationProblem(contextProblem, spellArtifactMember)}`,
+    );
+  }
   return undefined;
 }
 
@@ -1956,7 +1969,8 @@ function artifactProblems(value: unknown): BoundaryRefusal | undefined {
  * artifact — the same receipt `assertArtifactReceipt` applies in `eval/receipt.ts`: the root is a
  * plain object, `exprVersion` is the one version this build implements, `schemaId` is text,
  * `schemaVersion` is a safe integer, `fields` is present as a list, every list an entry walks
- * (`fields`, `rules`, `layout`, `datasets`) is a list of objects, `target` names a tier and
+ * (`fields`, `rules`, `layout`, `datasets`) is a list of objects, `context` when stated is an
+ * object whose `roots` list holds objects with a string `path`, `target` names a tier and
  * `onHide` names a hiding policy when the document states them. A value an accessor, symbol key,
  * non-enumerable member, `toJSON` method or foreign prototype makes a document only by
  * inheritance is refused with the same words, and never by running its code. The success arm

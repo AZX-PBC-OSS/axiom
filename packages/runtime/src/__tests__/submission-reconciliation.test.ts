@@ -1867,19 +1867,23 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
     expect(unrestricted.input.values['f_tags']).toEqual([]);
   });
 
-  it('fails closed with ENGINE_ERROR when a held assigned array with an unattested write_only member is submitted without options.identity', () => {
-    const refusal = refusalOf(
-      evaluateSubmission(
-        ASSIGNED_SECRET_SCHEMA,
-        { values: { f_rows: [{ f_item: 'A2' }] } },
-        { tier: 'server' },
-        { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: 'SENTINEL-IDENTITY-3d9' }] } },
-        { kind: 'access', entries: ASSIGNED_SECRET_ENTRIES },
-      ),
+  it('fails closed with non-disclosing ROW_IDENTITY when a held assigned array with an unattested write_only member is submitted without options.identity', () => {
+    const SENTINEL = 'SENTINEL-IDENTITY-3d9';
+    const outcome = evaluateSubmission(
+      ASSIGNED_SECRET_SCHEMA,
+      { values: { f_rows: [{ f_item: 'A2' }] } },
+      { tier: 'server' },
+      { heldValues: { f_rows: [{ f_item: 'A', f_row_secret: SENTINEL }] } },
+      { kind: 'access', entries: ASSIGNED_SECRET_ENTRIES },
     );
-    expect(refusal.code).toBe('ENGINE_ERROR');
-    expect(refusal.path).toBe('options.identity.f_rows');
-    expect(refusal.detail).toContain('requires options.identity');
+    expect(outcome.outcome).toBe('refused');
+    if (outcome.outcome === 'refused') {
+      expect(outcome.refusal.code).toBe('ROW_IDENTITY');
+      expect(outcome.refusal.path).toBe('$.values.f_rows');
+      expect(outcome.refusal.detail).toContain('require options.identity');
+      expect(outcome.refusal.cause).toBeUndefined();
+      expect(outcome.refusal.detail).not.toContain(SENTINEL);
+    }
   });
 
   describe('nested assigned and unkeyed record lists with unattested write_only bindings', () => {
@@ -2133,5 +2137,195 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
     });
     expect(JSON.stringify(refusal)).not.toContain('k1');
     expect(JSON.stringify(refusal)).not.toContain('k2');
+  });
+
+  describe('held assigned record rows require options.identity when replaced or cleared', () => {
+    const ASSIGNED_RECORDS_SCHEMA: CompiledSchema = {
+      schemaId: 'held_assigned_record_rows_require_identity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          fields: [{ fieldId: 'f_item', primitive: 'string', control: 'text' }],
+        },
+        {
+          fieldId: 'f_section',
+          primitive: 'record',
+          fields: [
+            {
+              fieldId: 'f_items',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              fields: [{ fieldId: 'f_label', primitive: 'string', control: 'text' }],
+            },
+          ],
+        },
+      ],
+    };
+    const OPEN_ENTRIES: readonly AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_item', access: 'read_write' },
+      { fieldId: 'f_section', access: 'read_write' },
+      { fieldId: 'f_items', access: 'read_write' },
+      { fieldId: 'f_label', access: 'read_write' },
+    ];
+    const HELD_SENTINEL = 'HELD-SERVER-ROW-9c2';
+
+    it.each([
+      {
+        label: 'body replaces held rows without rowManifest',
+        body: { values: { f_rows: [{ f_item: 'client' }] } },
+        heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] },
+        expectedPath: '$.values.f_rows',
+      },
+      {
+        label: 'body replaces held rows with body.rowManifest',
+        body: {
+          values: { f_rows: [{ f_item: 'client' }] },
+          rowManifest: { f_rows: ['id_client'] },
+        },
+        heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] },
+        expectedPath: '$.values.f_rows',
+      },
+      {
+        label: 'body clears held rows with []',
+        body: { values: { f_rows: [] } },
+        heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] },
+        expectedPath: '$.values.f_rows',
+      },
+      {
+        label: 'body clears held rows with null',
+        body: { values: { f_rows: null } },
+        heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] },
+        expectedPath: '$.values.f_rows',
+      },
+      {
+        label: 'body clears ancestor record with null',
+        body: { values: { f_section: null } },
+        heldValues: { f_section: { f_items: [{ f_label: HELD_SENTINEL }] } },
+        expectedPath: '$.values.f_section.f_items',
+      },
+    ])(
+      'refuses with ROW_IDENTITY at $expectedPath when $label without options.identity',
+      ({ body, heldValues, expectedPath }) => {
+        const evaluated = evaluateSubmission(
+          ASSIGNED_RECORDS_SCHEMA,
+          body,
+          { tier: 'server' },
+          { heldValues },
+          { kind: 'access', entries: OPEN_ENTRIES },
+        );
+        expect(evaluated.outcome).toBe('refused');
+        if (evaluated.outcome === 'refused') {
+          expect(evaluated.refusal.code).toBe('ROW_IDENTITY');
+          expect(evaluated.refusal.path).toBe(expectedPath);
+          expect(evaluated.refusal.cause).toBeUndefined();
+          expect(evaluated.refusal.detail).not.toContain(HELD_SENTINEL);
+        }
+
+        const verdict = submissionVerdict(
+          ASSIGNED_RECORDS_SCHEMA,
+          body,
+          { tier: 'server' },
+          { heldValues },
+          { kind: 'access', entries: OPEN_ENTRIES },
+        );
+        expect(verdict.outcome).toBe('REFUSED');
+        if (verdict.outcome === 'REFUSED') {
+          expect(verdict.refusal.code).toBe('ROW_IDENTITY');
+          expect(verdict.refusal.path).toBe(expectedPath);
+        }
+      },
+    );
+
+    it('refuses with non-disclosing ROW_IDENTITY rather than bypassing row-scoped locks when options.identity is absent', () => {
+      const rowLockedEntries: readonly AccessEntry[] = [
+        ...OPEN_ENTRIES,
+        { fieldId: 'f_rows', rowKey: 'id_locked', access: 'read_only' },
+      ];
+      for (const body of [
+        { values: { f_rows: null } },
+        { values: { f_rows: [{ f_item: 'client' }] } },
+      ]) {
+        const outcome = evaluateSubmission(
+          ASSIGNED_RECORDS_SCHEMA,
+          body,
+          { tier: 'server' },
+          { heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] } },
+          { kind: 'access', entries: rowLockedEntries },
+        );
+        expect(outcome.outcome).toBe('refused');
+        if (outcome.outcome === 'refused') {
+          expect(outcome.refusal.code).toBe('ROW_IDENTITY');
+          expect(outcome.refusal.path).toBe('$.values.f_rows');
+          expect(outcome.refusal.cause).toBeUndefined();
+          expect(outcome.refusal.detail).not.toContain(HELD_SENTINEL);
+          expect(outcome.refusal.detail).not.toContain('id_locked');
+        }
+      }
+    });
+
+    it('keeps omission, scalar assigned arrays, empty held rows, and supplied identity admissible without ROW_IDENTITY', () => {
+      const scalarSchema: CompiledSchema = {
+        schemaId: 'held_scalar_assigned_members_may_be_replaced',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_tags',
+            primitive: 'array',
+            rowKey: { mode: 'assigned' },
+            items: { primitive: 'string' },
+          },
+        ],
+      };
+      const scalarEntries: readonly AccessEntry[] = [{ fieldId: 'f_tags', access: 'read_write' }];
+
+      const scalar = evaluateSubmission(
+        scalarSchema,
+        { values: { f_tags: ['client'] } },
+        { tier: 'server' },
+        { heldValues: { f_tags: ['server'] } },
+        { kind: 'access', entries: scalarEntries },
+      );
+      if (scalar.outcome !== 'evaluated') throw new Error(JSON.stringify(scalar.refusal));
+      expect(scalar.input.values['f_tags']).toEqual(['client']);
+
+      const emptyHeld = evaluateSubmission(
+        ASSIGNED_RECORDS_SCHEMA,
+        { values: { f_rows: [{ f_item: 'client' }] } },
+        { tier: 'server' },
+        { heldValues: { f_rows: [] } },
+        { kind: 'access', entries: OPEN_ENTRIES },
+      );
+      if (emptyHeld.outcome !== 'evaluated') throw new Error(JSON.stringify(emptyHeld.refusal));
+      expect(emptyHeld.input.values['f_rows']).toEqual([{ f_item: 'client' }]);
+
+      const omitted = evaluateSubmission(
+        ASSIGNED_RECORDS_SCHEMA,
+        { values: {} },
+        { tier: 'server' },
+        { heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] } },
+        { kind: 'access', entries: OPEN_ENTRIES },
+      );
+      if (omitted.outcome !== 'evaluated') throw new Error(JSON.stringify(omitted.refusal));
+      expect(omitted.input.values['f_rows']).toEqual([{ f_item: HELD_SENTINEL }]);
+
+      const withIdentity = evaluateSubmission(
+        ASSIGNED_RECORDS_SCHEMA,
+        { values: { f_rows: [{ f_item: 'client' }] }, rowManifest: { f_rows: ['id_held'] } },
+        { tier: 'server' },
+        { heldValues: { f_rows: [{ f_item: HELD_SENTINEL }] } },
+        { kind: 'access', entries: OPEN_ENTRIES },
+        { identity: new Map([['f_rows', ['id_held']]]) },
+      );
+      if (withIdentity.outcome !== 'evaluated') {
+        throw new Error(JSON.stringify(withIdentity.refusal));
+      }
+      expect(withIdentity.input.values['f_rows']).toEqual([{ f_item: 'client' }]);
+    });
   });
 });

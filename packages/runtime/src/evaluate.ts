@@ -25,6 +25,7 @@ export {
   findUnattestedWriteOnly,
   isArtifactBehaviourOf,
   tryEvaluateGate,
+  tryEvaluateSubmission,
   tryExportSubmission,
 } from './eval/evaluate.js';
 export type {

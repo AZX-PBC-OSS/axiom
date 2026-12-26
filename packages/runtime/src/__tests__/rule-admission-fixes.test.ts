@@ -3,7 +3,9 @@ import {
   describeFormState,
   evaluate,
   evaluateGate,
+  evaluateReadiness,
   exportSubmission,
+  submissionVerdict,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CallOperator,
@@ -225,6 +227,33 @@ describe('severity on a gate', () => {
     const state = describeFormState(compiled, { values });
     expect(state.verdict).toBe('BLOCKED');
     expect(blockersOf(state.blockers, 'gate')).toHaveLength(1);
+  });
+
+  it('a failing warn primary gate reports BLOCKED on the gate door but leaves readiness SUBMIT', () => {
+    const compiled = schema(
+      fields,
+      [gate([{ itemId: 'g_flag', expr: path('f_flag'), messageKey: 'g.flag' }], 'warn')],
+      { primaryGateId: 'r_gate' },
+    );
+
+    const state = describeFormState(compiled, { values });
+    expect(state.verdict).toBe('SUBMIT');
+    expect(state.blockers).toEqual([]);
+    expect(state.gates[0]).toMatchObject({
+      severity: 'warn',
+      status: 'FAIL',
+      outcome: 'BLOCKED',
+    });
+
+    const readiness = evaluateReadiness(compiled, { values });
+    expect(readiness.verdict).toBe('SUBMIT');
+    expect(readiness.blockers).toEqual([]);
+
+    expect(submissionVerdict(compiled, { values }).outcome).toBe('SUBMIT');
+
+    const gateEvaluation = evaluateGate(compiled, { values });
+    expect(gateEvaluation.hasGate).toBe(true);
+    if (gateEvaluation.hasGate) expect(gateEvaluation.outcome).toBe('BLOCKED');
   });
 });
 

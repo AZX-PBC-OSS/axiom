@@ -11,6 +11,7 @@ import {
   roundDecimal,
   submissionVerdict,
   tryDecimalString,
+  tryEvaluateSubmission,
 } from '@azx-pbc/axiom-runtime';
 import type { AuthoredMessage } from '@azx-pbc/axiom-builder';
 import type {
@@ -278,6 +279,35 @@ describe('the public types refuse the combinations the API exists to refuse', ()
     if (invisiblyRefused.outcome === 'evaluated')
       throw new Error('the open body carrying host authority was accepted');
     expect(invisiblyRefused.refusal.path).toBe('$.overlay');
+  });
+
+  it('gives tryEvaluateSubmission the same compile-time body and environment guards as evaluateSubmission', () => {
+    // @ts-expect-error a submission body is the record alone: the overlay is host authority, never a member the client can state
+    const refusedBody = tryEvaluateSubmission(artifact, { values: {}, overlay });
+    expect(refusedBody.outcome).toBe('refused');
+    if (refusedBody.outcome === 'evaluated') {
+      throw new Error('the body carrying host authority was accepted');
+    }
+    expect(refusedBody.refusal).toMatchObject({ code: 'ENGINE_ERROR', path: '$.overlay' });
+
+    // @ts-expect-error `lookup` is a host port, never a member of the submission environment
+    const refusedEnv = tryEvaluateSubmission(artifact, { values: {} }, { lookup });
+    expect(refusedEnv.outcome).toBe('refused');
+
+    const typed: { readonly values: Readonly<Record<string, unknown>> } = { values: {} };
+    expect(tryEvaluateSubmission(artifact, typed).outcome).toBe('evaluated');
+    const body: unknown = { values: {} };
+    expect(tryEvaluateSubmission(artifact, body).outcome).toBe('evaluated');
+
+    expectTypeOf<Parameters<typeof tryEvaluateSubmission>[3]>().toEqualTypeOf<
+      SubmissionAuthority | undefined
+    >();
+    expectTypeOf<Parameters<typeof tryEvaluateSubmission>[4]>().toEqualTypeOf<
+      Parameters<typeof evaluateSubmission>[4]
+    >();
+    expectTypeOf<Parameters<typeof tryEvaluateSubmission>[5]>().toEqualTypeOf<
+      Parameters<typeof evaluateSubmission>[5]
+    >();
   });
 
   it('never admits a submission body at the authority of `evaluateSubmission`', () => {

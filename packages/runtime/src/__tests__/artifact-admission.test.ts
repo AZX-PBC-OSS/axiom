@@ -220,4 +220,93 @@ describe('readArtifact', () => {
       expect(() => evaluate(broken, { values: {} })).toThrow(/Axiom: the artifact/);
     }
   });
+
+  it('admits a context declaration that is empty-rooted or populated', () => {
+    for (const context of [
+      { roots: [] },
+      { roots: [{ path: 'context.region', primitive: 'string' }] },
+    ]) {
+      expect(readArtifact({ ...document(), context }).ok).toBe(true);
+    }
+  });
+
+  describe('malformed context declarations', () => {
+    it.each([
+      { label: 'context stated as text', patch: { context: 'nope' }, path: '$.context' },
+      { label: 'context stated as null', patch: { context: null }, path: '$.context' },
+      { label: 'context stated as a list', patch: { context: [] }, path: '$.context' },
+      { label: 'context missing roots', patch: { context: {} }, path: '$.context.roots' },
+      {
+        label: 'context.roots stated as text',
+        patch: { context: { roots: 'nope' } },
+        path: '$.context.roots',
+      },
+      {
+        label: 'a context root entry that is null',
+        patch: { context: { roots: [null] } },
+        path: '$.context.roots[0]',
+      },
+      {
+        label: 'a context root entry that is a number',
+        patch: { context: { roots: [7] } },
+        path: '$.context.roots[0]',
+      },
+      {
+        label: 'a context root entry missing path',
+        patch: { context: { roots: [{}] } },
+        path: '$.context.roots[0].path',
+      },
+      {
+        label: 'a context root entry with non-string path',
+        patch: { context: { roots: [{ path: 7 }] } },
+        path: '$.context.roots[0].path',
+      },
+    ])('refuses $label with ENGINE_ERROR at $path', ({ patch, path }) => {
+      const outcome = readArtifact({ ...document(), ...patch });
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.refusal.code).toBe('ENGINE_ERROR');
+      expect(outcome.refusal.path).toBe(path);
+      expect(outcome.refusal.detail).not.toBe('');
+    });
+
+    it('refuses an accessor context whose getter and setter are both absent', () => {
+      const withAccessor: Record<string, unknown> = { ...document() };
+      // JS accepts this accessor descriptor; the library type excludes it under exact optionals.
+      const descriptor = { enumerable: true, get: undefined } as unknown as PropertyDescriptor;
+      Object.defineProperty(withAccessor, 'context', descriptor);
+      const outcome = readArtifact(withAccessor);
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) expect(outcome.refusal.path).toBe('$.context');
+    });
+
+    it('refuses an accessor or inherited roots member on context without invoking getters', () => {
+      let invoked = false;
+      const withGetter: Record<string, unknown> = {};
+      Object.defineProperty(withGetter, 'roots', {
+        enumerable: true,
+        get: () => {
+          invoked = true;
+          return [];
+        },
+      });
+      const getterOutcome = readArtifact({ ...document(), context: withGetter });
+      expect(invoked).toBe(false);
+      expect(getterOutcome.ok).toBe(false);
+      if (!getterOutcome.ok) {
+        expect(getterOutcome.refusal.code).toBe('ENGINE_ERROR');
+        expect(getterOutcome.refusal.path).toBe('$.context.roots');
+      }
+
+      const inherited: Record<string, unknown> = Object.create({
+        roots: [{ path: 'context.region', primitive: 'string' }],
+      });
+      const inheritedOutcome = readArtifact({ ...document(), context: inherited });
+      expect(inheritedOutcome.ok).toBe(false);
+      if (!inheritedOutcome.ok) {
+        expect(inheritedOutcome.refusal.code).toBe('ENGINE_ERROR');
+        expect(inheritedOutcome.refusal.path).toBe('$.context.roots');
+      }
+    });
+  });
 });

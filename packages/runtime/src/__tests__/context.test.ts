@@ -671,6 +671,12 @@ describe('the conversion bounds and copies what it reads', () => {
 describe('a converted context reaches the evaluation doors', () => {
   const nested = { policy: { exposure_cap: 5_000_000 } };
 
+  it('admits an empty-root context declaration through the receipt', () => {
+    const emptyRoots: CompiledSchema = { ...SCHEMA, context: { roots: [] }, rules: [] };
+    const report = evaluate(emptyRoots, { values: { f_flag: true } }, {});
+    expect(report.status).toBe('PASS');
+  });
+
   it('decides a nested context through evaluate', () => {
     const report = evaluate(
       SCHEMA,
