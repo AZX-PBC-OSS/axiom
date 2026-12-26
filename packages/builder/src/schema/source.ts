@@ -77,7 +77,9 @@ function lineOfOffset(text: string, offset: number): number | undefined {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) return undefined;
   let line = 1;
   for (let index = 0; index < offset; index += 1) {
-    if (text.charCodeAt(index) === 10) line += 1;
+    const code = text.charCodeAt(index);
+    // Count CRLF once, at its LF, and a lone CR as its own line ending.
+    if (code === 10 || (code === 13 && text.charCodeAt(index + 1) !== 10)) line += 1;
   }
   return line;
 }

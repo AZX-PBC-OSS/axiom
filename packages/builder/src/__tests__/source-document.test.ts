@@ -205,6 +205,19 @@ describe('refusing source text the door cannot admit', () => {
     expect(problems[0]?.line).toBe(2);
   });
 
+  it('maps CR and CRLF JSON line endings to the one-based lines they fall on', () => {
+    const json = problemsOf(`{\r  "schemaId": "broken",\r  "schemaVersion": 1,\r}\r`, 'json');
+    expect(json[0]?.code).toBe('JSON_INGEST_ERROR');
+    expect(json[0]?.line).toBe(4);
+
+    const crlf = problemsOf(
+      `{\r\n  "schemaId": "broken",\r\n  "schemaVersion": 1,\r\n}\r\n`,
+      'json',
+    );
+    expect(crlf[0]?.code).toBe('JSON_INGEST_ERROR');
+    expect(crlf[0]?.line).toBe(4);
+  });
+
   it('carries expected and suggested values and emits no line when the refusal has no offset', () => {
     const missingControl = {
       ...VALID,
