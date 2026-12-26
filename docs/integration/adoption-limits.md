@@ -79,6 +79,10 @@ match the pinned lockfile and CI toolchain.
   `write_only` inputs, authority overlays, hydrated context, or lookup keys into logs.
 - **Package manifests:** Every package exports `./package.json` for tooling that inspects manifest
   metadata through package specifiers.
+- **Vite dev pre-bundling under pnpm:** When `@azx-pbc/axiom-runtime` resolves only transitively
+  under a wrapper package, name its subpath exports in `optimizeDeps.include` so Vite pre-bundles
+  them before the first browser load. See
+  [Vite and pnpm strict-tree pre-bundling](#vite-and-pnpm-strict-tree-pre-bundling).
 - **Offline dataset pinning:** Offline devices must store the exact canonical JSON document for
   every pinned table version reachable by client rules. `admitOfflineArtifact()` verifies each
   table's SHA-256 against the artifact's `datasets` pin and rejects modified copies with
@@ -232,3 +236,58 @@ Axiom is an embedded schema, validation, form-binding, and deterministic evaluat
   `{ ok: false, refusal }` with the refusal's `code`, `path` and `detail` plus the offending
   `tableIndex` and, when the document names one, `tableId`, while `new MemoryLookupStore(...)`
   throws `AxiomError` naming the same path.
+
+### Vite and pnpm strict-tree pre-bundling
+
+Vite's dev server pre-bundles your dependencies before the first browser load. When
+`@azx-pbc/axiom-runtime` is a direct dependency of your app, Vite discovers and pre-bundles
+imports of subpath exports such as `@azx-pbc/axiom-runtime/lookup` and
+`@azx-pbc/axiom-runtime/messages` like any other entry. When the runtime resolves only
+transitively under a wrapper package (`@azx-pbc/axiom`, `@azx-pbc/axiom-react`,
+`@azx-pbc/axiom-web`, or `@azx-pbc/axiom-builder`), pnpm's strict `node_modules` layout keeps the
+runtime out of your app's own dependency top level. Vite's scanner can then miss the runtime
+subpath imports the wrapper makes on the first load: the dev server either fails the import naming
+the subpath or re-optimizes mid-session and reloads the page the first time a form evaluates.
+
+Name the subpaths in `optimizeDeps.include` so the optimizer pre-bundles them at startup. Use
+the entry shape that matches how you installed the runtime. When it is a direct dependency,
+list the plain subpath specifiers:
+
+```ts no-extract
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: {
+    include: ['@azx-pbc/axiom-runtime/lookup', '@azx-pbc/axiom-runtime/messages'],
+  },
+});
+```
+
+When the runtime resolves only under a wrapper, use Vite's nested dependency syntax to qualify
+each subpath through that wrapper. List only the subpaths the wrapper you installed imports:
+`@azx-pbc/axiom-react` imports `@azx-pbc/axiom-runtime/messages`; `@azx-pbc/axiom-web` imports
+`@azx-pbc/axiom-runtime/cache` and `@azx-pbc/axiom-runtime/messages`; and
+`@azx-pbc/axiom-builder` imports `@azx-pbc/axiom-runtime/lookup` and
+`@azx-pbc/axiom-runtime/messages`. For example, a host using React, Web, and Builder:
+
+```ts no-extract
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: {
+    include: [
+      '@azx-pbc/axiom-react > @azx-pbc/axiom-runtime/messages',
+      '@azx-pbc/axiom-web > @azx-pbc/axiom-runtime/cache',
+      '@azx-pbc/axiom-web > @azx-pbc/axiom-runtime/messages',
+      '@azx-pbc/axiom-builder > @azx-pbc/axiom-runtime/lookup',
+      '@azx-pbc/axiom-builder > @azx-pbc/axiom-runtime/messages',
+    ],
+  },
+});
+```
+
+To force a fresh pre-bundle before the first browser load, start the dev server with
+`vite --force`. Point `server.warmup.clientFiles` at the modules that import the runtime so Vite
+transforms them before a browser asks for them. This recipe is development-only. Neither
+`vite build`, `vite preview`, nor your deployed bundle runs the dependency optimizer, so
+production needs no `optimizeDeps` configuration and no prewarm.

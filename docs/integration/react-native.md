@@ -105,6 +105,8 @@ export function FormScreen(props: {
 
 Wrap the shell, not just the form, in the safe area. State the reading language and direction on that same container with `useLocaleAttributes`, `accessibilityLanguage`, and a `direction` style, so a screen reader voices the form in its own language and Yoga resolves `borderStartWidth`, `paddingEnd` and every other logical edge from the direction the row runs in. Keep `direction` in an inline style: react-native-web's development-only style validator drops it from a `StyleSheet.create` sheet.
 
+Pass the host's hydrated context on `FormProvider`'s `context` prop so rules that read `context.<root>` evaluate against the facts the artifact declares. Convert a nested host object with `toContextRoots(compiled, hydrated)` from `@azx-pbc/axiom-runtime`, and pass only the roots the artifact declares (the [Expo example](../../examples/mobile-rn-expo/src/form-config.ts) forwards `input.context` through its shared `FormProvider` props). Omitting a required declared root makes its reads `UNKNOWN`, so a rule that cannot settle without it stays undecided; if client and server hydrate different roots, their sealed reports' `reportHash` values can differ even when neither side raises a rule failure, so hydrate the same declared roots on both sides and compare the reports or independently re-evaluate the submission on the server. See [Host a form: Forward hydrated host context](./host-a-form.md#forward-hydrated-host-context) for the shared contract across Web, previews, and React Native.
+
 ```tsx react-native
 import type { ReactElement, ReactNode } from 'react';
 import { View } from 'react-native';

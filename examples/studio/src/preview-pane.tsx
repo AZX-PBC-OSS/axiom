@@ -31,6 +31,7 @@ import type {
 import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
 import { DiagnosticList } from './refusal-view.js';
 import { blockerErrorsOf } from './preview/blockers.js';
+import { previewContextOf } from './preview/context.js';
 import { LayoutTree } from './preview/layout-tree.js';
 import { withKeys } from './preview/keys.js';
 import { chromeLocaleAttributesOf } from './studio/locale-attributes.js';
@@ -131,6 +132,8 @@ export function StudioPreview(props: {
   readonly document: AuthoringDocument;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly locale: string;
+  /** The host's hydrated facts, projected to the mounted preview's declared roots. */
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   /** The last preview this session compiled, so a draft that stops compiling keeps a form. */
   readonly fallback?: PreviewSuccess | undefined;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
@@ -141,6 +144,7 @@ export function StudioPreview(props: {
   if (preview.ok) {
     return (
       <PreviewSession
+        context={props.context}
         initialValues={props.initialValues}
         locale={props.locale}
         onPick={setPrincipal}
@@ -156,6 +160,7 @@ export function StudioPreview(props: {
   if (props.fallback !== undefined) {
     return (
       <PreviewSession
+        context={props.context}
         initialValues={props.initialValues}
         locale={props.locale}
         onPick={setPrincipal}
@@ -200,6 +205,7 @@ function PreviewSession(props: {
   readonly locale: string;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly principal: PreviewPrincipal;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   readonly onPick: (principal: PreviewPrincipal) => void;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
   readonly stale?: boolean;
@@ -209,6 +215,7 @@ function PreviewSession(props: {
     <>
       <PrincipalPicker value={props.principal} onPick={props.onPick} />
       <LivePreview
+        context={props.context}
         initialValues={props.initialValues}
         locale={props.locale}
         onValueChange={props.onValueChange}
@@ -229,6 +236,7 @@ function LivePreview(props: {
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly stale: boolean;
   readonly principal: PreviewPrincipal;
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
   readonly children?: ReactNode;
 }): ReactElement {
@@ -241,6 +249,7 @@ function LivePreview(props: {
   const locale = resolution.ok ? resolution.locale : props.locale;
   const copy = useMemo(() => studioCopy(locale), [locale]);
   const access = previewAccess(props.preview.fields, props.principal);
+  const context = previewContextOf(props.preview.contextRoots, props.context);
   return (
     <StudioCopyContext.Provider value={copy}>
       {/* A locale repaint keeps the open record; a draft or dataset change starts a new session. */}
@@ -251,6 +260,7 @@ function LivePreview(props: {
         idFactory={seededIdFactory(props.preview.sourceHash)}
         overlay={access.overlay}
         {...(access.maskedDisplay === undefined ? {} : { maskedDisplay: access.maskedDisplay })}
+        {...(context === undefined ? {} : { context })}
         showErrors="always"
         valueDisplay={copy.form.display}
       >

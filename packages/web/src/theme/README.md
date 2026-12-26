@@ -63,6 +63,15 @@ writes nothing inline unless the call asks it to, so a host's own inline token a
 `applyBrandAccent` wrote both survive it. Shape and focus-ring geometry are tokens rather than
 options: a host restates them through the same validated map.
 
+The scheme default has a consequence for hosts that own the palette. `auto` writes
+`data-ax-scheme="auto"`, which the sheet maps to `color-scheme: light dark` and pairs with the
+dark token values under `prefers-color-scheme: dark`. A host applying a token-only light
+palette, or a density-only override on a light host, passes `scheme: 'light'` explicitly: with
+the default, native user-agent controls (scrollbars, inputs, selects, checkboxes, date pickers)
+can paint dark inside a light-token theme on a dark-mode device. `<ThemeScope>` differs: with
+its `scheme` prop omitted it writes no attribute, so the subtree inherits the enclosing scheme
+rather than switching to `auto`.
+
 Call `clearTheme(root?)` to unwind what `applyTheme` and `applyBrandAccent` wrote on `root` (or on
 `document.documentElement` when omitted). Teardown is ownership-aware and idempotent: every axis
 attribute, controlled token override, and brand accent role returns to what stood there before
@@ -122,6 +131,10 @@ if (result.kind === 'refused') console.warn(result.token, result.reason);
 // Removing a key (or passing `{}`) restores the prior inline value.
 applyTheme(panel, { scheme: 'dark', tokens: {} });
 ```
+
+A token-only light palette states its scheme for the same reason: `applyTheme(panel, { scheme:
+'light', tokens })` keeps native user-agent controls light on dark-mode devices, where the
+`auto` default would paint them dark inside the light-token theme.
 
 Use `ThemeScope` for the declarative React equivalent. It sets attributes and validated custom
 properties on its wrapper element without touching `document.documentElement`:
@@ -457,16 +470,20 @@ failure sentence while its label gains an underline.
 
 A 10-inch tablet in a van has less room than a desk but is still touched. Compact tightens the
 rhythm one step of the spacing scale and leaves `--ax-control-height`, `--ax-touch-height` and
-`--ax-chrome-height` alone, so every control keeps its target:
+`--ax-chrome-height` alone, so every control keeps its target. The light host states its scheme
+explicitly so user-agent controls stay light on dark-mode devices (see [Axes](#axes)):
 
 ```ts
-applyTheme(document.documentElement, { density: 'compact', scheme: 'auto' });
+applyTheme(document.documentElement, { density: 'compact', scheme: 'light' });
 ```
 
 Scope it to one panel instead of the document when the tablet shows a host chrome around the form:
 
 ```ts
-applyTheme(document.querySelector<HTMLElement>('[data-field-tablet]'), { density: 'compact' });
+applyTheme(document.querySelector<HTMLElement>('[data-field-tablet]'), {
+  density: 'compact',
+  scheme: 'light',
+});
 ```
 
 ## Example: a brand colour

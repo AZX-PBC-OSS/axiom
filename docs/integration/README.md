@@ -22,7 +22,7 @@ Axiom packages expose both a root entry point and narrower subpath exports (such
 - [Embedding an Admin Studio](./admin-studio.md): Embed the headless authoring store and form-builder UI, including visual rule editing, live previews, scenario suites, and the publish gate.
 - [Output safety](./output-safety.md): Learn which outputs Axiom returns byte-exact and what your spreadsheet, HTML, or CSV exporter must escape (including CSV formula neutralization).
 - [Proving your document on Hermes](./hermes-parity.md): Run your form's test cases on the pinned Hermes V1 engine and debug hash mismatches.
-- [Adoption limits](./adoption-limits.md): Review supported toolchains, module formats, v1 language scope, and application responsibilities.
+- [Adoption limits](./adoption-limits.md): Review supported toolchains, module formats, the Vite and pnpm pre-bundling recipe, v1 language scope, and application responsibilities.
 
 ## 1. Install
 
@@ -50,6 +50,8 @@ The compiler package includes the `axiom-cli` binary. Run it through your local 
 ```sh
 pnpm exec axiom-cli check form.json
 ```
+
+Developing a Vite app that installs Axiom through pnpm? Name the runtime's subpath exports in `optimizeDeps.include` so the dev server pre-bundles them before the first browser load; see [Vite and pnpm strict-tree pre-bundling](./adoption-limits.md#vite-and-pnpm-strict-tree-pre-bundling).
 
 !!! danger "Never run `npx axiom-cli` or `npx axiom`"
 

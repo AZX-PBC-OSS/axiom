@@ -189,6 +189,8 @@ Studio workflows use two separate compilation paths:
 - **`compilePreview`** compiles a locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. The handle's `locales` and `defaultLocale` name the languages its form actually paints, which is what a host's `lang` and `dir` come from. `datasetHash` names the compiled tables the draft was checked against and `ruleTargets` maps each rule that decides one binding to its field, so a warning dialog links a reported rule to its control. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
 - **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers deployed React forms and the publish gate, and it is never required to render an interactive preview.
 
+A `PreviewSuccess` also carries `contextRoots`, the context roots the previewed draft declares. Hydrate the host facts those roots name and pass them on `PreviewFormProvider`'s `context` prop. `toContextRoots({ context: { roots: preview.contextRoots } }, hydratedContext)` converts a nested host object into the flat keys evaluation reads, keeps declared structured roots whole, and refuses a key the mounted preview does not declare; scope the host context to that preview's `contextRoots` when the host also holds facts for other drafts, and pass no `context` when the preview declares no roots. When a draft stops compiling and the studio keeps its last preview, project against the kept preview's `contextRoots`, because those are the declarations the mounted form evaluates.
+
 ```tsx
 import type { ReactElement } from 'react';
 import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
@@ -198,6 +200,7 @@ import {
   useFormatMessage,
   useLocaleAttributes,
 } from '@azx-pbc/axiom-react';
+import { toContextRoots } from '@azx-pbc/axiom-runtime';
 import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
@@ -215,7 +218,14 @@ export function DraftPreview(props: {
   readonly recordId: string;
   readonly locale: string;
   readonly access: readonly AccessEntry[];
+  /** The host's hydrated facts, already scoped to this preview's declared context roots. */
+  readonly hydratedContext?: Readonly<Record<string, unknown>>;
 }): ReactElement {
+  const roots = props.preview.contextRoots;
+  const context =
+    roots === undefined || roots.length === 0 || props.hydratedContext === undefined
+      ? undefined
+      : toContextRoots({ context: { roots } }, props.hydratedContext);
   return (
     <PreviewFormProvider
       key={`${props.preview.sourceHash}:${props.preview.datasetHash}:${props.recordId}`}
@@ -223,12 +233,15 @@ export function DraftPreview(props: {
       initialValues={props.record}
       access={props.access}
       idFactory={seededIdFactory(props.preview.sourceHash)}
+      {...(context === undefined ? {} : { context })}
     >
       <DraftForm locale={props.locale} />
     </PreviewFormProvider>
   );
 }
 ```
+
+Omitting a required declared context root makes each read of that root evaluate `UNKNOWN`. A blocking rule that cannot settle without it reports `UNKNOWN`, which can leave the preview's verdict `UNDETERMINED` instead of `SUBMIT`; a client and server that hydrate different roots can produce sealed reports whose `reportHash` values differ even when neither side raises a rule failure, and nothing compares them automatically. Hydrate the same declared roots on both sides, then compare the reports or independently re-evaluate the submission on the server before submitting a record.
 
 Pass the author session's access projection so the preview is interactive; omitting every access source intentionally paints it read-only. The key opens a fresh session when the draft, the tables it was compiled against, or the record changes, not when the preview locale does: recompiling the same draft and datasets for another language repaints the open session in place and keeps the values entered so far. The seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them. A structural or expression error makes `compilePreview` fail, and the studio then keeps the last preview it compiled rather than falling back to a strict artifact.
 
@@ -520,6 +533,8 @@ Current v1 limitations:
 ## The reference application
 
 [`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory holds the application services and shared shell helpers: the store session, the rule and inspector bridges, draft storage, the source door, translation work, scenario suites, and the publish gate. `src/editor/` is the structure editor (tray, canvas and selected-row rail), `src/preview/` renders the compiled layout tree, and `src/fixtures/` includes six schemas (a booking window, a multi-column request, an offline assessment, a four-language survey, a regional rate lookup and a site audit) whose strict builds, evidence and runtime report hashes are verified end to end.
+
+If you embed the Studio packages in a Vite app of your own under pnpm, name the runtime's subpath exports in `optimizeDeps.include` so the dev server pre-bundles them before the first browser load; see [Adoption limits: Vite and pnpm strict-tree pre-bundling](./adoption-limits.md#vite-and-pnpm-strict-tree-pre-bundling).
 
 Treat the example as a starting template you own and customize. Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` strictly inside your Admin Studio or authoring backend; end-user form apps should receive precompiled JSON artifacts and never bundle the compiler or builder.
 

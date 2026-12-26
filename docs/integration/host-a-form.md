@@ -11,6 +11,7 @@ Read alongside [the authoring contract](../llms.txt) and [Model semantics](../..
 - The user's access policy: either a rule-based `overlay` or a flattened `access` list. Access fails closed: any field not mentioned defaults to `read_only`, so explicitly grant `read_write` to editable fields.
 - `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and React 19 installed.
 - For TypeScript projects: `@types/react` installed alongside React, and `moduleResolution` set to `node16`, `nodenext`, or `bundler`. Axiom packages are exports-only, so legacy `node` (`node10`) resolution reports TS2307; see [Adoption limits: supported matrix](./adoption-limits.md#1-supported-matrix).
+- Hosting the form in Vite under pnpm? Name the runtime's subpath exports in `optimizeDeps.include` so the dev server pre-bundles them before the first browser load; see [Adoption limits: Vite and pnpm strict-tree pre-bundling](./adoption-limits.md#vite-and-pnpm-strict-tree-pre-bundling).
 
 ## 1. Mount one session
 
@@ -247,6 +248,44 @@ Here is how the core hooks divide responsibilities:
 - **`useFormValueDisplay()`** returns the `valueDisplay` prop the enclosing provider was given. A host with a zone-aware service label states it once there instead of cloning a copy context: on Web the reference renderers consult it before `FormCopy.display` and then a `timeslot`'s UTC window, and on React Native they consult it before `HostCopy.display`.
 - **`useForm()`** returns imperative session actions (`handleSubmit`, `reset`, `exportSubmission`, `tryExportSubmission`, `getValues`, `getRowManifest`, `getRowIdentity`, and atomic batch/proposal methods) and never triggers re-renders.
 - **`useFormState()`** subscribes to form-level summary state (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`, and `undeterminedChecks`).
+
+### Forward hydrated host context
+
+A rule, gate, or layout expression that reads `context.<root>` only sees the facts the form session is given in `FormProvider`'s `context` prop. Hydrate the host facts the compiled artifact declares and pass them there. `toContextRoots(compiled, value)` converts a nested host object into the flat record evaluation reads, keyed by each declared root's whole path without the `context.` prefix; a host that already holds that flat record can pass it directly instead. Reserved roots such as `record_date` and `schema_version` come from the environment, not from this prop.
+
+```tsx
+import { FormProvider } from '@azx-pbc/axiom-react';
+import { toContextRoots } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
+import type { ReactElement, ReactNode } from 'react';
+
+export function HydratedForm(props: {
+  readonly compiled: CompiledSchema;
+  readonly initialValues: WireRecord;
+  readonly access: readonly AccessEntry[];
+  /** The host's hydrated facts, nested or already flat without the `context.` prefix. */
+  readonly hydrated: Readonly<Record<string, unknown>>;
+  readonly children: ReactNode;
+}): ReactElement {
+  const context = toContextRoots(props.compiled, props.hydrated);
+  return (
+    <FormProvider
+      compiled={props.compiled}
+      initialValues={props.initialValues}
+      access={props.access}
+      {...(context === undefined ? {} : { context })}
+    >
+      {props.children}
+    </FormProvider>
+  );
+}
+```
+
+`toContextRoots` copies and validates the input through the restricted JSON profile, keeps declared structured roots (`money`, `address`, an open `record`, arrays, and the rest) whole, and refuses a reserved root, an undeclared key, or a root supplied twice rather than dropping it silently. Scope the object to the roots this artifact declares when the host holds facts for several artifacts.
+
+`<PreviewFormProvider>` accepts the same `context` prop beside its `PreviewFormSource` handle, and a React Native screen passes it to the `<FormProvider>` wrapping `@azx-pbc/axiom-native`'s `RenderedForm`; see [React Native integration](./react-native.md#2-mount-a-form-screen) and, for draft previews, [Embedding an Admin Studio](./admin-studio.md#3-preview-drafts-and-run-strict-builds).
+
+Omitting context is not a syntax error: a read of a required root the host has not supplied evaluates `UNKNOWN` (`CTX-2.1.4`), so a rule that cannot settle without that root reports `UNKNOWN` instead of passing or failing. If the client is missing a root the server hydrates, or the reverse, the two evaluations of one submission can diverge and their sealed reports' `reportHash` values can differ even when neither side raises a rule failure; nothing compares the two reports automatically. Hydrate the same declared roots on both client and server, and compare the reports or independently re-evaluate the submission on the server before accepting it.
 
 ### Gate submission on `verdict`, not `ready` or `report.status`
 
@@ -836,6 +875,8 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 
 `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`. When unmounting a hosted form or tearing down a scoped subtree, call `clearTheme(root?)` to restore prior host attributes, controlled token overrides, and brand accent roles while preserving any values the host wrote after `applyTheme` or `applyBrandAccent` (`null` or SSR without `document` is a safe no-op).
 
+`scheme` defaults to `'auto'`: omitting it writes `data-ax-scheme="auto"`, which `tokens.css` maps to `color-scheme: light dark` and pairs with the dark token values while the device is in dark mode. A host applying a token-only light palette, or a density-only override on a light host, should pass `scheme: 'light'` explicitly. With the default, native user-agent controls (scrollbars, inputs, selects, checkboxes, date pickers) can paint dark inside a light-token theme on dark-mode sessions. `<ThemeScope>` behaves differently: omitting its `scheme` prop inherits the enclosing scheme instead of writing `auto`.
+
 Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` to scope validated tokens declaratively on a React subtree without modifying `document.documentElement`. It is intentionally a pure wrapper: valid tokens merge over the wrapper's `style`, and removing a token removes that wrapper declaration rather than tracking and restoring earlier imperative writes.
 
 A token may also bind to one of your own CSS custom properties, so a design system stays the single source of the palette instead of a mirrored list of hex values: `tokens: { '--ax-accent': 'var(--ui-primary)', '--ax-radius-md': 'var(--ui-radius, 0.5rem)' }`. The reference grammar is closed: one non-empty custom-property name, an optional fallback that satisfies the token's own literal grammar, no nested `var()` or `url()`, no declaration delimiters, no unbalanced parentheses, and no loop through the restated token or the sheet's font alias. A refused reference leaves the whole map unwritten, exactly like any other invalid value.
@@ -844,6 +885,7 @@ Corner radii and focus-ring geometry are customizable the same way: restate `--a
 
 ```js
 applyTheme(document.querySelector('[data-brand-panel]'), {
+  scheme: 'light',
   tokens: { '--ax-radius-sm': '8px', '--ax-focus-ring-width': '3px' },
 });
 ```
@@ -1008,13 +1050,13 @@ Because overrides are scoped to the target element, multiple forms on one page c
 
 ### Example: compact density for field tablets
 
-Compact density tightens spacing and padding while preserving `--ax-control-height` (40px) and `--ax-touch-height` (44px) for touch usability:
+Compact density tightens spacing and padding while preserving `--ax-control-height` (40px) and `--ax-touch-height` (44px) for touch usability. A light host states its scheme explicitly so user-agent controls stay light on dark-mode devices (see the scheme default above):
 
 ```js
-applyTheme(document.documentElement, { density: 'compact', scheme: 'auto' });
+applyTheme(document.documentElement, { density: 'compact', scheme: 'light' });
 
 // Or scope it to one panel when host chrome surrounds the form:
-applyTheme(document.querySelector('[data-field-tablet]'), { density: 'compact' });
+applyTheme(document.querySelector('[data-field-tablet]'), { density: 'compact', scheme: 'light' });
 ```
 
 ## Troubleshooting common errors
