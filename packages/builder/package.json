@@ -36,6 +36,11 @@
       "browser": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./source": {
+      "types": "./dist/source.d.ts",
+      "browser": "./dist/source.js",
+      "default": "./dist/source.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

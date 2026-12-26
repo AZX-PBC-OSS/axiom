@@ -14,6 +14,7 @@ import { SourcePanel } from '../source-panel.js';
 import { openDraft, useDraft } from '../studio/authoring.js';
 import { buildDraft } from '../studio/publish.js';
 import type { DraftSession } from '../studio/session.js';
+import * as sourceDoor from '../studio/source.js';
 import { readSource, sourceText } from '../studio/source.js';
 import {
   replaceSourceEditorText,
@@ -136,6 +137,10 @@ function action(name: string): HTMLElement {
 }
 
 describe('reading source', () => {
+  it('re-exports the builder reader under its published name and the Studio alias', () => {
+    expect(sourceDoor).toHaveProperty('readSourceDocument', sourceDoor.readSource);
+  });
+
   it('reads the JSON spelling through the compiler and the builder', () => {
     const read = readSource(JSON.stringify(VALID), 'json');
     expect(read.ok).toBe(true);

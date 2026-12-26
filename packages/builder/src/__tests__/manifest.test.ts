@@ -7,12 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 /**
  * The leaf package's perimeter, proven from the manifest and the tarball.
  *
- * The builder's contract is its boundary: one export map with `types` first and the browser
- * condition before `default`, no `react-native` condition (it renders nothing), and a tarball that
- * carries `dist` and no build metadata. The dependency edges and the `sideEffects` shape are
- * `tools/check-layer-manifests.ts`'s; `pnpm packages:check` proves the manifest with publint and
- * attw. This case proves the facts those gates do not state, and that the packed declarations
- * reach neither React nor a Node built-in.
+ * The builder's contract is its boundary: each door's export map has `types` first and the
+ * browser condition before `default`, no `react-native` condition (it renders nothing), and a
+ * tarball that carries `dist` and no build metadata. The dependency edges and the `sideEffects`
+ * shape are `tools/check-layer-manifests.ts`'s; `pnpm packages:check` proves the manifest with
+ * publint and attw. This case proves the facts those gates do not state, and that the packed
+ * declarations reach neither React nor a Node built-in.
  */
 
 const packageRoot = join(import.meta.dirname, '..', '..');
@@ -135,18 +135,23 @@ describe('the builder package perimeter', () => {
     expect(manifest.files).toEqual(['dist', 'LICENSE']);
   });
 
-  it('states one code export map, types first, no react-native, and its manifest', () => {
-    expect(Object.keys(manifest.exports)).toEqual(['.', './package.json']);
-    const conditionMap = manifest.exports['.'];
-    if (conditionMap === undefined || typeof conditionMap === 'string') {
-      throw new Error('the root export is missing or is not a condition map');
-    }
+  it('states one code export map per door, types first, no react-native, and its manifest', () => {
+    expect(Object.keys(manifest.exports)).toEqual(['.', './source', './package.json']);
+    for (const [key, target] of [
+      ['.', './dist/index'],
+      ['./source', './dist/source'],
+    ] as const) {
+      const conditionMap = manifest.exports[key];
+      if (conditionMap === undefined || typeof conditionMap === 'string') {
+        throw new Error(`the ${key} export is missing or is not a condition map`);
+      }
 
-    expect(Object.keys(conditionMap)).toEqual(['types', 'browser', 'default']);
-    expect(conditionMap['types']).toBe('./dist/index.d.ts');
-    expect(conditionMap['browser']).toBe('./dist/index.js');
-    expect(conditionMap['default']).toBe('./dist/index.js');
-    // Metadata is a published door beside the code door: tooling reads the manifest through the
+      expect(Object.keys(conditionMap)).toEqual(['types', 'browser', 'default']);
+      expect(conditionMap['types']).toBe(`${target}.d.ts`);
+      expect(conditionMap['browser']).toBe(`${target}.js`);
+      expect(conditionMap['default']).toBe(`${target}.js`);
+    }
+    // Metadata is a published door beside the code doors: tooling reads the manifest through the
     // package specifier rather than guessing an install path.
     expect(manifest.exports['./package.json']).toBe('./package.json');
     expect(JSON.stringify(manifest.exports)).not.toContain('react-native');
@@ -155,6 +160,8 @@ describe('the builder package perimeter', () => {
   it('packs its built surface and no build metadata', () => {
     expect(members).toContain('package/dist/index.js');
     expect(members).toContain('package/dist/index.d.ts');
+    expect(members).toContain('package/dist/source.js');
+    expect(members).toContain('package/dist/source.d.ts');
     expect(members.some((member) => member.endsWith('.tsbuildinfo'))).toBe(false);
     expect(members.some((member) => member.startsWith('package/src/'))).toBe(false);
     expect(members.some((member) => member.endsWith('.test.ts'))).toBe(false);

@@ -106,6 +106,14 @@ const checks = [
     limit: '185 kB',
   },
   { name: 'builder-root', path: 'packages/builder/dist/index.js', gzip: true, limit: '390 kB' },
+  // The source admission door reaches the compiler's YAML parser, so it is its own evaluated door
+  // and reuses the builder-root ceiling rather than inventing a second cap.
+  {
+    name: 'builder-source',
+    path: 'packages/builder/dist/source.js',
+    gzip: true,
+    limit: '390 kB',
+  },
   {
     name: 'door-create-empty',
     path: 'packages/builder/dist/schema/document.js',

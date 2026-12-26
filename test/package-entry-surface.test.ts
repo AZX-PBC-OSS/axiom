@@ -3,6 +3,8 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as builderRoot from '@azx-pbc/axiom-builder';
+import * as builderSourceDoor from '@azx-pbc/axiom-builder/source';
+import type { SourceFormat, SourceProblem, SourceRead } from '@azx-pbc/axiom-builder/source';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import * as axiomRoot from '@azx-pbc/axiom';
@@ -810,6 +812,21 @@ describe('the builder root door', () => {
     expect(unexpectedNames([...BUILDER_ROOT_EXPORTS, 'slug'], BUILDER_ROOT_EXPORTS)).toEqual([
       'slug',
     ]);
+  });
+});
+
+describe('the builder source door', () => {
+  it('publishes the source admission reader and its types on ./source only', () => {
+    expect(Object.keys(builderSourceDoor).sort()).toEqual(['readSourceDocument']);
+    expectTypeOf<SourceFormat>().toEqualTypeOf<'json' | 'yaml'>();
+    expectTypeOf<SourceRead>().toEqualTypeOf<
+      | { readonly ok: true; readonly document: builderRoot.AuthoringDocument }
+      | { readonly ok: false; readonly problems: readonly SourceProblem[] }
+    >();
+    expectTypeOf<Parameters<typeof builderSourceDoor.readSourceDocument>>().toEqualTypeOf<
+      [text: string, format: SourceFormat]
+    >();
+    expectTypeOf<SourceProblem['line']>().toEqualTypeOf<number | undefined>();
   });
 });
 
