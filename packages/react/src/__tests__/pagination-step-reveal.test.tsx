@@ -903,12 +903,17 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
     const recordLevel: RenderErrorInput = Object.freeze({
       message: 'Record-level host issue',
     });
+    const recordLevelTarget: RenderErrorInput = Object.freeze({
+      targetId: 'summary-anchor',
+      message: 'Record-level targeted host issue',
+    });
     const extras: readonly RenderErrorInput[] = Object.freeze([
       fieldOnly,
       explicitTarget,
       emptyTarget,
       explicitBoth,
       recordLevel,
+      recordLevelTarget,
     ]);
 
     const withoutStepMap = deriveIssueItems({
@@ -930,13 +935,17 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
       emptyTarget,
       explicitBoth,
       recordLevel,
+      recordLevelTarget,
     ]);
-    // Unchanged items retain reference identity and record-level items never gain a `targetId` key.
+    // Unchanged items retain reference identity; record-level items never gain a `targetId`
+    // and keep one supplied explicitly.
     expect(withoutStepMap.items[1]).toBe(explicitTarget);
     expect(withoutStepMap.items[2]).toBe(emptyTarget);
     expect(withoutStepMap.items[3]).toBe(explicitBoth);
     expect(withoutStepMap.items[4]).toBe(recordLevel);
+    expect(withoutStepMap.items[5]).toBe(recordLevelTarget);
     expect('targetId' in (withoutStepMap.items[4] ?? {})).toBe(false);
+    expect(withoutStepMap.items[5]?.targetId).toBe('summary-anchor');
     expect('stepId' in (withoutStepMap.items[0] ?? {})).toBe(false);
 
     const withStepMap = deriveIssueItems({
@@ -970,10 +979,13 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
       },
       explicitBoth,
       recordLevel,
+      recordLevelTarget,
     ]);
     expect(withStepMap.items[3]).toBe(explicitBoth);
     expect(withStepMap.items[4]).toBe(recordLevel);
+    expect(withStepMap.items[5]).toBe(recordLevelTarget);
     expect('targetId' in (withStepMap.items[4] ?? {})).toBe(false);
+    expect(withStepMap.items[5]?.targetId).toBe('summary-anchor');
   });
 
   it('validates TimeslotClockProjection, normalizes blank zoneLabel, and throws InvalidTimeslotClockProjectionError', () => {

@@ -61,12 +61,20 @@ match the pinned lockfile and CI toolchain.
 - **Safe submission logging:** A successful `evaluateSubmission()` result includes the parsed
   `input` (with `heldValues` merged beneath writable answers) and `env` alongside `report` and
   `readiness`. Remember that `outcome: 'evaluated'` only indicates parsing succeeded; check
-  `readiness.verdict === 'SUBMIT'` before storing. Only `block`-severity rule and gate outcomes
-  can hold `readiness.verdict` below `SUBMIT`: a failing `warn` or `info` gate does not by itself
-  prevent storage even though `evaluateGate()` reports that gate as `BLOCKED`. Route that verdict
-  in your workflow rather than mistaking it for a readiness refusal; if your acceptance policy
-  requires the primary gate to be `OPEN`, check it as well before storing (or use a `block` gate).
-  Log only
+  `readiness.verdict === 'SUBMIT'` before storing. Among rule and gate outcomes, only `block`-severity
+  ones can hold `readiness.verdict` below `SUBMIT` or move `report.status` from `PASS`;
+  block-severity diagnostics such as `ENGINE_ERROR` and `STALE_DATA` affect `report.status`
+  regardless of the owning rule's severity, and structural constraints (required fields,
+  cardinality, scale, media limits, row count, invalid or unavailable options, and screen blockers)
+  can hold readiness below `SUBMIT` independently. A failing `warn` or `info` gate does not by
+  itself prevent storage even though `evaluateGate()` reports that gate as `BLOCKED`: an
+  unoverridden gate deciding `FAIL` or `UNKNOWN` maps to `BLOCKED` regardless of severity, except
+  that accepted overrides yield `OVERRIDDEN`, `onReadOnlyError: 'warn'` leaves an undecided
+  non-hard gate `PASS`/`OPEN`, `'defer'` yields `DEFERRED` (a genuine `FAIL` still maps to
+  `BLOCKED`), and declared-fact blockers can force `BLOCKED` even when the gate itself is open.
+  Route that verdict in your workflow rather than mistaking it for a readiness refusal; if your
+  acceptance policy requires the primary gate to be `OPEN`, check it as well before storing (or use
+  a `block` gate). Log only
   `{ reportHash, status, rules: [{ ruleId, status }] }` so you do not leak record values,
   `write_only` inputs, authority overlays, hydrated context, or lookup keys into logs.
 - **Package manifests:** Every package exports `./package.json` for tooling that inspects manifest

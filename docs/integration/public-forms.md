@@ -142,7 +142,7 @@ Whenever you update `consent.statement` or any other consent copy, increment `sc
 
 ## 2. Mount with a fail-closed anonymous `AccessOverlay`
 
-Configure your anonymous `AccessOverlay` with `defaultAccess: 'hidden'` and explicitly allow `read_write` only on public fields. Because unlisted fields default to `hidden`, adding new internal staff fields in future schema updates will never accidentally expose them to unauthenticated users.
+Configure your anonymous `AccessOverlay` with `defaultAccess: 'hidden'` and explicitly allow `read_write` only on public fields. Because unlisted fields default to `hidden`, adding new internal staff fields in future schema updates will never accidentally expose them to unauthenticated users. The overlay default applies only while the runtime holds the overlay: once you flatten it into an `AccessEntry[]` for `evaluateSubmission`, the runtime resolves any reference the list omits to `read_only` (readable, not writable), so supply every declaration, including members nested inside records and arrays.
 
 Never include server-held internal field values in `initialValues` sent to the browser (`[ACCESS-7.1.2]`). Keep those values on your server and pass them through `authority.heldValues` during server-side evaluation.
 
@@ -169,9 +169,9 @@ export const ANONYMOUS_CONSENT_OVERLAY: AccessOverlay = {
 /**
  * Every declared member, including members nested in records and arrays.
  *
- * `projectAccessEntries` answers only the references it is given and `resolveProjectedAccess`
- * treats a reference the projection omits as readable, so listing top-level declarations alone
- * would make nested members under `defaultAccess: 'hidden'` readable to anonymous users.
+ * `projectAccessEntries` answers only the references it is given, and the runtime resolves an
+ * omitted reference to `read_only` (readable, not writable), so listing top-level declarations
+ * alone would make nested members under `defaultAccess: 'hidden'` readable to anonymous users.
  */
 function declaredFieldRefs(fields: readonly CompiledField[]): readonly { fieldId: string }[] {
   const refs: { fieldId: string }[] = [];
@@ -459,7 +459,7 @@ function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactE
 
 When the user submits, `handleSubmit` sends only the writable projection to your callback. Your server still treats the incoming payload as untrusted: it resolves the anonymous `AccessOverlay` into `AccessEntry` items, passes any server-held internal values via `authority.heldValues`, includes the server-recorded `CapturedSignature` list in `trust`, and calls `evaluateSubmission` with `tier: 'server'`.
 
-Omit `authority.overlay` and `authority.access` when passing `trust: { kind: 'access', entries }` so you do not trigger a duplicate access source error. Store the submission only when `outcome === 'evaluated'`, `report.status === 'PASS'`, and `readiness.verdict === 'SUBMIT'`. The consent artifact above declares no gates, so `readiness.verdict` here is a pure storage gate. If you add gates to a variant of this schema, remember that only `block`-severity rule and gate outcomes can hold `readiness.verdict` below `SUBMIT` or move `report.status` from `PASS`: a failing `warn`- or `info`-severity gate does not by itself change either, while `evaluateGate()` still reports that gate's verdict as `BLOCKED`. That `BLOCKED` is not itself a readiness refusal, so route it in your workflow. If the variant requires the primary gate to be `OPEN` before storage, check that verdict in addition to readiness and report status (or declare the gate with `severity: 'block'`).
+Omit `authority.overlay` and `authority.access` when passing `trust: { kind: 'access', entries }` so you do not trigger a duplicate access source error. The flattened entries supplied to `evaluateSubmission` must cover every nested declaration: any reference the list omits resolves to readable `read_only`, not to `defaultAccess: 'hidden'`. Store the submission only when `outcome === 'evaluated'`, `report.status === 'PASS'`, and `readiness.verdict === 'SUBMIT'`. The consent artifact above declares no `gate` rules, so `readiness.verdict` is the admission check to consult; it still folds the `required` fields and block-severity `validate` rules, and structural constraints (required fields, cardinality, scale, media limits, row count, invalid or unavailable options, and screen blockers) can hold it below `SUBMIT` independently. Among rule and gate outcomes, only `block`-severity ones can hold `readiness.verdict` below `SUBMIT` or move `report.status` from `PASS`; block-severity diagnostics such as `ENGINE_ERROR` and `STALE_DATA` affect `report.status` regardless of the owning rule's severity. If you add gates to a variant of this schema, a failing `warn`- or `info`-severity gate does not by itself change either report status or readiness, while `evaluateGate()` still reports the gate's verdict: an unoverridden gate deciding `FAIL` or `UNKNOWN` is `BLOCKED` regardless of severity unless a permissive read-only refusal applies (`onReadOnlyError: 'warn'` leaves an undecided non-hard gate `PASS`/`OPEN`; `'defer'` yields `DEFERRED`), accepted overrides yield `OVERRIDDEN`, and declared-fact blockers can force `BLOCKED` even when the gate itself is open. That `BLOCKED` is not itself a readiness refusal, so route it in your workflow. If the variant requires the primary gate to be `OPEN` before storage, check that verdict in addition to readiness and report status (or declare the gate with `severity: 'block'`).
 
 ```typescript
 import { evaluateSubmission, projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
@@ -491,8 +491,8 @@ export function acceptAnonymousConsent(params: {
 }): PublicConsentDecision {
   const resolved = resolveOverlay(params.serverArtifact.fields, params.overlay);
   // Walk every declared member, including members nested in records and arrays: a reference the
-  // projection omits resolves to readable, so top-level declarations alone would make nested
-  // members under `defaultAccess: 'hidden'` readable.
+  // projection omits resolves to readable `read_only`, so top-level declarations alone would make
+  // nested members under `defaultAccess: 'hidden'` readable.
   const refs: { fieldId: string }[] = [];
   const visit = (declarations: readonly CompiledField[]): void => {
     for (const declaration of declarations) {
@@ -543,12 +543,12 @@ When auditing a stored record later, verify its signature with `verifySignature`
 
 Verify these four invariants before launching a public consent endpoint:
 
-| Area                             | What to verify                                                                                                                                                                                                                                       |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fail-closed anonymous overlay    | `defaultAccess` is `'hidden'`, internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section do not render, direct writes to them fail with `ACCESS_DENIED`, and the writable projection omits them.                        |
-| In-document consent wording      | The consent statement lives in the document's `messages` and `callout`, renders directly inside `RenderedForm`, and increments `schemaVersion` whenever wording changes.                                                                             |
-| Strict coverage enforcement      | Attempting to sign while any covered field is missing rejects capture, shows the missing field in a `role="alert"` region, leaves the signature empty, and keeps the verdict `BLOCKED`.                                                              |
-| System-origin capture and submit | Completing all covered fields computes `signatureBinding`, writes `f_consent_signature` with `origin: 'system'` (while `user` writes fail), rejects tampered internal-field writes on the server, and verifies against a retained `SchemaCatalogue`. |
+| Area                             | What to verify                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fail-closed anonymous overlay    | `defaultAccess` is `'hidden'`, the flattened `AccessEntry[]` supplied to `evaluateSubmission` covers every nested declaration because omitted references resolve to readable `read_only` rather than `defaultAccess: 'hidden'`, internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section do not render, direct writes to them fail with `ACCESS_DENIED`, and the writable projection omits them. |
+| In-document consent wording      | The consent statement lives in the document's `messages` and `callout`, renders directly inside `RenderedForm`, and increments `schemaVersion` whenever wording changes.                                                                                                                                                                                                                                                       |
+| Strict coverage enforcement      | Attempting to sign while any covered field is missing rejects capture, shows the missing field in a `role="alert"` region, leaves the signature empty, and keeps the verdict `BLOCKED`.                                                                                                                                                                                                                                        |
+| System-origin capture and submit | Completing all covered fields computes `signatureBinding`, writes `f_consent_signature` with `origin: 'system'` (while `user` writes fail), rejects tampered internal-field writes on the server, and verifies against a retained `SchemaCatalogue`.                                                                                                                                                                           |
 
 ## Next steps
 

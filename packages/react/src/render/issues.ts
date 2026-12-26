@@ -105,7 +105,8 @@ type RequiredBlocker = Extract<FormBlocker, { readonly kind: 'required' }>;
  * - Defaults `targetId` on `extraItems` that name a `fieldId` without an explicit `targetId` to
  *   the field's control id under the session prefix (`fieldDomId(idPrefix, fieldId)`), matching
  *   the `RenderErrorInput.targetId` contract, so `useIssueList` consumers and invalid marking see
- *   the same target the summary link resolves. Record-level items stay untargeted.
+ *   the same target the summary link resolves. Record-level items are returned unchanged, so they
+ *   never gain a `targetId` and preserve one supplied explicitly.
  */
 export function deriveIssueItems(input: DeriveIssuesInput): DerivedIssues {
   const { summary, fields, translate, copy, idPrefix, stepByField, extraItems, formatMediaLabel } =
