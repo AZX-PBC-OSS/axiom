@@ -135,6 +135,42 @@ Two lower-level helpers are exported alongside `admitOfflineArtifact`:
 - `verifyArtifactHash()` compares canonical bytes against a SHA-256 digest and returns `false` on
   mismatch without throwing.
 
+For a server host or a signed contract that must admit every table pin, including server-only pins
+`admitOfflineArtifact` ignores on a client artifact, call
+`admitPinnedDatasets({ pins, tables, recordDate })` from `@azx-pbc/axiom-runtime/cache`. It runs
+the same table checks in the same order and returns `{ kind: 'admitted' }` or a `DatasetRefusal`
+(`no_record_date`, `table_digest_missing`, `table_digest_mismatch`, `table_missing`, or
+`table_stale`). A pin without `sha256` refuses `table_digest_missing` at digest verification;
+an earlier `no_record_date` refusal takes precedence.
+
+To compare one pin with a held document's canonical digest directly, use `datasetDigestMismatch()`
+from `@azx-pbc/axiom-runtime/lookup`. It returns `undefined` when the digests agree and a
+`DatasetDigestMismatch` naming `tableId`, `tableVersion`, `expected`, and `actual` when they
+differ.
+
+```typescript
+import { canonicalHash } from '@azx-pbc/axiom-runtime';
+import { admitPinnedDatasets } from '@azx-pbc/axiom-runtime/cache';
+import type { DatasetAdmission, PinnedDatasetPin } from '@azx-pbc/axiom-runtime/cache';
+import { datasetDigestMismatch } from '@azx-pbc/axiom-runtime/lookup';
+import type { LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';
+
+export function admitAllPins(
+  pins: readonly PinnedDatasetPin[],
+  tables: readonly LookupTableDocument[],
+  recordDate: string | undefined,
+): DatasetAdmission {
+  return admitPinnedDatasets({ pins, tables, recordDate });
+}
+
+export function pinMatchesHeldTable(
+  pin: { readonly tableId: string; readonly tableVersion: number; readonly sha256: string },
+  held: LookupTableDocument,
+): boolean {
+  return datasetDigestMismatch(pin, canonicalHash(held)) === undefined;
+}
+```
+
 ## 2. `DEFERRED` on the device, resolved on the server
 
 Server-tier rules cannot execute on client devices and report `DEFERRED` (`DEFERRED_SERVER_CHECK`).
@@ -254,8 +290,8 @@ compile time.
 | `artifact_hash` from `admitOfflineArtifact()` | `expected` and `actual` digests            | Refetch the artifact and verify its digest before evaluating.                                                             |
 | `table_digest_mismatch`                       | `tableId`, `tableVersion`, and both hashes | Refetch the exact table version pinned by the artifact; do not reuse a modified copy under the same version.              |
 | `AxiomError` during evaluation pairing        | `tableId`, `tableVersion`, and both hashes | Refetch the pinned table version, or implement `tableDigest` on custom `LookupPort` implementations for early detection.  |
-| `table_digest_missing`                        | `tableId` and `tableVersion`               | Recompile the artifact so every reachable dataset pin includes its SHA-256 digest.                                        |
-| `table_stale` / `stale` lookup                | Dataset requirement missing `recordDate`   | Install the dataset version whose window covers `recordDate`, or block evaluation.                                        |
+| `table_digest_missing`                        | `tableId` and `tableVersion`               | Add the pinned SHA-256 digest to the artifact or pin set so every table pin includes it.                                  |
+| `table_stale` / `out_of_range` lookup         | Pinned table window misses `recordDate`    | Install the dataset version whose window covers `recordDate`, or block evaluation.                                        |
 | `version_not_retained`                        | `SchemaCatalogue` passed to `upcastRecord` | Retain every published schema version between `from` and `to` (`[EVOL-1.1.3]`).                                           |
 | `field_unresolved` / `value_refused`          | `fieldId` and detail message               | Add an upcaster for the moved or re-typed field; pass exchange rates via `CurrencyContext`.                               |
 | `unverifiable` signature                      | Diagnostic in verification outcome         | Retain the signature's recorded schema version in the catalogue (a missing version returns `unverifiable`, not tampered). |

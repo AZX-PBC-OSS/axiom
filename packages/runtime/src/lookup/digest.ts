@@ -19,13 +19,14 @@ export interface DatasetDigestMismatch {
 }
 
 /**
- * The one comparison both doors make: the artifact's pin against the digest the held copy
- * hashes to. `undefined` when they agree, so a caller branches on the mismatch rather than
- * comparing digests itself and inventing a second definition of agreement.
+ * The one comparison the cache and evaluation paths share: the artifact's pin against the digest
+ * the held copy hashes to. `undefined` when they agree, so a caller branches on the mismatch
+ * rather than comparing digests itself and inventing a second definition of agreement.
  *
- * Both callers compute `actual` with `canonicalHash` over the held document — the same
- * canonicaliser that produced the pin — so a difference here is a difference in bytes, never in
- * spelling. `MemoryLookupStore` already holds that digest for every version it installed.
+ * The cache and evaluation paths compute `actual` with `canonicalHash` over the held document,
+ * and external callers should do the same: that is the canonicaliser that produced the pin, so a
+ * difference here is a difference in bytes, never in spelling. `MemoryLookupStore` already holds
+ * that digest for every version it installed.
  */
 export function datasetDigestMismatch(
   pin: Pick<DatasetRef, 'tableId' | 'tableVersion' | 'sha256'>,

@@ -50,6 +50,7 @@ export { isLookupTableDocument, parseLookupTableDocument } from './document.js';
 // The one mismatch shape and comparison the offline door and the evaluation path share, plus
 // the optional capability a custom store states to have its held bytes verified at pairing.
 export type { DatasetDigestMismatch, DigestBearingPort } from './digest.js';
+export { datasetDigestMismatch } from './digest.js';
 export type { MemoryLookupStoreResult } from './store.js';
 export { createMemoryLookupStore, MemoryLookupStore } from './store.js';
 export { toProvenance } from './provenance.js';
