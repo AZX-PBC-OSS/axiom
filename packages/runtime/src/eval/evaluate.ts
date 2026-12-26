@@ -337,8 +337,8 @@ export type SubmissionEvaluation =
  * inside the evaluator, a member the wire cannot carry was silently carried (and only the export
  * refused it), and an unparseable `tier` was silently evaluated as `client`.
  *
- * Every refusal of the body, environment or authority is data — `{ code, path, detail }` from
- * `toSubmissionInput`, `toEvaluationEnv`, the access window or the record reader — never a throw,
+ * Every refusal of the body, environment or authority is data: `{ code, path, detail }` from
+ * `toSubmissionInput`, `toEvaluationEnv`, the access window or the record reader, never a throw,
  * and never a report:
  *
  * - a body that is not an object, or `values` that is not an object, is refused at `$` or
@@ -429,13 +429,15 @@ export function evaluateSubmission<Body, Env = unknown>(
 }
 
 /**
- * Non-throwing counterpart to {@link evaluateSubmission}.
+ * Non-throwing counterpart to {@link evaluateSubmission} for the tier-pairing refusal.
  *
  * Runs the artifact receipt outside the catch, so an invalid receipt still throws `TypeError`, and
- * delegates the admission and evaluation to the same body as `evaluateSubmission`. A tier-pairing
- * `AxiomError` (including `CLIENT_ARTIFACT_AT_SERVER_TIER`) is folded into
- * `{ outcome: 'refused', refusal }`; a body, environment or authority refusal is the same
- * `refused` answer both doors return.
+ * delegates the admission and evaluation to the same body as `evaluateSubmission`. Only the
+ * post-admission tier-pairing refusal (`CLIENT_ARTIFACT_AT_SERVER_TIER`) is folded into
+ * `{ outcome: 'refused', refusal }`; every other post-admission `AxiomError`, such as one from a
+ * malformed artifact invariant, rethrows because it is a programmer error rather than a refusal of
+ * the caller's body. A body, environment or authority refusal is the same `refused` answer both
+ * doors return.
  */
 export function tryEvaluateSubmission<Body, Env = unknown>(
   compiled: CompiledSchema,
@@ -449,7 +451,9 @@ export function tryEvaluateSubmission<Body, Env = unknown>(
   try {
     return evaluateAdmittedSubmission(compiled, body, env, authority, trust, options);
   } catch (error) {
-    if (error instanceof AxiomError) return { outcome: 'refused', refusal: refusalOf(error) };
+    if (error instanceof AxiomError && error.code === 'CLIENT_ARTIFACT_AT_SERVER_TIER') {
+      return { outcome: 'refused', refusal: refusalOf(error) };
+    }
     throw error;
   }
 }

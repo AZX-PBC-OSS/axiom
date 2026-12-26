@@ -350,6 +350,41 @@ describe('the receipt names the member a rehydrated artifact broke', () => {
     expect(invoked).toBe(false);
   });
 
+  it('refuses a proxied context.roots list at the artifact receipt without invoking its get trap', () => {
+    let invoked = false;
+    const roots = new Proxy([null] as unknown[], {
+      get: () => {
+        invoked = true;
+        throw new Error('the receipt invoked the array get trap');
+      },
+    });
+    const normal = asArtifact({ ...artifact(), context: { roots: [null] } });
+    const proxied = asArtifact({ ...artifact(), context: { roots } });
+    let normalMessage: string | undefined;
+    try {
+      evaluate(normal, VALID_INPUT);
+    } catch (error) {
+      normalMessage = error instanceof Error ? error.message : undefined;
+    }
+    expect(normalMessage).toMatch(/Axiom: the artifact states context\.roots\[0\]/);
+    for (const entry of receiptEntries(proxied)) {
+      let message: string | undefined;
+      try {
+        entry();
+      } catch (error) {
+        message = error instanceof Error ? error.message : undefined;
+      }
+      expect(message).toBe(normalMessage);
+    }
+    expect(invoked).toBe(false);
+
+    const valid = asArtifact({
+      ...artifact(),
+      context: { roots: [{ path: 'context.region', primitive: 'string' }] },
+    });
+    expect(() => evaluate(valid, VALID_INPUT)).not.toThrow();
+  });
+
   it('refuses an accessor context or accessor context.roots on a compiled expression without invoking getters', () => {
     let invoked = false;
     const throwing = (): never => {

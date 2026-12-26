@@ -2223,6 +2223,9 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
           expect(evaluated.refusal.code).toBe('ROW_IDENTITY');
           expect(evaluated.refusal.path).toBe(expectedPath);
           expect(evaluated.refusal.cause).toBeUndefined();
+          expect(evaluated.refusal.detail).toContain('options.identity');
+          expect(evaluated.refusal.detail).not.toContain('body.rowManifest');
+          expect(evaluated.refusal.detail).not.toContain('rowManifest');
           expect(evaluated.refusal.detail).not.toContain(HELD_SENTINEL);
         }
 
@@ -2262,6 +2265,9 @@ describe('held write_only reconciliation and unseen-row preservation', () => {
           expect(outcome.refusal.code).toBe('ROW_IDENTITY');
           expect(outcome.refusal.path).toBe('$.values.f_rows');
           expect(outcome.refusal.cause).toBeUndefined();
+          expect(outcome.refusal.detail).toContain('options.identity');
+          expect(outcome.refusal.detail).not.toContain('body.rowManifest');
+          expect(outcome.refusal.detail).not.toContain('rowManifest');
           expect(outcome.refusal.detail).not.toContain(HELD_SENTINEL);
           expect(outcome.refusal.detail).not.toContain('id_locked');
         }

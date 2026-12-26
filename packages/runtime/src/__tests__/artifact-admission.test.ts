@@ -308,5 +308,30 @@ describe('readArtifact', () => {
         expect(inheritedOutcome.refusal.path).toBe('$.context.roots');
       }
     });
+
+    it('refuses a proxied context.roots list without invoking its get trap', () => {
+      let invoked = false;
+      const roots = new Proxy([null] as unknown[], {
+        get: () => {
+          invoked = true;
+          throw new Error('the receipt invoked the array get trap');
+        },
+      });
+      const proxied = readArtifact({ ...document(), context: { roots } });
+      expect(invoked).toBe(false);
+      expect(proxied.ok).toBe(false);
+      if (!proxied.ok) {
+        expect(proxied).toEqual(readArtifact({ ...document(), context: { roots: [null] } }));
+        expect(proxied.refusal.code).toBe('ENGINE_ERROR');
+        expect(proxied.refusal.path).toBe('$.context.roots[0]');
+        expect(proxied.refusal.detail).not.toContain('array get trap');
+      }
+      expect(
+        readArtifact({
+          ...document(),
+          context: { roots: [{ path: 'context.region', primitive: 'string' }] },
+        }).ok,
+      ).toBe(true);
+    });
   });
 });

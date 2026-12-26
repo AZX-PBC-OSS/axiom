@@ -766,6 +766,37 @@ describe('6 Result doors with domain-named success properties', () => {
       expect(() => door({} as CompiledSchema, { values: {} })).toThrow(TypeError);
     }
   });
+
+  it('rethrows a post-admission malformed-artifact ENGINE_ERROR on both submission doors instead of folding it into refused', () => {
+    const broken: CompiledSchema = {
+      schemaId: 'try_submission_broken_artifact',
+      schemaVersion: 1,
+      exprVersion: 1,
+      target: 'server',
+      fields: [{ fieldId: 'f_amount', primitive: 'integer', control: 'integer' }],
+      rules: [
+        {
+          ruleId: 'r_bad',
+          kind: 'validate',
+          scope: 'record',
+          evaluateOn: 'client',
+          severity: 'block',
+          messageKey: 'm',
+          expr: { kind: 'call', op: 'concat', args: 'x' } as unknown as ExprNode,
+        },
+      ],
+    };
+    for (const door of [evaluateSubmission, tryEvaluateSubmission]) {
+      let caught: unknown;
+      try {
+        door(broken, { values: {} });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AxiomError);
+      if (caught instanceof AxiomError) expect(caught.code).toBe('ENGINE_ERROR');
+    }
+  });
 });
 
 describe('overridden?: true sideband across FieldComputation and RuleExplanation', () => {

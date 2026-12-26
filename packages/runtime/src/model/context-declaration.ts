@@ -59,7 +59,14 @@ export function contextDeclarationProblem(
   const roots = ownDataValue(context, 'roots');
   if (!isUnknownArray(roots)) return wrongShape(rootsPath, 'a list of objects', roots);
 
-  for (let index = 0; index < roots.length; index += 1) {
+  // Read the list length through its own descriptor too, so a proxy `get` trap is never entered
+  // on the way to the entries, and fail closed if the descriptor does not state a usable length.
+  const length = ownDataValue(roots, 'length');
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+    return wrongShape(rootsPath, 'a list of objects', roots);
+  }
+
+  for (let index = 0; index < length; index += 1) {
     const entryPath = `${rootsPath}[${index}]`;
     const entry = ownDataValue(roots, String(index));
     if (!isRecord(entry)) return wrongShape(entryPath, 'an object', entry);

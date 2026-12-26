@@ -78,7 +78,7 @@ function readAtPath(
 /**
  * Whether the body replaces or clears the value at `segments`: an ancestor record or the target
  * itself is stated as `null`, or the target member is present (including `[]` or a replacement
- * list). A member the body omits is not destructive — held rows at that path are preserved.
+ * list). A member the body omits is not destructive; held rows at that path are preserved.
  */
 function bodyReplacesOrClearsPath(
   values: Readonly<Record<string, WireValue>>,
@@ -596,7 +596,7 @@ export function prepareSubmissionReconciliation(
       ) {
         throw new AxiomError(
           'ROW_IDENTITY',
-          'held assigned record rows require options.identity when the body replaces or clears them; supply the held row manifest',
+          'held assigned record rows require options.identity when the body replaces or clears them; supply the persisted manifest in options.identity',
           `$.values.${decl.path.join('.')}`,
         );
       }
