@@ -318,7 +318,65 @@ describe('useIssueList stepId attribution and extraItems enrichment', () => {
     expect(byTarget.get('stepmap-f_items')?.stepId).toBe('step_two');
 
     const extra = captured?.items.find((item) => item.message === 'Host check failed.');
+    expect(extra?.targetId).toBe('stepmap-f_third');
     expect(extra?.stepId).toBe('step_three');
+  });
+
+  it('defaults targetId for fieldId-only extraItems on non-wizard forms while leaving record-level items untargeted', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'web_non_wizard_extra_target',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.sec',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_note', colSpan: 1 }],
+        },
+      ],
+      messages: messagesOf({
+        'l.sec': 'Details',
+        'l.note': 'Note',
+      }),
+    };
+
+    let captured: IssueList | undefined;
+    const extraItems: readonly RenderErrorInput[] = [
+      { fieldId: 'f_note', message: 'Host note check failed.' },
+      { message: 'Record-level rejection.' },
+    ];
+
+    function Reader(): ReactElement {
+      const translate = useFormatMessage('en');
+      captured = useIssueList(schema.fields, translate, extraItems);
+      return <span />;
+    }
+
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_note: 'ok' }}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        showErrors="touched"
+        idPrefix="host"
+      >
+        <Reader />
+      </FormProvider>,
+    );
+
+    const fieldExtra = captured?.items.find((item) => item.message === 'Host note check failed.');
+    expect(fieldExtra?.targetId).toBe('host-f_note');
+    expect(fieldExtra?.stepId).toBeUndefined();
+
+    const recordExtra = captured?.items.find((item) => item.message === 'Record-level rejection.');
+    expect(recordExtra).toBeDefined();
+    expect(recordExtra?.targetId).toBeUndefined();
+    expect('targetId' in (recordExtra ?? {})).toBe(false);
   });
 
   it('numbers offending entries in a media_ref[] summary with 1-based #N labels', () => {

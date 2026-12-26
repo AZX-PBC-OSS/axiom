@@ -1797,7 +1797,8 @@ export interface IssueList {
 
 /**
  * Derives the session's ordered issue list (decided failures, waiting requirements, and host
- * `extraItems`) with wizard `stepId` attribution and `withheldMessage` fallback.
+ * `extraItems`) with wizard `stepId` attribution, the `targetId` default for `fieldId`-only
+ * `extraItems`, and the `withheldMessage` fallback.
  */
 export function useIssueList(
   fields: readonly CompiledField[] | undefined,

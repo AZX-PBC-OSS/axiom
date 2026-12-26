@@ -102,6 +102,11 @@ type RequiredBlocker = Extract<FormBlocker, { readonly kind: 'required' }>;
  *   cross-step reveal. Field-scoped `rule` blockers keep `fieldId` for label attribution.
  * - Attaches `stepId` from `stepByField` on every field-linked item and on `extraItems` that name
  *   a `fieldId` without an explicit `stepId`.
+ * - Defaults `targetId` on `extraItems` that name a `fieldId` without an explicit `targetId` to
+ *   the field's control id under the session prefix (`fieldDomId(idPrefix, fieldId)`), matching
+ *   the `RenderErrorInput.targetId` contract, so `useIssueList` consumers and invalid marking see
+ *   the same target the summary link resolves. Record-level items are returned unchanged, so they
+ *   never gain a `targetId` and preserve one supplied explicitly.
  */
 export function deriveIssueItems(input: DeriveIssuesInput): DerivedIssues {
   const { summary, fields, translate, copy, idPrefix, stepByField, extraItems, formatMediaLabel } =
@@ -126,7 +131,7 @@ export function deriveIssueItems(input: DeriveIssuesInput): DerivedIssues {
     waiting.questions.length === 0
       ? []
       : unansweredOf(waiting.questions, labelOf, translate, copy, idPrefix, stepByField);
-  const mergedExtra = mergeExtraItems(extraItems, stepByField);
+  const mergedExtra = mergeExtraItems(extraItems, idPrefix, stepByField);
   const items: readonly RenderErrorInput[] =
     mergedExtra.length === 0
       ? [...failures, ...questions]
@@ -395,14 +400,17 @@ function unansweredOf(
 
 function mergeExtraItems(
   extraItems: readonly RenderErrorInput[] | undefined,
+  idPrefix: string,
   stepByField: ReadonlyMap<string, string> | undefined,
 ): readonly RenderErrorInput[] {
   if (extraItems === undefined || extraItems.length === 0) return [];
-  if (stepByField === undefined || stepByField.size === 0) return extraItems;
   return extraItems.map((item) => {
-    if (item.stepId !== undefined || item.fieldId === undefined) return item;
-    const stepId = stepByField.get(item.fieldId);
-    return stepId === undefined ? item : { ...item, stepId };
+    if (item.fieldId === undefined) return item;
+    // Strict `??` preserves explicit targets verbatim, including `targetId: ''`.
+    const targetId = item.targetId ?? fieldDomId(idPrefix, item.fieldId);
+    const stepId = item.stepId ?? stepByField?.get(item.fieldId);
+    if (targetId === item.targetId && stepId === item.stepId) return item;
+    return stepId === undefined ? { ...item, targetId } : { ...item, targetId, stepId };
   });
 }
 

@@ -906,6 +906,59 @@ describe('the summary marks the control it names', () => {
     expect(group.tagName).toBe('FIELDSET');
     expect(group.getAttribute('aria-invalid')).toBe('true');
   });
+
+  it('marks the control for a fieldId-only host issue, clears on removal, and does not mark the summary invalid for record-level extras', () => {
+    const field: CompiledField = {
+      fieldId: 'f_note',
+      primitive: 'string',
+      control: 'text',
+      labelKey: 'l.note',
+    };
+    const schema = schemaOf({
+      schemaId: 'marks_field_id_only_host_issue',
+      fields: [field],
+      layout: sectionOf(['f_note']),
+    });
+    const page = (hostIssue: boolean): ReactElement => (
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_note: 'answered' }}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        idPrefix={PREFIX}
+        idFactory={seededIdFactory(PREFIX)}
+        showErrors="touched"
+      >
+        <ErrorSummary
+          fields={schema.fields}
+          translate={labelOf}
+          extraItems={
+            hostIssue
+              ? [
+                  { fieldId: 'f_note', message: 'the note needs host approval' },
+                  { message: 'the submission was rejected' },
+                ]
+              : []
+          }
+        />
+        <RenderedForm fields={schema.fields} translate={labelOf} />
+      </FormProvider>
+    );
+
+    const { rerender } = render(page(true));
+    const input = screen.getByRole('textbox', { name: 'Stored note' });
+    const summary = screen.getByRole('alert');
+
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('data-summary-invalid')).toBe('');
+    expect(summary.getAttribute('aria-invalid')).toBeNull();
+    expect(summary.getAttribute('data-summary-invalid')).toBeNull();
+
+    rerender(page(false));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBe('false');
+    expect(input.getAttribute('data-summary-invalid')).toBeNull();
+  });
 });
 
 describe('the summary marks a control its step paints later', () => {

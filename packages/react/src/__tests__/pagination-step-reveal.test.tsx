@@ -16,6 +16,7 @@ import {
   InvalidTimeslotClockProjectionError,
   PreviewFormProvider,
   deriveIssueItems,
+  fieldDomId,
   fieldStepMap,
   formatTimeslotClockMinutes,
   renderErrorSummary,
@@ -38,6 +39,7 @@ import type {
   IssueCopy,
   OptionPageSize,
   OptionRequest,
+  RenderErrorInput,
   RenderTranslate,
   RevealCoordinator,
   TimeslotClockProjection,
@@ -859,6 +861,131 @@ describe('TimeslotClockProjector, useClaimVerdictAnnouncement, FieldProps.maySig
         message: 'f_items:minItems:1/2',
       },
     ]);
+  });
+
+  it('defaults targetId for fieldId-only extraItems with and without a step map without mutating caller inputs', () => {
+    const copy: IssueCopy = {
+      required: (label) => `${label} is required`,
+      cardinality: (label, bound, count, limit) => `${label}:${bound}:${count}/${limit}`,
+      mediaConstraint: (label, member) => `${label}:${member}`,
+      rowCount: (label, expected, actual) => `${label}:${actual}/${expected}`,
+      invalidValue: (label) => `${label} is invalid`,
+      unavailableOption: (label) => `${label} is unavailable`,
+      withheldMessage: () => 'Restricted entry.',
+    };
+    const translate: RenderTranslate = (key) => key;
+    const emptySummary = {
+      visibleBlockers: [],
+      unansweredBlockers: [],
+      visibleBlockingErrors: [],
+    };
+
+    const fieldOnly: RenderErrorInput = Object.freeze({
+      fieldId: 'f_first',
+      message: 'Field-only host issue',
+    });
+    const explicitTarget: RenderErrorInput = Object.freeze({
+      fieldId: 'f_first',
+      targetId: 'custom-target',
+      message: 'Explicit target kept',
+    });
+    const emptyTarget: RenderErrorInput = Object.freeze({
+      fieldId: 'f_first',
+      targetId: '',
+      message: 'Empty target kept',
+    });
+    const explicitBoth: RenderErrorInput = Object.freeze({
+      fieldId: 'f_first',
+      targetId: 'custom-both',
+      stepId: 'custom_step',
+      message: 'Explicit target and step kept',
+    });
+    const recordLevel: RenderErrorInput = Object.freeze({
+      message: 'Record-level host issue',
+    });
+    const recordLevelTarget: RenderErrorInput = Object.freeze({
+      targetId: 'summary-anchor',
+      message: 'Record-level targeted host issue',
+    });
+    const extras: readonly RenderErrorInput[] = Object.freeze([
+      fieldOnly,
+      explicitTarget,
+      emptyTarget,
+      explicitBoth,
+      recordLevel,
+      recordLevelTarget,
+    ]);
+
+    const withoutStepMap = deriveIssueItems({
+      summary: emptySummary,
+      fields: WIZARD_SCHEMA.fields,
+      translate,
+      copy,
+      idPrefix: 'form',
+      extraItems: extras,
+    });
+
+    expect(withoutStepMap.items).toEqual([
+      {
+        fieldId: 'f_first',
+        targetId: fieldDomId('form', 'f_first'),
+        message: 'Field-only host issue',
+      },
+      explicitTarget,
+      emptyTarget,
+      explicitBoth,
+      recordLevel,
+      recordLevelTarget,
+    ]);
+    // Unchanged items retain reference identity; record-level items never gain a `targetId`
+    // and keep one supplied explicitly.
+    expect(withoutStepMap.items[1]).toBe(explicitTarget);
+    expect(withoutStepMap.items[2]).toBe(emptyTarget);
+    expect(withoutStepMap.items[3]).toBe(explicitBoth);
+    expect(withoutStepMap.items[4]).toBe(recordLevel);
+    expect(withoutStepMap.items[5]).toBe(recordLevelTarget);
+    expect('targetId' in (withoutStepMap.items[4] ?? {})).toBe(false);
+    expect(withoutStepMap.items[5]?.targetId).toBe('summary-anchor');
+    expect('stepId' in (withoutStepMap.items[0] ?? {})).toBe(false);
+
+    const withStepMap = deriveIssueItems({
+      summary: emptySummary,
+      fields: WIZARD_SCHEMA.fields,
+      translate,
+      copy,
+      idPrefix: 'form',
+      stepByField: new Map([['f_first', 'step_one']]),
+      extraItems: extras,
+    });
+
+    expect(withStepMap.items).toEqual([
+      {
+        fieldId: 'f_first',
+        targetId: fieldDomId('form', 'f_first'),
+        stepId: 'step_one',
+        message: 'Field-only host issue',
+      },
+      {
+        fieldId: 'f_first',
+        targetId: 'custom-target',
+        stepId: 'step_one',
+        message: 'Explicit target kept',
+      },
+      {
+        fieldId: 'f_first',
+        targetId: '',
+        stepId: 'step_one',
+        message: 'Empty target kept',
+      },
+      explicitBoth,
+      recordLevel,
+      recordLevelTarget,
+    ]);
+    expect(withStepMap.items[3]).toBe(explicitBoth);
+    expect(withStepMap.items[4]).toBe(recordLevel);
+    expect(withStepMap.items[5]).toBe(recordLevelTarget);
+    expect('targetId' in (withStepMap.items[4] ?? {})).toBe(false);
+    expect(withStepMap.items[5]?.targetId).toBe('summary-anchor');
   });
 
   it('validates TimeslotClockProjection, normalizes blank zoneLabel, and throws InvalidTimeslotClockProjectionError', () => {
