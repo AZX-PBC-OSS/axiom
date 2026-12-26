@@ -1073,7 +1073,9 @@ refused submit moves focus to the first painted target named by its list in docu
 `targetId` starts with the session's id prefix (`fieldDomId(idPrefix, '')`). Arbitrary host ids
 outside that session prefix are skipped during refused-submit focus so a refusal never pulls focus
 outside the owning form session; host `extraItems` entries that should participate in refused-submit
-focus must use a session-prefixed `targetId` (for example via `fieldDomId(idPrefix, ...)`). A target
+focus must use a session-prefixed `targetId` (for example via `fieldDomId(idPrefix, ...)`). A
+`fieldId`-only entry already defaults to its control's session-prefixed id, so it participates
+without an explicit `targetId`. A target
 that cannot take focus itself, such as a container your own `ControlComponents` slot painted or a
 disabled group, hands focus to the first enabled, visible focusable control inside it. For a refused
 submit (including after expanding a collapsed section), the summary itself is the fallback when no

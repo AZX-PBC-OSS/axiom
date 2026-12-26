@@ -170,7 +170,7 @@ Do not collapse multiple warnings into one shared boolean field (such as a singl
 
 ### Server evidence package and the `reportHash` boundary
 
-When your backend accepts a submission through `evaluateSubmission(compiled, body, { tier: 'server' }, authority, trust)`, check `outcome.outcome === 'evaluated'` and `outcome.readiness.verdict === 'SUBMIT'`, then retain the evidence package together:
+When your backend accepts a submission through `evaluateSubmission(compiled, body, { tier: 'server' }, authority, trust)`, check `outcome.outcome === 'evaluated'` and `outcome.readiness.verdict === 'SUBMIT'` (a `warn`- or `info`-severity gate never holds the verdict below `SUBMIT`; see [One primary gate verdict per artifact](#4-one-primary-gate-verdict-per-artifact)), then retain the evidence package together:
 
 `{ compiledArtifact, submittedRecord, sealedReport }`
 
@@ -315,7 +315,7 @@ export function closeOut(
 }
 ```
 
-Form readiness and gate evaluation serve distinct roles: `describeFormState()` computes `SUBMIT`, `BLOCKED`, or `UNDETERMINED` across the whole record, while `evaluateGate()` evaluates the primary gate. See [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate) and [Host a form](./host-a-form.md#1-mount-one-session) for how readiness and gate verdicts combine.
+Form readiness and gate evaluation serve distinct roles: `describeFormState()` computes `SUBMIT`, `BLOCKED`, or `UNDETERMINED` across the whole record, while `evaluateGate()` evaluates the primary gate. Severity splits these two surfaces. Only `block`-severity rule and gate outcomes can hold `readiness.verdict` below `SUBMIT` or move `report.status` from `PASS`; a `warn` or `info` gate never blocks either, even while it is failing. `evaluateGate()` applies no severity filter: any gate item that decides `FAIL` or `UNKNOWN` yields the verdict `BLOCKED`, whatever the gate rule's declared severity. Persist on `readiness.verdict === 'SUBMIT'`. A `warn`-severity gate's `BLOCKED` is not itself a readiness refusal, so route it in your workflow — for example, send the record to a reviewer. If your acceptance policy requires the primary gate to be `OPEN`, check `evaluateGate().outcome === 'OPEN'` as well before persisting (or use `severity: 'block'` so readiness enforces it); `OVERRIDDEN` is a waiver, not `OPEN`. See [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate) and [Host a form](./host-a-form.md#1-mount-one-session) for how readiness and gate verdicts combine.
 
 Tests: `packages/runtime/src/__tests__/gate.test.ts` and `test/model/computed-and-rule-matrix.test.ts`.
 
