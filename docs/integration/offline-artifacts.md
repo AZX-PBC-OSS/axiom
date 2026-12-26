@@ -45,8 +45,8 @@ structured failure reasons:
 | `artifact_hash`         | `expected` (your pinned SHA-256) and `actual` (the digest computed from the cached artifact), showing which side does not match.                   |
 | `no_record_date`        | `tables`: dataset IDs that require a `recordDate` (window-bound or data-bound pins, or pins missing from the device) when `recordDate` is omitted. |
 | `table_digest_missing`  | `tables`: reachable pins specifying a version without a SHA-256 digest, making byte verification impossible.                                       |
-| `table_digest_mismatch` | `tables`: installed tables whose canonical digest differs from the artifact's pin, with `expected` and `actual` digests.                           |
 | `table_missing`         | `missing` (pinned `(tableId, tableVersion)` pairs not installed on the device) and `stale` (installed versions whose date window misses the date). |
+| `table_digest_mismatch` | `tables`: installed tables whose canonical digest differs from the artifact's pin, with `expected` and `actual` digests.                           |
 | `table_stale`           | `stale`: installed pinned tables whose effective date window does not cover `recordDate`.                                                          |
 
 ### Reachable pins and canonical digests
@@ -128,25 +128,23 @@ An installed table covers `recordDate` in two cases:
 A data-bound table missing window bounds, or any table with malformed or inverted bounds, is marked
 `stale` instead of open-ended.
 
-Two lower-level helpers are exported alongside `admitOfflineArtifact`:
+Four lower-level helpers are exported alongside `admitOfflineArtifact`:
 
 - `checkReadiness()` partitions a custom list of dataset requirements into `available`, `missing`,
   and `stale` buckets.
 - `verifyArtifactHash()` compares canonical bytes against a SHA-256 digest and returns `false` on
   mismatch without throwing.
-
-For a server host or a signed contract that must admit every table pin, including server-only pins
-`admitOfflineArtifact` ignores on a client artifact, call
-`admitPinnedDatasets({ pins, tables, recordDate })` from `@azx-pbc/axiom-runtime/cache`. It runs
-the same table checks in the same order and returns `{ kind: 'admitted' }` or a `DatasetRefusal`
-(`no_record_date`, `table_digest_missing`, `table_digest_mismatch`, `table_missing`, or
-`table_stale`). A pin without `sha256` refuses `table_digest_missing` at digest verification;
-an earlier `no_record_date` refusal takes precedence.
-
-To compare one pin with a held document's canonical digest directly, use `datasetDigestMismatch()`
-from `@azx-pbc/axiom-runtime/lookup`. It returns `undefined` when the digests agree and a
-`DatasetDigestMismatch` naming `tableId`, `tableVersion`, `expected`, and `actual` when they
-differ.
+- `admitPinnedDatasets({ pins, tables, recordDate })` on `@azx-pbc/axiom-runtime/cache` admits a
+  complete pin list, including server-only pins `admitOfflineArtifact` ignores on a client
+  artifact, through the same table checks in the same order. It returns `{ kind: 'admitted' }` or
+  a `DatasetRefusal` (`no_record_date`, `table_digest_missing`, `table_missing`,
+  `table_digest_mismatch`, or `table_stale`). A pin without `sha256` refuses
+  `table_digest_missing` at digest verification; an earlier `no_record_date` refusal takes
+  precedence.
+- `datasetDigestMismatch(pin, actual)` on `@azx-pbc/axiom-runtime/lookup` compares one pin with a
+  held document's canonical digest directly. It returns `undefined` when the digests agree and a
+  `DatasetDigestMismatch` naming `tableId`, `tableVersion`, `expected`, and `actual` when they
+  differ.
 
 ```typescript
 import { canonicalHash } from '@azx-pbc/axiom-runtime';

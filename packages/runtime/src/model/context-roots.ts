@@ -288,11 +288,15 @@ function flattenInto(
   for (const [key, entry] of Object.entries(source)) {
     const fullPath = prefix === '' ? key : `${prefix}.${key}`;
     const at = `${path}.${fullPath}`;
-    if (isReservedContextRoot(fullPath)) refuse(at, reservedContextDetail(fullPath));
     if (index.known.has(fullPath)) {
       if (Object.hasOwn(roots, fullPath)) refuse(at, duplicateContextDetail(fullPath));
       setOwn(roots, fullPath, entry);
       continue;
+    }
+    // A reserved path may be navigation for a declared dotted root beneath it, so it is refused
+    // as reserved only when it supplies no prefix or the prefix value is not a record.
+    if (isReservedContextRoot(fullPath) && (!index.prefixes.has(fullPath) || !isRecord(entry))) {
+      refuse(at, reservedContextDetail(fullPath));
     }
     if (!index.prefixes.has(fullPath)) {
       refuse(at, undeclaredContextDetail(fullPath, index.declared));

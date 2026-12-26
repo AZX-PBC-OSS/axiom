@@ -133,6 +133,9 @@ describe('malformed context declarations fail closed', () => {
       () => declaredContextRoots(owner),
       () => declaredContextKeys(owner),
       () => admitContextRoots(owner, {}),
+      () => admitContextRoots(owner, null),
+      () => admitContextRoots(owner, []),
+      () => admitContextRoots(owner, 'context'),
     ]) {
       let caught: unknown;
       try {
@@ -311,6 +314,7 @@ describe('malformed context declarations fail closed', () => {
     }
     expect(caught).toBeInstanceOf(TypeError);
     expect(caught).not.toBe(defect);
+    expect(prototypeReads).toBeLessThanOrEqual(130);
   });
 
   it.each(['context', 'nullability'] as const)(
@@ -432,6 +436,17 @@ const OPTIONAL_ONLY_OWNER: ContextOwner = {
   },
 };
 
+const RESERVED_PREFIX_OWNER: ContextOwner = {
+  context: {
+    roots: [
+      { path: 'record_date.foo', primitive: 'string' },
+      { path: 'record_date.bar', primitive: 'string' },
+      { path: 'context.schema_version.foo', primitive: 'string' },
+      { path: 'context.schema_version.bar', primitive: 'string' },
+    ],
+  },
+};
+
 function contextError(owner: ContextOwner, value: unknown, path?: string): AxiomError {
   try {
     toContextRoots(owner, value, path);
@@ -470,6 +485,64 @@ describe('strict context root admission', () => {
   ])('admits valid $label context', ({ value, expected }) => {
     const admission: ContextRootsAdmission = admitContextRoots(ADMIT_OWNER, value);
     expect(admission).toEqual({ ok: true, context: expected });
+  });
+
+  it('admits flat and nested dotted roots beneath each reserved name identically', () => {
+    const expected = {
+      'record_date.foo': 'alpha',
+      'record_date.bar': 'beta',
+      'schema_version.foo': 'gamma',
+      'schema_version.bar': 'delta',
+    };
+    const nested = {
+      record_date: { foo: 'alpha', bar: 'beta' },
+      schema_version: { foo: 'gamma', bar: 'delta' },
+    };
+    expect(toContextRoots(RESERVED_PREFIX_OWNER, expected)).toEqual(expected);
+    expect(toContextRoots(RESERVED_PREFIX_OWNER, nested)).toEqual(expected);
+    expect(admitContextRoots(RESERVED_PREFIX_OWNER, expected)).toEqual({
+      ok: true,
+      context: expected,
+    });
+    expect(admitContextRoots(RESERVED_PREFIX_OWNER, nested)).toEqual({
+      ok: true,
+      context: expected,
+    });
+  });
+
+  it.each(['record_date', 'schema_version'] as const)(
+    'still refuses the exact reserved root %s above dotted declarations',
+    (root) => {
+      const value = root === 'record_date' ? '2026-06-01' : 1;
+      for (const owner of [RESERVED_PREFIX_OWNER, ADMIT_OWNER]) {
+        const error = contextError(owner, { [root]: value });
+        expect(error.path).toBe(`$.context.${root}`);
+        expect(error.detail).toContain('supplied by the environment');
+        expect(admitContextRoots(owner, { [root]: value })).toEqual({
+          ok: false,
+          refusal: {
+            kind: 'context_refused',
+            refusal: { code: error.code, path: error.path, detail: error.detail },
+          },
+        });
+      }
+    },
+  );
+
+  it('excludes exact reserved root declarations in either spelling', () => {
+    const roots = declaredContextRoots({
+      context: {
+        roots: [
+          { path: 'record_date', primitive: 'date' },
+          { path: 'context.record_date', primitive: 'date' },
+          { path: 'schema_version', primitive: 'integer' },
+          { path: 'context.schema_version', primitive: 'integer' },
+          { path: 'record_date.foo', primitive: 'string' },
+          { path: 'context.schema_version.bar', primitive: 'string' },
+        ],
+      },
+    });
+    expect(roots.map((entry) => entry.key)).toEqual(['record_date.foo', 'schema_version.bar']);
   });
 
   it('admits an optional-only artifact given undefined', () => {

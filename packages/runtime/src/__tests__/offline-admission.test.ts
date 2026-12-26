@@ -368,6 +368,21 @@ describe('admitOfflineArtifact', () => {
       }),
     ).toEqual({ kind: 'admitted' });
   });
+
+  it('refuses no_record_date before an unbound pin when both defects are present', () => {
+    const unbound = {
+      ...ARTIFACT,
+      datasets: [{ tableId: 't_price', tableVersion: 1 }],
+    } as unknown as CompiledSchema;
+    expect(
+      admit({
+        artifact: unbound,
+        expectedSha256: canonicalHash(unbound),
+        tables: [V1],
+        recordDate: undefined,
+      }),
+    ).toEqual({ kind: 'refused', reason: 'no_record_date', tables: ['t_price'] });
+  });
 });
 
 describe('a client artifact pins only what a client rule can read', () => {
@@ -467,6 +482,16 @@ describe('admitPinnedDatasets', () => {
       reason: 'table_digest_missing',
       tables: [{ tableId: 't_price', tableVersion: 1 }],
     });
+  });
+
+  it('refuses no_record_date before an unbound pin when both defects are present', () => {
+    expect(
+      admitPinnedDatasets({
+        pins: [{ tableId: 't_price', tableVersion: 1 }],
+        tables: [V1],
+        recordDate: undefined,
+      }),
+    ).toEqual({ kind: 'refused', reason: 'no_record_date', tables: ['t_price'] });
   });
 
   it('agrees with admitOfflineArtifact on table_digest_missing', () => {

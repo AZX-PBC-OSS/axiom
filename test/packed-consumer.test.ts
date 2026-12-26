@@ -179,12 +179,18 @@ function installComposedPackages(): void {
   }
   for (const [from, dependencies] of [
     ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
-    ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+    ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml']],
   ] as const) {
     for (const dependency of dependencies) {
       linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
     }
   }
+  // The consumer resolves yaml from its own node_modules link, not the workspace root above it.
+  const yamlLink = join(packed.dir, 'node_modules', 'yaml');
+  expect(existsSync(yamlLink)).toBe(true);
+  expect(realpathSync(yamlLink)).toBe(
+    realpathSync(join(ROOT, 'packages', 'compiler', 'node_modules', 'yaml')),
+  );
   // The react root and the umbrella load React as a peer at runtime; the example app's real
   // install supplies it, as every other case in this file does for the same reason.
   linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
@@ -299,7 +305,10 @@ describe('the packed consumer', () => {
     // about these packages' declarations, not about fetching their dependency trees.
     for (const [from, dependencies] of [
       ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
-      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+      [
+        'compiler',
+        ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml'],
+      ],
     ] as const) {
       for (const dependency of dependencies) {
         linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
@@ -379,7 +388,10 @@ describe('the packed consumer', () => {
     install('axiom-form-builder', formBuilderTarball);
     for (const [from, dependencies] of [
       ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
-      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+      [
+        'compiler',
+        ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml'],
+      ],
     ] as const) {
       for (const dependency of dependencies) {
         linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
@@ -664,6 +676,7 @@ describe('the packed consumer', () => {
       '@messageformat/parser',
       'leven',
       'papaparse',
+      'yaml',
     ]) {
       linkDependency(join(ROOT, 'packages', 'compiler', 'node_modules', dependency), dependency);
     }
@@ -2088,8 +2101,8 @@ const form = describeFormState(
 );
 
 // The react doors: a runtime FormState satisfies the structural input, so a headless host
-// projects the same warnings a session does, and a submit handler reads the same list through
-// the handle's own committed snapshot.
+// projects the same warnings a session does, and aliasing the derived list as the handle's
+// getWarnings return proves type-level compatibility only; no FormHandle is constructed here.
 const headless: WarningFormState = form;
 const warnings = deriveFormWarnings(headless, { ruleTargets: ruleTargetFieldMapOf(compiled) });
 const snapshot: ReturnType<FormHandle['getWarnings']> = warnings;

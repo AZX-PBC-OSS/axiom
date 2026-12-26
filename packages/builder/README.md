@@ -140,7 +140,7 @@ When an author edits a draft as text, use `readSourceDocument(text, format)` fro
 
 The draft scope admits work that is unfinished rather than wrong: a draft with an empty `fields` list, an expression mid-edit, or a declared locale with no text yet is accepted. Structural refusals, including a catalogue entry filed under an undeclared locale, are reported at their document paths. `line` is computed only for a document offset inside the text that was read; an expression offset indexes one slot's source and never becomes a line.
 
-The reader lives on its own subpath because it reaches the compiler's YAML parser. A host that only opens or edits a stored document can keep importing the root door and leave that parser out of its bundle.
+The reader lives on its own subpath because it reaches the compiler's YAML parser. The root door statically reaches the compiler barrel and its YAML modules, so a tree-shaking browser bundle can drop the unused parser when a host imports only the root door; a Metro/Hermes bundle does not get that isolation.
 
 ```ts
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';
