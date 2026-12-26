@@ -13,7 +13,7 @@
  * would let the value it is judging decide what the receipt reads.
  */
 
-import { isRecord, isUnknownArray, ownDataValue } from './guards.js';
+import { isRecord, isUnknownArray } from './guards.js';
 import type { ContextRoot } from './types.js';
 
 /** The first structural problem a `context` declaration states, or the member that was unreadable. */
@@ -40,11 +40,37 @@ export type ContextDeclarationInspection =
  * members stay compiler-owned, exactly as they are when `readArtifact` admits a document.
  */
 function isContextRootEntry(value: unknown): value is ContextRoot {
-  return isRecord(value) && typeof ownDataValue(value, 'path') === 'string';
+  return isRecord(value) && typeof ownContextDeclarationValue(value, 'path') === 'string';
 }
 
 function declarationRefusal(problem: ContextDeclarationProblem): ContextDeclarationInspection {
   return { ok: false, problem };
+}
+
+type OwnDescriptorRead =
+  | { readonly ok: true; readonly descriptor: PropertyDescriptor | undefined }
+  | { readonly ok: false };
+
+/** Reads one own descriptor without letting a proxy's descriptor trap escape the receipt. */
+function ownDescriptor(value: object, name: string): OwnDescriptorRead {
+  try {
+    return { ok: true, descriptor: Object.getOwnPropertyDescriptor(value, name) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * One own data member of a declaration, or `undefined` when the member is absent or unreadable.
+ * Required members turn that answer into their own wrong-shape refusal; optional members use the
+ * descriptor read above so an absent member and an unreadable one stay distinct.
+ */
+export function ownContextDeclarationValue(value: object, name: string): unknown {
+  const read = ownDescriptor(value, name);
+  if (!read.ok || read.descriptor === undefined || !('value' in read.descriptor)) {
+    return undefined;
+  }
+  return read.descriptor.value;
 }
 
 /**
@@ -55,11 +81,13 @@ function declarationRefusal(problem: ContextDeclarationProblem): ContextDeclarat
 function hasInheritedMember(value: object, name: string): boolean {
   try {
     let prototype: object | null = Reflect.getPrototypeOf(value);
-    while (prototype !== null) {
+    // A proxy can return itself or a fresh object from every prototype read. Do not let a
+    // declaration choose an unbounded walk: an implausibly deep chain is unreadable input.
+    for (let depth = 0; prototype !== null && depth < 128; depth += 1) {
       if (Object.getOwnPropertyDescriptor(prototype, name) !== undefined) return true;
       prototype = Reflect.getPrototypeOf(prototype);
     }
-    return false;
+    return prototype !== null;
   } catch {
     return true;
   }
@@ -75,7 +103,9 @@ export function inspectContextDeclaration(
   owner: object,
   basePath = 'context',
 ): ContextDeclarationInspection {
-  const descriptor = Object.getOwnPropertyDescriptor(owner, 'context');
+  const ownerRead = ownDescriptor(owner, 'context');
+  if (!ownerRead.ok) return declarationRefusal({ kind: 'unreadable', path: basePath });
+  const descriptor = ownerRead.descriptor;
   if (descriptor === undefined) {
     return hasInheritedMember(owner, 'context')
       ? declarationRefusal({ kind: 'unreadable', path: basePath })
@@ -93,14 +123,14 @@ export function inspectContextDeclaration(
   }
 
   const rootsPath = `${basePath}.roots`;
-  const roots = ownDataValue(context, 'roots');
+  const roots = ownContextDeclarationValue(context, 'roots');
   if (!isUnknownArray(roots)) {
     return declarationRefusal(wrongShape(rootsPath, 'a list of objects', roots));
   }
 
   // Read the list length through its own descriptor too, so a proxy `get` trap is never entered
   // on the way to the entries, and fail closed if the descriptor does not state a usable length.
-  const length = ownDataValue(roots, 'length');
+  const length = ownContextDeclarationValue(roots, 'length');
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     return declarationRefusal(wrongShape(rootsPath, 'a list of objects', roots));
   }
@@ -108,11 +138,11 @@ export function inspectContextDeclaration(
   const declarations: ContextRoot[] = [];
   for (let index = 0; index < length; index += 1) {
     const entryPath = `${rootsPath}[${index}]`;
-    const entry = ownDataValue(roots, String(index));
+    const entry = ownContextDeclarationValue(roots, String(index));
     if (!isContextRootEntry(entry)) {
       return declarationRefusal(
         isRecord(entry)
-          ? wrongShape(`${entryPath}.path`, 'a string', ownDataValue(entry, 'path'))
+          ? wrongShape(`${entryPath}.path`, 'a string', ownContextDeclarationValue(entry, 'path'))
           : wrongShape(entryPath, 'an object', entry),
       );
     }
@@ -120,7 +150,11 @@ export function inspectContextDeclaration(
     // own data. An inherited `optional` would otherwise make strict admission skip a root the
     // authored declaration never made optional, and an accessor would run while being read.
     const nullabilityPath = `${entryPath}.nullability`;
-    const nullability = Object.getOwnPropertyDescriptor(entry, 'nullability');
+    const nullabilityRead = ownDescriptor(entry, 'nullability');
+    if (!nullabilityRead.ok) {
+      return declarationRefusal({ kind: 'unreadable', path: nullabilityPath });
+    }
+    const nullability = nullabilityRead.descriptor;
     if (nullability === undefined) {
       if (hasInheritedMember(entry, 'nullability')) {
         return declarationRefusal({ kind: 'unreadable', path: nullabilityPath });

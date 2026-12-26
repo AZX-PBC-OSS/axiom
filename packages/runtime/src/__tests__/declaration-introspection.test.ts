@@ -191,6 +191,69 @@ describe('malformed context declarations fail closed', () => {
 
   it.each([
     {
+      label: 'context',
+      pattern: /states context through an accessor or inherited member/,
+      make: (defect: Error): ContextOwner =>
+        new Proxy(
+          { context: { roots: [] } },
+          {
+            getOwnPropertyDescriptor: () => {
+              throw defect;
+            },
+          },
+        ),
+    },
+    {
+      label: 'roots',
+      pattern: /context\.roots/,
+      make: (defect: Error): ContextOwner => {
+        const roots = new Proxy([], {
+          getOwnPropertyDescriptor: () => {
+            throw defect;
+          },
+        });
+        return contextOwner({ roots });
+      },
+    },
+    {
+      label: 'nullability',
+      pattern: /context\.roots\[0\]\.nullability/,
+      make: (defect: Error): ContextOwner => {
+        const entry = new Proxy(
+          { path: 'region', primitive: 'string', nullability: 'optional' },
+          {
+            getOwnPropertyDescriptor: (target, property) => {
+              if (property === 'nullability') throw defect;
+              return Reflect.getOwnPropertyDescriptor(target, property);
+            },
+          },
+        );
+        return contextOwner({ roots: [entry] });
+      },
+    },
+  ])('fails closed when a declaration proxy cannot describe $label', ({ make, pattern }) => {
+    const defect = new Error('the declaration descriptor trap failed');
+    const owner = make(defect);
+
+    for (const read of [
+      () => declaredContextRoots(owner),
+      () => declaredContextKeys(owner),
+      () => admitContextRoots(owner, {}),
+    ]) {
+      let caught: unknown;
+      try {
+        read();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(TypeError);
+      expect(caught).not.toBe(defect);
+      expect(caught instanceof Error ? caught.message : '').toMatch(pattern);
+    }
+  });
+
+  it.each([
+    {
       label: 'an accessor',
       make: (throwing: () => never): Record<string, unknown> => {
         const entry: Record<string, unknown> = { path: 'region', primitive: 'string' };
@@ -224,6 +287,30 @@ describe('malformed context declarations fail closed', () => {
       expect(read).toThrow(/context\.roots\[0\]\.nullability/);
     }
     expect(invoked).toBe(false);
+  });
+
+  it('refuses a cyclic declaration prototype chain instead of walking it forever', () => {
+    const defect = new Error('the declaration prototype walk was not bounded');
+    let prototypeReads = 0;
+    const owner: ContextOwner = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          prototypeReads += 1;
+          if (prototypeReads > 1_000) throw defect;
+          return owner;
+        },
+      },
+    );
+
+    let caught: unknown;
+    try {
+      declaredContextRoots(owner);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(TypeError);
+    expect(caught).not.toBe(defect);
   });
 
   it.each(['context', 'nullability'] as const)(

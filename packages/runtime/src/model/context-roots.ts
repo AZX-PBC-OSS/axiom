@@ -39,11 +39,12 @@ import { compareCodePoints } from '../expr/strings.js';
 import {
   formatContextDeclarationProblem,
   inspectContextDeclaration,
+  ownContextDeclarationValue,
   spellDeclarationValue,
 } from './context-declaration.js';
 import { AxiomError } from './errors.js';
 import type { BoundaryRefusal } from './errors.js';
-import { isRecord, ownDataValue } from './guards.js';
+import { isRecord } from './guards.js';
 import type { CompiledSchema } from './schema.js';
 import { isReservedContextRoot, toContextRootKey } from './types.js';
 import type { ContextRoot } from './types.js';
@@ -131,7 +132,7 @@ export function declaredContextRoots(
   for (const declaration of inspection.roots) {
     // The inspection returns the authored declarations, so the second pass must keep reading
     // their members as data rather than invoking a proxy's `get` trap after the receipt.
-    const path = ownDataValue(declaration, 'path');
+    const path = ownContextDeclarationValue(declaration, 'path');
     if (typeof path !== 'string') {
       throw new TypeError('Axiom: the artifact context root path is not readable as own data');
     }
@@ -139,7 +140,7 @@ export function declaredContextRoots(
     if (isReservedContextRoot(key) || byKey.has(key)) continue;
     byKey.set(key, {
       key,
-      required: ownDataValue(declaration, 'nullability') !== 'optional',
+      required: ownContextDeclarationValue(declaration, 'nullability') !== 'optional',
       declaration,
     });
   }
