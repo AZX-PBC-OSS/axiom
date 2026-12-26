@@ -11,6 +11,7 @@ Read alongside [the authoring contract](../llms.txt) and [Model semantics](../..
 - The user's access policy: either a rule-based `overlay` or a flattened `access` list. Access fails closed: any field not mentioned defaults to `read_only`, so explicitly grant `read_write` to editable fields.
 - `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and React 19 installed.
 - For TypeScript projects: `@types/react` installed alongside React, and `moduleResolution` set to `node16`, `nodenext`, or `bundler`. Axiom packages are exports-only, so legacy `node` (`node10`) resolution reports TS2307; see [Adoption limits: supported matrix](./adoption-limits.md#1-supported-matrix).
+- Hosting the form in Vite under pnpm? Name the runtime's subpath exports in `optimizeDeps.include` so the dev server pre-bundles them before the first browser load; see [Adoption limits: Vite and pnpm strict-tree pre-bundling](./adoption-limits.md#vite-and-pnpm-strict-tree-pre-bundling).
 
 ## 1. Mount one session
 
@@ -874,6 +875,8 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 
 `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`. When unmounting a hosted form or tearing down a scoped subtree, call `clearTheme(root?)` to restore prior host attributes, controlled token overrides, and brand accent roles while preserving any values the host wrote after `applyTheme` or `applyBrandAccent` (`null` or SSR without `document` is a safe no-op).
 
+`scheme` defaults to `'auto'`: omitting it writes `data-ax-scheme="auto"`, which `tokens.css` maps to `color-scheme: light dark` and pairs with the dark token values while the device is in dark mode. A host applying a token-only light palette, or a density-only override on a light host, should pass `scheme: 'light'` explicitly. With the default, native user-agent controls (scrollbars, inputs, selects, checkboxes, date pickers) can paint dark inside a light-token theme on dark-mode sessions. `<ThemeScope>` behaves differently: omitting its `scheme` prop inherits the enclosing scheme instead of writing `auto`.
+
 Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` to scope validated tokens declaratively on a React subtree without modifying `document.documentElement`. It is intentionally a pure wrapper: valid tokens merge over the wrapper's `style`, and removing a token removes that wrapper declaration rather than tracking and restoring earlier imperative writes.
 
 A token may also bind to one of your own CSS custom properties, so a design system stays the single source of the palette instead of a mirrored list of hex values: `tokens: { '--ax-accent': 'var(--ui-primary)', '--ax-radius-md': 'var(--ui-radius, 0.5rem)' }`. The reference grammar is closed: one non-empty custom-property name, an optional fallback that satisfies the token's own literal grammar, no nested `var()` or `url()`, no declaration delimiters, no unbalanced parentheses, and no loop through the restated token or the sheet's font alias. A refused reference leaves the whole map unwritten, exactly like any other invalid value.
@@ -882,6 +885,7 @@ Corner radii and focus-ring geometry are customizable the same way: restate `--a
 
 ```js
 applyTheme(document.querySelector('[data-brand-panel]'), {
+  scheme: 'light',
   tokens: { '--ax-radius-sm': '8px', '--ax-focus-ring-width': '3px' },
 });
 ```
@@ -1046,13 +1050,13 @@ Because overrides are scoped to the target element, multiple forms on one page c
 
 ### Example: compact density for field tablets
 
-Compact density tightens spacing and padding while preserving `--ax-control-height` (40px) and `--ax-touch-height` (44px) for touch usability:
+Compact density tightens spacing and padding while preserving `--ax-control-height` (40px) and `--ax-touch-height` (44px) for touch usability. A light host states its scheme explicitly so user-agent controls stay light on dark-mode devices (see the scheme default above):
 
 ```js
-applyTheme(document.documentElement, { density: 'compact', scheme: 'auto' });
+applyTheme(document.documentElement, { density: 'compact', scheme: 'light' });
 
 // Or scope it to one panel when host chrome surrounds the form:
-applyTheme(document.querySelector('[data-field-tablet]'), { density: 'compact' });
+applyTheme(document.querySelector('[data-field-tablet]'), { density: 'compact', scheme: 'light' });
 ```
 
 ## Troubleshooting common errors

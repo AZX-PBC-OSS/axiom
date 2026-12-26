@@ -534,6 +534,8 @@ Current v1 limitations:
 
 [`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory holds the application services and shared shell helpers: the store session, the rule and inspector bridges, draft storage, the source door, translation work, scenario suites, and the publish gate. `src/editor/` is the structure editor (tray, canvas and selected-row rail), `src/preview/` renders the compiled layout tree, and `src/fixtures/` includes six schemas (a booking window, a multi-column request, an offline assessment, a four-language survey, a regional rate lookup and a site audit) whose strict builds, evidence and runtime report hashes are verified end to end.
 
+If you embed the Studio packages in a Vite app of your own under pnpm, name the runtime's subpath exports in `optimizeDeps.include` so the dev server pre-bundles them before the first browser load; see [Adoption limits: Vite and pnpm strict-tree pre-bundling](./adoption-limits.md#vite-and-pnpm-strict-tree-pre-bundling).
+
 Treat the example as a starting template you own and customize. Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` strictly inside your Admin Studio or authoring backend; end-user form apps should receive precompiled JSON artifacts and never bundle the compiler or builder.
 
 ## Next steps
