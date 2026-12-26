@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.27](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.26...v0.0.27) (2026-12-26)
+
+
+### Added
+
+* **runtime,compiler,react:** add batch 2 consumer API helpers and boundaries ([#132](https://github.com/AZX-PBC-OSS/axiom/issues/132)) ([3736597](https://github.com/AZX-PBC-OSS/axiom/commit/3736597e10bceb3d6a813a1d55f09fb7409485f1))
+
 ## [0.0.26](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.25...v0.0.26) (2026-12-26)
 
 
