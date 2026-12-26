@@ -248,6 +248,44 @@ Here is how the core hooks divide responsibilities:
 - **`useForm()`** returns imperative session actions (`handleSubmit`, `reset`, `exportSubmission`, `tryExportSubmission`, `getValues`, `getRowManifest`, `getRowIdentity`, and atomic batch/proposal methods) and never triggers re-renders.
 - **`useFormState()`** subscribes to form-level summary state (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`, and `undeterminedChecks`).
 
+### Forward hydrated host context
+
+A rule, gate, or layout expression that reads `context.<root>` only sees the facts the form session is given in `FormProvider`'s `context` prop. Hydrate the host facts the compiled artifact declares and pass them there. `toContextRoots(compiled, value)` converts a nested host object into the flat record evaluation reads, keyed by each declared root's whole path without the `context.` prefix; a host that already holds that flat record can pass it directly instead. Reserved roots such as `record_date` and `schema_version` come from the environment, not from this prop.
+
+```tsx
+import { FormProvider } from '@azx-pbc/axiom-react';
+import { toContextRoots } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
+import type { ReactElement, ReactNode } from 'react';
+
+export function HydratedForm(props: {
+  readonly compiled: CompiledSchema;
+  readonly initialValues: WireRecord;
+  readonly access: readonly AccessEntry[];
+  /** The host's hydrated facts, nested or already flat without the `context.` prefix. */
+  readonly hydrated: Readonly<Record<string, unknown>>;
+  readonly children: ReactNode;
+}): ReactElement {
+  const context = toContextRoots(props.compiled, props.hydrated);
+  return (
+    <FormProvider
+      compiled={props.compiled}
+      initialValues={props.initialValues}
+      access={props.access}
+      {...(context === undefined ? {} : { context })}
+    >
+      {props.children}
+    </FormProvider>
+  );
+}
+```
+
+`toContextRoots` copies and validates the input through the restricted JSON profile, keeps declared structured roots (`money`, `address`, an open `record`, arrays, and the rest) whole, and refuses a reserved root, an undeclared key, or a root supplied twice rather than dropping it silently. Scope the object to the roots this artifact declares when the host holds facts for several artifacts.
+
+`<PreviewFormProvider>` accepts the same `context` prop beside its `PreviewFormSource` handle, and a React Native screen passes it to the `<FormProvider>` wrapping `@azx-pbc/axiom-native`'s `RenderedForm`; see [React Native integration](./react-native.md#2-mount-a-form-screen) and, for draft previews, [Embedding an Admin Studio](./admin-studio.md#3-preview-drafts-and-run-strict-builds).
+
+Omitting context is not a syntax error: a read of a required root the host has not supplied evaluates `UNKNOWN` (`CTX-2.1.4`), so a rule that cannot settle without that root reports `UNKNOWN` instead of passing or failing. If the client is missing a root the server hydrates, or the reverse, the two evaluations of one submission can diverge and their sealed reports can differ even when neither side raises a rule failure, surfacing later as a `report_hash_mismatch`. Supply every required root on both client and server, and hydrate the same optional roots on both sides when those facts should participate in evaluation.
+
 ### Gate submission on `verdict`, not `ready` or `report.status`
 
 Always check `summary.verdict` before submitting. It combines all gate verdicts and local readiness into three values:
