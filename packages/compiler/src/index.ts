@@ -22,6 +22,7 @@ export type {
 export { declaredRuleOrigins } from './compile/declaration-rules.js';
 export { compileDocument, compileYaml } from './compile-yaml.js';
 export type {
+  CompileCapabilities,
   CompileFailure,
   CompileOptions,
   CompileResult,
@@ -127,7 +128,11 @@ export { closedShapeErrors, isEmptyDraftFields } from './schema/closed.js';
 export { missingTranslations } from './schema/catalogue.js';
 export type { TranslationGap } from './schema/catalogue.js';
 export type { SchemaCheck, SchemaDiagnostic, SchemaDiagnosticCode } from './schema/validate.js';
-export type { LayoutShapeReason, MessageLocaleReason } from './schema/diagnostic.js';
+export type {
+  CapabilityReason,
+  LayoutShapeReason,
+  MessageLocaleReason,
+} from './schema/diagnostic.js';
 /**
  * The repair each schema and dataset diagnostic code states, so a host that prints a diagnostic
  * itself can end the line with the action instead of the fact. `axiom-cli` reads the same rows.

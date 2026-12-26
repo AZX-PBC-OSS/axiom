@@ -112,7 +112,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
     | [React Native integration](./integration/react-native.md) | Render compiled forms on iOS and Android with `@azx-pbc/axiom-native`. |
     | [Custom components](./integration/custom-components.md) | Connect your own design system using headless React hooks. |
     | [Public forms](./integration/public-forms.md) | Anonymous consent forms, fail-closed access overlays, and signature capture. |
-    | [Scheduling & availability](./integration/scheduling-availability.md) | Dependent option loaders, cursor paging, and conflict recovery. |
+    | [Scheduling & availability](./integration/scheduling-availability.md) | Dependent option loaders, cursor paging, conflict recovery, and window clock labels. |
     | [Partly held records](./integration/host-a-form.md#a-record-the-backend-only-partly-holds) | Handle redacted, masked, and write-only fields cleanly in the UI. |
     | [Host a workflow](./integration/host-a-workflow.md) | Coordinate multi-stage forms, reviews, and gate verdicts across application stages. |
     | [Configurators](./authoring/configurators.md) | Conditional option availability, authored suggestions, and staged writes. |

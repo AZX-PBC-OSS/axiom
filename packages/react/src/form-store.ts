@@ -26,6 +26,7 @@ import type {
   SubmissionProjectionOptions,
   SubmissionRowIdentity,
   ValueState,
+  WireDeclaration,
   WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
@@ -78,7 +79,7 @@ import { createOptionLifecycle } from './store/option-lifecycle.js';
 import type { OptionLifecycle } from './store/option-lifecycle.js';
 import { optionPageKey, OptionPages } from './store/option-pages.js';
 import type { OptionBasis, OptionControls, OptionPageState } from './store/option-pages.js';
-import { ArraySubscriptions, FieldSubscriptions } from './store/publish.js';
+import { ArraySubscriptions, EMPTY_PUBLISH_TRACE, FieldSubscriptions } from './store/publish.js';
 import type { PublishTrace } from './store/publish.js';
 import {
   createProposalLedger,
@@ -116,6 +117,13 @@ export type { FieldProps, PublishedFieldProps } from './field-props.js';
 export type { FormSummary } from './store/form-channel.js';
 export type { PublishTrace } from './store/publish.js';
 export type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals.js';
+
+/** One committed-state publish: a monotonic sequence and the trace of what it delivered. */
+export interface SessionPublish {
+  /** Starts at 0 before the first publish and increases by one for every publish delivered. */
+  readonly sequence: number;
+  readonly trace: PublishTrace;
+}
 
 /**
  * The state one render derived before anything is committed: the session it derived, the inputs
@@ -282,6 +290,13 @@ export interface FormHandle {
   /** The form-level summary committed state currently states. */
   getState(): FormSummary;
   /**
+   * Subscribes to every committed-state publish, with the same cadence as
+   * `FormProvider.onPublish`. Returns an idempotent release.
+   */
+  subscribePublish(listener: () => void): () => void;
+  /** The last committed-state publish snapshot; `sequence` is 0 before the first publish. */
+  getPublish(): SessionPublish;
+  /**
    * The committed engine's report: every rule decision, diagnostic and record-scoped result of
    * the state the session holds.
    *
@@ -394,6 +409,21 @@ interface AttemptedWrite {
   readonly staged?: true;
 }
 
+/** One structural write a control or the throwing door asked for. */
+type StructuralRequest =
+  | { readonly kind: 'append'; readonly value: WireValue }
+  | { readonly kind: 'insert'; readonly index: number; readonly value: WireValue }
+  | { readonly kind: 'remove'; readonly rowKey: string | number }
+  | { readonly kind: 'move'; readonly fromIndex: number; readonly toIndex: number }
+  | { readonly kind: 'moveRow'; readonly rowKey: string | number; readonly toIndex: number }
+  | { readonly kind: 'replace'; readonly values: readonly WireValue[] };
+
+/** One attempted structural write: its outcome and the boundary parse cause when one refused it. */
+interface AttemptedStructural {
+  readonly outcome: EngineOutcome;
+  readonly cause?: unknown;
+}
+
 /**
  * One committed change set, and where the bindings its caller named ended up.
  *
@@ -451,6 +481,12 @@ export class FormStore {
   /** Last published effective visibility per subscribed binding key, so only flips notify. */
   private readonly publishedVisible = new Map<string, boolean>();
   private readonly formSubscriptions = new Set<() => void>();
+  private readonly publishSubscriptions = new Set<() => void>();
+  private publishSequence = 0;
+  private publishSnapshot: SessionPublish = Object.freeze({
+    sequence: 0,
+    trace: EMPTY_PUBLISH_TRACE,
+  });
   /** The presentation-keyed chrome channel: words, layout, gates and the layout subscriptions. */
   private readonly chrome: SessionChrome;
   /** The change-only warnings channel and the caches behind it. */
@@ -511,12 +547,7 @@ export class FormStore {
   private candidateSummary:
     | { readonly owner: FormCandidate; readonly cache: SummaryCache }
     | undefined;
-  private trace: PublishTrace = {
-    bindings: [],
-    arrays: [],
-    ruleEvaluations: {},
-    recordChanged: false,
-  };
+  private trace: PublishTrace = EMPTY_PUBLISH_TRACE;
   /** Sticky O(1) dirty flag set when committed record values, rows, or a session reset change. */
   private recordDirty = false;
   private reportedPass: LastPass | undefined;
@@ -594,6 +625,7 @@ export class FormStore {
     this.optionLifecycle = createOptionLifecycle({
       schemaId: this.source.schemaId,
       facts: this.facts,
+      contextRoots: this.source.contextRoots,
       optionPages: this.optionPages,
       openEngine: (nextInputs, values, sessionWrites, identity) =>
         this.open(nextInputs, values, sessionWrites, identity),
@@ -772,6 +804,19 @@ export class FormStore {
     return (): void => {
       this.formSubscriptions.delete(listener);
     };
+  }
+
+  /** Registers `listener` on the publish channel; the returned release is idempotent. */
+  subscribePublish(listener: () => void): () => void {
+    this.publishSubscriptions.add(listener);
+    return (): void => {
+      this.publishSubscriptions.delete(listener);
+    };
+  }
+
+  /** The last committed-state publish snapshot; `sequence` is 0 before the first publish. */
+  getPublish(): SessionPublish {
+    return this.publishSnapshot;
   }
 
   /** How many listeners one binding currently has, so a leak can be counted rather than assumed. */
@@ -1042,7 +1087,15 @@ export class FormStore {
       ruleEvaluations: fresh ? pass.ruleEvaluations : {},
       recordChanged,
     };
+    this.publishSequence += 1;
+    this.publishSnapshot = Object.freeze({ sequence: this.publishSequence, trace: this.trace });
     this.publishListener?.(this.trace, this.handle());
+    if (this.mounted && this.publishSubscriptions.size > 0) {
+      for (const listener of [...this.publishSubscriptions]) {
+        if (!this.mounted) break;
+        listener();
+      }
+    }
     // Notify option listeners after the session publish so pickers re-render and reload even when
     // the new session kept the same option basis, while `optionDomainChanged()` short-circuits.
     if (notifyOptions) this.optionPages.notifyAll();
@@ -1221,26 +1274,30 @@ export class FormStore {
     return this.arraySubscriptions.subscribe(fieldId, listener);
   }
 
-  /** The five structural operations of one array, with stable identities. */
+  /** The six structural operations of one array, with stable identities. */
   arrayControls(fieldId: string): FieldArrayControls {
     return this.arrayWriters.for(fieldId, () => {
-      const facts = fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
-      const declaration = itemDeclarationFor(facts);
-      const parse = (value: WireValue): WireValue =>
-        toWireValue(value, `$.values.${fieldId}`, declaration);
+      // Resolve the declaration when the controls are built so an undeclared or non-array field
+      // fails here, the programmer error it is, rather than on the first callback.
+      this.arrayFactsOf(fieldId);
+      const attempt = (request: StructuralRequest): AttemptedStructural =>
+        this.attemptStructural(fieldId, request);
+      const apply = (request: StructuralRequest): void => {
+        this.raiseStructuralRefusal(attempt(request));
+      };
       return {
-        append: (value) =>
-          this.structural([{ kind: 'append', fieldId, value: parse(value), origin: 'user' }]),
-        insert: (index, value) =>
-          this.structural([
-            { kind: 'insert', fieldId, index, value: parse(value), origin: 'user' },
-          ]),
-        remove: (rowKey) =>
-          this.structural([{ kind: 'removeRow', fieldId, rowKey, origin: 'user' }]),
-        move: (fromIndex, toIndex) => this.moveArray(fieldId, fromIndex, toIndex),
-        moveRow: (rowKey, toIndex) =>
-          this.structural([{ kind: 'move', fieldId, rowKey, toIndex, origin: 'user' }]),
-        replace: (values) => this.replaceArray(fieldId, values),
+        append: (value) => apply({ kind: 'append', value }),
+        insert: (index, value) => apply({ kind: 'insert', index, value }),
+        remove: (rowKey) => apply({ kind: 'remove', rowKey }),
+        move: (fromIndex, toIndex) => apply({ kind: 'move', fromIndex, toIndex }),
+        moveRow: (rowKey, toIndex) => apply({ kind: 'moveRow', rowKey, toIndex }),
+        replace: (values) => apply({ kind: 'replace', values }),
+        tryAppend: (value) => attempt({ kind: 'append', value }).outcome,
+        tryInsert: (index, value) => attempt({ kind: 'insert', index, value }).outcome,
+        tryRemove: (rowKey) => attempt({ kind: 'remove', rowKey }).outcome,
+        tryMove: (fromIndex, toIndex) => attempt({ kind: 'move', fromIndex, toIndex }).outcome,
+        tryMoveRow: (rowKey, toIndex) => attempt({ kind: 'moveRow', rowKey, toIndex }).outcome,
+        tryReplace: (values) => attempt({ kind: 'replace', values }).outcome,
       };
     });
   }
@@ -1249,8 +1306,8 @@ export class FormStore {
    * The basis one option page list is keyed by, `[MODEL-3.1.8]`.
    *
    * The signature is built from the binding, the source, the declared dependencies' current
-   * values, the session record date and the access version, so a change to any of them is a
-   * different list. A dependency this device may not read makes the basis unreadable and never
+   * values, the session context roots, record date and access version, so a change to any of them
+   * is a different list. A dependency this device may not read makes the basis unreadable and never
    * reaches the loader. The reader's search text is not a member: it narrows the pages of one
    * domain, and the page machine publishes it and owns the request that answers it.
    */
@@ -1394,15 +1451,16 @@ export class FormStore {
   }
 
   /**
-   * Registers a listener for a move in the session-wide members of an option basis — the record
-   * date and the access version — so a mounted picker re-reads the basis it keys its pages by.
-   * A declared dependency's value is a binding of its own; a consumer subscribes to that.
+   * Registers a listener for a move in the session-wide members of an option basis published
+   * here, the record date and access version, so a mounted picker re-reads its basis. A declared
+   * dependency's value is a binding of its own; context moves wake through page reconciliation.
    */
   subscribeOptionBasis(listener: () => void): () => void {
     return this.optionLifecycle.subscribeBasis(listener);
   }
 
-  private arrayViewOf(session: Session, fieldId: string): FieldArrayView {
+  /** The declaration an array binding reads, refusing a field that holds no rows. */
+  private arrayFactsOf(fieldId: string): FieldFacts {
     const facts = fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
     if (facts.field.primitive !== 'array') {
       throw new AxiomError(
@@ -1411,6 +1469,11 @@ export class FormStore {
         fieldId,
       );
     }
+    return facts;
+  }
+
+  private arrayViewOf(session: Session, fieldId: string): FieldArrayView {
+    this.arrayFactsOf(fieldId);
     // A render of the session's own engine names the rows the session holds, so it mints their
     // identities even before its candidate commits. A preview derived on another engine only
     // reports what is already known.
@@ -1438,34 +1501,172 @@ export class FormStore {
   }
 
   /**
-   * Applies one structural write, staging it when the host asked to confirm such a write.
+   * Runs one structural attempt through the single path both doors share.
    *
-   * A staged structural write committed nothing, so the rows a refusal was about have not moved.
+   * The attempt parses any carried value against its declaration, hands the engine one mutation
+   * path, and applies committed side effects once. A refusal returns as the engine's outcome,
+   * with a boundary parse failure's cause attached so the throwing door can keep it.
    */
-  private structural(operations: readonly EngineOperation[]): void {
-    const written = this.writeThrough(operations);
-    if (written.outcome.outcome === 'refused') throw writeRefusalError(written.outcome);
-    if (written.staged) return;
-    this.structuralApplied();
+  private attemptStructural(fieldId: string, request: StructuralRequest): AttemptedStructural {
+    const facts = fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
+    switch (request.kind) {
+      case 'append':
+      case 'insert': {
+        const refusal = this.writeGuardRefusal(facts, { fieldId });
+        if (refusal !== undefined) return { outcome: refusal };
+        const parsed = this.parseWriteValue({ fieldId }, itemDeclarationFor(facts), request.value);
+        if (!parsed.ok) return { outcome: parsed.outcome, cause: parsed.cause };
+        const operation: EngineOperation =
+          request.kind === 'append'
+            ? { kind: 'append', fieldId, value: parsed.value, origin: 'user' }
+            : {
+                kind: 'insert',
+                fieldId,
+                index: request.index,
+                value: parsed.value,
+                origin: 'user',
+              };
+        return this.attemptStructuralBatch([operation]);
+      }
+      case 'remove':
+        return this.attemptStructuralBatch([
+          { kind: 'removeRow', fieldId, rowKey: request.rowKey, origin: 'user' },
+        ]);
+      case 'moveRow':
+        return this.attemptStructuralBatch([
+          {
+            kind: 'move',
+            fieldId,
+            rowKey: request.rowKey,
+            toIndex: request.toIndex,
+            origin: 'user',
+          },
+        ]);
+      case 'move': {
+        const rowKey = this.session.engine.getField(fieldId).addressableRows?.[request.fromIndex];
+        if (rowKey === undefined) {
+          // Keep the engine's identity and index refusals exact for a position it cannot resolve.
+          return this.attemptStructuralRun((engine) =>
+            engine.move(fieldId, request.fromIndex, request.toIndex, 'user'),
+          );
+        }
+        return this.attemptStructuralBatch([
+          { kind: 'move', fieldId, rowKey, toIndex: request.toIndex, origin: 'user' },
+        ]);
+      }
+      case 'replace':
+        return this.attemptReplace(facts, request.values);
+      default:
+        return assertNever(request);
+    }
   }
 
-  /** Resolves a positional move, then previews the identity-addressed operation like every write. */
-  private moveArray(fieldId: string, fromIndex: number, toIndex: number): void {
-    const rowKey = this.session.engine.getField(fieldId).addressableRows?.[fromIndex];
-    if (rowKey === undefined) {
-      // Keep the engine's identity and index refusals exact for a position it cannot resolve.
-      this.structuralRun((engine) => engine.move(fieldId, fromIndex, toIndex, 'user'));
-      return;
-    }
-    this.structural([{ kind: 'move', fieldId, rowKey, toIndex, origin: 'user' }]);
+  /** One operation-backed structural attempt: stages or applies it once and hands back the outcome. */
+  private attemptStructuralBatch(operations: readonly EngineOperation[]): AttemptedStructural {
+    const written = this.writeThrough(operations);
+    if (written.outcome.outcome !== 'committed') return { outcome: written.outcome };
+    this.structuralApplied();
+    return { outcome: written.outcome };
   }
 
   /** Issues one structural write the engine expresses as a call rather than as an operation. */
-  private structuralRun(run: (engine: SessionEngine) => EngineOutcome): void {
+  private attemptStructuralRun(run: (engine: SessionEngine) => EngineOutcome): AttemptedStructural {
     const outcome = run(this.session.engine);
-    if (outcome.outcome === 'refused') throw writeRefusalError(outcome);
+    if (outcome.outcome !== 'committed') return { outcome };
     this.committedEngineMutation += 1;
     this.structuralApplied();
+    return { outcome };
+  }
+
+  /** One whole-array replace attempt, whether the container writes a value or mints rows. */
+  private attemptReplace(facts: FieldFacts, values: readonly WireValue[]): AttemptedStructural {
+    const ref: FieldRef = { fieldId: facts.field.fieldId };
+    const refusal = this.writeGuardRefusal(facts, ref);
+    if (refusal !== undefined) return { outcome: refusal };
+    const parsed = this.parseWriteValue(ref, declarationFor(facts, undefined), values);
+    if (!parsed.ok) return { outcome: parsed.outcome, cause: parsed.cause };
+    if (facts.field.primitive === 'array' && facts.field.rowKey?.mode === 'assigned') {
+      return this.attemptWriteAssignedArray(facts.field.fieldId, parsed.value, ref);
+    }
+    const written = this.writeThrough(
+      [{ kind: 'value', ref, value: parsed.value, origin: 'user' }],
+      [ref],
+    );
+    if (written.outcome.outcome !== 'committed') return { outcome: written.outcome };
+    this.arrayReplaceApplied(written);
+    return { outcome: written.outcome };
+  }
+
+  /**
+   * The refusal a user write to `ref` answers before its value is parsed, or `undefined` when the
+   * write may proceed. The guard runs first so an unpermitted write names its access rather than
+   * whatever the value happened to be.
+   */
+  private writeGuardRefusal(facts: FieldFacts, ref: FieldRef): SessionRefusal | undefined {
+    const state = this.session.engine.getField(ref.fieldId, ref.rowKey);
+    const refusal = checkWrite({
+      ref,
+      origin: 'user',
+      access: state.access,
+      enabled: state.enabled,
+      primitive: facts.field.primitive,
+      item: facts.arrayContainerId !== undefined || ref.rowKey !== undefined,
+      changed: true,
+    });
+    if (refusal === undefined) return undefined;
+    return {
+      outcome: 'refused',
+      code: refusal.code,
+      origin: refusal.origin,
+      fieldId: refusal.fieldId,
+      ...(refusal.rowKey === undefined ? {} : { rowKey: refusal.rowKey }),
+    };
+  }
+
+  /**
+   * Reads one value through the boundary wire contract, turning a declaration refusal into the
+   * same `INVALID_VALUE` outcome the session handle reports.
+   */
+  private parseWriteValue(
+    ref: FieldRef,
+    declaration: WireDeclaration,
+    value: unknown,
+  ):
+    | { readonly ok: true; readonly value: WireValue }
+    | { readonly ok: false; readonly outcome: SessionRefusal; readonly cause: AxiomError } {
+    try {
+      return { ok: true, value: toWireValue(value, `$.values.${ref.fieldId}`, declaration) };
+    } catch (error) {
+      if (!(error instanceof AxiomError)) throw error;
+      return {
+        ok: false,
+        outcome: {
+          outcome: 'refused',
+          code: 'INVALID_VALUE',
+          origin: 'user',
+          fieldId: ref.fieldId,
+          ...(ref.rowKey === undefined ? {} : { rowKey: ref.rowKey }),
+        },
+        cause: error,
+      };
+    }
+  }
+
+  /** Raises a refused structural attempt through the runtime's structured write error. */
+  private raiseStructuralRefusal(attempt: AttemptedStructural): void {
+    if (attempt.outcome.outcome === 'refused') {
+      throw writeRefusalError(attempt.outcome, attempt.cause);
+    }
+  }
+
+  /** Applies the committed side effects of a whole-array write, then publishes once. */
+  private arrayReplaceApplied(written: CommittedWrite): void {
+    this.submission.clearVerdict();
+    this.recordUserWrites(written.userWrites, written.before);
+    this.view.clearRefusals();
+    this.recordDirty = true;
+    this.reconcileCommittedOptions(true);
+    this.snapshotChanged();
   }
 
   private structuralApplied(): void {
@@ -1475,24 +1676,6 @@ export class FormStore {
     this.submission.clearVerdict();
     this.recordDirty = true;
     this.reconcileCommittedOptions(true);
-    this.snapshotChanged();
-  }
-
-  /**
-   * Replaces every row of one array through the container write the engine already owns.
-   *
-   * The container is where an array's whole value lives, so this is the one path that works for
-   * a natural-key array and an `assigned` one alike: the engine re-derives row identity from the
-   * new values (natural) or mints fresh ids through the host's factory (`assigned`). A row whose
-   * natural key survives the replace keeps its `RowRef`, and with it the failure the item rule
-   * decided about that key; a row the new list dropped retires, and a row it added starts fresh.
-   */
-  private replaceArray(fieldId: string, values: readonly WireValue[]): void {
-    const attempted = this.write({ fieldId }, 'value', [...values]);
-    // A staged write replaced nothing yet, so the rows a refusal was about have not moved.
-    if (attempted.staged === true) return;
-    // A replaced list moved or removed the rows a refusal was about.
-    this.view.clearRefusals();
     this.snapshotChanged();
   }
 
@@ -1546,7 +1729,8 @@ export class FormStore {
    * Tells the option consumers when the record date or the access version moved.
    *
    * Those two members appear in every basis and no field binding carries them, so nothing else
-   * would wake a picker that keys on them. The comparison is against what the last publish
+   * would wake a picker that keys on them. Context moves instead wake page subscribers after
+   * reconciliation resets stale entries. The comparison is against what the last publish
    * delivered: a keystroke re-derives the record but moves neither, so it notifies nobody.
    */
   private publishOptionBasis(): void {
@@ -1579,6 +1763,8 @@ export class FormStore {
       getRowIdentity: (options) => this.getRowIdentity(options),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
+      subscribePublish: (listener) => this.subscribePublish(listener),
+      getPublish: () => this.getPublish(),
       getReport: () => this.session.engine.report(),
       getWarnings: () => this.getWarnings(),
       batch: (operations) => this.apply(operations),
@@ -1627,6 +1813,8 @@ export class FormStore {
    */
   unmount(): void {
     this.mounted = false;
+    // A handle captured before unmount must not notify publish subscribers after teardown.
+    this.publishSubscriptions.clear();
     // A session that is gone has no confirmation left to answer, and a stored proposal would
     // keep a candidate and its report alive for the lifetime of the object. The ledger marks the
     // retired candidate declined so a host still holding it from `onWriteProposed` cannot commit
@@ -2701,59 +2889,23 @@ export class FormStore {
     value?: WireValue,
   ): AttemptedWrite {
     const facts = fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.source.schemaId);
-    const engine = this.session.engine;
-    const state = engine.getField(ref.fieldId, ref.rowKey);
-    const refusal = checkWrite({
-      ref,
-      origin: 'user',
-      access: state.access,
-      enabled: state.enabled,
-      primitive: facts.field.primitive,
-      item: facts.arrayContainerId !== undefined || ref.rowKey !== undefined,
-      changed: true,
-    });
-    if (refusal !== undefined) {
-      // The guard refusal carries the reference the write named; the handle reports the same
-      // shape, so the control's non-throwing door and the session agree code for code.
-      return {
-        outcome: {
-          outcome: 'refused',
-          code: refusal.code,
-          origin: refusal.origin,
-          fieldId: refusal.fieldId,
-          ...(refusal.rowKey === undefined ? {} : { rowKey: refusal.rowKey }),
-        },
-      };
-    }
+    const refusal = this.writeGuardRefusal(facts, ref);
+    if (refusal !== undefined) return { outcome: refusal };
     const assigned =
       ref.rowKey === undefined &&
       facts.field.primitive === 'array' &&
       facts.field.rowKey?.mode === 'assigned';
     if (kind === 'value') {
-      let parsed: WireValue;
-      try {
-        parsed = toWireValue(value, `$.values.${ref.fieldId}`, declarationFor(facts, ref.rowKey));
-      } catch (error) {
-        if (!(error instanceof AxiomError)) throw error;
-        return {
-          outcome: {
-            outcome: 'refused',
-            code: 'INVALID_VALUE',
-            origin: 'user',
-            fieldId: ref.fieldId,
-            ...(ref.rowKey === undefined ? {} : { rowKey: ref.rowKey }),
-          },
-          cause: error,
-        };
-      }
+      const parsed = this.parseWriteValue(ref, declarationFor(facts, ref.rowKey), value);
+      if (!parsed.ok) return { outcome: parsed.outcome, cause: parsed.cause };
       if (assigned) {
         // An assigned array's rows carry ids no positional replacement can invent, so a container
         // that changes the row count is expressed with the structural operations that mint them.
-        return this.attemptWriteAssignedArray(facts.field.fieldId, parsed, ref);
+        return this.attemptWriteAssignedArray(facts.field.fieldId, parsed.value, ref);
       }
       return this.finishAttempt(
         ref,
-        this.writeThrough([{ kind: 'value', ref, value: parsed, origin: 'user' }], [ref]),
+        this.writeThrough([{ kind: 'value', ref, value: parsed.value, origin: 'user' }], [ref]),
       );
     }
     if (assigned) {
@@ -2831,8 +2983,15 @@ export class FormStore {
     value: WireValue | null | undefined,
     ref: FieldRef,
   ): AttemptedWrite {
-    const current = this.session.engine.getField(fieldId).addressableRows ?? [];
-    const removed: EngineOperation[] = current.map(
+    const state = this.session.engine.getField(fieldId);
+    // Withholding can make row addressing unsupported even when a manifest exists. Only an absent
+    // manifest makes the identity itself unreconciled.
+    const unreconciled =
+      state.rowAddressing === 'unsupported' &&
+      !Object.hasOwn(this.session.engine.rowManifest(), fieldId);
+    const current =
+      state.value.kind === 'withheld' && !unreconciled ? undefined : (state.addressableRows ?? []);
+    const removed: EngineOperation[] = (current ?? []).map(
       (rowKey) => ({ kind: 'removeRow', fieldId, rowKey, origin: 'user' }) as const,
     );
     let written: CommittedWrite;
@@ -2856,9 +3015,8 @@ export class FormStore {
         throw new AxiomError('ENGINE_ERROR', 'an array field holds an array or null', fieldId);
       }
       written =
-        values.length === current.length
-          ? this.writeThrough([{ kind: 'value', ref: { fieldId }, value, origin: 'user' }], [ref])
-          : this.writeThrough(
+        current !== undefined && values.length !== current.length
+          ? this.writeThrough(
               [
                 ...removed,
                 ...values.map(
@@ -2866,16 +3024,14 @@ export class FormStore {
                 ),
               ],
               [ref],
-            );
+            )
+          : // Reconciled but withheld rows have no complete public list to remove and append from.
+            // The container write judges that replacement; an unreconciled non-empty list stays structural and refuses.
+            this.writeThrough([{ kind: 'value', ref: { fieldId }, value, origin: 'user' }], [ref]);
     }
     if (written.staged) return { outcome: written.outcome, staged: true };
     if (written.outcome.outcome === 'refused') return { outcome: written.outcome };
-    this.submission.clearVerdict();
-    this.recordUserWrites(written.userWrites, written.before);
-    this.view.clearRefusals();
-    this.recordDirty = true;
-    this.reconcileCommittedOptions(true);
-    this.snapshotChanged();
+    this.arrayReplaceApplied(written);
     return { outcome: written.outcome };
   }
 

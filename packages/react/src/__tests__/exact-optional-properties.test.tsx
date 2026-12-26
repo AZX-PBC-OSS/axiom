@@ -259,6 +259,7 @@ describe('exactOptionalPropertyTypes explicit-undefined parity on React public i
       fieldId: 'f_choice',
       rowKey: undefined,
       dependsOn: {},
+      context: {},
       query: '',
       cursor: null,
       pageSize: 20,

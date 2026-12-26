@@ -24,6 +24,14 @@ export interface PublishTrace {
   readonly recordChanged: boolean;
 }
 
+/** The trace of a session before its first committed publish. */
+export const EMPTY_PUBLISH_TRACE: PublishTrace = Object.freeze({
+  bindings: Object.freeze([]),
+  arrays: Object.freeze([]),
+  ruleEvaluations: Object.freeze({}),
+  recordChanged: false,
+});
+
 interface Registration {
   readonly ref: FieldRef;
   readonly listeners: Set<() => void>;

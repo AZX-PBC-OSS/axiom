@@ -11,9 +11,9 @@ export const DEFAULT_OPTION_PAGE_SIZE = 50;
  * A host-loaded option domain for one field or one row of an array, `[MODEL-3.1.8]`.
  *
  * The pages are keyed by the basis the artifact declares — the source, the current values of
- * its `dependsOn` fields, the session record date and the access version — plus the binding's
- * row identity, so editing one row's dependency loads that row and no sibling, and a reorder
- * loads nothing. A change to any member of the basis starts exactly one load through the same
+ * its `dependsOn` fields, the session context roots, record date and access version, plus the
+ * binding's row identity, so editing one row's dependency loads that row and no sibling, and a
+ * reorder loads nothing. A change to any member of the basis starts exactly one load through the same
  * path a manual `reload` takes. The reader's search text is the one key `search` owns: it is
  * published at the edit, drops the pages it narrows, and asks the loader once the text settles.
  *

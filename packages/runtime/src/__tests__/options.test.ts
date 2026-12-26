@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   canonicalizeRestricted,
   createCancellationPort,
@@ -12,10 +12,31 @@ import type {
   CompiledField,
   CompiledSchema,
   OptionItem,
+  OptionPage,
+  OptionPageMeta,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 
 /** The option domain's one comparison, and the cancellation contract a page machine reads. */
+
+describe('option page metadata types', () => {
+  it('admits nested wire records and arrays and refuses unknown assignments', () => {
+    expectTypeOf<OptionPageMeta>().toEqualTypeOf<Readonly<Record<string, WireValue>>>();
+    expectTypeOf<OptionPage['meta']>().toEqualTypeOf<OptionPageMeta | undefined>();
+
+    const meta: OptionPageMeta = {
+      eventZone: 'Europe/Paris',
+      slots: ['a', 'b'],
+      nested: { count: 2, flags: [true, false], deeper: { ok: null } },
+    };
+    expect(meta['eventZone']).toBe('Europe/Paris');
+
+    const unknownValue: unknown = { payload: 1 };
+    // @ts-expect-error an OptionPageMeta carries canonical wire values, never unknown
+    const refused: OptionPageMeta = { payload: unknownValue };
+    expect(refused).toBeDefined();
+  });
+});
 
 const stringOption = (value: string): OptionItem => ({ value, labelKey: `label.${value}` });
 

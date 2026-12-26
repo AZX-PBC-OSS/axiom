@@ -181,14 +181,13 @@ const payload = {
   f_row_quantity: 1,
 };
 
-try {
-  rows.append(payload);
-} catch (error) {
-  setRefusal(error instanceof Error ? error.message : 'The record refused the new row.');
+const outcome = rows.tryAppend(payload);
+if (outcome.outcome === 'refused') {
+  setRefusal(outcome.code);
 }
 ```
 
-Use `rows.mutations.append`, `rows.mutations.remove`, and `rows.mutations.move` to enable or disable your row action buttons. Note that an empty array (`[]`) counts as a present value for `required`; to require at least one row, set `minItems` in the schema and display a localized message when `field.countViolation` or a `cardinality` blocker is present.
+Use `rows.mutations.append`, `rows.mutations.remove`, and `rows.mutations.move` to enable or disable your row action buttons. Each structural method also has a non-throwing `try` sibling (`tryAppend`, `tryInsert`, `tryRemove`, `tryMove`, `tryMoveRow`, `tryReplace`) that returns the engine outcome instead of throwing, so a custom control can branch on `{ outcome: 'refused', code, fieldId }`, keep an invalid item value as `{ outcome: 'refused', code: 'INVALID_VALUE', origin: 'user', fieldId }`, or notice a write staged by `onWriteProposed` as `{ outcome: 'queued' }` before `form.applyProposal`. Note that an empty array (`[]`) counts as a present value for `required`; to require at least one row, set `minItems` in the schema and display a localized message when `field.countViolation` or a `cardinality` blocker is present.
 
 ## 4. Layout, wizards, and submission
 

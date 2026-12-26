@@ -317,6 +317,16 @@ inside hidden sections are not rule results, so `report.status` can be `PASS` wh
 `readiness.verdict` is `BLOCKED`. Always gate persistence on `readiness.verdict` (or
 `submissionVerdict().outcome`) and inspect `readiness.blockers`.
 
+When a readiness verdict or its blockers leave your trust boundary, project it with
+`valueFreeReadiness(readiness)` first. `Readiness` carries the record's values because in-form
+rendering needs them, and a blocker's `params` and their withheld flag, held `value`, row keys and
+names, suggestions, option codes, source text, gate field lists and screen reasons all belong to
+the respondent. The projection keeps only the allowlisted facts: kind discriminants, artifact
+identifiers, artifact `messageKey`s, counts, limits, bounds, scales, indices, outcomes and causes,
+and the projected `skippedChecks`, so a host never paints a skipped check as passed. A
+`messageKey` arrives without its parameters, so map the key to a generic sentence in your own
+catalogue and never render a respondent's value on a log line or a support ticket.
+
 `evaluateGate()` accepts the same optional `FormStateOptions` as `submissionVerdict()` and
 `describeFormState()`. If your backend holds an assigned-row manifest (`identity`) or dynamic option
 domains (`optionDomains`), pass the same options to both `evaluateGate()` and readiness checks so

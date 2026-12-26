@@ -448,6 +448,12 @@ const DOCUMENT_REFUSALS: { readonly [Code in DocumentRefusalCode]: DocumentRefus
     repair:
       'Update the overlay to be additive and preserve or tighten field domains and safety bounds. Check the diagnostic detail for the affected field and overlay.',
   },
+  CAPABILITY_REFUSED: {
+    cause:
+      'A compile capability policy refused a primitive, control, option source, or dataset the document declares.',
+    repair:
+      'Remove the refused capability from the document, or compile with a policy that admits it.',
+  },
   DUPLICATE_IDENTIFIER: {
     cause:
       'Two declarations share the same ID (`fieldId`, `ruleId`, gate `itemId`, wizard step ID, table ID, or message key).',

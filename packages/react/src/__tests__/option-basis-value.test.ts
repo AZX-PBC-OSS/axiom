@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompiledSchema, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
+import { restrictedCanonicalizations } from '@azx-pbc/axiom-runtime/testing';
 import { FormStore } from '../form-store.js';
 
 /**
@@ -89,5 +90,56 @@ describe('an option basis keyed by a record dependency', () => {
     store.ensureOptions('f_pick', undefined, 20);
     await settle();
     expect(loads).toBe(1);
+  });
+});
+
+const CONTEXT_SCHEMA: CompiledSchema = {
+  schemaId: 'react_option_context_cache',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_pick',
+      primitive: 'string',
+      control: 'select',
+      optionSource: { kind: 'host', sourceId: 's_pick' },
+    },
+  ],
+  context: {
+    roots: [
+      { path: 'region', primitive: 'string' },
+      { path: 'grants', primitive: 'array', items: { primitive: 'string' } },
+    ],
+  },
+  rules: [],
+};
+
+describe('an option basis keyed by a session context', () => {
+  it('reuses the frozen context and its canonical text across repeated reads on unchanged inputs', () => {
+    const context = { region: 'north', grants: ['billing'] };
+    const store = new FormStore(
+      {
+        compiled: CONTEXT_SCHEMA,
+        initialValues: {},
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+        context,
+      },
+      'test',
+    );
+
+    const before = restrictedCanonicalizations();
+    const first = store.optionBasis('f_pick');
+    const afterFirst = restrictedCanonicalizations();
+    const second = store.optionBasis('f_pick');
+    const third = store.optionBasis('f_pick');
+
+    expect(afterFirst - before).toBe(1);
+    expect(restrictedCanonicalizations() - before).toBe(1);
+    expect(first.context).toBe(second.context);
+    expect(first.context).toBe(third.context);
+    expect(first.context).toEqual({ grants: ['billing'], region: 'north' });
+    expect(Object.isFrozen(first.context)).toBe(true);
+    expect(second.signature).toBe(first.signature);
+    expect(third.signature).toBe(first.signature);
   });
 });

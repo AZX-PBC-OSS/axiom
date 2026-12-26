@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   applyBuiltin,
   BUILTIN_OPERATORS,
@@ -6,9 +6,17 @@ import {
   IMPLEMENTED_OPERATORS,
   INTEGER_TEXT_PATTERN,
   parseRestrictedJson,
+  PRIMITIVES,
   toMoneyValue,
 } from '@azx-pbc/axiom-runtime';
-import type { CallNode, CompareNode, CompiledRule, IfNode, NotNode } from '@azx-pbc/axiom-runtime';
+import type {
+  CallNode,
+  CompareNode,
+  CompiledRule,
+  IfNode,
+  NotNode,
+  Primitive,
+} from '@azx-pbc/axiom-runtime';
 
 /**
  * The closed AST and the compiled rule set are contracts, not conventions: an illegal
@@ -97,6 +105,33 @@ describe('the compiled contract refuses illegal states at the type level', () =>
       gate: { hard: true, items: [{ itemId: 'g_one', messageKey: 'gate.one', expr: TRUE }] },
     } satisfies CompiledRule;
     expect([validate.kind, gate.kind]).toEqual(['validate', 'gate']);
+  });
+});
+
+describe('the primitive inventory', () => {
+  it('states the seventeen primitives in model order and derives Primitive from the tuple', () => {
+    expect(PRIMITIVES).toEqual([
+      'string',
+      'boolean',
+      'integer',
+      'decimal',
+      'money',
+      'date',
+      'instant',
+      'time',
+      'media_ref',
+      'signature_ref',
+      'timeslot',
+      'quantity',
+      'duration',
+      'address',
+      'coordinate',
+      'record',
+      'array',
+    ]);
+    expect(new Set(PRIMITIVES).size).toBe(PRIMITIVES.length);
+    expectTypeOf<Primitive>().toEqualTypeOf<(typeof PRIMITIVES)[number]>();
+    expectTypeOf<Primitive>().toExtend<string>();
   });
 });
 

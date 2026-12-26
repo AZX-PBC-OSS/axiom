@@ -5,6 +5,7 @@ import type {
   OptionDomains,
   OptionItem,
   OptionPage,
+  OptionPageMeta,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { canonicalizeRestricted, isRecord, isWireValue } from '@azx-pbc/axiom-runtime';
@@ -71,7 +72,8 @@ export function resolveOptionPageSize(
  * The row key is addressing metadata, not an undeclared dependency: a source declared inside
  * an array receives the row it belongs to so one row's page can be loaded and cancelled
  * without touching its siblings. `dependsOn` carries the current value of every declared
- * dependency, so the loader sees the basis the page was keyed by.
+ * dependency and `context` carries the session's declared context roots, so the loader sees the
+ * basis the page was keyed by.
  *
  * `query` is the reader's search text, trimmed and capped, and empty while they have typed
  * nothing. It is request metadata rather than a record answer: it never enters `values`, no
@@ -82,6 +84,11 @@ export interface OptionRequest {
   readonly fieldId: string;
   readonly rowKey?: string | number | undefined;
   readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
+  /**
+   * The session's canonical declared context roots, keyed without the `context.` prefix; the
+   * shared frozen empty record when no context is supplied.
+   */
+  readonly context: Readonly<Record<string, WireValue>>;
   readonly query: string;
   readonly cursor: string | null;
   readonly pageSize: number;
@@ -89,6 +96,8 @@ export interface OptionRequest {
   /**
    * The host platform's real `AbortSignal` backing `signal` when available; omitted on bare hosts
    * without `AbortController` or custom cancellation ports that provide none.
+   *
+   * @deprecated Use `signal` and, when present, `signal.abortSignal`. Kept as an alias for one release.
    */
   readonly abortSignal?: HostAbortSignal | undefined;
 }
@@ -142,16 +151,21 @@ export type OptionLoader<V extends WireValue = WireValue> = (
  *
  * A change to any member invalidates the loaded pages and starts a load through the same path
  * a manual `reload` takes, so "reload only when asked" is not a rule the machine has: the
- * declared dependencies, the session's record date and the access version are the rule. The
- * reader's search text is the one key that is not here: `search` publishes it, drops the pages it
- * narrows and owns the request that answers it, so a render that follows an edit never asks the
- * loader for a second page of the same text.
+ * declared dependencies, the session's context roots, the record date and the access version are
+ * the rule. The reader's search text is the one key that is not here: `search` publishes it,
+ * drops the pages it narrows and owns the request that answers it, so a render that follows an
+ * edit never asks the loader for a second page of the same text.
  */
 export interface OptionBasis {
   readonly fieldId: string;
   readonly rowKey?: string | number;
   readonly sourceId: string;
   readonly dependsOn: Readonly<Record<string, WireValue | undefined>>;
+  /**
+   * The session's canonical declared context roots, keyed without the `context.` prefix; the
+   * shared frozen empty record when no context is supplied.
+   */
+  readonly context: Readonly<Record<string, WireValue>>;
   /** Whether every dependency may be read; a withheld one never reaches the loader. */
   readonly readable: boolean;
   readonly signature: string;
@@ -192,7 +206,7 @@ export interface OptionPageState {
    * `loadMore()`, an omitted `meta` keeps the prior page's metadata, a non-empty `meta` replaces
    * it, and an empty `{}` explicitly clears it to `undefined`.
    */
-  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly meta?: OptionPageMeta | undefined;
 }
 
 /** The stable controls one binding's consumer is handed. */
@@ -252,7 +266,7 @@ interface Entry {
   error: Error | undefined;
   nextCursor: string | null;
   /** The metadata the last resolved page stated; cleared with the pages it answered for. */
-  meta: Readonly<Record<string, unknown>> | undefined;
+  meta: OptionPageMeta | undefined;
   signal: CancellationSignal | undefined;
   /** Releases the wait; `undefined` once the wait has ended or been cancelled. */
   stopWaiting: (() => void) | undefined;
@@ -595,8 +609,8 @@ export class OptionPages {
    * Drops this binding's pages and everything the pages prove about the domain.
    *
    * The domain evidence is only as good as the basis it was gathered under: a moved dependency,
-   * record date or access version makes it a statement about a superseded question, so it goes
-   * with the pages.
+   * context root, record date or access version makes it a statement about a superseded question,
+   * so it goes with the pages.
    */
   private resetBasis(entry: Entry, keepError: boolean): void {
     this.cancelWaiting(entry);
@@ -680,10 +694,14 @@ export class OptionPages {
       fieldId: entry.fieldId,
       ...(entry.rowKey === undefined ? {} : { rowKey: entry.rowKey }),
       dependsOn: entry.basis.dependsOn,
+      context: entry.basis.context,
       query: entry.query,
       cursor,
       pageSize: entry.pageSize,
       signal,
+      // Kept as the deprecated alias for one release so existing loaders still find the
+      // platform signal beside the portable cancellation channel.
+      // oxlint-disable-next-line typescript/no-deprecated -- deprecated alias is populated for one release
       ...(signal.abortSignal === undefined ? {} : { abortSignal: signal.abortSignal }),
     };
     // A loader that throws synchronously is a failure too, so it is started through the promise
@@ -693,7 +711,7 @@ export class OptionPages {
       .then(
         (page) => {
           if (signal.aborted || page === undefined) return;
-          const checked = pageOf(page);
+          const checked = pageOf(page, entry.pageSize);
           if (checked.kind === 'refused') {
             entry.loading = false;
             entry.error = new Error(checked.detail);
@@ -808,7 +826,7 @@ type CheckedPage =
   | { readonly kind: 'ok'; readonly page: OptionPage }
   | { readonly kind: 'refused'; readonly detail: string };
 
-function pageOf(value: unknown): CheckedPage {
+function pageOf(value: unknown, pageSize: number): CheckedPage {
   if (!isRecord(value)) {
     return { kind: 'refused', detail: 'an option loader must resolve to an option page' };
   }
@@ -816,6 +834,12 @@ function pageOf(value: unknown): CheckedPage {
   const nextCursor = value['nextCursor'];
   if (!Array.isArray(items)) {
     return { kind: 'refused', detail: 'an option page must carry an items array' };
+  }
+  if (items.length > pageSize) {
+    return {
+      kind: 'refused',
+      detail: `an option page carries more items than the requested page size of ${String(pageSize)}`,
+    };
   }
   if (nextCursor !== null && typeof nextCursor !== 'string') {
     return {
@@ -829,7 +853,7 @@ function pageOf(value: unknown): CheckedPage {
   if (meta.kind === 'refused') {
     return {
       kind: 'refused',
-      detail: 'an option page states `meta` as a record when it states it',
+      detail: 'an option page states `meta` as a record of wire values when it states it',
     };
   }
   return {
@@ -842,28 +866,30 @@ function pageOf(value: unknown): CheckedPage {
   };
 }
 
-/** One page's metadata: absent, a private shallow copy, or a shape the page may not carry. */
+/** One page's metadata: absent, a private canonical copy, or a shape the page may not carry. */
 type PageMetaReadout =
   | { readonly kind: 'absent' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'meta'; readonly meta: Readonly<Record<string, unknown>> };
+  | { readonly kind: 'meta'; readonly meta: OptionPageMeta };
 
 /**
- * Reads one page's metadata, or refuses a value that is not a record.
+ * Reads one page's metadata, or refuses a value that is not a canonical wire record.
  *
  * The values are the host's own per-response payload and are only carried, not interpreted, so
- * a shallow copy is the whole guarantee: the store outlives the response, and a later mutation
- * of the host's record must not change what a snapshot states.
+ * the whole guarantee is that the stored metadata is a deep, frozen copy: the store outlives
+ * the response, and a later mutation of the host's record must not change what a snapshot
+ * states. The wire guard also refuses a custom prototype, an own accessor, a cycle, a sparse
+ * list and any non-wire leaf before a member is read, so a hostile getter is never invoked.
  */
 function pageMetaOf(raw: unknown): PageMetaReadout {
   if (raw === undefined) return { kind: 'absent' };
-  if (!isRecord(raw)) return { kind: 'refused' };
-  // `Reflect.getPrototypeOf` states the `object | null` answer directly; `Object.getPrototypeOf`
-  // is typed `any`, which would carry an untyped prototype into the refusal below.
-  const prototype = Reflect.getPrototypeOf(raw);
-  if (prototype !== Object.prototype && prototype !== null) return { kind: 'refused' };
-  const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) setOwn(copy, key, value);
+  if (!isRecord(raw) || !isWireValue(raw)) return { kind: 'refused' };
+  const copy: Record<string, WireValue> = {};
+  for (const [key, member] of Object.entries(raw)) {
+    const copied = copyOptionValue(member);
+    if (copied === undefined) return { kind: 'refused' };
+    setOwn(copy, key, copied);
+  }
   return { kind: 'meta', meta: Object.freeze(copy) };
 }
 
@@ -1020,8 +1046,8 @@ export interface AsyncOptionList extends OptionPageState, OptionControls {
   /** Whether every declared dependency may be read; false means no page was requested. */
   readonly readable: boolean;
   /**
-   * The basis the list is keyed by. It is part of the published value so a dependency, the
-   * record date or the access version moving re-renders the picker even before a page arrives.
+   * The basis the list is keyed by. It is part of the published value so a dependency, context
+   * root, record date or access version moving re-renders the picker even before a page arrives.
    */
   readonly basisSignature: string;
   /**

@@ -58,13 +58,13 @@ Define the filter inputs as regular fields and list their `fieldId` values in `o
 }
 ```
 
-`useAsyncOptions` keys its cached pages by `sourceId`, each `dependsOn` field value, the row key (for array items), the session `recordDate`, and the access version. Whenever the user changes `f_service_area` or `f_preferred_date`, Axiom aborts any in-flight `CancellationSignal`, clears stale pages, and starts a fresh request at `cursor: null`. If the active access overlay withholds any dependency field, `readable` is `false` and the loader is skipped.
+`useAsyncOptions` keys its cached pages by `sourceId`, each `dependsOn` field value, the row key (for array items), the session `context` roots, the session `recordDate`, and the access version. Whenever the user changes `f_service_area` or `f_preferred_date`, or the provider `context` changes, Axiom aborts any in-flight `CancellationSignal`, clears stale pages, and starts a fresh request at `cursor: null`; an equal context does not reload. If the active access overlay withholds any dependency field, `readable` is `false` and the loader is skipped.
 
 A `timeslot` field uses the exact same `optionSource` configuration with `"primitive": "timeslot"` and `"control": "timeslot"`. The only difference is each `OptionItem`'s value shape: a scalar code for `string`, or a `TimeslotValue` object (`{ slotId, localDate, start, end }`) for `timeslot`.
 
 ## 2. Paginate by cursor and mark unavailable slots
 
-Register your loader in `FormProvider`'s `optionSources` map under the matching `sourceId`. Each `OptionRequest` provides `dependsOn`, `cursor` (`null` for the first page, or the previous `nextCursor`), `pageSize`, and `signal`:
+Register your loader in `FormProvider`'s `optionSources` map under the matching `sourceId`. Each `OptionRequest` provides `dependsOn`, `context` (the session's frozen canonical context roots keyed without the `context.` prefix, or one shared frozen empty record when none are supplied), `cursor` (`null` for the first page, or the previous `nextCursor`), `pageSize`, and `signal`. Read `request.context` directly for a context-dependent lookup. Use `request.signal` as the cancellation channel and `request.signal.abortSignal` when the platform provides a real `AbortSignal`; the top-level `abortSignal` field is a deprecated alias of `request.signal.abortSignal` kept for one release. The loader must clamp its upstream limit so a page carries at most `request.pageSize` items: a page carrying more items is refused at the boundary and never trimmed.
 
 ```typescript
 import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
@@ -105,6 +105,8 @@ export function createSlotLoader(): OptionLoader {
     const controller = new AbortController();
     const release = request.signal.onAbort(() => controller.abort());
     try {
+      // Clamp the upstream limit to the requested page size: a page carrying more items is
+      // refused at the boundary and never trimmed.
       const page = await fetchAvailability({
         serviceArea,
         preferredDate,
@@ -133,7 +135,7 @@ export function createSlotLoader(): OptionLoader {
 When using `RenderedForm`, coded slot options support cursor pagination and unavailable markers automatically:
 
 - **Cursor pagination:** While `nextCursor` is a non-null string, `hasMore` is `true` and `RenderedForm` displays a "Load more options" button wired to `loadMore`. Clicking it fetches the next page and appends items without losing earlier pages. When the final page returns `nextCursor: null`, the button disappears and focus moves back to the control.
-- **Per-response metadata:** A page may state `meta` alongside `items` and `nextCursor` (the loader above reports the `eventZone` it answered for). `useAsyncOptions` exposes it as `list.meta`. Across `loadMore()` within the same basis and query, metadata is sticky: omitting `meta` on an appended page preserves the prior page's metadata, returning a non-empty `meta` replaces it whole, and returning an explicit `{}` clears it to `undefined`. Whenever the pages clear (a dependency change or revocation, a search reset, a reload, or the last consumer unmounting), `list.meta` clears to `undefined`.
+- **Per-response metadata:** A page may state `meta` alongside `items` and `nextCursor` (the loader above reports the `eventZone` it answered for). `meta` is an `OptionPageMeta`, a record of canonical wire values that the page boundary deep-copies and freezes; non-wire metadata is refused. `useAsyncOptions` exposes it as `list.meta`. Across `loadMore()` within the same basis and query, metadata is sticky: omitting `meta` on an appended page preserves the prior page's metadata, returning a non-empty `meta` replaces it whole, and returning an explicit `{}` clears it to `undefined`. Whenever the pages clear (a dependency change, a context change or revocation, a search reset, a reload, or the last consumer unmounting), `list.meta` clears to `undefined`.
 - **Unavailable coded slots:** When any loaded coded item sets `available: false`, Axiom records it in `unavailableOptions` and `RenderedForm` displays a focusable choice list (`role="listbox"`) where unavailable slots have `aria-disabled="true"` and show the translated `unavailableMessageKey` (or default unavailable text). Holding an unavailable coded slot adds an `unavailableOption` entry to `FormBlocker`, setting the form verdict to `BLOCKED` so `handleSubmit` blocks submission.
 
 How a window is worded: the shipped `timeslot` control labels each offered window with the item's translated `labelKey` when it states one. Otherwise the `valueDisplay` prop on `FormProvider` (or `<PreviewFormProvider>`) answers, then `FormCopy.display`, and last the localized UTC window marked `UTC`. A host that holds a service clock therefore states its zone-aware label once on the provider and the built-in picker paints it, with no cloned `FormCopyContext`. A custom control that words its own labels should follow the same order.
@@ -242,7 +244,41 @@ export function PagedTimeslotControl({
 }
 ```
 
-## 4. Handle submit-time conflicts without losing user input
+## 4. Label windows on a service clock
+
+When no `projectTimeslot` projector is supplied, both shipped renderers fall back to an explicit UTC label: each window's digits are the instants' own UTC clock readings, and the label ends with a `UTC` marker. Axiom never guesses a host zone and never reads a timezone database, so this fallback is identical on Node, in a browser, and on Hermes.
+
+If your service publishes every window at one constant UTC offset, pass `createFixedOffsetTimeslotProjector(offsetMinutes, zoneLabel?)` from `@azx-pbc/axiom-react` as the `projectTimeslot` projector. It shifts each slot's `start` and `end` instants by `offsetMinutes` with pure integer arithmetic (no `Date`, no `Intl`, and no timezone database), reports the shifted start's civil date as `localDate`, and reports each shifted time of day as `startMinutes` and `endMinutes`. Day rollover is exact in both directions across month, year, and leap-day boundaries, and a window that crosses midnight may report `endMinutes` below `startMinutes`. The factory validates `offsetMinutes` as a safe integer from `-840` through `840` (UTC-14:00 through UTC+14:00) and throws `RangeError` otherwise. `zoneLabel` is trimmed, and omitted when blank.
+
+```tsx
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { ReactElement } from 'react';
+import { createFixedOffsetTimeslotProjector, FormProvider } from '@azx-pbc/axiom-react';
+
+/** Every window this service publishes sits at a constant UTC+05:30 offset, no DST. */
+const fixedOffsetProjector = createFixedOffsetTimeslotProjector(330, 'UTC+05:30');
+
+export function SlotBookingPage(props: {
+  readonly compiled: CompiledSchema;
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+}): ReactElement {
+  return (
+    <FormProvider
+      compiled={props.compiled}
+      initialValues={props.initialValues}
+      projectTimeslot={fixedOffsetProjector}
+    >
+      <p>Pick a window. Labels read the projected service clock.</p>
+    </FormProvider>
+  );
+}
+```
+
+Daylight saving is a zone property no fixed offset can express. When your service zone observes DST, or you want windows shown in the device's IANA zone, supply your own `TimeslotClockProjector` that reads the timezone database your platform owns. The fixed-offset helper is for clocks that genuinely never shift.
+
+Web and Native read the same `projectTimeslot` prop through the projector context in `@azx-pbc/axiom-react`, so one projector serves both renderers, and the shared `validateTimeslotClockProjection` and `formatTimeslotClockMinutes` helpers format the projection identically on both.
+
+## 5. Handle submit-time conflicts without losing user input
 
 Availability can change between loading slots and submitting the form. Axiom evaluates rules deterministically against the state currently loaded, while your booking API arbitrates the atomic reservation when the request arrives.
 
@@ -345,7 +381,7 @@ function BookingSubmitBar(): ReactElement {
 }
 ```
 
-## 5. Production checklist
+## 6. Production checklist
 
 Verify these behaviors before shipping a scheduling flow:
 

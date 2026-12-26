@@ -10,7 +10,7 @@ Axiom packages expose both a root entry point and narrower subpath exports (such
 - [Host a form](./host-a-form.md): Use `FormProvider`, `useField`, repeating rows, multi-step wizards, styling, and React Native bindings.
 - [React Native integration](./react-native.md): Run `@azx-pbc/axiom-native` on React Native and Expo with Hermes support, runtime theming, control and layout overrides, device capture hooks, and subpath exports.
 - [Host a workflow](./host-a-workflow.md): Build multi-stage workflows with one artifact per stage, covering reviews, warn-and-continue acknowledgments, dynamic checklists, primary gates, and a full requirement inventory.
-- [Live scheduling availability](./scheduling-availability.md): Connect dependent option loaders, cursor pagination, unavailable slots, and submit-time conflict recovery for coded slots and `timeslot` fields.
+- [Live scheduling availability](./scheduling-availability.md): Connect dependent option loaders, cursor pagination, unavailable slots, submit-time conflict recovery, and window clock labels for coded slots and `timeslot` fields.
 - [Public anonymous consent forms](./public-forms.md): Build unauthenticated consent forms using a fail-closed `AccessOverlay`, in-document consent wording, strict signature coverage, and server-side `evaluateSubmission` verification.
 - [Custom components](./custom-components.md): Bring your own design system (featuring a Mantine adapter), map hooks to controls, wire errors and accessibility attributes, and handle rows, signatures, and media.
 - [Backend evaluation, form rules, and agent loops](./backend-and-guards.md): Validate untrusted HTTP submissions, run standalone rule guards, pass external facts, and drive agent loops.

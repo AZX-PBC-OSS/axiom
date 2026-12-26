@@ -56,11 +56,16 @@ import type {
   FormHandle,
   FormWarning,
   HostAbortControllerResult,
+  HostAbortSignal,
   NaturalRowIdentity as ReactNaturalRowIdentity,
+  OptionBasis,
+  OptionPageState,
+  OptionRequest,
   PreOverrideDefaultBase as ReactPreOverrideDefaultBase,
   PreOverrideDefaultEvidence as ReactPreOverrideDefaultEvidence,
   SessionExplanation,
   SessionFormState,
+  SessionPublish,
   SubmissionRowIdentity as ReactSubmissionRowIdentity,
   TypedFormHandle,
   WarningFormState,
@@ -71,6 +76,8 @@ import type {
   ExplainFieldOptions as UmbrellaExplainFieldOptions,
   ExplainOptions as UmbrellaExplainOptions,
   NaturalRowIdentity as UmbrellaNaturalRowIdentity,
+  OptionPage as UmbrellaOptionPage,
+  OptionPageMeta as UmbrellaOptionPageMeta,
   PreOverrideDefaultBase as UmbrellaPreOverrideDefaultBase,
   PreOverrideDefaultEvidence as UmbrellaPreOverrideDefaultEvidence,
   SubmissionRowIdentity as UmbrellaSubmissionRowIdentity,
@@ -105,11 +112,15 @@ import type {
   ExplainOptions as RuntimeExplainOptions,
   FormState as RuntimeFormState,
   NaturalRowIdentity,
+  OptionPage as RuntimeOptionPage,
+  OptionPageMeta as RuntimeOptionPageMeta,
   PreOverrideDefaultBase as RuntimePreOverrideDefaultBase,
   PreOverrideDefaultEvidence as RuntimePreOverrideDefaultEvidence,
   RuleExplanation as RuntimeRuleExplanation,
   SubmissionRowIdentity,
   TimeslotValue,
+  Utf8DecodeOutcome,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type {
   ExplainFieldOptions as NarrowExplainFieldOptions,
@@ -238,6 +249,7 @@ const REACT_ROOT_EXPORTS = [
   'InvalidTimeslotClockProjectionError',
   'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
+  'createFixedOffsetTimeslotProjector',
   'deriveFormWarnings',
   'deriveIssueItems',
   'errorKey',
@@ -291,6 +303,7 @@ const REACT_ROOT_EXPORTS = [
   'useRevealCoordinator',
   'useSchema',
   'useSection',
+  'useSessionPublish',
   'useStep',
   'useTimeslotClockProjector',
   'useUnaddressedRowKeys',
@@ -867,6 +880,20 @@ describe('the react host door', () => {
     >();
   });
 
+  it('forwards the publish snapshot through ordinary and typed handles', () => {
+    expectTypeOf<FormHandle['getPublish']>().toEqualTypeOf<() => SessionPublish>();
+    expectTypeOf<FormHandle['subscribePublish']>().toEqualTypeOf<
+      (listener: () => void) => () => void
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['getPublish']>().toEqualTypeOf<
+      FormHandle['getPublish']
+    >();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['subscribePublish']>().toEqualTypeOf<
+      FormHandle['subscribePublish']
+    >();
+    expectTypeOf<ReturnType<typeof reactRoot.useSessionPublish>>().toEqualTypeOf<SessionPublish>();
+  });
+
   it('forwards the explanation option through ordinary and typed handles', () => {
     // A handle forwards the explanation opt-in without a second import: the third argument is
     // the runtime's own options type, and the typed handle keeps the handle's signature.
@@ -1276,6 +1303,57 @@ describe('the native host doors', () => {
     expect(
       unexpectedNames([...NATIVE_ROOT_EXPORTS, 'internalHelper'], NATIVE_ROOT_EXPORTS),
     ).toEqual(['internalHelper']);
+  });
+});
+
+describe('the option request and basis types', () => {
+  it('states required frozen context records and keeps abortSignal as an optional alias', () => {
+    expectTypeOf<Pick<OptionRequest, 'context'>>().toEqualTypeOf<{
+      readonly context: Readonly<Record<string, WireValue>>;
+    }>();
+    expectTypeOf<Pick<OptionBasis, 'context'>>().toEqualTypeOf<{
+      readonly context: Readonly<Record<string, WireValue>>;
+    }>();
+    expectTypeOf<OptionRequest['abortSignal']>().toEqualTypeOf<HostAbortSignal | undefined>();
+    expectTypeOf<OptionBasis['signature']>().toEqualTypeOf<string>();
+  });
+});
+
+describe('the UTF-8 decoder root type', () => {
+  it('exports the result union decodeUtf8Strict returns', () => {
+    expectTypeOf<Utf8DecodeOutcome>().toEqualTypeOf<
+      { readonly ok: true; readonly text: string } | { readonly ok: false; readonly offset: number }
+    >();
+    expectTypeOf<typeof runtimeRoot.decodeUtf8Strict>().toEqualTypeOf<
+      (bytes: Uint8Array) => Utf8DecodeOutcome
+    >();
+    expectTypeOf<
+      ReturnType<typeof runtimeRoot.decodeUtf8Strict>
+    >().toEqualTypeOf<Utf8DecodeOutcome>();
+  });
+});
+
+describe('the option page metadata type', () => {
+  it('is a canonical wire record shared by the runtime, umbrella and React surfaces', () => {
+    expectTypeOf<RuntimeOptionPageMeta>().toEqualTypeOf<Readonly<Record<string, WireValue>>>();
+    expectTypeOf<UmbrellaOptionPageMeta>().toEqualTypeOf<RuntimeOptionPageMeta>();
+    expectTypeOf<RuntimeOptionPage['meta']>().toEqualTypeOf<RuntimeOptionPageMeta | undefined>();
+    expectTypeOf<UmbrellaOptionPage['meta']>().toEqualTypeOf<RuntimeOptionPageMeta | undefined>();
+    expectTypeOf<OptionPageState['meta']>().toEqualTypeOf<RuntimeOptionPageMeta | undefined>();
+
+    const meta: RuntimeOptionPageMeta = {
+      eventZone: 'Europe/Paris',
+      nested: { days: [1, 2, { open: true }] },
+    };
+    expect(meta).toEqual({
+      eventZone: 'Europe/Paris',
+      nested: { days: [1, 2, { open: true }] },
+    });
+
+    const unknownValue: unknown = { payload: 1 };
+    // @ts-expect-error an OptionPageMeta carries canonical wire values, never an unknown payload
+    const refused: RuntimeOptionPageMeta = { payload: unknownValue };
+    expect(refused).toBeDefined();
   });
 });
 

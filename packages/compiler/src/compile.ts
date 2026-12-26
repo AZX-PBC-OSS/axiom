@@ -59,6 +59,7 @@ import { layoutShapeErrors } from './layout/shape.js';
 import { DATASET_DECLARATION_CHANNELS } from './schema/dataset-declaration.js';
 import { declarationWarnings } from './schema/declaration-warnings.js';
 import { compiledDocumentOnHide, declaredFieldList } from './schema/document.js';
+import { capabilityDiagnostics } from './schema/capabilities.js';
 import { isAcceptedInspection } from './schema/diagnostic.js';
 import type { Inspection } from './schema/diagnostic.js';
 import { inspectSchemaDocument } from './schema/validate.js';
@@ -95,6 +96,7 @@ import { inspectSchemaDocument } from './schema/validate.js';
  */
 
 export type {
+  CompileCapabilities,
   CompileFailure,
   CompileOptions,
   CompileResult,
@@ -132,6 +134,13 @@ function compileInspectedDocument(
       ],
       warnings: [],
     };
+  }
+  // A capability policy is a build configuration, so it refuses before any expression, message
+  // or layout work runs: a document that cannot ship under this policy has no reason to pay for
+  // language compilation, and the refusal names the declaration rather than a derived error.
+  const capabilityRefusals = capabilityDiagnostics(document, options.capabilities);
+  if (capabilityRefusals.length > 0) {
+    return { ok: false, diagnostics: capabilityRefusals, warnings: [] };
   }
   const declarations = declarationsOf(document, options.datasets ?? []);
   const declaredFieldPaths = fieldsByPath(declarations.fields ?? []);

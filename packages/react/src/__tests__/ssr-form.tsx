@@ -23,6 +23,7 @@ import {
   useMessage,
   useSchema,
   useSection,
+  useSessionPublish,
   useStep,
   useWatch,
   useWizard,
@@ -227,6 +228,7 @@ function Chrome(): ReactElement {
   const lineGate = useGate('g_line');
   const state = useFormState();
   const handle = useForm();
+  const publish = useSessionPublish();
   const tree = renderLayout({
     layout,
     fields,
@@ -265,6 +267,13 @@ function Chrome(): ReactElement {
         </dd>
         <dt>handle</dt>
         <dd data-handle={typeof handle.getState}>{typeof handle.exportSubmission}</dd>
+        <dt>publish</dt>
+        <dd
+          data-publish={publish.sequence}
+          data-publish-record-changed={String(publish.trace.recordChanged)}
+        >
+          {publish.sequence}
+        </dd>
         <dt>summary</dt>
         <dd data-summary={summary?.items.length ?? 0}>{summary?.kind ?? 'none'}</dd>
       </dl>

@@ -1,5 +1,5 @@
 import { permitsUserWrite } from '@azx-pbc/axiom-runtime';
-import type { FieldAccess, RowAddressing, WireValue } from '@azx-pbc/axiom-runtime';
+import type { EngineOutcome, FieldAccess, RowAddressing, WireValue } from '@azx-pbc/axiom-runtime';
 import type { SessionEngine } from '../session-engine.js';
 import { bindingKey } from './bindings.js';
 
@@ -102,7 +102,12 @@ function sameMutations(left: FieldArrayMutations, right: FieldArrayMutations): b
   );
 }
 
-/** The five structural operations one array binding is handed, with stable identities. */
+/**
+ * The structural operations one array binding is handed, with stable identities.
+ *
+ * Each operation has a throwing method and a non-throwing `try` sibling that returns the engine's
+ * outcome as data; both doors share the same guard, boundary parse and mutation path.
+ */
 export interface FieldArrayControls {
   readonly append: (value: WireValue) => void;
   readonly insert: (index: number, value: WireValue) => void;
@@ -111,6 +116,12 @@ export interface FieldArrayControls {
   readonly moveRow: (rowKey: string | number, toIndex: number) => void;
   /** React Hook Form's `replace`: the whole list in one write. */
   readonly replace: (values: readonly WireValue[]) => void;
+  readonly tryAppend: (value: WireValue) => EngineOutcome;
+  readonly tryInsert: (index: number, value: WireValue) => EngineOutcome;
+  readonly tryRemove: (rowKey: string | number) => EngineOutcome;
+  readonly tryMove: (fromIndex: number, toIndex: number) => EngineOutcome;
+  readonly tryMoveRow: (rowKey: string | number, toIndex: number) => EngineOutcome;
+  readonly tryReplace: (values: readonly WireValue[]) => EngineOutcome;
 }
 
 /**

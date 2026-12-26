@@ -51,6 +51,7 @@ export const SCHEMA_DIAGNOSTIC_CODES: readonly SchemaDiagnosticCode[] = [
   'PRIMARY_SELECTION',
   'LAYOUT_STRUCTURE',
   'OVERLAY_REFUSED',
+  'CAPABILITY_REFUSED',
   'EXPR_PARSE_ERROR',
   'TYPE_MISMATCH',
   'UNKNOWN_IDENTIFIER',
@@ -166,6 +167,11 @@ export const SCHEMA_DIAGNOSTIC_REPAIRS: Readonly<
     anchor: 'change the named overlay',
     repair:
       'Change the named overlay so it adds rather than removes or renames a published field, and states a domain that still admits every value the base already admitted.',
+  },
+  CAPABILITY_REFUSED: {
+    anchor: 'compile with a policy that admits it',
+    repair:
+      'Change the document to remove the refused capability, or compile with a policy that admits it.',
   },
   EXPR_PARSE_ERROR: {
     anchor: 'correct the expression',

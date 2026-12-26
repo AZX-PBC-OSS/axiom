@@ -21,8 +21,9 @@ import type { ArrayFieldIdsOf } from './typed.js';
  * its own key does not remount the row and the controls inside it.
  *
  * A structural call refuses by throwing the engine's own write error, exactly as a value write
- * does; `mutations` states which of them the container's committed access and enabled answer
- * permit, so a host can hide the ones it cannot offer.
+ * does, while its `try` sibling returns the same refusal as data; `mutations` states which of
+ * them the container's committed access and enabled answer permit, so a host can hide the ones
+ * it cannot offer.
  *
  * Two doors share this hook. The typed door takes the artifact `defineDocument` returns and
  * accepts only a declared array field, so a scalar or a row member is refused by the compiler;

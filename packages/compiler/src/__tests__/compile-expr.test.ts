@@ -757,6 +757,12 @@ describe('exactOptionalPropertyTypes input normalization', () => {
       producerVersion: undefined,
       datasets: undefined,
       allowRegex: undefined,
+      capabilities: {
+        primitives: undefined,
+        controls: undefined,
+        allowOptionSources: undefined,
+        allowDatasets: undefined,
+      },
     };
     const overlayOpts: CompileOverlayOptions = compileOpts;
     const envInput: DeclaredEnvironmentInput = {

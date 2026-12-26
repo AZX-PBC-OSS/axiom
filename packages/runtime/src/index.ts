@@ -119,6 +119,11 @@ export type {
   ParseRestrictedJsonResult,
   RestrictedJsonRefusal,
 } from './canonical/jcs.js';
+// The strict UTF-8 reader pairs with `utf8BytesOf` for a host that holds bytes and no
+// platform `TextDecoder`: it reads no host global and refuses ill-formed bytes with the
+// offset to point at, so a corrupt artifact is named, not silently replaced.
+export { decodeUtf8Strict } from './canonical/utf8.js';
+export type { Utf8DecodeOutcome } from './canonical/utf8.js';
 export * from './canonical/restricted-value.js';
 export * from './canonical/signature.js';
 // The wire boundary's readers, the one non-throwing shape guard a renderer needs to decide what
@@ -209,7 +214,13 @@ export {
   optionCodeValue,
   optionEligibility,
 } from './eval/options.js';
-export type { OptionDomains, OptionItem, OptionPage, OptionValue } from './eval/options.js';
+export type {
+  OptionDomains,
+  OptionItem,
+  OptionPage,
+  OptionPageMeta,
+  OptionValue,
+} from './eval/options.js';
 export { isE164PhoneNumber } from './expr/validation.js';
 // A supporting dataset arrives as text at every client that cannot run the compiler. The closed
 // contract's reader and type guard therefore ride the root entry, while the store that resolves
@@ -371,3 +382,15 @@ export type {
   Readiness,
   SubmissionVerdict,
 } from './eval/state/readiness.js';
+// The value-free readiness projection is a closed allowlist of the readiness answer a host logs
+// or returns across a trust boundary. It keeps structural identifiers, message keys, counts,
+// limits, bounds, outcomes and causes, and drops every record value, so a host maps a
+// `messageKey` to a generic sentence instead of hand-rolling a sanitizer that drifts when a
+// blocker arm is added.
+export { valueFreeReadiness } from './eval/state/value-free-readiness.js';
+export type {
+  ValueFreeBlocker,
+  ValueFreeReadiness,
+  ValueFreeSkippedCheck,
+  ValueFreeUndeterminedCheck,
+} from './eval/state/value-free-readiness.js';

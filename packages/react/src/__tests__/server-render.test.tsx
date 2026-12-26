@@ -128,6 +128,8 @@ describe('a server render with no DOM globals', () => {
     expect(html).toContain('data-step="w_one"');
     expect(html).toContain('data-gate="g_line"');
     expect(html).toContain('data-summary="2">error_summary</dd>');
+    // The publish snapshot is defined on the server: sequence 0 and the empty trace.
+    expect(html).toContain('data-publish="0" data-publish-record-changed="false"');
     // The values the record starts with are the values the string carries.
     expect(html).toContain('value="4"');
     expect(html).toContain('value="note"');
@@ -147,6 +149,7 @@ describe('a server render with no DOM globals', () => {
     const subscribeArray = vi.spyOn(storeModule.FormStore.prototype, 'subscribeArray');
     const subscribeForm = vi.spyOn(storeModule.FormStore.prototype, 'subscribeForm');
     const subscribeLayout = vi.spyOn(storeModule.FormStore.prototype, 'subscribeLayout');
+    const subscribePublish = vi.spyOn(storeModule.FormStore.prototype, 'subscribePublish');
     const observe = vi.spyOn(storeModule.FormStore.prototype, 'observePublishes');
     const mount = vi.spyOn(storeModule.FormStore.prototype, 'mount');
     const retain = vi.spyOn(storeModule.FormStore.prototype, 'retainOptions');
@@ -159,6 +162,7 @@ describe('a server render with no DOM globals', () => {
     expect(subscribeArray).not.toHaveBeenCalled();
     expect(subscribeForm).not.toHaveBeenCalled();
     expect(subscribeLayout).not.toHaveBeenCalled();
+    expect(subscribePublish).not.toHaveBeenCalled();
     expect(observe).not.toHaveBeenCalled();
     expect(mount).not.toHaveBeenCalled();
     expect(retain).not.toHaveBeenCalled();
