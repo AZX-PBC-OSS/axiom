@@ -142,18 +142,13 @@ Whenever you update `consent.statement` or any other consent copy, increment `sc
 
 ## 2. Mount with a fail-closed anonymous `AccessOverlay`
 
-Configure your anonymous `AccessOverlay` with `defaultAccess: 'hidden'` and explicitly allow `read_write` only on public fields. Because unlisted fields default to `hidden`, adding new internal staff fields in future schema updates will never accidentally expose them to unauthenticated users. The overlay default applies only while the runtime holds the overlay: once you flatten it into an `AccessEntry[]` for `evaluateSubmission`, the runtime resolves any reference the list omits to `read_only` (readable, not writable), so supply every declaration, including members nested inside records and arrays.
+Configure your anonymous `AccessOverlay` with `defaultAccess: 'hidden'` and explicitly allow `read_write` only on public fields. Because unlisted fields default to `hidden`, adding new internal staff fields in future schema updates will never accidentally expose them to unauthenticated users. The overlay default applies only while the runtime holds the overlay: once you flatten it into an `AccessEntry[]` for `evaluateSubmission`, the runtime resolves any reference the list omits to `read_only` (readable, not writable), so supply every declaration, including members nested inside records and arrays. `declaredFieldIds(compiled)` returns every declared field id at any depth in depth-first pre-order, so mapping it to `{ fieldId }` references covers the full inventory.
 
 Never include server-held internal field values in `initialValues` sent to the browser (`[ACCESS-7.1.2]`). Keep those values on your server and pass them through `authority.heldValues` during server-side evaluation.
 
 ```typescript
-import { projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
-import type {
-  AccessEntry,
-  AccessOverlay,
-  CompiledField,
-  CompiledSchema,
-} from '@azx-pbc/axiom-runtime';
+import { declaredFieldIds, projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, AccessOverlay, CompiledSchema } from '@azx-pbc/axiom-runtime';
 
 export const ANONYMOUS_CONSENT_OVERLAY: AccessOverlay = {
   accessVersion: 1,
@@ -167,34 +162,25 @@ export const ANONYMOUS_CONSENT_OVERLAY: AccessOverlay = {
 };
 
 /**
- * Every declared member, including members nested in records and arrays.
- *
- * `projectAccessEntries` answers only the references it is given, and the runtime resolves an
- * omitted reference to `read_only` (readable, not writable), so listing top-level declarations
- * alone would make nested members under `defaultAccess: 'hidden'` readable to anonymous users.
- */
-function declaredFieldRefs(fields: readonly CompiledField[]): readonly { fieldId: string }[] {
-  const refs: { fieldId: string }[] = [];
-  const visit = (declarations: readonly CompiledField[]): void => {
-    for (const declaration of declarations) {
-      refs.push({ fieldId: declaration.fieldId });
-      if (declaration.fields !== undefined) visit(declaration.fields);
-    }
-  };
-  visit(fields);
-  return refs;
-}
-
-/**
  * Resolves the anonymous overlay into the per-field `AccessEntry` list that
  * `evaluateSubmission` expects under `{ kind: 'access', entries, signatures }`.
+ *
+ * `projectAccessEntries` answers only the references it is given, and the runtime resolves an
+ * omitted reference to `read_only` (readable, not writable), so `declaredFieldIds(compiled)`
+ * supplies every declared member, including members nested in records and arrays, rather than
+ * top-level declarations alone, which would make nested members under `defaultAccess: 'hidden'`
+ * readable to anonymous users.
  */
 export function anonymousAccessEntries(
   compiled: CompiledSchema,
   overlay: AccessOverlay = ANONYMOUS_CONSENT_OVERLAY,
 ): readonly AccessEntry[] {
   const resolved = resolveOverlay(compiled.fields, overlay);
-  return projectAccessEntries(resolved, declaredFieldRefs(compiled.fields), new Set());
+  return projectAccessEntries(
+    resolved,
+    declaredFieldIds(compiled).map((fieldId) => ({ fieldId })),
+    new Set(),
+  );
 }
 ```
 
@@ -462,11 +448,15 @@ When the user submits, `handleSubmit` sends only the writable projection to your
 Omit `authority.overlay` and `authority.access` when passing `trust: { kind: 'access', entries }` so you do not trigger a duplicate access source error. The flattened entries supplied to `evaluateSubmission` must cover every nested declaration: any reference the list omits resolves to readable `read_only`, not to `defaultAccess: 'hidden'`. Store the submission only when `outcome === 'evaluated'`, `report.status === 'PASS'`, and `readiness.verdict === 'SUBMIT'`. The consent artifact above declares no `gate` rules, so `readiness.verdict` is the admission check to consult; it still folds the `required` fields and block-severity `validate` rules, and structural constraints (required fields, cardinality, scale, media limits, row count, invalid or unavailable options, and screen blockers) can hold it below `SUBMIT` independently. Among rule and gate outcomes, only `block`-severity ones can hold `readiness.verdict` below `SUBMIT` or move `report.status` from `PASS`; block-severity diagnostics such as `ENGINE_ERROR` and `STALE_DATA` affect `report.status` regardless of the owning rule's severity. If you add gates to a variant of this schema, a failing `warn`- or `info`-severity gate does not by itself change either report status or readiness, while `evaluateGate()` still reports the gate's verdict: an unoverridden gate deciding `FAIL` or `UNKNOWN` is `BLOCKED` regardless of severity unless a permissive read-only refusal applies (`onReadOnlyError: 'warn'` leaves an undecided non-hard gate `PASS`/`OPEN`; `'defer'` yields `DEFERRED`), accepted overrides yield `OVERRIDDEN`, and declared-fact blockers can force `BLOCKED` even when the gate itself is open. That `BLOCKED` is not itself a readiness refusal, so route it in your workflow. If the variant requires the primary gate to be `OPEN` before storage, check that verdict in addition to readiness and report status (or declare the gate with `severity: 'block'`).
 
 ```typescript
-import { evaluateSubmission, projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
+import {
+  declaredFieldIds,
+  evaluateSubmission,
+  projectAccessEntries,
+  resolveOverlay,
+} from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
   CapturedSignature,
-  CompiledField,
   CompiledSchema,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
@@ -490,18 +480,14 @@ export function acceptAnonymousConsent(params: {
   readonly recordDate: string;
 }): PublicConsentDecision {
   const resolved = resolveOverlay(params.serverArtifact.fields, params.overlay);
-  // Walk every declared member, including members nested in records and arrays: a reference the
+  // Every declared member, including members nested in records and arrays: a reference the
   // projection omits resolves to readable `read_only`, so top-level declarations alone would make
   // nested members under `defaultAccess: 'hidden'` readable.
-  const refs: { fieldId: string }[] = [];
-  const visit = (declarations: readonly CompiledField[]): void => {
-    for (const declaration of declarations) {
-      refs.push({ fieldId: declaration.fieldId });
-      if (declaration.fields !== undefined) visit(declaration.fields);
-    }
-  };
-  visit(params.serverArtifact.fields);
-  const entries = projectAccessEntries(resolved, refs, new Set());
+  const entries = projectAccessEntries(
+    resolved,
+    declaredFieldIds(params.serverArtifact).map((fieldId) => ({ fieldId })),
+    new Set(),
+  );
 
   const outcome = evaluateSubmission(
     params.serverArtifact,

@@ -150,10 +150,24 @@ export {
   wireDeclarationOfColumn,
   wireDeclarationOfDomain,
 } from './model/wire.js';
-// The host-side conversion from a nested context object to the flat dotted-key record the wire
-// reader expects. It sits beside the reader it feeds rather than on `./evaluate`: a host shapes
-// its context once, while a device that only evaluates receives a record already shaped.
-export { toContextRoots } from './model/context-roots.js';
+// The host-side declaration introspection and conversion from a nested context object to the flat
+// dotted-key record the wire reader expects. It sits beside the reader it feeds rather than on
+// `./evaluate`: a host shapes its context once, while a device that only evaluates receives a
+// record already shaped.
+export {
+  admitContextRoots,
+  declaredContextKeys,
+  declaredContextRoots,
+  toContextRoots,
+} from './model/context-roots.js';
+export type {
+  ContextRootsAdmission,
+  ContextRootsRefusal,
+  DeclaredContextRoot,
+} from './model/context-roots.js';
+// The flat field-id inventory a host builds reference lists from. `describeArtifact` stays on
+// `./describe` for callers that also need each field's path and enclosing arrays.
+export { declaredFieldIds } from './model/declared-fields.js';
 export type {
   ArtifactAdmission,
   BoundaryRefusal,

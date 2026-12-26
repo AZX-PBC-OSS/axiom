@@ -1,3 +1,4 @@
+import { declaredFieldIds } from '../../model/declared-fields.js';
 import { AxiomError } from '../../model/errors.js';
 import {
   readSubmissionInput,
@@ -105,7 +106,7 @@ export function admitSubmission(
     }
     // Every host-supplied reference names a declaration. A typo is otherwise inert: the
     // redaction list silently protects nothing, and a per-row entry narrows nothing.
-    const declared = declaredFieldIds(compiled);
+    const declared = new Set(declaredFieldIds(compiled));
     assertDeclaredRefs(parsed.redacted, paths.redacted, declared);
     assertDeclaredRefs(parsed.sessionWrites, paths.sessionWrites, declared);
     assertDeclaredRefs(parsed.access, paths.access, declared);
@@ -282,19 +283,6 @@ function readSubmissionDocument(
     rawRowManifest: undefined,
     paths: BODY_REFERENCE_PATHS,
   };
-}
-
-/** Every field id the artifact declares, at any nesting depth. */
-function declaredFieldIds(compiled: CompiledSchema): ReadonlySet<string> {
-  const declared = new Set<string>();
-  const walk = (fields: CompiledSchema['fields']): void => {
-    for (const field of fields) {
-      declared.add(field.fieldId);
-      if (field.fields !== undefined) walk(field.fields);
-    }
-  };
-  walk(compiled.fields);
-  return declared;
 }
 
 /** Refuses a host-supplied reference that names no declaration, at the caller's own path. */

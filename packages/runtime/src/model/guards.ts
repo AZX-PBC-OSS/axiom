@@ -28,10 +28,7 @@ export function isUnknownArray(value: unknown): value is readonly unknown[] {
  *
  * Read through the own property descriptor so getters and proxy `get` traps are never invoked.
  */
-export function ownDataValue(
-  value: Readonly<Record<string, unknown>> | readonly unknown[],
-  name: string,
-): unknown {
+export function ownDataValue(value: object, name: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(value, name);
   if (descriptor === undefined || descriptor.get !== undefined || descriptor.set !== undefined) {
     return undefined;
