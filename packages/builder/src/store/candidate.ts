@@ -119,6 +119,7 @@ function hardRefusal(diagnostic: SchemaDiagnostic): AuthoringRefusal | undefined
     case 'COST_BUDGET_EXCEEDED':
     case 'TABLE_NOT_DECLARED':
     case 'OVERLAY_REFUSED':
+    case 'CAPABILITY_REFUSED':
     case 'INVALID_CONSTANT_EXPRESSION':
       return undefined;
     default:

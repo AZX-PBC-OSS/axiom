@@ -7,6 +7,7 @@ import type {
   FormState,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
+import { restrictedCanonicalizations } from '@azx-pbc/axiom-runtime/testing';
 import { describe, expect, it } from 'vitest';
 import { FormStore } from '../form-store.js';
 import type { PreviewEngine, PreviewFormSource, PreviewFormState } from '../preview.js';
@@ -131,6 +132,7 @@ const UNMATCHED: OptionBasis = Object.freeze({
   rowKey: 'r0',
   sourceId: 's_row_choice',
   dependsOn: {},
+  context: {},
   readable: true,
   signature: 'nothing derives this',
 });
@@ -230,7 +232,13 @@ describe('option-basis matching over an array', () => {
     const counted = countingRows(engine.getFormState());
     const facts = fieldFacts(ADVANCED_SCHEMA.fields);
 
-    const matcher = formBasisMatcher(facts, ADVANCED_SCHEMA.schemaId, counted.form, undefined);
+    const matcher = formBasisMatcher(
+      facts,
+      ADVANCED_SCHEMA.schemaId,
+      counted.form,
+      undefined,
+      undefined,
+    );
     // A matcher a commit retained and never asked about pays no pass over the declarations.
     expect(counted.counts.fields()).toBe(0);
 
@@ -246,7 +254,13 @@ describe('option-basis matching over an array', () => {
       const engine = createEngine(ADVANCED_SCHEMA, { input: { values, access: ADVANCED_ACCESS } });
       const counted = countingRows(engine.getFormState());
       const facts = fieldFacts(ADVANCED_SCHEMA.fields);
-      const matcher = formBasisMatcher(facts, ADVANCED_SCHEMA.schemaId, counted.form, undefined);
+      const matcher = formBasisMatcher(
+        facts,
+        ADVANCED_SCHEMA.schemaId,
+        counted.form,
+        undefined,
+        undefined,
+      );
 
       // The expected basis is the one a live session states for the same row, so a matching
       // answer here is the real outcome rather than a stand-in signature.
@@ -281,6 +295,52 @@ describe('option-basis matching over an array', () => {
       expect(counted.counts.fields()).toBe(declaredCount(ADVANCED_SCHEMA.fields));
     },
   );
+
+  it('canonicalises the session context once across a matcher testing many entries', () => {
+    const schema: CompiledSchema = {
+      ...ADVANCED_SCHEMA,
+      schemaId: 'react_option_context_matcher',
+      context: {
+        roots: [
+          { path: 'region', primitive: 'string' },
+          { path: 'grants', primitive: 'array', items: { primitive: 'string' } },
+        ],
+      },
+    };
+    const engine = createEngine(schema, {
+      input: { values: ADVANCED_VALUES, access: ADVANCED_ACCESS },
+    });
+    const facts = fieldFacts(schema.fields);
+    const store = new FormStore(
+      {
+        compiled: schema,
+        initialValues: ADVANCED_VALUES,
+        access: ADVANCED_ACCESS,
+        context: { region: 'north', grants: ['billing'] },
+      },
+      'test',
+    );
+    const basis = store.optionBasis('f_slot');
+    const form = engine.getFormState();
+    const entries = Array.from(
+      { length: 16 },
+      (_, index): OptionEntryBasis => ({
+        key: `f_slot@${String(index)}`,
+        fieldId: 'f_slot',
+        basis,
+      }),
+    );
+
+    const before = restrictedCanonicalizations();
+    const matcher = formBasisMatcher(facts, schema.schemaId, form, undefined, {
+      region: 'north',
+      grants: ['billing'],
+    });
+    const afterConstruction = restrictedCanonicalizations();
+    expect(afterConstruction - before).toBe(1);
+    expect(entries.map((entry) => matcher(entry))).toEqual(entries.map(() => true));
+    expect(restrictedCanonicalizations() - before).toBe(1);
+  });
 });
 
 describe('snapshot row lookup semantics', () => {

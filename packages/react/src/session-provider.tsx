@@ -160,8 +160,8 @@ export interface SessionProps {
   /**
    * The host loaders an `optionSource` names, by `sourceId`. A loader is host code acting for
    * the current principal: the engine keys the request by the source, the declared
-   * dependencies, the row identity, the record date and the access version, and the API that
-   * answers must return only the options this principal may select.
+   * dependencies, the session context roots, row identity, record date and access version, and the
+   * API that answers must return only the options this principal may select.
    *
    * Read when the session opens, like the artifact and the starting record: a page list
    * belongs to the session that started it.

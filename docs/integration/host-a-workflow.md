@@ -337,7 +337,7 @@ Other restricted states behave distinctly: `read_only` displays the value; `mask
 
 ## Searchable catalogs and pinned reference data
 
-For large, searchable catalogs (such as products, facilities, or taxonomy codes), declare `optionSource: { "kind": "host", "sourceId": "..." }` on a `combobox` field. Your registered loader receives the user's search `query` along with the source ID, field ID, row key, declared `dependsOn` values, pagination cursor, page size, and abort signal. The query is trimmed and capped at 200 code points, and it never enters field values, rules, reports, or submissions. A host-sourced `select` keeps standard paginated dropdown behavior, while `combobox` enables live search. On React, pass a `defer` timer (such as `browserDefer` from `@azx-pbc/axiom-web`) to `FormProvider`; searching without a `defer` port fails before calling the loader.
+For large, searchable catalogs (such as products, facilities, or taxonomy codes), declare `optionSource: { "kind": "host", "sourceId": "..." }` on a `combobox` field. Your registered loader receives the user's search `query` along with the source ID, field ID, row key, declared `dependsOn` values, the session context roots (`request.context`), pagination cursor, page size, and cancellation signal. Read `request.signal` as the cancellation channel and `request.signal.abortSignal` when the platform provides a real `AbortSignal`; the top-level `abortSignal` field is a deprecated alias of `request.signal.abortSignal` kept for one release. A provider `context` change reloads pages keyed by that context, and an equal context does not. The query is trimmed and capped at 200 code points, and it never enters field values, rules, reports, or submissions. A host-sourced `select` keeps standard paginated dropdown behavior, while `combobox` enables live search. On React, pass a `defer` timer (such as `browserDefer` from `@azx-pbc/axiom-web`) to `FormProvider`; searching without a `defer` port fails before calling the loader.
 
 Your loader owns the option labels as host copy. Because an unknown `labelKey` falls back to displaying its own string directly, managed catalogs do not need to bundle hundreds of static entries inside the schema's `messages` map.
 
@@ -346,6 +346,46 @@ Fuzzy matching and ranking also live inside your option loader. Expr intentional
 Use digest-pinned reference datasets (queried with `in_set`, `lookup`, and `decide_keys` via `LookupPort`) whenever rule outcomes must be deterministically auditable and verifiable offline (see [offline-artifacts.md](./offline-artifacts.md)). Use a host catalog when options come from a live searchable service.
 
 Tests and examples: `packages/react/src/__tests__/option-search.test.tsx`, `packages/web/src/__tests__/search-combobox.test.tsx`, `examples/web/e2e/catalog.spec.ts` (`?fixture=catalog` in the Web example over a 500-entry catalog), `test/runtime/dataset-expressions.test.ts`, and `packages/runtime/src/__tests__/lookup.test.ts`.
+
+## Observing committed publishes outside render
+
+`FormProvider.onPublish` reports each committed-state publish to the provider's callback. A host that holds a `FormHandle` outside React can observe the same channel through `handle.subscribePublish(listener)` and read the latest snapshot from `handle.getPublish()`, while a component can call `useSessionPublish()` for that snapshot. The sequence starts at 0 before the first publish and increases once per publish, `trace.recordChanged` separates record edits from blur, reconfigure, and option-page publishes, and summary-only notifications from `publishForm()` never advance the sequence or notify publish subscribers.
+
+The snapshot is identity-stable between publishes and frozen, so it works directly as a `useSyncExternalStore` snapshot. This host store bridges the handle channel into an external store and releases the handle subscription when the session ends:
+
+```typescript
+import { useSyncExternalStore } from 'react';
+import type { FormHandle, SessionPublish } from '@azx-pbc/axiom-react';
+
+export interface HostPublishStore {
+  readonly getPublish: () => SessionPublish;
+  readonly subscribePublish: (listener: () => void) => () => void;
+  readonly release: () => void;
+}
+
+/** Bridges one form handle's publish channel into an external store for host UI. */
+export function createHostPublishStore(handle: FormHandle): HostPublishStore {
+  const listeners = new Set<() => void>();
+  const release = handle.subscribePublish(() => {
+    for (const listener of [...listeners]) listener();
+  });
+  return {
+    getPublish: () => handle.getPublish(),
+    subscribePublish: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    release,
+  };
+}
+
+/** Reads the form's last committed publish snapshot through React's external store contract. */
+export function useHostPublish(store: HostPublishStore): SessionPublish {
+  return useSyncExternalStore(store.subscribePublish, store.getPublish, store.getPublish);
+}
+```
 
 ## The requirement inventory
 

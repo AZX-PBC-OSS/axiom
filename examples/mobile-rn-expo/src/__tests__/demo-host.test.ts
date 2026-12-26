@@ -95,6 +95,7 @@ describe('the delivery states option loader', () => {
     sourceId: 'us_states',
     fieldId: 'f_state',
     dependsOn: {},
+    context: {},
     query,
     cursor: null,
     pageSize: 50,

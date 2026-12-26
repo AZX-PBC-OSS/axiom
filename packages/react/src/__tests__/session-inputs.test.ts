@@ -1,6 +1,6 @@
 import type { ContextRoot, EngineOperation, WireValue } from '@azx-pbc/axiom-runtime';
 import { describe, expect, it } from 'vitest';
-import { foldCommittedInputs } from '../store/inputs.js';
+import { foldCommittedInputs, optionContextOf } from '../store/inputs.js';
 import type { CommittedInputChange, SessionInputs } from '../store/inputs.js';
 
 /**
@@ -159,6 +159,23 @@ describe('a committed batch that names no evaluation input', () => {
 
   it('states the unchanged arm for an empty batch', () => {
     expect(fold([])).toEqual({ kind: 'unchanged' });
+  });
+});
+
+describe('option request context', () => {
+  it('refuses a non-wire context envelope without invoking its accessors', () => {
+    let reads = 0;
+    const context = {};
+    Object.defineProperty(context, 'region', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return 'north';
+      },
+    });
+
+    expect(() => optionContextOf(context)).toThrow(/accessor/u);
+    expect(reads).toBe(0);
   });
 });
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createCancellationPort } from '@azx-pbc/axiom-runtime';
+import {
+  canonicalizeRestricted,
+  createCancellationPort,
+  parseRestrictedJson,
+} from '@azx-pbc/axiom-runtime';
 import type {
   CancellationPort,
   CancellationSignal,
@@ -59,6 +63,7 @@ describe('pagination over a 30k-row source', () => {
         fieldId: 'f_choice',
         sourceId: 's_choice',
         dependsOn: {},
+        context: {},
         readable: true,
         signature: 'basis-1',
       },
@@ -107,6 +112,7 @@ describe('search timer configuration', () => {
       fieldId: 'f_choice',
       sourceId: 's_choice',
       dependsOn: {},
+      context: {},
       readable,
       signature,
     });
@@ -142,6 +148,7 @@ describe('option source configuration', () => {
         fieldId: 'f_choice',
         sourceId: 's_choice',
         dependsOn: {},
+        context: {},
         readable: true,
         signature: 'basis',
       },
@@ -195,6 +202,7 @@ describe('option list snapshots', () => {
       fieldId: 'f_choice',
       sourceId: 's_choice',
       dependsOn: {},
+      context: {},
       readable: true,
       signature: 'sig',
     };
@@ -227,6 +235,7 @@ describe('staleness', () => {
       fieldId: 'f_choice',
       sourceId: 's_choice',
       dependsOn: {},
+      context: {},
       readable: true,
       signature,
     });
@@ -264,6 +273,7 @@ describe('staleness', () => {
       fieldId: 'f_choice',
       sourceId: 's_choice',
       dependsOn: {},
+      context: {},
       readable: true,
       signature,
     });
@@ -314,6 +324,7 @@ describe('staleness', () => {
           fieldId: 'f_choice',
           sourceId: 's_choice',
           dependsOn: {},
+          context: {},
           readable: true,
           signature: 'one',
         },
@@ -339,12 +350,13 @@ describe('page metadata', () => {
     fieldId: 'f_choice',
     sourceId: 's_choice',
     dependsOn: {},
+    context: {},
     readable: true,
     signature: 'basis',
   };
 
   it('surfaces metadata in an immutable, identity-stable private copy', async () => {
-    const hostMeta: Record<string, unknown> = { eventZone: 'America/New_York', dayCount: 7 };
+    const hostMeta: Record<string, WireValue> = { eventZone: 'America/New_York', dayCount: 7 };
     const pages = new OptionPages(
       {
         s_choice: () =>
@@ -374,7 +386,7 @@ describe('page metadata', () => {
   });
 
   it('accepts a metadata record with no prototype', async () => {
-    const hostMeta: Record<string, unknown> = { eventZone: 'America/New_York' };
+    const hostMeta: Record<string, WireValue> = { eventZone: 'America/New_York' };
     Object.setPrototypeOf(hostMeta, null);
     const pages = new OptionPages(
       {
@@ -392,6 +404,51 @@ describe('page metadata', () => {
 
     expect(pages.stateOf('f_choice').error).toBeUndefined();
     expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+  });
+
+  it('deep-copies and freezes nested wire metadata and round-trips canonical JSON', async () => {
+    const hostDays = [1, 2];
+    const hostNested = { open: true };
+    const hostMeta: Record<string, WireValue> = {
+      eventZone: 'America/New_York',
+      days: hostDays,
+      nested: hostNested,
+    };
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: 'a', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: hostMeta,
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    const meta = pages.stateOf('f_choice').meta;
+    expect(meta).toEqual({
+      eventZone: 'America/New_York',
+      days: [1, 2],
+      nested: { open: true },
+    });
+    expect(Object.isFrozen(meta)).toBe(true);
+    expect(Object.isFrozen(meta?.['days'])).toBe(true);
+    expect(Object.isFrozen(meta?.['nested'])).toBe(true);
+
+    hostDays.push(3);
+    hostNested.open = false;
+    hostMeta['eventZone'] = 'Europe/Paris';
+    expect(pages.stateOf('f_choice').meta).toEqual({
+      eventZone: 'America/New_York',
+      days: [1, 2],
+      nested: { open: true },
+    });
+
+    const canonical = canonicalizeRestricted(meta);
+    expect(parseRestrictedJson(canonical)).toEqual(meta);
   });
 
   it('answers a page that omits metadata with none, not an error', async () => {
@@ -661,26 +718,45 @@ describe('page metadata', () => {
     pages.controls('f_choice').loadMore();
     await settle();
 
-    expect(pages.stateOf('f_choice').error?.message).toMatch(/`meta` as a record/u);
+    expect(pages.stateOf('f_choice').error?.message).toBe(
+      'an option page states `meta` as a record of wire values when it states it',
+    );
     expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['first']);
     expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
     expect(pages.stateOf('f_choice').hasMore).toBe(false);
   });
 
-  it.each([
-    ['an array', ['unexpected']],
-    ['a primitive', 'unexpected'],
-    ['a non-plain object', new Map([['eventZone', 'America/New_York']])],
-  ] as const)(
-    'refuses a page whose metadata is %s instead of accepting it',
-    async (_shape, badMeta) => {
+  const NON_WIRE_META: readonly (readonly [string, () => unknown])[] = [
+    ['an array', () => ['unexpected']],
+    ['a primitive', () => 'unexpected'],
+    ['a non-plain object', () => new Map([['eventZone', 'America/New_York']])],
+    ['a Date', () => new Date(0)],
+    ['a function', () => () => 'unexpected'],
+    ['NaN', () => ({ dayCount: Number.NaN })],
+    ['negative zero', () => ({ offset: -0 })],
+    ['an out-of-range number', () => ({ dayCount: Number.MAX_SAFE_INTEGER + 1 })],
+    ['a custom prototype', () => Object.create({ inherited: true })],
+    ['a sparse array', () => ({ days: Array(1) })],
+    [
+      'a cycle',
+      () => {
+        const cyclic: Record<string, unknown> = {};
+        cyclic['self'] = cyclic;
+        return cyclic;
+      },
+    ],
+  ];
+
+  it.each(NON_WIRE_META)(
+    'refuses a page whose metadata is %s with the wire-record detail',
+    async (_shape, buildMeta) => {
       const pages = new OptionPages(
         {
           s_choice: () =>
             Promise.resolve({
               items: [{ value: 'a', labelKey: 'option.a' }],
               nextCursor: null,
-              meta: badMeta,
+              meta: buildMeta(),
             } as unknown as OptionPage),
         },
         createCancellationPort,
@@ -688,13 +764,160 @@ describe('page metadata', () => {
       pages.ensure('f_choice', basis, 50);
       await settle();
 
-      expect(pages.stateOf('f_choice').error?.message).toMatch(/`meta` as a record/u);
+      expect(pages.stateOf('f_choice').error?.message).toBe(
+        'an option page states `meta` as a record of wire values when it states it',
+      );
       expect(pages.stateOf('f_choice').items).toEqual([]);
       expect(pages.stateOf('f_choice').resolved).toBe(false);
       expect(pages.stateOf('f_choice').meta).toBeUndefined();
       expect(pages.stateOf('f_choice').loading).toBe(false);
     },
   );
+
+  it('refuses an own accessor in metadata without invoking its getter', async () => {
+    let invoked = false;
+    const badMeta: Record<string, unknown> = {};
+    Object.defineProperty(badMeta, 'eventZone', {
+      enumerable: true,
+      get: () => {
+        invoked = true;
+        return 'America/New_York';
+      },
+    });
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: 'a', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: badMeta,
+          } as unknown as OptionPage),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(invoked).toBe(false);
+    expect(pages.stateOf('f_choice').error?.message).toBe(
+      'an option page states `meta` as a record of wire values when it states it',
+    );
+    expect(pages.stateOf('f_choice').items).toEqual([]);
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+  });
+});
+
+describe('page size boundary', () => {
+  const basis: Parameters<OptionPages['ensure']>[1] = {
+    fieldId: 'f_choice',
+    sourceId: 's_choice',
+    dependsOn: {},
+    context: {},
+    readable: true,
+    signature: 'page-size-basis',
+  };
+
+  function items(count: number): readonly OptionItem[] {
+    return Array.from({ length: count }, (_, index) => ({
+      value: `option-${String(index)}`,
+      labelKey: 'option.a',
+    }));
+  }
+
+  it('accepts a page carrying exactly the requested page size', async () => {
+    const pages = new OptionPages(
+      {
+        s_choice: () => Promise.resolve({ items: items(2), nextCursor: null }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 2);
+    await settle();
+
+    expect(pages.stateOf('f_choice').error).toBeUndefined();
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual([
+      'option-0',
+      'option-1',
+    ]);
+    expect(pages.stateOf('f_choice').resolved).toBe(true);
+  });
+
+  it('refuses a page carrying one more item than the requested page size and commits nothing', async () => {
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({ items: items(3), nextCursor: 'next', meta: { zone: 'UTC' } }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 2);
+    await settle();
+
+    const state = pages.stateOf('f_choice');
+    expect(state.error?.message).toBe(
+      'an option page carries more items than the requested page size of 2',
+    );
+    expect(state.error?.message).toContain('2');
+    expect(state.items).toEqual([]);
+    expect(state.offered).toEqual([]);
+    expect(state.resolved).toBe(false);
+    expect(state.hasMore).toBe(false);
+    expect(state.cursor).toBeNull();
+    expect(state.meta).toBeUndefined();
+    expect(state.loading).toBe(false);
+    expect(pages.domains().has('f_choice')).toBe(false);
+  });
+
+  it('reports the page size refusal before validating a malformed item in an oversized page', async () => {
+    const malformed = { labelKey: 'option.a' } as unknown as OptionItem;
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [...items(2), malformed],
+            nextCursor: 'next',
+            meta: { zone: 'UTC' },
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 2);
+    await settle();
+
+    const state = pages.stateOf('f_choice');
+    expect(state.error?.message).toBe(
+      'an option page carries more items than the requested page size of 2',
+    );
+    expect(state.items).toEqual([]);
+    expect(state.offered).toEqual([]);
+    expect(state.loading).toBe(false);
+    expect(state.resolved).toBe(false);
+    expect(state.meta).toBeUndefined();
+  });
+
+  it('reloads from the first page when the requested page size changes', async () => {
+    const requests: OptionRequest[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: (request) => {
+          requests.push(request);
+          return Promise.resolve({ items: items(1), nextCursor: null });
+        },
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 2);
+    await settle();
+    expect(requests).toHaveLength(1);
+
+    pages.ensure('f_choice', basis, 3);
+    await settle();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.pageSize).toBe(3);
+    expect(requests[1]?.cursor).toBeNull();
+    expect(pages.stateOf('f_choice').error).toBeUndefined();
+  });
 });
 
 describe('load failures', () => {
@@ -702,6 +925,7 @@ describe('load failures', () => {
     fieldId: 'f_choice',
     sourceId: 's_choice',
     dependsOn: {},
+    context: {},
     readable: true,
     signature: 'basis',
   };
@@ -1046,6 +1270,7 @@ describe('OptionRequest.abortSignal', () => {
     fieldId: 'f_choice',
     sourceId: 's_choice',
     dependsOn: {},
+    context: {},
     readable: true,
     signature: 'abort-basis',
   };
@@ -1147,6 +1372,8 @@ describe('OptionRequest.abortSignal', () => {
     expect(first).toBeDefined();
     expect(first?.abortSignal).toBeUndefined();
     expect(first !== undefined && 'abortSignal' in first).toBe(false);
+    expect(first?.signal.abortSignal).toBeUndefined();
+    expect(first !== undefined && 'abortSignal' in first.signal).toBe(false);
     expect(first?.signal.aborted).toBe(false);
 
     pages.unmount();

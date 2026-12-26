@@ -190,7 +190,16 @@ const checks = [
     gzip: true,
     limit: '110 kB',
   },
-  { name: 'axiom-root', path: 'packages/axiom/dist/index.js', gzip: true, limit: '215 kB' },
+  {
+    name: 'axiom-root',
+    path: 'packages/axiom/dist/index.js',
+    gzip: true,
+    // Measured at 216.96 kB gzip with the fixed-offset timeslot projector on the React root,
+    // which the umbrella re-exports. The strict UTF-8 decoder ticket raised the ceiling to
+    // 216 kB at 215.26 kB measured; about 726 B of the growth beyond that predates the
+    // fixed-offset helper, from earlier tickets in the same batch. The ceiling is 217.5 kB.
+    limit: '217.5 kB',
+  },
   {
     name: 'native-root',
     path: 'packages/native/dist/index.js',

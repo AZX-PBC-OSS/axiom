@@ -64,6 +64,7 @@ export type {
 } from './store/reveal-coordinator.js';
 export {
   InvalidTimeslotClockProjectionError,
+  createFixedOffsetTimeslotProjector,
   formatTimeslotClockMinutes,
   useTimeslotClockProjector,
   usesTimeslotHour12,
@@ -75,6 +76,7 @@ export type {
   ValidatedTimeslotClockProjection,
 } from './timeslot-clock.js';
 export { useClaimVerdictAnnouncement } from './useClaimVerdictAnnouncement.js';
+export { useSessionPublish } from './useSessionPublish.js';
 export { useWarnings } from './useWarnings.js';
 export { deriveFormWarnings } from './store/warnings.js';
 export type {
@@ -213,6 +215,7 @@ export type {
   FormSummary,
   Proposal,
   PublishTrace,
+  SessionPublish,
   SubmitOptions,
   WriteProposal,
 } from './form-store.js';

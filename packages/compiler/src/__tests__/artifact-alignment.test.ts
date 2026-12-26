@@ -9,6 +9,7 @@ import {
   canonicalizeRestricted,
   CONTROLS,
   evaluate,
+  PRIMITIVES,
 } from '@azx-pbc/axiom-runtime';
 import { artifactOnlyMemberNames } from '../compile/artifact-members.js';
 import { documentField } from '../schema/validate.js';
@@ -511,6 +512,10 @@ describe('the artifact contract and the metaschema', () => {
     expect([...new Set(Object.values(CONTROLS_BY_PRIMITIVE).flat())].sort()).toEqual(
       [...CONTROLS].sort(),
     );
+  });
+
+  it('keys the control matrix by exactly the runtime primitive inventory', () => {
+    expect(Object.keys(CONTROLS_BY_PRIMITIVE).sort()).toEqual([...PRIMITIVES].sort());
   });
 
   it.each(['schema.rich.json', 'schema.ranking.json'])(

@@ -1,6 +1,7 @@
 import { AxiomError, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
+  ContextRoot,
   EngineOperation,
   EngineOutcome,
   FieldRef,
@@ -16,7 +17,8 @@ import { fieldFactsOf } from './fields.js';
 import type { FieldFacts } from './fields.js';
 import { createFormStateIndex } from './form-state-index.js';
 import type { FormStateIndex } from './form-state-index.js';
-import type { SessionInputs } from './inputs.js';
+import { foldCommittedInputs, optionContextDerivationOf } from './inputs.js';
+import type { OptionContextDerivation, SessionInputs } from './inputs.js';
 import { optionPageKey } from './option-pages.js';
 import type { OptionBasis, OptionEntryBasis, OptionPages } from './option-pages.js';
 
@@ -40,6 +42,7 @@ interface FilteredProposalBacking {
 export interface OptionLifecycleHost {
   readonly schemaId: string;
   readonly facts: ReadonlyMap<string, FieldFacts>;
+  readonly contextRoots: readonly ContextRoot[] | undefined;
   readonly optionPages: OptionPages;
   readonly openEngine: (
     inputs: SessionInputs,
@@ -92,7 +95,7 @@ export interface OptionLifecycle {
   sourceId(fieldId: string, rowKey?: string | number): string;
   /** The bindings whose changes re-key one host option list. */
   dependencyRefs(fieldId: string, rowKey?: string | number): readonly FieldRef[];
-  /** Registers a listener for session-wide option-basis changes (`recordDate`, `accessVersion`). */
+  /** Registers for the basis members published here; context moves wake through page reconciliation. */
   subscribeBasis(listener: () => void): () => void;
   /** Notifies basis listeners when `recordDate` or `accessVersion` moved since the last publish. */
   publishBasis(recordDate: string | undefined, accessVersion: number): void;
@@ -148,18 +151,6 @@ function sameDomainEntries(
     if (left.get(key) !== items) return false;
   }
   return true;
-}
-
-/** Resolves the effective `recordDate` after applying `operations` on top of `current`. */
-function recordDateAfter(
-  current: string | undefined,
-  operations: readonly EngineOperation[],
-): string | undefined {
-  let recordDate = current;
-  for (const operation of operations) {
-    if (operation.kind === 'env') recordDate = operation.env.recordDate;
-  }
-  return recordDate;
 }
 
 /**
@@ -218,6 +209,7 @@ function buildOptionBasis(
   fieldId: string,
   rowKey: string | number | undefined,
   sourceId: string,
+  context: OptionContextDerivation,
   recordDate: string | undefined,
   accessVersion: number,
   readValue: (ref: FieldRef) => ValueState,
@@ -245,12 +237,14 @@ function buildOptionBasis(
     String(accessVersion),
     readable ? '1' : '0',
     dependencies,
+    context.canonicalText,
   ].join('\u0000');
   return {
     fieldId,
     ...(rowKey === undefined ? {} : { rowKey }),
     sourceId,
     dependsOn: Object.freeze(dependsOn),
+    context: context.context,
     readable,
     signature,
   };
@@ -273,6 +267,7 @@ function optionBasisFor(
     fieldId,
     rowKey,
     source.sourceId,
+    optionContextDerivationOf(inputs.context),
     inputs.env.recordDate,
     engine.lastPass().accessVersion,
     (ref) => engine.getField(ref.fieldId, ref.rowKey).value,
@@ -292,6 +287,7 @@ function optionBasisFromForm(
   schemaId: string,
   index: FormStateIndex,
   recordDate: string | undefined,
+  context: OptionContextDerivation,
   accessVersion: number,
   fieldId: string,
   rowKey?: string | number,
@@ -310,6 +306,7 @@ function optionBasisFromForm(
     fieldId,
     rowKey,
     source.sourceId,
+    context,
     recordDate,
     accessVersion,
     (ref) => {
@@ -335,15 +332,18 @@ export function formBasisMatcher(
   schemaId: string,
   form: SessionFormState,
   recordDate: string | undefined,
+  rawContext: Readonly<Record<string, unknown>> | undefined,
 ): (entry: OptionEntryBasis) => boolean {
   const index = createFormStateIndex(form);
   const accessVersion = form.report.accessVersion;
+  const context = optionContextDerivationOf(rawContext);
   return (entry: OptionEntryBasis): boolean => {
     const current = optionBasisFromForm(
       facts,
       schemaId,
       index,
       recordDate,
+      context,
       accessVersion,
       entry.fieldId,
       entry.rowKey,
@@ -363,12 +363,18 @@ export function basisMatcherFor(
   engine: SessionEngine,
   inputs: SessionInputs,
 ): (entry: OptionEntryBasis) => boolean {
-  return formBasisMatcher(facts, schemaId, engine.getFormState(), inputs.env.recordDate);
+  return formBasisMatcher(
+    facts,
+    schemaId,
+    engine.getFormState(),
+    inputs.env.recordDate,
+    inputs.context,
+  );
 }
 
 /** Creates the session-scoped option-lifecycle coordinator owned by `FormStore`. */
 export function createOptionLifecycle(host: OptionLifecycleHost): OptionLifecycle {
-  const { facts, schemaId, optionPages, openEngine } = host;
+  const { facts, schemaId, contextRoots, optionPages, openEngine } = host;
   let optionDomains: OptionDomains | undefined;
   let pendingOptionNotify = false;
   const filteredProposalBackings = new WeakMap<SessionCandidate, FilteredProposalBacking>();
@@ -504,10 +510,22 @@ export function createOptionLifecycle(host: OptionLifecycleHost): OptionLifecycl
       const initial = engine.propose(operations);
       if (initial.outcome === 'refused') return initial;
       if (optionDomains === undefined) return initial;
-      const candidateRecordDate = recordDateAfter(inputs.env.recordDate, operations);
+      const folded = foldCommittedInputs({
+        inputs,
+        operations,
+        contextRoots,
+        accessVersion: initial.candidate.form.report.accessVersion,
+      });
+      const candidateInputs = folded.kind === 'changed' ? folded.inputs : inputs;
       const filtered = normalizeOptionDomains(
         optionPages.domainsFor(
-          formBasisMatcher(facts, schemaId, initial.candidate.form, candidateRecordDate),
+          formBasisMatcher(
+            facts,
+            schemaId,
+            initial.candidate.form,
+            candidateInputs.env.recordDate,
+            candidateInputs.context,
+          ),
         ),
       );
       if (sameDomainEntries(optionDomains, filtered)) return initial;

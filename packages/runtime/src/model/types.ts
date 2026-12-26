@@ -275,25 +275,33 @@ export type { Tier };
 /** Field access states, `spec/semantics/access-v1.md`. */
 export type FieldAccess = 'read_write' | 'read_only' | 'write_only' | 'masked' | 'hidden';
 
-/** The seventeen wire primitives, `spec/semantics/model-v1.md` section 2. */
-export type Primitive =
-  | 'string'
-  | 'boolean'
-  | 'integer'
-  | 'decimal'
-  | 'money'
-  | 'date'
-  | 'instant'
-  | 'time'
-  | 'media_ref'
-  | 'signature_ref'
-  | 'timeslot'
-  | 'quantity'
-  | 'duration'
-  | 'address'
-  | 'coordinate'
-  | 'record'
-  | 'array';
+/**
+ * The seventeen wire primitives, `spec/semantics/model-v1.md` section 2.
+ *
+ * The tuple is the registry and states the model order: `Primitive` derives from it, so a
+ * primitive the contract gains has one place to be added and every reader sees one inventory.
+ */
+export const PRIMITIVES = [
+  'string',
+  'boolean',
+  'integer',
+  'decimal',
+  'money',
+  'date',
+  'instant',
+  'time',
+  'media_ref',
+  'signature_ref',
+  'timeslot',
+  'quantity',
+  'duration',
+  'address',
+  'coordinate',
+  'record',
+  'array',
+] as const;
+
+export type Primitive = (typeof PRIMITIVES)[number];
 
 /**
  * The primitives one item of a scalar or attachment array may hold,

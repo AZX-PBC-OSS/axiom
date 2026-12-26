@@ -96,6 +96,7 @@ describe('served API base resolution', () => {
       sourceId: 's_availability',
       fieldId: 'f_slot',
       dependsOn: {},
+      context: {},
       query: '',
       cursor: null,
       pageSize: 50,

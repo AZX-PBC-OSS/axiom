@@ -86,10 +86,20 @@ export interface OptionItem<V extends WireValue = WireValue> extends OptionValue
 }
 
 /**
+ * Per-response metadata carried beside one page; values are canonical wire values.
+ *
+ * The page boundary deep-copies and freezes the record, so a host mutation after the loader
+ * resolves cannot change a snapshot, and a non-wire value is refused rather than admitted.
+ */
+export type OptionPageMeta = Readonly<Record<string, WireValue>>;
+
+/**
  * One bounded page of a host-provided domain, `[DATA-5.1.2]`.
  *
  * `nextCursor` is the request that asks for the following page and is `null` on the last one.
  * It is opaque to the caller: a host may use an offset, a primary key or an encoded tuple.
+ * A loader clamps its upstream limit so `items` carries at most the requested `pageSize`; a
+ * page with more items is refused at the boundary rather than trimmed.
  */
 export interface OptionPage<V extends WireValue = WireValue> {
   readonly items: readonly OptionItem<V>[];
@@ -100,9 +110,10 @@ export interface OptionPage<V extends WireValue = WireValue> {
    *
    * It is the host's answer about the response, not about the domain: a later page replaces
    * it whole, and a consumer without a page answers nothing. Absent means the host states
-   * nothing, which is indistinguishable from a page that states it as no metadata.
+   * nothing, which is indistinguishable from a page that states it as no metadata. The page
+   * boundary validates the record as canonical wire values, deep-copies it and freezes it.
    */
-  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+  readonly meta?: OptionPageMeta | undefined;
 }
 
 /**

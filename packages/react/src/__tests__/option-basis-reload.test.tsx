@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
 import { createRef, useEffect } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   AccessEntry,
@@ -817,5 +817,293 @@ describe('immediate option-domain hygiene across session transitions', () => {
     expect(handle.getState().errors.filter((error) => error.kind === 'invalid-value')).toHaveLength(
       0,
     );
+  });
+});
+
+const CONTEXT_SCHEMA: CompiledSchema = {
+  ...ADVANCED_SCHEMA,
+  schemaId: 'react_option_context_reload',
+  context: {
+    roots: [
+      { path: 'region', primitive: 'string' },
+      { path: 'context.tier', primitive: 'string' },
+      { path: 'grants', primitive: 'array', items: { primitive: 'string' } },
+    ],
+  },
+};
+
+function ContextChoicePicker(): ReactElement {
+  useAsyncOptions('f_choice');
+  return <span />;
+}
+
+function ContextRowPicker(): ReactElement {
+  useAsyncOptions('f_row_choice', 'r0');
+  return <span />;
+}
+
+function ContextMetaPicker({ lists }: { readonly lists: AsyncOptionList[] }): ReactElement {
+  lists.push(useAsyncOptions('f_choice'));
+  return <span />;
+}
+
+function ContextHarness({
+  requests,
+  context,
+  handleRef,
+}: {
+  readonly requests: OptionRequest[];
+  readonly context?: Readonly<Record<string, unknown>> | undefined;
+  readonly handleRef?: Ref<FormHandle> | undefined;
+}): ReactElement {
+  return (
+    <FormProvider
+      compiled={CONTEXT_SCHEMA}
+      initialValues={ADVANCED_VALUES}
+      access={ADVANCED_ACCESS}
+      handleRef={handleRef}
+      {...(context === undefined ? {} : { context })}
+      optionSources={{
+        s_choice: (request) => {
+          requests.push(request);
+          return Promise.resolve({ items: [], nextCursor: null });
+        },
+        s_row_choice: (request) => {
+          requests.push(request);
+          return Promise.resolve({ items: [], nextCursor: null });
+        },
+      }}
+    >
+      <ContextChoicePicker />
+      <ContextRowPicker />
+    </FormProvider>
+  );
+}
+
+function requestsOfSource(
+  requests: readonly OptionRequest[],
+  sourceId: string,
+): readonly OptionRequest[] {
+  return requests.filter((request) => request.sourceId === sourceId);
+}
+
+describe('option request context', () => {
+  it('carries a frozen canonical copy of the provider context unaffected by external mutation', async () => {
+    const requests: OptionRequest[] = [];
+    const context = { region: 'north', grants: ['billing'], tier: 'gold' };
+    render(<ContextHarness requests={requests} context={context} />);
+    await settle();
+
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.context).toEqual({ region: 'north', grants: ['billing'], tier: 'gold' });
+      expect(Object.keys(request.context)).toEqual(['grants', 'region', 'tier']);
+      expect(Object.isFrozen(request.context)).toBe(true);
+      expect(Object.isFrozen(request.context['grants'])).toBe(true);
+    }
+
+    context.grants.push('shipping');
+    context.region = 'south';
+    expect(requests[0]?.context).toEqual({
+      region: 'north',
+      grants: ['billing'],
+      tier: 'gold',
+    });
+    expect(requests[0]?.context['grants']).toEqual(['billing']);
+  });
+
+  it('uses one shared frozen empty context when the provider supplies none', async () => {
+    const requests: OptionRequest[] = [];
+    render(<ContextHarness requests={requests} />);
+    await settle();
+
+    expect(requests).toHaveLength(2);
+    const [first, second] = requests;
+    expect(first?.context).toEqual({});
+    expect(first?.context).toBe(second?.context);
+    expect(Object.isFrozen(first?.context)).toBe(true);
+  });
+
+  it('reloads top-level and row pages on a context change, and not when the context is equal', async () => {
+    const requests: OptionRequest[] = [];
+    const view = render(<ContextHarness requests={requests} />);
+    await settle();
+    expect(requests).toHaveLength(2);
+
+    view.rerender(
+      <ContextHarness
+        requests={requests}
+        context={{ region: 'north', grants: ['billing'], tier: 'gold' }}
+      />,
+    );
+    await settle();
+    expect(requests).toHaveLength(4);
+    expect(requestsOfSource(requests, 's_choice').at(-1)?.context).toEqual({
+      region: 'north',
+      grants: ['billing'],
+      tier: 'gold',
+    });
+    expect(requestsOfSource(requests, 's_row_choice').at(-1)?.context).toEqual({
+      region: 'north',
+      grants: ['billing'],
+      tier: 'gold',
+    });
+
+    view.rerender(
+      <ContextHarness
+        requests={requests}
+        context={{ tier: 'gold', region: 'north', grants: ['billing'] }}
+      />,
+    );
+    await settle();
+    expect(requests).toHaveLength(4);
+
+    view.rerender(
+      <ContextHarness
+        requests={requests}
+        context={{ tier: 'silver', region: 'north', grants: ['billing'] }}
+      />,
+    );
+    await settle();
+    expect(requests).toHaveLength(6);
+    expect(requestsOfSource(requests, 's_choice').at(-1)?.context?.['tier']).toBe('silver');
+    expect(requestsOfSource(requests, 's_row_choice').at(-1)?.context?.['tier']).toBe('silver');
+  });
+
+  it('reloads on an imperative context move but not an equal context write', async () => {
+    const requests: OptionRequest[] = [];
+    const handleRef = createRef<FormHandle>();
+    render(
+      <ContextHarness requests={requests} context={{ region: 'north' }} handleRef={handleRef} />,
+    );
+    await settle();
+    expect(requests).toHaveLength(2);
+    const handle = handleRef.current;
+    if (handle === null) throw new Error('the provider exposed no handle');
+
+    act(() => {
+      expect(handle.setContext('region', 'north').outcome).toBe('committed');
+    });
+    await settle();
+    expect(requests).toHaveLength(2);
+
+    act(() => {
+      expect(handle.setContext('region', 'south').outcome).toBe('committed');
+    });
+    await settle();
+    expect(requests).toHaveLength(4);
+    expect(requestsOfSource(requests, 's_choice').at(-1)?.context['region']).toBe('south');
+    expect(requestsOfSource(requests, 's_row_choice').at(-1)?.context['region']).toBe('south');
+  });
+
+  it('clears page metadata when the provider context changes and replaces it for the new basis', async () => {
+    const lists: AsyncOptionList[] = [];
+    const requests: OptionRequest[] = [];
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const renderWith = (region: string): ReactElement => (
+      <FormProvider
+        compiled={CONTEXT_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={ADVANCED_ACCESS}
+        context={{ region }}
+        optionSources={{
+          s_choice: (request) => {
+            requests.push(request);
+            return new Promise<OptionPage>((resolve) => {
+              resolvers.push(resolve);
+            });
+          },
+        }}
+      >
+        <ContextMetaPicker lists={lists} />
+      </FormProvider>
+    );
+    const view = render(renderWith('north'));
+    await settle();
+    expect(resolvers).toHaveLength(1);
+    resolvers[0]?.({
+      items: [{ value: 'c-north', labelKey: 'option.a' }],
+      nextCursor: null,
+      meta: { region: 'north' },
+    });
+    await settle();
+    expect(lists.at(-1)?.meta).toEqual({ region: 'north' });
+
+    view.rerender(renderWith('south'));
+    await settle();
+    expect(resolvers).toHaveLength(2);
+    expect(requests.map((request) => request.context['region'])).toEqual(['north', 'south']);
+    expect(lists.at(-1)?.meta).toBeUndefined();
+
+    resolvers[1]?.({
+      items: [{ value: 'c-south', labelKey: 'option.a' }],
+      nextCursor: null,
+      meta: { region: 'south' },
+    });
+    await settle();
+    expect(lists.at(-1)?.meta).toEqual({ region: 'south' });
+  });
+
+  it('filters loaded option evidence when context and selection move together', async () => {
+    const handleRef = createRef<FormHandle>();
+    const requests: OptionRequest[] = [];
+    render(
+      <FormProvider
+        compiled={CONTEXT_SCHEMA}
+        initialValues={{ ...ADVANCED_VALUES, f_choice: 'c-north' }}
+        context={{ region: 'north' }}
+        access={ADVANCED_ACCESS}
+        handleRef={handleRef}
+        optionSources={{
+          s_choice: (request) => {
+            requests.push(request);
+            return Promise.resolve({
+              items: [{ value: `c-${String(request.context['region'])}`, labelKey: 'option.a' }],
+              nextCursor: null,
+            });
+          },
+        }}
+      >
+        <ContextChoicePicker />
+      </FormProvider>,
+    );
+    await settle();
+    const handle = handleRef.current;
+    if (handle === null) throw new Error('the provider exposed no handle');
+    expect(
+      handle.getState().blockers.filter((blocker) => blocker.kind === 'invalidOption'),
+    ).toHaveLength(0);
+
+    const proposal = handle.propose([
+      { kind: 'context', root: 'region', value: 'south' },
+      { kind: 'value', ref: { fieldId: 'f_choice' }, value: 'c-south', origin: 'user' },
+    ]);
+
+    expect(proposal.outcome).toBe('proposed');
+    if (proposal.outcome === 'proposed') {
+      expect(
+        proposal.candidate.form.blockers.filter((blocker) => blocker.kind === 'invalidOption'),
+      ).toHaveLength(0);
+      expect(
+        proposal.addedBlockers.filter((blocker) => blocker.kind === 'invalidOption'),
+      ).toHaveLength(0);
+    }
+
+    act(() => {
+      expect(
+        handle.batch([
+          { kind: 'context', root: 'region', value: 'south' },
+          { kind: 'value', ref: { fieldId: 'f_choice' }, value: 'c-south', origin: 'user' },
+        ]).outcome,
+      ).toBe('committed');
+      expect(
+        handle.getState().blockers.filter((blocker) => blocker.kind === 'invalidOption'),
+      ).toHaveLength(0);
+    });
+    await settle();
+    expect(requests.at(-1)?.context['region']).toBe('south');
+    expect(
+      handle.getState().blockers.filter((blocker) => blocker.kind === 'invalidOption'),
+    ).toHaveLength(0);
   });
 });

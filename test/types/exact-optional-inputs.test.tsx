@@ -289,6 +289,12 @@ describe('published consumer input types admit explicit undefined optionals', ()
       datasets: undefined,
       allowRegex: undefined,
       producerVersion: undefined,
+      capabilities: {
+        primitives: undefined,
+        controls: undefined,
+        allowOptionSources: undefined,
+        allowDatasets: undefined,
+      },
     };
     const compiled = compile(
       JSON.stringify({
@@ -428,6 +434,7 @@ describe('published consumer input types admit explicit undefined optionals', ()
       cursor: null,
       pageSize: 20,
       dependsOn: {},
+      context: {},
       signal: createCancellationPort().begin(),
       abortSignal: undefined,
     };

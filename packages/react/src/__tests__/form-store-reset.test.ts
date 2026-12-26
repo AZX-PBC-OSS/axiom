@@ -425,6 +425,7 @@ describe('FormStore.reset', () => {
         rowKey: 'r0',
         sourceId: 's_row_choice',
         dependsOn: { f_row_kind: 'a' },
+        context: {},
         readable: true,
         signature: 'sig-r0-a',
       },
@@ -437,6 +438,7 @@ describe('FormStore.reset', () => {
         rowKey: 'r1',
         sourceId: 's_row_choice',
         dependsOn: { f_row_kind: 'a' },
+        context: {},
         readable: true,
         signature: 'sig-r1-a',
       },
@@ -711,6 +713,7 @@ describe('FormStore.reset', () => {
       rowKey: 'r_gone',
       sourceId: 's_row_choice',
       dependsOn: { f_row_kind: 'a' },
+      context: {},
       readable: true,
       signature: 'sig',
     };
@@ -747,7 +750,13 @@ describe('FormStore.reset', () => {
       ...baseForm,
       fields: baseForm.fields.filter((field) => field.fieldId !== 'f_row_kind'),
     };
-    const brokenMatcher = formBasisMatcher(facts, ADVANCED_SCHEMA.schemaId, brokenForm, undefined);
+    const brokenMatcher = formBasisMatcher(
+      facts,
+      ADVANCED_SCHEMA.schemaId,
+      brokenForm,
+      undefined,
+      undefined,
+    );
     expect(() =>
       brokenMatcher({
         key: 'f_row_choice@r0',

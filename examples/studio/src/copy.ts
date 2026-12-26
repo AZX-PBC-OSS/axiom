@@ -881,6 +881,7 @@ const EN_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
   LAYOUT_STRUCTURE: 'Move or rename the part the message names so the page can hold it.',
   OVERLAY_REFUSED:
     'Change the named extra layer so it adds to the published form instead of removing or renaming anything.',
+  CAPABILITY_REFUSED: 'Remove this part of the form, or build it with a policy that allows it.',
   EXPR_PARSE_ERROR: 'Fix the check at the position given.',
   TYPE_MISMATCH: 'Compare or convert the value first so both sides are the same kind.',
   UNKNOWN_IDENTIFIER: 'Use a name this form declares.',
@@ -1646,6 +1647,8 @@ const ES_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
     'Mueve o cambia de nombre la parte que indica el mensaje para que la página pueda contenerla.',
   OVERLAY_REFUSED:
     'Cambia la capa adicional nombrada para que añada algo al formulario publicado en lugar de quitar o renombrar nada.',
+  CAPABILITY_REFUSED:
+    'Quita esta parte del formulario o compílalo con una política que la permita.',
   EXPR_PARSE_ERROR: 'Corrige la comprobación en la posición indicada.',
   TYPE_MISMATCH: 'Compara o convierte antes el valor para que ambos lados sean del mismo tipo.',
   UNKNOWN_IDENTIFIER: 'Usa un nombre que declare este formulario.',
@@ -2413,6 +2416,8 @@ const PT_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
     'Mova ou renomeie a parte que a mensagem indica para que a página a possa conter.',
   OVERLAY_REFUSED:
     'Altere a camada adicional nomeada para que acrescente algo ao formulário publicado em vez de remover ou renomear o que quer que seja.',
+  CAPABILITY_REFUSED:
+    'Remova esta parte do formulário ou compile-o com uma política que a permita.',
   EXPR_PARSE_ERROR: 'Corrija a verificação na posição indicada.',
   TYPE_MISMATCH:
     'Compare ou converta primeiro o valor para que ambos os lados sejam do mesmo tipo.',
@@ -3188,6 +3193,8 @@ const FR_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
     'Déplacez ou renommez la partie que le message indique pour que la page puisse la contenir.',
   OVERLAY_REFUSED:
     'Modifiez la couche supplémentaire nommée pour qu’elle ajoute au formulaire publié au lieu de retirer ou de renommer quoi que ce soit.',
+  CAPABILITY_REFUSED:
+    'Retirez cette partie du formulaire ou compilez-le avec une politique qui la permet.',
   EXPR_PARSE_ERROR: 'Corrigez la vérification à la position indiquée.',
   TYPE_MISMATCH:
     'Comparez ou convertissez d’abord la valeur pour que les deux côtés soient du même type.',

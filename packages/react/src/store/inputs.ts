@@ -12,8 +12,13 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import {
+  AxiomError,
   assertNever,
+  canonicalizeRestricted,
+  compareCodePoints,
+  copyRestricted,
   isRecord,
+  isWireValue,
   toAccessOverlay,
   toContextRootKey,
   toWireValue,
@@ -335,6 +340,125 @@ export function contextRootValue(root: DeclaredContextRoot, value: WireValue): W
     primitive: declaration.primitive,
     ...(declaration.items === undefined ? {} : { items: declaration.items }),
   });
+}
+
+/** The shared frozen empty record an option request carries when no context is supplied. */
+const EMPTY_OPTION_CONTEXT: Readonly<Record<string, WireValue>> = Object.freeze({});
+
+/**
+ * The session's declared context roots as a frozen canonical record for option loaders.
+ *
+ * The host's context record is read through the runtime wire guard and copied, so a caller
+ * mutating the object it passed cannot change a request already handed out or its basis
+ * signature. A non-wire value is a host contract failure rather than something this boundary may
+ * omit.
+ */
+export function optionContextOf(
+  context: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, WireValue>> {
+  if (context === undefined) return EMPTY_OPTION_CONTEXT;
+  if (!isRecord(context) || !isWireValue(context)) {
+    // The runtime copier names the exact path and profile violation without invoking accessors.
+    copyRestricted(context, '$.context');
+    throw new AxiomError(
+      'ENGINE_ERROR',
+      'option context must be a canonical wire record',
+      '$.context',
+    );
+  }
+  const entries = Object.entries(context)
+    .map(([key, value]) => [toContextRootKey(key), value] as const)
+    .sort((left, right) => compareCodePoints(left[0], right[0]));
+  if (entries.length === 0) return EMPTY_OPTION_CONTEXT;
+  const copied: Record<string, WireValue> = {};
+  for (const [key, raw] of entries) {
+    if (Object.hasOwn(copied, key)) {
+      throw new AxiomError(
+        'ENGINE_ERROR',
+        `the context root ${JSON.stringify(key)} is supplied twice`,
+        `$.context.${key}`,
+      );
+    }
+    Object.defineProperty(copied, key, {
+      value: freezeWireValue(raw),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return Object.freeze(copied);
+}
+
+/** One raw context's frozen canonical context and the canonical text that keys a basis signature. */
+export interface OptionContextDerivation {
+  readonly context: Readonly<Record<string, WireValue>>;
+  readonly canonicalText: string;
+}
+
+/** Derived contexts by the raw object identity the session inputs hold. */
+const OPTION_CONTEXT_DERIVATIONS = new WeakMap<object, OptionContextDerivation>();
+
+/** The shared derivation for an absent context; the canonical text of an empty record is fixed. */
+const EMPTY_OPTION_CONTEXT_DERIVATION: OptionContextDerivation = Object.freeze({
+  context: EMPTY_OPTION_CONTEXT,
+  canonicalText: '{}',
+});
+
+/** Validates and canonicalises one raw context that has not been derived before. */
+function deriveOptionContext(context: Readonly<Record<string, unknown>>): OptionContextDerivation {
+  const frozen = optionContextOf(context);
+  return Object.freeze({
+    context: frozen,
+    canonicalText: canonicalizeRestricted(frozen),
+  });
+}
+
+/**
+ * The frozen option context and precomputed canonical text for one raw context identity.
+ *
+ * A picker snapshot, an ensure effect and a reconciliation matcher all read the same session
+ * inputs, so deriving the canonical text once per raw context object keeps the hot basis paths
+ * from validating, copying and canonicalising an unchanged context repeatedly. A direct caller
+ * of `optionContextOf` still validates every call.
+ */
+export function optionContextDerivationOf(
+  context: Readonly<Record<string, unknown>> | undefined,
+): OptionContextDerivation {
+  if (context === undefined) return EMPTY_OPTION_CONTEXT_DERIVATION;
+  if (!isRecord(context)) return deriveOptionContext(context);
+  const cached = OPTION_CONTEXT_DERIVATIONS.get(context);
+  if (cached !== undefined) return cached;
+  const derived = deriveOptionContext(context);
+  OPTION_CONTEXT_DERIVATIONS.set(context, derived);
+  return derived;
+}
+
+/** Copies and freezes every container of a validated wire tree. */
+function freezeWireValue(value: unknown): WireValue {
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (Array.isArray(value)) {
+    const items: WireValue[] = [];
+    for (const item of value) items.push(freezeWireValue(item));
+    return Object.freeze(items);
+  }
+  if (isRecord(value)) {
+    const copied: Record<string, WireValue> = {};
+    for (const [key, member] of Object.entries(value)) {
+      Object.defineProperty(copied, key, {
+        value: freezeWireValue(member),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return Object.freeze(copied);
+  }
+  throw new AxiomError(
+    'ENGINE_ERROR',
+    'a context root must be a canonical wire value',
+    '$.context',
+  );
 }
 
 /**

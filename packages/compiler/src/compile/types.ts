@@ -1,10 +1,35 @@
-import type { CompiledSchema, DependencyReport, Tier } from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledSchema,
+  Control,
+  DependencyReport,
+  Primitive,
+  Tier,
+} from '@azx-pbc/axiom-runtime';
 import type { CompiledDatasetDeclaration } from '../datasets/index.js';
 import type { SchemaDiagnostic } from '../schema/validate.js';
 import type { DeclaredEvidence, DeclaredRuleOrigin } from '../publish/readiness.js';
 import type { CompileWarning } from './warning.js';
 
 export type { CompileWarning } from './warning.js';
+
+/**
+ * An opt-in allowlist over the capabilities a document may declare.
+ *
+ * Omitted policy members admit everything, so a compile without `capabilities` behaves exactly
+ * as before. An empty `primitives` or `controls` list admits none. The compile validates each
+ * name against the runtime `PRIMITIVES` and `CONTROLS` vocabularies before walking the
+ * document, so an unknown name is a caller configuration refusal rather than a silent no-op.
+ */
+export interface CompileCapabilities {
+  /** Primitives admitted for fields, array items, and context roots; omitted admits all. */
+  readonly primitives?: readonly Primitive[] | undefined;
+  /** Control hints admitted for fields; omitted admits all. */
+  readonly controls?: readonly Control[] | undefined;
+  /** Whether the document may declare any `optionSource`; default true. */
+  readonly allowOptionSources?: boolean | undefined;
+  /** Whether the document may declare top-level `datasets`; default true. */
+  readonly allowDatasets?: boolean | undefined;
+}
 
 /** What the caller knows that the document does not. */
 export interface CompileOptions {
@@ -44,6 +69,12 @@ export interface CompileOptions {
    * language has no document-level capability gate to hang it on.
    */
   readonly allowRegex?: boolean | undefined;
+  /**
+   * An opt-in allowlist over the primitives, controls, option sources and datasets the document
+   * may declare. Omitted admits all capabilities; declared capabilities outside the policy are
+   * refused with `CAPABILITY_REFUSED` before expression, message, and layout compilation.
+   */
+  readonly capabilities?: CompileCapabilities | undefined;
 }
 
 /**

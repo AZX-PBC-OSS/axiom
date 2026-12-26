@@ -1,6 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { Context } from 'react';
-import { isRecord, tryParsePlainDate } from '@azx-pbc/axiom-runtime';
+import {
+  addMinutesToInstant,
+  civilDateOfInstant,
+  isRecord,
+  tryParsePlainDate,
+} from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
 import { resolveCopyLocale, type CopyLocale } from './shared-copy/locales.js';
 
@@ -102,6 +107,59 @@ export function validateTimeslotClockProjection(
     startMinutes,
     endMinutes,
     zoneLabel: normalizedZone,
+  };
+}
+
+/** The minute of day (`0..1439`) a canonical instant's clock fields spell. */
+function minutesOfDayOfInstant(instant: string): number {
+  // `addMinutesToInstant` returned this spelling, so the slices are its fixed fields, the
+  // same one-canonical-spelling read `startOfDayInstant` uses in the runtime.
+  return Number(instant.slice(11, 13)) * 60 + Number(instant.slice(14, 16));
+}
+
+/** The symmetric fixed-offset validation bound, UTC-14:00 to UTC+14:00; real-world zones range from UTC-12:00 to UTC+14:00. */
+const MAX_FIXED_OFFSET_MINUTES = 840;
+
+/**
+ * Builds a `TimeslotClockProjector` for a service clock at a known constant UTC offset.
+ *
+ * Each slot's `start` and `end` instants shift by `offsetMinutes` with pure integer and
+ * civil-date arithmetic from the runtime's instant helpers, so the projection is exact across
+ * midnight, month, year, and leap-day boundaries on Node, browsers, and Hermes. The shifted
+ * start's civil date becomes `localDate`, and a window that crosses midnight may report
+ * `endMinutes < startMinutes`, which every consumer of `validateTimeslotClockProjection`
+ * already treats as ordinary. Daylight saving is a zone property, not a fixed offset, so a
+ * host whose service zone observes DST supplies its own IANA/DST projector instead.
+ *
+ * Throws `RangeError` at factory time when `offsetMinutes` is not a safe integer in
+ * `-840..840` (UTC-14:00 to UTC+14:00). A malformed slot instant is outside the
+ * `TimeslotValue` contract and throws through from the runtime parser rather than being
+ * swallowed. `zoneLabel` is trimmed, and omitted when absent, blank, or whitespace-only.
+ */
+export function createFixedOffsetTimeslotProjector(
+  offsetMinutes: number,
+  zoneLabel?: string,
+): TimeslotClockProjector {
+  if (
+    !Number.isSafeInteger(offsetMinutes) ||
+    offsetMinutes < -MAX_FIXED_OFFSET_MINUTES ||
+    offsetMinutes > MAX_FIXED_OFFSET_MINUTES
+  ) {
+    throw new RangeError(
+      `offsetMinutes must be a safe integer in -840..840, received ${String(offsetMinutes)}`,
+    );
+  }
+  const trimmedZone = zoneLabel === undefined ? '' : zoneLabel.trim();
+  const zone = trimmedZone === '' ? undefined : trimmedZone;
+  return (slot: TimeslotValue): TimeslotClockProjection => {
+    const shiftedStart = addMinutesToInstant(slot.start, offsetMinutes);
+    const shiftedEnd = addMinutesToInstant(slot.end, offsetMinutes);
+    const projection: TimeslotClockProjection = {
+      localDate: civilDateOfInstant(shiftedStart),
+      startMinutes: minutesOfDayOfInstant(shiftedStart),
+      endMinutes: minutesOfDayOfInstant(shiftedEnd),
+    };
+    return zone === undefined ? projection : { ...projection, zoneLabel: zone };
   };
 }
 

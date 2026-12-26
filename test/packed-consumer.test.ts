@@ -1131,7 +1131,14 @@ export function consume(fieldId: string, rowKey: string): {
   const options: AsyncOptionList = useAsyncOptions(fieldId, rowKey, DEFAULT_OPTION_PAGE_SIZE);
   const optionControls: OptionControls = options;
   const pageState: OptionPageState = options;
-  const basis: OptionBasis = { fieldId, sourceId: 's', dependsOn: {}, readable: true, signature: 'x' };
+  const basis: OptionBasis = {
+    fieldId,
+    sourceId: 's',
+    dependsOn: {},
+    context: {},
+    readable: true,
+    signature: 'x',
+  };
   const offered: OptionValue = { value: 'a' };
   const gate: GateView | undefined = useGate();
   const layout = useLayout();

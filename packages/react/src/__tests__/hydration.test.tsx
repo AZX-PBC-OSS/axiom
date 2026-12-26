@@ -6,7 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SsrForm } from './ssr-form.js';
-import { FormStore } from '../../dist/form-store.js';
+import type { PublishTrace } from '@azx-pbc/axiom-react';
 
 // React's own `act` reads this flag; Testing Library sets it around its calls, but the roots
 // here are created and unmounted directly so the whole case must be an act environment.
@@ -164,19 +164,13 @@ describe('a server-rendered form in the browser', () => {
   it('hydrates the string without a mismatch and commits no write', () => {
     const errorSpy = vi.spyOn(console, 'error');
     const warnSpy = vi.spyOn(console, 'warn');
-    // The witness: `preview` runs during render, so these spies are on the class the provider
-    // constructs. `write` is the single private door every value, null and remove operation
-    // reaches, so a commit during hydration would pass through it.
-    const preview = vi.spyOn(FormStore.prototype, 'preview');
-    const internals = FormStore.prototype as unknown as {
-      write: (...args: readonly unknown[]) => void;
-      structural: (...args: readonly unknown[]) => void;
-    };
-    const write = vi.spyOn(internals, 'write');
-    const structural = vi.spyOn(internals, 'structural');
-
+    const traces: PublishTrace[] = [];
     const serverHtml = renderServer();
-    const hydrated = hydrate(serverHtml);
+    const hydrated = hydrate(serverHtml, {
+      onPublish: (trace) => {
+        traces.push(trace);
+      },
+    });
 
     // React reports a mismatch through `console.error`; a clean replay says nothing.
     expect(errorSpy.mock.calls).toEqual([]);
@@ -184,10 +178,9 @@ describe('a server-rendered form in the browser', () => {
     // The markup survived the replay, so the browser adopted the server's tree rather than
     // discarding it and re-rendering.
     expect(shapeOf(hydrated)).toStrictEqual(parsedShape(serverHtml));
-    expect(preview).toHaveBeenCalled();
-    // The two write doors: a value write and a structural array mutation.
-    expect(write).not.toHaveBeenCalled();
-    expect(structural).not.toHaveBeenCalled();
+    // No committed publish delivered a write during the replay, and the public snapshot agrees.
+    expect(traces).toEqual([]);
+    expect(stateAttribute(hydrated, 'data-publish')).toBe('0');
     // The value and its baseline are the ones the server delivered.
     expect(inputIn(hydrated, 'f_line').value).toBe('4');
     expect(stateAttribute(hydrated, 'data-dirty')).toBe('false');

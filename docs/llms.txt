@@ -400,6 +400,7 @@ Document-level compile errors (reported before expression evaluation):
 
 | Code | Cause | Repair |
 | --- | --- | --- |
+| `CAPABILITY_REFUSED` | A compile capability policy refused a primitive, control, option source, or dataset the document declares. | Remove the refused capability from the document, or compile with a policy that admits it. |
 | `DATASET_DECLARATION_MISSING` | An expression or `datasets` pin references a table not passed to `compile()`. | Compile the dataset table and pass its declaration in the `datasets` option of `compile()` at the pinned version. |
 | `DUPLICATE_IDENTIFIER` | Two declarations share the same ID (`fieldId`, `ruleId`, gate `itemId`, wizard step ID, table ID, or message key). | Assign each declaration a unique identifier. |
 | `INVALID_CONTROL` | The field `control` is incompatible with its `primitive`, a scalar field omits `control`, or a container (`record`/`array`) declares a `control`. | Choose a control listed in `CONTROLS_BY_PRIMITIVE` for the field primitive, and omit `control` on `record` and `array` fields. |

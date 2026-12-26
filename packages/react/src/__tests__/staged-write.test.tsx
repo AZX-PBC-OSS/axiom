@@ -7,6 +7,7 @@ import type {
   AccessEntry,
   CompiledSchema,
   EngineOperation,
+  EngineOutcome,
   ExprNode,
   FormBlocker,
   WireValue,
@@ -1121,6 +1122,110 @@ describe('a structural write', () => {
     expect(store.handle().applyProposal(proposal).outcome).toBe('committed');
     expect(store.getArrayView('f_rows').rows.map((row) => row.rowKey)).toEqual(['r1', 'r2']);
   });
+
+  const STAGED_TRY_CASES: readonly {
+    readonly name: string;
+    readonly schema: CompiledSchema;
+    readonly initial: readonly WireValue[];
+    readonly call: (store: FormStore) => EngineOutcome;
+    readonly rowsBefore: readonly string[];
+    readonly rowsAfter: readonly string[];
+  }[] = [
+    {
+      name: 'tryAppend',
+      schema: ROW_SCHEMA,
+      initial: [{ f_row_key: 'r1', f_row_value: 'one' }],
+      call: (store) =>
+        store.arrayControls('f_rows').tryAppend({ f_row_key: 'r2', f_row_value: 'two' }),
+      rowsBefore: ['r1'],
+      rowsAfter: ['r1', 'r2'],
+    },
+    {
+      name: 'tryInsert',
+      schema: ROW_SCHEMA,
+      initial: [{ f_row_key: 'r1', f_row_value: 'one' }],
+      call: (store) =>
+        store.arrayControls('f_rows').tryInsert(0, { f_row_key: 'r2', f_row_value: 'two' }),
+      rowsBefore: ['r1'],
+      rowsAfter: ['r2', 'r1'],
+    },
+    {
+      name: 'tryRemove',
+      schema: ORDER_SCHEMA,
+      initial: [
+        { f_row_key: 'r1', f_row_value: 'one' },
+        { f_row_key: 'r2', f_row_value: 'two' },
+      ],
+      call: (store) => store.arrayControls('f_rows').tryRemove('r1'),
+      rowsBefore: ['r1', 'r2'],
+      rowsAfter: ['r2'],
+    },
+    {
+      name: 'tryMove',
+      schema: ORDER_SCHEMA,
+      initial: [
+        { f_row_key: 'r1', f_row_value: 'one' },
+        { f_row_key: 'r2', f_row_value: 'two' },
+      ],
+      call: (store) => store.arrayControls('f_rows').tryMove(0, 1),
+      rowsBefore: ['r1', 'r2'],
+      rowsAfter: ['r2', 'r1'],
+    },
+    {
+      name: 'tryMoveRow',
+      schema: ORDER_SCHEMA,
+      initial: [
+        { f_row_key: 'r1', f_row_value: 'one' },
+        { f_row_key: 'r2', f_row_value: 'two' },
+      ],
+      call: (store) => store.arrayControls('f_rows').tryMoveRow('r1', 1),
+      rowsBefore: ['r1', 'r2'],
+      rowsAfter: ['r2', 'r1'],
+    },
+    {
+      name: 'tryReplace',
+      schema: ROW_SCHEMA,
+      initial: [{ f_row_key: 'r1', f_row_value: 'one' }],
+      call: (store) =>
+        store.arrayControls('f_rows').tryReplace([
+          { f_row_key: 'r1', f_row_value: 'one' },
+          { f_row_key: 'r2', f_row_value: 'two' },
+        ]),
+      rowsBefore: ['r1'],
+      rowsAfter: ['r1', 'r2'],
+    },
+  ];
+
+  it.each(STAGED_TRY_CASES)(
+    'stages $name as queued and commits its side effects once through applyProposal',
+    ({ schema, initial, call, rowsBefore, rowsAfter }) => {
+      const store = new FormStore(
+        { compiled: schema, initialValues: { f_rows: [...initial] }, access: ROW_ACCESS },
+        'staged',
+      );
+      const proposals: WriteProposal[] = [];
+      const traces: PublishTrace[] = [];
+      store.interceptWrites((proposal) => {
+        proposals.push(proposal);
+      });
+      store.observePublishes((trace) => {
+        traces.push(trace);
+      });
+
+      const outcome = call(store);
+
+      expect(outcome).toEqual({ outcome: 'queued' });
+      expect(proposals).toHaveLength(1);
+      expect(store.getArrayView('f_rows').rows.map((row) => row.rowKey)).toEqual(rowsBefore);
+      expect(traces).toEqual([]);
+
+      const [proposal] = proposals;
+      if (proposal === undefined) throw new Error('the write was not staged');
+      expect(store.handle().applyProposal(proposal).outcome).toBe('committed');
+      expect(store.getArrayView('f_rows').rows.map((row) => row.rowKey)).toEqual(rowsAfter);
+      expect(traces).toHaveLength(1);
+    },
+  );
 });
 
 /**

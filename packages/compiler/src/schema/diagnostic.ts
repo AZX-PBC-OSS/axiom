@@ -29,8 +29,13 @@ export type SchemaDiagnosticCode =
   | 'LAYOUT_STRUCTURE'
   /** A layered compilation refused an overlay, naming the layer and the declaration it broke. */
   | 'OVERLAY_REFUSED'
+  /** A compile capability policy refused a primitive, control, option source or dataset. */
+  | 'CAPABILITY_REFUSED'
   /** An expression refusal keeps the language's own code, so an author sees what to fix. */
   | ExprDiagnosticCode;
+
+/** The capability category a `CAPABILITY_REFUSED` diagnostic names. */
+export type CapabilityReason = 'primitive' | 'control' | 'option_source' | 'dataset';
 
 /**
  * The structural rule a `LAYOUT_STRUCTURE` diagnostic enforces, stated as structure so an
@@ -123,6 +128,8 @@ export interface SchemaDiagnostic {
   readonly layoutReason?: LayoutShapeReason;
   /** The structural rule a `MESSAGE_LOCALE` diagnostic enforces, when this is one. */
   readonly localeReason?: MessageLocaleReason;
+  /** The capability category a `CAPABILITY_REFUSED` diagnostic refused, when this is one. */
+  readonly capabilityReason?: CapabilityReason;
   /**
    * Whether `detail` already ends with the action that removes the refusal.
    *
