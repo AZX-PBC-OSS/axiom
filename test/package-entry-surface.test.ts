@@ -52,13 +52,17 @@ import type {
   ExportedRowIdentity as ReactExportedRowIdentity,
   ExplainFieldOptions as ReactExplainFieldOptions,
   FormHandle,
+  FormWarning,
   HostAbortControllerResult,
   NaturalRowIdentity as ReactNaturalRowIdentity,
   PreOverrideDefaultBase as ReactPreOverrideDefaultBase,
   PreOverrideDefaultEvidence as ReactPreOverrideDefaultEvidence,
   SessionExplanation,
+  SessionFormState,
   SubmissionRowIdentity as ReactSubmissionRowIdentity,
   TypedFormHandle,
+  WarningFormState,
+  WarningPresentation,
 } from '@azx-pbc/axiom-react';
 import type {
   ExportedRowIdentity as UmbrellaExportedRowIdentity,
@@ -97,6 +101,7 @@ import type {
   ExportedRowIdentity,
   ExplainFieldOptions as RuntimeExplainFieldOptions,
   ExplainOptions as RuntimeExplainOptions,
+  FormState as RuntimeFormState,
   NaturalRowIdentity,
   PreOverrideDefaultBase as RuntimePreOverrideDefaultBase,
   PreOverrideDefaultEvidence as RuntimePreOverrideDefaultEvidence,
@@ -231,6 +236,7 @@ const REACT_ROOT_EXPORTS = [
   'InvalidTimeslotClockProjectionError',
   'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
+  'deriveFormWarnings',
   'deriveIssueItems',
   'errorKey',
   'fieldDescriptionId',
@@ -250,6 +256,7 @@ const REACT_ROOT_EXPORTS = [
   'renderLayout',
   'renderRowName',
   'renderValueText',
+  'ruleTargetFieldMapOf',
   'seededIdFactory',
   'translateMessage',
   'useAsyncOptions',
@@ -821,6 +828,26 @@ describe('the authoring surfaces door', () => {
 describe('the react host door', () => {
   it('publishes exactly the reviewed host exports', () => {
     expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
+  });
+
+  it('forwards the warning snapshot and headless projection through the host door', () => {
+    expectTypeOf<FormHandle['getWarnings']>().toEqualTypeOf<() => readonly FormWarning[]>();
+    expectTypeOf<TypedFormHandle<ArtifactShape>['getWarnings']>().toEqualTypeOf<
+      FormHandle['getWarnings']
+    >();
+    // Both derived-state shapes a caller holds satisfy the structural warning input, so the
+    // projection accepts them directly rather than through a cast.
+    expectTypeOf<RuntimeFormState>().toExtend<WarningFormState>();
+    expectTypeOf<SessionFormState>().toExtend<WarningFormState>();
+    expectTypeOf<WarningPresentation>().toEqualTypeOf<{
+      readonly ruleTargets: ReadonlyMap<string, string>;
+    }>();
+    expectTypeOf<ReturnType<typeof reactRoot.deriveFormWarnings>>().toEqualTypeOf<
+      readonly FormWarning[]
+    >();
+    expectTypeOf<ReturnType<typeof reactRoot.ruleTargetFieldMapOf>>().toEqualTypeOf<
+      ReadonlyMap<string, string>
+    >();
   });
 
   it('forwards the explanation option through ordinary and typed handles', () => {

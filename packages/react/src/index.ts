@@ -76,13 +76,17 @@ export type {
 } from './timeslot-clock.js';
 export { useClaimVerdictAnnouncement } from './useClaimVerdictAnnouncement.js';
 export { useWarnings } from './useWarnings.js';
+export { deriveFormWarnings } from './store/warnings.js';
 export type {
   FormWarning,
   GateFormWarning,
   ScreenFormWarning,
   ValidateFormWarning,
+  WarningPresentation,
   WarningSeverity,
 } from './store/warnings.js';
+export type { WarningFormState } from './store/form-state-index.js';
+export { ruleTargetFieldMapOf } from './rule-targets.js';
 export { deriveIssueItems } from './render/issues.js';
 export type { DerivedIssues, DeriveIssuesInput, IssueCopy } from './render/issues.js';
 export { useFields, useFormFields, useIdPrefix, useSchema } from './render/schema.js';

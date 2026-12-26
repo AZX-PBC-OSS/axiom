@@ -48,6 +48,24 @@ function declarationRefusal(problem: ContextDeclarationProblem): ContextDeclarat
 }
 
 /**
+ * Whether a member exists beyond the object's own properties, without `in` invoking a proxy's
+ * `has` trap. A prototype chain that cannot be inspected is treated as inherited so the receipt
+ * fails closed instead of leaking the trap's own exception.
+ */
+function hasInheritedMember(value: object, name: string): boolean {
+  try {
+    let prototype: object | null = Reflect.getPrototypeOf(value);
+    while (prototype !== null) {
+      if (Object.getOwnPropertyDescriptor(prototype, name) !== undefined) return true;
+      prototype = Reflect.getPrototypeOf(prototype);
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Reads `owner.context` entirely through own property descriptors, returning the declarations
  * the receipt admitted so a caller never has to iterate the original, possibly proxied list.
  * `owner` is either an artifact or an expression's declaration table; `basePath` names the
@@ -59,7 +77,7 @@ export function inspectContextDeclaration(
 ): ContextDeclarationInspection {
   const descriptor = Object.getOwnPropertyDescriptor(owner, 'context');
   if (descriptor === undefined) {
-    return 'context' in owner
+    return hasInheritedMember(owner, 'context')
       ? declarationRefusal({ kind: 'unreadable', path: basePath })
       : { ok: true, roots: [] };
   }
@@ -104,7 +122,7 @@ export function inspectContextDeclaration(
     const nullabilityPath = `${entryPath}.nullability`;
     const nullability = Object.getOwnPropertyDescriptor(entry, 'nullability');
     if (nullability === undefined) {
-      if ('nullability' in entry) {
+      if (hasInheritedMember(entry, 'nullability')) {
         return declarationRefusal({ kind: 'unreadable', path: nullabilityPath });
       }
     } else if (!('value' in nullability)) {

@@ -1,6 +1,24 @@
 import { rowKeyToken } from '@azx-pbc/axiom-runtime';
-import type { FormFieldState, FormRowState } from '@azx-pbc/axiom-runtime';
-import type { SessionFormState } from '../session-engine.js';
+import type {
+  FormFieldState,
+  FormGateState,
+  FormRowState,
+  FormScreenState,
+  ReportFacts,
+} from '@azx-pbc/axiom-runtime';
+
+/**
+ * The derived-state slices warning projection reads.
+ *
+ * A compiled session, a preview session and the runtime's own `FormState` all satisfy it, so a
+ * headless caller can hand `deriveFormWarnings` one of any of them without narrowing or casts.
+ */
+export interface WarningFormState {
+  readonly report: Pick<ReportFacts, 'rules'>;
+  readonly fields: readonly FormFieldState[];
+  readonly gates: readonly FormGateState[];
+  readonly screens: readonly FormScreenState[];
+}
 
 /**
  * The declaration list indexed by field.
@@ -8,7 +26,7 @@ import type { SessionFormState } from '../session-engine.js';
  * A slice, a warning or a write that resolves five hundred fields would otherwise scan the array
  * once per field; one pass over the declarations answers them all.
  */
-export function fieldsByIdOf(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
+export function fieldsByIdOf(form: WarningFormState): ReadonlyMap<string, FormFieldState> {
   return new Map(form.fields.map((entry) => [entry.fieldId, entry] as const));
 }
 
@@ -24,7 +42,7 @@ const LINEAR_ROW_THRESHOLD = 8;
 /**
  * One snapshot's field and row lookups, built as they are first needed.
  *
- * The index captures one immutable `SessionFormState`: it holds no entry outside that snapshot,
+ * The index captures one immutable derived form snapshot: it holds no entry outside that snapshot,
  * so a value derived from one form can never be answered out of another. A caller that reads
  * several entries of one form builds one index for the whole snapshot; a lone lookup pays one
  * scan, never one per call. Its tables are keyed by the `FormFieldState` object the caller already
@@ -48,7 +66,7 @@ export interface FormStateIndex {
  * `field()` call, so a caller that only asks row questions never builds it.
  */
 export function createFormStateIndex(
-  form: SessionFormState,
+  form: WarningFormState,
   existingById?: ReadonlyMap<string, FormFieldState>,
 ): FormStateIndex {
   let byId = existingById;

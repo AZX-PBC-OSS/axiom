@@ -11,9 +11,9 @@ import type { SessionFormState } from '../session-engine.js';
 import type { SessionPresentation } from '../session-source.js';
 import { sameFieldRefs, sameScreenReasons, sameWireParams } from './derive.js';
 import { createFormStateIndex } from './form-state-index.js';
-import type { FormStateIndex } from './form-state-index.js';
+import type { FormStateIndex, WarningFormState } from './form-state-index.js';
 
-/** The non-blocking severities surfaced by `useWarnings()`. */
+/** The non-blocking severities surfaced by warning projection. */
 export type WarningSeverity = Exclude<Severity, 'block'>;
 
 /** One non-blocking `validate` rule failure. */
@@ -61,29 +61,39 @@ export interface GateFormWarning {
 }
 
 /**
- * One non-blocking warning derived from unsealed `SessionFormState`.
+ * One non-blocking warning derived from unsealed derived form state.
  *
  * Covers the three rule kinds that surface non-blocking advisories (`validate`, `screen`, `gate`)
  * without sealing the evaluation report (zero SHA-256 seals).
  */
 export type FormWarning = ValidateFormWarning | ScreenFormWarning | GateFormWarning;
 
+/**
+ * The presentation slice warning projection reads.
+ *
+ * A session presentation and a headless caller's `{ ruleTargets: ruleTargetFieldMapOf(compiled) }`
+ * both satisfy it, so the warning derivation needs no compiled artifact or React session.
+ */
+export interface WarningPresentation {
+  readonly ruleTargets: ReadonlyMap<string, string>;
+}
+
 const EMPTY_WARNINGS: readonly FormWarning[] = Object.freeze([]);
 
 /**
- * Derives every visible non-blocking warning from unsealed `SessionFormState`.
+ * Derives every visible non-blocking warning from unsealed derived form state.
  *
- * Field- and item-scoped `validate` warnings whose target field or row is hidden are filtered out
- * so a host never surfaces warnings about bindings the reader cannot see. Record-scoped `validate`
- * warnings, non-blocking `screen` outcomes, and non-blocking `gate` failures are included in
- * declaration order.
+ * Field-, item-, and array-scoped `validate` warnings whose target field or row is hidden are
+ * filtered out so a host never surfaces warnings about bindings the reader cannot see. Record-scoped
+ * `validate` warnings, non-blocking `screen` outcomes, and non-blocking `gate` failures follow
+ * the order of their input collections.
  *
  * `byId` is the declaration table a caller already holds; when it is omitted this derivation
  * builds one on the first warning that names a field.
  */
 export function deriveFormWarnings(
-  form: SessionFormState,
-  presentation: SessionPresentation,
+  form: WarningFormState,
+  presentation: WarningPresentation,
   byId?: ReadonlyMap<string, FormFieldState>,
 ): readonly FormWarning[] {
   const index = createFormStateIndex(form, byId);

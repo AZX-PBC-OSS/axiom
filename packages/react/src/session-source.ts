@@ -3,7 +3,6 @@ import {
   evaluatePresentation,
   inspectDeps,
   resolveSchemaLocale,
-  ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
@@ -16,9 +15,9 @@ import type {
   FieldRef,
   LayoutNodeView,
   SchemaLocaleResolution,
-  CompiledRule,
 } from '@azx-pbc/axiom-runtime';
 import type { PreviewFormSource } from './preview.js';
+import { ruleTargetFieldMapOf } from './rule-targets.js';
 import type { SessionEngine, SessionEngineConfig } from './session-engine.js';
 
 /**
@@ -135,28 +134,6 @@ function ruleReadsOf(compiled: CompiledSchema): ReadonlyMap<string, readonly Fie
   return reads;
 }
 
-/**
- * Every rule's declared target field, by rule id.
- *
- * Only a rule that decides exactly one binding has an entry: an `item`-scoped rule with a
- * `targetFieldId` targets that row member rather than its enclosing array container, while
- * every other rule reads `ruleTargets`, so a rule targeting several bindings (or none) maps to
- * no single control.
- */
-function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
-  const targets = new Map<string, string>();
-  for (const rule of rules) {
-    if (rule.scope === 'item' && rule.targetFieldId !== undefined) {
-      targets.set(rule.ruleId, rule.targetFieldId);
-      continue;
-    }
-    const [only, ...rest] = ruleTargets(rule);
-    if (only === undefined || rest.length > 0) continue;
-    targets.set(rule.ruleId, only);
-  }
-  return targets;
-}
-
 /** The behaviour of a session opened over a compiled artifact. */
 function compiledSessionSource(compiled: CompiledSchema): SessionSource {
   return {
@@ -177,7 +154,7 @@ export function compiledPresentation(compiled: CompiledSchema): SessionPresentat
   return {
     locales: compiled.locales,
     defaultLocale: compiled.defaultLocale,
-    ruleTargets: ruleTargetMapOf(compiled.rules ?? []),
+    ruleTargets: ruleTargetFieldMapOf(compiled),
     declaresMessage: (key) =>
       compiled.messages !== undefined && Object.hasOwn(compiled.messages, key),
     formatMessage: (key, locale, params) => formatCatalogueMessage(compiled, key, locale, params),

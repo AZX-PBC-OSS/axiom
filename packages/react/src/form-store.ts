@@ -295,6 +295,15 @@ export interface FormHandle {
    * would hand a host a deployment answer for a document that has not shipped.
    */
   getReport(): SessionReport;
+  /**
+   * The committed session's visible non-blocking warnings, read without sealing the report.
+   *
+   * This is the committed snapshot a workflow or submit handler reads; `useWarnings()` subscribes
+   * to the same list for a render, and `deriveFormWarnings` projects a runtime `FormState`
+   * headlessly. A staged proposal that has not been applied commits nothing, so it does not move
+   * this answer.
+   */
+  getWarnings(): readonly FormWarning[];
   batch(operations: readonly EngineOperation[]): EngineOutcome;
   /**
    * Derives the state a change set would commit, and what applying it would move, committing
@@ -1571,6 +1580,7 @@ export class FormStore {
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
       getReport: () => this.session.engine.report(),
+      getWarnings: () => this.getWarnings(),
       batch: (operations) => this.apply(operations),
       setValue: (fieldId, value, rowKey) => {
         const ref = bindingRef(fieldId, rowKey);

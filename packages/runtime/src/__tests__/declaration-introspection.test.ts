@@ -225,6 +225,39 @@ describe('malformed context declarations fail closed', () => {
     }
     expect(invoked).toBe(false);
   });
+
+  it.each(['context', 'nullability'] as const)(
+    'refuses an inherited %s member without invoking a proxy has trap',
+    (member) => {
+      const defect = new Error(`the declaration reader invoked the ${member} has trap`);
+      let invoked = false;
+      const inherited: Record<string, unknown> =
+        member === 'context'
+          ? Object.create({ context: { roots: [] } })
+          : Object.create({ nullability: 'optional' });
+      if (member === 'nullability') {
+        inherited['path'] = 'region';
+        inherited['primitive'] = 'string';
+      }
+      const proxied = new Proxy(inherited, {
+        has: () => {
+          invoked = true;
+          throw defect;
+        },
+      });
+      const owner = member === 'context' ? proxied : contextOwner({ roots: [proxied] });
+
+      for (const read of [
+        () => declaredContextRoots(owner),
+        () => declaredContextKeys(owner),
+        () => admitContextRoots(owner, {}),
+      ]) {
+        expect(read).toThrow(TypeError);
+        expect(read).toThrow(member === 'context' ? /states context through/ : /nullability/);
+      }
+      expect(invoked).toBe(false);
+    },
+  );
 });
 
 const NESTED_FIELDS: readonly CompiledField[] = [
