@@ -3,6 +3,14 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.25](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.24...v0.0.25) (2026-12-26)
+
+
+### Fixed
+
+* **render:** default extraItems targetId and correct integration docs ([2a46e86](https://github.com/AZX-PBC-OSS/axiom/commit/2a46e8673a8a96954eec27bcac6ba91c26cc4552))
+* **runtime:** harden context receipts, held-row refusal, and tryEvaluateSubmission ([e927906](https://github.com/AZX-PBC-OSS/axiom/commit/e927906db943120e627c43a4b0dbe479318d9fcf))
+
 ## [0.0.24](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.23...v0.0.24) (2026-12-23)
 
 
