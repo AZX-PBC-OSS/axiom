@@ -66,14 +66,20 @@ for the record in `authority.heldValues` (keyed by `fieldId`). Under `{ kind: 'a
 engine validates `heldValues` just like body values and reconciles them **beneath** the client's
 writable answers using declaration-aware merging:
 
-- **Top-level fields and explicit clears:** Omitted top-level keys preserve their held values, so
-  rules that read a `read_only` field see the server's stored value. Explicit `null` clears a
-  field unless protected held content cannot survive: clearing (`null`) a `record` or `array`, or
-  replacing a scalar or value array with `[]`, fails with `ACCESS_DENIED` whenever a held
-  non-writable, redacted, `signature_ref`, or unattested `write_only` descendant or element
-  cannot survive. Intentional destructive clears over held `write_only` descendants require exact
-  wire-typed descendant references in `authority.sessionWrites` (a container-only snapshot is not
-  sufficient).
+- **Fields and explicit clears:** Omitted keys preserve their held values, so rules that read a
+  `read_only` field see the server's stored value. Explicit `null` clears a field unless protected
+  held content cannot survive: clearing (`null`) a `record` or `array`, or replacing a scalar or
+  value array with `[]`, fails with `ACCESS_DENIED` whenever a held non-writable, redacted,
+  `signature_ref`, or unattested `write_only` descendant or element cannot survive. Intentional
+  destructive clears over held `write_only` descendants require exact wire-typed descendant
+  references in `authority.sessionWrites` (a container-only snapshot is not sufficient). Before
+  those clear protections are consulted, replacing or clearing a non-empty held assigned record
+  array without `options.identity` fails with `ROW_IDENTITY` at `$.values.<path>`. Assigned
+  record arrays are those outside any enclosing array, including arrays nested under `record`
+  fields; the refusal fires for an ancestor `null`, `[]`, a same-length replacement, or a body
+  carrying only `rowManifest`. Supply the server's persisted assigned-row manifest in
+  `options.identity` to reconcile the edit; omitting the array from `body.values` preserves its
+  held rows without one.
 - **Nested `record` containers:** Records merge member-wise recursively, keeping non-writable,
   redacted, and unattested `write_only` held members intact while applying writable client edits
   to sibling members.
@@ -87,14 +93,18 @@ writable answers using declaration-aware merging:
   is attested with its exact wire-typed reference in `authority.sessionWrites` and no other lock
   remains.
 - **Structural edits on assigned arrays (`body.rowManifest`):** Pass the server's persisted
-  assigned-row manifest in `options.identity`. For structural edits (adding, removing, or
-  reordering rows) on top-level `assigned` record arrays, clients can include an optional
-  `body.rowManifest` matching `tryExportSubmission({ writableOnly: true }).rowManifest` (validated
-  at `$.rowManifest.<fieldId>` as unique non-`'current'` string IDs aligned 1:1 with
-  `body.values.<fieldId>`). When `body.rowManifest` is omitted on an assigned array with held rows,
-  the engine reconciles unambiguous sparse payloads (omitted, `[]`, full held length, or writable
-  held subsequence length) and refuses ambiguous lengths at `$.values.<fieldId>` when protected
-  held rows or members exist.
+  assigned-row manifest in `options.identity`; a body's `rowManifest` alone is not a substitute.
+  For structural edits (adding, removing, or reordering rows) on assigned record arrays outside
+  any enclosing array, including arrays nested under `record` fields, clients can include an
+  optional `body.rowManifest` matching
+  `tryExportSubmission({ writableOnly: true }).rowManifest` (validated at
+  `$.rowManifest.<fieldId>` as unique non-`'current'` string IDs aligned 1:1 with
+  `body.values.<fieldId>`). When a body replaces or clears non-empty held assigned record rows
+  without `options.identity`, admission refuses with `ROW_IDENTITY` at `$.values.<path>` before
+  any sparse reconciliation. With `options.identity` supplied, when `body.rowManifest` is omitted
+  on an assigned array with held rows, the engine reconciles unambiguous sparse payloads
+  (omitted, `[]`, full held length, or writable held subsequence length) and refuses ambiguous
+  lengths at `$.values.<fieldId>` when protected held rows or members exist.
 - **Reconciled manifest on output (`outcome.rowManifest`):** On `SubmissionEvaluation`'s
   `outcome: 'evaluated'` arm (and on `submissionVerdict()`'s `SUBMIT` arm), `rowManifest` returns
   the reconciled assigned-row manifest for the merged record
@@ -158,40 +168,45 @@ an optional tagged `cause` (`write` with the `WriteRefusal`, `signature` with th
 or `dataset` with the table and expression). You can log and route malformed bodies, bad authority
 inputs, and unauthorized writes through one error-handling branch.
 
-| Input or call defect                                                                                                      | Rejection path and details                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `body` is not an object, or `body.values` is not an object                                                                | `$` (`a submission body must be an object`) or `$.values` (`values must be an object`)      |
-| Value does not match the field's declared primitive (for example, a string for an `integer`, or an object for a `string`) | `$.values.<fieldId>`, with the primitive's validation message                               |
-| Field not declared in the compiled artifact                                                                               | `$.values.<fieldId>`, referencing the artifact                                              |
-| `body` contains `context`, `overlay`, `access`, `redacted`, or `sessionWrites`                                            | `$.<member>`, because host-owned facts cannot appear in the request body                    |
-| `authority` supplies both `overlay` and `access`                                                                          | `authority.access`, rejecting conflicting access sources                                    |
-| `authority.overlay.accessVersion` does not match `env.accessVersion`                                                      | `$.accessVersion`, listing both versions                                                    |
-| `body` contains `overrides`                                                                                               | `$`, undeclared member (pass approved overrides as the fourth argument to `evaluateGate()`) |
-| `env.tier` is neither `'client'` nor `'server'`                                                                           | `$.tier`, `tier must be "server" or "client"`                                               |
-| Unknown `trust.kind` or malformed access entry                                                                            | `trust.kind` or `trust.entries[<index>]`, with the access validation message                |
-| `body` writes to a `read_only` field under `{ kind: 'access' }`                                                           | `$.values.<fieldId>`, `ACCESS_DENIED` with the binding and access state                     |
-| `body` writes to a `write_only` field omitted from `authority.sessionWrites`                                              | `$.values.<fieldId>`, `WRITE_UNRECORDED` (add the field to `authority.sessionWrites`)       |
-| `redacted`, `sessionWrites`, or `access` references an undeclared field                                                   | `authority.<member>[<index>].fieldId` (or `trust.entries[<index>].fieldId`)                 |
-| `heldValues` includes an undeclared field key                                                                             | `authority.heldValues.<fieldId>`                                                            |
-| Per-row `read_only` entry on an assigned array with `options.identity`                                                    | `$.values.<fieldId>[<index>].<member>`, `ACCESS_DENIED` with `cause.write.rowKey`           |
-| `signature_ref` missing a capture, mismatched capture, wrong `schemaVersion`, or modified covered values                  | `$.values.<fieldId>`, `ACCESS_DENIED` or `ENGINE_ERROR` with `cause.kind: 'signature'`      |
-| Rule references an undeclared table (in `expr`, parameter, screen reason, or gate item)                                   | `$.rules.<ruleId>` (or slot such as `.gate.items[0].expr`), `TABLE_NOT_DECLARED`            |
+| Input or call defect                                                                                                      | Rejection path and details                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `body` is not an object, or `body.values` is not an object                                                                | `$` (`a submission body must be an object`) or `$.values` (`values must be an object`)               |
+| Value does not match the field's declared primitive (for example, a string for an `integer`, or an object for a `string`) | `$.values.<fieldId>`, with the primitive's validation message                                        |
+| Field not declared in the compiled artifact                                                                               | `$.values.<fieldId>`, referencing the artifact                                                       |
+| `body` contains `context`, `overlay`, `access`, `redacted`, or `sessionWrites`                                            | `$.<member>`, because host-owned facts cannot appear in the request body                             |
+| `authority` supplies both `overlay` and `access`                                                                          | `authority.access`, rejecting conflicting access sources                                             |
+| `authority.overlay.accessVersion` does not match `env.accessVersion`                                                      | `$.accessVersion`, listing both versions                                                             |
+| `body` contains `overrides`                                                                                               | `$`, undeclared member (pass approved overrides as the fourth argument to `evaluateGate()`)          |
+| `env.tier` is neither `'client'` nor `'server'`                                                                           | `$.tier`, `tier must be "server" or "client"`                                                        |
+| Unknown `trust.kind` or malformed access entry                                                                            | `trust.kind` or `trust.entries[<index>]`, with the access validation message                         |
+| `body` writes to a `read_only` field under `{ kind: 'access' }`                                                           | `$.values.<fieldId>`, `ACCESS_DENIED` with the binding and access state                              |
+| `body` writes to a `write_only` field omitted from `authority.sessionWrites`                                              | `$.values.<fieldId>`, `WRITE_UNRECORDED` (add the field to `authority.sessionWrites`)                |
+| `body` replaces or clears non-empty held assigned record rows without `options.identity`                                  | `$.values.<path>`, `ROW_IDENTITY` (supply the persisted assigned-row manifest in `options.identity`) |
+| `redacted`, `sessionWrites`, or `access` references an undeclared field                                                   | `authority.<member>[<index>].fieldId` (or `trust.entries[<index>].fieldId`)                          |
+| `heldValues` includes an undeclared field key                                                                             | `authority.heldValues.<fieldId>`                                                                     |
+| Per-row `read_only` entry on an assigned array with `options.identity`                                                    | `$.values.<fieldId>[<index>].<member>`, `ACCESS_DENIED` with `cause.write.rowKey`                    |
+| `signature_ref` missing a capture, mismatched capture, wrong `schemaVersion`, or modified covered values                  | `$.values.<fieldId>`, `ACCESS_DENIED` or `ENGINE_ERROR` with `cause.kind: 'signature'`               |
+| Rule references an undeclared table (in `expr`, parameter, screen reason, or gate item)                                   | `$.rules.<ruleId>` (or slot such as `.gate.items[0].expr`), `TABLE_NOT_DECLARED`                     |
 
 Any other unrecognized or malformed member is rejected at its corresponding path: `authority.<member>`
 (or `authority.access` for the pair), `trust.<member>`, or environment paths such as
 `$.accessVersion`, `$.recordDate`, and `$.capabilities[0]`. `toSubmissionInput` does not accept
 `overrides`, so clients cannot inject gate approvals through the request body.
 
+`ROW_IDENTITY` is a server-side configuration fault, not a client payload error: the host omitted
+`options.identity` for a record with held assigned record rows. Supply the persisted assigned-row
+manifest in `options.identity`; do not return the refusal to the client as a validation error.
+
 ### HTTP status routing and restricted-JSON parsing
 
 Map failure paths and codes to distinct HTTP status codes so client errors, authorization denials,
 and server bugs are handled separately:
 
-| HTTP status                 | Error paths and codes                                                                                                                       | Recommended handling                                                                                                               |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `400 Bad Request`           | Client payload shape errors: `$`, `$.values.*`, `$.<hostOnlyMember>`                                                                        | Return a safe client validation error; do not echo raw submitted values.                                                           |
-| `403 Forbidden`             | Authorization, write-guard, and signature failures: `ACCESS_DENIED`, `WRITE_UNRECORDED`, `DISABLED`, or `cause.kind` of `write`/`signature` | Reject the write without leaking hidden field names or server-held values.                                                         |
-| `500 Internal Server Error` | Server misconfiguration: `authority.*`, `trust.*`, `$.tier`, `$.accessVersion`, `$.recordDate`, `TABLE_NOT_DECLARED`                        | Log `code`, `path`, `detail`, and `cause` server-side only; return a generic error without exposing internal paths or table names. |
+| HTTP status                 | Error paths and codes                                                                                                                                                                                                      | Recommended handling                                                                                                                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400 Bad Request`           | Client payload shape errors: `$`, `$.values.*` except `ROW_IDENTITY`, `$.<hostOnlyMember>`                                                                                                                                 | Return a safe client validation error; do not echo raw submitted values.                                                                                                                             |
+| `403 Forbidden`             | Authorization, write-guard, and signature failures: `ACCESS_DENIED`, `WRITE_UNRECORDED`, `DISABLED`, or `cause.kind` of `write`/`signature`                                                                                | Reject the write without leaking hidden field names or server-held values.                                                                                                                           |
+| `500 Internal Server Error` | Server misconfiguration: `authority.*`, `trust.*`, `$.tier`, `$.accessVersion`, `$.recordDate`, `TABLE_NOT_DECLARED`, and `ROW_IDENTITY` (`$.values.<path>`: missing `options.identity` / persisted assigned-row manifest) | Log `code`, `path`, `detail`, and `cause` server-side only; supply the persisted assigned-row manifest in `options.identity`; return a generic error without exposing internal paths or table names. |
 
 On security-sensitive endpoints, enforce a maximum request body size in your HTTP server and parse
 the raw request string with `parseRestrictedJson(rawText)` from `@azx-pbc/axiom-runtime` before

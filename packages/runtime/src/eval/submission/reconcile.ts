@@ -75,6 +75,26 @@ function readAtPath(
   return current;
 }
 
+/**
+ * Whether the body replaces or clears the value at `segments`: an ancestor record or the target
+ * itself is stated as `null`, or the target member is present (including `[]` or a replacement
+ * list). A member the body omits is not destructive; held rows at that path are preserved.
+ */
+function bodyReplacesOrClearsPath(
+  values: Readonly<Record<string, WireValue>>,
+  segments: readonly string[],
+): boolean {
+  let current: WireValue | undefined = values;
+  for (const segment of segments) {
+    if (current === null) return true;
+    const members: WireRecord | undefined =
+      current === undefined ? undefined : wireMembers(current);
+    if (members === undefined || !Object.hasOwn(members, segment)) return false;
+    current = members[segment];
+  }
+  return current !== undefined;
+}
+
 /** Validates a list of unique assigned string row ids against an expected array length. */
 function validateAssignedIds(
   raw: readonly unknown[],
@@ -564,27 +584,25 @@ export function prepareSubmissionReconciliation(
         heldIdentity.set(fieldId, []);
       }
 
+      // Held record rows the body replaces or clears need the held manifest to reconcile them:
+      // without one, `mergeArrayField` takes the stateless replacement path and the server-held
+      // rows are silently lost. The refusal is the same for protected and unprotected rows so
+      // its presence cannot disclose withheld state, and body omission keeps preserving held rows.
+      if (
+        heldIds === undefined &&
+        heldVal.length > 0 &&
+        (decl.field.fields?.length ?? 0) > 0 &&
+        bodyReplacesOrClearsPath(bodyValues, decl.path)
+      ) {
+        throw new AxiomError(
+          'ROW_IDENTITY',
+          'held assigned record rows require options.identity when the body replaces or clears them; supply the persisted manifest in options.identity',
+          `$.values.${decl.path.join('.')}`,
+        );
+      }
+
       if (explicitBodyIds !== undefined) {
         bodyIdentity.set(fieldId, explicitBodyIds);
-        if (
-          heldIds === undefined &&
-          findProtectedArrayClear(
-            decl.field,
-            heldVal,
-            undefined,
-            `$.values.${decl.path.join('.')}`,
-            accessWindow,
-            writeAuthority,
-            heldIdentity,
-            undefined,
-          ) !== undefined
-        ) {
-          throw new AxiomError(
-            'ENGINE_ERROR',
-            `held assigned array ${JSON.stringify(fieldId)} carries protected state and requires options.identity to reconcile`,
-            `options.identity.${fieldId}`,
-          );
-        }
         continue;
       }
 
@@ -638,23 +656,6 @@ export function prepareSubmissionReconciliation(
             );
           }
         }
-      } else if (
-        findProtectedArrayClear(
-          decl.field,
-          heldVal,
-          undefined,
-          `$.values.${decl.path.join('.')}`,
-          accessWindow,
-          writeAuthority,
-          heldIdentity,
-          undefined,
-        ) !== undefined
-      ) {
-        throw new AxiomError(
-          'ENGINE_ERROR',
-          `held assigned array ${JSON.stringify(fieldId)} carries protected state and requires options.identity to reconcile`,
-          `options.identity.${fieldId}`,
-        );
       }
       continue;
     }

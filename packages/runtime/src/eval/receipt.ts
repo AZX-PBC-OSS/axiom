@@ -33,6 +33,10 @@
 
 import { ARTIFACT_ROOT_MEMBERS } from '../model/artifact-members.js';
 import { isCompositionReport } from '../model/composition.js';
+import {
+  contextDeclarationProblem,
+  formatContextDeclarationProblem,
+} from '../model/context-declaration.js';
 import { isRecord } from '../model/guards.js';
 import { isTier } from '../model/tier.js';
 import { AXIOM_VERSION, compareVersions, isVersionText } from '../version.js';
@@ -209,6 +213,14 @@ export function assertArtifactReceipt(compiled: unknown): void {
       'Axiom: the artifact states a composition that is not an ordered list of named overlay editions',
     );
   }
+  // The declared context roots every context walker reads. A malformed one otherwise reaches
+  // those walkers as an unstructured `TypeError` naming neither the member nor the artifact.
+  const contextProblem = contextDeclarationProblem(artifact, 'context');
+  if (contextProblem !== undefined) {
+    throw new TypeError(
+      `Axiom: the artifact ${formatContextDeclarationProblem(contextProblem, spell)}`,
+    );
+  }
 }
 
 /** The same receipt for a standalone compiled expression, which states no schema. */
@@ -242,19 +254,11 @@ export function assertExpressionReceipt(compiled: unknown): void {
       `Axiom: the compiled expression states declarations.fields as ${spell(fields)}; this runtime reads a list of objects`,
     );
   }
-  const context = readMember(declarations, 'context');
-  if (context !== undefined) {
-    if (!isRecord(context)) {
-      throw new TypeError(
-        `Axiom: the compiled expression states declarations.context as ${spell(context)}; this runtime reads an object`,
-      );
-    }
-    const roots = readMember(context, 'roots');
-    if (roots !== undefined && (!Array.isArray(roots) || !roots.every(isRecord))) {
-      throw new TypeError(
-        `Axiom: the compiled expression states declarations.context.roots as ${spell(roots)}; this runtime reads a list of objects`,
-      );
-    }
+  const contextProblem = contextDeclarationProblem(declarations, 'declarations.context');
+  if (contextProblem !== undefined) {
+    throw new TypeError(
+      `Axiom: the compiled expression ${formatContextDeclarationProblem(contextProblem, spell)}`,
+    );
   }
   const schemaVersion = readMember(declarations, 'schemaVersion');
   if (

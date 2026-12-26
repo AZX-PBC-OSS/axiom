@@ -20,6 +20,7 @@ import {
   submissionVerdict,
   tryDescribeFormState,
   tryEvaluateGate,
+  tryEvaluateSubmission,
   tryExportSubmission,
   tryProjectSubmission,
 } from '@azx-pbc/axiom-runtime';
@@ -83,6 +84,7 @@ function receiptEntries(compiled: CompiledSchema): readonly (() => unknown)[] {
     () => gateInputHash(compiled, VALID_INPUT, {}, VALID_REPORT, 'r_amount'),
     () => gateInputHashOrNone(compiled, VALID_INPUT, {}, VALID_REPORT, 'r_amount'),
     () => evaluateSubmission(compiled, VALID_INPUT),
+    () => tryEvaluateSubmission(compiled, VALID_INPUT),
     () => submissionVerdict(compiled, VALID_INPUT),
     () => exportSubmission(compiled, VALID_INPUT),
     () => tryExportSubmission(compiled, VALID_INPUT),
@@ -261,6 +263,165 @@ describe('the receipt names the member a rehydrated artifact broke', () => {
     expect(() => evaluateExpr(expression as never, { values: {} })).toThrow(
       /Axiom: the compiled expression/,
     );
+  });
+
+  it.each([
+    ['context stated as text', { context: 'nope' }],
+    ['context missing roots', { context: {} }],
+    ['context.roots stated as text', { context: { roots: 'nope' } }],
+    ['a context root entry that is null', { context: { roots: [null] } }],
+    ['a context root entry with non-string path', { context: { roots: [{ path: 7 }] } }],
+  ])('refuses a malformed artifact context declaration (%s) at the receipt', (_label, patch) => {
+    const broken = asArtifact({ ...artifact(), ...patch });
+    for (const entry of receiptEntries(broken)) {
+      expect(entry).toThrow(TypeError);
+      expect(entry).toThrow(/Axiom: the artifact/);
+    }
+  });
+
+  it.each([
+    ['context missing roots', { exprVersion: 1, declarations: { context: {} }, expr: LITERAL }],
+    [
+      'a context root entry that is null',
+      { exprVersion: 1, declarations: { context: { roots: [null] } }, expr: LITERAL },
+    ],
+    [
+      'a context root entry missing path',
+      { exprVersion: 1, declarations: { context: { roots: [{}] } }, expr: LITERAL },
+    ],
+    [
+      'a context root entry with non-string path',
+      { exprVersion: 1, declarations: { context: { roots: [{ path: 7 }] } }, expr: LITERAL },
+    ],
+  ])(
+    'refuses a compiled expression with malformed context declaration (%s)',
+    (_label, expression) => {
+      expect(() => evaluateExpr(expression as never, { values: {} })).toThrow(TypeError);
+      expect(() => evaluateExpr(expression as never, { values: {} })).toThrow(
+        /Axiom: the compiled expression/,
+      );
+    },
+  );
+
+  it('refuses an accessor context whose getter and setter are both absent', () => {
+    const withAccessor: Record<string, unknown> = { ...artifact() };
+    // JS accepts this accessor descriptor; the library type excludes it under exact optionals.
+    const descriptor = { enumerable: true, get: undefined } as unknown as PropertyDescriptor;
+    Object.defineProperty(withAccessor, 'context', descriptor);
+    expect(() => evaluate(asArtifact(withAccessor), VALID_INPUT)).toThrow(
+      /Axiom: the artifact states context through an accessor or inherited member/,
+    );
+
+    const declarations: Record<string, unknown> = {};
+    Object.defineProperty(declarations, 'context', descriptor);
+    expect(() =>
+      evaluateExpr({ exprVersion: 1, declarations, expr: LITERAL } as never, { values: {} }),
+    ).toThrow(/Axiom: the compiled expression states declarations\.context/);
+  });
+
+  it('refuses an accessor context or accessor context.roots at the artifact receipt without invoking getters', () => {
+    let invoked = false;
+    const throwing = (): never => {
+      invoked = true;
+      throw new Error('the receipt invoked an accessor');
+    };
+    const withContextGetter: Record<string, unknown> = { ...artifact() };
+    Object.defineProperty(withContextGetter, 'context', {
+      enumerable: true,
+      get: throwing,
+    });
+    for (const entry of receiptEntries(asArtifact(withContextGetter))) {
+      expect(entry).toThrow(TypeError);
+      expect(entry).toThrow(/Axiom: the artifact/);
+    }
+    expect(invoked).toBe(false);
+
+    const contextWithRootsGetter: Record<string, unknown> = {};
+    Object.defineProperty(contextWithRootsGetter, 'roots', {
+      enumerable: true,
+      get: throwing,
+    });
+    for (const entry of receiptEntries(
+      asArtifact({ ...artifact(), context: contextWithRootsGetter }),
+    )) {
+      expect(entry).toThrow(TypeError);
+      expect(entry).toThrow(/Axiom: the artifact/);
+    }
+    expect(invoked).toBe(false);
+  });
+
+  it('refuses a proxied context.roots list at the artifact receipt without invoking its get trap', () => {
+    let invoked = false;
+    const roots = new Proxy([null] as unknown[], {
+      get: () => {
+        invoked = true;
+        throw new Error('the receipt invoked the array get trap');
+      },
+    });
+    const normal = asArtifact({ ...artifact(), context: { roots: [null] } });
+    const proxied = asArtifact({ ...artifact(), context: { roots } });
+    let normalMessage: string | undefined;
+    try {
+      evaluate(normal, VALID_INPUT);
+    } catch (error) {
+      normalMessage = error instanceof Error ? error.message : undefined;
+    }
+    expect(normalMessage).toMatch(/Axiom: the artifact states context\.roots\[0\]/);
+    for (const entry of receiptEntries(proxied)) {
+      let message: string | undefined;
+      try {
+        entry();
+      } catch (error) {
+        message = error instanceof Error ? error.message : undefined;
+      }
+      expect(message).toBe(normalMessage);
+    }
+    expect(invoked).toBe(false);
+
+    const valid = asArtifact({
+      ...artifact(),
+      context: { roots: [{ path: 'context.region', primitive: 'string' }] },
+    });
+    expect(() => evaluate(valid, VALID_INPUT)).not.toThrow();
+  });
+
+  it('refuses an accessor context or accessor context.roots on a compiled expression without invoking getters', () => {
+    let invoked = false;
+    const throwing = (): never => {
+      invoked = true;
+      throw new Error('the receipt invoked an accessor');
+    };
+    const declarationsWithContextGetter: Record<string, unknown> = {};
+    Object.defineProperty(declarationsWithContextGetter, 'context', {
+      enumerable: true,
+      get: throwing,
+    });
+    const contextGetterExpression = {
+      exprVersion: 1,
+      expr: LITERAL,
+      declarations: declarationsWithContextGetter,
+    };
+    expect(() => evaluateExpr(contextGetterExpression as never, { values: {} })).toThrow(TypeError);
+    expect(() => evaluateExpr(contextGetterExpression as never, { values: {} })).toThrow(
+      /Axiom: the compiled expression/,
+    );
+    expect(invoked).toBe(false);
+
+    const contextWithRootsGetter: Record<string, unknown> = {};
+    Object.defineProperty(contextWithRootsGetter, 'roots', {
+      enumerable: true,
+      get: throwing,
+    });
+    const rootsGetterExpression = {
+      exprVersion: 1,
+      expr: LITERAL,
+      declarations: { context: contextWithRootsGetter },
+    };
+    expect(() => evaluateExpr(rootsGetterExpression as never, { values: {} })).toThrow(TypeError);
+    expect(() => evaluateExpr(rootsGetterExpression as never, { values: {} })).toThrow(
+      /Axiom: the compiled expression/,
+    );
+    expect(invoked).toBe(false);
   });
 
   it('still admits the declarations the compiler emits', () => {

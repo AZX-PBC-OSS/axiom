@@ -337,8 +337,9 @@ export type SubmissionEvaluation =
  * inside the evaluator, a member the wire cannot carry was silently carried (and only the export
  * refused it), and an unparseable `tier` was silently evaluated as `client`.
  *
- * Every refusal is data — `{ code, path, detail }` from `toSubmissionInput`,
- * `toEvaluationEnv`, the access window or the record reader — never a throw, and never a report:
+ * Every refusal of the body, environment or authority is data: `{ code, path, detail }` from
+ * `toSubmissionInput`, `toEvaluationEnv`, the access window or the record reader, never a throw,
+ * and never a report:
  *
  * - a body that is not an object, or `values` that is not an object, is refused at `$` or
  *   `$.values`;
@@ -409,6 +410,11 @@ export type SubmissionEvaluation =
  * refusal of the request. An untrusted document the host has not narrowed (`body: unknown`, as
  * `JSON.parse` and every HTTP body reader answer) states no members and crosses this door as it
  * always has; the runtime refusal above is what judges it.
+ *
+ * Two failures remain throws rather than refusals, as at the other typed doors: a corrupted
+ * artifact receipt throws `TypeError`, and evaluating a client-target artifact at
+ * `tier: 'server'` throws `AxiomError('CLIENT_ARTIFACT_AT_SERVER_TIER')`. A host that wants that
+ * tier refusal as data calls `tryEvaluateSubmission`, which folds it into the same `refused` arm.
  */
 export function evaluateSubmission<Body, Env = unknown>(
   compiled: CompiledSchema,
@@ -419,6 +425,48 @@ export function evaluateSubmission<Body, Env = unknown>(
   options: FormStateOptions = NO_FORM_STATE_OPTIONS,
 ): SubmissionEvaluation {
   assertArtifactReceipt(compiled);
+  return evaluateAdmittedSubmission(compiled, body, env, authority, trust, options);
+}
+
+/**
+ * Non-throwing counterpart to {@link evaluateSubmission} for the tier-pairing refusal.
+ *
+ * Runs the artifact receipt outside the catch, so an invalid receipt still throws `TypeError`, and
+ * delegates the admission and evaluation to the same body as `evaluateSubmission`. Only the
+ * post-admission tier-pairing refusal (`CLIENT_ARTIFACT_AT_SERVER_TIER`) is folded into
+ * `{ outcome: 'refused', refusal }`; every other post-admission `AxiomError`, such as one from a
+ * malformed artifact invariant, rethrows because it is a programmer error rather than a refusal of
+ * the caller's body. A body, environment or authority refusal is the same `refused` answer both
+ * doors return.
+ */
+export function tryEvaluateSubmission<Body, Env = unknown>(
+  compiled: CompiledSchema,
+  body: Body & SubmissionBodyGuard<Body>,
+  env?: Env & SubmissionEnvGuard<Env>,
+  authority: SubmissionAuthority = {},
+  trust: SubmissionTrust = UNSTATED_TRUST,
+  options: FormStateOptions = NO_FORM_STATE_OPTIONS,
+): SubmissionEvaluation {
+  assertArtifactReceipt(compiled);
+  try {
+    return evaluateAdmittedSubmission(compiled, body, env, authority, trust, options);
+  } catch (error) {
+    if (error instanceof AxiomError && error.code === 'CLIENT_ARTIFACT_AT_SERVER_TIER') {
+      return { outcome: 'refused', refusal: refusalOf(error) };
+    }
+    throw error;
+  }
+}
+
+/** The shared post-receipt body of both submission doors, so they stay in exact lockstep. */
+function evaluateAdmittedSubmission(
+  compiled: CompiledSchema,
+  body: unknown,
+  env: unknown,
+  authority: SubmissionAuthority,
+  trust: SubmissionTrust,
+  options: FormStateOptions,
+): SubmissionEvaluation {
   const admission = admitSubmission(
     compiled,
     body,
