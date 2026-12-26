@@ -264,7 +264,11 @@ export default defineConfig({
 ```
 
 When the runtime resolves only under a wrapper, use Vite's nested dependency syntax to qualify
-each subpath through that wrapper (adjust the prefix to the wrapper you installed):
+each subpath through that wrapper. List only the subpaths the wrapper you installed imports:
+`@azx-pbc/axiom-react` imports `@azx-pbc/axiom-runtime/messages`; `@azx-pbc/axiom-web` imports
+`@azx-pbc/axiom-runtime/cache` and `@azx-pbc/axiom-runtime/messages`; and
+`@azx-pbc/axiom-builder` imports `@azx-pbc/axiom-runtime/lookup` and
+`@azx-pbc/axiom-runtime/messages`. For example, a host using React, Web, and Builder:
 
 ```ts no-extract
 import { defineConfig } from 'vite';
@@ -272,8 +276,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   optimizeDeps: {
     include: [
-      '@azx-pbc/axiom-react > @azx-pbc/axiom-runtime/lookup',
       '@azx-pbc/axiom-react > @azx-pbc/axiom-runtime/messages',
+      '@azx-pbc/axiom-web > @azx-pbc/axiom-runtime/cache',
+      '@azx-pbc/axiom-web > @azx-pbc/axiom-runtime/messages',
+      '@azx-pbc/axiom-builder > @azx-pbc/axiom-runtime/lookup',
+      '@azx-pbc/axiom-builder > @azx-pbc/axiom-runtime/messages',
     ],
   },
 });

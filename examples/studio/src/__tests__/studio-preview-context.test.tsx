@@ -7,7 +7,7 @@ import type {
   PreviewCompileResult,
   PreviewSuccess,
 } from '@azx-pbc/axiom-builder';
-import type { WireValue } from '@azx-pbc/axiom-runtime';
+import type { ContextRoot, WireValue } from '@azx-pbc/axiom-runtime';
 import { StudioPreview } from '../preview-pane.js';
 import { previewContextOf } from '../preview/context.js';
 
@@ -133,6 +133,37 @@ describe('the preview’s hydrated host context', () => {
     expect(() => previewContextOf(preview.contextRoots, { policy: null })).toThrow(
       '`policy` must be an object',
     );
+  });
+
+  it('keeps an object-valued declared root whole, including an undeclared member', () => {
+    const roots: readonly ContextRoot[] = [{ path: 'context.customer', primitive: 'record' }];
+
+    expect(previewContextOf(roots, { customer: { name: 'Aroha', tier: 'gold' } })).toEqual({
+      customer: { name: 'Aroha', tier: 'gold' },
+    });
+  });
+
+  it('orders overlapping declarations declared-before-prefix', () => {
+    const roots: readonly ContextRoot[] = [
+      { path: 'customer', primitive: 'record' },
+      { path: 'customer.name', primitive: 'string' },
+    ];
+
+    expect(previewContextOf(roots, { customer: { name: 'Aroha', tier: 'gold' } })).toEqual({
+      customer: { name: 'Aroha', tier: 'gold' },
+    });
+    expect(previewContextOf(roots, { 'customer.name': 'Tane' })).toEqual({
+      'customer.name': 'Tane',
+    });
+    expect(
+      previewContextOf(roots, {
+        customer: { name: 'Aroha' },
+        'customer.name': 'Tane',
+      }),
+    ).toEqual({
+      customer: { name: 'Aroha' },
+      'customer.name': 'Tane',
+    });
   });
 
   it('folds the rule to UNKNOWN when hydrated context is omitted', () => {
