@@ -36,10 +36,38 @@
 import { copyRestricted } from '../canonical/jcs.js';
 import { setOwn } from '../canonical/restricted.js';
 import { compareCodePoints } from '../expr/strings.js';
+import {
+  formatContextDeclarationProblem,
+  inspectContextDeclaration,
+  ownContextDeclarationValue,
+  spellDeclarationValue,
+} from './context-declaration.js';
 import { AxiomError } from './errors.js';
+import type { BoundaryRefusal } from './errors.js';
 import { isRecord } from './guards.js';
 import type { CompiledSchema } from './schema.js';
 import { isReservedContextRoot, toContextRootKey } from './types.js';
+import type { ContextRoot } from './types.js';
+
+/** One declared context root with its input key and resolved requiredness. */
+export interface DeclaredContextRoot {
+  /** The declared root's whole path without one leading `context.` prefix. */
+  readonly key: string;
+  /** Whether the artifact requires the root; only an explicit `optional` makes it optional. */
+  readonly required: boolean;
+  /** The root declaration as the artifact authors it. */
+  readonly declaration: ContextRoot;
+}
+
+/** Why a strict context-root admission refused a host context record. */
+export type ContextRootsRefusal =
+  | { readonly kind: 'required_roots_missing'; readonly roots: readonly string[] }
+  | { readonly kind: 'context_refused'; readonly refusal: BoundaryRefusal };
+
+/** The result of admitting a host context record against an artifact's declared roots. */
+export type ContextRootsAdmission =
+  | { readonly ok: true; readonly context: Readonly<Record<string, unknown>> | undefined }
+  | { readonly ok: false; readonly refusal: ContextRootsRefusal };
 
 /** The declared roots a context record is read against, indexed for one conversion. */
 interface ContextRootIndex {
@@ -83,19 +111,88 @@ export function toContextRoots(
 }
 
 /**
- * The declared root keys a context record may carry, in code-point order.
+ * The declared roots a context record may carry, in code-point order.
  *
  * A reserved root is supplied by the environment, and the reader's index lets the reserved
  * entry win over a declaration the compiler would never have emitted. A record carrying one is
- * refused by name rather than silently ignored.
+ * refused by name rather than silently ignored. Duplicate declarations after prefix normalization
+ * keep the first authored declaration, and a malformed declaration fails closed with the receipt's
+ * `TypeError` family rather than a raw property error.
+ */
+export function declaredContextRoots(
+  compiled: Pick<CompiledSchema, 'context'>,
+): readonly DeclaredContextRoot[] {
+  const inspection = inspectContextDeclaration(compiled, 'context');
+  if (!inspection.ok) {
+    throw new TypeError(
+      `Axiom: the artifact ${formatContextDeclarationProblem(inspection.problem, spellDeclarationValue)}`,
+    );
+  }
+  const byKey = new Map<string, DeclaredContextRoot>();
+  for (const declaration of inspection.roots) {
+    // The inspection returns the authored declarations, so the second pass must keep reading
+    // their members as data rather than invoking a proxy's `get` trap after the receipt.
+    const path = ownContextDeclarationValue(declaration, 'path');
+    if (typeof path !== 'string') {
+      throw new TypeError('Axiom: the artifact context root path is not readable as own data');
+    }
+    const key = toContextRootKey(path);
+    if (isReservedContextRoot(key) || byKey.has(key)) continue;
+    byKey.set(key, {
+      key,
+      required: ownContextDeclarationValue(declaration, 'nullability') !== 'optional',
+      declaration,
+    });
+  }
+  return [...byKey.values()].sort((left, right) => compareCodePoints(left.key, right.key));
+}
+
+/**
+ * The declared root keys a context record may carry, in code-point order.
  */
 export function declaredContextKeys(compiled: Pick<CompiledSchema, 'context'>): readonly string[] {
-  const keys = new Set<string>();
-  for (const root of compiled.context?.roots ?? []) {
-    const key = toContextRootKey(root.path);
-    if (!isReservedContextRoot(key)) keys.add(key);
+  return declaredContextRoots(compiled).map((entry) => entry.key);
+}
+
+/**
+ * Strictly admits a host context record against the artifact's declared roots.
+ *
+ * `toContextRoots` answers absent declared roots with `UNKNOWN`, which suits incremental
+ * hydration. A host that must not proceed until every required root is hydrated asks this door
+ * instead: a refused record maps the `AxiomError` to a `BoundaryRefusal`, and a converted record
+ * is refused by name when any declared required root is absent. A declared root supplied with
+ * value `null` counts as present; a `null` context envelope remains a refusal. Leaf-domain
+ * validation stays at the wire reader that owns it. Malformed declarations remain programmer
+ * defects and throw the receipt's `TypeError` family.
+ */
+export function admitContextRoots(
+  compiled: Pick<CompiledSchema, 'context'>,
+  value: unknown,
+  path = '$.context',
+): ContextRootsAdmission {
+  const declared = declaredContextRoots(compiled);
+  let context: Readonly<Record<string, unknown>> | undefined;
+  try {
+    context = toContextRoots(compiled, value, path);
+  } catch (error) {
+    if (!(error instanceof AxiomError)) throw error;
+    return {
+      ok: false,
+      refusal: {
+        kind: 'context_refused',
+        refusal: { code: error.code, path: error.path, detail: error.detail },
+      },
+    };
   }
-  return [...keys].sort(compareCodePoints);
+  const missing = declared
+    .filter(
+      (entry) => entry.required && !(context !== undefined && Object.hasOwn(context, entry.key)),
+    )
+    .map((entry) => entry.key);
+  if (missing.length > 0) {
+    return { ok: false, refusal: { kind: 'required_roots_missing', roots: missing } };
+  }
+  return { ok: true, context };
 }
 
 /**
@@ -191,11 +288,15 @@ function flattenInto(
   for (const [key, entry] of Object.entries(source)) {
     const fullPath = prefix === '' ? key : `${prefix}.${key}`;
     const at = `${path}.${fullPath}`;
-    if (isReservedContextRoot(fullPath)) refuse(at, reservedContextDetail(fullPath));
     if (index.known.has(fullPath)) {
       if (Object.hasOwn(roots, fullPath)) refuse(at, duplicateContextDetail(fullPath));
       setOwn(roots, fullPath, entry);
       continue;
+    }
+    // A reserved path may be navigation for a declared dotted root beneath it, so it is refused
+    // as reserved only when it supplies no prefix or the prefix value is not a record.
+    if (isReservedContextRoot(fullPath) && (!index.prefixes.has(fullPath) || !isRecord(entry))) {
+      refuse(at, reservedContextDetail(fullPath));
     }
     if (!index.prefixes.has(fullPath)) {
       refuse(at, undeclaredContextDetail(fullPath, index.declared));

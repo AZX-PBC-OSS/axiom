@@ -20,7 +20,9 @@ import { afterAll, describe, expect, it } from 'vitest';
  * The package is installed from the tarball `pnpm pack` produces — not from the workspace — so
  * the proof covers what a host actually receives: `files: ["dist"]` shipping every entry the
  * manifest names, the `exports` map resolving, and `tsc --strict` accepting a consumer that
- * imports the whole hook surface and every exported type.
+ * imports the whole hook surface and every exported type. Two cases go further and execute:
+ * one composed flow across the packages' newest doors, and the umbrella's re-exports of them,
+ * both compiled and run with the host's own Node.
  *
  * React and its types are resolved from the example app's real install rather than fetched: the
  * proof is about this package's declarations, and a second copy of React would prove nothing
@@ -46,6 +48,47 @@ interface Packed {
   readonly cleanup: () => void;
 }
 
+/**
+ * The summary the composed flow consumer prints, narrowed to the members the assertions read.
+ * The consumer prints one JSON line, so the test reads exactly what the packed doors produced.
+ */
+interface FlowSummary {
+  readonly schemaId: string;
+  readonly roots: readonly { readonly key: string; readonly required: boolean }[];
+  readonly keys: readonly string[];
+  readonly fieldIds: readonly string[];
+  readonly context: Readonly<Record<string, unknown>> | null;
+  readonly missingRootsKind: string | null;
+  readonly missing: readonly string[];
+  readonly pinnedKind: string;
+  readonly tamperedReason: string;
+  readonly tamperedTable: string | null;
+  readonly digestAgrees: unknown;
+  readonly digestRefuses: {
+    readonly tableId: string;
+    readonly tableVersion: number;
+    readonly expected: string;
+    readonly actual: string;
+  } | null;
+  readonly warningRuleId: string;
+  readonly warningCount: number;
+  readonly snapshotCount: number;
+}
+
+/**
+ * Every package the consumer proof packs, by the workspace directory that builds it and the npm
+ * name `pnpm pack` flattens into the tarball's file name.
+ */
+const PACKAGE_NAMES: Readonly<Record<string, string>> = {
+  axiom: 'axiom',
+  runtime: 'axiom-runtime',
+  compiler: 'axiom-compiler',
+  builder: 'axiom-builder',
+  web: 'axiom-web',
+  react: 'axiom-react',
+  'form-builder': 'axiom-form-builder',
+};
+
 const packed = packOnce();
 afterAll(() => packed.cleanup());
 
@@ -53,7 +96,7 @@ function packOnce(): Packed {
   const dir = mkdtempSync(join(CONSUMER_PARENT, '.packed-consumer-'));
   const tarballs = join(dir, 'tarballs');
   mkdirSync(tarballs);
-  for (const name of ['runtime', 'compiler', 'builder', 'web', 'react', 'form-builder']) {
+  for (const name of ['axiom', 'runtime', 'compiler', 'builder', 'web', 'react', 'form-builder']) {
     execFileSync('pnpm', ['pack', '--pack-destination', tarballs], {
       cwd: join(ROOT, 'packages', name),
       stdio: 'pipe',
@@ -68,11 +111,18 @@ function packOnce(): Packed {
   };
 }
 
-function tarballOf(name: string): string {
-  const directory = join(packed.dir, 'tarballs');
-  const file = readdirSync(directory).find((entry) => entry.includes(`axiom-${name}-`));
-  if (file === undefined) throw new Error(`pnpm pack produced no tarball for ${name}`);
-  return join(directory, file);
+function tarballOf(directory: string): string {
+  const packageName = PACKAGE_NAMES[directory];
+  if (packageName === undefined)
+    throw new Error(`no packed package maps the directory ${directory}`);
+  // `pnpm pack` flattens the scope into the file name (`@azx-pbc/axiom-runtime` packs as
+  // `azx-pbc-axiom-runtime-<version>.tgz`), and the version must follow the name so the bare
+  // umbrella's tarball cannot answer a search meant for `axiom-runtime`.
+  const marker = new RegExp(`^azx-pbc-${packageName}-\\d`);
+  const tarballs = join(packed.dir, 'tarballs');
+  const file = readdirSync(tarballs).find((entry) => marker.test(entry));
+  if (file === undefined) throw new Error(`pnpm pack produced no tarball for ${directory}`);
+  return join(tarballs, file);
 }
 
 /** Unpacks one tarball as the package a consumer installs into `node_modules`. */
@@ -118,6 +168,56 @@ function rootVersion(): string {
     throw new Error('the root manifest states no version');
   }
   return String(parsed.version);
+}
+
+/** Installs the tarballs and linked dependencies one composed consumer resolves. */
+function installComposedPackages(): void {
+  for (const directory of ['axiom', 'runtime', 'compiler', 'builder', 'react']) {
+    const packageName = PACKAGE_NAMES[directory];
+    if (packageName === undefined) throw new Error(`no package maps the directory ${directory}`);
+    install(packageName, tarballOf(directory));
+  }
+  for (const [from, dependencies] of [
+    ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
+    ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml']],
+  ] as const) {
+    for (const dependency of dependencies) {
+      linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
+    }
+  }
+  // The consumer resolves yaml from its own node_modules link, not the workspace root above it.
+  const yamlLink = join(packed.dir, 'node_modules', 'yaml');
+  expect(existsSync(yamlLink)).toBe(true);
+  expect(realpathSync(yamlLink)).toBe(
+    realpathSync(join(ROOT, 'packages', 'compiler', 'node_modules', 'yaml')),
+  );
+  // The react root and the umbrella load React as a peer at runtime; the example app's real
+  // install supplies it, as every other case in this file does for the same reason.
+  linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
+}
+
+/**
+ * Compiles one consumer program under the repository's strict flags, emits it, and runs it with
+ * the host's own Node, returning the standard output the program printed.
+ */
+function compileAndRun(label: string, tsconfig: string, entry: string): string {
+  const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+  try {
+    execFileSync(tsc, ['-p', join(packed.dir, tsconfig)], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: HANG_GUARD_MS,
+    });
+  } catch (error) {
+    const failure = error as { readonly stdout?: string; readonly stderr?: string };
+    throw new Error(`tsc refused the ${label}:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`);
+  }
+  return execFileSync(process.execPath, [entry], {
+    cwd: packed.dir,
+    encoding: 'utf8',
+    timeout: HANG_GUARD_MS,
+  });
 }
 
 describe('the packed consumer', () => {
@@ -205,7 +305,10 @@ describe('the packed consumer', () => {
     // about these packages' declarations, not about fetching their dependency trees.
     for (const [from, dependencies] of [
       ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
-      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+      [
+        'compiler',
+        ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml'],
+      ],
     ] as const) {
       for (const dependency of dependencies) {
         linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
@@ -285,7 +388,10 @@ describe('the packed consumer', () => {
     install('axiom-form-builder', formBuilderTarball);
     for (const [from, dependencies] of [
       ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
-      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+      [
+        'compiler',
+        ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse', 'yaml'],
+      ],
     ] as const) {
       for (const dependency of dependencies) {
         linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
@@ -551,15 +657,16 @@ describe('the packed consumer', () => {
   }, 120_000);
 
   it('packs one lockstep version and resolves every public entry door', () => {
-    const versions = ['runtime', 'compiler', 'react', 'builder', 'web', 'form-builder'].map(
-      (name) => packedVersionOf(name),
-    );
+    const directories = ['runtime', 'compiler', 'react', 'builder', 'web', 'form-builder', 'axiom'];
+    const versions = directories.map((name) => packedVersionOf(name));
     // One version across every packed manifest, and the one the workspace declares: a consumer
     // that installs them all is installing one release, not several that happen to work.
     expect([...new Set(versions)]).toEqual([rootVersion()]);
 
-    for (const name of ['runtime', 'compiler', 'react', 'builder', 'web', 'form-builder']) {
-      install(`axiom-${name}`, tarballOf(name));
+    for (const directory of directories) {
+      const packageName = PACKAGE_NAMES[directory];
+      if (packageName === undefined) throw new Error(`no package maps the directory ${directory}`);
+      install(packageName, tarballOf(directory));
     }
     for (const dependency of ['@noble/hashes', 'decimal.js', 'make-plural']) {
       linkDependency(join(ROOT, 'packages', 'runtime', 'node_modules', dependency), dependency);
@@ -569,6 +676,7 @@ describe('the packed consumer', () => {
       '@messageformat/parser',
       'leven',
       'papaparse',
+      'yaml',
     ]) {
       linkDependency(join(ROOT, 'packages', 'compiler', 'node_modules', dependency), dependency);
     }
@@ -619,6 +727,146 @@ describe('the packed consumer', () => {
       );
     }
     expect(reported).toBe('');
+  }, 120_000);
+
+  it('runs one composed consumer flow across the new doors of all four packages', () => {
+    // The new doors' declarations must ship, not merely resolve in the workspace.
+    const runtimeListing = execFileSync('tar', ['-tzf', tarballOf('runtime')], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(runtimeListing).toContain('package/dist/lookup/index.d.ts');
+    expect(runtimeListing).toContain('package/dist/cache/index.d.ts');
+    const builderListing = execFileSync('tar', ['-tzf', tarballOf('builder')], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(builderListing).toContain('package/dist/source.d.ts');
+
+    installComposedPackages();
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.flow.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023', 'dom'],
+            types: [],
+            noEmit: false,
+            outDir: 'flow',
+            rootDir: '.',
+          },
+          include: ['consumer-flow.ts'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer-flow.ts'), FLOW_CONSUMER, 'utf8');
+
+    const printed = compileAndRun(
+      'packed flow consumer',
+      'tsconfig.flow.json',
+      'flow/consumer-flow.js',
+    );
+    const summary: FlowSummary = JSON.parse(printed);
+
+    // The whole flow, asserted at once: one draft read from YAML, one artifact compiled from it,
+    // the declarations it declares, the strict admissions of context and pins, and the warnings
+    // the evaluated state projects.
+    expect(summary).toEqual({
+      schemaId: 'packed_flow',
+      roots: [
+        { key: 'region', required: true },
+        { key: 'survey.channel', required: false },
+      ],
+      keys: ['region', 'survey.channel'],
+      fieldIds: ['f_service', 'f_note'],
+      context: { region: 'north', 'survey.channel': 'web' },
+      missingRootsKind: 'required_roots_missing',
+      missing: ['region'],
+      pinnedKind: 'admitted',
+      tamperedReason: 'table_digest_mismatch',
+      tamperedTable: 't_price',
+      digestAgrees: null,
+      digestRefuses: {
+        tableId: 't_price',
+        tableVersion: 1,
+        expected: summary.digestRefuses?.expected,
+        actual: summary.digestRefuses?.actual,
+      },
+      warningRuleId: 'r_service_offer',
+      warningCount: 1,
+      snapshotCount: 1,
+    });
+    // The refusal carries both digests as the pinned hex the doors compute, and they differ.
+    expect(summary.digestRefuses?.expected).toMatch(/^[0-9a-f]{64}$/);
+    expect(summary.digestRefuses?.actual).toMatch(/^[0-9a-f]{64}$/);
+    expect(summary.digestRefuses?.expected).not.toBe(summary.digestRefuses?.actual);
+  }, 120_000);
+
+  it('re-exports the new doors through the umbrella by reference and type, without collision', () => {
+    installComposedPackages();
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.umbrella.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023', 'dom'],
+            types: [],
+            noEmit: false,
+            outDir: 'umbrella',
+            rootDir: '.',
+          },
+          include: ['consumer-umbrella.ts'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer-umbrella.ts'), UMBRELLA_CONSUMER, 'utf8');
+
+    const printed = compileAndRun(
+      'packed umbrella consumer',
+      'tsconfig.umbrella.json',
+      'umbrella/consumer-umbrella.js',
+    );
+    // Every member true: the umbrella's names are the runtime's and React's own functions and
+    // types, so an ambiguous `export *` that silently dropped a name fails here by name.
+    expect(JSON.parse(printed)).toEqual({
+      declaredContextRootType: true,
+      admissionType: true,
+      refusalType: true,
+      formStateType: true,
+      presentationType: true,
+      declaredContextRoots: true,
+      declaredContextKeys: true,
+      declaredFieldIds: true,
+      admitContextRoots: true,
+      deriveFormWarnings: true,
+      ruleTargetFieldMapOf: true,
+    });
   }, 120_000);
 });
 
@@ -1666,4 +1914,290 @@ void [
   reactShared, reactSigned, reactMedia, webShipped, webComposed, webRegions, webAggregate,
   aggregateLocales, copyContext, mechanicsLocales, resolved, counted, countedNoun, doorTypes,
 ];
+`;
+
+/**
+ * One composed consumer flow across the four new doors, written the way a host writes it.
+ *
+ * It is compiled under the repository's strict flags, emitted, and executed: the packed builder
+ * reads an authored YAML draft, the packed compiler builds the artifact from its canonical text,
+ * the packed runtime introspects the artifact's declarations and admits context and dataset pins,
+ * and the packed react root projects the warnings the evaluated state produces. Every stage
+ * throws on an answer it cannot proceed from, so the JSON line the program prints is the whole
+ * flow's verdict.
+ */
+const FLOW_CONSUMER = `
+import { serializeDocument } from '@azx-pbc/axiom-builder';
+import { readSourceDocument } from '@azx-pbc/axiom-builder/source';
+import { compile, compileDatasetInstallation } from '@azx-pbc/axiom-compiler';
+import {
+  admitContextRoots,
+  canonicalHash,
+  declaredContextKeys,
+  declaredContextRoots,
+  declaredFieldIds,
+  describeFormState,
+} from '@azx-pbc/axiom-runtime';
+import type { ContextRootsRefusal } from '@azx-pbc/axiom-runtime';
+import { admitPinnedDatasets } from '@azx-pbc/axiom-runtime/cache';
+import type { PinnedDatasetPin } from '@azx-pbc/axiom-runtime/cache';
+import { datasetDigestMismatch, MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import type { LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';
+import { deriveFormWarnings, ruleTargetFieldMapOf } from '@azx-pbc/axiom-react';
+import type { FormHandle, WarningFormState } from '@azx-pbc/axiom-react';
+
+/** The authored draft a host holds, spelled in YAML exactly as a source panel pastes it. */
+const SOURCE = \`schemaId: packed_flow
+schemaVersion: 1
+exprVersion: 1
+locales:
+  - en
+defaultLocale: en
+datasets:
+  - tableId: t_price
+    tableVersion: 1
+  - tableId: t_server_only
+    tableVersion: 1
+context:
+  roots:
+    - path: region
+      primitive: string
+      nullability: required
+    - path: survey.channel
+      primitive: string
+      nullability: optional
+fields:
+  - fieldId: f_service
+    primitive: string
+    control: text
+    labelKey: field.service
+    required: true
+    requiredMessageKey: validate.service_required
+  - fieldId: f_note
+    primitive: string
+    control: text
+    labelKey: field.note
+layout:
+  - kind: field
+    fieldId: f_service
+  - kind: field
+    fieldId: f_note
+rules:
+  - ruleId: r_service_offer
+    kind: validate
+    scope: field
+    fieldId: f_service
+    severity: warn
+    evaluateOn: client
+    messageKey: validate.service_offer
+    expr: "in_set(t_price, f_service)"
+  - ruleId: r_service_approved
+    kind: validate
+    scope: field
+    fieldId: f_service
+    severity: block
+    evaluateOn: server
+    messageKey: validate.service_approved
+    expr: "in_set(t_server_only, f_service)"
+messages:
+  field.service:
+    en: Service
+  field.note:
+    en: Note
+  validate.service_required:
+    en: A service is required.
+  validate.service_offer:
+    en: That service is not in the published price list.
+  validate.service_approved:
+    en: That service is not approved for this account.
+\`;
+
+const PRICE_TABLE: LookupTableDocument = {
+  tableId: 't_price',
+  tableVersion: 1,
+  binding: 'data',
+  kind: 'set',
+  values: ['basic'],
+  effectiveFrom: '2026-01-01',
+  effectiveTo: '2027-01-01',
+};
+
+/** A pin only a signed all-pin contract holds: no client rule reaches it. */
+const SERVER_ONLY_TABLE: LookupTableDocument = {
+  tableId: 't_server_only',
+  tableVersion: 1,
+  binding: 'behavior',
+  kind: 'set',
+  values: ['internal'],
+};
+
+// The dataset documents a release ships beside the schema, compiled the way a build compiles
+// them: the declarations carry the digests the artifact pins.
+const installation = compileDatasetInstallation([
+  { format: 'json', text: JSON.stringify(PRICE_TABLE) },
+  { format: 'json', text: JSON.stringify(SERVER_ONLY_TABLE) },
+]);
+if (!installation.ok) throw new Error('the packed compiler refused its own dataset documents');
+
+// The builder door: authored YAML text, read once into an authored draft.
+const read = readSourceDocument(SOURCE, 'yaml');
+if (!read.ok) throw new Error('the packed builder refused its own YAML draft');
+
+// The draft's canonical text and the compiled dataset declarations are what the build compiles,
+// exactly as a build step runs it.
+const artifact = compile(serializeDocument(read.document), {
+  datasets: installation.datasets.map((dataset) => dataset.declaration),
+});
+if (!artifact.ok) throw new Error('the packed compiler refused the draft');
+const compiled = artifact.schema;
+
+// The runtime root doors: introspect what the artifact declares, then admit context strictly.
+const roots = declaredContextRoots(compiled);
+const keys = declaredContextKeys(compiled);
+const fieldIds = declaredFieldIds(compiled);
+const hydrated = admitContextRoots(compiled, { region: 'north', survey: { channel: 'web' } });
+const unhydrated = admitContextRoots(compiled, {});
+
+// The narrow doors: the artifact's own complete pin set, including one no client rule reads,
+// against the held bytes, and the one digest comparison a re-verified held copy takes.
+const pins: readonly PinnedDatasetPin[] = compiled.datasets ?? [];
+const pricePin = {
+  tableId: 't_price',
+  tableVersion: 1,
+  sha256: canonicalHash(PRICE_TABLE),
+} satisfies PinnedDatasetPin;
+const pinned = admitPinnedDatasets({
+  // The artifact's own complete pin set: the client rule's table and the server-only one.
+  pins,
+  tables: [PRICE_TABLE, SERVER_ONLY_TABLE],
+  recordDate: '2026-09-01',
+});
+const tampered = admitPinnedDatasets({
+  pins,
+  tables: [{ ...PRICE_TABLE, values: ['basic', 'deluxe'] }, SERVER_ONLY_TABLE],
+  recordDate: '2026-09-01',
+});
+const tamperedMismatch =
+  tampered.kind === 'refused' && tampered.reason === 'table_digest_mismatch'
+    ? tampered.tables[0]
+    : undefined;
+
+// The store states the digest of the copy it holds, so the host never re-canonicalises a table
+// it already installed.
+const store = new MemoryLookupStore([PRICE_TABLE]);
+const heldDigest = store.tableDigest('t_price', 1) ?? '';
+const digestAgrees = datasetDigestMismatch(pricePin, heldDigest) ?? null;
+const digestRefuses =
+  datasetDigestMismatch(pricePin, canonicalHash({ ...PRICE_TABLE, values: ['basic', 'deluxe'] })) ??
+  null;
+
+// Admission first, then the evaluation the admitted context and pinned tables feed: the warn
+// rule resolves the pinned table through the store and fails the held service.
+if (!hydrated.ok) throw new Error('the packed runtime refused the hydrated context');
+const form = describeFormState(
+  compiled,
+  { values: { f_service: 'deluxe', f_note: 'n' }, context: hydrated.context },
+  { lookup: store, recordDate: '2026-09-01' },
+);
+
+// The react doors: a runtime FormState satisfies the structural input, so a headless host
+// projects the same warnings a session does, and aliasing the derived list as the handle's
+// getWarnings return proves type-level compatibility only; no FormHandle is constructed here.
+const headless: WarningFormState = form;
+const warnings = deriveFormWarnings(headless, { ruleTargets: ruleTargetFieldMapOf(compiled) });
+const snapshot: ReturnType<FormHandle['getWarnings']> = warnings;
+
+const refusal: ContextRootsRefusal | undefined = unhydrated.ok ? undefined : unhydrated.refusal;
+const missing: readonly string[] =
+  refusal?.kind === 'required_roots_missing' ? refusal.roots : [];
+
+// The one warning the held service produces, narrowed so the host reads the validate members.
+const first = warnings[0];
+if (first === undefined || first.kind !== 'validate') {
+  throw new Error('the evaluated state produced no visible validate warning');
+}
+const warningRuleId: string = first.ruleId;
+
+console.log(JSON.stringify({
+  schemaId: compiled.schemaId,
+  roots: roots.map((root) => ({ key: root.key, required: root.required })),
+  keys,
+  fieldIds,
+  context: hydrated.context ?? null,
+  missingRootsKind: refusal?.kind ?? null,
+  missing,
+  pinnedKind: pinned.kind,
+  tamperedReason: tampered.kind === 'admitted' ? 'admitted' : tampered.reason,
+  tamperedTable: tamperedMismatch?.tableId ?? null,
+  digestAgrees,
+  digestRefuses,
+  warningRuleId,
+  warningCount: warnings.length,
+  snapshotCount: snapshot.length,
+}));
+`;
+
+/**
+ * The umbrella's re-exports of the new runtime-root and react-root doors, checked by reference
+ * and by type.
+ *
+ * A name that collides under `export *` is silently dropped, so the compile refuses the import
+ * and the run finds it absent; both halves of that proof print one JSON line whose every member
+ * must be true. The type checks are exact-identity, so a re-export that drifted from the
+ * package's own declaration fails too.
+ */
+const UMBRELLA_CONSUMER = `
+import {
+  admitContextRoots as umbrellaAdmitContextRoots,
+  declaredContextKeys as umbrellaDeclaredContextKeys,
+  declaredContextRoots as umbrellaDeclaredContextRoots,
+  declaredFieldIds as umbrellaDeclaredFieldIds,
+  deriveFormWarnings as umbrellaDeriveFormWarnings,
+  ruleTargetFieldMapOf as umbrellaRuleTargetFieldMapOf,
+} from '@azx-pbc/axiom';
+import type {
+  ContextRootsAdmission as UmbrellaContextRootsAdmission,
+  ContextRootsRefusal as UmbrellaContextRootsRefusal,
+  DeclaredContextRoot as UmbrellaDeclaredContextRoot,
+  WarningFormState as UmbrellaWarningFormState,
+  WarningPresentation as UmbrellaWarningPresentation,
+} from '@azx-pbc/axiom';
+import {
+  admitContextRoots,
+  declaredContextKeys,
+  declaredContextRoots,
+  declaredFieldIds,
+} from '@azx-pbc/axiom-runtime';
+import type {
+  ContextRootsAdmission,
+  ContextRootsRefusal,
+  DeclaredContextRoot,
+} from '@azx-pbc/axiom-runtime';
+import { deriveFormWarnings, ruleTargetFieldMapOf } from '@azx-pbc/axiom-react';
+import type { WarningFormState, WarningPresentation } from '@azx-pbc/axiom-react';
+
+/** Exact type identity: a re-export that drifted from the package's own declaration refuses. */
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+  ? true
+  : false;
+
+const declaredContextRootType: Same<DeclaredContextRoot, UmbrellaDeclaredContextRoot> = true;
+const admissionType: Same<ContextRootsAdmission, UmbrellaContextRootsAdmission> = true;
+const refusalType: Same<ContextRootsRefusal, UmbrellaContextRootsRefusal> = true;
+const formStateType: Same<WarningFormState, UmbrellaWarningFormState> = true;
+const presentationType: Same<WarningPresentation, UmbrellaWarningPresentation> = true;
+
+console.log(JSON.stringify({
+  declaredContextRootType,
+  admissionType,
+  refusalType,
+  formStateType,
+  presentationType,
+  declaredContextRoots: umbrellaDeclaredContextRoots === declaredContextRoots,
+  declaredContextKeys: umbrellaDeclaredContextKeys === declaredContextKeys,
+  declaredFieldIds: umbrellaDeclaredFieldIds === declaredFieldIds,
+  admitContextRoots: umbrellaAdmitContextRoots === admitContextRoots,
+  deriveFormWarnings: umbrellaDeriveFormWarnings === deriveFormWarnings,
+  ruleTargetFieldMapOf: umbrellaRuleTargetFieldMapOf === ruleTargetFieldMapOf,
+}));
 `;

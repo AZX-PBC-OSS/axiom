@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalHash, evaluate } from '@azx-pbc/axiom-runtime';
-import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
+import { admitOfflineArtifact, admitPinnedDatasets } from '@azx-pbc/axiom-runtime/cache';
+import type { PinnedDatasetPin } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type { CompiledSchema, ExprNode, LookupTableDocument } from '@azx-pbc/axiom-runtime';
 
@@ -367,6 +368,21 @@ describe('admitOfflineArtifact', () => {
       }),
     ).toEqual({ kind: 'admitted' });
   });
+
+  it('refuses no_record_date before an unbound pin when both defects are present', () => {
+    const unbound = {
+      ...ARTIFACT,
+      datasets: [{ tableId: 't_price', tableVersion: 1 }],
+    } as unknown as CompiledSchema;
+    expect(
+      admit({
+        artifact: unbound,
+        expectedSha256: canonicalHash(unbound),
+        tables: [V1],
+        recordDate: undefined,
+      }),
+    ).toEqual({ kind: 'refused', reason: 'no_record_date', tables: ['t_price'] });
+  });
 });
 
 describe('a client artifact pins only what a client rule can read', () => {
@@ -423,5 +439,171 @@ describe('a client artifact pins only what a client rule can read', () => {
       reason: 'table_digest_missing',
       tables: [{ tableId: 't_price', tableVersion: 1 }],
     });
+  });
+});
+
+const PRICE_PINS: readonly PinnedDatasetPin[] = [
+  { tableId: 't_price', tableVersion: 1, sha256: V1_SHA256 },
+];
+
+const CLIENT_PINS: readonly PinnedDatasetPin[] = [
+  { tableId: 't_price', tableVersion: 1, sha256: V1_SHA256 },
+  { tableId: 't_server_only', tableVersion: 1, sha256: canonicalHash(SERVER_ONLY) },
+];
+
+describe('admitPinnedDatasets', () => {
+  it('admits an empty pin list', () => {
+    expect(admitPinnedDatasets({ pins: [], tables: [], recordDate: undefined })).toEqual({
+      kind: 'admitted',
+    });
+  });
+
+  it('admits a windowed copy covering the record date and agrees with admitOfflineArtifact', () => {
+    expect(
+      admitPinnedDatasets({ pins: PRICE_PINS, tables: [V1], recordDate: '2026-09-01' }),
+    ).toEqual(admit());
+  });
+
+  it('agrees with admitOfflineArtifact on no_record_date', () => {
+    expect(admitPinnedDatasets({ pins: PRICE_PINS, tables: [V1], recordDate: undefined })).toEqual(
+      admit({ recordDate: undefined }),
+    );
+  });
+
+  it('refuses an unbound pin without a cast', () => {
+    expect(
+      admitPinnedDatasets({
+        pins: [{ tableId: 't_price', tableVersion: 1 }],
+        tables: [V1],
+        recordDate: '2026-09-01',
+      }),
+    ).toEqual({
+      kind: 'refused',
+      reason: 'table_digest_missing',
+      tables: [{ tableId: 't_price', tableVersion: 1 }],
+    });
+  });
+
+  it('refuses no_record_date before an unbound pin when both defects are present', () => {
+    expect(
+      admitPinnedDatasets({
+        pins: [{ tableId: 't_price', tableVersion: 1 }],
+        tables: [V1],
+        recordDate: undefined,
+      }),
+    ).toEqual({ kind: 'refused', reason: 'no_record_date', tables: ['t_price'] });
+  });
+
+  it('agrees with admitOfflineArtifact on table_digest_missing', () => {
+    const unbound = {
+      ...ARTIFACT,
+      datasets: [{ tableId: 't_price', tableVersion: 1 }],
+    } as unknown as CompiledSchema;
+    expect(
+      admitPinnedDatasets({
+        pins: unbound.datasets ?? [],
+        tables: [V1],
+        recordDate: '2026-09-01',
+      }),
+    ).toEqual(admit({ artifact: unbound, expectedSha256: canonicalHash(unbound) }));
+  });
+
+  it('agrees with admitOfflineArtifact on table_missing', () => {
+    expect(
+      admitPinnedDatasets({ pins: PRICE_PINS, tables: [V2], recordDate: '2026-09-01' }),
+    ).toEqual(admit({ tables: [V2] }));
+  });
+
+  it('agrees with admitOfflineArtifact on table_digest_mismatch', () => {
+    const tampered: LookupTableDocument = { ...V1, values: ['not-the-authored-values'] };
+    expect(
+      admitPinnedDatasets({ pins: PRICE_PINS, tables: [tampered], recordDate: '2026-09-01' }),
+    ).toEqual(admit({ tables: [tampered] }));
+  });
+
+  it('agrees with admitOfflineArtifact on table_stale', () => {
+    const stale: LookupTableDocument = {
+      ...V1,
+      effectiveFrom: '2020-01-01',
+      effectiveTo: '2021-01-01',
+    };
+    const artifact: CompiledSchema = {
+      ...ARTIFACT,
+      datasets: [{ tableId: 't_price', tableVersion: 1, sha256: canonicalHash(stale) }],
+    };
+    const pins = artifact.datasets ?? [];
+    expect(admitPinnedDatasets({ pins, tables: [stale], recordDate: '2026-09-01' })).toEqual(
+      admit({ artifact, expectedSha256: canonicalHash(artifact), tables: [stale] }),
+    );
+  });
+
+  it('admits a behavior-bound date-free copy without a record date', () => {
+    const pins = THRESHOLD_ARTIFACT.datasets ?? [];
+    expect(admitPinnedDatasets({ pins, tables: [THRESHOLD], recordDate: undefined })).toEqual({
+      kind: 'admitted',
+    });
+  });
+
+  it('ignores extra unrelated tables', () => {
+    expect(
+      admitPinnedDatasets({
+        pins: PRICE_PINS,
+        tables: [V1, THRESHOLD, SERVER_ONLY],
+        recordDate: '2026-09-01',
+      }),
+    ).toEqual({ kind: 'admitted' });
+  });
+
+  it('admits a complete pin list including a server-only pin', () => {
+    expect(
+      admitPinnedDatasets({
+        pins: CLIENT_PINS,
+        tables: [V1, SERVER_ONLY],
+        recordDate: '2026-09-01',
+      }),
+    ).toEqual({ kind: 'admitted' });
+  });
+
+  it('refuses a missing server-only pin that admitOfflineArtifact still admits', () => {
+    expect(
+      admitPinnedDatasets({ pins: CLIENT_PINS, tables: [V1], recordDate: '2026-09-01' }),
+    ).toEqual({
+      kind: 'refused',
+      reason: 'table_missing',
+      missing: [
+        {
+          artifactId: 't_server_only',
+          artifactVersion: 1,
+          sha256: canonicalHash(SERVER_ONLY),
+        },
+      ],
+      stale: [],
+    });
+    expect(admit({ artifact: CLIENT, expectedSha256: CLIENT_PIN, tables: [V1] })).toEqual({
+      kind: 'admitted',
+    });
+  });
+
+  it('refuses a mismatched server-only pin that admitOfflineArtifact still admits', () => {
+    const tampered: LookupTableDocument = { ...SERVER_ONLY, values: ['not-the-authored-values'] };
+    expect(
+      admitPinnedDatasets({ pins: CLIENT_PINS, tables: [V1, tampered], recordDate: '2026-09-01' }),
+    ).toEqual({
+      kind: 'refused',
+      reason: 'table_digest_mismatch',
+      tables: [
+        {
+          tableId: 't_server_only',
+          tableVersion: 1,
+          expected: canonicalHash(SERVER_ONLY),
+          actual: canonicalHash(tampered),
+        },
+      ],
+    });
+    expect(admit({ artifact: CLIENT, expectedSha256: CLIENT_PIN, tables: [V1, tampered] })).toEqual(
+      {
+        kind: 'admitted',
+      },
+    );
   });
 });

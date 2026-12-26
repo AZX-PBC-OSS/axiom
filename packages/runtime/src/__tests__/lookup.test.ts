@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AxiomError, canonicalHash, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, LookupPort } from '@azx-pbc/axiom-runtime';
 import {
+  datasetDigestMismatch,
   datasetInstallationProblems,
   MemoryLookupStore,
   toProvenance,
@@ -1089,5 +1090,24 @@ describe('the evaluation path verifies pinned table bytes', () => {
     const tampered: LookupTableDocument = { ...codeSet, values: ['alpha', 'tampered'] };
     const report = evaluate(unpinned, INPUT, { lookup: new MemoryLookupStore([tampered]) });
     expect(report.status).toBe('PASS');
+  });
+});
+
+describe('datasetDigestMismatch', () => {
+  const pin = { tableId: 't_codes', tableVersion: 1, sha256: canonicalHash(codeSet) };
+
+  it('returns undefined when the pin and held digest agree', () => {
+    expect(datasetDigestMismatch(pin, canonicalHash(codeSet))).toBeUndefined();
+  });
+
+  it('returns the four mismatch facts when the digests differ', () => {
+    const tampered: LookupTableDocument = { ...codeSet, values: ['alpha', 'tampered'] };
+    const actual = canonicalHash(tampered);
+    expect(datasetDigestMismatch(pin, actual)).toEqual({
+      tableId: 't_codes',
+      tableVersion: 1,
+      expected: pin.sha256,
+      actual,
+    });
   });
 });

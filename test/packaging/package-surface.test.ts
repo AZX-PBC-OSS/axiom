@@ -67,7 +67,8 @@ const EXPECTED_DOORS: Readonly<Record<PackageDirectory, readonly string[]>> = {
     './copy/ru',
     './copy/zh',
   ],
-  builder: ['.'],
+  // Source admission is deliberately separate from the root so its YAML parser is opt-in.
+  builder: ['.', './source'],
   // The reference web renderer publishes its module and the two stylesheets a host imports.
   // The sheets are assets: no declaration, no `types` condition, and `ASSET_DOORS` names them.
   // `./format` is the locale-mechanics door: a host that needs the readout's tables without the

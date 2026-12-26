@@ -36,6 +36,7 @@ import { isCompositionReport } from '../model/composition.js';
 import {
   contextDeclarationProblem,
   formatContextDeclarationProblem,
+  spellDeclarationValue as spell,
 } from '../model/context-declaration.js';
 import { isRecord } from '../model/guards.js';
 import { isTier } from '../model/tier.js';
@@ -59,32 +60,6 @@ function presentArtifact(compiled: unknown, what: string): object {
 function readMember(target: object, key: string): unknown {
   const value: unknown = Reflect.get(target, key);
   return value;
-}
-
-/**
- * How a refusal spells the value it read, without repeating a structure.
- *
- * `JSON.stringify` would run a `toJSON` the artifact carries and would throw on a cycle, a second
- * untrusted-code path inside the check that exists to refuse untrusted artifacts. A string is
- * spelled as JSON so `"2"` stays distinct from `2`; anything else is named by class, which is all
- * an operator needs to know the storage is wrong.
- */
-function spell(value: unknown): string {
-  switch (typeof value) {
-    case 'string':
-      return JSON.stringify(value);
-    case 'number':
-    case 'boolean':
-    case 'bigint':
-      return String(value);
-    case 'function':
-    case 'symbol':
-      return `a ${typeof value}`;
-    case 'object':
-      return value === null ? 'null' : Array.isArray(value) ? 'a list' : 'an object';
-    case 'undefined':
-      return 'nothing';
-  }
 }
 
 /**

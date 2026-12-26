@@ -283,6 +283,23 @@ export function HydratedForm(props: {
 
 `toContextRoots` copies and validates the input through the restricted JSON profile, keeps declared structured roots (`money`, `address`, an open `record`, arrays, and the rest) whole, and refuses a reserved root, an undeclared key, or a root supplied twice rather than dropping it silently. Scope the object to the roots this artifact declares when the host holds facts for several artifacts.
 
+`declaredContextRoots(compiled)` lists the artifact's non-reserved roots in code-point order with each normalized `key`, whether it is `required`, and the authored `declaration`, while `declaredContextKeys(compiled)` returns just the keys and `declaredFieldIds(compiled)` lists every declared field id at any depth. When a host must not mount the form until every required root is hydrated, `admitContextRoots(compiled, value, path?)` converts through `toContextRoots` and returns a Result: `{ ok: true, context }` with the converted record (`context: undefined` for an optional-only artifact given `undefined`), `{ ok: false, refusal: { kind: 'required_roots_missing', roots } }` naming absent required roots in code-point order, or `{ ok: false, refusal: { kind: 'context_refused', refusal } }` carrying the `code`, `path` and `detail` when `toContextRoots` refuses the record. A declared root supplied with value `null` counts as present; a `null` context envelope remains a refusal, and leaf-domain validation stays with the wire reader.
+
+```ts
+import { admitContextRoots, declaredContextRoots } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+
+declare const compiled: CompiledSchema;
+declare const hydrated: Readonly<Record<string, unknown>>;
+
+const admission = admitContextRoots(compiled, hydrated);
+if (!admission.ok) throw new Error(JSON.stringify(admission.refusal));
+const requiredKeys = declaredContextRoots(compiled)
+  .filter((root) => root.required)
+  .map((root) => root.key);
+// Pass `admission.context` to FormProvider; `requiredKeys` names what the host must hydrate.
+```
+
 `<PreviewFormProvider>` accepts the same `context` prop beside its `PreviewFormSource` handle, and a React Native screen passes it to the `<FormProvider>` wrapping `@azx-pbc/axiom-native`'s `RenderedForm`; see [React Native integration](./react-native.md#2-mount-a-form-screen) and, for draft previews, [Embedding an Admin Studio](./admin-studio.md#3-preview-drafts-and-run-strict-builds).
 
 Omitting context is not a syntax error: a read of a required root the host has not supplied evaluates `UNKNOWN` (`CTX-2.1.4`), so a rule that cannot settle without that root reports `UNKNOWN` instead of passing or failing. If the client is missing a root the server hydrates, or the reverse, the two evaluations of one submission can diverge and their sealed reports' `reportHash` values can differ even when neither side raises a rule failure; nothing compares the two reports automatically. Hydrate the same declared roots on both client and server, and compare the reports or independently re-evaluate the submission on the server before accepting it.

@@ -25,6 +25,7 @@ import { isRecord, ownDataValue } from './guards.js';
 import {
   contextDeclarationProblem,
   formatContextDeclarationProblem,
+  spellDeclarationValue as spellArtifactMember,
 } from './context-declaration.js';
 import {
   declaredContextKeys,
@@ -1759,32 +1760,6 @@ const ARTIFACT_MEMBER_LISTS = [
 /** A refusal from the artifact receipt, stated as data with the member it names. */
 function artifactRefusal(path: string, detail: string): BoundaryRefusal {
   return { code: 'ENGINE_ERROR', path, detail };
-}
-
-/**
- * How a refusal spells the scalar it read, without repeating a structure.
- *
- * `JSON.stringify` would run a `toJSON` the artifact carries and would throw on a cycle, which is
- * a second untrusted-code path inside the check that exists to refuse untrusted artifacts. A
- * scalar is spelled as JSON so `"2"` stays distinct from `2`; anything else is named by class,
- * which is all an operator needs to know the storage is wrong.
- */
-function spellArtifactMember(value: unknown): string {
-  switch (typeof value) {
-    case 'string':
-      return JSON.stringify(value);
-    case 'number':
-    case 'boolean':
-    case 'bigint':
-      return String(value);
-    case 'undefined':
-      return 'nothing';
-    case 'object':
-      return value === null ? 'null' : Array.isArray(value) ? 'a list' : 'an object';
-    case 'function':
-    case 'symbol':
-      return `a ${typeof value}`;
-  }
 }
 
 /**

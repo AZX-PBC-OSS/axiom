@@ -261,14 +261,25 @@ export interface UnboundDatasetPin {
   readonly tableVersion: number;
 }
 
-/** Why a device may not evaluate an artifact offline, with the artifacts it names. */
-export type OfflineRefusal =
-  | {
-      readonly kind: 'refused';
-      readonly reason: 'artifact_hash';
-      readonly expected: string;
-      readonly actual: string;
-    }
+/**
+ * A table pin in a complete pin set. `sha256` is optional so an unbound pin is representable
+ * without a cast and cannot be admitted unverified.
+ */
+export interface PinnedDatasetPin {
+  readonly tableId: string;
+  readonly tableVersion: number;
+  readonly sha256?: string | undefined;
+}
+
+/** A complete set of table pins to admit against the documents and record date a host holds. */
+export interface PinnedDatasetRequest {
+  readonly pins: readonly PinnedDatasetPin[];
+  readonly tables: readonly LookupTableDocument[];
+  readonly recordDate: string | undefined;
+}
+
+/** Why a table pin cannot be admitted, with the tables it names. */
+export type DatasetRefusal =
   | {
       readonly kind: 'refused';
       /**
@@ -297,6 +308,19 @@ export type OfflineRefusal =
       readonly missing: readonly ArtifactRequirement[];
       readonly stale: readonly ArtifactRequirement[];
     };
+
+/** The admission answer for a table pin set: every pin admitted, or the refusal to render. */
+export type DatasetAdmission = { readonly kind: 'admitted' } | DatasetRefusal;
+
+/** Why a device may not evaluate an artifact offline, with the artifacts it names. */
+export type OfflineRefusal =
+  | {
+      readonly kind: 'refused';
+      readonly reason: 'artifact_hash';
+      readonly expected: string;
+      readonly actual: string;
+    }
+  | DatasetRefusal;
 
 /** The admission answer: evaluate, or the refusal a device renders instead of evaluating. */
 export type OfflineAdmission = { readonly kind: 'admitted' } | OfflineRefusal;
@@ -394,6 +418,127 @@ function requiredPins(artifact: CompiledSchema): readonly DatasetRef[] {
 }
 
 /**
+ * The table-pin admission sequence shared by both cache admission doors: every pin is checked
+ * for a date dependency, a bound digest, a held copy at the pinned version, a matching canonical
+ * digest and a covering window before admission answers. The refusal order and payloads are one
+ * implementation, so a server host checking a full pin set and a device checking its reachable
+ * pins cannot disagree about what a refusal means.
+ */
+function admitTablePins(
+  pins: readonly PinnedDatasetPin[],
+  tables: readonly LookupTableDocument[],
+  recordDate: string | undefined,
+): DatasetAdmission {
+  if (pins.length === 0) return { kind: 'admitted' };
+  const held = heldDocuments(tables);
+  // A date is only a fact this gate can demand where a copy's coverage would read it. A held copy
+  // that pins to the case and declares no window covers every date, so it needs none; every other
+  // pin does, and `tables` names those rather than the whole pin list. A pin with no held copy
+  // cannot show its binding, so it is counted as date-dependent: the gate does not assume the
+  // cheaper answer for a document it cannot read.
+  if (recordDate === undefined) {
+    const dateDependent = pins.filter((pin) => {
+      const document = held.get(tableVersionKey(pin.tableId, pin.tableVersion));
+      return document === undefined || !isDateFree(document);
+    });
+    if (dateDependent.length > 0) {
+      return {
+        kind: 'refused',
+        reason: 'no_record_date',
+        tables: dateDependent.map((pin) => pin.tableId),
+      };
+    }
+  }
+  // A pin that carries no digest is a defect of the pin set, not of what the device happens to
+  // hold, so it is refused before any lookup: the table's bytes could never be verified. The
+  // bound list is the narrowed form, so the checks below never cast.
+  const unbound: UnboundDatasetPin[] = [];
+  const bound: { readonly pin: PinnedDatasetPin; readonly sha256: string }[] = [];
+  for (const pin of pins) {
+    if (typeof pin.sha256 !== 'string') {
+      unbound.push({ tableId: pin.tableId, tableVersion: pin.tableVersion });
+      continue;
+    }
+    bound.push({ pin, sha256: pin.sha256 });
+  }
+  if (unbound.length > 0) {
+    return { kind: 'refused', reason: 'table_digest_missing', tables: unbound };
+  }
+  const mismatched: DatasetDigestMismatch[] = [];
+  const missing: ArtifactRequirement[] = [];
+  for (const { pin, sha256 } of bound) {
+    const document = held.get(tableVersionKey(pin.tableId, pin.tableVersion));
+    if (document === undefined) {
+      // No bytes to compare: the table is missing, not unverifiable.
+      missing.push({
+        artifactId: pin.tableId,
+        artifactVersion: pin.tableVersion,
+        sha256,
+      });
+      continue;
+    }
+    const mismatch = datasetDigestMismatch(
+      { tableId: pin.tableId, tableVersion: pin.tableVersion, sha256 },
+      canonicalHash(document),
+    );
+    if (mismatch !== undefined) mismatched.push(mismatch);
+  }
+  if (missing.length > 0) {
+    return { kind: 'refused', reason: 'table_missing', missing, stale: [] };
+  }
+  if (mismatched.length > 0) {
+    return { kind: 'refused', reason: 'table_digest_mismatch', tables: mismatched };
+  }
+  // Every pin that needed a date was refused above when the device supplied none, so an absent
+  // date here means every bound copy is behavior-bound and windowless: there is no window left to
+  // ask `covers` about, and passing it an unparsed range would report those copies stale.
+  if (recordDate === undefined) return { kind: 'admitted' };
+  const available: readonly AvailableArtifact[] = tables.map((table) => ({
+    artifactId: table.tableId,
+    artifactVersion: table.tableVersion,
+    sha256: canonicalHash(table),
+    ...(table.binding === undefined ? {} : { binding: table.binding }),
+    ...(table.effectiveFrom === undefined ? {} : { effectiveFrom: table.effectiveFrom }),
+    ...(table.effectiveTo === undefined ? {} : { effectiveTo: table.effectiveTo }),
+  }));
+  // Every pin was matched to a held document whose digest equals the pin above, so the
+  // requirement's digest is the pin's: `checkReadiness` now answers only the window question.
+  const requirements: readonly ArtifactRequirement[] = bound.map(({ pin, sha256 }) => ({
+    artifactId: pin.tableId,
+    artifactVersion: pin.tableVersion,
+    sha256,
+  }));
+  const report = checkReadiness(requirements, available, {
+    from: recordDate,
+    to: recordDate,
+  });
+  if (report.missing.length > 0) {
+    return {
+      kind: 'refused',
+      reason: 'table_missing',
+      missing: report.missing,
+      stale: report.stale,
+    };
+  }
+  if (report.stale.length > 0) {
+    return { kind: 'refused', reason: 'table_stale', missing: report.missing, stale: report.stale };
+  }
+  return { kind: 'admitted' };
+}
+
+/**
+ * Admits a complete set of table pins against the documents a host holds, including server-only
+ * pins a client artifact would never require (`DATA-4.1.6` applies only to `admitOfflineArtifact`).
+ * Every pin is checked for version, canonical digest and record-date window in the same order and
+ * with the same refusal payloads as `admitOfflineArtifact`'s table half, so a server host or a
+ * signed all-pin contract can use one admission answer without rebuilding readiness and digest
+ * checks itself.
+ */
+export function admitPinnedDatasets(request: PinnedDatasetRequest): DatasetAdmission {
+  return admitTablePins(request.pins, request.tables, request.recordDate);
+}
+
+/**
  * One offline admission decision, `DR-AX-05`.
  *
  * Four questions are answered before any rule reads a value: does the artifact's canonical text
@@ -434,98 +579,5 @@ export function admitOfflineArtifact(request: OfflineArtifactRequest): OfflineAd
   }
   const required = requiredPins(request.artifact);
   if (required.length === 0) return { kind: 'admitted' };
-  const held = heldDocuments(request.tables);
-  // A date is only a fact this gate can demand where a copy's coverage would read it. A held copy
-  // that pins to the case and declares no window covers every date, so it needs none; every other
-  // pin does, and `tables` names those rather than the whole pin list. A pin with no held copy
-  // cannot show its binding, so it is counted as date-dependent: the gate does not assume the
-  // cheaper answer for a document it cannot read.
-  if (request.recordDate === undefined) {
-    const dateDependent = required.filter((ref) => {
-      const document = held.get(tableVersionKey(ref.tableId, ref.tableVersion));
-      return document === undefined || !isDateFree(document);
-    });
-    if (dateDependent.length > 0) {
-      return {
-        kind: 'refused',
-        reason: 'no_record_date',
-        tables: dateDependent.map((ref) => ref.tableId),
-      };
-    }
-  }
-  // A pin that carries no digest is a defect of the artifact, not of what this device happens to
-  // hold, so it is refused before any lookup: the table's bytes could never be verified. The
-  // bound list is the narrowed form, so the checks below never cast.
-  const unbound: UnboundDatasetPin[] = [];
-  const bound: { readonly ref: DatasetRef; readonly sha256: string }[] = [];
-  for (const ref of required) {
-    if (typeof ref.sha256 !== 'string') {
-      unbound.push({ tableId: ref.tableId, tableVersion: ref.tableVersion });
-      continue;
-    }
-    bound.push({ ref, sha256: ref.sha256 });
-  }
-  if (unbound.length > 0) {
-    return { kind: 'refused', reason: 'table_digest_missing', tables: unbound };
-  }
-  const mismatched: DatasetDigestMismatch[] = [];
-  const missing: ArtifactRequirement[] = [];
-  for (const { ref, sha256 } of bound) {
-    const document = held.get(tableVersionKey(ref.tableId, ref.tableVersion));
-    if (document === undefined) {
-      // No bytes to compare: the table is missing, not unverifiable.
-      missing.push({
-        artifactId: ref.tableId,
-        artifactVersion: ref.tableVersion,
-        sha256,
-      });
-      continue;
-    }
-    const mismatch = datasetDigestMismatch(
-      { tableId: ref.tableId, tableVersion: ref.tableVersion, sha256 },
-      canonicalHash(document),
-    );
-    if (mismatch !== undefined) mismatched.push(mismatch);
-  }
-  if (missing.length > 0) {
-    return { kind: 'refused', reason: 'table_missing', missing, stale: [] };
-  }
-  if (mismatched.length > 0) {
-    return { kind: 'refused', reason: 'table_digest_mismatch', tables: mismatched };
-  }
-  // Every pin that needed a date was refused above when the device supplied none, so an absent
-  // date here means every bound copy is behavior-bound and windowless: there is no window left to
-  // ask `covers` about, and passing it an unparsed range would report those copies stale.
-  if (request.recordDate === undefined) return { kind: 'admitted' };
-  const available: readonly AvailableArtifact[] = request.tables.map((table) => ({
-    artifactId: table.tableId,
-    artifactVersion: table.tableVersion,
-    sha256: canonicalHash(table),
-    ...(table.binding === undefined ? {} : { binding: table.binding }),
-    ...(table.effectiveFrom === undefined ? {} : { effectiveFrom: table.effectiveFrom }),
-    ...(table.effectiveTo === undefined ? {} : { effectiveTo: table.effectiveTo }),
-  }));
-  // Every required pin was matched to a held document whose digest equals the pin above, so the
-  // requirement's digest is the pin's: `checkReadiness` now answers only the window question.
-  const requirements: readonly ArtifactRequirement[] = bound.map(({ ref, sha256 }) => ({
-    artifactId: ref.tableId,
-    artifactVersion: ref.tableVersion,
-    sha256,
-  }));
-  const report = checkReadiness(requirements, available, {
-    from: request.recordDate,
-    to: request.recordDate,
-  });
-  if (report.missing.length > 0) {
-    return {
-      kind: 'refused',
-      reason: 'table_missing',
-      missing: report.missing,
-      stale: report.stale,
-    };
-  }
-  if (report.stale.length > 0) {
-    return { kind: 'refused', reason: 'table_stale', missing: report.missing, stale: report.stale };
-  }
-  return { kind: 'admitted' };
+  return admitTablePins(required, request.tables, request.recordDate);
 }

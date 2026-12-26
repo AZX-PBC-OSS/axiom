@@ -309,9 +309,26 @@ Always render your studio preview from the evaluated layout tree via `renderLayo
 
 ### Edit a draft as JSON or YAML
 
-A source editor is the other door into the draft, and it is two parsing calls rather than two parsers. `inspectSchemaDocument(text)` and `inspectYamlDocument(text)` ingest and check the text once; hand an accepted inspection to `compileInspected` when you also need the strict build, and, when a draft-scope refusal carries `inspection.tree` for authoring work, narrow that tree with `readDocument` when you only need the authored draft. Ask for the `'draft'` scope: it reports the empty declaration list an authoring store opens with, so a draft that is merely unfinished is refused for what it says rather than for being incomplete.
+A source editor is the other door into the draft. `readSourceDocument(text, format)` from `@azx-pbc/axiom-builder/source` reads JSON or YAML text into an authored draft and reports its refusals as `SourceProblem` entries carrying the refusal's `code`, `path`, `detail` and `repair`, plus any `expected`, `suggestions` and one-based `line`. It walks the text in the compiler's `'draft'` scope, so a draft that is merely unfinished, such as an empty declaration list, an expression mid-edit or a language awaiting translation, is admitted while structural defects are refused.
 
-Identity never moves. Hashes, revisions and digests are taken over `serializeDocument(document)`'s canonical text, so presentation is derived from that text: an indented spelling or a YAML rendering of the same tree is what an author reads, and neither one is ever hashed. Apply an edit as one `replace` of the whole document so a single undo returns to the previous draft, and refuse the text without writing anything when it does not read. The reference studio's `src/studio/source.ts` is that door and `src/source-panel.tsx` is the CodeMirror 6 editor over it.
+A custom pipeline has two stages rather than two parsers. `inspectSchemaDocument(text)` and `inspectYamlDocument(text)` ingest and check the text once; hand an accepted inspection to `compileInspected` when you also need the strict build, and, when a draft-scope refusal carries `inspection.tree` for authoring work, narrow that tree with `readDocument` when you only need the authored draft. Ask for the `'draft'` scope: it reports the empty declaration list an authoring store opens with, so a draft that is merely unfinished is refused for what it says rather than for being incomplete. `readSourceDocument` performs exactly that sequence for the common case, and a custom pipeline that needs the inspected tree for a strict build can follow the same steps directly.
+
+```typescript
+import { createAuthoringStore } from '@azx-pbc/axiom-builder';
+import type { AuthoringStore } from '@azx-pbc/axiom-builder';
+import { readSourceDocument } from '@azx-pbc/axiom-builder/source';
+import type { SourceFormat, SourceProblem } from '@azx-pbc/axiom-builder/source';
+
+export function openSource(
+  text: string,
+  format: SourceFormat,
+): AuthoringStore | readonly SourceProblem[] {
+  const read = readSourceDocument(text, format);
+  return read.ok ? createAuthoringStore(read.document) : read.problems;
+}
+```
+
+Identity never moves. Hashes, revisions and digests are taken over `serializeDocument(document)`'s canonical text, so presentation is derived from that text: an indented spelling or a YAML rendering of the same tree is what an author reads, and neither one is ever hashed. Apply an edit as one `replace` of the whole document so a single undo returns to the previous draft, and refuse the text without writing anything when it does not read. The reference studio's `src/studio/source.ts` re-exports the builder's `readSourceDocument` as `readSource` and adds `applySource` and `sourceText` for applying and presenting a draft; `src/source-panel.tsx` is the CodeMirror 6 editor over it.
 
 ## 4. Visual rule editing and advanced expression fallback
 
