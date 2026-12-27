@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
-import type { OptionLoader, ValueDisplay } from '@azx-pbc/axiom-react';
+import type { OptionLoader, QueryDefer, ValueDisplay } from '@azx-pbc/axiom-react';
 import { MEDIA_EXTENSION_TYPES, isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -1112,6 +1112,113 @@ describe('a list whose domain a host pages', () => {
 });
 
 /**
+ * A single-answer host domain whose loaded pages are incomplete evidence.
+ *
+ * An empty page that states `domainComplete: false` does not withdraw a held selection, so the
+ * control paints the retained choice and must not also state that the field offers nothing.
+ */
+describe('a host choice on an incomplete domain', () => {
+  const HELD_CHOICE = 'held-elsewhere';
+
+  function fieldOf(control: 'select' | 'radio' | 'combobox'): CompiledField {
+    return {
+      fieldId: 'f_pick',
+      primitive: 'string',
+      control,
+      labelKey: 'l.pick',
+      optionSource: { kind: 'host', sourceId: 's_choices' },
+    };
+  }
+
+  it.each(['select', 'radio'] as const)(
+    'paints the held choice without an empty answer on an empty incomplete %s page',
+    async (control) => {
+      let calls = 0;
+      mount([fieldOf(control)], { f_pick: HELD_CHOICE }, 'f_pick', {
+        s_choices: async () => {
+          calls += 1;
+          return { items: [], nextCursor: null, domainComplete: false };
+        },
+      });
+      const copy = hostCopy('en');
+      await waitFor(() => {
+        expect(calls).toBe(1);
+        expect(screen.queryByText(copy.loadingOptions())).toBeNull();
+        expect(
+          screen
+            .getByRole('radio', { name: `Pick one: ${HELD_CHOICE}` })
+            .getAttribute('aria-checked'),
+        ).toBe('true');
+      });
+      expect(screen.queryByText(copy.emptyOptions())).toBeNull();
+      expect(valueOf('f_pick')).toBe(JSON.stringify(HELD_CHOICE));
+    },
+  );
+
+  it('still states an empty complete single-choice domain when no held fallback is painted', async () => {
+    mount([fieldOf('select')], {}, 'f_pick', {
+      s_choices: async () => ({ items: [], nextCursor: null }),
+    });
+    expect(await screen.findByText(hostCopy('en').emptyOptions())).toBeDefined();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
+  it('paints a held combobox value without an empty answer until an active search states no matches', async () => {
+    const immediateDefer: QueryDefer = (callback) => {
+      callback();
+      return () => undefined;
+    };
+    let calls = 0;
+    mountCompiled({
+      compiled: schemaOf([fieldOf('combobox')]),
+      initialValues: { f_pick: 'CA' },
+      observedFieldId: 'f_pick',
+      optionSources: {
+        s_choices: async () => {
+          calls += 1;
+          return { items: [], nextCursor: null, domainComplete: false };
+        },
+      },
+      defer: immediateDefer,
+    });
+    const copy = hostCopy('en');
+    await waitFor(() => {
+      expect(calls).toBe(1);
+      expect(screen.queryByText(copy.loadingOptions())).toBeNull();
+      expect(screen.getByRole('radio', { name: 'Pick one: CA' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+    });
+    expect(screen.queryByText(copy.emptyOptions())).toBeNull();
+    expect(screen.queryByText(copy.noMatches())).toBeNull();
+
+    const search = within(controlOf('f_pick')).getByRole('textbox', {
+      name: copy.searchOptions('Pick one'),
+    });
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    await waitFor(() => {
+      expect(calls).toBe(2);
+      expect(screen.queryByText(copy.loadingOptions())).toBeNull();
+      expect(screen.getByText(copy.noMatches())).toBeDefined();
+    });
+    expect(screen.queryByRole('radio', { name: 'Pick one: CA' })).toBeNull();
+    expect(screen.queryByText(copy.emptyOptions())).toBeNull();
+    expect(valueOf('f_pick')).toBe('"CA"');
+
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() => {
+      expect(calls).toBe(3);
+      expect(screen.queryByText(copy.loadingOptions())).toBeNull();
+      expect(screen.getByRole('radio', { name: 'Pick one: CA' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+    });
+    expect(screen.queryByText(copy.emptyOptions())).toBeNull();
+    expect(screen.queryByText(copy.noMatches())).toBeNull();
+  });
+});
+
+/**
  * A ranking whose domain a host pages.
  *
  * The domain arrives through the same paged option machine the host lists use, and the ranked
@@ -1556,6 +1663,64 @@ describe('a host-offered slot', () => {
     });
     expect(heldAfterLoadMore).toHaveLength(1);
     expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  const pageBooking = {
+    slotId: 'slot_p1',
+    localDate: '2026-09-09',
+    start: '2026-09-09T09:00:00.000Z',
+    end: '2026-09-09T11:00:00.000Z',
+  } as const;
+  const unloadedBooking = {
+    slotId: 'slot_p2',
+    localDate: '2026-09-10',
+    start: '2026-09-10T14:00:00.000Z',
+    end: '2026-09-10T16:00:00.000Z',
+  } as const;
+
+  function mountHeldAvailability(held: WireValue, source: OptionLoader): void {
+    mount(
+      [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: { kind: 'host', sourceId: 's_held_slots' },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_slot: held },
+      'f_slot',
+      { s_held_slots: source },
+    );
+  }
+
+  it('keeps an unloaded held booking painted and checked when the host states a bounded incomplete page', async () => {
+    mountHeldAvailability(unloadedBooking, async () => ({
+      items: [{ value: pageBooking, labelKey: '' }],
+      nextCursor: null,
+      domainComplete: false,
+    }));
+
+    expect(await screen.findByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
+    const held = screen.getByRole('radio', {
+      name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
+    });
+    expect(held.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('withdraws an unloaded held booking once the complete domain omits it', async () => {
+    mountHeldAvailability(unloadedBooking, async () => ({
+      items: [{ value: pageBooking, labelKey: '' }],
+      nextCursor: null,
+    }));
+
+    expect(await screen.findByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
+    expect(
+      screen.queryByRole('radio', {
+        name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
+      }),
+    ).toBeNull();
   });
 
   it('deduplicates repeated items from later pages while keeping first position and latest state', async () => {

@@ -203,8 +203,10 @@ function statusSentence(
   // render stays quiet rather than claiming the loader has started.
   if (!pages.resolved) return pages.loading ? text.loading : undefined;
   if (pages.items.length === 0) {
-    // A page the host filtered to nothing that states another page is unfinished, not empty.
-    return pages.hasMore ? undefined : text.noAvailability;
+    // A page the host filtered to nothing that states another page is unfinished, not empty. A
+    // held window painted while the pages are incomplete evidence is an offered answer, so the
+    // no-availability sentence must not contradict it.
+    return pages.hasMore || choices.length > 0 ? undefined : text.noAvailability;
   }
   // A page of values that are not windows offers no bookable time, which is a different answer
   // from a domain that has no availability at all.
@@ -273,14 +275,12 @@ function ScheduleView({
   const selectedResolved =
     rawSelected === undefined ? undefined : resolveSlot(rawSelected, effectiveProjector);
   const selected = selectedResolved?.slot;
-  // The committed window is on offer while the domain may still hold it: an unanswered or failed
-  // page, a page that states another page, or evidence this basis already offered. Only a domain
-  // that answered whole without it has withdrawn the window.
+  // The committed window is on offer while the domain is incomplete evidence (not resolved, a
+  // failed page, further pages, or a host-declared bounded subset) or while this basis already
+  // offered it. Only a complete domain that omitted it has withdrawn the window.
   const keepHeld =
     selected === undefined ||
-    !pages.resolved ||
-    pages.error !== undefined ||
-    pages.hasMore ||
+    !pages.domainComplete ||
     pages.offered.some((item) => sameWireValue(item.value, selected.value));
   // The page machine keeps one answer per value, with a repeated value's newest page winning.
   // Painting the concatenated pages instead could leave an older available card selectable next

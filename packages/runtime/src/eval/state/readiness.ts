@@ -933,7 +933,8 @@ function addressingByField(compiled: CompiledSchema): ReadonlyMap<string, RowAdd
  *
  * A declared code's answer is the one the evaluation decided. A host page's answer is taken as
  * given and matched by the value the page holds, because the engine evaluates no declaration for
- * a code it does not know (`RULES-7.1.5`).
+ * a code it does not know (`RULES-7.1.5`). A loaded page item states its answer whether the
+ * domain is complete or still partial, so an unavailable code blocks as soon as its page loads.
  */
 function readHeldBinding(
   found: HeldAvailability,

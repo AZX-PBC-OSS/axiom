@@ -2,7 +2,8 @@ import { isSafeInteger } from '../../model/integer.js';
 import type { DurationValue, WireValue } from '../../model/types.js';
 import { isDurationUnit } from '../../model/types.js';
 import { isWireArray, sameWireValue, wireMembers } from '../../model/values.js';
-import type { OptionItem } from '../options.js';
+import { optionDomainItems } from '../options.js';
+import type { OptionDomainEntry, OptionItem } from '../options.js';
 import type { OptionAvailabilityAnswer } from './answers.js';
 import type { ValueState } from './value-state.js';
 
@@ -50,12 +51,12 @@ export function declaredUnavailableOptions(
  * The host page items that state their code may not be chosen, in page order.
  *
  * A page answers availability for the codes it holds, so an item that states nothing is
- * available: the host's silence is never read as a refusal.
+ * available: the host's silence is never read as a refusal. Partial evidence still answers for
+ * the items it holds, so an incomplete domain publishes its unavailable items exactly as a
+ * complete one does.
  */
-export function hostUnavailableItems(
-  items: readonly OptionItem[] | undefined,
-): readonly OptionItem[] {
-  return (items ?? []).filter((item) => item.available === false);
+export function hostUnavailableItems(entry: OptionDomainEntry | undefined): readonly OptionItem[] {
+  return (optionDomainItems(entry) ?? []).filter((item) => item.available === false);
 }
 
 /**

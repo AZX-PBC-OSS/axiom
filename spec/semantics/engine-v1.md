@@ -324,8 +324,12 @@ never `SUBMIT`.
 
 The value is retained in every case. Readiness states that the held code may not be used; it never
 clears it, and the record, the draft, the submission projection and every recorded approval keep the
-value that was chosen. A code the domain does not offer stays `invalidOption`, so a host tells "this
-domain no longer offers your code" from "this code is offered and this record may not hold it".
+value that was chosen. A code a complete domain does not offer stays `invalidOption`, so a host
+tells "this domain no longer offers your code" from "this code is offered and this record may not
+hold it". A code the loaded pages do not show while the host's domain is incomplete states no
+refusal at all: the answer waits until the domain completes (`DATA-5.1.3`), because absence from
+partial evidence is not evidence of removal. The availability answers the loaded pages do carry
+decide on their own, complete domain or not (`RULES-7.1.5`).
 
 `RULES-7.1.2` states where the availability answer is held and why the sealed report does not carry
 it; this clause consumes that answer.

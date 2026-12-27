@@ -317,17 +317,17 @@ function AsyncChoice({
     heldValue === undefined || heldInItems
       ? undefined
       : pages.offered.find((item) => sameWireValue(item.value, heldValue));
-  // Keep a committed choice visible while unfiltered and the domain may still hold it on a page
-  // not yet loaded (or while pages are still loading / failed), and keep any value this basis
-  // already offered in `pages.offered` even if the current page window omits it. During an active
-  // combobox search, render only the query's matching page items so a zero-match search never
-  // paints the committed radio right above "No options match that search."
+  // Keep a committed choice visible while unfiltered and the loaded pages are incomplete evidence,
+  // and keep any value this basis already offered in `pages.offered` even if the current page
+  // window omits it. Once the complete domain has answered without offering the value, it is
+  // withdrawn. During an active combobox search, render only the query's matching page items so a
+  // zero-match search never paints the committed radio right above "No options match that search."
   const keepUnloadedHeld =
     heldValue !== undefined &&
     !heldInItems &&
     heldOffered === undefined &&
     pages.readable &&
-    (!pages.resolved || pages.error !== undefined || pages.hasMore);
+    !pages.domainComplete;
   const visibleItems: readonly OptionItem[] = hasSearchQuery
     ? items
     : heldOffered !== undefined
@@ -413,6 +413,7 @@ function AsyncChoice({
           styles={styles}
           translate={translate}
           hasSearchQuery={hasSearchQuery}
+          suppressEmpty={keepUnloadedHeld && !hasSearchQuery}
         />
       </View>
     </View>

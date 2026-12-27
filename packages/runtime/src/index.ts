@@ -215,6 +215,8 @@ export {
   optionEligibility,
 } from './eval/options.js';
 export type {
+  OptionDomain,
+  OptionDomainEntry,
   OptionDomains,
   OptionItem,
   OptionPage,

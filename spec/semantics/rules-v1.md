@@ -804,7 +804,10 @@ rather than a code: one whose value spells a code (a `string`, a safe integer, a
 `false`, or a duration's amount) is named by that code, and a record-valued item (`money`,
 `media_ref`, `timeslot`) has no code spelling. An item MAY state `available: false` with
 `unavailableMessageKey` and optional `unavailableParams`; the engine takes that answer as given and
-evaluates no declaration for a code it does not know. A record-valued item's `available: false`
+evaluates no declaration for a code it does not know. The page answers availability whether or not
+it exhausts its domain: an item a partial page carries with `available: false` populates
+`unavailableOptions` and can still emit an `unavailableOption` blocker, because the page's own
+answer needs no completeness to be decided (`DATA-5.1.2`). A record-valued item's `available: false`
 therefore states no code, so it appears in no `unavailableOptions` entry and no `unavailableOption`
 blocker, and a consumer that needs a code to name it has no spelling for one. A host page's items
 carry no alternatives in this cut, because an alternative a host supplies is a change set the

@@ -97,7 +97,10 @@ export interface EnginePorts {
    * The derived field state reads it once per pass to answer whether a selection the host's
    * loader no longer offers is still eligible. It is a derivation input rather than session
    * state: the engine keeps no page, cursor or error of its own, and a host that has loaded a
-   * page opens the session with the map that includes it.
+   * page opens the session with the map that includes it. A bare item list is shorthand for a
+   * complete domain; an `OptionDomain` with `complete: false` states partial evidence, so
+   * absence from its loaded items is not a refusal. Loaded items still answer availability and
+   * diagnostics either way.
    */
   readonly optionDomains?: OptionDomains | undefined;
 }

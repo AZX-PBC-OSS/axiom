@@ -8,7 +8,13 @@ import {
   fieldKey,
 } from '@azx-pbc/axiom-runtime';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
-import type { CompiledRule, CompiledSchema, ExprNode, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledRule,
+  CompiledSchema,
+  ExprNode,
+  OptionDomainEntry,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 
 /**
  * A host can hand the runtime a value that contradicts the declaration it is read into. The
@@ -101,36 +107,42 @@ describe('the late-bound host code', () => {
     expect(caught.detail).toContain('table t_codes column c_code');
   });
 
-  it('is reported when a host-loaded option domain offers another domain', () => {
-    const compiled: CompiledSchema = {
-      schemaId: 'late_bound_options',
-      schemaVersion: 1,
-      exprVersion: 1,
-      fields: [
-        {
-          fieldId: 'f_pick',
-          primitive: 'string',
-          control: 'select',
-          optionSource: { kind: 'host', sourceId: 's_pick' },
+  const DOMAIN_ENTRIES: readonly (readonly [string, OptionDomainEntry])[] = [
+    ['bare OptionItem array', [{ value: 42, labelKey: 'm.option' }]],
+    ['incomplete OptionDomain', { items: [{ value: 42, labelKey: 'm.option' }], complete: false }],
+  ];
+
+  it.each(DOMAIN_ENTRIES)(
+    'is reported when a host-loaded %s offers another domain',
+    (_label, entry) => {
+      const compiled: CompiledSchema = {
+        schemaId: 'late_bound_options',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_pick',
+            primitive: 'string',
+            control: 'select',
+            optionSource: { kind: 'host', sourceId: 's_pick' },
+          },
+        ],
+      };
+      const engine = createEngine(compiled, {
+        input: { values: {} },
+        ports: {
+          optionDomains: new Map([[fieldKey({ fieldId: 'f_pick' }), entry]]),
         },
-      ],
-    };
-    const engine = createEngine(compiled, {
-      input: { values: {} },
-      ports: {
-        optionDomains: new Map([
-          [fieldKey({ fieldId: 'f_pick' }), [{ value: 42, labelKey: 'm.option' }]],
-        ]),
-      },
-    });
-    const report = engine.report();
-    expect(report.status).toBe('UNKNOWN');
-    const diagnostic = report.diagnostics.find(
-      (entry) => entry.code === 'LATE_BOUND_TYPE_MISMATCH',
-    );
-    expect(diagnostic?.params?.['path']).toBe('$.options.f_pick[0]');
-    expect(diagnostic?.params?.['declaredDomain']).toBe('string');
-    expect(diagnostic?.params?.['receivedDomain']).toBe('integer');
-    expect(diagnostic?.params?.['origin']).toBe('host');
-  });
+      });
+      const report = engine.report();
+      expect(report.status).toBe('UNKNOWN');
+      const diagnostic = report.diagnostics.find(
+        (entry) => entry.code === 'LATE_BOUND_TYPE_MISMATCH',
+      );
+      expect(diagnostic?.params?.['path']).toBe('$.options.f_pick[0]');
+      expect(diagnostic?.params?.['declaredDomain']).toBe('string');
+      expect(diagnostic?.params?.['receivedDomain']).toBe('integer');
+      expect(diagnostic?.params?.['origin']).toBe('host');
+    },
+  );
 });

@@ -11,7 +11,10 @@ import type { OptionDomains } from '../options.js';
  *
  * `optionDomains` is the domain a host's loader has returned for a binding whose field
  * declares an `optionSource`, keyed by `fieldKey`. It is the one input eligibility is read
- * from, so no caller recomputes it and the engine stores no page or cursor of its own.
+ * from, so no caller recomputes it and the engine stores no page or cursor of its own. A bare
+ * item list is shorthand for a complete domain; an `OptionDomain` with `complete: false` states
+ * partial evidence, so a held selection absent from its loaded items is not refused until the
+ * domain completes.
  */
 export interface FormStateOptions {
   readonly identity?: ReadonlyMap<string, readonly (string | number)[]> | undefined;

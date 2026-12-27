@@ -14,6 +14,7 @@ import type {
   CompiledSchema,
   ExprNode,
   FieldOption,
+  OptionDomainEntry,
   OptionItem,
 } from '@azx-pbc/axiom-runtime';
 
@@ -913,6 +914,64 @@ describe('a host-loaded page that marks an item unavailable', () => {
           labelKey: 'option.money',
           available: false,
         }),
+      },
+    );
+    expect(state.fields[0]?.unavailableOptions).toBeUndefined();
+    expect(state.blockers).toEqual([]);
+  });
+
+  it('still blocks a held code an incomplete domain marks unavailable', () => {
+    const item: OptionItem = {
+      value: 'a-first',
+      labelKey: 'option.a',
+      available: false,
+      unavailableMessageKey: 'msg.host.reason',
+    };
+    const state = describeFormState(
+      schema([HOST]),
+      { values: { f_choice: 'a-first' } },
+      {},
+      {
+        optionDomains: new Map<string, OptionDomainEntry>([
+          ['f_choice', { items: [item], complete: false }],
+        ]),
+      },
+    );
+    expect(state.fields[0]?.unavailableOptions).toEqual([
+      { code: 'a-first', state: 'unavailable', messageKey: 'msg.host.reason' },
+    ]);
+    expect(state.blockers).toEqual([
+      {
+        kind: 'unavailableOption',
+        fieldId: 'f_choice',
+        code: 'a-first',
+        messageKey: 'msg.host.reason',
+      },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('keeps the record-valued availability limitation on an incomplete domain', () => {
+    const state = describeFormState(
+      schema([HOST]),
+      { values: {} },
+      {},
+      {
+        optionDomains: new Map<string, OptionDomainEntry>([
+          [
+            'f_choice',
+            {
+              items: [
+                {
+                  value: { minor: '100', currency: 'USD', scale: 2 },
+                  labelKey: 'option.money',
+                  available: false,
+                },
+              ],
+              complete: false,
+            },
+          ],
+        ]),
       },
     );
     expect(state.fields[0]?.unavailableOptions).toBeUndefined();

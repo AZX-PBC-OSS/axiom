@@ -3,6 +3,7 @@ import type { Diagnostic } from '../model/types.js';
 import { indexFields } from './reader/declarations.js';
 import { toHostWireValue, wireDeclarationOf } from '../model/wire.js';
 import type { CompiledField } from '../model/types.js';
+import { optionDomainItems } from './options.js';
 import type { OptionDomains } from './options.js';
 import { diagnosticOfEngineError } from './error-diagnostic.js';
 
@@ -23,11 +24,13 @@ export function optionDomainDiagnostics(
   if (domains === undefined) return [];
   const byPath = indexFields(fields);
   const diagnostics: Diagnostic[] = [];
-  for (const [key, items] of domains) {
+  for (const [key, entry] of domains) {
     const at = key.lastIndexOf('@');
     const fieldId = at === -1 ? key : key.slice(0, at);
     const field = byPath.get(fieldId);
     if (field === undefined) continue;
+    const items = optionDomainItems(entry);
+    if (items === undefined) continue;
     items.forEach((item, index) => {
       const path = `$.options.${key}[${String(index)}]`;
       try {

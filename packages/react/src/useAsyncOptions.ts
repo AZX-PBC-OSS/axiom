@@ -17,10 +17,16 @@ export const DEFAULT_OPTION_PAGE_SIZE = 50;
  * path a manual `reload` takes. The reader's search text is the one key `search` owns: it is
  * published at the edit, drops the pages it narrows, and asks the loader once the text settles.
  *
+ * `hasMore` describes the current query's cursor, while `domainComplete` describes the basis's
+ * accumulated `offered` evidence. An unfiltered terminal page proves the domain complete;
+ * filtered search pages never prove it by inference, and an explicit `domainComplete: true` on
+ * a filtered page the host returned whole does. A held value absent from an incomplete domain is
+ * unanswered evidence rather than a refusal, so eligibility is not this hook's answer: the
+ * selected value's `invalidValue` is derived once by the session from the loaded domain.
+ *
  * Staleness has one answer: beginning a request cancels the previous signal, so a response
  * that arrives after a newer request began — or after unmount — commits nothing on either the
- * resolve or the reject arm. Eligibility is not this hook's answer; the selected value's
- * `invalidValue` is derived once by the session from the loaded domain.
+ * resolve or the reject arm.
  */
 export function useAsyncOptions(
   fieldId: string,

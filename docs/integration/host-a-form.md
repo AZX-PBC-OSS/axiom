@@ -505,20 +505,26 @@ function RegionPicker(): ReactElement {
   const field = useField('f_region');
   const options = useAsyncOptions('f_region');
   const translate = useFormatMessage('en');
+  const held = typeof field.value === 'string' ? field.value : undefined;
+  const heldIsOffered = options.offered.some((item) => item.value === held);
+  const displayedItems =
+    held !== undefined && !heldIsOffered && !options.domainComplete
+      ? [...options.offered, { value: held, labelKey: '' }]
+      : options.offered;
   return (
     <label htmlFor={field.a11y.controlId}>
       Region
       <select
         id={field.a11y.controlId}
-        value={typeof field.value === 'string' ? field.value : ''}
+        value={held ?? ''}
         disabled={!field.mayWrite}
         onChange={(event) => field.setValue(event.target.value === '' ? null : event.target.value)}
         onBlur={field.onBlur}
       >
         <option value="">Select a region</option>
-        {options.items.map((item) => (
+        {displayedItems.map((item) => (
           <option key={String(item.value)} value={String(item.value)}>
-            {translate(item.labelKey)}
+            {item.labelKey === '' ? String(item.value) : translate(item.labelKey)}
           </option>
         ))}
       </select>
@@ -535,7 +541,7 @@ function RegionPicker(): ReactElement {
 - **Repeating arrays (`useFieldArray`):** Returns each row's `rowKey`, `bindingKey` and `renderKey`, plus permission flags (`append`, `insert`, `remove`, `move`) under `rows.mutations`. Key each row by `renderKey`, not by `rowKey` or `bindingKey`: editing a natural key in place moves the committed address on every keystroke, while `renderKey` names the row's mounted lifetime and keeps the row and its controls mounted through the edit. `append` and `insert` validate payloads against the item schema: a natural-keyed record array requires its key field (passing `{}` fails with `IDENTITY_UNSUPPORTED`), a scalar array accepts raw values (`rows.append('a')`), and an `assigned` array requires `idFactory` on `FormProvider` (with unique seeds across records that might merge; capture live row IDs with `form.getRowManifest()` alongside `form.getValues()` and restore them via `rowManifest`, noting that `getRowManifest()` is host session bookkeeping rather than an access-filtered view and must be aligned with projected rows if saved beside `exportSubmission()`). To address the rows a submission actually carries, whether natural-key or assigned, read `form.getRowIdentity({ writableOnly: true })` or `tryExportSubmission({ writableOnly: true }).rowIdentity`, which states one entry per exported row rather than the session's full assigned-id manifest. Bind each child cell with its own member `fieldId` and `rowKey` (`useField('f_measure', 'm_1')`). Note that `[]` satisfies `required`; enforce minimum row counts with `minItems`, which surfaces `countViolation` (`{ kind: "belowMin", count, limit }`) and a `cardinality` blocker. Attempting to rename a natural key to an existing key records a `row-key` error on the binding instead of throwing and keeps the previous valid key. Each structural method also has a non-throwing `try` sibling (`tryAppend`, `tryInsert`, `tryRemove`, `tryMove`, `tryMoveRow`, `tryReplace`) returning `EngineOutcome` as data: an expected refusal keeps the same code, fields and origin, an invalid item value returns `{ outcome: "refused", code: "INVALID_VALUE", origin: "user", fieldId }`, and a write staged by `onWriteProposed` returns `{ outcome: "queued" }` with no state change until `form.applyProposal`.
 - **Lists the engine does not address:** An array declared inside a repeating record row has no row identity of its own (its rows would need the parent row as a cursor), so `useFieldArray` refuses it and `renderLayout` paints a "move the inner list to the top level" hint for a nested record list. A nested `media_ref[]` is still editable, because the reference renderers read and write it through its row binding. A host rendering such a list itself keys its rows with `useUnaddressedRowKeys(values)` and calls `expectRemoval(index)` or `expectAppend(value)` immediately before the write that removes or appends a row. The survivors keep their keys, so removing one of two identical references does not remount the player that is still on screen.
 - **Buffered numeric input (`useBufferedInput`):** Preserves intermediate typing (such as `12.` or locale-formatted numbers) while writing canonical decimal strings without floating-point rounding. Pass `{ locale }` to accept locale-specific separators (for example, `1.234,56` under `de` or `es`, or omit `locale` for `.` decimal and `,` grouping). Invalid or ambiguous input stays in the input box without mutating the record, setting a localized `parseError` key and `parseErrorParams` for your catalogue. Wire `onBlur` to `amount.onBlur` (which commits and marks the field touched) and Enter to `amount.commit`.
-- **Async and searchable options (`useAsyncOptions`):** Calls the loader registered in `FormProvider`'s `optionSources`. Requests are keyed by `sourceId`, `dependsOn` values, row identity, the session `context` roots, `recordDate`, and `accessVersion` so stale pages are never displayed. Loaders read those roots as `request.context` and cancel through `request.signal` (or `request.signal.abortSignal` on platforms with `AbortSignal`). For `combobox` fields, call `list.search(text)` to debounce search queries (trimmed, capped at 200 code points, debounced 250 ms). Supply a `defer` timer on `FormProvider` (such as `browserDefer` from `@azx-pbc/axiom-web`) whenever your form uses searchable comboboxes.
+- **Async and searchable options (`useAsyncOptions`):** Calls the loader registered in `FormProvider`'s `optionSources`. Requests are keyed by `sourceId`, `dependsOn` values, row identity, the session `context` roots, `recordDate`, and `accessVersion` so stale pages are never displayed. Loaders read those roots as `request.context` and cancel through `request.signal` (or `request.signal.abortSignal` on platforms with `AbortSignal`). For `combobox` fields, call `list.search(text)` to debounce search queries (trimmed, capped at 200 code points, debounced 250 ms). Supply a `defer` timer on `FormProvider` (such as `browserDefer` from `@azx-pbc/axiom-web`) whenever your form uses searchable comboboxes. `hasMore` says whether the current query has more pages; `list.domainComplete` says whether the pages loaded so far exhaust the binding's option domain. While the domain is incomplete, a held selection whose value sits on a page you have not loaded yet stays eligible, and it refuses with `invalidOption` only once the domain completes. A loader that intentionally returns a bounded, windowed, or top-N subset states `domainComplete: false` on its `nextCursor: null` page so the subset never refuses a held value; a loader whose filtered response carries the whole domain may state `domainComplete: true`.
 
 ## 3. Layout, wizards, and localized messages
 
@@ -968,6 +974,8 @@ export function FormBody(): ReactElement {
 ```
 
 Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget. A slot that paints its own group caption (a `fieldset` and `legend`, as a custom `address` control usually does) keeps that caption: the adapter does not add a second outer `<label>` for it.
+
+A custom control over an async option source reads `useAsyncOptions` and should keep a held value selectable while the domain is incomplete: continue to render the held value while `!list.domainComplete` even when the current page window omits it, and read `list.offered` (the evidence accumulated across this basis, searches included) to restore that value's label after the reader pages or searches. Use `list.hasMore` to decide whether the current query has a continuation and `list.domainComplete` to decide whether an omission from the loaded pages means anything; the shipped controls follow exactly that split.
 
 A custom address control can reuse Axiom's ISO 3166-1 alpha-2 table instead of restating it: `ALPHA2_COUNTRY_CODES` is exported from `@azx-pbc/axiom-web` as a frozen, alphabetically sorted list of upper-case codes. `postalCode` is optional in the wire shape `{ line1, line2?, city, region?, postalCode?, country }`, and the built-in address control treats it that way: a blank postal code commits a record without the key, the postal code input is never marked required even when the enclosing field is, and display formatting omits the segment rather than rendering a dangling separator.
 

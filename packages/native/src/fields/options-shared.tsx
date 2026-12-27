@@ -223,17 +223,21 @@ export function OptionPagesStatus({
   styles,
   translate,
   hasSearchQuery = false,
+  suppressEmpty = false,
 }: {
   readonly node: RenderControlNode;
   readonly pages: AsyncOptionList;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
   readonly hasSearchQuery?: boolean;
+  /** Suppresses the empty sentence while the caller paints a retained held fallback option. */
+  readonly suppressEmpty?: boolean;
 }): ReactElement {
   const copy = useHostCopy();
   const fields = useFields();
   const form = useForm();
   const empty =
+    !suppressEmpty &&
     pages.readable &&
     pages.resolved &&
     pages.error === undefined &&

@@ -367,6 +367,14 @@ into `unavailableOptions` and emits `unavailableOption` blockers if an unavailab
 a loader omits `unavailableMessageKey`, the blocker has no `messageKey` and your app renders a
 fallback message.
 
+Eligibility waits for the whole domain. Axiom treats the pages your loader has returned as the
+whole domain once an unfiltered request reaches its final page (`nextCursor: null`), so a held
+code the accumulated domain omits reports `invalidOption` and blocks readiness. While more pages may
+exist, a held code that lives on a page you have not loaded stays eligible, and the pages loaded so
+far still answer `available: false` exactly as above. If your endpoint returns a bounded or top-N
+subset and ends the response with `nextCursor: null`, state `domainComplete: false` on that page so
+the subset is never mistaken for the whole domain (`[DATA-5.1.2]`).
+
 Four intentional v1 limits apply to `optionSource`:
 
 - `availableWhen` and `suggests` cannot be declared on `optionSource` fields.

@@ -306,6 +306,42 @@ describe('a host page item the host marks unavailable', () => {
     expect(Object.getPrototypeOf(blocker.params ?? {})).toBe(Object.prototype);
   });
 
+  it('blocks an unavailable coded item while its domain is still incomplete', async () => {
+    const log = logOf();
+    renderForm(
+      log,
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [
+              {
+                value: 'a-first',
+                labelKey: 'option.a',
+                available: false,
+                unavailableMessageKey: 'option.unavailable',
+              },
+            ],
+            nextCursor: 'next',
+          }),
+      },
+      { f_choice: 'a-first' },
+    );
+    await settle();
+
+    expect(latest(log).list.domainComplete).toBe(false);
+    expect(latest(log).list.hasMore).toBe(true);
+    expect(latest(log).summary.verdict).toBe('BLOCKED');
+    expect(latest(log).summary.blockers).toEqual([
+      {
+        kind: 'unavailableOption',
+        fieldId: 'f_choice',
+        code: 'a-first',
+        messageKey: 'option.unavailable',
+      },
+    ]);
+    expect(latest(log).field.value).toBe('a-first');
+  });
+
   it('leaves an item the page does not mark unavailable out of the answer', async () => {
     const log = logOf();
     const loader = loaderOf([

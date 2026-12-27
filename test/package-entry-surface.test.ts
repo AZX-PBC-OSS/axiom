@@ -76,6 +76,9 @@ import type {
   ExplainFieldOptions as UmbrellaExplainFieldOptions,
   ExplainOptions as UmbrellaExplainOptions,
   NaturalRowIdentity as UmbrellaNaturalRowIdentity,
+  OptionDomain as UmbrellaOptionDomain,
+  OptionDomainEntry as UmbrellaOptionDomainEntry,
+  OptionDomains as UmbrellaOptionDomains,
   OptionPage as UmbrellaOptionPage,
   OptionPageMeta as UmbrellaOptionPageMeta,
   PreOverrideDefaultBase as UmbrellaPreOverrideDefaultBase,
@@ -112,6 +115,10 @@ import type {
   ExplainOptions as RuntimeExplainOptions,
   FormState as RuntimeFormState,
   NaturalRowIdentity,
+  OptionDomain,
+  OptionDomainEntry,
+  OptionDomains,
+  OptionItem,
   OptionPage as RuntimeOptionPage,
   OptionPageMeta as RuntimeOptionPageMeta,
   PreOverrideDefaultBase as RuntimePreOverrideDefaultBase,
@@ -1354,6 +1361,25 @@ describe('the option page metadata type', () => {
     // @ts-expect-error an OptionPageMeta carries canonical wire values, never an unknown payload
     const refused: RuntimeOptionPageMeta = { payload: unknownValue };
     expect(refused).toBeDefined();
+  });
+});
+
+describe('the option domain completeness types', () => {
+  it('pins the entry union and page completeness across the runtime, umbrella and React surfaces', () => {
+    expectTypeOf<OptionDomain>().toEqualTypeOf<{
+      readonly items: readonly OptionItem[];
+      readonly complete: boolean;
+    }>();
+    expectTypeOf<OptionDomainEntry>().toEqualTypeOf<readonly OptionItem[] | OptionDomain>();
+    expectTypeOf<OptionDomains>().toEqualTypeOf<ReadonlyMap<string, OptionDomainEntry>>();
+    expectTypeOf<UmbrellaOptionDomain>().toEqualTypeOf<OptionDomain>();
+    expectTypeOf<UmbrellaOptionDomainEntry>().toEqualTypeOf<OptionDomainEntry>();
+    expectTypeOf<UmbrellaOptionDomains>().toEqualTypeOf<OptionDomains>();
+    expectTypeOf<RuntimeOptionPage['domainComplete']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<UmbrellaOptionPage['domainComplete']>().toEqualTypeOf<
+      RuntimeOptionPage['domainComplete']
+    >();
+    expectTypeOf<OptionPageState['domainComplete']>().toEqualTypeOf<boolean>();
   });
 });
 

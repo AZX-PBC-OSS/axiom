@@ -509,6 +509,7 @@ describe('exactOptionalPropertyTypes: true explicit-undefined parity across runt
     const optionPage: OptionPage = {
       items: [optionItem],
       nextCursor: null,
+      domainComplete: undefined,
       meta: undefined,
     };
     expect(optionPage.items).toHaveLength(1);

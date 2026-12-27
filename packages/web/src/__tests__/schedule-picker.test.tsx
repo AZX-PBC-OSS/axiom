@@ -623,13 +623,18 @@ describe('a paginated domain', () => {
           }
         : { items: [{ labelKey: '', value: second }], nextCursor: null };
     };
-    const container = mountSchedule({ loader, initial: second });
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({ loader, initial: second, handle });
     await listbox(container);
 
     // The committed window is on the page the picker has not asked for yet, and it stays on
     // offer under the record's own selection rather than vanishing from under the reader.
     expect(offered(container)).toHaveLength(2);
     expect(offered(container)[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(handle.current?.getState().verdict).toBe('SUBMIT');
+    expect(handle.current?.getState().blockers).toEqual([]);
+    expect(handle.current?.getState().errors).toEqual([]);
+    expect(handle.current?.getField('f_slot').invalidValue).toBeUndefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more times' }));
     await waitFor(() => {
@@ -644,6 +649,65 @@ describe('a paginated domain', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(container.querySelector('[role="listbox"]'));
     });
+  });
+
+  it('does not claim no availability when a held window is painted over an empty incomplete page', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({
+      page: { items: [], nextCursor: null, domainComplete: false },
+      initial: held,
+      handle,
+    });
+    await waitFor(() => {
+      expect(statusOf(container)).toBe('');
+      expect(offered(container)).toHaveLength(1);
+      expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
+    });
+    expect(container.querySelector('[data-schedule-status]')).toBeNull();
+    expect(handle.current?.getState().verdict).toBe('SUBMIT');
+    expect(handle.current?.getState().blockers).toEqual([]);
+  });
+
+  it('still states no availability for a complete empty domain with no offered held fallback', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const container = mountSchedule({ page: pageOf(), initial: held });
+    await waitFor(() => expect(statusOf(container)).toBe('No availability is offered'));
+    expect(offered(container)).toHaveLength(0);
+  });
+
+  it('keeps a committed window on a host page that states a bounded incomplete domain', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({
+      page: {
+        items: [
+          {
+            labelKey: '',
+            value: slot(
+              'first',
+              '2026-09-02',
+              '2026-09-02T09:00:00.000Z',
+              '2026-09-02T10:00:00.000Z',
+            ),
+          },
+        ],
+        nextCursor: null,
+        domainComplete: false,
+      },
+      initial: held,
+      handle,
+    });
+    await listbox(container);
+
+    // The page states no further cursor yet does not exhaust the domain, so the held window is
+    // still incomplete evidence and stays on offer.
+    expect(offered(container)).toHaveLength(2);
+    expect(offered(container)[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(handle.current?.getState().verdict).toBe('SUBMIT');
+    expect(handle.current?.getState().blockers).toEqual([]);
+    expect(handle.current?.getState().errors).toEqual([]);
+    expect(handle.current?.getField('f_slot').invalidValue).toBeUndefined();
   });
 
   it('keeps a held window visible when the page that might state it fails', async () => {
@@ -736,7 +800,8 @@ describe('a paginated domain', () => {
       '2026-09-02T11:00:00.000Z',
       '2026-09-02T12:00:00.000Z',
     );
-    const container = mountSchedule({ page: pageOf(other), initial: withdrawn });
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({ page: pageOf(other), initial: withdrawn, handle });
 
     // A domain that has answered whole without the committed window has taken it away; the
     // engine reports the held value as ineligible, so the picker must not re-offer it.
@@ -746,6 +811,18 @@ describe('a paginated domain', () => {
       ]);
     });
     expect(committed(container)).toEqual(withdrawn);
+    expect(handle.current?.getState().verdict).toBe('BLOCKED');
+    expect(
+      handle.current?.getState().blockers.some((blocker) => blocker.kind === 'invalidOption'),
+    ).toBe(true);
+    expect(
+      handle.current
+        ?.getState()
+        .errors.some(
+          (error) => error.kind === 'invalid-value' && error.code === 'OPTION_NO_LONGER_ELIGIBLE',
+        ),
+    ).toBe(true);
+    expect(handle.current?.getField('f_slot').invalidValue).toEqual(withdrawn);
   });
 });
 

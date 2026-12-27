@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { createRef, StrictMode } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCancellationPort } from '@azx-pbc/axiom-runtime';
@@ -10,6 +10,7 @@ import type {
   CompiledSchema,
   OptionItem,
   OptionPage,
+  TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import {
@@ -528,6 +529,337 @@ describe('unmount', () => {
       expect(listOf(log, 'f_choice').error).toBeUndefined();
     },
   );
+});
+
+const COMPLETENESS_SCHEMA: CompiledSchema = {
+  schemaId: 'react_option_domain_completeness',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_slot',
+      primitive: 'timeslot',
+      control: 'timeslot',
+      optionSource: { kind: 'host', sourceId: 's_slots' },
+    },
+    {
+      fieldId: 'f_choice',
+      primitive: 'string',
+      control: 'select',
+      optionSource: { kind: 'host', sourceId: 's_choice' },
+    },
+  ],
+};
+
+const COMPLETENESS_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_slot', access: 'read_write' },
+  { fieldId: 'f_choice', access: 'read_write' },
+];
+
+function clockAt(minutes: number): string {
+  const hours = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const remainder = String(minutes % 60).padStart(2, '0');
+  return `${hours}:${remainder}`;
+}
+
+function timeslotAt(index: number): TimeslotValue {
+  const start = 9 * 60 + index;
+  return {
+    slotId: `slot-${String(index)}`,
+    localDate: '2026-03-01',
+    start: `2026-03-01T${clockAt(start)}:00.000Z`,
+    end: `2026-03-01T${clockAt(start + 1)}:00.000Z`,
+  };
+}
+
+function timeslotOption(index: number): OptionItem {
+  return { value: timeslotAt(index), labelKey: '' };
+}
+
+function mountCompletenessForm(
+  fieldId: 'f_slot' | 'f_choice',
+  initialValues: Readonly<Record<string, WireValue>>,
+  optionSources: Readonly<Record<string, (request: OptionRequest) => Promise<OptionPage>>>,
+  pageSize?: number,
+): {
+  readonly handle: () => FormHandle;
+  readonly latest: () => AsyncOptionList;
+} {
+  const lists: AsyncOptionList[] = [];
+  const handleRef = createRef<FormHandle>();
+  function OptionListReader(): ReactElement {
+    lists.push(useAsyncOptions(fieldId, undefined, pageSize));
+    return <span />;
+  }
+  render(
+    <FormProvider
+      compiled={COMPLETENESS_SCHEMA}
+      initialValues={initialValues}
+      access={COMPLETENESS_ACCESS}
+      optionSources={optionSources}
+      handleRef={handleRef}
+    >
+      <OptionListReader />
+    </FormProvider>,
+  );
+  return {
+    handle: () => {
+      const handle = handleRef.current;
+      if (handle === null) throw new Error('the provider exposed no handle');
+      return handle;
+    },
+    latest: () => {
+      const list = lists.at(-1);
+      if (list === undefined) throw new Error('the option picker never rendered');
+      return list;
+    },
+  };
+}
+
+describe('option-domain completeness through the provider', () => {
+  it('keeps a reopened selection on a later page eligible until the unfiltered domain completes', async () => {
+    const offers = Array.from({ length: 64 }, (_, index) => timeslotOption(index));
+    const selected = offers[63]?.value;
+    if (selected === undefined) throw new Error('expected 64 offered timeslots');
+    const requests: OptionRequest[] = [];
+    const form = mountCompletenessForm(
+      'f_slot',
+      { f_slot: selected },
+      {
+        s_slots: (request) => {
+          requests.push(request);
+          const offset = request.cursor === null ? 0 : Number(request.cursor);
+          const end = offset + request.pageSize;
+          const items = offers.slice(offset, end);
+          return Promise.resolve({
+            items,
+            nextCursor: end < offers.length ? String(end) : null,
+          });
+        },
+      },
+    );
+    await settle();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.pageSize).toBe(50);
+    const afterFirst = form.latest();
+    expect(afterFirst.items).toHaveLength(50);
+    expect(afterFirst.hasMore).toBe(true);
+    expect(afterFirst.domainComplete).toBe(false);
+    const firstHandle = form.handle();
+    expect(firstHandle.getState().verdict).toBe('SUBMIT');
+    expect(firstHandle.getState().blockers).toEqual([]);
+    expect(firstHandle.getState().errors).toEqual([]);
+    expect(firstHandle.getField('f_slot').invalidValue).toBeUndefined();
+    expect(firstHandle.getField('f_slot').value).toEqual({ kind: 'value', value: selected });
+
+    act(() => {
+      form.latest().loadMore();
+    });
+    await settle();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.cursor).toBe('50');
+    const afterSecond = form.latest();
+    expect(afterSecond.items).toHaveLength(64);
+    expect(afterSecond.hasMore).toBe(false);
+    expect(afterSecond.domainComplete).toBe(true);
+    const secondHandle = form.handle();
+    expect(secondHandle.getState().verdict).toBe('SUBMIT');
+    expect(secondHandle.getState().blockers).toEqual([]);
+    expect(secondHandle.getState().errors).toEqual([]);
+    expect(secondHandle.getField('f_slot').invalidValue).toBeUndefined();
+    expect(secondHandle.getField('f_slot').value).toEqual({ kind: 'value', value: selected });
+  });
+
+  it.each([
+    ['adds an item', [timeslotOption(1)]],
+    ['adds no items', []],
+  ] as const)(
+    'blocks an absent held slot only when the unfiltered domain completes and the final page %s',
+    async (_name, finalItems) => {
+      const held = timeslotAt(9);
+      const pages: readonly OptionPage[] = [
+        { items: [timeslotOption(0)], nextCursor: 'p2' },
+        { items: finalItems, nextCursor: null },
+      ];
+      let call = 0;
+      const form = mountCompletenessForm(
+        'f_slot',
+        { f_slot: held },
+        {
+          s_slots: () => {
+            const page = pages[call];
+            call += 1;
+            return Promise.resolve(page ?? { items: [], nextCursor: null });
+          },
+        },
+        1,
+      );
+      await settle();
+
+      expect(form.latest().domainComplete).toBe(false);
+      expect(form.latest().hasMore).toBe(true);
+      const firstSummary = form.handle().getState();
+      expect(firstSummary.verdict).toBe('SUBMIT');
+      expect(firstSummary.blockers).toEqual([]);
+      expect(firstSummary.errors).toEqual([]);
+      expect(form.handle().getField('f_slot').invalidValue).toBeUndefined();
+
+      act(() => {
+        form.latest().loadMore();
+      });
+      await settle();
+
+      expect(form.latest().domainComplete).toBe(true);
+      expect(form.latest().hasMore).toBe(false);
+      const completeSummary = form.handle().getState();
+      expect(completeSummary.verdict).toBe('BLOCKED');
+      expect(completeSummary.blockers.some((blocker) => blocker.kind === 'invalidOption')).toBe(
+        true,
+      );
+      expect(
+        completeSummary.errors.some(
+          (error) => error.kind === 'invalid-value' && error.code === 'OPTION_NO_LONGER_ELIGIBLE',
+        ),
+      ).toBe(true);
+      expect(form.handle().getField('f_slot').invalidValue).toEqual(held);
+    },
+  );
+
+  it('keeps an absent held slot eligible after a mid-pagination load failure', async () => {
+    let calls = 0;
+    const form = mountCompletenessForm(
+      'f_slot',
+      { f_slot: timeslotAt(9) },
+      {
+        s_slots: () => {
+          calls += 1;
+          return calls === 1
+            ? Promise.resolve({ items: [timeslotOption(0)], nextCursor: 'p2' })
+            : Promise.reject(new Error('availability unavailable'));
+        },
+      },
+      1,
+    );
+    await settle();
+    expect(form.latest().hasMore).toBe(true);
+    expect(form.latest().domainComplete).toBe(false);
+
+    act(() => {
+      form.latest().loadMore();
+    });
+    await settle();
+
+    expect(form.latest().error?.message).toBe('availability unavailable');
+    expect(form.latest().hasMore).toBe(false);
+    expect(form.latest().domainComplete).toBe(false);
+    const summary = form.handle().getState();
+    expect(summary.verdict).toBe('SUBMIT');
+    expect(summary.blockers).toEqual([]);
+    expect(summary.errors).toEqual([]);
+  });
+
+  it('keeps an explicitly incomplete terminal page incomplete and submittable', async () => {
+    const form = mountCompletenessForm(
+      'f_slot',
+      { f_slot: timeslotAt(9) },
+      {
+        s_slots: () =>
+          Promise.resolve({
+            items: [timeslotOption(0)],
+            nextCursor: null,
+            domainComplete: false,
+          }),
+      },
+    );
+    await settle();
+
+    expect(form.latest().resolved).toBe(true);
+    expect(form.latest().hasMore).toBe(false);
+    expect(form.latest().domainComplete).toBe(false);
+    const summary = form.handle().getState();
+    expect(summary.verdict).toBe('SUBMIT');
+    expect(summary.blockers).toEqual([]);
+    expect(summary.errors).toEqual([]);
+    expect(form.handle().getField('f_slot').invalidValue).toBeUndefined();
+  });
+
+  it('still blocks a loaded unavailable coded item while the domain is incomplete', async () => {
+    const form = mountCompletenessForm(
+      'f_choice',
+      { f_choice: 'taken' },
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [
+              {
+                value: 'taken',
+                labelKey: 'option.a',
+                available: false,
+                unavailableMessageKey: 'option.unavailable',
+              },
+            ],
+            nextCursor: 'next',
+          }),
+      },
+      1,
+    );
+    await settle();
+
+    expect(form.latest().domainComplete).toBe(false);
+    expect(form.latest().hasMore).toBe(true);
+    const summary = form.handle().getState();
+    expect(summary.verdict).toBe('BLOCKED');
+    expect(summary.blockers).toEqual([
+      {
+        kind: 'unavailableOption',
+        fieldId: 'f_choice',
+        code: 'taken',
+        messageKey: 'option.unavailable',
+      },
+    ]);
+    expect(form.handle().getField('f_choice').unavailableOptions).toEqual([
+      { code: 'taken', state: 'unavailable', messageKey: 'option.unavailable' },
+    ]);
+    expect(form.handle().getField('f_choice').invalidValue).toBeUndefined();
+  });
+
+  it('blocks an omitted held slot when a reload returns a complete single page', async () => {
+    let includeHeld = true;
+    const held = timeslotAt(9);
+    const form = mountCompletenessForm(
+      'f_slot',
+      { f_slot: held },
+      {
+        s_slots: () =>
+          Promise.resolve({
+            items: includeHeld ? [timeslotOption(0), timeslotOption(9)] : [timeslotOption(0)],
+            nextCursor: null,
+          }),
+      },
+    );
+    await settle();
+    expect(form.latest().domainComplete).toBe(true);
+    expect(form.handle().getState().verdict).toBe('SUBMIT');
+
+    includeHeld = false;
+    act(() => {
+      form.latest().reload();
+    });
+    await settle();
+
+    expect(form.latest().domainComplete).toBe(true);
+    const summary = form.handle().getState();
+    expect(summary.verdict).toBe('BLOCKED');
+    expect(summary.blockers.some((blocker) => blocker.kind === 'invalidOption')).toBe(true);
+    expect(
+      summary.errors.some(
+        (error) => error.kind === 'invalid-value' && error.code === 'OPTION_NO_LONGER_ELIGIBLE',
+      ),
+    ).toBe(true);
+    expect(form.handle().getField('f_slot').invalidValue).toEqual(held);
+  });
 });
 
 /** The ranking form `[MODEL-3.1.8]` names: one field's domain is another field's recorded array. */

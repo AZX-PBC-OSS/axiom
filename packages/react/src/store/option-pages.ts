@@ -2,6 +2,7 @@ import type {
   CancellationPort,
   CancellationSignal,
   HostAbortSignal,
+  OptionDomain,
   OptionDomains,
   OptionItem,
   OptionPage,
@@ -200,6 +201,17 @@ export interface OptionPageState {
   /** The cursor the next page is requested with, or `null` on the last page. */
   readonly cursor: string | null;
   /**
+   * Whether `offered` is known to exhaust the binding's option domain for this basis.
+   *
+   * False while completeness is unproved: before an unfiltered terminal page answers, while
+   * further pages remain, when only filtered pages without an explicit completeness declaration
+   * have loaded, or when a mid-pagination error or an explicit `domainComplete: false` leaves the
+   * domain unproved. Once true it stays true across later pages, searches and errors until the
+   * basis resets through a manual reload, a changed basis or page size, a new session, or release
+   * of the binding. `hasMore` remains the cursor flag for the current query.
+   */
+  readonly domainComplete: boolean;
+  /**
    * The metadata the resolved page stated, or `undefined` while no page answers.
    *
    * Clears whenever the pages clear (basis move, search reset, reload, release). Across
@@ -235,6 +247,7 @@ const EMPTY_STATE: OptionPageState = Object.freeze({
   error: undefined,
   hasMore: false,
   cursor: null,
+  domainComplete: false,
 });
 
 interface Entry {
@@ -262,6 +275,10 @@ interface Entry {
    * types.
    */
   answered: boolean;
+  /** Whether `evidence` is known to exhaust this basis's domain; monotonic until the basis resets. */
+  complete: boolean;
+  /** The frozen domain derivation reads; rebuilt when evidence or completeness moves. */
+  domain: OptionDomain | undefined;
   loading: boolean;
   error: Error | undefined;
   nextCursor: string | null;
@@ -314,6 +331,7 @@ export class OptionPages {
       error: entry.error,
       hasMore: entry.nextCursor !== null,
       cursor: entry.nextCursor,
+      domainComplete: entry.complete,
       ...(entry.meta === undefined ? {} : { meta: entry.meta }),
     });
     return entry.state;
@@ -444,13 +462,11 @@ export class OptionPages {
     this.domainsCache ??= new Map(
       [...this.entries].flatMap(([key, entry]) => {
         // A page is one window on the source, so the domain is everything the pages for this
-        // basis have offered: a query narrows what is painted, never what is offered, and a
-        // reader's search cannot make the value they hold ineligible.
-        if (entry.evidence.length > 0) return [[key, entry.evidence] as const];
-        // A resolved empty page is an answer like any other — the source offers nothing — while
-        // a binding the source has not answered yet decides nothing, so a selection is not
-        // refused by a question the host has not answered.
-        return entry.answered ? [[key, EMPTY_ITEMS] as const] : [];
+        // basis have offered together with whether that evidence exhausts the domain. A query
+        // narrows what is painted, never what is offered, and a reader's search cannot make the
+        // value they hold ineligible. A resolved empty page is an answer like any other, while a
+        // binding the source has not answered yet decides nothing.
+        return entry.domain === undefined ? [] : [[key, entry.domain] as const];
       }),
     );
     return this.domainsCache;
@@ -466,13 +482,12 @@ export class OptionPages {
     if (this.entries.size === 0) return this.domainsCache ?? EMPTY_DOMAINS;
     if (this.domainsCache !== undefined && this.domainsCache.size === 0) return this.domainsCache;
     let allMatch = true;
-    const kept: (readonly [string, readonly OptionItem[]])[] = [];
+    const kept: (readonly [string, OptionDomain])[] = [];
     for (const [key, entry] of this.entries) {
-      const items =
-        entry.evidence.length > 0 ? entry.evidence : entry.answered ? EMPTY_ITEMS : undefined;
-      if (items === undefined) continue;
+      const domain = entry.domain;
+      if (domain === undefined) continue;
       if (entry.basis !== undefined && basisMatches(this.entryBasisOf(entry, entry.basis))) {
-        kept.push([key, items] as const);
+        kept.push([key, domain] as const);
       } else {
         allMatch = false;
       }
@@ -575,6 +590,8 @@ export class OptionPages {
       offeredKeys: new Set(),
       loaded: false,
       answered: false,
+      complete: false,
+      domain: undefined,
       loading: false,
       error: undefined,
       nextCursor: null,
@@ -619,6 +636,8 @@ export class OptionPages {
     entry.evidence = EMPTY_ITEMS;
     entry.offeredKeys.clear();
     entry.answered = false;
+    entry.complete = false;
+    entry.domain = undefined;
     // Only invalidate the cached domain map when this entry actually contributed to it; an
     // already-empty entry starting a fresh load after reset or reconcile changes no domain.
     if (hadDomain) this.domainsCache = undefined;
@@ -723,6 +742,8 @@ export class OptionPages {
           }
           entry.loading = false;
           entry.error = undefined;
+          const previousComplete = entry.complete;
+          const previousEvidence = entry.evidence;
           entry.items =
             cursor === null
               ? checked.page.items
@@ -730,6 +751,16 @@ export class OptionPages {
           entry.loaded = true;
           entry.answered = true;
           entry.nextCursor = checked.page.nextCursor;
+          // Completeness is monotonic for one basis: once true it survives later searches and
+          // explicit false pages until the basis or evidence resets. Only an unfiltered page
+          // promotes by inference, and a filtered page promotes only when the host states it.
+          if (
+            (entry.query === '' &&
+              (checked.page.domainComplete ?? checked.page.nextCursor === null)) ||
+            (entry.query !== '' && checked.page.domainComplete === true)
+          ) {
+            entry.complete = true;
+          }
           // Metadata is sticky across `loadMore()` within one basis/query: an omitted `meta` on
           // an appended page preserves the prior response's metadata, a non-empty `meta` replaces
           // it, and `{}` clears it. On an initial page (`cursor === null`), absent or `{}` means
@@ -745,6 +776,13 @@ export class OptionPages {
           }
           entry.signal = undefined;
           this.offer(entry, checked.page.items);
+          if (
+            entry.domain === undefined ||
+            entry.evidence !== previousEvidence ||
+            entry.complete !== previousComplete
+          ) {
+            entry.domain = Object.freeze({ items: entry.evidence, complete: entry.complete });
+          }
           // A page answers for the domain even when it offers nothing, and a resolved empty page
           // is that answer: the map is rebuilt whether or not an item joined the evidence.
           this.domainsCache = undefined;
@@ -847,6 +885,19 @@ function pageOf(value: unknown, pageSize: number): CheckedPage {
       detail: 'an option page states `nextCursor` as a string or null',
     };
   }
+  const domainComplete = value['domainComplete'];
+  if (domainComplete !== undefined && typeof domainComplete !== 'boolean') {
+    return {
+      kind: 'refused',
+      detail: 'an option page states `domainComplete` as a boolean when it states it',
+    };
+  }
+  if (domainComplete === true && nextCursor !== null) {
+    return {
+      kind: 'refused',
+      detail: 'an option page cannot state `domainComplete: true` with a non-null `nextCursor`',
+    };
+  }
   const checked = optionItemsOf(items);
   if (checked.kind === 'refused') return checked;
   const meta = pageMetaOf(value['meta']);
@@ -861,6 +912,7 @@ function pageOf(value: unknown, pageSize: number): CheckedPage {
     page: {
       items: checked.items,
       nextCursor,
+      ...(domainComplete === undefined ? {} : { domainComplete }),
       ...(meta.kind === 'absent' ? {} : { meta: meta.meta }),
     },
   };
