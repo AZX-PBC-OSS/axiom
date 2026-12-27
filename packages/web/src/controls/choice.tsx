@@ -453,16 +453,16 @@ export function AsyncChoice({
     heldValue === undefined || heldInItems
       ? undefined
       : pages.offered.find((item) => sameWireValue(item.value, heldValue));
-  // Keep a committed choice visible while the domain may still hold it on a page not yet loaded
-  // (or while pages are still loading / failed), and keep any value this basis already offered in
-  // `pages.offered` even if the current page window omits it. Once the full domain has resolved
-  // without offering the value, it is withdrawn rather than painted as a bookable choice.
+  // Keep a committed choice visible while the loaded pages are incomplete evidence, and keep any
+  // value this basis already offered in `pages.offered` even if the current page window omits it.
+  // Once the complete domain has answered without offering the value, it is withdrawn rather than
+  // painted as a bookable choice.
   const keepUnloadedHeld =
     heldValue !== undefined &&
     !heldInItems &&
     heldOffered === undefined &&
     pages.readable &&
-    (!pages.resolved || pages.error !== undefined || pages.hasMore);
+    !pages.domainComplete;
   const displayedItems: readonly OptionItem[] =
     heldOffered !== undefined
       ? [...items, heldOffered]

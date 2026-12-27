@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
-import type { ValueDisplay } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
+import type { FormHandle, ValueDisplay } from '@azx-pbc/axiom-react';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -12,6 +12,7 @@ import type {
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
@@ -63,9 +64,19 @@ function mount(
     readonly optionSources?: Readonly<Record<string, () => Promise<OptionPage>>>;
     /** The provider's display port; absent leaves the catalogue as the only formatter. */
     readonly valueDisplay?: ValueDisplay;
+    /** The session handle a case reads the form summary through. */
+    readonly handle?: { current: FormHandle | undefined };
   } = {},
 ): HTMLElement {
   const compiled = schemaOf(field, labels);
+  const handle = options.handle;
+  function CaptureHandle(): null {
+    const captured = useFormHandle();
+    useLayoutEffect(() => {
+      if (handle !== undefined) handle.current = captured;
+    }, [captured]);
+    return null;
+  }
   const { container } = render(
     <HostActionsContext.Provider value={options.actions ?? {}}>
       <FormProvider
@@ -80,6 +91,7 @@ function mount(
       >
         <RenderedForm fields={compiled.fields} translate={(key) => labels[key] ?? key} />
         <FieldValueReader fieldId={field.fieldId} />
+        {handle === undefined ? null : <CaptureHandle />}
       </FormProvider>
     </HostActionsContext.Provider>,
   );
@@ -565,6 +577,78 @@ describe('a host multiple selection with a held value outside its page', () => {
       ).toEqual(['held-elsewhere']);
     },
   );
+});
+
+describe('a held host choice on an incomplete domain', () => {
+  const HOST_SELECT: CompiledField = {
+    fieldId: 'f_pick',
+    primitive: 'string',
+    control: 'select',
+    labelKey: 'l.pick',
+    optionSource: { kind: 'host', sourceId: 's_test' },
+  };
+
+  function paintedLabels(container: HTMLElement): readonly string[] {
+    return [
+      ...container.querySelectorAll<HTMLOptionElement>('[data-binding="f_pick"] select option'),
+    ].map((option) => option.textContent ?? '');
+  }
+
+  it.each([
+    [
+      'a further page remains',
+      { items: [{ value: 'a', labelKey: 'l.a' }], nextCursor: 'page-2' } satisfies OptionPage,
+    ],
+    [
+      'the host states a bounded page',
+      {
+        items: [{ value: 'a', labelKey: 'l.a' }],
+        nextCursor: null,
+        domainComplete: false,
+      } satisfies OptionPage,
+    ],
+  ] as const)(
+    'keeps the unloaded held choice painted and the form submittable while %s',
+    async (_name, page) => {
+      const handle: { current: FormHandle | undefined } = { current: undefined };
+      const container = mount(HOST_SELECT, 'held-elsewhere', PICK_LABELS, {
+        optionSources: { s_test: async () => page },
+        handle,
+      });
+      await waitFor(() => expect(paintedLabels(container)).toContain('Alpha'));
+
+      expect(paintedLabels(container)).toContain('held-elsewhere');
+      const select = element<HTMLSelectElement>(container, '[data-binding="f_pick"] select');
+      expect(select.options[select.selectedIndex]?.textContent).toBe('held-elsewhere');
+      expect(handle.current?.getState().verdict).toBe('SUBMIT');
+      expect(handle.current?.getState().blockers).toEqual([]);
+      expect(handle.current?.getState().errors).toEqual([]);
+      expect(handle.current?.getField('f_pick').invalidValue).toBeUndefined();
+    },
+  );
+
+  it('withdraws the choice and blocks the form once the complete domain omits it', async () => {
+    const handle: { current: FormHandle | undefined } = { current: undefined };
+    const container = mount(HOST_SELECT, 'held-elsewhere', PICK_LABELS, {
+      optionSources: {
+        s_test: async () => ({ items: [{ value: 'a', labelKey: 'l.a' }], nextCursor: null }),
+      },
+      handle,
+    });
+    await waitFor(() => {
+      expect(paintedLabels(container)).toContain('Alpha');
+      expect(paintedLabels(container)).not.toContain('held-elsewhere');
+    });
+
+    expect(handle.current?.getState().verdict).toBe('BLOCKED');
+    expect(
+      handle.current?.getState().blockers.some((blocker) => blocker.kind === 'invalidOption'),
+    ).toBe(true);
+    expect(handle.current?.getField('f_pick').invalidValue).toBe('held-elsewhere');
+    expect(JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? '')).toBe(
+      'held-elsewhere',
+    );
+  });
 });
 
 describe('a host option label the provider formats', () => {

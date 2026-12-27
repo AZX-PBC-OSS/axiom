@@ -273,14 +273,12 @@ function ScheduleView({
   const selectedResolved =
     rawSelected === undefined ? undefined : resolveSlot(rawSelected, effectiveProjector);
   const selected = selectedResolved?.slot;
-  // The committed window is on offer while the domain may still hold it: an unanswered or failed
-  // page, a page that states another page, or evidence this basis already offered. Only a domain
-  // that answered whole without it has withdrawn the window.
+  // The committed window is on offer while the domain is incomplete evidence (not resolved, a
+  // failed page, further pages, or a host-declared bounded subset) or while this basis already
+  // offered it. Only a complete domain that omitted it has withdrawn the window.
   const keepHeld =
     selected === undefined ||
-    !pages.resolved ||
-    pages.error !== undefined ||
-    pages.hasMore ||
+    !pages.domainComplete ||
     pages.offered.some((item) => sameWireValue(item.value, selected.value));
   // The page machine keeps one answer per value, with a repeated value's newest page winning.
   // Painting the concatenated pages instead could leave an older available card selectable next

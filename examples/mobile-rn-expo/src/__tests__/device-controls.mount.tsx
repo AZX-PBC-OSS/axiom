@@ -1558,6 +1558,64 @@ describe('a host-offered slot', () => {
     expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');
   });
 
+  const pageBooking = {
+    slotId: 'slot_p1',
+    localDate: '2026-09-09',
+    start: '2026-09-09T09:00:00.000Z',
+    end: '2026-09-09T11:00:00.000Z',
+  } as const;
+  const unloadedBooking = {
+    slotId: 'slot_p2',
+    localDate: '2026-09-10',
+    start: '2026-09-10T14:00:00.000Z',
+    end: '2026-09-10T16:00:00.000Z',
+  } as const;
+
+  function mountHeldAvailability(held: WireValue, source: OptionLoader): void {
+    mount(
+      [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: { kind: 'host', sourceId: 's_held_slots' },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_slot: held },
+      'f_slot',
+      { s_held_slots: source },
+    );
+  }
+
+  it('keeps an unloaded held booking painted and checked when the host states a bounded incomplete page', async () => {
+    mountHeldAvailability(unloadedBooking, async () => ({
+      items: [{ value: pageBooking, labelKey: '' }],
+      nextCursor: null,
+      domainComplete: false,
+    }));
+
+    expect(await screen.findByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
+    const held = screen.getByRole('radio', {
+      name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
+    });
+    expect(held.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('withdraws an unloaded held booking once the complete domain omits it', async () => {
+    mountHeldAvailability(unloadedBooking, async () => ({
+      items: [{ value: pageBooking, labelKey: '' }],
+      nextCursor: null,
+    }));
+
+    expect(await screen.findByText('9 September 2026, 9:00 AM–11:00 AM UTC')).toBeDefined();
+    expect(
+      screen.queryByRole('radio', {
+        name: 'Visit window: 10 September 2026, 2:00 PM–4:00 PM UTC',
+      }),
+    ).toBeNull();
+  });
+
   it('deduplicates repeated items from later pages while keeping first position and latest state', async () => {
     const slotA = {
       slotId: 'slot_a',
