@@ -3,14 +3,27 @@ import {
   canonicalizeRestricted,
   createCancellationPort,
   createEngine,
+  deriveFormState,
+  describeFormState,
+  evaluateForm,
+  evaluateGate,
+  evaluateReadiness,
+  evaluateSubmission,
+  exportSubmission,
   fieldKey,
   ineligibleOptionValue,
   optionEligibility,
+  submissionVerdict,
 } from '@azx-pbc/axiom-runtime';
 import type {
   CancellationPort,
   CompiledField,
   CompiledSchema,
+  EvaluationInput,
+  FormStateOptions,
+  OptionDomain,
+  OptionDomainEntry,
+  OptionDomains,
   OptionItem,
   OptionPage,
   OptionPageMeta,
@@ -35,6 +48,32 @@ describe('option page metadata types', () => {
     // @ts-expect-error an OptionPageMeta carries canonical wire values, never unknown
     const refused: OptionPageMeta = { payload: unknownValue };
     expect(refused).toBeDefined();
+  });
+});
+
+describe('option domain completeness types', () => {
+  it('pins OptionDomain, OptionDomainEntry, OptionDomains and OptionPage.domainComplete', () => {
+    expectTypeOf<OptionDomain>().toEqualTypeOf<{
+      readonly items: readonly OptionItem[];
+      readonly complete: boolean;
+    }>();
+    expectTypeOf<OptionDomain<string>>().toEqualTypeOf<{
+      readonly items: readonly OptionItem<string>[];
+      readonly complete: boolean;
+    }>();
+    expectTypeOf<OptionDomainEntry>().toEqualTypeOf<readonly OptionItem[] | OptionDomain>();
+    expectTypeOf<OptionDomainEntry<string>>().toEqualTypeOf<
+      readonly OptionItem<string>[] | OptionDomain<string>
+    >();
+    expectTypeOf<OptionDomains>().toEqualTypeOf<ReadonlyMap<string, OptionDomainEntry>>();
+    expectTypeOf<OptionPage['domainComplete']>().toEqualTypeOf<boolean | undefined>();
+
+    const domains: OptionDomains = new Map<string, OptionDomainEntry>([
+      ['bare', [stringOption('a')]],
+      ['complete', { items: [stringOption('b')], complete: true }],
+      ['partial', { items: [stringOption('c')], complete: false }],
+    ]);
+    expect(domains.size).toBe(3);
   });
 });
 
@@ -293,6 +332,304 @@ describe('derived eligibility', () => {
       },
     });
     expect(engine.getField('f_slot').invalidValue).toBeUndefined();
+  });
+});
+
+const COMPLETENESS_SCHEMA: CompiledSchema = {
+  schemaId: 'option_domain_completeness_fixture',
+  schemaVersion: 1,
+  exprVersion: 1,
+  primaryGateId: 'g_open',
+  fields: [
+    HOST_SOURCE,
+    {
+      fieldId: 'f_choices',
+      primitive: 'array',
+      control: 'multiselect',
+      items: { primitive: 'string' },
+      optionSource: { kind: 'host', sourceId: 's_choices' },
+    },
+    {
+      fieldId: 'f_slot',
+      primitive: 'timeslot',
+      control: 'timeslot',
+      optionSource: { kind: 'host', sourceId: 's_slots' },
+    },
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [{ fieldId: 'f_row_key', primitive: 'string', control: 'text' }, ROW_SOURCE],
+    },
+  ],
+  rules: [
+    {
+      ruleId: 'g_open',
+      kind: 'gate',
+      scope: 'record',
+      evaluateOn: 'client',
+      messageKey: 'gate.open',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+      gate: { items: [], hard: false },
+    },
+  ],
+};
+
+const DOMAIN_VARIANTS: readonly {
+  readonly label: string;
+  readonly entry: (items: readonly OptionItem[]) => OptionDomainEntry;
+  readonly complete: boolean;
+}[] = [
+  {
+    label: 'an incomplete OptionDomain',
+    entry: (items) => ({ items, complete: false }),
+    complete: false,
+  },
+  {
+    label: 'a complete OptionDomain',
+    entry: (items) => ({ items, complete: true }),
+    complete: true,
+  },
+  { label: 'a bare OptionItem array', entry: (items) => items, complete: true },
+];
+
+interface HeldSelectionCase {
+  readonly label: string;
+  readonly input: EvaluationInput;
+  readonly key: string;
+  readonly fieldId: string;
+  readonly rowKey?: string;
+  readonly items: readonly OptionItem[];
+  readonly heldValue: WireValue;
+  readonly invalidValue: WireValue;
+}
+
+const HELD_SELECTION_CASES: readonly HeldSelectionCase[] = [
+  {
+    label: 'scalar selection',
+    input: { values: { f_choice: 'gone' } },
+    key: fieldKey({ fieldId: 'f_choice' }),
+    fieldId: 'f_choice',
+    items: [stringOption('a')],
+    heldValue: 'gone',
+    invalidValue: 'gone',
+  },
+  {
+    label: 'multi-select member',
+    input: { values: { f_choices: ['a', 'gone'] } },
+    key: fieldKey({ fieldId: 'f_choices' }),
+    fieldId: 'f_choices',
+    items: [stringOption('a')],
+    heldValue: ['a', 'gone'],
+    invalidValue: 'gone',
+  },
+  {
+    label: 'row binding',
+    input: { values: { f_rows: [{ f_row_key: 'r1', f_member: 'gone' }] } },
+    key: fieldKey({ fieldId: 'f_member', rowKey: 'r1' }),
+    fieldId: 'f_member',
+    rowKey: 'r1',
+    items: [stringOption('a')],
+    heldValue: 'gone',
+    invalidValue: 'gone',
+  },
+  {
+    label: 'timeslot selection',
+    input: { values: { f_slot: SLOT } },
+    key: fieldKey({ fieldId: 'f_slot' }),
+    fieldId: 'f_slot',
+    items: [{ value: shiftedSlot, labelKey: 'label.slot' }],
+    heldValue: SLOT,
+    invalidValue: SLOT,
+  },
+];
+
+describe('option domain completeness in derivation', () => {
+  describe.each(HELD_SELECTION_CASES)('$label', (shape) => {
+    it.each(DOMAIN_VARIANTS)('handles $label', ({ entry, complete }) => {
+      const state = describeFormState(
+        COMPLETENESS_SCHEMA,
+        shape.input,
+        {},
+        { optionDomains: new Map([[shape.key, entry(shape.items)]]) },
+      );
+      const field = state.fields.find((candidate) => candidate.fieldId === shape.fieldId);
+      const binding =
+        shape.rowKey === undefined
+          ? field
+          : field?.rows?.find((row) => row.rowKey === shape.rowKey);
+
+      if (!complete) {
+        expect(binding?.invalidValue).toBeUndefined();
+        expect(state.blockers).toEqual([]);
+        expect(state.undeterminedChecks).toEqual([]);
+        expect(state.verdict).toBe('SUBMIT');
+        return;
+      }
+      expect(binding?.invalidValue).toEqual(shape.invalidValue);
+      expect(binding?.value).toEqual({ kind: 'value', value: shape.heldValue });
+      expect(state.blockers).toContainEqual({
+        kind: 'invalidOption',
+        fieldId: shape.fieldId,
+        ...(shape.rowKey === undefined ? {} : { rowKey: shape.rowKey }),
+        value: shape.invalidValue,
+      });
+      expect(state.undeterminedChecks).toEqual([]);
+      expect(state.verdict).toBe('BLOCKED');
+    });
+  });
+
+  it.each([
+    {
+      label: 'an incomplete empty OptionDomain',
+      entry: { items: [], complete: false },
+      complete: false,
+    },
+    {
+      label: 'a complete empty OptionDomain',
+      entry: { items: [], complete: true },
+      complete: true,
+    },
+    { label: 'a bare empty array', entry: [], complete: true },
+  ] satisfies readonly {
+    readonly label: string;
+    readonly entry: OptionDomainEntry;
+    readonly complete: boolean;
+  }[])('handles an absent held value on $label', ({ entry, complete }) => {
+    const state = describeFormState(
+      COMPLETENESS_SCHEMA,
+      { values: { f_choice: 'gone' } },
+      {},
+      { optionDomains: new Map([[fieldKey({ fieldId: 'f_choice' }), entry]]) },
+    );
+    const field = state.fields.find((candidate) => candidate.fieldId === 'f_choice');
+    expect(field?.invalidValue).toEqual(complete ? 'gone' : undefined);
+    expect(state.blockers).toEqual(
+      complete ? [{ kind: 'invalidOption', fieldId: 'f_choice', value: 'gone' }] : [],
+    );
+    expect(state.verdict).toBe(complete ? 'BLOCKED' : 'SUBMIT');
+  });
+
+  it('admits an authored null on a complete empty domain', () => {
+    const state = describeFormState(
+      COMPLETENESS_SCHEMA,
+      { values: { f_choice: null } },
+      {},
+      {
+        optionDomains: new Map([
+          [fieldKey({ fieldId: 'f_choice' }), { items: [], complete: true }],
+        ]),
+      },
+    );
+    expect(state.fields.find((candidate) => candidate.fieldId === 'f_choice')?.invalidValue).toBe(
+      undefined,
+    );
+    expect(state.verdict).toBe('SUBMIT');
+  });
+
+  it('keeps a schema-refused wire value blocked on an incomplete domain', () => {
+    const state = describeFormState(
+      COMPLETENESS_SCHEMA,
+      { values: { f_choice: 42 } },
+      {},
+      {
+        optionDomains: new Map([
+          [fieldKey({ fieldId: 'f_choice' }), { items: [stringOption('a')], complete: false }],
+        ]),
+      },
+    );
+    const field = state.fields.find((candidate) => candidate.fieldId === 'f_choice');
+    expect(field?.invalidValue).toBeUndefined();
+    expect(field?.refusal?.path).toBe('$.values.f_choice');
+    expect(state.blockers).toEqual([
+      { kind: 'invalidOption', fieldId: 'f_choice', path: '$.values.f_choice' },
+    ]);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('keeps a held value on export without clearing or rewriting it', () => {
+    const input = { values: { f_choice: 'gone', f_choices: ['a', 'gone'] } };
+    const exported = exportSubmission(COMPLETENESS_SCHEMA, input);
+    expect(exported['f_choice']).toBe('gone');
+    expect(exported['f_choices']).toEqual(['a', 'gone']);
+  });
+});
+
+describe('option domain completeness across evaluation doors', () => {
+  const input = { values: { f_choice: 'gone' } };
+  const variants: readonly {
+    readonly label: string;
+    readonly entry: OptionDomainEntry;
+    readonly refused: boolean;
+  }[] = [
+    {
+      label: 'incomplete OptionDomain',
+      entry: { items: [stringOption('a')], complete: false },
+      refused: false,
+    },
+    {
+      label: 'complete OptionDomain',
+      entry: { items: [stringOption('a')], complete: true },
+      refused: true,
+    },
+    { label: 'bare OptionItem array', entry: [stringOption('a')], refused: true },
+  ];
+
+  it.each(variants)('agrees for an $label', ({ entry, refused }) => {
+    const options: FormStateOptions = {
+      optionDomains: new Map([[fieldKey({ fieldId: 'f_choice' }), entry]]),
+    };
+    const expectedBlocker = { kind: 'invalidOption', fieldId: 'f_choice', value: 'gone' };
+
+    const readiness = evaluateReadiness(COMPLETENESS_SCHEMA, input, {}, options);
+    expect(readiness.verdict).toBe(refused ? 'BLOCKED' : 'SUBMIT');
+    expect(readiness.blockers).toEqual(refused ? [expectedBlocker] : []);
+    expect(readiness.undeterminedChecks).toEqual([]);
+
+    const derived = deriveFormState(
+      COMPLETENESS_SCHEMA,
+      evaluateForm(COMPLETENESS_SCHEMA, input, {}, options),
+      options,
+    );
+    expect(derived.verdict).toBe(readiness.verdict);
+    expect(derived.blockers).toEqual(readiness.blockers);
+    expect(derived.undeterminedChecks).toEqual(readiness.undeterminedChecks);
+
+    const gate = evaluateGate(COMPLETENESS_SCHEMA, input, {}, [], options);
+    expect(gate.hasGate && gate.outcome).toBe(refused ? 'BLOCKED' : 'OPEN');
+
+    const verdict = submissionVerdict(
+      COMPLETENESS_SCHEMA,
+      input,
+      {},
+      {},
+      { kind: 'unstated' },
+      options,
+    );
+    expect(verdict.outcome).toBe(refused ? 'BLOCKED' : 'SUBMIT');
+    if (verdict.outcome === 'BLOCKED') {
+      expect(verdict.form.blockers).toContainEqual(expectedBlocker);
+    }
+
+    const submission = evaluateSubmission(
+      COMPLETENESS_SCHEMA,
+      input,
+      {},
+      {},
+      { kind: 'unstated' },
+      options,
+    );
+    expect(submission.outcome).toBe('evaluated');
+    if (submission.outcome === 'evaluated') {
+      expect(submission.readiness.verdict).toBe(readiness.verdict);
+      expect(submission.readiness.blockers).toEqual(readiness.blockers);
+    }
+
+    const engine = createEngine(COMPLETENESS_SCHEMA, { input, ports: options });
+    const field = engine.getField('f_choice');
+    expect(field.invalidValue).toEqual(refused ? 'gone' : undefined);
+    expect(field.value).toEqual({ kind: 'value', value: 'gone' });
+    expect(engine.getFormState().verdict).toBe(readiness.verdict);
   });
 });
 

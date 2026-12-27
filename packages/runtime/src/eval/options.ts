@@ -105,6 +105,21 @@ export interface OptionPage<V extends WireValue = WireValue> {
   readonly items: readonly OptionItem<V>[];
   readonly nextCursor: string | null;
   /**
+   * Whether the pages loaded so far exhaust the binding's option domain for this basis.
+   *
+   * When omitted, the page machine infers completeness only from an unfiltered request
+   * (`query === ''`) that reaches `nextCursor: null`. A non-null `nextCursor` or a filtered query
+   * never makes an incomplete domain complete by inference.
+   *
+   * Set `domainComplete: false` on a `nextCursor: null` page when the host intentionally returns
+   * a bounded, windowed or top-N subset and absence from loaded items must not refuse a held
+   * selection as `invalidOption`. Setting `domainComplete: true` alongside a non-null
+   * `nextCursor` is contradictory and refused at the page boundary. An explicit `true` with a
+   * null cursor is honored as the host's assertion, including on a filtered response whose
+   * loader returned the whole domain.
+   */
+  readonly domainComplete?: boolean | undefined;
+  /**
    * Per-response metadata the host states beside this page, such as the time zone a slot
    * page was answered for.
    *
@@ -117,6 +132,23 @@ export interface OptionPage<V extends WireValue = WireValue> {
 }
 
 /**
+ * One binding's loaded host option domain and whether it exhausts the domain for this basis.
+ *
+ * When `complete` is `true`, `items` is the whole domain, so a held value absent from `items` is
+ * refused as `invalidOption` (`[MODEL-3.1.8]`, `[DATA-5.1.3]`). When `complete` is `false`,
+ * `items` is partial evidence: loaded items still answer availability and diagnostics, while
+ * absence from `items` states no refusal.
+ */
+export interface OptionDomain<V extends WireValue = WireValue> {
+  readonly items: readonly OptionItem<V>[];
+  readonly complete: boolean;
+}
+
+/** A bare `readonly OptionItem[]` is shorthand for `{ items, complete: true }`. */
+export type OptionDomainEntry<V extends WireValue = WireValue> =
+  readonly OptionItem<V>[] | OptionDomain<V>;
+
+/**
  * The option value a selection, or one member of a multi-select selection, no longer matches.
  *
  * A selection is eligible when the domain offers a value the wire contract calls equal. That
@@ -124,7 +156,8 @@ export interface OptionPage<V extends WireValue = WireValue> {
  * money amount compares by its members. An authored `null` — the empty value of every domain —
  * is always eligible. A multi-select reports the first member the domain refuses, mirroring
  * `invalidValue` on a field. A domain that has not answered yet is the caller's to omit; this
- * function judges only the values it is given.
+ * function judges only the values it is given. It judges a supplied closed list: a caller with
+ * partial evidence must keep absence from that list from refusing a held value.
  */
 export function ineligibleOptionValue(
   selected: WireValue | undefined,
@@ -138,7 +171,8 @@ export function ineligibleOptionValue(
  *
  * It is the one comparison body rather than a second rule, and it exists so a derivation over a
  * source array that may hold thousands of values does not allocate a wrapper per value on every
- * pass.
+ * pass. Like `ineligibleOptionValue`, it judges a supplied closed list; a caller holding partial
+ * evidence must not treat absence as a readiness refusal.
  */
 export function ineligibleWireValue(
   selected: WireValue | undefined,
@@ -163,7 +197,12 @@ function ineligibleAmong<T>(
   return items.some((item) => sameWireValue(valueOf(item), selected)) ? undefined : selected;
 }
 
-/** Whether a domain offers every value a selection names, by the wire contract's equality. */
+/**
+ * Whether a closed domain offers every value a selection names, by the wire contract's equality.
+ *
+ * Like `ineligibleOptionValue`, it answers only for the list it is given; a caller holding
+ * partial evidence must not use absence from that list as a readiness refusal.
+ */
 export function optionEligibility(
   selected: WireValue | undefined,
   items: readonly OptionValue[],
@@ -185,6 +224,33 @@ export const OPTION_NO_LONGER_ELIGIBLE = 'OPTION_NO_LONGER_ELIGIBLE';
  *
  * A host that loads a page hands the derivation this map, so eligibility is decided once
  * inside `deriveFormState` and no caller recomputes it. The engine stores no option state of
- * its own: this is a derivation input, like the record and the access answer.
+ * its own: this is a derivation input, like the record and the access answer. A bare
+ * `readonly OptionItem[]` is shorthand for `{ items, complete: true }`; wrap the list in an
+ * `OptionDomain` with `complete: false` when it is partial evidence from a page sequence that
+ * has not exhausted the domain.
  */
-export type OptionDomains = ReadonlyMap<string, readonly OptionItem[]>;
+export type OptionDomains = ReadonlyMap<string, OptionDomainEntry>;
+
+/** Whether an option-domain entry is the bare complete item list shorthand. */
+export function isOptionItemArray<V extends WireValue>(
+  entry: OptionDomainEntry<V>,
+): entry is readonly OptionItem<V>[] {
+  return Array.isArray(entry);
+}
+
+/** The loaded items of one binding's entry, complete or not, or `undefined` when unanswered. */
+export function optionDomainItems<V extends WireValue>(
+  entry: OptionDomainEntry<V> | undefined,
+): readonly OptionItem<V>[] | undefined {
+  if (entry === undefined) return undefined;
+  return isOptionItemArray(entry) ? entry : entry.items;
+}
+
+/** The loaded items of one binding's entry only when they exhaust its domain. */
+export function completeOptionDomainItems<V extends WireValue>(
+  entry: OptionDomainEntry<V> | undefined,
+): readonly OptionItem<V>[] | undefined {
+  if (entry === undefined) return undefined;
+  if (isOptionItemArray(entry)) return entry;
+  return entry.complete ? entry.items : undefined;
+}

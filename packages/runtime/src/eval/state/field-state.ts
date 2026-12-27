@@ -26,7 +26,12 @@ import { addressingOf, addressingOfItems, declarationOf } from '../addressing.js
 import type { AddressableRow, RowKeyMode } from '../addressing.js';
 import { meetAccess } from '../access/overlay.js';
 import { fieldKey } from '../access/projection.js';
-import { ineligibleOptionValue, ineligibleWireValue, optionCodeValue } from '../options.js';
+import {
+  completeOptionDomainItems,
+  ineligibleOptionValue,
+  ineligibleWireValue,
+  optionCodeValue,
+} from '../options.js';
 import type { OptionValue } from '../options.js';
 import {
   declaredUnavailableOptions,
@@ -1945,8 +1950,10 @@ function pushMessage(messages: FieldMessage[], result: RuleResult): void {
  * The declared domain comes from the artifact; a `host` source's domain is the one the host's
  * loader returned for this binding, so a selection the loader no longer offers is reported
  * here once and nowhere else. A domain that has not been loaded decides nothing: an unanswered
- * question is not a refusal. The comparison is `sameWireValue`, so an integer code and its
- * text spelling stay two options.
+ * question is not a refusal. An incomplete host domain decides nothing about absence either: its
+ * loaded items still answer availability and diagnostics, while a held value absent from them is
+ * unanswered evidence rather than a refusal. The comparison is `sameWireValue`, so an integer code
+ * and its text spelling stay two options.
  *
  * A `field` source is deliberately absent here: its domain is another field's derived state,
  * which may be declared after this one, so `withFieldSourceEligibility` fills that arm once
@@ -1963,7 +1970,7 @@ function invalidValueOf(
     field.options !== undefined
       ? declaredDomainOf(field)
       : field.optionSource?.kind === 'host'
-        ? context.options.optionDomains?.get(fieldKey(ref))
+        ? completeOptionDomainItems(context.options.optionDomains?.get(fieldKey(ref)))
         : undefined;
   if (domain === undefined) return undefined;
   return ineligibleOptionValue(value.value, domain);
