@@ -136,7 +136,7 @@ function normalizeOptionDomains(domains: OptionDomains | undefined): OptionDomai
   return domains === undefined || domains.size === 0 ? undefined : domains;
 }
 
-/** Whether two option-domain maps state the exact same binding keys and item lists. */
+/** Whether two option-domain maps state the exact same binding keys and domain entries. */
 function sameDomainEntries(
   left: OptionDomains | undefined,
   right: OptionDomains | undefined,
@@ -147,8 +147,8 @@ function sameDomainEntries(
   if (leftSize !== rightSize) return false;
   if (leftSize === 0) return true;
   if (left === undefined || right === undefined) return false;
-  for (const [key, items] of right) {
-    if (left.get(key) !== items) return false;
+  for (const [key, entry] of right) {
+    if (left.get(key) !== entry) return false;
   }
   return true;
 }

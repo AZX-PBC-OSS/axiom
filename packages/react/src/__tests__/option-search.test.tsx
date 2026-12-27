@@ -378,10 +378,21 @@ describe('a searched host domain', () => {
       query: 'bo',
     });
     expect(latest(recorder).offered).toEqual([]);
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, '');
+    await waitOutDebounce();
+    await settle();
+    expect(recorder.source.requests.at(-1)).toMatchObject({
+      dependsOn: { f_kind: 'b' },
+      query: '',
+    });
+    expect(latest(recorder).domainComplete).toBe(true);
     expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
   });
 
-  it('refuses a held value a moved dependency no longer offers', async () => {
+  it('refuses a held value a moved dependency no longer offers once the unfiltered query answers', async () => {
     const recorder = createRecorder(sourceOf(catalogForKind));
     render(<Harness recorder={recorder} />);
     await settle();
@@ -393,11 +404,257 @@ describe('a searched host domain', () => {
     // The query alone left the value eligible: the source still offers it.
     expect(recorder.invalid.at(-1)).toBe('');
 
-    // A declared dependency is a different domain, and it offers nothing at all, so the value
-    // the record holds is refused exactly as it is without a search in hand.
+    // The dependency move resets the basis and answers the filtered query with nothing, which
+    // proves no completeness on its own: the held value stays eligible until the unfiltered
+    // query answers a complete empty domain.
     act(() => writeOf(recorder)('f_kind', 'b'));
     await settle();
     expect(recorder.source.requests.at(-1)?.dependsOn).toEqual({ f_kind: 'b' });
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, '');
+    await waitOutDebounce();
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(true);
     expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
   });
+
+  it('never promotes completeness from a filtered terminal page', async () => {
+    const requests: OptionRequest[] = [];
+    const recorder = createRecorder({
+      requests,
+      load: (request) => {
+        requests.push(request);
+        return Promise.resolve(
+          request.query === ''
+            ? { items: [{ value: 'anvil', labelKey: 'option.a' }], nextCursor: 'next' }
+            : { items: [{ value: 'bolt', labelKey: 'option.b' }], nextCursor: null },
+        );
+      },
+    });
+    render(<Harness recorder={recorder} />);
+    await settle();
+    act(() => writeOf(recorder)('f_choice', 'ghost'));
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, 'bo');
+    await waitOutDebounce();
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ query: 'bo', cursor: null });
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt']);
+    expect(latest(recorder).hasMore).toBe(false);
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+  });
+
+  it('promotes completeness and refuses an omitted held value when clearing a search resolves the unfiltered terminal page', async () => {
+    let unfilteredCalls = 0;
+    const requests: OptionRequest[] = [];
+    const recorder = createRecorder({
+      requests,
+      load: (request) => {
+        requests.push(request);
+        if (request.query === '') {
+          unfilteredCalls += 1;
+          return Promise.resolve(
+            unfilteredCalls === 1
+              ? { items: [{ value: 'anvil', labelKey: 'option.a' }], nextCursor: 'next' }
+              : { items: [{ value: 'anvil', labelKey: 'option.a' }], nextCursor: null },
+          );
+        }
+        return Promise.resolve({
+          items: [{ value: 'bolt', labelKey: 'option.b' }],
+          nextCursor: null,
+        });
+      },
+    });
+    render(<Harness recorder={recorder} />);
+    await settle();
+    act(() => writeOf(recorder)('f_choice', 'ghost'));
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, 'bo');
+    await waitOutDebounce();
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, '');
+    await waitOutDebounce();
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ query: '', cursor: null });
+    expect(latest(recorder).domainComplete).toBe(true);
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+  });
+
+  it('promotes completeness when a filtered page explicitly states the whole domain', async () => {
+    const requests: OptionRequest[] = [];
+    const recorder = createRecorder({
+      requests,
+      load: (request) => {
+        requests.push(request);
+        if (request.query === '') {
+          return Promise.resolve({
+            items: [{ value: 'anvil', labelKey: 'option.a' }],
+            nextCursor: 'next',
+          });
+        }
+        return Promise.resolve({
+          items: [{ value: 'bolt', labelKey: 'option.b' }],
+          nextCursor: null,
+          domainComplete: true,
+        });
+      },
+    });
+    render(<Harness recorder={recorder} />);
+    await settle();
+    act(() => writeOf(recorder)('f_choice', 'ghost'));
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, 'bo');
+    await waitOutDebounce();
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(true);
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+  });
+
+  it('normalizes a whitespace-only search to the empty query and treats whitespace-equivalent edits as no-ops', async () => {
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} />);
+    await settle();
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['']);
+
+    await editTo(recorder, '   ');
+    await waitOutDebounce();
+    await settle();
+    expect(recorder.source.requests).toHaveLength(1);
+    expect(latest(recorder).loading).toBe(false);
+
+    await editTo(recorder, 'bo');
+    await waitOutDebounce();
+    await settle();
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['', 'bo']);
+
+    await editTo(recorder, ' bo   ');
+    await waitOutDebounce();
+    await settle();
+    expect(recorder.source.requests).toHaveLength(2);
+
+    await editTo(recorder, '   ');
+    await waitOutDebounce();
+    await settle();
+    expect(recorder.source.requests).toHaveLength(3);
+    expect(recorder.source.requests.at(-1)?.query).toBe('');
+  });
+
+  it('never refuses a held value when a search supersedes an unresolved initial load', async () => {
+    const requests: OptionRequest[] = [];
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const recorder = createRecorder({
+      requests,
+      load: (request) => {
+        requests.push(request);
+        return new Promise<OptionPage>((resolve) => {
+          resolvers.push(resolve);
+        });
+      },
+    });
+    render(<Harness recorder={recorder} />);
+    await settle();
+    expect(requests).toHaveLength(1);
+    act(() => writeOf(recorder)('f_choice', 'ghost'));
+    await settle();
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    await editTo(recorder, 'bo');
+    expect(recorder.invalid.at(-1)).toBe('');
+    await waitOutDebounce();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.query).toBe('bo');
+
+    resolvers[0]?.({ items: [], nextCursor: null });
+    await settle();
+    expect(recorder.invalid.at(-1)).toBe('');
+
+    resolvers[1]?.({ items: [{ value: 'bolt', labelKey: 'option.b' }], nextCursor: null });
+    await settle();
+    expect(latest(recorder).domainComplete).toBe(false);
+    expect(latest(recorder).hasMore).toBe(false);
+    expect(recorder.invalid.at(-1)).toBe('');
+  });
+
+  it.each([
+    [
+      'an unfiltered nonterminal page',
+      { items: [{ value: 'cable', labelKey: 'option.d' }], nextCursor: 'next' },
+    ],
+    [
+      'an explicitly incomplete terminal page',
+      {
+        items: [{ value: 'cable', labelKey: 'option.d' }],
+        nextCursor: null,
+        domainComplete: false,
+      },
+    ],
+  ] as const)(
+    'preserves completeness when clearing a search resolves %s',
+    async (_name, clearedPage) => {
+      let unfilteredCalls = 0;
+      const requests: OptionRequest[] = [];
+      const recorder = createRecorder({
+        requests,
+        load: (request) => {
+          requests.push(request);
+          if (request.dependsOn['f_kind'] === 'b') {
+            return Promise.resolve({
+              items: [{ value: 'fresh', labelKey: 'option.a' }],
+              nextCursor: 'next',
+            });
+          }
+          if (request.query !== '') {
+            return Promise.resolve({
+              items: [{ value: 'bolt', labelKey: 'option.b' }],
+              nextCursor: null,
+            });
+          }
+          unfilteredCalls += 1;
+          return Promise.resolve(
+            unfilteredCalls === 1
+              ? { items: [{ value: 'anvil', labelKey: 'option.a' }], nextCursor: null }
+              : (clearedPage as unknown as OptionPage),
+          );
+        },
+      });
+      render(<Harness recorder={recorder} />);
+      await settle();
+      expect(latest(recorder).domainComplete).toBe(true);
+      expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+
+      await editTo(recorder, 'bo');
+      await waitOutDebounce();
+      await settle();
+      expect(latest(recorder).domainComplete).toBe(true);
+      expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+
+      await editTo(recorder, '');
+      await waitOutDebounce();
+      await settle();
+      expect(requests.at(-1)).toMatchObject({ query: '', dependsOn: { f_kind: 'a' } });
+      expect(latest(recorder).domainComplete).toBe(true);
+      expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+
+      act(() => writeOf(recorder)('f_kind', 'b'));
+      await settle();
+      expect(requests.at(-1)).toMatchObject({ query: '', dependsOn: { f_kind: 'b' } });
+      expect(latest(recorder).domainComplete).toBe(false);
+      expect(recorder.invalid.at(-1)).toBe('');
+    },
+  );
 });

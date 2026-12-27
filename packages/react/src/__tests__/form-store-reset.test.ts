@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxiomError, createCancellationPort, createEngine } from '@azx-pbc/axiom-runtime';
-import type { AccessEntry, CompiledSchema, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessEntry,
+  CompiledSchema,
+  OptionDomain,
+  OptionDomainEntry,
+  OptionPage,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
 import { fieldFacts } from '../store/fields.js';
 import { resolveSessionInputs } from '../store/inputs.js';
@@ -30,6 +37,10 @@ const SCHEMA: CompiledSchema = {
 const ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_secret', access: 'read_write' }];
 
 const SENTINEL = 'SENTINEL-WRITE-ONLY-RESET';
+
+function isOptionDomain(entry: OptionDomainEntry | undefined): entry is OptionDomain {
+  return entry !== undefined && !Array.isArray(entry);
+}
 
 /**
  * An artifact whose two advisory rules read host-supplied limits, so the same record states other
@@ -446,14 +457,28 @@ describe('FormStore.reset', () => {
     );
     for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
     expect(pages.domains().size).toBe(2);
+    const r0Domain = pages.domains().get('f_row_choice@r0');
+    const r1Domain = pages.domains().get('f_row_choice@r1');
+    if (!isOptionDomain(r0Domain) || !isOptionDomain(r1Domain)) {
+      throw new Error('expected both page entries to publish OptionDomain objects');
+    }
+    expect(r0Domain.complete).toBe(true);
+    expect(r1Domain.complete).toBe(true);
+    expect(Object.isFrozen(r0Domain)).toBe(true);
+    expect(Object.isFrozen(r1Domain)).toBe(true);
+    expect(pages.stateOf('f_row_choice@r0').domainComplete).toBe(true);
+    expect(pages.stateOf('f_row_choice@r1').domainComplete).toBe(true);
 
     // Pure `domainsFor` filters without mutating entries or cached domains.
     const beforeDomains = pages.domains();
     const filtered = pages.domainsFor((entry) => entry.rowKey === 'r1');
     expect(filtered.size).toBe(1);
     expect(filtered.has('f_row_choice@r1')).toBe(true);
+    expect(filtered.get('f_row_choice@r1')).toBe(r1Domain);
     expect(pages.domains()).toBe(beforeDomains);
+    expect(pages.domains().get('f_row_choice@r0')).toBe(r0Domain);
     expect(pages.stateOf('f_row_choice@r0').offered).toHaveLength(1);
+    expect(pages.stateOf('f_row_choice@r0').domainComplete).toBe(true);
 
     // Mutating `reconcile` resets only r0 in place, preserving r1 and r0's stable controls & retain refcount.
     let notified = 0;
@@ -465,6 +490,10 @@ describe('FormStore.reset', () => {
     expect(surviving.size).toBe(1);
     expect(surviving.has('f_row_choice@r1')).toBe(true);
     expect(pages.stateOf('f_row_choice@r0').offered).toHaveLength(0);
+    expect(pages.stateOf('f_row_choice@r0').domainComplete).toBe(false);
+    expect(pages.stateOf('f_row_choice@r0').resolved).toBe(false);
+    expect(pages.domains().has('f_row_choice@r0')).toBe(false);
+    expect(pages.domains().get('f_row_choice@r1')).toBe(r1Domain);
     expect(pages.stateOf('f_row_choice@r1').offered).toHaveLength(1);
     expect(pages.controls('f_row_choice@r0')).toBe(controlsRow0);
 
@@ -472,6 +501,8 @@ describe('FormStore.reset', () => {
     expect(pages.resetSession()).toBe(true);
     expect(notified).toBe(0);
     expect(pages.domains().size).toBe(0);
+    expect(pages.stateOf('f_row_choice@r1').domainComplete).toBe(false);
+    expect(pages.stateOf('f_row_choice@r1').offered).toEqual([]);
     expect(pages.controls('f_row_choice@r0')).toBe(controlsRow0);
 
     // Releasing the original retain handles still evicts entries cleanly.
@@ -537,6 +568,60 @@ describe('FormStore.reset', () => {
       const refused = store.applyProposal(proposal);
       expect(refused).toMatchObject({ outcome: 'refused', code: 'STALE_BASIS' });
     }
+    release();
+  });
+
+  it('keeps preview() and propose() from mutating incomplete option page entries', async () => {
+    const requests: OptionRequest[] = [];
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'option-19' },
+        access: ADVANCED_ACCESS,
+        optionSources: {
+          s_choice: (request) => {
+            requests.push(request);
+            return Promise.resolve({
+              items: Array.from({ length: 10 }, (_, index) => ({
+                value: `option-${String(index)}`,
+                labelKey: 'option.a',
+              })),
+              nextCursor: '10',
+            });
+          },
+        },
+      },
+      'test',
+    );
+    const release = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 10);
+    for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+
+    const beforeState = store.optionState('f_choice');
+    expect(beforeState.domainComplete).toBe(false);
+    expect(beforeState.hasMore).toBe(true);
+    expect(
+      store.getFormSummary().errors.filter((error) => error.kind === 'invalid-value'),
+    ).toHaveLength(0);
+
+    const candidate = store.preview({
+      access: ADVANCED_ACCESS,
+      env: { recordDate: '2026-04-01' },
+    });
+    expect(
+      store
+        .getCandidateFormSummary(candidate)
+        .errors.filter((error) => error.kind === 'invalid-value'),
+    ).toHaveLength(0);
+    expect(store.optionState('f_choice')).toBe(beforeState);
+    expect(requests).toHaveLength(1);
+
+    const proposal = store.propose([
+      { kind: 'value', ref: { fieldId: 'f_kind' }, value: 'b', origin: 'user' },
+    ]);
+    expect(proposal.outcome).toBe('proposed');
+    expect(store.optionState('f_choice')).toBe(beforeState);
+    expect(requests).toHaveLength(1);
     release();
   });
 

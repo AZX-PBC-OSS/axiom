@@ -7,6 +7,8 @@ import {
 import type {
   CancellationPort,
   CancellationSignal,
+  OptionDomain,
+  OptionDomainEntry,
   OptionItem,
   OptionPage,
   WireValue,
@@ -343,6 +345,325 @@ describe('staleness', () => {
       expect(failures.length).toBe(afterRelease);
     },
   );
+});
+
+describe('domain completeness', () => {
+  function isOptionDomain(entry: OptionDomainEntry | undefined): entry is OptionDomain {
+    return entry !== undefined && !Array.isArray(entry);
+  }
+
+  function domainOf(pages: OptionPages): OptionDomain {
+    const entry = pages.domains().get('f_choice');
+    if (!isOptionDomain(entry)) {
+      throw new Error('expected the page machine to publish an OptionDomain');
+    }
+    return entry;
+  }
+
+  const basis = (signature: string): Parameters<OptionPages['ensure']>[1] => ({
+    fieldId: 'f_choice',
+    sourceId: 's_choice',
+    dependsOn: {},
+    context: {},
+    readable: true,
+    signature,
+  });
+
+  function itemOf(value: string): OptionItem {
+    return { value, labelKey: 'option.a' };
+  }
+
+  it('tracks completeness from unanswered through nonterminal, empty final page, and reload', async () => {
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      },
+      createCancellationPort,
+    );
+
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    expect(pages.domains().has('f_choice')).toBe(false);
+
+    pages.ensure('f_choice', basis('one'), 50);
+    expect(pages.stateOf('f_choice').loading).toBe(true);
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    await settle();
+    expect(resolvers).toHaveLength(1);
+
+    resolvers[0]?.({ items: [itemOf('option-a')], nextCursor: 'next' });
+    await settle();
+    const incomplete = pages.stateOf('f_choice');
+    expect(incomplete.domainComplete).toBe(false);
+    expect(incomplete.hasMore).toBe(true);
+    const incompleteDomain = domainOf(pages);
+    expect(incompleteDomain).toEqual({
+      items: [itemOf('option-a')],
+      complete: false,
+    });
+    expect(Object.isFrozen(incompleteDomain)).toBe(true);
+    expect(incompleteDomain.items).toBe(incomplete.offered);
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(resolvers).toHaveLength(2);
+    resolvers[1]?.({ items: [], nextCursor: null });
+    await settle();
+    const complete = pages.stateOf('f_choice');
+    expect(complete.domainComplete).toBe(true);
+    expect(complete.hasMore).toBe(false);
+    const completeDomain = domainOf(pages);
+    expect(completeDomain).toEqual({
+      items: [itemOf('option-a')],
+      complete: true,
+    });
+    expect(Object.isFrozen(completeDomain)).toBe(true);
+    expect(completeDomain).not.toBe(incompleteDomain);
+
+    pages.controls('f_choice').reload();
+    await settle();
+    expect(resolvers).toHaveLength(3);
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    expect(pages.domains().has('f_choice')).toBe(false);
+    resolvers[2]?.({ items: [itemOf('option-a')], nextCursor: null });
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+    expect(domainOf(pages).complete).toBe(true);
+  });
+
+  it.each([
+    ['an omitted terminal page', { items: [], nextCursor: null }, true, false],
+    [
+      'an empty terminal page the host marks incomplete',
+      { items: [], nextCursor: null, domainComplete: false },
+      false,
+      false,
+    ],
+    ['an empty nonterminal page', { items: [], nextCursor: 'next' }, false, true],
+    [
+      'a populated terminal page the host marks complete',
+      { items: [itemOf('option-a')], nextCursor: null, domainComplete: true },
+      true,
+      false,
+    ],
+  ] as const)(
+    'records completeness and an answered empty domain for %s',
+    async (_name, page, complete, hasMore) => {
+      const pages = new OptionPages(
+        { s_choice: () => Promise.resolve(page as OptionPage) },
+        createCancellationPort,
+      );
+      pages.ensure('f_choice', basis('one'), 50);
+      await settle();
+      const state = pages.stateOf('f_choice');
+      expect(state.domainComplete).toBe(complete);
+      expect(state.hasMore).toBe(hasMore);
+      expect(state.resolved).toBe(true);
+      const domain = domainOf(pages);
+      expect(domain.complete).toBe(complete);
+      expect(domain.items).toBe(state.offered);
+      expect(Object.isFrozen(domain)).toBe(true);
+      expect(domain.items).toHaveLength(page.items.length);
+    },
+  );
+
+  it.each(['reject', 'refuse'] as const)(
+    'keeps completeness false and the prior domain entry when a later page %s',
+    async (arm) => {
+      let calls = 0;
+      const pages = new OptionPages(
+        {
+          s_choice: () => {
+            calls += 1;
+            if (calls === 1) {
+              return Promise.resolve({
+                items: [itemOf('option-a')],
+                nextCursor: 'next',
+              });
+            }
+            return arm === 'reject'
+              ? Promise.reject(new Error('source unavailable'))
+              : Promise.resolve({
+                  items: [],
+                  nextCursor: null,
+                  domainComplete: 'yes',
+                } as unknown as OptionPage);
+          },
+        },
+        createCancellationPort,
+      );
+      pages.ensure('f_choice', basis('one'), 50);
+      await settle();
+      const beforeDomain = pages.domains().get('f_choice');
+      expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+
+      pages.controls('f_choice').loadMore();
+      await settle();
+      const state = pages.stateOf('f_choice');
+      expect(state.error).toBeDefined();
+      if (arm === 'refuse') {
+        expect(state.error?.message).toBe(
+          'an option page states `domainComplete` as a boolean when it states it',
+        );
+      }
+      expect(state.domainComplete).toBe(false);
+      expect(state.hasMore).toBe(false);
+      expect(pages.domains().get('f_choice')).toBe(beforeDomain);
+    },
+  );
+
+  it.each([
+    [
+      'a non-boolean domainComplete',
+      { items: [], nextCursor: null, domainComplete: 'yes' },
+      'an option page states `domainComplete` as a boolean when it states it',
+    ],
+    [
+      'domainComplete true with a non-null nextCursor',
+      { items: [], nextCursor: 'next', domainComplete: true },
+      'an option page cannot state `domainComplete: true` with a non-null `nextCursor`',
+    ],
+  ] as const)('refuses %s while preserving prior completeness', async (_name, badPage, detail) => {
+    let calls = 0;
+    const pages = new OptionPages(
+      {
+        s_choice: () => {
+          calls += 1;
+          return Promise.resolve(
+            calls === 1
+              ? { items: [itemOf('option-a')], nextCursor: null }
+              : (badPage as unknown as OptionPage),
+          );
+        },
+      },
+      createCancellationPort,
+      (callback) => {
+        callback();
+        return () => {};
+      },
+    );
+    pages.ensure('f_choice', basis('one'), 50);
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+    const beforeDomains = pages.domains();
+    const beforeDomain = beforeDomains.get('f_choice');
+
+    pages.controls('f_choice').search('bo');
+    await settle();
+
+    const state = pages.stateOf('f_choice');
+    expect(state.error?.message).toBe(detail);
+    expect(state.domainComplete).toBe(true);
+    expect(pages.domains()).toBe(beforeDomains);
+    expect(pages.domains().get('f_choice')).toBe(beforeDomain);
+  });
+
+  it('resets completeness on basis moves, reconcile, and session reset', async () => {
+    const source = countingLoader(20);
+    const pages = new OptionPages({ s_choice: source.load }, createCancellationPort);
+    pages.ensure('f_choice', basis('one'), 10);
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+    expect(domainOf(pages).complete).toBe(true);
+
+    pages.ensure('f_choice', basis('two'), 10);
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    expect(pages.domains().has('f_choice')).toBe(false);
+    await settle();
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+
+    pages.reconcile(() => false);
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    expect(pages.stateOf('f_choice').offered).toEqual([]);
+    expect(pages.domains().has('f_choice')).toBe(false);
+
+    pages.ensure('f_choice', basis('three'), 10);
+    await settle();
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+    expect(pages.resetSession()).toBe(true);
+    expect(pages.stateOf('f_choice').domainComplete).toBe(false);
+    expect(pages.stateOf('f_choice').offered).toEqual([]);
+    expect(pages.domains().size).toBe(0);
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'leaves completeness unchanged when a superseded request settles by %s',
+    async (arm) => {
+      const pending: {
+        readonly resolve: (page: OptionPage) => void;
+        readonly reject: (cause: Error) => void;
+      }[] = [];
+      const pages = new OptionPages(
+        {
+          s_choice: () =>
+            new Promise<OptionPage>((resolve, reject) => {
+              pending.push({ resolve, reject });
+            }),
+        },
+        createCancellationPort,
+      );
+      pages.ensure('f_choice', basis('one'), 50);
+      await settle();
+      pages.ensure('f_choice', basis('two'), 50);
+      await settle();
+      expect(pending).toHaveLength(2);
+      pending[1]?.resolve({ items: [itemOf('option-new')], nextCursor: null });
+      await settle();
+      const beforeDomains = pages.domains();
+      const beforeDomain = beforeDomains.get('f_choice');
+      expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+
+      if (arm === 'resolve') {
+        pending[0]?.resolve({ items: [itemOf('option-stale')], nextCursor: 'next' });
+      } else {
+        pending[0]?.reject(new Error('stale failure'));
+      }
+      await settle();
+      expect(pages.stateOf('f_choice').domainComplete).toBe(true);
+      expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['option-new']);
+      expect(pages.domains()).toBe(beforeDomains);
+      expect(pages.domains().get('f_choice')).toBe(beforeDomain);
+    },
+  );
+
+  it('projects domainsFor without mutating entries or cached domains', async () => {
+    const source = countingLoader(20);
+    const pages = new OptionPages({ s_choice: source.load }, createCancellationPort);
+    pages.retain('f_choice', 'f_choice', undefined);
+    pages.ensure('f_choice', basis('one'), 10);
+    await settle();
+    const beforeState = pages.stateOf('f_choice');
+    const beforeDomains = pages.domains();
+    const beforeDomain = beforeDomains.get('f_choice');
+    expect(beforeState.domainComplete).toBe(false);
+    expect(beforeDomain).toMatchObject({ complete: false });
+    expect(Object.isFrozen(beforeDomain)).toBe(true);
+
+    const projected = pages.domainsFor(() => true);
+    expect(projected).toBe(beforeDomains);
+    expect(pages.stateOf('f_choice')).toBe(beforeState);
+    expect(pages.domains().get('f_choice')).toBe(beforeDomain);
+
+    const selected = pages.domainsFor((entry) => entry.key === 'f_choice');
+    expect(selected.size).toBe(1);
+    expect(selected.get('f_choice')).toBe(beforeDomain);
+
+    const none = pages.domainsFor(() => false);
+    expect(none.size).toBe(0);
+    expect(pages.stateOf('f_choice')).toBe(beforeState);
+    expect(pages.domains()).toBe(beforeDomains);
+    expect(pages.domains().get('f_choice')).toBe(beforeDomain);
+  });
 });
 
 describe('page metadata', () => {
@@ -1177,7 +1498,7 @@ describe('the reload basis', () => {
     expect(store.getFieldProps('f_choice').errors).toEqual([]);
   });
 
-  it('refuses a selection the loaded pages do not offer', async () => {
+  it('does not refuse a selection the loaded pages do not offer until they complete', async () => {
     const source = countingLoader(20);
     const store = new FormStore(
       {
@@ -1192,6 +1513,16 @@ describe('the reload basis', () => {
     await settle();
     store.setValueFor('f_choice')('missing');
     await settle();
+    expect(store.optionState('f_choice').domainComplete).toBe(false);
+    expect(store.optionState('f_choice').hasMore).toBe(true);
+    expect(
+      store.getFieldProps('f_choice').errors.some((error) => error.kind === 'invalid-value'),
+    ).toBe(false);
+
+    store.optionControls('f_choice').loadMore();
+    await settle();
+    expect(store.optionState('f_choice').domainComplete).toBe(true);
+    expect(store.optionState('f_choice').hasMore).toBe(false);
     expect(
       store.getFieldProps('f_choice').errors.some((error) => error.kind === 'invalid-value'),
     ).toBe(true);

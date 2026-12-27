@@ -199,6 +199,72 @@ describe('the basis a mounted picker reloads on', () => {
     expect(recorder.requests).toHaveLength(2);
     expect(recorder.errors.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
   });
+
+  it('publishes domain completeness and resets it on reload and basis moves', async () => {
+    const inFlight: DeferredPage[] = [];
+    const requests: OptionRequest[] = [];
+    const lists: AsyncOptionList[] = [];
+    const handleRef = createRef<FormHandle>();
+    function Picker(): ReactElement {
+      const list = useAsyncOptions('f_choice');
+      lists.push(list);
+      return <span />;
+    }
+    render(
+      <FormProvider
+        compiled={ADVANCED_SCHEMA}
+        initialValues={ADVANCED_VALUES}
+        access={ADVANCED_ACCESS}
+        handleRef={handleRef}
+        optionSources={{
+          s_choice: (request) => {
+            requests.push(request);
+            const page = deferredPage();
+            inFlight.push(page);
+            return page.promise;
+          },
+        }}
+      >
+        <Picker />
+      </FormProvider>,
+    );
+    await settle();
+    expect(inFlight).toHaveLength(1);
+    expect(lists.at(-1)?.domainComplete).toBe(false);
+    inFlight[0]?.resolve({
+      items: [{ value: 'c-a', labelKey: 'option.a' }],
+      nextCursor: null,
+    });
+    await settle();
+    expect(lists.at(-1)?.domainComplete).toBe(true);
+
+    act(() => {
+      lists.at(-1)?.reload();
+    });
+    await settle();
+    expect(inFlight).toHaveLength(2);
+    expect(lists.at(-1)?.domainComplete).toBe(false);
+    inFlight[1]?.resolve({
+      items: [{ value: 'c-a', labelKey: 'option.a' }],
+      nextCursor: null,
+    });
+    await settle();
+    expect(lists.at(-1)?.domainComplete).toBe(true);
+
+    act(() => {
+      handleRef.current?.setValue('f_kind', 'b');
+    });
+    await settle();
+    expect(inFlight).toHaveLength(3);
+    expect(lists.at(-1)?.domainComplete).toBe(false);
+    inFlight[2]?.resolve({
+      items: [{ value: 'c-b', labelKey: 'option.a' }],
+      nextCursor: null,
+    });
+    await settle();
+    expect(lists.at(-1)?.domainComplete).toBe(true);
+    expect(requests.map((request) => String(request.dependsOn['f_kind']))).toEqual(['a', 'a', 'b']);
+  });
 });
 
 describe('the hook’s refusals and releases', () => {

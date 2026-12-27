@@ -934,12 +934,17 @@ describe('live scheduling availability with record-valued timeslots', () => {
       expect(screen.getByTestId('slot-conflict').textContent).toContain('win_n_0900');
     });
 
-    // The reloaded page omits the taken window, so the record's own value is no longer eligible
-    // and the record blocks until the respondent picks another one.
+    // Page one of the reloaded domain omits the taken window, but an unfinished page sequence
+    // states no refusal: the held window stays eligible until page two completes the unfiltered
+    // domain.
     await waitFor(() => {
-      expect(screen.getByTestId('blocker-kinds').textContent).toBe('invalidOption');
+      expect(backend.requests).toHaveLength(2);
     });
-    expect(screen.getByTestId('verdict').textContent).toBe('BLOCKED');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: moreLabel })).toBeTruthy();
+    });
+    expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
+    expect(screen.getByTestId('blocker-kinds').textContent).toBe('');
 
     const contactInput = screen.getByLabelText(/^Contact name/);
     const notesInput = screen.getByLabelText(/^Access notes/);
@@ -959,6 +964,10 @@ describe('live scheduling availability with record-valued timeslots', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: moreLabel })).toBeNull();
     });
+    await waitFor(() => {
+      expect(screen.getByTestId('blocker-kinds').textContent).toBe('invalidOption');
+    });
+    expect(screen.getByTestId('verdict').textContent).toBe('BLOCKED');
     // The answered domain no longer offers the taken window, so the picker withdraws the copy it
     // was keeping for the record and offers only what the host states.
     expect(offeredText()).toEqual([
