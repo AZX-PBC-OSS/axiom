@@ -232,7 +232,7 @@ export const OPTION_NO_LONGER_ELIGIBLE = 'OPTION_NO_LONGER_ELIGIBLE';
 export type OptionDomains = ReadonlyMap<string, OptionDomainEntry>;
 
 /** Whether an option-domain entry is the bare complete item list shorthand. */
-export function isOptionItemArray<V extends WireValue>(
+function isOptionItemArray<V extends WireValue>(
   entry: OptionDomainEntry<V>,
 ): entry is readonly OptionItem<V>[] {
   return Array.isArray(entry);
