@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
-import type { FormHandle, ValueDisplay } from '@azx-pbc/axiom-react';
+import type { FormHandle, QueryDefer, ValueDisplay } from '@azx-pbc/axiom-react';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -66,6 +66,8 @@ function mount(
     readonly valueDisplay?: ValueDisplay;
     /** The session handle a case reads the form summary through. */
     readonly handle?: { current: FormHandle | undefined };
+    /** The host's search debounce port; absent leaves option search refused. */
+    readonly defer?: QueryDefer;
   } = {},
 ): HTMLElement {
   const compiled = schemaOf(field, labels);
@@ -88,6 +90,7 @@ function mount(
         idFactory={seededIdFactory('domain')}
         {...(options.optionSources === undefined ? {} : { optionSources: options.optionSources })}
         {...(options.valueDisplay === undefined ? {} : { valueDisplay: options.valueDisplay })}
+        {...(options.defer === undefined ? {} : { defer: options.defer })}
       >
         <RenderedForm fields={compiled.fields} translate={(key) => labels[key] ?? key} />
         <FieldValueReader fieldId={field.fieldId} />
@@ -626,6 +629,123 @@ describe('a held host choice on an incomplete domain', () => {
       expect(handle.current?.getField('f_pick').invalidValue).toBeUndefined();
     },
   );
+
+  const EMPTY_INCOMPLETE: OptionPage = {
+    items: [],
+    nextCursor: null,
+    domainComplete: false,
+  };
+
+  const immediateDefer: QueryDefer = (callback) => {
+    callback();
+    return () => undefined;
+  };
+
+  it.each(['select', 'radio'] as const)(
+    'paints the held choice without an empty answer when an incomplete %s page is empty',
+    async (control) => {
+      let calls = 0;
+      const handle: { current: FormHandle | undefined } = { current: undefined };
+      const container = mount({ ...HOST_SELECT, control }, 'held-elsewhere', PICK_LABELS, {
+        optionSources: {
+          s_test: async () => {
+            calls += 1;
+            return EMPTY_INCOMPLETE;
+          },
+        },
+        handle,
+      });
+      await waitFor(() => {
+        expect(calls).toBe(1);
+        expect(element(container, '[data-options-status]').textContent).toBe('');
+        if (control === 'select') {
+          const select = element<HTMLSelectElement>(container, '[data-binding="f_pick"] select');
+          expect(select.options[select.selectedIndex]?.textContent).toBe('held-elsewhere');
+        } else {
+          const radios = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+          expect(radios).toHaveLength(1);
+          expect(radios[0]?.checked).toBe(true);
+          expect(radios[0]?.value).toBe('held-elsewhere');
+        }
+      });
+      expect(container.querySelector('[data-empty-options]')).toBeNull();
+      expect(handle.current?.getState().verdict).toBe('SUBMIT');
+      expect(handle.current?.getState().blockers).toEqual([]);
+    },
+  );
+
+  it.each(['select', 'radio'] as const)(
+    'still states an empty complete %s domain when no held fallback is painted',
+    async (control) => {
+      const container = mount({ ...HOST_SELECT, control }, null, PICK_LABELS, {
+        optionSources: { s_test: async () => ({ items: [], nextCursor: null }) },
+      });
+      await waitFor(() => {
+        expect(container.querySelector('[data-empty-options]')?.textContent).toBe(
+          formCopy('en').emptyOptions(),
+        );
+      });
+      expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+    },
+  );
+
+  it('paints a held value on an empty incomplete search domain without an empty answer', async () => {
+    let calls = 0;
+    const container = mount(
+      { ...HOST_SELECT, control: 'combobox' },
+      'held-elsewhere',
+      PICK_LABELS,
+      {
+        defer: immediateDefer,
+        optionSources: {
+          s_test: async () => {
+            calls += 1;
+            return EMPTY_INCOMPLETE;
+          },
+        },
+      },
+    );
+    const input = element<HTMLInputElement>(container, '[data-binding="f_pick"] input');
+    await waitFor(() => {
+      expect(calls).toBe(1);
+      expect(element(container, '[data-options-status]').textContent).toBe('');
+      expect(input.value).toBe('held-elsewhere');
+    });
+    expect(container.querySelector('[data-empty-options]')).toBeNull();
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    await waitFor(() => {
+      expect(calls).toBe(2);
+      expect(element(container, '[data-options-status]').textContent).toBe('');
+      expect(container.querySelector('[data-empty-options]')?.textContent).toBe(
+        formCopy('en').noMatches(),
+      );
+    });
+    expect(JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? '')).toBe(
+      'held-elsewhere',
+    );
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => {
+      expect(calls).toBe(3);
+      expect(element(container, '[data-options-status]').textContent).toBe('');
+      expect(input.value).toBe('held-elsewhere');
+    });
+    expect(container.querySelector('[data-empty-options]')).toBeNull();
+  });
+
+  it('still states an empty complete search domain when no held value is retained', async () => {
+    const container = mount({ ...HOST_SELECT, control: 'combobox' }, null, PICK_LABELS, {
+      defer: immediateDefer,
+      optionSources: { s_test: async () => ({ items: [], nextCursor: null }) },
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[data-empty-options]')?.textContent).toBe(
+        formCopy('en').emptyOptions(),
+      );
+    });
+  });
 
   it('withdraws the choice and blocks the form once the complete domain omits it', async () => {
     const handle: { current: FormHandle | undefined } = { current: undefined };

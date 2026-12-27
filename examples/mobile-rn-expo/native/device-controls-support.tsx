@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate, ShowErrorsPolicy } from '@azx-pbc/axiom-react';
+import type {
+  OptionLoader,
+  QueryDefer,
+  RenderTranslate,
+  ShowErrorsPolicy,
+} from '@azx-pbc/axiom-react';
 import type {
   AccessEntry,
   CompiledField,
@@ -127,6 +132,8 @@ export interface SessionToMount {
   readonly access?: readonly AccessEntry[];
   readonly optionSources?: Readonly<Record<string, OptionLoader>>;
   readonly actions?: HostActions;
+  /** The host's search debounce port; absent leaves option search refused. */
+  readonly defer?: QueryDefer;
   /** The session's reveal policy; `'touched'` is the provider's own default. */
   readonly showErrors?: ShowErrorsPolicy;
   /**
@@ -162,6 +169,7 @@ export function mountCompiled({
   access: requestedAccess,
   optionSources,
   actions = {},
+  defer,
   showErrors = 'touched',
   locale,
   accessory,
@@ -190,6 +198,7 @@ export function mountCompiled({
         idFactory={seededIdFactory(compiled.schemaId)}
         showErrors={showErrors}
         {...(optionSources === undefined ? {} : { optionSources })}
+        {...(defer === undefined ? {} : { defer })}
       >
         {locale === undefined ? (
           form

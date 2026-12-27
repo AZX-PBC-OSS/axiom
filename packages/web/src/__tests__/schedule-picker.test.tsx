@@ -651,6 +651,31 @@ describe('a paginated domain', () => {
     });
   });
 
+  it('does not claim no availability when a held window is painted over an empty incomplete page', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({
+      page: { items: [], nextCursor: null, domainComplete: false },
+      initial: held,
+      handle,
+    });
+    await waitFor(() => {
+      expect(statusOf(container)).toBe('');
+      expect(offered(container)).toHaveLength(1);
+      expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
+    });
+    expect(container.querySelector('[data-schedule-status]')).toBeNull();
+    expect(handle.current?.getState().verdict).toBe('SUBMIT');
+    expect(handle.current?.getState().blockers).toEqual([]);
+  });
+
+  it('still states no availability for a complete empty domain with no offered held fallback', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const container = mountSchedule({ page: pageOf(), initial: held });
+    await waitFor(() => expect(statusOf(container)).toBe('No availability is offered'));
+    expect(offered(container)).toHaveLength(0);
+  });
+
   it('keeps a committed window on a host page that states a bounded incomplete domain', async () => {
     const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
     const handle: NonNullable<MountOptions['handle']> = { current: undefined };

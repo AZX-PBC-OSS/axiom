@@ -203,11 +203,12 @@ export interface OptionPageState {
   /**
    * Whether `offered` is known to exhaust the binding's option domain for this basis.
    *
-   * False before an unfiltered terminal page proves completeness, while further pages remain,
-   * after a mid-pagination error, while only filtered pages without an explicit completeness
-   * declaration have loaded, or when the host states `domainComplete: false`. Once true it stays
-   * true across searches until the basis or evidence resets. `hasMore` remains the cursor flag for
-   * the current query.
+   * False while completeness is unproved: before an unfiltered terminal page answers, while
+   * further pages remain, when only filtered pages without an explicit completeness declaration
+   * have loaded, or when a mid-pagination error or an explicit `domainComplete: false` leaves the
+   * domain unproved. Once true it stays true across later pages, searches and errors until the
+   * basis resets through a manual reload, a changed basis or page size, a new session, or release
+   * of the binding. `hasMore` remains the cursor flag for the current query.
    */
   readonly domainComplete: boolean;
   /**

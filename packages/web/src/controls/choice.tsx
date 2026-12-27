@@ -497,7 +497,12 @@ export function AsyncChoice({
           allowClear={node.control !== 'radio' && node.control !== 'rating'}
           onFocus={handoff.onListFocus}
         />
-        <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
+        <OptionsStatus
+          pages={pages}
+          copy={copy}
+          controlId={shared.id}
+          includeEmpty={!keepUnloadedHeld}
+        />
       </>
     );
   }
@@ -554,7 +559,14 @@ export function AsyncChoice({
         busy={busy}
         showEmpty={false}
         {...(heldFallback === undefined ? {} : { bodyFallback: heldFallback })}
-        footer={<OptionsStatus pages={pages} copy={copy} controlId={shared.id} />}
+        footer={
+          <OptionsStatus
+            pages={pages}
+            copy={copy}
+            controlId={shared.id}
+            includeEmpty={!keepUnloadedHeld}
+          />
+        }
       />
     );
   }
@@ -598,7 +610,12 @@ export function AsyncChoice({
           );
         })}
       </select>
-      <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
+      <OptionsStatus
+        pages={pages}
+        copy={copy}
+        controlId={shared.id}
+        includeEmpty={!keepUnloadedHeld}
+      />
     </>
   );
 }
@@ -659,6 +676,11 @@ function SearchableChoice({
     node.declaration,
   );
   const held = field.value === undefined || field.value === null ? undefined : field.value;
+  const blankQuery = query === undefined || query.trim() === '';
+  // A held value the incomplete pages have not offered yet is still painted in the entry, so a
+  // blank query must not also claim the domain offers nothing. An active search keeps its
+  // no-match sentence beside the retained record value.
+  const suppressEmpty = blankQuery && held !== undefined && pages.readable && !pages.domainComplete;
   const committedItem =
     held === undefined ? undefined : pages.offered.find((item) => sameWireValue(item.value, held));
   const committed =
@@ -821,9 +843,8 @@ function SearchableChoice({
         pages={pages}
         copy={copy}
         controlId={shared.id}
-        emptySentence={
-          query === undefined || query.trim() === '' ? copy.emptyOptions() : copy.noMatches()
-        }
+        includeEmpty={!suppressEmpty}
+        emptySentence={blankQuery ? copy.emptyOptions() : copy.noMatches()}
         onLeave={leave}
       />
     </>

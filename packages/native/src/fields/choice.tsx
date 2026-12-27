@@ -413,6 +413,7 @@ function AsyncChoice({
           styles={styles}
           translate={translate}
           hasSearchQuery={hasSearchQuery}
+          suppressEmpty={keepUnloadedHeld && !hasSearchQuery}
         />
       </View>
     </View>

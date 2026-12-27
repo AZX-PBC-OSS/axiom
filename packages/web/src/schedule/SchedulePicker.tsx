@@ -203,8 +203,10 @@ function statusSentence(
   // render stays quiet rather than claiming the loader has started.
   if (!pages.resolved) return pages.loading ? text.loading : undefined;
   if (pages.items.length === 0) {
-    // A page the host filtered to nothing that states another page is unfinished, not empty.
-    return pages.hasMore ? undefined : text.noAvailability;
+    // A page the host filtered to nothing that states another page is unfinished, not empty. A
+    // held window painted while the pages are incomplete evidence is an offered answer, so the
+    // no-availability sentence must not contradict it.
+    return pages.hasMore || choices.length > 0 ? undefined : text.noAvailability;
   }
   // A page of values that are not windows offers no bookable time, which is a different answer
   // from a domain that has no availability at all.
