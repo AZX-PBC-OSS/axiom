@@ -176,7 +176,26 @@ while declared field expressions run in both tiers (`[CANON-5.1.7]`).
 decision behind the same lookup port; Expr v1 has no knowledge of which store answered.
 
 [DATA-5.1.2] Paginated option loading is a host concern. A page fetch MUST be cancellable and MUST
-discard a response that belongs to a superseded request, so a stale page cannot overwrite a newer one.
+discard a response that belongs to a superseded request, so a stale page cannot overwrite a newer
+one. A page states `nextCursor` as `null` when it is the last page of its request and as a string
+when more pages follow. A derived domain carries its completeness beside its items, and pages
+answer for that completeness only within the request they answer: an unfiltered request (one whose
+query is empty) whose page ends with `nextCursor: null` proves the domain complete, unless the page
+itself states otherwise. A page MAY state `domainComplete` to answer for itself. `false` keeps a
+bounded, windowed or top-N response with `nextCursor: null` incomplete, so a host that returns a
+subset under a null cursor is never mistaken for one that returned the whole domain. `true`
+asserts completeness, which a host may state on a filtered response that returned the whole domain.
+A page that states `domainComplete: true` beside a non-null `nextCursor` is contradictory and
+refused at the page boundary. A filtered request never proves completeness by inference, because a
+filter answers only for the values it asked about. Once a domain is complete it stays complete for
+its basis until the host reloads, changes what the domain depends on, or resets it: a later search
+never downgrades it, and an error or a refused page never proves it.
 
 [DATA-5.1.3] An option that becomes ineligible because a parent changed emits `OPTION_NO_LONGER_ELIGIBLE`
-rather than silently wiping the selected value.
+rather than silently wiping the selected value. Refusal waits for evidence: a held selection absent
+from the loaded pages is refused, as that field's (or row's) `invalidValue` carrying the selected
+value, only once the domain is complete. While the domain is incomplete, absence from the loaded
+pages states no refusal, and the pages loaded so far remain partial evidence the reader may extend.
+The record keeps the held value in both cases, so the host decides whether to clear it. An empty
+final page of an unfiltered request still completes the accumulated domain. If the accumulated
+items are empty, that complete empty domain refuses every non-empty held selection.

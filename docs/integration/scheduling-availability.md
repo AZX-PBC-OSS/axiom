@@ -135,6 +135,7 @@ export function createSlotLoader(): OptionLoader {
 When using `RenderedForm`, coded slot options support cursor pagination and unavailable markers automatically:
 
 - **Cursor pagination:** While `nextCursor` is a non-null string, `hasMore` is `true` and `RenderedForm` displays a "Load more options" button wired to `loadMore`. Clicking it fetches the next page and appends items without losing earlier pages. When the final page returns `nextCursor: null`, the button disappears and focus moves back to the control.
+- **Domain completeness:** `hasMore` says whether the current query has more pages; `pages.domainComplete` says whether the pages loaded so far exhaust the binding's option domain. An unfiltered request (no active search) that reaches `nextCursor: null` proves the domain complete, including an empty final page. A loader that intentionally returns a bounded, windowed or top-N subset states `domainComplete: false` on its `nextCursor: null` page so the subset is never mistaken for the whole domain, and a loader whose filtered response carries the whole domain may state `domainComplete: true`. While the domain is incomplete, a reopened selection whose value lives on a page you have not loaded yet stays eligible: Axiom reports no `invalidOption` blocker and no `invalidValue` error for it, while the loaded pages still answer availability (`[RULES-7.1.5]`). The omission refuses only once the domain completes.
 - **Per-response metadata:** A page may state `meta` alongside `items` and `nextCursor` (the loader above reports the `eventZone` it answered for). `meta` is an `OptionPageMeta`, a record of canonical wire values that the page boundary deep-copies and freezes; non-wire metadata is refused. `useAsyncOptions` exposes it as `list.meta`. Across `loadMore()` within the same basis and query, metadata is sticky: omitting `meta` on an appended page preserves the prior page's metadata, returning a non-empty `meta` replaces it whole, and returning an explicit `{}` clears it to `undefined`. Whenever the pages clear (a dependency change, a context change or revocation, a search reset, a reload, or the last consumer unmounting), `list.meta` clears to `undefined`.
 - **Unavailable coded slots:** When any loaded coded item sets `available: false`, Axiom records it in `unavailableOptions` and `RenderedForm` displays a focusable choice list (`role="listbox"`) where unavailable slots have `aria-disabled="true"` and show the translated `unavailableMessageKey` (or default unavailable text). Holding an unavailable coded slot adds an `unavailableOption` entry to `FormBlocker`, setting the form verdict to `BLOCKED` so `handleSubmit` blocks submission.
 
@@ -150,13 +151,14 @@ Specification rule `[RULES-7.1.5]` distinguishes scalar coded options from struc
 
 Use these two patterns to keep `timeslot` booking strict and accessible under `[RULES-7.1.5]`:
 
-1. **Omit taken windows when reloading:** Structural option validation (`invalidOption`) checks offered items using deep wire-value equality, which supports `TimeslotValue` records. When a refreshed availability response omits a window that another booking claimed, Axiom marks the currently selected `timeslot` as `invalidOption` and sets the form verdict to `BLOCKED` until the user selects a valid offered window.
+1. **Omit taken windows when reloading:** Structural option validation (`invalidOption`) checks offered items using deep wire-value equality, which supports `TimeslotValue` records. When a refreshed availability response omits a window that another booking claimed and the response completes the domain (an unfiltered final page, or a single-page reload), Axiom marks the currently selected `timeslot` as `invalidOption` and sets the form verdict to `BLOCKED` until the user selects a valid offered window. A selection absent from a reloaded first page with a continuation stays eligible until the reloaded domain completes, and a loader that returns a bounded subset states `domainComplete: false` on its `nextCursor: null` page so the subset never refuses a held window.
 2. **Customize the presentation only when your host needs it:** The shipped `ScheduleField` already pages and refuses unavailable windows. A custom `timeslot` component passed through `RenderedForm`'s `components` prop can change that presentation while reading the same pages through `useAsyncOptions`. `@azx-pbc/axiom-web` exports formatting helpers for a custom control: `slotOf(value)` validates a wire `TimeslotValue` and extracts its service-local date and UTC start/end minutes, `isTimeslotValue(value)` is the guard `slotOf` starts from and the one to ask before treating an offered option as a window at all (a civil date no calendar states, a non-canonical instant, an empty or reversed range, an undeclared member or a non-plain record is refused, so an untrusted availability response cannot offer a slot the session would then reject), `rangeLabel(slot, locale)` formats that UTC clock range (for example, `9:00–11:00 AM` or `09:00–11:00`) using built-in copy without calling `Intl`, and `formatCivilDate` / `isCivilDateString` / `resolveLocale` format a validated civil date. The range helper does not add a timezone marker, so a custom control must either rebase those instants onto a service clock it owns or mark them as UTC while deriving the date label from the same UTC `start` instant (`parsed.value.start.slice(0, 10)`), never pairing the service-local `parsed.localDate` with UTC clock digits across midnight.
 
 ```tsx
 import type { ReactElement } from 'react';
 import { useAsyncOptions, useFormatMessage, useFormValueDisplay } from '@azx-pbc/axiom-react';
 import { sameWireValue } from '@azx-pbc/axiom-runtime';
+import type { OptionItem } from '@azx-pbc/axiom-runtime';
 import {
   formatCivilDate,
   isCivilDateString,
@@ -188,6 +190,13 @@ export function PagedTimeslotControl({
   const formValueDisplay = useFormValueDisplay();
   const copy = useFormCopy();
   const language = resolveLocale(locale).language;
+  const held = slotOf(value ?? null);
+  const heldIsOffered =
+    held !== undefined && pages.offered.some((item) => sameWireValue(item.value, held.value));
+  const displayedItems: readonly OptionItem[] =
+    held !== undefined && !heldIsOffered && !pages.domainComplete
+      ? [...pages.offered, { value: held.value, labelKey: '' }]
+      : pages.offered;
 
   return (
     <div>
@@ -198,7 +207,7 @@ export function PagedTimeslotControl({
         aria-required={required}
         aria-busy={pages.loading}
       >
-        {pages.items.map((item) => {
+        {displayedItems.map((item) => {
           const parsed = slotOf(item.value);
           if (parsed === undefined) return null;
           const isUnavailable = item.available === false;
@@ -288,7 +297,7 @@ The same conflict recovery pattern works for both coded slot fields and `timeslo
 2. If your booking API returns a conflict (such as HTTP 409) because another user claimed the slot, show a `role="alert"` message and call `reload()` on `useAsyncOptions` for the slot field.
 3. Do not call `reset()`. Leaving the session intact preserves all other user answers (contact info, service area, date, and notes).
 4. Because `useAsyncOptions` shares one pagination state per field binding inside `FormProvider`, calling `reload()` from your submit bar automatically updates the slot control inside `RenderedForm`.
-5. The reloaded page marks the taken coded slot `available: false` (adding an `unavailableOption` blocker) or omits the taken `timeslot` window (adding an `invalidOption` blocker). In both cases, the form verdict transitions to `BLOCKED`.
+5. The reloaded page marks the taken coded slot `available: false` (adding an `unavailableOption` blocker), or, when the reloaded domain is complete, omits the taken `timeslot` window (adding an `invalidOption` blocker). A paginated reload whose first page does not complete the domain keeps a taken window eligible until the final page loads. In the blocking cases, the form verdict transitions to `BLOCKED`.
 6. Once the user selects another available slot (either from page one or after clicking `loadMore`), the verdict returns to `SUBMIT`, and resubmitting completes with every previous answer intact.
 
 ```tsx
@@ -385,12 +394,13 @@ function BookingSubmitBar(): ReactElement {
 
 Verify these behaviors before shipping a scheduling flow:
 
-| Area                          | What to verify                                                                                                                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Dependent host reload         | Changing service area or preferred date aborts any in-flight `CancellationSignal`, drops stale pages, and calls the loader at `cursor: null` with the updated `dependsOn` values.                                        |
-| Cursor pagination             | Calling `loadMore` passes `nextCursor`, appends new items without dropping earlier pages, and hides the load-more button when `nextCursor` is `null`.                                                                    |
-| Unavailable slot handling     | Coded slots block submission via `unavailableOption`. Default `timeslot` controls refuse unavailable windows; omitting one on reload blocks via `invalidOption`.                                                         |
-| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), renders a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a new slot is chosen, and succeeds on resubmit. |
+| Area                          | What to verify                                                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependent host reload         | Changing service area or preferred date aborts any in-flight `CancellationSignal`, drops stale pages, and calls the loader at `cursor: null` with the updated `dependsOn` values.                                                                                               |
+| Cursor pagination             | Calling `loadMore` passes `nextCursor`, appends new items without dropping earlier pages, and hides the load-more button when `nextCursor` is `null`.                                                                                                                           |
+| Domain completeness           | A reopened selection whose value sits on a later page stays eligible before paging (`pages.domainComplete` is `false`); after the final unfiltered page loads, an omitted selection blocks via `invalidOption`. A bounded subset states `domainComplete: false`.                |
+| Unavailable slot handling     | Coded slots block submission via `unavailableOption`. Default `timeslot` controls refuse unavailable windows; omitting one on a complete reload blocks via `invalidOption`.                                                                                                     |
+| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), renders a `role="alert"` message, calls `reload()` without resetting other form answers, blocks on an unavailable marker or a complete-domain omission until a new slot is chosen, and succeeds on resubmit. |
 
 ## Next steps
 

@@ -332,6 +332,17 @@ catalogue and never render a respondent's value on a log line or a support ticke
 domains (`optionDomains`), pass the same options to both `evaluateGate()` and readiness checks so
 they evaluate identical host facts.
 
+Each `optionDomains` entry is an `OptionDomainEntry`: a bare `readonly OptionItem[]` is shorthand
+for a complete domain, and `OptionDomain` `{ items, complete }` states whether `items` exhaust the
+domain. The distinction decides admission the same way it does in the browser: a held selection
+absent from a complete domain reports `invalidValue` and an `invalidOption` blocker, while absence
+from a domain with `complete: false` states no refusal and judges only the items the list carries.
+Pass `complete: false` whenever your server holds a bounded or truncated view of the host's option
+source (a top-N or windowed list, or a server that does not re-read the source at all but only
+answers availability for the codes it has seen), and reserve the bare-array shorthand for a list
+you know is the whole domain (`[DATA-5.1.2]`). Loaded items answer availability on either shape, so
+a coded item you carry with `available: false` still blocks a held code (`RULES-7.1.5`).
+
 Keep in mind the report hash difference between the two entry points:
 
 - `evaluateSubmission()` returns the full sealed report (including `reportHash`) alongside

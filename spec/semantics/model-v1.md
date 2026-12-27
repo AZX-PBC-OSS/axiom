@@ -598,11 +598,17 @@ are `string` or `integer`; a `dependsOn` entry MUST name a declared field. `opti
 on `string`, `integer`, `timeslot`, and an array whose `items.primitive` is `string`, `integer`,
 `decimal`, `money`, `date`, or `media_ref`, and the compiler enforces all of it.
 
-A selection a loaded `host` domain no longer offers is reported once, as that field's (or row's)
-`invalidValue` carrying the selected value ([DATA-5.1.3]). The comparison is `sameWireValue`, never
-`===`, so an integer code and its text spelling are two options and a `timeslot` compares by its four
-members; an authored `null` and a selection no page has answered for yet are eligible. The selected
-value is not replaced: the record keeps what was chosen, and the host decides whether to clear it. A
+A loaded `host` domain states whether the pages read so far exhaust it (`[DATA-5.1.2]`). A selection
+a complete loaded domain no longer offers is reported once, as that field's (or row's)
+`invalidValue` carrying the selected value ([DATA-5.1.3]). While the loaded pages do not exhaust
+the domain, absence from them answers nothing: a reopened selection whose value lives on a page the
+reader has not loaded yet stays eligible, and no `invalidValue` or `invalidOption` blocker appears
+for it until the domain completes. Loaded items answer for themselves either way: an item a partial
+page carries with `available: false` still answers availability (`RULES-7.1.5`), and late-bound
+type diagnostics still check every loaded item. The comparison is `sameWireValue`, never `===`, so
+an integer code and its text spelling are two options and a `timeslot` compares by its four
+members; an authored `null` is always eligible. The selected value is not replaced: the record
+keeps what was chosen, and the host decides whether to clear it. A
 `field` source's domain is the other field's **delivered** recorded array, so its eligibility follows
 `options`-style reasoning with no loader involved: a declarer on a row reads its same-row sibling, and
 any other declarer reads the source field's own value. A source the access answer withholds (`masked`,
