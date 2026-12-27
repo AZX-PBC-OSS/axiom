@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.28](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.27...v0.0.28) (2026-12-27)
+
+
+### Fixed
+
+* **runtime,react,web,native:** treat partial option domains as incomplete evidence ([724c627](https://github.com/AZX-PBC-OSS/axiom/commit/724c6270430151af0e698975f69bfbde214f3271))
+
 ## [0.0.27](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.26...v0.0.27) (2026-12-26)
 
 
