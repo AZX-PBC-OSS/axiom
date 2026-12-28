@@ -1636,7 +1636,7 @@ function SubmitPanel({
       onBlur={scheduleAutosave}
       onSubmit={(event) => {
         event.preventDefault();
-        if (submitted) return;
+        if (submitted || pendingSignatures > 0) return;
         onReport(undefined);
         setSubmissionError(undefined);
         void form

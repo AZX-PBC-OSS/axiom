@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { establishDemoPrincipal, openBearerSession } from '../demo-session';
+import { stalledBodyResponse } from './response';
 
 /**
  * The page holds no identity between requests.
@@ -90,4 +91,29 @@ describe('the demo session', () => {
     expect(requestSignals).toHaveLength(1);
     expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
   });
+
+  it.each([
+    ['establishDemoPrincipal', () => establishDemoPrincipal('default', '/api')],
+    ['openBearerSession', () => openBearerSession('default', '/api')],
+  ])(
+    'propagates the deadline abort when %s stalls while reading the response body',
+    async (_name, issue) => {
+      const requestSignals: (AbortSignal | undefined)[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>((_input: RequestInfo | URL, init?: RequestInit) => {
+          const signal = init?.signal ?? undefined;
+          requestSignals.push(signal);
+          return Promise.resolve(stalledBodyResponse(signal));
+        }),
+      );
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+      await expect(issue()).rejects.toThrow(/aborted|timeout/iu);
+      expect(requestSignals).toHaveLength(1);
+      expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
+      expect(requestSignals[0]?.aborted).toBe(true);
+    },
+  );
 });

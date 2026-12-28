@@ -1,4 +1,8 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openQueueBackend } from '../idb';
+import { CLAIM_LEASE_MS } from '../queue';
+import { stalledBodyResponse } from '../../__tests__/response';
 import { sendQueuedSubmission } from '../sender';
 import { QUEUED_SUBMISSION_VERSION } from '../types';
 import type { QueuedSubmission } from '../types';
@@ -78,8 +82,39 @@ const session = (principal: string): Response =>
     headers: { 'content-type': 'application/json' },
   });
 
+function delayedResponse(
+  delayMs: number,
+  signal: AbortSignal | undefined,
+  build: () => Response,
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const abort = (): void => {
+      clearTimeout(timer);
+      reject(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new DOMException('the request was aborted', 'AbortError'),
+      );
+    };
+    if (signal?.aborted) {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException('the request was aborted', 'AbortError'),
+      );
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve(build());
+    }, delayMs);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('flushing a queued record', () => {
@@ -176,5 +211,236 @@ describe('flushing a queued record', () => {
     );
     const outcome = await sendQueuedSubmission('/api', entry());
     expect(outcome.kind).toBe('retry');
+  });
+
+  it('keeps a completed malformed queue answer terminal instead of retrying it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input) => {
+        if (inputUrl(input).endsWith('/session')) return Promise.resolve(session('default'));
+        return Promise.resolve(new Response('not json'));
+      }),
+    );
+
+    const outcome = await sendQueuedSubmission('/api', entry({ signatureFieldId: null }));
+    expect(outcome).toEqual({
+      kind: 'refused',
+      reason: 'The server answered without a sealed report.',
+      detail: { status: 200 },
+    });
+  });
+
+  it('retries when the queue response body fails before JSON completes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input) => {
+        if (inputUrl(input).endsWith('/session')) return Promise.resolve(session('default'));
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.error(new TypeError('connection reset'));
+          },
+        });
+        return Promise.resolve(new Response(body));
+      }),
+    );
+
+    const outcome = await sendQueuedSubmission('/api', entry({ signatureFieldId: null }));
+    expect(outcome).toEqual({
+      kind: 'retry',
+      reason: 'The submission did not reach the server. It will be retried.',
+    });
+  });
+
+  it('retries when the deadline aborts a stalled signer response body', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input, init) => {
+        const url = inputUrl(input);
+        seen.push(url);
+        if (url.endsWith('/session')) return Promise.resolve(session('default'));
+        return Promise.resolve(stalledBodyResponse(init?.signal ?? undefined));
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    const outcome = await sendQueuedSubmission('/api', entry());
+    expect(outcome.kind).toBe('retry');
+    expect(seen).toEqual(['/api/session', '/api/fixtures/request-info/signature']);
+  });
+
+  it('retries when the deadline aborts a stalled queue submission response body', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input, init) => {
+        const url = inputUrl(input);
+        seen.push(url);
+        if (url.endsWith('/session')) return Promise.resolve(session('default'));
+        return Promise.resolve(stalledBodyResponse(init?.signal ?? undefined));
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    const outcome = await sendQueuedSubmission('/api', entry({ signatureFieldId: null }));
+    expect(outcome.kind).toBe('retry');
+    expect(seen).toEqual(['/api/session', '/api/queue/submissions']);
+  });
+
+  it.each([
+    { name: 'signer', endpoint: '/signature', build: () => entry() },
+    {
+      name: 'queue',
+      endpoint: '/queue/submissions',
+      build: () => entry({ signatureFieldId: null }),
+    },
+  ])(
+    'keeps a $name refusal terminal when its refusal body stalls past the deadline',
+    async ({ endpoint, build }) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockImplementation((input, init) => {
+          const url = inputUrl(input);
+          if (url.endsWith('/session')) return Promise.resolve(session('default'));
+          if (url.endsWith(endpoint)) {
+            return Promise.resolve(stalledBodyResponse(init?.signal ?? undefined, 403));
+          }
+          return Promise.resolve(new Response('{}', { status: 404 }));
+        }),
+      );
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+      const outcome = await sendQueuedSubmission('/api', build());
+      expect(outcome).toEqual({
+        kind: 'refused',
+        reason: 'The server refused this submission. One of the answers was not accepted.',
+        detail: { status: 403 },
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: 'signer',
+      endpoint: '/signature',
+      build: () => entry(),
+      reason: 'The signer is busy or unavailable. The submission will be retried.',
+    },
+    {
+      name: 'queue',
+      endpoint: '/queue/submissions',
+      build: () => entry({ signatureFieldId: null }),
+      reason: 'The server is busy or unavailable. The submission will be retried.',
+    },
+  ])(
+    'releases an unread retriable response body when the $name answers 503',
+    async ({ endpoint, build, reason }) => {
+      const cancelled = Promise.withResolvers<void>();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockImplementation((input) => {
+          const url = inputUrl(input);
+          if (url.endsWith('/session')) return Promise.resolve(session('default'));
+          if (url.endsWith(endpoint)) {
+            const body = new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('{}'));
+              },
+              cancel() {
+                cancelled.resolve();
+              },
+            });
+            return Promise.resolve(new Response(body, { status: 503 }));
+          }
+          return Promise.resolve(new Response('{}', { status: 404 }));
+        }),
+      );
+
+      const outcome = await sendQueuedSubmission('/api', build());
+      expect(outcome).toEqual({ kind: 'retry', reason });
+      await cancelled.promise;
+    },
+  );
+
+  it('does not let another claimant reclaim a slow sequential flush while it is still working', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      vi.setSystemTime(new Date('2026-09-12T10:00:00.000Z'));
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      const backend = await openQueueBackend();
+      if (backend === undefined) throw new Error('the test queue backend did not open');
+
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => {
+          controller.abort(
+            new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+          );
+        }, ms);
+        return controller.signal;
+      });
+
+      const stepDelayMs = 14_000;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockImplementation((input, init) => {
+          const url = inputUrl(input);
+          const signal = init?.signal ?? undefined;
+          if (url.endsWith('/session')) {
+            return delayedResponse(stepDelayMs, signal, () => session('default'));
+          }
+          if (url.endsWith('/signature')) {
+            return delayedResponse(
+              stepDelayMs,
+              signal,
+              () => new Response(JSON.stringify({ signature })),
+            );
+          }
+          return delayedResponse(
+            stepDelayMs,
+            signal,
+            () => new Response(JSON.stringify({ report })),
+          );
+        }),
+      );
+
+      await backend.enqueue(entry());
+      const claimed = await backend.claimNext({
+        token: 'claim-1',
+        now: new Date().toISOString(),
+        leaseMs: CLAIM_LEASE_MS,
+      });
+      if (claimed === undefined) throw new Error('the initial claim did not succeed');
+
+      let settled = false;
+      const flushing = sendQueuedSubmission('/api', claimed).finally(() => {
+        settled = true;
+      });
+
+      let reclaimedAtMs: number | undefined;
+      for (let elapsed = 0; elapsed < 60_000 && !settled; elapsed += 1_000) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        if (settled) break;
+        const stolen = await backend.claimNext({
+          token: 'claim-2',
+          now: new Date().toISOString(),
+          leaseMs: CLAIM_LEASE_MS,
+        });
+        if (stolen !== undefined) {
+          reclaimedAtMs = elapsed + 1_000;
+          break;
+        }
+      }
+
+      await vi.runAllTimersAsync();
+      await flushing;
+      expect(reclaimedAtMs).toBeUndefined();
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

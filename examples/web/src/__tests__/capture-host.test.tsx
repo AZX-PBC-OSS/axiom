@@ -142,6 +142,27 @@ describe('the demo media store', () => {
       storeCapturedMedia(capturedEvidence(), new AbortController().signal),
     ).rejects.toThrow(/did not confirm evidence\.png/u);
   });
+
+  it('releases an unread response body when the media store answers an HTTP error', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{}'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status: 503 }))),
+    );
+
+    await expect(
+      storeCapturedMedia(capturedEvidence(), new AbortController().signal),
+    ).rejects.toThrow('the media store answered 503');
+    expect(cancelled).toBe(true);
+  });
 });
 
 /** One page wired to trigger media, signature, or barcode captures with an explicit signal. */

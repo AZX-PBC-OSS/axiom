@@ -17,7 +17,12 @@ import type {
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { establishDemoPrincipal } from './demo-session';
 import { chromeFor } from './host-copy';
-import { requestDeadline } from './request-deadline';
+import {
+  discardResponseBody,
+  readJsonBody,
+  readRefusalBody,
+  requestDeadline,
+} from './request-deadline';
 
 /**
  * The served client's half of the boundary: what the server says, and nothing it does not.
@@ -166,22 +171,33 @@ async function establish(principal: string | undefined): Promise<void> {
 /** Whether this origin serves the fixture API, and the record it serves for one fixture. */
 export async function loadServedRecord(name: string, principal?: string): Promise<ServedLoad> {
   if (servedApiBase() === undefined) return { kind: 'offline' };
-  let response: Response;
   try {
     await establish(principal);
-    response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}`), {
-      headers: { accept: 'application/json' },
-      signal: requestDeadline(),
-    });
   } catch {
     // The shell's marker says an API owns this record. Falling back to the bundled record here
     // would let a served page answer for itself when that API is unavailable.
     return { kind: 'failed', detail: 'the server could not be reached' };
   }
+  const signal = requestDeadline();
+  let response: Response;
+  try {
+    response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}`), {
+      headers: { accept: 'application/json' },
+      signal,
+    });
+  } catch {
+    return { kind: 'failed', detail: 'the server could not be reached' };
+  }
   if (!response.ok) {
+    discardResponseBody(response);
     return { kind: 'failed', detail: `the server answered ${String(response.status)}` };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, signal);
+  } catch {
+    return { kind: 'failed', detail: 'the server could not be reached' };
+  }
   if (!isRecord(body) || !isRecord(body['values'])) {
     return { kind: 'failed', detail: 'the server sent no record' };
   }
@@ -211,19 +227,33 @@ export async function submitServed(
   values: Readonly<Record<string, unknown>>,
   principal?: string,
 ): Promise<SubmitOutcome> {
-  let response: Response;
   try {
     await establish(principal);
+  } catch {
+    return { kind: 'failed', detail: 'the submission did not reach the server' };
+  }
+  const signal = requestDeadline();
+  let response: Response;
+  try {
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/submissions`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ values }),
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return { kind: 'failed', detail: 'the submission did not reach the server' };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  let body: unknown;
+  if (response.ok) {
+    try {
+      body = await readJsonBody(response, signal);
+    } catch {
+      return { kind: 'failed', detail: 'the submission did not reach the server' };
+    }
+  } else {
+    body = await readRefusalBody(response, signal);
+  }
   if (response.ok && isRecord(body) && typeof body['report'] === 'string') {
     const record = recordSummaryOf(body['record']);
     return {
@@ -264,11 +294,16 @@ export async function captureServedSignature(
   signal?: AbortSignal,
 ): Promise<SignatureCapture> {
   const chrome = chromeFor(locale);
-  let response: Response;
+  if (signal?.aborted) return { kind: 'failed', detail: chrome.signatureUnreachable };
   try {
     await establish(principal);
-    const deadline =
-      signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
+  } catch {
+    return { kind: 'failed', detail: chrome.signatureUnreachable };
+  }
+  const deadline =
+    signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
+  let response: Response;
+  try {
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/signature`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -281,8 +316,8 @@ export async function captureServedSignature(
   } catch {
     return { kind: 'failed', detail: chrome.signatureUnreachable };
   }
-  const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
+    discardResponseBody(response);
     if (response.status >= 500 || response.status === 408 || response.status === 429) {
       return { kind: 'failed', detail: chrome.signatureUnavailable };
     }
@@ -290,6 +325,12 @@ export async function captureServedSignature(
       return { kind: 'failed', detail: chrome.signatureNotAllowed };
     }
     return { kind: 'failed', detail: chrome.signatureRefused };
+  }
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, deadline);
+  } catch {
+    return { kind: 'failed', detail: chrome.signatureUnreachable };
   }
   if (!isRecord(body) || !isRecord(body['signature'])) {
     return { kind: 'failed', detail: chrome.signatureMissing };
@@ -340,22 +381,29 @@ function recordSummaryOf(value: unknown): RecordSummary | undefined {
  */
 export async function loadPrincipals(): Promise<PrincipalsLoad> {
   if (servedApiBase() === undefined) return { kind: 'static' };
+  const signal = requestDeadline();
   let response: Response;
   try {
     response = await fetch(apiPath('/principals'), {
       headers: { accept: 'application/json' },
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return { kind: 'failed', detail: 'The principal list could not be reached' };
   }
   if (!response.ok) {
+    discardResponseBody(response);
     return {
       kind: 'failed',
       detail: `The server answered ${String(response.status)} for the principal list`,
     };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, signal);
+  } catch {
+    return { kind: 'failed', detail: 'The principal list could not be reached' };
+  }
   const principals = isRecord(body) ? body['principals'] : undefined;
   if (!Array.isArray(principals)) {
     return { kind: 'failed', detail: 'The server sent no principal list' };
@@ -383,22 +431,29 @@ export async function loadRecords(principal?: string): Promise<RecordsLoad> {
   } catch {
     return { kind: 'failed', detail: 'The demo session was refused' };
   }
+  const signal = requestDeadline();
   let response: Response;
   try {
     response = await fetch(apiPath('/records'), {
       headers: { accept: 'application/json' },
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return { kind: 'failed', detail: 'The record list could not be reached' };
   }
   if (!response.ok) {
+    discardResponseBody(response);
     return {
       kind: 'failed',
       detail: `The server answered ${String(response.status)} for the record list`,
     };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, signal);
+  } catch {
+    return { kind: 'failed', detail: 'The record list could not be reached' };
+  }
   const records = isRecord(body) ? body['records'] : undefined;
   if (!Array.isArray(records)) {
     return { kind: 'failed', detail: 'The server sent no record list' };
@@ -420,18 +475,31 @@ export async function loadRecord(
   principal?: string,
 ): Promise<RecordDetail | undefined> {
   if (servedApiBase() === undefined) return undefined;
-  let response: Response;
   try {
     await establish(principal);
+  } catch {
+    return undefined;
+  }
+  const signal = requestDeadline();
+  let response: Response;
+  try {
     response = await fetch(apiPath(`/records/${encodeURIComponent(id)}`), {
       headers: { accept: 'application/json' },
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return undefined;
   }
-  if (!response.ok) return undefined;
-  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    discardResponseBody(response);
+    return undefined;
+  }
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, signal);
+  } catch {
+    return undefined;
+  }
   const record = isRecord(body) ? body['record'] : undefined;
   const summary = recordSummaryOf(record);
   if (summary === undefined || !isRecord(record) || typeof record['report'] !== 'string') {
@@ -446,18 +514,31 @@ export async function loadAccessMatrix(
   principal?: string,
 ): Promise<AccessMatrix | undefined> {
   if (servedApiBase() === undefined) return undefined;
-  let response: Response;
   try {
     await establish(principal);
+  } catch {
+    return undefined;
+  }
+  const signal = requestDeadline();
+  let response: Response;
+  try {
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/access`), {
       headers: { accept: 'application/json' },
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return undefined;
   }
-  if (!response.ok) return undefined;
-  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    discardResponseBody(response);
+    return undefined;
+  }
+  let body: unknown;
+  try {
+    body = await readJsonBody(response, signal);
+  } catch {
+    return undefined;
+  }
   if (!isRecord(body) || !isRecord(body['projection'])) return undefined;
   const projection = body['projection'];
   if (!isRecord(projection['values'])) return undefined;
@@ -509,19 +590,33 @@ export async function reportServed(
   values: Readonly<Record<string, unknown>>,
   principal?: string,
 ): Promise<SubmitOutcome> {
-  let response: Response;
   try {
     await establish(principal);
+  } catch {
+    return { kind: 'failed', detail: 'the report request did not reach the server' };
+  }
+  const signal = requestDeadline();
+  let response: Response;
+  try {
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/report`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ values }),
-      signal: requestDeadline(),
+      signal,
     });
   } catch {
     return { kind: 'failed', detail: 'the report request did not reach the server' };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  let body: unknown;
+  if (response.ok) {
+    try {
+      body = await readJsonBody(response, signal);
+    } catch {
+      return { kind: 'failed', detail: 'the report request did not reach the server' };
+    }
+  } else {
+    body = await readRefusalBody(response, signal);
+  }
   if (response.ok && isRecord(body) && typeof body['report'] === 'string') {
     return { kind: 'accepted', report: body['report'] };
   }
@@ -571,7 +666,10 @@ export function servedOptionLoader(
           headers: { accept: 'application/json' },
         },
       );
-      if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
+      if (!response.ok) {
+        discardResponseBody(response);
+        throw new Error(`the option source answered ${String(response.status)}`);
+      }
       const body: unknown = await response.json();
       const items = isRecord(body) ? body['items'] : undefined;
       if (!Array.isArray(items)) throw new Error('the option source sent no items list');

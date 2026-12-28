@@ -17,7 +17,7 @@
  * deadline, so a server that never answers rejects instead of holding the caller forever.
  */
 
-import { requestDeadline } from './request-deadline';
+import { discardResponseBody, readJsonBody, requestDeadline } from './request-deadline';
 
 /** The principal one request will act as, carried by a session the server resolves. */
 export interface DemoSession {
@@ -36,16 +36,18 @@ async function issue(
   mode: 'cookie' | 'bearer',
 ): Promise<Readonly<Record<string, unknown>>> {
   const wanted = principal ?? 'default';
+  const signal = requestDeadline();
   const response = await fetch(`${baseOf(apiBase)}/session`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ principal: wanted, mode }),
-    signal: requestDeadline(),
+    signal,
   });
   if (!response.ok) {
+    discardResponseBody(response);
     throw new Error(`the demo session was refused (${String(response.status)})`);
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  const body: unknown = await readJsonBody(response, signal);
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new Error('the demo session answered no object');
   }

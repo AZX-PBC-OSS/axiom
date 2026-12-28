@@ -155,6 +155,25 @@ describe('the served option boundary', () => {
     expect(releaseCount()).toBe(1);
   });
 
+  it('releases an unread response body when the option source answers an HTTP error', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{}'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status: 503 }))),
+    );
+
+    await expect(loader()(request(createCancellationPort().begin()))).rejects.toThrow('503');
+    expect(cancelled).toBe(true);
+  });
+
   it('aborts a stalled option source at the request deadline and releases its listener', async () => {
     const { signal, releaseCount } = trackedSignal();
     let requestSignal: AbortSignal | undefined;
