@@ -124,6 +124,63 @@ test.describe('home-inspection', () => {
     expect(JSON.parse(stored.record.report)).toEqual(sealed);
   });
 
+  test('sign waits for the signer request and record write before resolving', async ({ page }) => {
+    await openFixture(page, 'home-inspection');
+    await goToStep(page, 'Measures');
+    await input(page, 'f_baseline').fill('50');
+    await input(page, 'f_baseline').blur();
+    await goToLastStep(page);
+
+    // The seed record already carries a signature, so the binding says Signed before the journey
+    // presses Sign. Waiting on that text alone would return while the new capture is still in
+    // flight, which is the race this test holds open.
+    await expect(control(page, 'f_signature')).toContainText('Signed');
+
+    let signal = (): void => {
+      throw new Error('the route was not armed');
+    };
+    let release = (): void => {
+      throw new Error('the route was not armed');
+    };
+    const signerHit = new Promise<void>((resolve) => {
+      signal = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/fixtures/home-inspection/signature', async (route) => {
+      signal();
+      await gate;
+      await route.continue();
+    });
+
+    let settled = false;
+    const signing = sign(page).then(() => {
+      settled = true;
+    });
+    try {
+      await signerHit;
+
+      const trigger = control(page, 'f_signature').getByRole('button', { name: /^Sign /u });
+      await expect(trigger).toBeDisabled();
+      await expect(trigger).toHaveAttribute('aria-busy', 'true');
+      await expect(control(page, 'f_signature')).toContainText('Signed');
+      // The signer response is held, so a correct helper must still be waiting. Locator protocol
+      // roundtrips flush any pending continuation before the promise state is read.
+      for (let roundtrip = 0; roundtrip < 50; roundtrip += 1) {
+        await page.locator('[data-render-tree]').getAttribute('data-render-tree');
+      }
+      expect(settled).toBe(false);
+    } finally {
+      release();
+    }
+    await signing;
+
+    await submit(page);
+    const sealed = await report(page);
+    expect(sealed['status']).toBe('PASS');
+  });
+
   test('does not offer a write to a value a rule owns', async ({ page }) => {
     await openFixture(page, 'home-inspection');
     await goToStep(page, 'Safety checks');

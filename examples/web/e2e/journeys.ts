@@ -178,10 +178,23 @@ export async function captureSignature(page: Page, fieldId = 'f_signature'): Pro
   await expect(dialog).toHaveCount(0);
 }
 
-/** Signs one field through the capture panel and waits for the record to carry it. */
+/**
+ * Signs one field through the capture panel and waits for the new signature to be committed.
+ *
+ * The panel closes once the image is stored, before the signer request runs and before the
+ * signature is written into the record. A seeded record already paints "Signed", so waiting on
+ * that text alone would let a submission race the pending capture. The renderer keeps the Sign
+ * trigger disabled and busy until the signer request and the record write settle, so waiting for
+ * the trigger to become enabled and checking for a refusal proves the new signature landed.
+ */
 export async function sign(page: Page, fieldId = 'f_signature'): Promise<void> {
   await captureSignature(page, fieldId);
-  await expect(control(page, fieldId)).toContainText('Signed');
+  const binding = control(page, fieldId);
+  const trigger = binding.getByRole('button', { name: /^Sign /u });
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).not.toHaveAttribute('aria-busy', 'true');
+  await expect(binding.getByRole('alert')).toHaveCount(0);
+  await expect(binding).toContainText('Signed');
 }
 
 /** The identities of every row one repeating record paints, in order. */
