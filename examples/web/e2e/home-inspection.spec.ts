@@ -10,6 +10,7 @@ import {
   report,
   sign,
   submit,
+  submitControl,
 } from './journeys.js';
 
 /** How many records this process holds for one fixture and the session's principal. */
@@ -165,6 +166,18 @@ test.describe('home-inspection', () => {
       await expect(trigger).toBeDisabled();
       await expect(trigger).toHaveAttribute('aria-busy', 'true');
       await expect(control(page, 'f_signature')).toContainText('Signed');
+
+      // The signature is not committed until the signer request and the record write settle,
+      // so Submit is disabled, busy, and described by the signature sentence rather than the
+      // issue count while the route is held.
+      const submitButton = submitControl(page);
+      await expect(submitButton).toBeDisabled();
+      await expect(submitButton).toHaveAttribute('aria-busy', 'true');
+      await expect(submitButton).toHaveAttribute('aria-describedby', 'step-submit-reason');
+      const reason = page.locator('#step-submit-reason');
+      await expect(reason).toContainText('signature');
+      await expect(reason).not.toContainText('issue');
+
       // The signer response is held, so a correct helper must still be waiting. Locator protocol
       // roundtrips flush any pending continuation before the promise state is read.
       for (let roundtrip = 0; roundtrip < 50; roundtrip += 1) {
@@ -176,6 +189,8 @@ test.describe('home-inspection', () => {
     }
     await signing;
 
+    await expect(submitControl(page)).toBeEnabled();
+    await expect(submitControl(page)).not.toHaveAttribute('aria-busy', 'true');
     await submit(page);
     const sealed = await report(page);
     expect(sealed['status']).toBe('PASS');

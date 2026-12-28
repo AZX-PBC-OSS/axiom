@@ -4,8 +4,18 @@ import { FIXTURES, readArtifact, readVector } from '@azx-pbc/example-shared/fixt
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { chromeFor } from '../host-copy';
-import { loadPrincipals, loadRecords } from '../served';
+import {
+  captureServedSignature,
+  loadAccessMatrix,
+  loadPrincipals,
+  loadRecord,
+  loadRecords,
+  loadServedRecord,
+  reportServed,
+  submitServed,
+} from '../served';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
+import { stalledBodyResponse } from './response';
 import { markServed, servedSignup } from './served-api';
 
 /**
@@ -19,6 +29,7 @@ import { markServed, servedSignup } from './served-api';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState();
 });
@@ -81,67 +92,221 @@ function stubApi(answers: Answers): void {
   );
 }
 
+/** A transport that answers the demo session and holds every other answer until aborted. */
+function stallingFetch(requestSignals: (AbortSignal | undefined)[]): ReturnType<typeof vi.fn> {
+  return vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init?.signal ?? undefined;
+    requestSignals.push(signal);
+    if (requestUrl(input).endsWith('/session')) {
+      return Promise.resolve(new Response(JSON.stringify({ principal: 'default' })));
+    }
+    return new Promise<Response>((_resolve, reject) => {
+      if (signal === undefined) return;
+      if (signal.aborted) {
+        reject(new DOMException('the request was aborted', 'AbortError'));
+        return;
+      }
+      signal.addEventListener(
+        'abort',
+        () => reject(new DOMException('the request was aborted', 'AbortError')),
+        { once: true },
+      );
+    });
+  });
+}
+
+/** A transport that answers the demo session and stalls every other response body until aborted. */
+function stallingBodyFetch(requestSignals: (AbortSignal | undefined)[]): ReturnType<typeof vi.fn> {
+  return vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init?.signal ?? undefined;
+    requestSignals.push(signal);
+    if (requestUrl(input).endsWith('/session')) {
+      return Promise.resolve(new Response(JSON.stringify({ principal: 'default' })));
+    }
+    return Promise.resolve(stalledBodyResponse(signal));
+  });
+}
+
+/** Reaches the same deadline branch through a short platform timer. */
+function shortDeadline(): void {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+}
+
+describe('a served request that stalls', () => {
+  const cases: readonly {
+    readonly name: string;
+    readonly run: () => Promise<unknown>;
+    readonly expected: unknown;
+  }[] = [
+    {
+      name: 'a served record load',
+      run: () => loadServedRecord('signup', 'default'),
+      expected: { kind: 'failed', detail: 'the server could not be reached' },
+    },
+    {
+      name: 'a submission',
+      run: () => submitServed('signup', {}, 'default'),
+      expected: { kind: 'failed', detail: 'the submission did not reach the server' },
+    },
+    {
+      name: 'a signature capture',
+      run: () => captureServedSignature('signup', {}, 'default'),
+      expected: { kind: 'failed', detail: chromeFor('en').signatureUnreachable },
+    },
+    {
+      name: 'a principal list load',
+      run: () => loadPrincipals(),
+      expected: { kind: 'failed', detail: 'The principal list could not be reached' },
+    },
+    {
+      name: 'a record list load',
+      run: () => loadRecords('default'),
+      expected: { kind: 'failed', detail: 'The record list could not be reached' },
+    },
+    {
+      name: 'a record detail load',
+      run: () => loadRecord('rec-1', 'default'),
+      expected: undefined,
+    },
+    {
+      name: 'an access matrix load',
+      run: () => loadAccessMatrix('signup', 'default'),
+      expected: undefined,
+    },
+    {
+      name: 'a report request',
+      run: () => reportServed('signup', {}, 'default'),
+      expected: { kind: 'failed', detail: 'the report request did not reach the server' },
+    },
+  ];
+
+  it.each(cases)(
+    '$name settles through its existing outcome when the deadline passes',
+    async ({ run, expected }) => {
+      markServed();
+      const requestSignals: (AbortSignal | undefined)[] = [];
+      vi.stubGlobal('fetch', stallingFetch(requestSignals));
+      shortDeadline();
+
+      await expect(run()).resolves.toEqual(expected);
+      expect(requestSignals.length).toBeGreaterThan(0);
+      for (const signal of requestSignals) expect(signal).toBeInstanceOf(AbortSignal);
+    },
+  );
+
+  it.each(cases)(
+    '$name reports transport failure when the deadline aborts a stalled response body',
+    async ({ run, expected }) => {
+      markServed();
+      const requestSignals: (AbortSignal | undefined)[] = [];
+      vi.stubGlobal('fetch', stallingBodyFetch(requestSignals));
+      shortDeadline();
+
+      await expect(run()).resolves.toEqual(expected);
+      expect(requestSignals.length).toBeGreaterThan(0);
+      for (const signal of requestSignals) expect(signal).toBeInstanceOf(AbortSignal);
+    },
+  );
+
+  it('gives each request its own fifteen second deadline signal', async () => {
+    markServed();
+    const requestSignals: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_input: RequestInfo | URL, init?: RequestInit) => {
+        requestSignals.push(init?.signal ?? undefined);
+        return Promise.resolve(new Response(JSON.stringify({ principals: [] })));
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((milliseconds) => realTimeout(milliseconds));
+
+    await loadPrincipals();
+    await loadPrincipals();
+
+    expect(timeout.mock.calls).toEqual([[15_000], [15_000]]);
+    expect(requestSignals).toHaveLength(2);
+    expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(requestSignals[1]).toBeInstanceOf(AbortSignal);
+    expect(requestSignals[0]).not.toBe(requestSignals[1]);
+  });
+});
+
 describe('server-owned list failures', () => {
   const cases: readonly {
     readonly name: string;
     readonly load: () => Promise<{ readonly kind: string }>;
     readonly answer: () => Response | Promise<Response>;
     readonly session?: () => Response;
+    readonly expectedDetail: string;
   }[] = [
     {
       name: 'principal network failure',
       load: loadPrincipals,
       answer: () => Promise.reject(new Error('offline')),
+      expectedDetail: 'The principal list could not be reached',
     },
     {
       name: 'principal parse failure',
       load: loadPrincipals,
       answer: () => new Response('not json'),
+      expectedDetail: 'The server sent no principal list',
     },
     {
       name: 'invalid principal member',
       load: loadPrincipals,
       answer: () => new Response(JSON.stringify({ principals: ['default', 42] })),
+      expectedDetail: 'The server sent an invalid principal list',
     },
     {
       name: 'record network failure',
       load: () => loadRecords('default'),
       answer: () => Promise.reject(new Error('offline')),
+      expectedDetail: 'The record list could not be reached',
     },
     {
       name: 'record parse failure',
       load: () => loadRecords('default'),
       answer: () => new Response('not json'),
+      expectedDetail: 'The server sent no record list',
     },
     {
       name: 'invalid record member',
       load: () => loadRecords('default'),
       answer: () => new Response(JSON.stringify({ records: [{}] })),
+      expectedDetail: 'The server sent an invalid record list',
     },
     {
       name: 'record session refusal',
       load: () => loadRecords('default'),
       session: () => new Response(null, { status: 403 }),
       answer: () => new Response(JSON.stringify({ records: [] })),
+      expectedDetail: 'The demo session was refused',
     },
   ];
 
-  it.each(cases)('$name returns a failed outcome', async ({ load, answer, session }) => {
-    markServed();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
-        if (requestUrl(input).endsWith('/session')) {
-          return Promise.resolve(session?.() ?? new Response(JSON.stringify({ ok: true })));
-        }
-        return Promise.resolve(answer());
-      }),
-    );
+  it.each(cases)(
+    '$name returns its distinct failed outcome',
+    async ({ load, answer, session, expectedDetail }) => {
+      markServed();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+          if (requestUrl(input).endsWith('/session')) {
+            return Promise.resolve(session?.() ?? new Response(JSON.stringify({ ok: true })));
+          }
+          return Promise.resolve(answer());
+        }),
+      );
 
-    const outcome = await load();
+      const outcome = await load();
 
-    expect(outcome.kind).toBe('failed');
-  });
+      expect(outcome).toEqual({ kind: 'failed', detail: expectedDetail });
+    },
+  );
 });
 
 describe('a served record that cannot be loaded', () => {

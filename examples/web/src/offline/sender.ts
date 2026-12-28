@@ -1,4 +1,10 @@
 import { openBearerSession } from '../demo-session';
+import {
+  discardResponseBody,
+  readJsonBody,
+  readRefusalBody,
+  requestDeadline,
+} from '../request-deadline';
 import type { QueuedSubmission, RefusalDetail, SendOutcome } from './types';
 
 /**
@@ -81,11 +87,6 @@ export function queuePath(apiBase: string): string {
   return `${base}/queue/submissions`;
 }
 
-/** A request's own deadline; the queue's claim lease is longer than this on purpose. */
-function requestTimeout(): AbortSignal {
-  return AbortSignal.timeout(15_000);
-}
-
 type CaptureOutcome =
   | { readonly kind: 'captured'; readonly signature: Readonly<Record<string, unknown>> }
   | { readonly kind: 'retry'; readonly reason: string }
@@ -97,6 +98,7 @@ async function captureForSignature(
   authorization: string,
 ): Promise<CaptureOutcome> {
   const base = apiBase.endsWith('/') ? apiBase.slice(0, -1) : apiBase;
+  const signal = requestDeadline();
   let response: Response;
   try {
     response = await fetch(`${base}/fixtures/${encodeURIComponent(entry.fixture)}/signature`, {
@@ -107,28 +109,38 @@ async function captureForSignature(
         authorization,
       },
       body: JSON.stringify({ values: entry.values }),
-      signal: requestTimeout(),
+      signal,
     });
   } catch {
     return { kind: 'retry', reason: 'The signer did not answer. The submission will be retried.' };
   }
-  const body: unknown = await response.json().catch(() => undefined);
-  if (response.ok && isRecord(body) && isRecord(body['signature'])) {
-    return { kind: 'captured', signature: body['signature'] };
-  }
   if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    discardResponseBody(response);
     return {
       kind: 'retry',
       reason: 'The signer is busy or unavailable. The submission will be retried.',
     };
   }
   if (response.ok) {
+    let body: unknown;
+    try {
+      body = await readJsonBody(response, signal);
+    } catch {
+      return {
+        kind: 'retry',
+        reason: "The signer's response was interrupted. The submission will be retried.",
+      };
+    }
+    if (isRecord(body) && isRecord(body['signature'])) {
+      return { kind: 'captured', signature: body['signature'] };
+    }
     return {
       kind: 'refused',
       reason: 'The signer answered without a signature. The submission was not sent.',
       detail: { status: response.status },
     };
   }
+  const body = await readRefusalBody(response, signal);
   return { kind: 'refused', reason: refusalText(), detail: refusalDetailOf(response.status, body) };
 }
 
@@ -155,6 +167,7 @@ export async function sendQueuedSubmission(
     if (capture.kind !== 'captured') return capture;
     values = { ...values, [entry.signatureFieldId]: capture.signature };
   }
+  const signal = requestDeadline();
   let response: Response;
   try {
     response = await fetch(queuePath(apiBase), {
@@ -170,7 +183,7 @@ export async function sendQueuedSubmission(
         artifactVersion: entry.artifactVersion,
         values,
       }),
-      signal: requestTimeout(),
+      signal,
     });
   } catch {
     return {
@@ -178,6 +191,22 @@ export async function sendQueuedSubmission(
       reason: 'The submission did not reach the server. It will be retried.',
     };
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    discardResponseBody(response);
+    return outcomeFromResponse(response.status, undefined);
+  }
+  if (response.ok) {
+    let body: unknown;
+    try {
+      body = await readJsonBody(response, signal);
+    } catch {
+      return {
+        kind: 'retry',
+        reason: "The server's response was interrupted. It will be retried.",
+      };
+    }
+    return outcomeFromResponse(response.status, body);
+  }
+  const body = await readRefusalBody(response, signal);
   return outcomeFromResponse(response.status, body);
 }

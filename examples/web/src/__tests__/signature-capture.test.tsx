@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HostActionsContext } from '@azx-pbc/axiom-web';
 import { admitFixture } from '@azx-pbc/example-shared/fixtures';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
+import type { FixtureSource } from '@azx-pbc/example-shared/fixtures';
+import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   CompiledField,
@@ -16,6 +18,9 @@ import type {
 import { signatureCaptureWith, visitFields } from '../form-support';
 import { chromeFor } from '../host-copy';
 import { captureServedSignature } from '../served';
+import { Workspace } from '../workspace';
+import { clearHostState } from './open-fixture';
+import { markServed } from './served-api';
 
 /**
  * The host's sign action, where a browser can see it and where it can be refused.
@@ -26,9 +31,61 @@ import { captureServedSignature } from '../served';
  * which must reach the caller as a tagged answer rather than an exception.
  */
 
+const originalGetContext = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  'getContext',
+);
+const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+
+function restoreOwnProperty(
+  target: object,
+  key: PropertyKey,
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor === undefined) {
+    Reflect.deleteProperty(target, key);
+    return;
+  }
+  Object.defineProperty(target, key, descriptor);
+}
+
+function installCanvasStub(): void {
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value: () => ({
+      setTransform: () => undefined,
+      clearRect: () => undefined,
+      fillRect: () => undefined,
+      fillText: () => undefined,
+      drawImage: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      stroke: () => undefined,
+      closePath: () => undefined,
+      arc: () => undefined,
+      fill: () => undefined,
+      fillStyle: '',
+      strokeStyle: '',
+      font: '',
+      textAlign: 'start',
+      textBaseline: 'alphabetic',
+    }),
+  });
+  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+    configurable: true,
+    value: (callback: BlobCallback) => callback(new Blob(['signature'], { type: 'image/png' })),
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.querySelector('meta[name="axiom-api"]')?.remove();
+  clearHostState(['pending-signatures']);
+  restoreOwnProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  restoreOwnProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
 });
 
 const requestInfo = (): ReturnType<typeof admitFixture> => {
@@ -224,6 +281,90 @@ describe('the capture transport', () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(answer));
     const outcome = await captureServedSignature('request-info', { f_visit_rating: 5 });
     expect(outcome.kind).toBe('failed');
+  });
+
+  it('returns unreachable without sending a request when the caller signal is already aborted', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await captureServedSignature(
+      'request-info',
+      { f_visit_rating: 5 },
+      'default',
+      undefined,
+      'en',
+      controller.signal,
+    );
+
+    expect(outcome).toEqual({ kind: 'failed', detail: chromeFor('en').signatureUnreachable });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('releases an unread refusal body without waiting for it when the signer answers a status', async () => {
+    const cancelled = Promise.withResolvers<void>();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{}'));
+      },
+      cancel() {
+        cancelled.resolve();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status: 403 }))),
+    );
+
+    const outcome = await captureServedSignature('request-info', { f_visit_rating: 5 }, 'default');
+
+    expect(outcome).toEqual({ kind: 'failed', detail: chromeFor('en').signatureNotAllowed });
+    await cancelled.promise;
+  });
+
+  it.each([
+    ['without a caller signal', (): AbortSignal | undefined => undefined],
+    ['with a caller signal', (): AbortSignal | undefined => new AbortController().signal],
+  ])('bounds a stalled signer request %s at the request deadline', async (_name, callerSignal) => {
+    const requestSignals: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_input, init) => {
+        const signal = init?.signal ?? undefined;
+        requestSignals.push(signal);
+        return new Promise<Response>((_resolve, reject) => {
+          if (signal === undefined) return;
+          if (signal.aborted) {
+            reject(new DOMException('the signer request was aborted', 'AbortError'));
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('the signer request was aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+    const caller = callerSignal();
+
+    const outcome = await captureServedSignature(
+      'request-info',
+      { f_visit_rating: 5 },
+      'default',
+      undefined,
+      'en',
+      caller,
+    );
+
+    expect(outcome).toEqual({ kind: 'failed', detail: chromeFor('en').signatureUnreachable });
+    expect(requestSignals).toHaveLength(1);
+    expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(requestSignals[0]?.aborted).toBe(true);
+    expect(caller?.aborted ?? false).toBe(false);
   });
 
   it('sends the values and nothing else, and returns the signature', async () => {
@@ -601,8 +742,290 @@ describe('the capture transport', () => {
     }
 
     expect(await pending).toBeUndefined();
-    expect(requestSignal).toBe(controller.signal);
+    expect(requestSignal).toBeInstanceOf(AbortSignal);
     expect(aborted).toBe(true);
     expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+});
+
+const PENDING_SIGNATURE_ARTIFACT = {
+  schemaId: 's_pending_signatures',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [
+    {
+      fieldId: 'f_signature_a',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      labelKey: 'field.signature_a',
+    },
+    {
+      fieldId: 'f_signature_b',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      labelKey: 'field.signature_b',
+    },
+  ],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'form.title',
+      columns: 1,
+      children: [
+        { kind: 'field', fieldId: 'f_signature_a', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_signature_b', colSpan: 1 },
+      ],
+    },
+  ],
+} as const;
+
+const PENDING_SIGNATURE_SOURCE: FixtureSource = {
+  name: 'pending-signatures',
+  artifact: PENDING_SIGNATURE_ARTIFACT,
+  pin: {
+    name: 'pending-signatures',
+    artifactCanonicalSha256: canonicalHash(PENDING_SIGNATURE_ARTIFACT),
+    datasets: [],
+  },
+  vector: {
+    input: { values: {} },
+    env: { tier: 'client' },
+    expectedReport: {},
+  },
+  tables: undefined,
+};
+
+const CAPTURED_MEDIA = {
+  id: 'm_captured_sig',
+  sha256: 'a'.repeat(64),
+  mime: 'image/png',
+  byteSize: 512,
+  tags: [],
+  status: 'CAPTURED',
+};
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function servedPendingRecord(): Readonly<Record<string, unknown>> {
+  return {
+    values: {},
+    context: {},
+    env: { tier: 'client' },
+    overlay: {
+      accessVersion: 1,
+      defaultAccess: 'read_only',
+      rules: PENDING_SIGNATURE_ARTIFACT.fields.map((field) => ({
+        kind: 'exact',
+        match: field.fieldId,
+        access: 'read_write',
+      })),
+    },
+    redacted: [],
+    withheld: [],
+  };
+}
+
+function workspaceFetch(
+  signer: (call: number, init?: RequestInit) => Promise<Response>,
+): typeof fetch {
+  const record = servedPendingRecord();
+  let signerCalls = 0;
+  return vi.fn<typeof fetch>((input, init) => {
+    const url = requestUrl(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(new Response(JSON.stringify({ principal: 'default' })));
+    }
+    if (url.endsWith('/principals')) {
+      return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
+    }
+    if (url.endsWith('/media')) {
+      return Promise.resolve(new Response(JSON.stringify({ media: CAPTURED_MEDIA })));
+    }
+    if (url.endsWith('/fixtures/pending-signatures/signature')) {
+      signerCalls += 1;
+      return signer(signerCalls, init);
+    }
+    if (url.endsWith('/fixtures/pending-signatures')) {
+      return Promise.resolve(new Response(JSON.stringify(record)));
+    }
+    return Promise.resolve(new Response(null, { status: 404 }));
+  });
+}
+
+function mountWorkspace(): void {
+  markServed();
+  installCanvasStub();
+  render(
+    <Workspace
+      source={PENDING_SIGNATURE_SOURCE}
+      initialTab="form"
+      principal={undefined}
+      fixtureNames={['pending-signatures']}
+      theme={{ scheme: 'light', density: 'comfortable' }}
+      onTheme={() => {}}
+      width="measure"
+      onWidth={() => {}}
+      onBack={() => {}}
+      onSwitchFixture={() => {}}
+    />,
+  );
+}
+
+function submitButton(): HTMLElement {
+  return screen.getByRole('button', { name: 'Submit' });
+}
+
+async function expectSubmitEnabled(): Promise<void> {
+  await waitFor(() => expect(submitButton().hasAttribute('disabled')).toBe(false));
+  expect(submitButton().getAttribute('aria-busy')).toBeNull();
+  expect(submitButton().getAttribute('aria-describedby')).toBeNull();
+}
+
+function expectSubmitPending(): void {
+  expect(submitButton().hasAttribute('disabled')).toBe(true);
+  expect(submitButton().getAttribute('aria-busy')).toBe('true');
+  expect(submitButton().getAttribute('aria-describedby')).toBe('step-submit-reason');
+}
+
+async function openSignatureDialog(labelKey: string): Promise<HTMLElement> {
+  fireEvent.click(screen.getByRole('button', { name: `Sign ${labelKey}` }));
+  return screen.findByRole('dialog');
+}
+
+async function typeAndUseSignature(labelKey: string): Promise<void> {
+  const dialog = await openSignatureDialog(labelKey);
+  fireEvent.click(within(dialog).getByRole('radio', { name: 'Type your name' }));
+  fireEvent.change(within(dialog).getByLabelText('Type your full name'), {
+    target: { value: 'Alex Morgan' },
+  });
+  await waitFor(() =>
+    expect(within(dialog).getByRole('status').textContent).toBe('Signature drawn.'),
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Use this signature' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+describe('SubmitPanel pending-signature gating', () => {
+  it('ignores a form submission while a signature capture is pending', async () => {
+    const signer = Promise.withResolvers<Response>();
+    const transport = workspaceFetch(() => signer.promise);
+    let sessionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/session')) sessionRequests += 1;
+        return transport(input, init);
+      }),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    await typeAndUseSignature('field.signature_a');
+    await waitFor(() => expectSubmitPending());
+    const form = submitButton().closest('form');
+    if (form === null) throw new Error('the workspace did not render a form');
+    const beforeSubmit = sessionRequests;
+
+    // Implicit keyboard submission reaches this same event without clicking the disabled button.
+    // A served submission starts by opening its session, so that outbound request must not begin.
+    fireEvent.submit(form);
+    try {
+      expect(sessionRequests).toBe(beforeSubmit);
+    } finally {
+      signer.resolve(new Response(null, { status: 503 }));
+    }
+    await expectSubmitEnabled();
+  });
+
+  it('re-enables Submit and shows the signer failure when a signature capture fails', async () => {
+    const signer = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(() => signer.promise),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    await typeAndUseSignature('field.signature_a');
+    await waitFor(() => expectSubmitPending());
+
+    signer.resolve(new Response(null, { status: 503 }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(chromeFor('en').signatureUnavailable);
+    await expectSubmitEnabled();
+  });
+
+  it('re-enables Submit without an alert when the reader cancels a pending capture', async () => {
+    let signatureRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(() => {
+        signatureRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      }),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    const dialog = await openSignatureDialog('field.signature_a');
+    expectSubmitPending();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await expectSubmitEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(signatureRequests).toBe(0);
+  });
+
+  it('keeps Submit disabled until the last of two overlapping captures settles', async () => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const firstHit = Promise.withResolvers<void>();
+    const secondHit = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch((call) => {
+        if (call === 1) {
+          firstHit.resolve();
+          return first.promise;
+        }
+        secondHit.resolve();
+        return second.promise;
+      }),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    await typeAndUseSignature('field.signature_a');
+    await firstHit.promise;
+    expectSubmitPending();
+    await screen.findByText(chromeFor('en').submitApplyingSignature);
+
+    await typeAndUseSignature('field.signature_b');
+    await secondHit.promise;
+    expectSubmitPending();
+
+    first.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Sign field.signature_a' }).hasAttribute('disabled'),
+      ).toBe(false),
+    );
+    expectSubmitPending();
+    expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).not.toBeNull();
+
+    second.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+    await expectSubmitEnabled();
+    expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).toBeNull();
   });
 });

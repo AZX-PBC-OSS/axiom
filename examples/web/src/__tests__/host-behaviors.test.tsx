@@ -151,6 +151,9 @@ describe('nine-locale host chrome parity', () => {
         en.versionRecordedNote(1),
       );
       expect(chrome.signedAt('2026'), `${locale}.signedAt`).not.toBe(en.signedAt('2026'));
+      expect(chrome.submitApplyingSignature, `${locale}.submitApplyingSignature`).not.toBe(
+        en.submitApplyingSignature,
+      );
       expect(chrome.statusRemoveFromDevice, `${locale}.statusRemoveFromDevice`).not.toBe(
         en.statusRemoveFromDevice,
       );

@@ -65,6 +65,12 @@ describe('the English chrome', () => {
     expect(chrome.stepBlocked(1)).toBe('1 issue on this page; resolve them to continue.');
     expect(chrome.submitBlocked(2)).toBe('2 issues in this record; resolve them to submit.');
   });
+
+  it('describes a disabled Submit while a signature is still being saved', () => {
+    expect(chromeFor('en').submitApplyingSignature).toBe(
+      'The signature is still being saved. Wait for it to finish before submitting.',
+    );
+  });
 });
 
 describe('the French chrome', () => {

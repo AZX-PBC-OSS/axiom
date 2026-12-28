@@ -1,3 +1,4 @@
+import { REQUEST_DEADLINE_MS } from '../request-deadline';
 import type {
   ClaimRequest,
   QueueBackend,
@@ -16,8 +17,17 @@ import type {
  * here.
  */
 
-/** How long one claim is honoured before a crashed claimant's row may be reclaimed. */
-export const CLAIM_LEASE_MS = 30_000;
+/**
+ * How long one claim is honoured before a crashed claimant's row may be reclaimed.
+ *
+ * One flush makes up to three sequential requests (the bearer session, the optional signer
+ * capture, and the queue POST), each with its own `REQUEST_DEADLINE_MS` budget. The lease must
+ * outlast all three plus margin so a slow-but-healthy flush is never reclaimable while it still
+ * holds the row.
+ */
+const FLUSH_REQUEST_STEPS = 3;
+const CLAIM_LEASE_MARGIN_MS = 15_000;
+export const CLAIM_LEASE_MS = FLUSH_REQUEST_STEPS * REQUEST_DEADLINE_MS + CLAIM_LEASE_MARGIN_MS;
 
 /** The first transient retry's delay, doubling to a ceiling. */
 export function retryDelayMs(attempt: number): number {

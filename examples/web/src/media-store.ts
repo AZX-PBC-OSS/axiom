@@ -10,6 +10,7 @@ import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
 import { CaptureRefusedError } from '@azx-pbc/axiom-web';
 import type { CapturedMedia } from '@azx-pbc/axiom-web';
+import { discardResponseBody } from './request-deadline';
 import { apiPath } from './served';
 
 /** The five megabytes the demo store caps a body at, restated where a refusal names it. */
@@ -107,6 +108,7 @@ async function storeBytes(
     throw uploadFailure(error);
   }
   if (!response.ok) {
+    discardResponseBody(response);
     if (response.status === 413) {
       throw new CaptureRefusedError(
         `${label} is ${String(bytes.size)} bytes; the demo store accepts up to ${String(DEMO_STORE_LIMIT)} bytes`,
