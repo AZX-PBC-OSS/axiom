@@ -17,6 +17,7 @@ import type {
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { establishDemoPrincipal } from './demo-session';
 import { chromeFor } from './host-copy';
+import { requestDeadline } from './request-deadline';
 
 /**
  * The served client's half of the boundary: what the server says, and nothing it does not.
@@ -170,6 +171,7 @@ export async function loadServedRecord(name: string, principal?: string): Promis
     await establish(principal);
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}`), {
       headers: { accept: 'application/json' },
+      signal: requestDeadline(),
     });
   } catch {
     // The shell's marker says an API owns this record. Falling back to the bundled record here
@@ -216,6 +218,7 @@ export async function submitServed(
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ values }),
+      signal: requestDeadline(),
     });
   } catch {
     return { kind: 'failed', detail: 'the submission did not reach the server' };
@@ -264,10 +267,12 @@ export async function captureServedSignature(
   let response: Response;
   try {
     await establish(principal);
+    const deadline =
+      signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/signature`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      ...(signal === undefined ? {} : { signal }),
+      signal: deadline,
       body: JSON.stringify({
         values,
         ...(mediaRefId === undefined ? {} : { mediaRefId }),
@@ -337,7 +342,10 @@ export async function loadPrincipals(): Promise<PrincipalsLoad> {
   if (servedApiBase() === undefined) return { kind: 'static' };
   let response: Response;
   try {
-    response = await fetch(apiPath('/principals'), { headers: { accept: 'application/json' } });
+    response = await fetch(apiPath('/principals'), {
+      headers: { accept: 'application/json' },
+      signal: requestDeadline(),
+    });
   } catch {
     return { kind: 'failed', detail: 'The principal list could not be reached' };
   }
@@ -379,6 +387,7 @@ export async function loadRecords(principal?: string): Promise<RecordsLoad> {
   try {
     response = await fetch(apiPath('/records'), {
       headers: { accept: 'application/json' },
+      signal: requestDeadline(),
     });
   } catch {
     return { kind: 'failed', detail: 'The record list could not be reached' };
@@ -416,6 +425,7 @@ export async function loadRecord(
     await establish(principal);
     response = await fetch(apiPath(`/records/${encodeURIComponent(id)}`), {
       headers: { accept: 'application/json' },
+      signal: requestDeadline(),
     });
   } catch {
     return undefined;
@@ -441,6 +451,7 @@ export async function loadAccessMatrix(
     await establish(principal);
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/access`), {
       headers: { accept: 'application/json' },
+      signal: requestDeadline(),
     });
   } catch {
     return undefined;
@@ -505,6 +516,7 @@ export async function reportServed(
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ values }),
+      signal: requestDeadline(),
     });
   } catch {
     return { kind: 'failed', detail: 'the report request did not reach the server' };
@@ -554,7 +566,10 @@ export function servedOptionLoader(
     try {
       const response = await fetch(
         apiPath(`/options/${encodeURIComponent(sourceId)}?${query.toString()}`),
-        { signal: controller.signal, headers: { accept: 'application/json' } },
+        {
+          signal: AbortSignal.any([controller.signal, requestDeadline()]),
+          headers: { accept: 'application/json' },
+        },
       );
       if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
       const body: unknown = await response.json();

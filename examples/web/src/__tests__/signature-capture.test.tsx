@@ -226,6 +226,50 @@ describe('the capture transport', () => {
     expect(outcome.kind).toBe('failed');
   });
 
+  it.each([
+    ['without a caller signal', (): AbortSignal | undefined => undefined],
+    ['with a caller signal', (): AbortSignal | undefined => new AbortController().signal],
+  ])('bounds a stalled signer request %s at the request deadline', async (_name, callerSignal) => {
+    const requestSignals: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_input, init) => {
+        const signal = init?.signal ?? undefined;
+        requestSignals.push(signal);
+        return new Promise<Response>((_resolve, reject) => {
+          if (signal === undefined) return;
+          if (signal.aborted) {
+            reject(new DOMException('the signer request was aborted', 'AbortError'));
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('the signer request was aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+    const caller = callerSignal();
+
+    const outcome = await captureServedSignature(
+      'request-info',
+      { f_visit_rating: 5 },
+      'default',
+      undefined,
+      'en',
+      caller,
+    );
+
+    expect(outcome).toEqual({ kind: 'failed', detail: chromeFor('en').signatureUnreachable });
+    expect(requestSignals).toHaveLength(1);
+    expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(requestSignals[0]?.aborted).toBe(true);
+    expect(caller?.aborted ?? false).toBe(false);
+  });
+
   it('sends the values and nothing else, and returns the signature', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -601,7 +645,7 @@ describe('the capture transport', () => {
     }
 
     expect(await pending).toBeUndefined();
-    expect(requestSignal).toBe(controller.signal);
+    expect(requestSignal).toBeInstanceOf(AbortSignal);
     expect(aborted).toBe(true);
     expect(form.getValues()['f_signature']).toBeUndefined();
   });

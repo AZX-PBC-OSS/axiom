@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { establishDemoPrincipal } from '../demo-session';
+import { establishDemoPrincipal, openBearerSession } from '../demo-session';
 
 /**
  * The page holds no identity between requests.
@@ -11,6 +11,7 @@ import { establishDemoPrincipal } from '../demo-session';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function ok(): Response {
@@ -56,5 +57,37 @@ describe('the demo session', () => {
     await expect(establishDemoPrincipal('default', '/api')).rejects.toThrow('refused');
     await establishDemoPrincipal('default', '/api');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['establishDemoPrincipal', () => establishDemoPrincipal('default', '/api')],
+    ['openBearerSession', () => openBearerSession('default', '/api')],
+  ])('bounds %s with a request deadline', async (_name, issue) => {
+    const requestSignals: (AbortSignal | undefined)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_input: RequestInfo | URL, init?: RequestInit) => {
+        const signal = init?.signal ?? undefined;
+        requestSignals.push(signal);
+        return new Promise<Response>((_resolve, reject) => {
+          if (signal === undefined) return;
+          if (signal.aborted) {
+            reject(new DOMException('the request was aborted', 'AbortError'));
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('the request was aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    await expect(issue()).rejects.toThrow(/aborted/u);
+    expect(requestSignals).toHaveLength(1);
+    expect(requestSignals[0]).toBeInstanceOf(AbortSignal);
   });
 });

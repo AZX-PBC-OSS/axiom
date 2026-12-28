@@ -1355,6 +1355,7 @@ function ActionBar({
   form,
   onSave,
   submitted,
+  signaturePending,
   onNext,
   onPrevious,
 }: {
@@ -1365,6 +1366,7 @@ function ActionBar({
   readonly form: FormHandle;
   readonly onSave: (draft: SavedDraft) => void;
   readonly submitted: boolean;
+  readonly signaturePending: boolean;
   /** Moves the cursor. The caller has already established `canAdvance`. */
   readonly onNext: () => void;
   readonly onPrevious: () => void;
@@ -1376,7 +1378,8 @@ function ActionBar({
   const idPrefix = useIdPrefix();
   const [refusals, setRefusals] = useState(0);
   const verdict = coverageIssue === undefined ? summary.verdict : 'BLOCKED';
-  const canSubmit = verdict === 'SUBMIT' && !summary.isSubmitting && !submitted;
+  const canSubmit =
+    verdict === 'SUBMIT' && !summary.isSubmitting && !submitted && !signaturePending;
   const hasWizard = wizard.stepIds.length > 0;
   const index = wizard.stepId === undefined ? -1 : wizard.visibleStepIds.indexOf(wizard.stepId);
   const last = hasWizard && index === wizard.visibleStepIds.length - 1;
@@ -1454,6 +1457,7 @@ function ActionBar({
             data-submit-verdict={verdict}
             className="action-bar__forward"
             disabled={!canSubmit}
+            {...(signaturePending ? { 'aria-busy': true } : {})}
             {...(canSubmit ? {} : { 'aria-describedby': 'step-submit-reason' })}
           >
             {submitted ? chrome.submitted : chrome.submit}
@@ -1476,7 +1480,7 @@ function ActionBar({
       ) : null}
       {(!hasWizard || last) && !canSubmit ? (
         <p id="step-submit-reason" className="ax-visually-hidden">
-          {chrome.submitBlocked(issueCount)}
+          {signaturePending ? chrome.submitApplyingSignature : chrome.submitBlocked(issueCount)}
         </p>
       ) : null}
     </div>
@@ -1542,6 +1546,9 @@ function SubmitPanel({
     wizard.previous();
   };
   const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
+  // How many host signature captures are still committing. A count keeps another field's
+  // in-flight capture visible while this one settles, and every settle path clears its own.
+  const [pendingSignatures, setPendingSignatures] = useState(0);
   const submitFailure =
     submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -1601,26 +1608,27 @@ function SubmitPanel({
       persist(draft);
     }, 0);
   };
-  const actions = useMemo<HostActions>(
-    () => ({
+  const actions = useMemo<HostActions>(() => {
+    const base: HostActions = {
       scanBarcode: (fieldId, request) => scanBarcode(fieldId, request),
       capturePosition: (_fieldId, request) => captureBrowserPosition(request),
-      ...(record === undefined
-        ? {}
-        : {
-            captureSignature: signatureCaptureWith(
-              form,
-              fixture,
-              principal,
-              captureSignature,
-              locale,
-            ),
-            captureMedia: (fieldId, request) => captureMedia(fieldId, request),
-            mediaSrc: mediaUrlOf,
-          }),
-    }),
-    [record, form, fixture, principal, captureMedia, captureSignature, scanBarcode, locale],
-  );
+    };
+    if (record === undefined) return base;
+    const captureAction = signatureCaptureWith(form, fixture, principal, captureSignature, locale);
+    return {
+      ...base,
+      captureSignature: async (fieldId, request) => {
+        setPendingSignatures((count) => count + 1);
+        try {
+          return await captureAction(fieldId, request);
+        } finally {
+          setPendingSignatures((count) => count - 1);
+        }
+      },
+      captureMedia: (fieldId, request) => captureMedia(fieldId, request),
+      mediaSrc: mediaUrlOf,
+    };
+  }, [record, form, fixture, principal, captureMedia, captureSignature, scanBarcode, locale]);
   return (
     <form
       onInput={scheduleAutosave}
@@ -1767,6 +1775,7 @@ function SubmitPanel({
             form={form}
             onSave={persist}
             submitted={submitted}
+            signaturePending={pendingSignatures > 0}
             onNext={nextStep}
             onPrevious={previousStep}
           />

@@ -1,4 +1,5 @@
 import { createCancellationPort } from '@azx-pbc/axiom-runtime';
+import type { CancellationSignal } from '@azx-pbc/axiom-runtime';
 import type { OptionRequest } from '@azx-pbc/axiom-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
@@ -7,6 +8,7 @@ import { servedOptionLoader } from '../served';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function request(
@@ -43,6 +45,33 @@ function loader(): ReturnType<typeof servedOptionLoader> {
 /** The window the scheduling record starts with, as the source carries it on the wire. */
 function heldSlot(): unknown {
   return readVector(schedulingSource().vector, 'scheduling').input.values['f_slot'];
+}
+
+/** A request signal that counts the release the loader performs when the request settles. */
+function trackedSignal(): {
+  readonly signal: CancellationSignal;
+  readonly releaseCount: () => number;
+} {
+  const base = createCancellationPort().begin();
+  let releases = 0;
+  return {
+    signal: {
+      get aborted(): boolean {
+        return base.aborted;
+      },
+      onAbort(listener: () => void): () => void {
+        const release = base.onAbort(listener);
+        return () => {
+          releases += 1;
+          release();
+        };
+      },
+      abort: () => {
+        base.abort();
+      },
+    },
+    releaseCount: () => releases,
+  };
 }
 
 /** The URL the loader asked for, from a stubbed fetch that answered `body`. */
@@ -114,6 +143,46 @@ describe('the served option boundary', () => {
       unavailableMessageKey: 'slot.taken',
       unavailableParams: { who: 'another visit' },
     });
+  });
+
+  it('releases its abort listener once the option page has settled', async () => {
+    const slot = heldSlot();
+    fetching({ items: [{ labelKey: '', value: slot }], nextCursor: null });
+    const { signal, releaseCount } = trackedSignal();
+
+    await loader()(request(signal));
+
+    expect(releaseCount()).toBe(1);
+  });
+
+  it('aborts a stalled option source at the request deadline and releases its listener', async () => {
+    const { signal, releaseCount } = trackedSignal();
+    let requestSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+        requestSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          if (requestSignal === undefined) return;
+          if (requestSignal.aborted) {
+            reject(new DOMException('the request was aborted', 'AbortError'));
+            return;
+          }
+          requestSignal.addEventListener(
+            'abort',
+            () => reject(new DOMException('the request was aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }),
+    );
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+
+    await expect(loader()(request(signal))).rejects.toThrow(/aborted/u);
+    expect(requestSignal).toBeInstanceOf(AbortSignal);
+    expect(requestSignal?.aborted).toBe(true);
+    expect(releaseCount()).toBe(1);
   });
 
   it('keeps response-body consumption cancellable after the headers arrive', async () => {

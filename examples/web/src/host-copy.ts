@@ -45,6 +45,8 @@ export interface HostChrome {
   readonly stepBlocked: (count: number) => string;
   /** The hidden sentence the final step's disabled Submit is described by. */
   readonly submitBlocked: (count: number) => string;
+  /** The hidden sentence the disabled Submit is described by while a signature is being saved. */
+  readonly submitApplyingSignature: string;
   readonly tabs: Readonly<Record<string, string>>;
   /** The word a summary card or the record rail uses for an array's length. */
   readonly items: (count: number) => string;
@@ -747,6 +749,8 @@ const EN: HostChrome = {
   issuesLabel: 'Issues',
   stepBlocked: (count) => `${englishIssues(count)} on this page; resolve them to continue.`,
   submitBlocked: (count) => `${englishIssues(count)} in this record; resolve them to submit.`,
+  submitApplyingSignature:
+    'The signature is still being saved. Wait for it to finish before submitting.',
   tabs: {
     form: 'Form',
     capabilities: 'Capabilities',
@@ -928,6 +932,7 @@ const ES: HostChrome = {
   issuesLabel: 'Problemas',
   stepBlocked: (count) => `${spanishIssues(count)} en esta página; resuélvelos para continuar.`,
   submitBlocked: (count) => `${spanishIssues(count)} en este registro; resuélvelos para enviar.`,
+  submitApplyingSignature: 'La firma aún se está guardando. Espera a que termine antes de enviar.',
   tabs: {
     form: 'Formulario',
     capabilities: 'Capacidades',
@@ -1114,6 +1119,8 @@ const PT: HostChrome = {
   issuesLabel: 'Problemas',
   stepBlocked: (count) => `${portugueseIssues(count)} nesta página; resolve-os para continuar.`,
   submitBlocked: (count) => `${portugueseIssues(count)} neste registo; resolve-os para enviar.`,
+  submitApplyingSignature:
+    'A assinatura ainda está a ser guardada. Aguarde até terminar antes de enviar.',
   tabs: {
     form: 'Formulário',
     capabilities: 'Capacidades',
@@ -1298,6 +1305,8 @@ const FR: HostChrome = {
   stepBlocked: (count) => `${frenchIssues(count)} sur cette page ; corrigez-les pour continuer.`,
   submitBlocked: (count) =>
     `${frenchIssues(count)} dans cet enregistrement ; corrigez-les pour envoyer.`,
+  submitApplyingSignature:
+    'La signature est encore en cours d’enregistrement. Attendez la fin avant d’envoyer.',
   tabs: {
     form: 'Formulaire',
     capabilities: 'Capacités',
@@ -1484,6 +1493,7 @@ const AR: HostChrome = {
   issuesLabel: 'المشكلات',
   stepBlocked: (count) => `${arabicIssues(count)} في هذه الصفحة؛ عالجها للمتابعة.`,
   submitBlocked: (count) => `${arabicIssues(count)} في هذا السجل؛ عالجها للإرسال.`,
+  submitApplyingSignature: 'لم يكتمل حفظ التوقيع بعد. انتظر انتهاءه قبل الإرسال.',
   tabs: {
     form: 'النموذج',
     capabilities: 'الإمكانات',
@@ -1671,6 +1681,8 @@ const DE: HostChrome = {
       one: '1 Problem in diesem Datensatz. Beheben Sie es, um abzusenden.',
       other: `${String(count)} Probleme in diesem Datensatz. Beheben Sie sie, um abzusenden.`,
     }),
+  submitApplyingSignature:
+    'Die Unterschrift wird noch gespeichert. Warten Sie, bis sie fertig ist, bevor Sie senden.',
   tabs: {
     form: 'Formular',
     capabilities: 'Funktionen',
@@ -1875,6 +1887,8 @@ const IT: HostChrome = {
       one: '1 problema in questa registrazione. Correggilo per inviare.',
       other: `${String(count)} problemi in questa registrazione. Correggili per inviare.`,
     }),
+  submitApplyingSignature:
+    'La firma è ancora in fase di salvataggio. Attendi che termini prima di inviare.',
   tabs: {
     form: 'Modulo',
     capabilities: 'Funzionalità',
@@ -2081,6 +2095,7 @@ const RU: HostChrome = {
       many: `В этой записи ${String(count)} проблем. Исправьте их, чтобы отправить.`,
       other: `В этой записи ${String(count)} проблем. Исправьте их, чтобы отправить.`,
     }),
+  submitApplyingSignature: 'Подпись ещё сохраняется. Дождитесь завершения, прежде чем отправлять.',
   tabs: {
     form: 'Форма',
     capabilities: 'Возможности',
@@ -2271,6 +2286,7 @@ const ZH: HostChrome = {
   issuesLabel: '问题',
   stepBlocked: (count) => `本页有 ${String(count)} 个问题，修正后即可继续。`,
   submitBlocked: (count) => `此记录中有 ${String(count)} 个问题，修正后即可提交。`,
+  submitApplyingSignature: '签名仍在保存中。请等待完成后再提交。',
   tabs: {
     form: '表单',
     capabilities: '功能',

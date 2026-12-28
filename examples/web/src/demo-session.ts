@@ -13,8 +13,11 @@
  * is the only place a session becomes a principal.
  *
  * `apiBase` is the served API root (`/api` on the example server). A static build has no API
- * root, and its caller does not call this.
+ * root, and its caller does not call this. The session request carries the host's request
+ * deadline, so a server that never answers rejects instead of holding the caller forever.
  */
+
+import { requestDeadline } from './request-deadline';
 
 /** The principal one request will act as, carried by a session the server resolves. */
 export interface DemoSession {
@@ -37,6 +40,7 @@ async function issue(
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ principal: wanted, mode }),
+    signal: requestDeadline(),
   });
   if (!response.ok) {
     throw new Error(`the demo session was refused (${String(response.status)})`);

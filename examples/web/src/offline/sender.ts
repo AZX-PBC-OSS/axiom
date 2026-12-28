@@ -1,4 +1,5 @@
 import { openBearerSession } from '../demo-session';
+import { requestDeadline } from '../request-deadline';
 import type { QueuedSubmission, RefusalDetail, SendOutcome } from './types';
 
 /**
@@ -81,11 +82,6 @@ export function queuePath(apiBase: string): string {
   return `${base}/queue/submissions`;
 }
 
-/** A request's own deadline; the queue's claim lease is longer than this on purpose. */
-function requestTimeout(): AbortSignal {
-  return AbortSignal.timeout(15_000);
-}
-
 type CaptureOutcome =
   | { readonly kind: 'captured'; readonly signature: Readonly<Record<string, unknown>> }
   | { readonly kind: 'retry'; readonly reason: string }
@@ -107,7 +103,9 @@ async function captureForSignature(
         authorization,
       },
       body: JSON.stringify({ values: entry.values }),
-      signal: requestTimeout(),
+      // The queue's claim lease is longer than this request deadline on purpose: a stalled
+      // flush fails before another reader may reclaim the entry.
+      signal: requestDeadline(),
     });
   } catch {
     return { kind: 'retry', reason: 'The signer did not answer. The submission will be retried.' };
@@ -170,7 +168,7 @@ export async function sendQueuedSubmission(
         artifactVersion: entry.artifactVersion,
         values,
       }),
-      signal: requestTimeout(),
+      signal: requestDeadline(),
     });
   } catch {
     return {
