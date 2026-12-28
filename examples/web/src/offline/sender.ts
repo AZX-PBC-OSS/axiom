@@ -128,7 +128,7 @@ async function captureForSignature(
     } catch {
       return {
         kind: 'retry',
-        reason: 'The signer did not answer. The submission will be retried.',
+        reason: "The signer's response was interrupted. The submission will be retried.",
       };
     }
     if (isRecord(body) && isRecord(body['signature'])) {
@@ -202,7 +202,7 @@ export async function sendQueuedSubmission(
     } catch {
       return {
         kind: 'retry',
-        reason: 'The submission did not reach the server. It will be retried.',
+        reason: "The server's response was interrupted. It will be retried.",
       };
     }
     return outcomeFromResponse(response.status, body);

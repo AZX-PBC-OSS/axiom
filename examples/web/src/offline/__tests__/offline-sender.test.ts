@@ -247,7 +247,7 @@ describe('flushing a queued record', () => {
     const outcome = await sendQueuedSubmission('/api', entry({ signatureFieldId: null }));
     expect(outcome).toEqual({
       kind: 'retry',
-      reason: 'The submission did not reach the server. It will be retried.',
+      reason: "The server's response was interrupted. It will be retried.",
     });
   });
 
@@ -266,7 +266,10 @@ describe('flushing a queued record', () => {
     vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
 
     const outcome = await sendQueuedSubmission('/api', entry());
-    expect(outcome.kind).toBe('retry');
+    expect(outcome).toEqual({
+      kind: 'retry',
+      reason: "The signer's response was interrupted. The submission will be retried.",
+    });
     expect(seen).toEqual(['/api/session', '/api/fixtures/request-info/signature']);
   });
 
