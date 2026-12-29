@@ -6807,8 +6807,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tar@8.0.4:
-    resolution: {integrity: sha512-efl2GHJOnqAV5jVrxbM8T3KrLyCAdcwtqF7tJOEJAe1S8rUJSkGrPu6nSZLJP6/KE7U2hDpMcktnKLx3iPwcZQ==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   terminal-link@2.1.1:
@@ -8423,7 +8423,7 @@ snapshots:
       read-package-json-fast: 5.0.0
       semver: 7.8.6
       ssri: 13.0.1
-      tar: 8.0.4
+      tar: 8.2.3
       treeverse: 3.0.0
       undici: 7.30.1
       walk-up-path: 4.0.0
@@ -13153,7 +13153,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tar@8.0.4: {}
+  tar@8.2.3: {}
 
   terminal-link@2.1.1:
     dependencies:
