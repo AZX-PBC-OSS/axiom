@@ -10,12 +10,13 @@ import type {
   CompiledField,
   CompiledSchema,
   EvaluationEnv,
+  FieldAccess,
   OptionItem,
   WireDeclaration,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
-import { establishDemoPrincipal } from './demo-session';
+import { SessionRefusalError, establishDemoPrincipal } from './demo-session';
 import { chromeFor } from './host-copy';
 import {
   discardResponseBody,
@@ -69,6 +70,32 @@ export type RecordsLoad =
   | { readonly kind: 'static' }
   | { readonly kind: 'failed'; readonly detail: string };
 
+/** Why one record read failed: absent, refused, unreachable, or an unusable answer. */
+export type RecordLoadCause = 'missing' | 'refused' | 'unavailable' | 'malformed';
+
+/** One record's answer: its detail, a static build, or a classified failure. */
+export type RecordLoad =
+  | { readonly kind: 'loaded'; readonly record: RecordDetail }
+  | { readonly kind: 'static' }
+  | {
+      readonly kind: 'failed';
+      readonly cause: RecordLoadCause;
+      readonly detail: string;
+    };
+
+/** Why one access matrix read failed: refused, unreachable, or an unusable answer. */
+export type AccessMatrixLoadCause = 'refused' | 'unavailable' | 'malformed';
+
+/** One access matrix answer: its projection, a static build, or a classified failure. */
+export type AccessMatrixLoad =
+  | { readonly kind: 'loaded'; readonly matrix: AccessMatrix }
+  | { readonly kind: 'static' }
+  | {
+      readonly kind: 'failed';
+      readonly cause: AccessMatrixLoadCause;
+      readonly detail: string;
+    };
+
 /** What the server answered for one submission. */
 export type SubmitOutcome =
   | { readonly kind: 'accepted'; readonly report: string; readonly record?: RecordSummary }
@@ -94,7 +121,7 @@ export interface RecordDetail extends RecordSummary {
 /** One field in the server's access answer for one principal. */
 export interface AccessField {
   readonly fieldId: string;
-  readonly access: string;
+  readonly access: FieldAccess;
   readonly readable: boolean;
   readonly writable: boolean;
   readonly present: boolean;
@@ -427,19 +454,28 @@ export async function loadPrincipals(): Promise<PrincipalsLoad> {
  * A static build keeps its records on the device and has none to list. A failed read is
  * reported rather than answered with `[]`, so a server fault never looks like an empty account.
  */
-export async function loadRecords(principal?: string): Promise<RecordsLoad> {
+export async function loadRecords(principal?: string, signal?: AbortSignal): Promise<RecordsLoad> {
   if (servedApiBase() === undefined) return { kind: 'static' };
   try {
-    await establish(principal);
+    await establish(principal, signal);
   } catch {
-    return { kind: 'failed', detail: 'The demo session was refused' };
+    return {
+      kind: 'failed',
+      detail:
+        signal?.aborted === true
+          ? 'The record list could not be reached'
+          : 'The demo session was refused',
+    };
   }
-  const signal = requestDeadline();
+  // A cancellation racing the session's completion must not start the list request over it.
+  if (signal?.aborted) return { kind: 'failed', detail: 'The record list could not be reached' };
+  const deadline =
+    signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
   let response: Response;
   try {
     response = await fetch(apiPath('/records'), {
       headers: { accept: 'application/json' },
-      signal,
+      signal: deadline,
     });
   } catch {
     return { kind: 'failed', detail: 'The record list could not be reached' };
@@ -453,7 +489,7 @@ export async function loadRecords(principal?: string): Promise<RecordsLoad> {
   }
   let body: unknown;
   try {
-    body = await readJsonBody(response, signal);
+    body = await readJsonBody(response, deadline);
   } catch {
     return { kind: 'failed', detail: 'The record list could not be reached' };
   }
@@ -472,112 +508,252 @@ export async function loadRecords(principal?: string): Promise<RecordsLoad> {
   return { kind: 'loaded', records: summaries };
 }
 
-/** One record and its sealed report, or `undefined` when the server does not hold it for this principal. */
+/**
+ * One record and its sealed report, a static build, or a classified failure.
+ *
+ * A 404 is `missing`: the server answers it for both an absent record and another principal's
+ * record so it exposes no existence oracle. Session refusal and 401/403 are `refused`; transport,
+ * deadline, transient and other HTTP faults are `unavailable`; an unreadable or invalid payload
+ * is `malformed`.
+ */
 export async function loadRecord(
   id: string,
   principal?: string,
-): Promise<RecordDetail | undefined> {
-  if (servedApiBase() === undefined) return undefined;
+  signal?: AbortSignal,
+): Promise<RecordLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   try {
-    await establish(principal);
-  } catch {
-    return undefined;
+    await establish(principal, signal);
+  } catch (error: unknown) {
+    return error instanceof SessionRefusalError
+      ? {
+          kind: 'failed',
+          cause: 'refused',
+          detail: 'The demo session was refused for the record read',
+        }
+      : {
+          kind: 'failed',
+          cause: 'unavailable',
+          detail: 'The demo session could not be established for the record read',
+        };
   }
-  const signal = requestDeadline();
+  // A cancellation racing the session's completion must not start the record request over it.
+  if (signal?.aborted) {
+    return { kind: 'failed', cause: 'unavailable', detail: 'The record could not be read' };
+  }
+  const deadline =
+    signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
   let response: Response;
   try {
     response = await fetch(apiPath(`/records/${encodeURIComponent(id)}`), {
       headers: { accept: 'application/json' },
-      signal,
+      signal: deadline,
     });
   } catch {
-    return undefined;
+    return { kind: 'failed', cause: 'unavailable', detail: 'The record could not be read' };
   }
   if (!response.ok) {
     discardResponseBody(response);
-    return undefined;
+    if (response.status === 401 || response.status === 403) {
+      return {
+        kind: 'failed',
+        cause: 'refused',
+        detail: `The server refused the record read (${String(response.status)})`,
+      };
+    }
+    if (response.status === 404) {
+      return {
+        kind: 'failed',
+        cause: 'missing',
+        detail: 'The server holds no such record for this principal',
+      };
+    }
+    return {
+      kind: 'failed',
+      cause: 'unavailable',
+      detail: `The server answered ${String(response.status)} for the record`,
+    };
   }
   let body: unknown;
   try {
-    body = await readJsonBody(response, signal);
+    body = await readJsonBody(response, deadline);
   } catch {
-    return undefined;
+    return { kind: 'failed', cause: 'unavailable', detail: 'The record could not be read' };
   }
   const record = isRecord(body) ? body['record'] : undefined;
   const summary = recordSummaryOf(record);
   if (summary === undefined || !isRecord(record) || typeof record['report'] !== 'string') {
-    return undefined;
+    return {
+      kind: 'failed',
+      cause: 'malformed',
+      detail: 'The server sent an invalid record answer',
+    };
   }
-  return { ...summary, report: record['report'] };
+  return { kind: 'loaded', record: { ...summary, report: record['report'] } };
 }
 
-/** The server's access answer for one principal, or `undefined` on a static build. */
+/**
+ * The server's access answer for one principal, a static build, or a classified failure.
+ *
+ * The answer is parsed strictly: a missing or malformed field list, projection, handoff list or
+ * principal name is a malformed answer, never an empty projection that paints as a narrow access
+ * decision.
+ */
 export async function loadAccessMatrix(
   name: string,
   principal?: string,
-): Promise<AccessMatrix | undefined> {
-  if (servedApiBase() === undefined) return undefined;
+  signal?: AbortSignal,
+): Promise<AccessMatrixLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   try {
-    await establish(principal);
-  } catch {
-    return undefined;
+    await establish(principal, signal);
+  } catch (error: unknown) {
+    return error instanceof SessionRefusalError
+      ? {
+          kind: 'failed',
+          cause: 'refused',
+          detail: 'The demo session was refused for the access answer',
+        }
+      : {
+          kind: 'failed',
+          cause: 'unavailable',
+          detail: 'The demo session could not be established for the access answer',
+        };
   }
-  const signal = requestDeadline();
+  // A cancellation racing the session's completion must not start the access request over it.
+  if (signal?.aborted) {
+    return { kind: 'failed', cause: 'unavailable', detail: 'The access answer could not be read' };
+  }
+  const deadline =
+    signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
   let response: Response;
   try {
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/access`), {
       headers: { accept: 'application/json' },
-      signal,
+      signal: deadline,
     });
   } catch {
-    return undefined;
+    return { kind: 'failed', cause: 'unavailable', detail: 'The access answer could not be read' };
   }
   if (!response.ok) {
     discardResponseBody(response);
-    return undefined;
+    if (response.status === 401 || response.status === 403) {
+      return {
+        kind: 'failed',
+        cause: 'refused',
+        detail: `The server refused the access answer (${String(response.status)})`,
+      };
+    }
+    return {
+      kind: 'failed',
+      cause: 'unavailable',
+      detail: `The server answered ${String(response.status)} for the access answer`,
+    };
   }
   let body: unknown;
   try {
-    body = await readJsonBody(response, signal);
+    body = await readJsonBody(response, deadline);
   } catch {
+    return { kind: 'failed', cause: 'unavailable', detail: 'The access answer could not be read' };
+  }
+  const matrix = accessMatrixOf(body);
+  if (matrix === undefined) {
+    return {
+      kind: 'failed',
+      cause: 'malformed',
+      detail: 'The server sent an invalid access answer',
+    };
+  }
+  return { kind: 'loaded', matrix };
+}
+
+const FIELD_ACCESS_STATES: Readonly<Record<FieldAccess, true>> = {
+  read_write: true,
+  read_only: true,
+  write_only: true,
+  masked: true,
+  hidden: true,
+};
+
+function isFieldAccess(value: unknown): value is FieldAccess {
+  return typeof value === 'string' && Object.hasOwn(FIELD_ACCESS_STATES, value);
+}
+
+/** One access field the server listed, or `undefined` when the entry is malformed. */
+function accessFieldOf(value: unknown): AccessField | undefined {
+  if (!isRecord(value)) return undefined;
+  const fieldId = value['fieldId'];
+  const access = value['access'];
+  const readable = value['readable'];
+  const writable = value['writable'];
+  const present = value['present'];
+  if (
+    typeof fieldId !== 'string' ||
+    !isFieldAccess(access) ||
+    typeof readable !== 'boolean' ||
+    typeof writable !== 'boolean' ||
+    typeof present !== 'boolean'
+  ) {
     return undefined;
   }
-  if (!isRecord(body) || !isRecord(body['projection'])) return undefined;
-  const projection = body['projection'];
-  if (!isRecord(projection['values'])) return undefined;
-  const fields = Array.isArray(body['fields'])
-    ? body['fields'].flatMap((entry): AccessField[] => {
-        if (!isRecord(entry)) return [];
-        const fieldId = entry['fieldId'];
-        const access = entry['access'];
-        if (
-          typeof fieldId !== 'string' ||
-          typeof access !== 'string' ||
-          typeof entry['readable'] !== 'boolean' ||
-          typeof entry['writable'] !== 'boolean' ||
-          typeof entry['present'] !== 'boolean'
-        ) {
-          return [];
-        }
-        return [
-          {
-            fieldId,
-            access,
-            readable: entry['readable'],
-            writable: entry['writable'],
-            present: entry['present'],
-          },
-        ];
-      })
-    : [];
-  const withheld = withheldEntriesOf(projection['withheld']);
-  return {
-    principal: typeof body['principal'] === 'string' ? body['principal'] : (principal ?? 'default'),
-    fields,
-    values: projection['values'],
-    redacted: fieldIdsOf(projection['redacted']),
-    withheld,
-  };
+  return { fieldId, access, readable, writable, present };
+}
+
+/** Every field in the server's access answer, or `undefined` when any entry is malformed. */
+function accessFieldsOf(value: unknown): readonly AccessField[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const fields: AccessField[] = [];
+  for (const entry of value) {
+    const field = accessFieldOf(entry);
+    if (field === undefined) return undefined;
+    fields.push(field);
+  }
+  return fields;
+}
+
+/** The field ids a projection's handoff list names, failing on any malformed entry. */
+function requiredFieldIdsOf(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids: string[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry['fieldId'] !== 'string') return undefined;
+    ids.push(entry['fieldId']);
+  }
+  return ids;
+}
+
+/** The reasons an overlay-withheld list states, failing on any malformed entry. */
+function requiredWithheldEntriesOf(
+  value: unknown,
+): readonly { readonly fieldId: string; readonly reason: string }[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const entries: { readonly fieldId: string; readonly reason: string }[] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      typeof entry['fieldId'] !== 'string' ||
+      typeof entry['reason'] !== 'string'
+    ) {
+      return undefined;
+    }
+    entries.push({ fieldId: entry['fieldId'], reason: entry['reason'] });
+  }
+  return entries;
+}
+
+/** The access matrix the server answered, or `undefined` when the payload is malformed. */
+function accessMatrixOf(value: unknown): AccessMatrix | undefined {
+  if (!isRecord(value)) return undefined;
+  const principal = value['principal'];
+  if (typeof principal !== 'string' || principal === '') return undefined;
+  const fields = accessFieldsOf(value['fields']);
+  const projection = value['projection'];
+  if (fields === undefined || !isRecord(projection)) return undefined;
+  const values = projection['values'];
+  const redacted = requiredFieldIdsOf(projection['redacted']);
+  const withheld = requiredWithheldEntriesOf(projection['withheld']);
+  if (!isRecord(values) || redacted === undefined || withheld === undefined) return undefined;
+  return { principal, fields, values, redacted, withheld };
 }
 
 /**

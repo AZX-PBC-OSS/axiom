@@ -7,8 +7,8 @@ import type {
   RuleKind,
   RuleResult,
 } from '@azx-pbc/axiom-runtime';
-import { useFormatMessage, useForm, useFormState } from '@azx-pbc/axiom-react';
-import type { MessageFormatter } from '@azx-pbc/axiom-react';
+import { useFormatMessage, useForm, useFormState, useLocaleAttributes } from '@azx-pbc/axiom-react';
+import type { LocaleAttributes, MessageFormatter } from '@azx-pbc/axiom-react';
 import { useHostCopy } from '@azx-pbc/axiom-web';
 import type { HostCopy } from '@azx-pbc/axiom-web';
 import type { ReactElement } from 'react';
@@ -17,11 +17,19 @@ import { expressionText, readReportView } from './inspect';
 import type { ReportView } from './inspect';
 import { labelKeysOf, liveStateOutcomeOf, offlineReportOf, visitFields } from './form-support';
 import { chromeFor } from './host-copy';
+import type { HostChrome } from './host-copy';
 import { describeRule, translatedMessage } from './rule-sentence';
 import type { RuleContext } from './rule-sentence';
 import { humanise } from './showcase';
 import { loadAccessMatrix, loadRecord, loadRecords, reportServed } from './served';
-import type { AccessMatrix, RecordDetail, RecordSummary, RecordsLoad } from './served';
+import type {
+  AccessMatrixLoad,
+  AccessMatrixLoadCause,
+  RecordDetail,
+  RecordLoadCause,
+  RecordSummary,
+  RecordsLoad,
+} from './served';
 import type { ReportOrigin, SessionFacts, ShownReport } from './view-types';
 
 /**
@@ -33,6 +41,23 @@ import type { ReportOrigin, SessionFacts, ShownReport } from './view-types';
  * provider does — `liveStateOf` is the one translation — and states a failure beside the view
  * rather than throwing out of render.
  */
+
+/**
+ * Keeps keyboard focus on the alert while a retry runs.
+ *
+ * A retry that unmounts the failed button drops focus to the document body, and a disabled
+ * button is not a reliable focus target in every browser. The alert container is the live
+ * target: it stays mounted through the retry and accepts focus programmatically.
+ */
+function usePendingAlertFocus(pending: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const previousPending = useRef(false);
+  useEffect(() => {
+    if (pending && !previousPending.current) ref.current?.focus();
+    previousPending.current = pending;
+  }, [pending]);
+  return ref;
+}
 
 /* -------------------------------------------------------------------------- schema */
 
@@ -813,6 +838,12 @@ export function ReportPanel({
   const [requested, setRequested] = useState<ChosenReport | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (selected === undefined) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) headingRef.current?.focus();
+  }, [selected]);
   let offlineText: string | undefined;
   let offlineFailure: string | undefined;
   if (
@@ -855,7 +886,9 @@ export function ReportPanel({
   const view = chosen === undefined ? undefined : readReportView(chosen.text);
   return (
     <section aria-labelledby="report-view-title" data-report-view="">
-      <h2 id="report-view-title">Sealed report</h2>
+      <h2 id="report-view-title" ref={headingRef} tabIndex={-1}>
+        Sealed report
+      </h2>
       {failure === undefined ? null : (
         <p role="alert" className="notice notice--danger">
           {failure}
@@ -912,79 +945,80 @@ export function ReportPanel({
 
 /* -------------------------------------------------------------------------- access */
 
-interface AccessAnswer {
-  readonly key: string;
-  readonly matrix?: AccessMatrix;
-  readonly failure?: string;
+/** The access view's frame: the request before its answer, a retry in flight, and the answer. */
+type AccessView =
+  | AccessMatrixLoad
+  | { readonly kind: 'loading' }
+  | {
+      readonly kind: 'retrying';
+      readonly cause: AccessMatrixLoadCause;
+      readonly detail: string;
+    };
+
+function accessFailureCopy(cause: AccessMatrixLoadCause, chrome: HostChrome): string {
+  switch (cause) {
+    case 'refused':
+      return chrome.accessRefused;
+    case 'unavailable':
+      return chrome.accessUnavailable;
+    case 'malformed':
+      return chrome.accessMalformed;
+    default:
+      return assertNever(cause);
+  }
 }
 
-export function AccessPanel({
-  facts,
-  principals,
+function AccessBody({
+  state,
+  chrome,
+  locale,
+  onRetry,
 }: {
-  readonly facts: SessionFacts;
-  readonly principals: readonly string[];
+  readonly state: AccessView;
+  readonly chrome: HostChrome;
+  readonly locale: LocaleAttributes;
+  readonly onRetry: () => void;
 }): ReactElement {
-  const [choice, setChoice] = useState(facts.principal);
-  const key = `${facts.online ? 'online' : 'offline'}|${facts.fixture.name}|${choice}`;
-  const [answer, setAnswer] = useState<AccessAnswer>({ key });
-  useEffect(() => {
-    if (!facts.online) return;
-    let cancelled = false;
-    void loadAccessMatrix(facts.fixture.name, choice).then((loaded) => {
-      if (cancelled) return;
-      setAnswer(
-        loaded === undefined
-          ? { key, failure: 'The server did not answer. Check the connection, then ask again.' }
-          : { key, matrix: loaded },
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [facts.online, facts.fixture.name, choice, key]);
-  const matrix = answer.key === key ? answer.matrix : undefined;
-  const failure = answer.key === key ? answer.failure : undefined;
-  const choices = principals.includes(choice) ? principals : [choice, ...principals];
-  return (
-    <section aria-labelledby="access-title" data-access-view="">
-      <h2 id="access-title">Access</h2>
-      <p className="lede">
-        The server resolves access; the device only renders the answer. A value this principal may
-        not read is absent from the payload below &mdash; not hidden by the page.
-      </p>
-      <div className="control">
-        <label htmlFor="access-principal">Principal</label>
-        <select
-          id="access-principal"
-          value={choice}
-          onChange={(event) => {
-            setChoice(event.target.value);
-          }}
-        >
-          {choices.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {!facts.online ? (
+  const retrying = state.kind === 'retrying';
+  const alertRef = usePendingAlertFocus(retrying);
+  switch (state.kind) {
+    case 'static':
+      return (
         <p className="notice">
           This is a static build. The access matrix is the server&rsquo;s decision, so turn off
           &ldquo;Simulate offline&rdquo; on a served page to see it.
         </p>
-      ) : null}
-      {failure === undefined ? null : (
-        <p role="alert" className="notice notice--danger">
-          {failure}
-        </p>
-      )}
-      {matrix === undefined ? (
-        facts.online && failure === undefined ? (
-          <p>Reading the server&rsquo;s decision&hellip;</p>
-        ) : null
-      ) : (
+      );
+    case 'loading':
+      return <p>Reading the server&rsquo;s decision&hellip;</p>;
+    case 'failed':
+    case 'retrying':
+      return (
+        <>
+          <div
+            ref={alertRef}
+            role="alert"
+            className="notice notice--danger"
+            tabIndex={-1}
+            lang={locale.lang}
+            dir={locale.dir}
+            aria-busy={retrying}
+            data-access-failure=""
+            data-failure-detail={state.detail}
+          >
+            <p>{accessFailureCopy(state.cause, chrome)}</p>
+            <button type="button" data-access-retry="" disabled={retrying} onClick={onRetry}>
+              {chrome.retry}
+            </button>
+          </div>
+          <p role="status" className="ax-visually-hidden" data-access-pending="">
+            {retrying ? chrome.retrying : ''}
+          </p>
+        </>
+      );
+    case 'loaded': {
+      const matrix = state.matrix;
+      return (
         <>
           <table className="matrix" data-access-matrix="">
             <caption>Fields for the {matrix.principal} principal</caption>
@@ -1039,7 +1073,114 @@ export function AccessPanel({
             )}
           </pre>
         </>
-      )}
+      );
+    }
+    default:
+      return assertNever(state);
+  }
+}
+
+export function AccessPanel({
+  facts,
+  principals,
+}: {
+  readonly facts: SessionFacts;
+  readonly principals: readonly string[];
+}): ReactElement {
+  const [choice, setChoice] = useState(facts.principal);
+  const [attempt, setAttempt] = useState(0);
+  const contextKey = `${facts.online ? 'online' : 'offline'}|${facts.fixture.name}|${choice}`;
+  const key = `${contextKey}|${String(attempt)}`;
+  const [answer, setAnswer] = useState<{
+    readonly key: string;
+    readonly contextKey: string;
+    readonly state: AccessView;
+  }>(() => ({
+    key,
+    contextKey,
+    state: facts.online ? { kind: 'loading' } : { kind: 'static' },
+  }));
+  const chrome = chromeFor(facts.locale);
+  const locale = useLocaleAttributes(facts.locale);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!facts.online) return;
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      try {
+        const loaded = await loadAccessMatrix(facts.fixture.name, choice, controller.signal);
+        if (!controller.signal.aborted) setAnswer({ key, contextKey, state: loaded });
+      } catch (error: unknown) {
+        if (controller.signal.aborted) return;
+        setAnswer({
+          key,
+          contextKey,
+          state: {
+            kind: 'failed',
+            cause: 'unavailable',
+            detail: error instanceof Error ? error.message : 'The access answer could not be read',
+          },
+        });
+      }
+    };
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, [facts.online, facts.fixture.name, choice, key, contextKey]);
+  const stateNow: AccessView = !facts.online
+    ? { kind: 'static' }
+    : answer.key === key
+      ? answer.state
+      : answer.contextKey === contextKey && answer.state.kind === 'failed'
+        ? { kind: 'retrying', cause: answer.state.cause, detail: answer.state.detail }
+        : { kind: 'loading' };
+  const previousKind = useRef<AccessView['kind']>(stateNow.kind);
+  useEffect(() => {
+    const previous = previousKind.current;
+    previousKind.current = stateNow.kind;
+    if (
+      (previous === 'failed' || previous === 'retrying') &&
+      stateNow.kind === 'loaded' &&
+      (document.activeElement === null || document.activeElement === document.body)
+    ) {
+      headingRef.current?.focus();
+    }
+  }, [stateNow.kind]);
+  const choices = principals.includes(choice) ? principals : [choice, ...principals];
+  return (
+    <section aria-labelledby="access-title" data-access-view="">
+      <h2 id="access-title" ref={headingRef} tabIndex={-1}>
+        Access
+      </h2>
+      <p className="lede">
+        The server resolves access; the device only renders the answer. A value this principal may
+        not read is absent from the payload below &mdash; not hidden by the page.
+      </p>
+      <div className="control">
+        <label htmlFor="access-principal">Principal</label>
+        <select
+          id="access-principal"
+          value={choice}
+          onChange={(event) => {
+            setChoice(event.target.value);
+          }}
+        >
+          {choices.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <AccessBody
+        state={stateNow}
+        chrome={chrome}
+        locale={locale}
+        onRetry={() => {
+          setAttempt((value) => value + 1);
+        }}
+      />
     </section>
   );
 }
@@ -1128,8 +1269,11 @@ export function BuilderPanel({ facts }: { readonly facts: SessionFacts }): React
 
 /* ------------------------------------------------------------------------- records */
 
-/** The list's frame: the request before its answer, and the answer itself. */
-type RecordsView = RecordsLoad | { readonly kind: 'loading' };
+/** The list's frame: the request before its answer, a retry in flight, and the answer. */
+type RecordsView =
+  | RecordsLoad
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'retrying'; readonly detail: string };
 
 /** What the records tab paints for one answer, distinct from the empty and static states. */
 function RecordsBody({
@@ -1139,6 +1283,8 @@ function RecordsBody({
   onRetry,
   failureLabel,
   retryLabel,
+  retryingLabel,
+  locale,
 }: {
   readonly state: RecordsView;
   readonly opening: string | undefined;
@@ -1146,7 +1292,11 @@ function RecordsBody({
   readonly onRetry: () => void;
   readonly failureLabel: string;
   readonly retryLabel: string;
+  readonly retryingLabel: string;
+  readonly locale: LocaleAttributes;
 }): ReactElement {
+  const retrying = state.kind === 'retrying';
+  const alertRef = usePendingAlertFocus(retrying);
   switch (state.kind) {
     case 'static':
       return (
@@ -1157,49 +1307,96 @@ function RecordsBody({
     case 'loading':
       return <p>Reading this process&rsquo;s records&hellip;</p>;
     case 'failed':
+    case 'retrying':
       return (
-        <div
-          role="alert"
-          className="notice notice--danger"
-          data-records-failure=""
-          data-failure-detail={state.detail}
-        >
-          <p>{failureLabel}</p>
-          <button type="button" data-records-retry="" onClick={onRetry}>
-            {retryLabel}
-          </button>
-        </div>
+        <>
+          <div
+            ref={alertRef}
+            role="alert"
+            className="notice notice--danger"
+            tabIndex={-1}
+            lang={locale.lang}
+            dir={locale.dir}
+            aria-busy={retrying}
+            data-records-failure=""
+            data-failure-detail={state.detail}
+          >
+            <p>{failureLabel}</p>
+            <button type="button" data-records-retry="" disabled={retrying} onClick={onRetry}>
+              {retryLabel}
+            </button>
+          </div>
+          <p role="status" className="ax-visually-hidden" data-records-pending="">
+            {retrying ? retryingLabel : ''}
+          </p>
+        </>
       );
     case 'loaded':
       return state.records.length === 0 ? (
         <p data-records-empty="">No records yet. Submit a form to seal one.</p>
       ) : (
         <ul className="records" data-record-list="">
-          {state.records.map((record) => (
-            <li key={record.id}>
-              <button
-                type="button"
-                className="record"
-                data-record={record.id}
-                disabled={opening === record.id}
-                onClick={() => {
-                  onOpen(record);
-                }}
-              >
-                <span className="chip" data-record-status={record.status}>
-                  {record.status}
-                </span>
-                <span className="record__fixture">{record.fixture}</span>
-                <code className="record__hash">{record.reportHash}</code>
-                <time dateTime={record.submittedAt}>{record.submittedAt}</time>
-                <span className="record__principal">{record.principal}</span>
-              </button>
-            </li>
-          ))}
+          {state.records.map((record) => {
+            const openingThis = opening === record.id;
+            return (
+              <li key={record.id}>
+                <button
+                  type="button"
+                  className="record"
+                  data-record={record.id}
+                  {...(openingThis ? { 'aria-disabled': true } : {})}
+                  onClick={() => {
+                    if (openingThis) return;
+                    onOpen(record);
+                  }}
+                >
+                  <span className="chip" data-record-status={record.status}>
+                    {record.status}
+                  </span>
+                  <span className="record__fixture">{record.fixture}</span>
+                  <code className="record__hash">{record.reportHash}</code>
+                  <time dateTime={record.submittedAt}>{record.submittedAt}</time>
+                  <span className="record__principal">{record.principal}</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       );
     default:
       return assertNever(state);
+  }
+}
+
+/** The detail read's state: nothing open, opening one record, or a failed read to retry. */
+type RecordOpenState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'opening'; readonly recordId: string }
+  | {
+      readonly kind: 'failed';
+      readonly record: RecordSummary;
+      readonly cause: RecordLoadCause;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: 'retrying';
+      readonly record: RecordSummary;
+      readonly cause: RecordLoadCause;
+      readonly detail: string;
+    };
+
+function recordDetailFailureCopy(cause: RecordLoadCause, chrome: HostChrome): string {
+  switch (cause) {
+    case 'missing':
+      return chrome.recordDetailMissing;
+    case 'refused':
+      return chrome.recordDetailRefused;
+    case 'unavailable':
+      return chrome.recordDetailUnavailable;
+    case 'malformed':
+      return chrome.recordDetailMalformed;
+    default:
+      return assertNever(cause);
   }
 }
 
@@ -1211,69 +1408,161 @@ export function RecordsPanel({
   readonly onOpen: (record: RecordDetail) => void;
 }): ReactElement {
   const [attempt, setAttempt] = useState(0);
-  const key = `${facts.online ? 'online' : 'static'}|${facts.principal}|${String(attempt)}`;
-  const [state, setState] = useState<{ readonly key: string; readonly load: RecordsView }>(() => ({
+  const contextKey = `${facts.online ? 'online' : 'static'}|${facts.principal}`;
+  const key = `${contextKey}|${String(attempt)}`;
+  const [state, setState] = useState<{
+    readonly key: string;
+    readonly contextKey: string;
+    readonly load: RecordsView;
+  }>(() => ({
     key,
+    contextKey,
     load: facts.online ? { kind: 'loading' } : { kind: 'static' },
   }));
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const [opening, setOpening] = useState<string | undefined>(undefined);
+  const [openState, setOpenState] = useState<RecordOpenState>({ kind: 'idle' });
   const openAttempt = useRef(0);
+  const openController = useRef<AbortController | undefined>(undefined);
   const chrome = chromeFor(facts.locale);
+  const locale = useLocaleAttributes(facts.locale);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!facts.online) return;
-    let cancelled = false;
-    void loadRecords(facts.principal).then((load) => {
-      if (!cancelled) setState({ key, load });
-    });
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      const loaded = await loadRecords(facts.principal, controller.signal);
+      if (!controller.signal.aborted) setState({ key, contextKey, load: loaded });
+    };
+    void load();
     return () => {
-      cancelled = true;
+      controller.abort();
       // A detail answer belongs to the list and principal that asked for it. Leaving the panel
       // or changing that context supersedes it before it can navigate the workspace.
       openAttempt.current += 1;
+      openController.current?.abort();
     };
-  }, [facts.online, facts.principal, key]);
+  }, [facts.online, facts.principal, key, contextKey]);
   const stateNow: RecordsView = !facts.online
     ? { kind: 'static' }
     : state.key === key
       ? state.load
-      : { kind: 'loading' };
+      : state.contextKey === contextKey && state.load.kind === 'failed'
+        ? { kind: 'retrying', detail: state.load.detail }
+        : { kind: 'loading' };
+  const previousKind = useRef<RecordsView['kind']>(stateNow.kind);
+  useEffect(() => {
+    const previous = previousKind.current;
+    previousKind.current = stateNow.kind;
+    if (
+      (previous === 'failed' || previous === 'retrying') &&
+      stateNow.kind === 'loaded' &&
+      (document.activeElement === null || document.activeElement === document.body)
+    ) {
+      headingRef.current?.focus();
+    }
+  }, [stateNow.kind]);
   const retry = (): void => {
-    setFailure(undefined);
+    setOpenState({ kind: 'idle' });
     setAttempt((value) => value + 1);
   };
-  const open = async (summary: RecordSummary): Promise<void> => {
-    const attempt = openAttempt.current + 1;
-    openAttempt.current = attempt;
-    setOpening(summary.id);
-    setFailure(undefined);
-    const detail = await loadRecord(summary.id, facts.principal);
-    if (attempt !== openAttempt.current) return;
-    setOpening(undefined);
-    if (detail === undefined) setFailure('That record could not be read by this principal.');
-    else onOpen(detail);
+  const open = async (
+    summary: RecordSummary,
+    retryOf?: { readonly cause: RecordLoadCause; readonly detail: string },
+  ): Promise<void> => {
+    const attemptId = openAttempt.current + 1;
+    openAttempt.current = attemptId;
+    openController.current?.abort();
+    const controller = new AbortController();
+    openController.current = controller;
+    setOpenState(
+      retryOf === undefined
+        ? { kind: 'opening', recordId: summary.id }
+        : { kind: 'retrying', record: summary, cause: retryOf.cause, detail: retryOf.detail },
+    );
+    const result = await loadRecord(summary.id, facts.principal, controller.signal);
+    if (attemptId !== openAttempt.current) return;
+    switch (result.kind) {
+      case 'loaded':
+        setOpenState({ kind: 'idle' });
+        onOpen(result.record);
+        return;
+      case 'static':
+        setOpenState({ kind: 'idle' });
+        return;
+      case 'failed':
+        setOpenState({
+          kind: 'failed',
+          record: summary,
+          cause: result.cause,
+          detail: result.detail,
+        });
+        return;
+      default:
+        return assertNever(result);
+    }
   };
+  const detailFailure =
+    openState.kind === 'failed' || openState.kind === 'retrying' ? openState : undefined;
+  const detailPending = detailFailure?.kind === 'retrying';
+  const detailAlertRef = usePendingAlertFocus(detailPending);
+  const openingId =
+    openState.kind === 'opening'
+      ? openState.recordId
+      : openState.kind === 'retrying'
+        ? openState.record.id
+        : undefined;
   return (
     <section aria-labelledby="records-title" data-records-view="">
-      <h2 id="records-title">Records</h2>
+      <h2 id="records-title" ref={headingRef} tabIndex={-1}>
+        Records
+      </h2>
       <p className="lede">
         This list lives in the server process&rsquo;s memory. Restarting the server forgets every
         record; the report it returned is the only sealed copy.
       </p>
-      {failure === undefined ? null : (
-        <p role="alert" className="notice notice--danger">
-          {failure}
-        </p>
+      {detailFailure === undefined ? null : (
+        <>
+          <div
+            ref={detailAlertRef}
+            role="alert"
+            className="notice notice--danger"
+            tabIndex={-1}
+            lang={locale.lang}
+            dir={locale.dir}
+            aria-busy={detailPending}
+            data-record-detail-failure=""
+            data-failure-detail={detailFailure.detail}
+          >
+            <p>{recordDetailFailureCopy(detailFailure.cause, chrome)}</p>
+            <button
+              type="button"
+              data-record-detail-retry=""
+              disabled={detailPending}
+              onClick={() => {
+                void open(detailFailure.record, {
+                  cause: detailFailure.cause,
+                  detail: detailFailure.detail,
+                });
+              }}
+            >
+              {chrome.retry}
+            </button>
+          </div>
+          <p role="status" className="ax-visually-hidden" data-record-detail-pending="">
+            {detailPending ? chrome.retrying : ''}
+          </p>
+        </>
       )}
       <RecordsBody
         state={stateNow}
-        opening={opening}
+        opening={openingId}
         onOpen={(record) => {
           void open(record);
         }}
         onRetry={retry}
         failureLabel={chrome.recordsFailed}
         retryLabel={chrome.retry}
+        retryingLabel={chrome.retrying}
+        locale={locale}
       />
     </section>
   );

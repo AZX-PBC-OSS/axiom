@@ -161,6 +161,34 @@ describe('nine-locale host chrome parity', () => {
     }
   });
 
+  it('gives every record-detail and access failure cause its own localized copy', () => {
+    const en = chromeFor('en');
+    const recordDetailKeys = [
+      'recordDetailMissing',
+      'recordDetailRefused',
+      'recordDetailUnavailable',
+      'recordDetailMalformed',
+    ] as const;
+    const accessKeys = ['accessRefused', 'accessUnavailable', 'accessMalformed'] as const;
+
+    for (const locale of ALL_LOCALES) {
+      const chrome = chromeFor(locale);
+      const recordDetailCopy = recordDetailKeys.map((key) => chrome[key]);
+      const accessCopy = accessKeys.map((key) => chrome[key]);
+      expect(new Set(recordDetailCopy).size, `${locale}.recordDetail`).toBe(
+        recordDetailKeys.length,
+      );
+      expect(new Set(accessCopy).size, `${locale}.access`).toBe(accessKeys.length);
+      if (locale === 'en') continue;
+      for (const key of recordDetailKeys) {
+        expect(chrome[key], `${locale}.${key}`).not.toBe(en[key]);
+      }
+      for (const key of accessKeys) {
+        expect(chrome[key], `${locale}.${key}`).not.toBe(en[key]);
+      }
+    }
+  });
+
   it('formats instants deterministically across all nine locales without Intl and labels UTC', () => {
     for (const locale of ALL_LOCALES) {
       const morning = formatInstantValue('2026-09-12T10:30:00.000Z', locale);

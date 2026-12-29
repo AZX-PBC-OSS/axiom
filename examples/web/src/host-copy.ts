@@ -138,7 +138,16 @@ export interface HostChrome {
   /** Server-owned lists the host could not read, and the action that asks again. */
   readonly principalsFailed: string;
   readonly recordsFailed: string;
+  /** Record detail and access matrix failure copy, chosen per cause when painted. */
+  readonly recordDetailMissing: string;
+  readonly recordDetailRefused: string;
+  readonly recordDetailUnavailable: string;
+  readonly recordDetailMalformed: string;
+  readonly accessRefused: string;
+  readonly accessUnavailable: string;
+  readonly accessMalformed: string;
   readonly retry: string;
+  readonly retrying: string;
   readonly submitRefused: string;
   readonly submitFailedFallback: string;
   /** Served signature capture error copy, mapped from transport and HTTP outcomes. */
@@ -842,7 +851,17 @@ const EN: HostChrome = {
   recordMismatchHint: 'Open the newest version and fill in what it asks for.',
   principalsFailed: 'The principal list could not be read.',
   recordsFailed: 'The record list could not be read.',
+  recordDetailMissing: 'That record is not available to this principal.',
+  recordDetailRefused: 'The server refused to share that record.',
+  recordDetailUnavailable:
+    'That record could not be read while the server was unavailable. Check the connection, then try again.',
+  recordDetailMalformed: 'The server answered with a record this page could not read.',
+  accessRefused: 'The server refused to share the access answer for this principal.',
+  accessUnavailable:
+    'The access answer could not be read while the server was unavailable. Check the connection, then try again.',
+  accessMalformed: 'The server answered with an access decision this page could not read.',
   retry: 'Try again',
+  retrying: 'Trying again…',
   submitRefused:
     'The server refused the submission, so nothing was sent. Check your answers and submit again.',
   submitFailedFallback: 'The form could not be submitted.',
@@ -1026,7 +1045,17 @@ const ES: HostChrome = {
   recordMismatchHint: 'Abre la versión más reciente y completa lo que solicita.',
   principalsFailed: 'No se pudo leer la lista de principales.',
   recordsFailed: 'No se pudo leer la lista de registros.',
+  recordDetailMissing: 'Ese registro no está disponible para este principal.',
+  recordDetailRefused: 'El servidor se negó a compartir ese registro.',
+  recordDetailUnavailable:
+    'No se pudo leer ese registro mientras el servidor no estaba disponible. Comprueba la conexión e inténtalo de nuevo.',
+  recordDetailMalformed: 'El servidor respondió con un registro que esta página no pudo leer.',
+  accessRefused: 'El servidor se negó a compartir la respuesta de acceso de este principal.',
+  accessUnavailable:
+    'No se pudo leer la respuesta de acceso mientras el servidor no estaba disponible. Comprueba la conexión e inténtalo de nuevo.',
+  accessMalformed: 'El servidor respondió con una decisión de acceso que esta página no pudo leer.',
   retry: 'Inténtalo de nuevo',
+  retrying: 'Reintentando…',
   submitRefused:
     'El servidor rechazó el envío, así que no se envió nada. Revisa tus respuestas y vuelve a enviarlo.',
   submitFailedFallback: 'No se pudo enviar el formulario.',
@@ -1213,7 +1242,18 @@ const PT: HostChrome = {
   recordMismatchHint: 'Abra a versão mais recente e preencha o que é pedido.',
   principalsFailed: 'Não foi possível ler a lista de principais.',
   recordsFailed: 'Não foi possível ler a lista de registos.',
+  recordDetailMissing: 'Esse registo não está disponível para este principal.',
+  recordDetailRefused: 'O servidor recusou partilhar esse registo.',
+  recordDetailUnavailable:
+    'Não foi possível ler esse registo enquanto o servidor estava indisponível. Verifique a ligação e tente novamente.',
+  recordDetailMalformed: 'O servidor respondeu com um registo que esta página não conseguiu ler.',
+  accessRefused: 'O servidor recusou partilhar a resposta de acesso deste principal.',
+  accessUnavailable:
+    'Não foi possível ler a resposta de acesso enquanto o servidor estava indisponível. Verifique a ligação e tente novamente.',
+  accessMalformed:
+    'O servidor respondeu com uma decisão de acesso que esta página não conseguiu ler.',
   retry: 'Tentar novamente',
+  retrying: 'A tentar novamente…',
   submitRefused:
     'O servidor recusou o envio, por isso nada foi enviado. Verifique as suas respostas e envie novamente.',
   submitFailedFallback: 'Não foi possível enviar o formulário.',
@@ -1400,7 +1440,18 @@ const FR: HostChrome = {
   recordMismatchHint: 'Ouvrez la dernière version et renseignez ce qu’elle demande.',
   principalsFailed: 'La liste des profils n’a pas pu être lue.',
   recordsFailed: 'La liste des enregistrements n’a pas pu être lue.',
+  recordDetailMissing: 'Cet enregistrement n’est pas disponible pour ce profil.',
+  recordDetailRefused: 'Le serveur a refusé de communiquer cet enregistrement.',
+  recordDetailUnavailable:
+    'Cet enregistrement n’a pas pu être lu pendant que le serveur était indisponible. Vérifiez la connexion et réessayez.',
+  recordDetailMalformed:
+    'Le serveur a répondu avec un enregistrement que cette page n’a pas pu lire.',
+  accessRefused: 'Le serveur a refusé de communiquer la réponse d’accès de ce profil.',
+  accessUnavailable:
+    'La réponse d’accès n’a pas pu être lue pendant que le serveur était indisponible. Vérifiez la connexion et réessayez.',
+  accessMalformed: 'Le serveur a répondu avec une décision d’accès que cette page n’a pas pu lire.',
   retry: 'Réessayer',
+  retrying: 'Nouvelle tentative…',
   submitRefused:
     'Le serveur a refusé l’envoi, rien n’a donc été transmis. Vérifiez vos réponses et réessayez.',
   submitFailedFallback: 'Le formulaire n’a pas pu être envoyé.',
@@ -1583,7 +1634,16 @@ const AR: HostChrome = {
   recordMismatchHint: 'افتح أحدث إصدار وأكمل ما يطلبه.',
   principalsFailed: 'تعذرت قراءة قائمة المسؤولين.',
   recordsFailed: 'تعذرت قراءة قائمة السجلات.',
+  recordDetailMissing: 'هذا السجل غير متاح لهذا المسؤول.',
+  recordDetailRefused: 'رفض الخادم مشاركة هذا السجل.',
+  recordDetailUnavailable:
+    'تعذرت قراءة هذا السجل لأن الخادم غير متاح. تحقق من الاتصال ثم حاول مجدداً.',
+  recordDetailMalformed: 'أجاب الخادم بسجل تعذر على هذه الصفحة قراءته.',
+  accessRefused: 'رفض الخادم مشاركة إجابة الوصول لهذا المسؤول.',
+  accessUnavailable: 'تعذرت قراءة إجابة الوصول لأن الخادم غير متاح. تحقق من الاتصال ثم حاول مجدداً.',
+  accessMalformed: 'أجاب الخادم بقرار وصول تعذر على هذه الصفحة قراءته.',
   retry: 'إعادة المحاولة',
+  retrying: 'جارٍ إعادة المحاولة…',
   submitRefused: 'رفض الخادم الإرسال، لذلك لم يُرسل شيء. راجع إجاباتك وأرسل مجدداً.',
   submitFailedFallback: 'تعذر إرسال النموذج.',
   signatureUnreachable: 'تعذر الوصول إلى خدمة التوقيع. تحقق من الاتصال وحاول مرة أخرى.',
@@ -1780,7 +1840,20 @@ const DE: HostChrome = {
   recordMismatchHint: 'Öffnen Sie die neueste Version und füllen Sie sie aus.',
   principalsFailed: 'Die Liste der Prinzipale konnte nicht gelesen werden.',
   recordsFailed: 'Die Liste der Datensätze konnte nicht gelesen werden.',
+  recordDetailMissing: 'Dieser Datensatz ist für den aktuellen Prinzipal nicht verfügbar.',
+  recordDetailRefused: 'Der Server hat die Herausgabe dieses Datensatzes verweigert.',
+  recordDetailUnavailable:
+    'Dieser Datensatz konnte nicht gelesen werden, während der Server nicht verfügbar war. Prüfen Sie die Verbindung und versuchen Sie es erneut.',
+  recordDetailMalformed:
+    'Der Server hat mit einem Datensatz geantwortet, den diese Seite nicht lesen konnte.',
+  accessRefused:
+    'Der Server hat die Herausgabe der Zugriffsantwort für diesen Prinzipal verweigert.',
+  accessUnavailable:
+    'Die Zugriffsantwort konnte nicht gelesen werden, während der Server nicht verfügbar war. Prüfen Sie die Verbindung und versuchen Sie es erneut.',
+  accessMalformed:
+    'Der Server hat mit einer Zugriffsentscheidung geantwortet, die diese Seite nicht lesen konnte.',
   retry: 'Erneut versuchen',
+  retrying: 'Erneuter Versuch…',
   submitRefused:
     'Der Server hat das Absenden abgelehnt, deshalb wurde nichts gesendet. Prüfen Sie Ihre Antworten und senden Sie erneut.',
   submitFailedFallback: 'Das Formular konnte nicht abgesendet werden.',
@@ -1986,7 +2059,19 @@ const IT: HostChrome = {
   recordMismatchHint: 'Apri la versione più recente e compila ciò che richiede.',
   principalsFailed: 'Non è stato possibile leggere l’elenco dei profili.',
   recordsFailed: 'Non è stato possibile leggere l’elenco dei record.',
+  recordDetailMissing: 'Quel record non è disponibile per questo profilo.',
+  recordDetailRefused: 'Il server ha rifiutato di condividere quel record.',
+  recordDetailUnavailable:
+    'Non è stato possibile leggere quel record mentre il server non era disponibile. Controlla la connessione e riprova.',
+  recordDetailMalformed:
+    'Il server ha risposto con un record che questa pagina non è riuscita a leggere.',
+  accessRefused: 'Il server ha rifiutato di condividere la risposta di accesso per questo profilo.',
+  accessUnavailable:
+    'Non è stato possibile leggere la risposta di accesso mentre il server non era disponibile. Controlla la connessione e riprova.',
+  accessMalformed:
+    'Il server ha risposto con una decisione di accesso che questa pagina non è riuscita a leggere.',
   retry: 'Riprova',
+  retrying: 'Nuovo tentativo…',
   submitRefused:
     'Il server ha rifiutato l’invio, quindi non è stato inviato nulla. Controlla le risposte e invia di nuovo.',
   submitFailedFallback: 'Impossibile inviare il modulo.',
@@ -2192,7 +2277,17 @@ const RU: HostChrome = {
   recordMismatchHint: 'Откройте последнюю версию и заполните нужные поля.',
   principalsFailed: 'Не удалось прочитать список субъектов.',
   recordsFailed: 'Не удалось прочитать список записей.',
+  recordDetailMissing: 'Эта запись недоступна для этого субъекта.',
+  recordDetailRefused: 'Сервер отказался предоставить эту запись.',
+  recordDetailUnavailable:
+    'Не удалось прочитать эту запись, пока сервер был недоступен. Проверьте соединение и повторите попытку.',
+  recordDetailMalformed: 'Сервер ответил записью, которую эта страница не смогла прочитать.',
+  accessRefused: 'Сервер отказался предоставить ответ доступа для этого субъекта.',
+  accessUnavailable:
+    'Не удалось прочитать ответ доступа, пока сервер был недоступен. Проверьте соединение и повторите попытку.',
+  accessMalformed: 'Сервер ответил решением о доступе, которое эта страница не смогла прочитать.',
   retry: 'Повторить',
+  retrying: 'Повторная попытка…',
   submitRefused:
     'Сервер отклонил отправку, поэтому ничего не отправлено. Проверьте ответы и отправьте снова.',
   submitFailedFallback: 'Не удалось отправить форму.',
@@ -2373,7 +2468,15 @@ const ZH: HostChrome = {
   recordMismatchHint: '请打开最新版本并按要求填写。',
   principalsFailed: '无法读取主体列表。',
   recordsFailed: '无法读取记录列表。',
+  recordDetailMissing: '该主体无法使用这条记录。',
+  recordDetailRefused: '服务器拒绝共享这条记录。',
+  recordDetailUnavailable: '服务器不可用，无法读取这条记录。请检查连接后重试。',
+  recordDetailMalformed: '服务器返回的记录无法被此页面读取。',
+  accessRefused: '服务器拒绝共享该主体的访问答案。',
+  accessUnavailable: '服务器不可用，无法读取访问答案。请检查连接后重试。',
+  accessMalformed: '服务器返回的访问决定无法被此页面读取。',
   retry: '重试',
+  retrying: '正在重试…',
   submitRefused: '服务器拒绝了此次提交，因此未发送任何内容。请检查回答后重试。',
   submitFailedFallback: '无法提交此表单。',
   signatureUnreachable: '无法连接到签名服务。请检查网络连接后重试。',
