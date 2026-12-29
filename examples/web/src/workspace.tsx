@@ -1514,7 +1514,7 @@ function SubmissionPhaseSync({
 }
 
 /** The form body, the submit action and the receipt it produces. */
-function SubmitPanel({
+export function SubmitPanel({
   stage,
   fixture,
   record,

@@ -8,6 +8,7 @@ import { admitFixture, evaluateAdmitted } from '@azx-pbc/example-shared/fixtures
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import type { FixtureSource } from '@azx-pbc/example-shared/fixtures';
+import { useConfirmationStage } from '@azx-pbc/example-shared/configurator';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -15,11 +16,15 @@ import type {
   CompiledSchema,
   FieldAccess,
 } from '@azx-pbc/axiom-runtime';
+import { useEffect } from 'react';
+import type { ReactElement } from 'react';
 import { readDraft } from '../draft';
 import { signatureCaptureWith, visitFields } from '../form-support';
 import { chromeFor } from '../host-copy';
 import { captureServedSignature } from '../served';
-import { Workspace } from '../workspace';
+import type { ServedRecord } from '../served';
+import type { ShownReport } from '../view-types';
+import { SubmitPanel, Workspace } from '../workspace';
 import { clearHostState } from './open-fixture';
 import { markServed } from './served-api';
 
@@ -1043,7 +1048,7 @@ function requestUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
-function servedPendingRecord(): Readonly<Record<string, unknown>> {
+function servedPendingRecord(): ServedRecord {
   return {
     values: {},
     context: {},
@@ -1221,6 +1226,33 @@ describe('SubmitPanel pending-signature gating', () => {
     expect(signatureRequests).toBe(0);
   });
 
+  it('submits after a pending capture is cancelled', async () => {
+    let submissionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionRequests += 1;
+          return Promise.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+        },
+      ),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    const dialog = await openSignatureDialog('field.signature_a');
+    expectSubmitPending();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await expectSubmitEnabled();
+
+    fireEvent.click(submitButton());
+    await screen.findByText(chromeFor('en').submitRefused);
+    expect(submissionRequests).toBe(1);
+  });
+
   it('keeps Submit disabled until the last of two overlapping captures settles', async () => {
     const first = Promise.withResolvers<Response>();
     const second = Promise.withResolvers<Response>();
@@ -1266,6 +1298,121 @@ describe('SubmitPanel pending-signature gating', () => {
 });
 
 describe('SubmitPanel in-flight submission signature gating', () => {
+  it('declines signature capture after publish seals the phase while the receipt is withheld', async () => {
+    // A mounted Workspace DOM cannot reliably observe this interval because React commits the
+    // receipt and runs the sealing layout effect before the next event task; this harness pins
+    // the synchronous component contract instead.
+    const admitted = admitFixture(PENDING_SIGNATURE_SOURCE);
+    if (admitted.kind !== 'ready') throw new Error('pending-signatures fixture was refused');
+    const fixture = admitted;
+    const report = evaluateAdmitted(fixture, {});
+    const record = servedPendingRecord();
+    markServed();
+
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    let mediaRequests = 0;
+    let signatureRequests = 0;
+    let published: ShownReport | undefined;
+    let capturedForm: FormHandle | undefined;
+    const onReport = (next: ShownReport | undefined): void => {
+      // Record the published receipt without applying it to the panel's `report` prop yet.
+      if (next !== undefined) published = next;
+    };
+    const transport = workspaceFetch(
+      () => {
+        signatureRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      },
+      () => {
+        submissionStarted.resolve();
+        return submission.promise;
+      },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/media')) mediaRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    function Harness({
+      shownReport,
+    }: {
+      readonly shownReport: ShownReport | undefined;
+    }): ReactElement {
+      const form = useForm();
+      const stage = useConfirmationStage();
+      useEffect(() => {
+        capturedForm = form;
+      }, [form]);
+      return (
+        <SubmitPanel
+          stage={stage}
+          fixture={fixture}
+          record={record}
+          offlineMode="none"
+          online
+          principal="default"
+          locale="en"
+          width="measure"
+          onSave={() => true}
+          report={shownReport}
+          onReport={onReport}
+          onStartAnother={() => {}}
+        />
+      );
+    }
+
+    const initialValues = {};
+    const idFactory = seededIdFactory('pending-signatures-seal');
+    const panel = (shownReport: ShownReport | undefined): ReactElement => (
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={initialValues}
+        idFactory={idFactory}
+        env={record.env}
+        context={record.context}
+        overlay={record.overlay}
+      >
+        <Harness shownReport={shownReport} />
+      </FormProvider>
+    );
+
+    const view = render(panel(undefined));
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+    submission.resolve(new Response(JSON.stringify({ report })));
+
+    await waitFor(() => expect(published).toBeDefined());
+    await waitFor(() => expect(submitButton().hasAttribute('disabled')).toBe(false));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(signButton);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('No signature was captured.');
+    expect(alert.textContent).toContain(chromeFor('en').signatureWhileSubmitting);
+    expect(mediaRequests).toBe(0);
+    expect(signatureRequests).toBe(0);
+    expect(capturedForm?.getValues()['f_signature_a']).toBeUndefined();
+
+    if (published === undefined) throw new Error('the submission did not publish a receipt');
+    view.rerender(panel(published));
+    await waitFor(() => {
+      const sealed = document.querySelector('[data-sealed]');
+      expect(sealed).not.toBeNull();
+      expect(sealed?.hasAttribute('inert')).toBe(true);
+    });
+    expect(document.querySelector('[data-receipt] [data-report-origin="server"]')).not.toBeNull();
+  });
+
   it('declines signature capture while a served submission is in flight and keeps the sealed receipt free of late writes', async () => {
     const admitted = admitFixture(PENDING_SIGNATURE_SOURCE);
     if (admitted.kind !== 'ready') throw new Error('pending-signatures fixture was refused');
