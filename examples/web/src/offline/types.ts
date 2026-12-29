@@ -34,7 +34,10 @@ export interface QueuedSubmission {
    * user was told was waiting. A row written before the member existed reads as version 1.
    */
   readonly payloadVersion: typeof QUEUED_SUBMISSION_VERSION;
-  /** Minted once by the device. The idempotency key the server dedupes a retried attempt on. */
+  /**
+   * Minted once by the device at submit start and shared with the interactive POST, the offline
+   * receipt and every retry: the idempotency key the server dedupes a retried attempt on.
+   */
   readonly clientId: string;
   /** The fixture whose record this is. */
   readonly fixture: string;

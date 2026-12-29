@@ -4,14 +4,20 @@ import type { LayoutNode, LayoutNodeView } from '@azx-pbc/axiom-runtime';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { DRAFT_TTL_MS } from '../draft';
+import { DRAFT_TTL_MS, readDraft, readReceipt, writeDraft, writeReceipt } from '../draft';
 import { chromeFor } from '../host-copy';
 import { connectReceipts } from '../offline/receipt';
 import { mountStatusLine } from '../offline/status';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
 import { recordingQueue } from './recording-queue';
 import { markServed, servedSignup } from './served-api';
-import { FIXTURES, admitFixture, readArtifact } from '@azx-pbc/example-shared/fixtures';
+import {
+  FIXTURES,
+  admitFixture,
+  evaluateAdmitted,
+  readArtifact,
+} from '@azx-pbc/example-shared/fixtures';
+import type { AdmittedFixture } from '@azx-pbc/example-shared/fixtures';
 
 afterEach(() => {
   cleanup();
@@ -25,6 +31,26 @@ afterEach(() => {
 });
 
 const NAMES = FIXTURES.map((fixture) => fixture.name);
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function admittedFixture(name: string): AdmittedFixture {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const admitted = admitFixture(source);
+  if (admitted.kind !== 'ready') throw new Error(`${name} was not admitted`);
+  return admitted;
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 /** Every field the layout places, in the order it places them. */
 function placedFields(nodes: readonly LayoutNode[], found: string[] = []): readonly string[] {
@@ -686,9 +712,13 @@ describe('a receipt whose queue is unavailable', () => {
       return element;
     });
     expect(receipt.getAttribute('data-offline-mode')).toBe('local-only');
+    expect(receipt.getAttribute('data-receipt-client-id')).toBeNull();
     const outcome = receipt.querySelector('[data-receipt-outcome]');
     expect(outcome?.textContent).toBe(chromeFor('en').receiptLocalOnly);
     expect(outcome?.textContent).not.toBe(chromeFor('en').receiptDeferred);
+    const receiptId = new URLSearchParams(window.location.search).get('receipt');
+    if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+    expect(readReceipt('signup', receiptId)).not.toHaveProperty('clientId');
   });
 
   it('withdraws the queued mode from a receipt the queue can no longer hold', async () => {
@@ -730,5 +760,365 @@ describe('a receipt whose queue is unavailable', () => {
         chromeFor('en').receiptLocalOnly,
       );
     });
+  });
+});
+
+describe('an interactive submission intent', () => {
+  it('posts the intent key and artifact version, and clears the draft without queueing on an accepted replay', async () => {
+    markServed();
+    const admitted = admittedFixture('signup');
+    const report = evaluateAdmitted(admitted, {});
+    let posted: unknown;
+    servedSignup((init) => {
+      posted = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            report,
+            record: {
+              id: 'rec_1',
+              fixture: 'signup',
+              principal: 'default',
+              submittedAt: '2026-09-12T10:00:00.000Z',
+              status: 'SUBMIT',
+              reportHash: 'hash-1',
+              behaviorHash: 'behavior-1',
+            },
+            duplicate: true,
+          }),
+        ),
+      );
+    });
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+      writeDraft('signup', {
+        schemaId: admitted.artifact.schemaId,
+        schemaVersion: admitted.artifact.schemaVersion,
+        values: {},
+        rowKeys: {},
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => {
+        expect(document.querySelector('section[data-receipt]')).not.toBeNull();
+      });
+      expect(posted).toEqual({
+        clientId: expect.any(String),
+        artifactVersion: admitted.artifact.schemaVersion,
+        values: expect.any(Object),
+      });
+      const receipt = document.querySelector<HTMLElement>('section[data-receipt]');
+      expect(
+        receipt?.querySelector('[data-report-origin]')?.getAttribute('data-report-origin'),
+      ).toBe('server');
+      expect(readDraft('signup')).toBeUndefined();
+      bridge.sync();
+      await settle();
+      expect(held).toHaveLength(0);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('keeps the inline refusal without clearing the draft or queueing a row', async () => {
+    markServed();
+    const admitted = admittedFixture('signup');
+    servedSignup(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            refused: { reason: 'write_forbidden', fieldId: 'f_budget', by: 'server' },
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+      writeDraft('signup', {
+        schemaId: admitted.artifact.schemaId,
+        schemaVersion: admitted.artifact.schemaVersion,
+        values: {},
+        rowKeys: {},
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => {
+        expect(document.getElementById('submission-error')).not.toBeNull();
+      });
+      expect(document.getElementById('submission-error')?.textContent).toBe(
+        chromeFor('en').submitRefused,
+      );
+      expect(document.querySelector('section[data-receipt]')).toBeNull();
+      expect(readDraft('signup')).toBeDefined();
+      bridge.sync();
+      await settle();
+      expect(held).toHaveLength(0);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('seals an ambiguous failure offline under the submitted key and values and queues the same key', async () => {
+    markServed();
+    const admitted = admittedFixture('signup');
+    let posted: unknown;
+    servedSignup((init) => {
+      posted = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+      const name = screen.getByLabelText(/Full name/u);
+      fireEvent.change(name, { target: { value: 'Ambiguous Applicant' } });
+      fireEvent.blur(name);
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => {
+        expect(document.querySelector('section[data-receipt]')).not.toBeNull();
+      });
+      if (typeof posted !== 'object' || posted === null) {
+        throw new Error('the submission body was not posted');
+      }
+      const body = posted as {
+        readonly clientId?: unknown;
+        readonly artifactVersion?: unknown;
+        readonly values?: unknown;
+      };
+      expect(body.clientId).toEqual(expect.any(String));
+      expect(body.artifactVersion).toBe(admitted.artifact.schemaVersion);
+      expect(body.values).toEqual(expect.objectContaining({ f_full_name: 'Ambiguous Applicant' }));
+      const receipt = document.querySelector<HTMLElement>('section[data-receipt]');
+      expect(
+        receipt?.querySelector('[data-report-origin]')?.getAttribute('data-report-origin'),
+      ).toBe('offline');
+      expect(receipt?.getAttribute('data-receipt-client-id')).toBe(body.clientId);
+      expect(receipt?.getAttribute('data-receipt-client-id')).not.toBe('client-minted');
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+      expect(held[0]?.clientId).toBe(body.clientId);
+      expect(held[0]?.values).toEqual(body.values);
+      expect(readDraft('signup')?.values).toEqual(body.values);
+      const receiptId = new URLSearchParams(window.location.search).get('receipt');
+      if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+      expect(readReceipt('signup', receiptId)?.clientId).toBe(body.clientId);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+});
+
+describe('an offline-first submission', () => {
+  function serveFailedRecordLoad(): void {
+    markServed();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.endsWith('/principals')) {
+          return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
+        }
+        if (url.endsWith('/fixtures/signup')) {
+          return Promise.resolve(new Response(null, { status: 503 }));
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+  }
+
+  it('mints and persists a client id before publishing a queued receipt', async () => {
+    serveFailedRecordLoad();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findByText('The form could not be opened');
+      fireEvent.click(screen.getByRole('button', { name: 'Open the bundled record offline' }));
+      await waitFor(() => {
+        expect(document.querySelector('[data-render-tree]')).not.toBeNull();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      const receipt = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('section[data-receipt]');
+        if (element === null) throw new Error('the page painted no receipt');
+        return element;
+      });
+      expect(receipt.getAttribute('data-offline-mode')).toBe('queued');
+      const clientId = receipt.getAttribute('data-receipt-client-id');
+      expect(clientId).toEqual(expect.any(String));
+      expect(clientId).not.toBe('client-minted');
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+      expect(held[0]?.clientId).toBe(clientId);
+      const receiptId = new URLSearchParams(window.location.search).get('receipt');
+      if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+      expect(readReceipt('signup', receiptId)?.clientId).toBe(clientId);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('omits the client id from a deliberate simulated offline receipt', async () => {
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    openSettings();
+    fireEvent.click(screen.getByLabelText(chromeFor('en').simulateOffline));
+    await waitFor(() => {
+      expect(document.querySelector('main[data-offline="true"]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('section[data-receipt]');
+      if (element === null) throw new Error('the page painted no receipt');
+      return element;
+    });
+    expect(receipt.getAttribute('data-offline-mode')).toBe('simulated');
+    expect(receipt.getAttribute('data-receipt-client-id')).toBeNull();
+    const receiptId = new URLSearchParams(window.location.search).get('receipt');
+    if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+    expect(readReceipt('signup', receiptId)).not.toHaveProperty('clientId');
+  });
+
+  it('omits the client id when an offline-first receipt cannot queue', async () => {
+    serveFailedRecordLoad();
+    const statusLine = mountStatusLine();
+    statusLine.update({
+      online: false,
+      pending: 0,
+      failed: 0,
+      unreadable: 0,
+      shell: 'ready',
+      queue: 'unavailable',
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findByText('The form could not be opened');
+    fireEvent.click(screen.getByRole('button', { name: 'Open the bundled record offline' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-render-tree]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('section[data-receipt]');
+      if (element === null) throw new Error('the page painted no receipt');
+      return element;
+    });
+    expect(receipt.getAttribute('data-offline-mode')).toBe('local-only');
+    expect(receipt.getAttribute('data-receipt-client-id')).toBeNull();
+  });
+});
+
+describe('a reloaded receipt with a persisted client id', () => {
+  it('renders the key and attaches the receipt to its existing queue row without queueing again', async () => {
+    const admitted = admittedFixture('signup');
+    const hash = 'a'.repeat(64);
+    const text = JSON.stringify({
+      schemaId: admitted.artifact.schemaId,
+      schemaVersion: admitted.artifact.schemaVersion,
+      status: 'PASS',
+      reportHash: hash,
+      rules: [],
+      diagnostics: [],
+    });
+    expect(
+      writeReceipt('signup', hash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        clientId: 'client-reloaded-1',
+        text,
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: hash.slice(0, 8),
+      }),
+    ).toBe(true);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+    const { queue, held } = recordingQueue();
+    await queue.enqueue({
+      payloadVersion: 1,
+      clientId: 'client-reloaded-1',
+      fixture: 'signup',
+      schemaId: admitted.artifact.schemaId,
+      artifactVersion: admitted.artifact.schemaVersion,
+      principal: 'default',
+      values: {},
+      signatureFieldId: null,
+      reportHash: hash,
+      reportText: text,
+      queuedAt: '2026-09-12T10:00:00.000Z',
+      status: 'queued',
+      attempts: 0,
+      nextAttemptAt: null,
+      claimToken: null,
+      claimedAt: null,
+      failure: null,
+    });
+    expect(held).toHaveLength(1);
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      const receipt = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('section[data-receipt]');
+        if (element === null) throw new Error('the page painted no receipt');
+        return element;
+      });
+      expect(receipt.getAttribute('data-receipt-client-id')).toBe('client-reloaded-1');
+      bridge.sync();
+      await settle();
+      expect(held).toHaveLength(1);
+      expect(receipt.getAttribute('data-queue-client-id')).toBe('client-reloaded-1');
+    } finally {
+      bridge.disconnect();
+    }
   });
 });

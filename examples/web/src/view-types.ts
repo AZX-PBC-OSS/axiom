@@ -48,6 +48,8 @@ export interface ShownReport {
   readonly draftPersisted?: boolean;
   /** The principal under which the receipt was sealed, when known. */
   readonly principal?: string;
+  /** The submission intent's idempotency key, carried so a queued receipt keeps its retry identity. */
+  readonly clientId?: string;
   readonly text: string;
   /** When the record was recorded: the server's submission time, or the device's seal time. */
   readonly recordedAt: string;

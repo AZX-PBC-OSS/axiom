@@ -28,6 +28,7 @@ const OFFLINE_MODE = 'data-offline-mode';
 const SIMULATED_MODE = 'simulated';
 const LOCAL_ONLY_MODE = 'local-only';
 const RECEIPT_PRINCIPAL = 'data-receipt-principal';
+const RECEIPT_CLIENT_ID = 'data-receipt-client-id';
 const DRAFT_PERSISTED = 'data-draft-persisted';
 const QUEUE_LINE = 'data-queue-receipt';
 const OBSERVED = 'data-offline-observed';
@@ -189,6 +190,11 @@ function principalOf(section: HTMLElement): string {
   const fromSection = section.getAttribute(RECEIPT_PRINCIPAL)?.trim();
   if (fromSection !== undefined && fromSection !== '') return fromSection;
   return principalOfLocation();
+}
+
+function receiptClientIdOf(section: HTMLElement): string | undefined {
+  const id = section.getAttribute(RECEIPT_CLIENT_ID)?.trim();
+  return id === undefined || id === '' ? undefined : id;
 }
 
 function receiptIdOfLocation(): string | undefined {
@@ -532,7 +538,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const onlineNow = isOnline();
       const entry: QueuedSubmission = {
         payloadVersion: 1,
-        clientId: createClientId(),
+        clientId: receiptClientIdOf(section) ?? createClientId(),
         fixture,
         schemaId: submitted.schemaId,
         artifactVersion: submitted.artifactVersion,
@@ -576,6 +582,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       ...[...document.querySelectorAll<HTMLElement>(`[${QUEUE_LINE}][data-queue-client-id]`)]
         .map((line) => line.getAttribute('data-queue-client-id'))
         .filter((id): id is string => id !== null),
+      ...[...document.querySelectorAll<HTMLElement>(`section[data-receipt][${RECEIPT_CLIENT_ID}]`)]
+        .map((section) => receiptClientIdOf(section))
+        .filter((id): id is string => id !== undefined),
     ]);
     for (const section of document.querySelectorAll<HTMLElement>('section[data-receipt]')) {
       const from = section.getAttribute('data-offline-from');
@@ -596,6 +605,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const oldHash = from ?? codeHash;
       const ownClientId =
         section.getAttribute('data-queue-client-id') ??
+        receiptClientIdOf(section) ??
         section
           .querySelector<HTMLElement>(`[${QUEUE_LINE}]`)
           ?.getAttribute('data-queue-client-id') ??
@@ -689,6 +699,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       'data-receipt-hash',
       'data-receipt-verdict',
       'data-receipt-principal',
+      'data-receipt-client-id',
       'data-draft-persisted',
       'data-offline-observed',
       'data-offline-mode',

@@ -154,13 +154,17 @@ function mountReceipt(text: string, offlineMode?: 'queued' | 'simulated'): HTMLE
 }
 
 /** The bridge options one receipt case opens with, minus the queue it is asked about. */
-function bridgeOptions(queue: SubmissionQueue, isOnline: () => boolean): ReceiptBridgeOptions {
+function bridgeOptions(
+  queue: SubmissionQueue,
+  isOnline: () => boolean,
+  createClientId: () => string = () => 'client-1',
+): ReceiptBridgeOptions {
   return {
     queue,
     apiBase: '/api',
     isOnline,
     now: () => new Date('2026-09-12T10:00:00.000Z'),
-    createClientId: () => 'client-1',
+    createClientId,
   };
 }
 
@@ -176,6 +180,82 @@ describe('a receipt the bridge reconciles', () => {
     expect(held[0]?.nextAttemptAt).not.toBeNull();
     await Promise.resolve();
     expect(flushes()).toBe(1);
+  });
+
+  it('queues a legacy receipt without a client id under a freshly minted one', () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-1');
+  });
+
+  it("adopts a receipt's persisted client id instead of minting a new one", () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-from-receipt');
+    const { queue, held } = recordingQueue();
+    let minted = 0;
+    const bridge = connected(
+      bridgeOptions(
+        queue,
+        () => false,
+        () => {
+          minted += 1;
+          return 'client-minted';
+        },
+      ),
+    );
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-from-receipt');
+    expect(minted).toBe(0);
+  });
+
+  it('attaches a reloaded receipt to the queue row its client id names', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-reloaded');
+    const { queue, held } = recordingQueue();
+    await queue.enqueue(queued({ clientId: 'client-reloaded', reportHash: 'a'.repeat(64) }));
+    expect(held).toHaveLength(1);
+    const bridge = connected(
+      bridgeOptions(
+        queue,
+        () => false,
+        () => 'client-minted',
+      ),
+    );
+    bridge.sync();
+
+    expect(held).toHaveLength(1);
+    expect(section.getAttribute('data-queue-client-id')).toBe('client-reloaded');
+    expect(section.getAttribute('data-queue-receipt')).toBe('queued');
+  });
+
+  it('observes a client id attribute added after the receipt was mounted', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    connected(
+      bridgeOptions(
+        queue,
+        () => false,
+        () => 'client-minted',
+      ),
+    );
+    section.setAttribute('data-receipt-client-id', 'client-late');
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-late');
   });
 
   it('queues the same receipt when the browser reports itself offline', () => {

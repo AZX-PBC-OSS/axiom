@@ -66,13 +66,14 @@ describe('the device retention window', () => {
     expect(globalThis.localStorage.getItem(RECEIPT)).toBeNull();
   });
 
-  it('persists and restores draftPersisted and principal on stored receipts', () => {
+  it('persists and restores draftPersisted, principal and clientId on stored receipts', () => {
     expect(
       writeReceipt('signup', 'hash-meta', {
         origin: 'offline',
         offlineMode: 'queued',
         draftPersisted: false,
         principal: 'auditor',
+        clientId: 'client-receipt-1',
         text: '{}',
         recordedAt: new Date(NOW).toISOString(),
         recordId: 'hash-meta',
@@ -83,10 +84,26 @@ describe('the device retention window', () => {
       offlineMode: 'queued',
       draftPersisted: false,
       principal: 'auditor',
+      clientId: 'client-receipt-1',
       text: '{}',
       recordedAt: new Date(NOW).toISOString(),
       recordId: 'hash-meta',
     });
+  });
+
+  it('reads a receipt stored before clientId existed with the key absent', () => {
+    expect(
+      writeReceipt('signup', 'hash-legacy', {
+        origin: 'offline',
+        offlineMode: 'queued',
+        text: '{}',
+        recordedAt: new Date(NOW).toISOString(),
+        recordId: 'hash-legacy',
+      }),
+    ).toBe(true);
+    const receipt = readReceipt('signup', 'hash-legacy', NOW);
+    expect(receipt).toBeDefined();
+    expect(receipt).not.toHaveProperty('clientId');
   });
 
   it('sweeps every expired receipt when a new one is written', () => {

@@ -245,7 +245,7 @@ describe('a served request that stalls', () => {
     },
     {
       name: 'a submission',
-      run: () => submitServed('signup', {}, 'default'),
+      run: () => submitServed('signup', {}, 'client-1', 1, 'default'),
       expected: { kind: 'failed', detail: 'the submission did not reach the server' },
     },
     {

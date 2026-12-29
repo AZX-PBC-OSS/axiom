@@ -136,6 +136,105 @@ describe('the web draft autosave', () => {
     expect(document.querySelector('[data-draft="save-failed"]')).toBeNull();
     expect(emailInput().value).toBe('katherine@example.com');
   });
+
+  it('keeps the submitted values when an in-flight edit autosaves after an ambiguous failure', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submittedValues: unknown;
+    servedSignup((init) => {
+      if (typeof init?.body === 'string') {
+        submittedValues = (JSON.parse(init.body) as { readonly values?: unknown }).values;
+      }
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    const name = screen.getByLabelText(/Full name/u);
+    fireEvent.change(name, { target: { value: 'Submitted Applicant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submittedValues).toBeDefined());
+
+    // The controls remain editable while the request is in flight. This change schedules an
+    // autosave, then the ambiguous failure seals the values that were actually submitted.
+    fireEvent.change(name, { target: { value: 'Edited While Sending' } });
+    pending.reject(new TypeError('Failed to fetch'));
+    await screen.findByTestId('report');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
+
+    expect(readDraft('signup')?.values).toEqual(submittedValues);
+  });
+
+  it.each([
+    { name: 'without a remount', remount: false },
+    { name: 'after a form tab remount', remount: true },
+  ])('persists the latest values after a refusal $name', async ({ remount }) => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    servedSignup(() => pending.promise);
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    const name = screen.getByLabelText(/Full name/u);
+    fireEvent.change(name, { target: { value: 'Refused Applicant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const expected = remount ? 'Refused After Remount' : 'Refused Applicant';
+    if (remount) {
+      fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+      const remountedName = await screen.findByLabelText(/Full name/u);
+      fireEvent.change(remountedName, { target: { value: expected } });
+    }
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
+
+    pending.resolve(
+      new Response(JSON.stringify({ refused: { reason: 'write_forbidden' } }), { status: 403 }),
+    );
+    await waitFor(() => {
+      expect(readDraft('signup')?.values['f_full_name']).toBe(expected);
+    });
+  });
+
+  it('keeps the submitted values when an in-flight edit autosaves after a form tab remount', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submittedValues: unknown;
+    servedSignup((init) => {
+      if (typeof init?.body === 'string') {
+        submittedValues = (JSON.parse(init.body) as { readonly values?: unknown }).values;
+      }
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    const name = screen.getByLabelText(/Full name/u);
+    fireEvent.change(name, { target: { value: 'Submitted Applicant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submittedValues).toBeDefined());
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+    const remountedName = await screen.findByLabelText(/Full name/u);
+    fireEvent.change(remountedName, { target: { value: 'Edited While Sending' } });
+    pending.reject(new TypeError('Failed to fetch'));
+    await screen.findByTestId('report');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
+
+    expect(readDraft('signup')?.values).toEqual(submittedValues);
+  });
 });
 
 describe('a draft the browser refused to store', () => {

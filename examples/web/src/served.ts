@@ -29,9 +29,10 @@ import {
 /**
  * The served client's half of the boundary: what the server says, and nothing it does not.
  *
- * The device sends values and reads answers. It never sends an access decision, a report, a gate
- * verdict or a projection, and it never treats a value it holds as authorisation — the server
- * redacts on read and refuses on write, and this module is only the transport.
+ * The device sends its values, the artifact version they were evaluated under and the idempotency
+ * key of the submission intent, and reads answers. It never sends an access decision, a report, a
+ * gate verdict or a projection, and it never treats a value it holds as authorisation — the
+ * server redacts on read and refuses on write, and this module is only the transport.
  */
 
 /**
@@ -249,10 +250,18 @@ export async function loadServedRecord(name: string, principal?: string): Promis
   }
 }
 
-/** Submits values — and only values — and returns the server's answer. */
+/**
+ * Submits one intent's values and returns the server's answer.
+ *
+ * `clientId` is the idempotency key minted before the first attempt and shared with any offline
+ * receipt and queued retry of the same intent; `artifactVersion` names the document the values
+ * were evaluated under. The server owns the decision and the record.
+ */
 export async function submitServed(
   name: string,
   values: Readonly<Record<string, unknown>>,
+  clientId: string,
+  artifactVersion: number,
   principal?: string,
 ): Promise<SubmitOutcome> {
   try {
@@ -266,7 +275,7 @@ export async function submitServed(
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/submissions`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ clientId, artifactVersion, values }),
       signal,
     });
   } catch {

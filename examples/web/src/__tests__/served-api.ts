@@ -53,11 +53,11 @@ function servedSignupRecord(): Readonly<Record<string, unknown>> {
  * principal list carries two entries because the app bar lets a reader switch to the second one,
  * and a submission is then queued under the principal that sent it.
  */
-export function servedSignup(submissions: () => Promise<Response>): void {
+export function servedSignup(submissions: (init?: RequestInit) => Promise<Response>): void {
   const record = servedSignupRecord();
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+    vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith('/session')) {
         return Promise.resolve(new Response(JSON.stringify({ ok: true })));
@@ -67,7 +67,7 @@ export function servedSignup(submissions: () => Promise<Response>): void {
           new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
         );
       }
-      if (url.includes('/submissions')) return submissions();
+      if (url.includes('/submissions')) return submissions(init);
       return Promise.resolve(new Response(JSON.stringify(record)));
     }),
   );
