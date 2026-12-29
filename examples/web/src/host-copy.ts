@@ -147,6 +147,7 @@ export interface HostChrome {
   readonly accessUnavailable: string;
   readonly accessMalformed: string;
   readonly retry: string;
+  readonly retrying: string;
   readonly submitRefused: string;
   readonly submitFailedFallback: string;
   /** Served signature capture error copy, mapped from transport and HTTP outcomes. */
@@ -860,6 +861,7 @@ const EN: HostChrome = {
     'The access answer could not be read while the server was unavailable. Check the connection, then try again.',
   accessMalformed: 'The server answered with an access decision this page could not read.',
   retry: 'Try again',
+  retrying: 'Trying again…',
   submitRefused:
     'The server refused the submission, so nothing was sent. Check your answers and submit again.',
   submitFailedFallback: 'The form could not be submitted.',
@@ -1053,6 +1055,7 @@ const ES: HostChrome = {
     'No se pudo leer la respuesta de acceso mientras el servidor no estaba disponible. Comprueba la conexión e inténtalo de nuevo.',
   accessMalformed: 'El servidor respondió con una decisión de acceso que esta página no pudo leer.',
   retry: 'Inténtalo de nuevo',
+  retrying: 'Reintentando…',
   submitRefused:
     'El servidor rechazó el envío, así que no se envió nada. Revisa tus respuestas y vuelve a enviarlo.',
   submitFailedFallback: 'No se pudo enviar el formulario.',
@@ -1250,6 +1253,7 @@ const PT: HostChrome = {
   accessMalformed:
     'O servidor respondeu com uma decisão de acesso que esta página não conseguiu ler.',
   retry: 'Tentar novamente',
+  retrying: 'A tentar novamente…',
   submitRefused:
     'O servidor recusou o envio, por isso nada foi enviado. Verifique as suas respostas e envie novamente.',
   submitFailedFallback: 'Não foi possível enviar o formulário.',
@@ -1447,6 +1451,7 @@ const FR: HostChrome = {
     'La réponse d’accès n’a pas pu être lue pendant que le serveur était indisponible. Vérifiez la connexion et réessayez.',
   accessMalformed: 'Le serveur a répondu avec une décision d’accès que cette page n’a pas pu lire.',
   retry: 'Réessayer',
+  retrying: 'Nouvelle tentative…',
   submitRefused:
     'Le serveur a refusé l’envoi, rien n’a donc été transmis. Vérifiez vos réponses et réessayez.',
   submitFailedFallback: 'Le formulaire n’a pas pu être envoyé.',
@@ -1638,6 +1643,7 @@ const AR: HostChrome = {
   accessUnavailable: 'تعذرت قراءة إجابة الوصول لأن الخادم غير متاح. تحقق من الاتصال ثم حاول مجدداً.',
   accessMalformed: 'أجاب الخادم بقرار وصول تعذر على هذه الصفحة قراءته.',
   retry: 'إعادة المحاولة',
+  retrying: 'جارٍ إعادة المحاولة…',
   submitRefused: 'رفض الخادم الإرسال، لذلك لم يُرسل شيء. راجع إجاباتك وأرسل مجدداً.',
   submitFailedFallback: 'تعذر إرسال النموذج.',
   signatureUnreachable: 'تعذر الوصول إلى خدمة التوقيع. تحقق من الاتصال وحاول مرة أخرى.',
@@ -1847,6 +1853,7 @@ const DE: HostChrome = {
   accessMalformed:
     'Der Server hat mit einer Zugriffsentscheidung geantwortet, die diese Seite nicht lesen konnte.',
   retry: 'Erneut versuchen',
+  retrying: 'Erneuter Versuch…',
   submitRefused:
     'Der Server hat das Absenden abgelehnt, deshalb wurde nichts gesendet. Prüfen Sie Ihre Antworten und senden Sie erneut.',
   submitFailedFallback: 'Das Formular konnte nicht abgesendet werden.',
@@ -2064,6 +2071,7 @@ const IT: HostChrome = {
   accessMalformed:
     'Il server ha risposto con una decisione di accesso che questa pagina non è riuscita a leggere.',
   retry: 'Riprova',
+  retrying: 'Nuovo tentativo…',
   submitRefused:
     'Il server ha rifiutato l’invio, quindi non è stato inviato nulla. Controlla le risposte e invia di nuovo.',
   submitFailedFallback: 'Impossibile inviare il modulo.',
@@ -2279,6 +2287,7 @@ const RU: HostChrome = {
     'Не удалось прочитать ответ доступа, пока сервер был недоступен. Проверьте соединение и повторите попытку.',
   accessMalformed: 'Сервер ответил решением о доступе, которое эта страница не смогла прочитать.',
   retry: 'Повторить',
+  retrying: 'Повторная попытка…',
   submitRefused:
     'Сервер отклонил отправку, поэтому ничего не отправлено. Проверьте ответы и отправьте снова.',
   submitFailedFallback: 'Не удалось отправить форму.',
@@ -2467,6 +2476,7 @@ const ZH: HostChrome = {
   accessUnavailable: '服务器不可用，无法读取访问答案。请检查连接后重试。',
   accessMalformed: '服务器返回的访问决定无法被此页面读取。',
   retry: '重试',
+  retrying: '正在重试…',
   submitRefused: '服务器拒绝了此次提交，因此未发送任何内容。请检查回答后重试。',
   submitFailedFallback: '无法提交此表单。',
   signatureUnreachable: '无法连接到签名服务。请检查网络连接后重试。',

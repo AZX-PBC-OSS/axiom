@@ -10,6 +10,7 @@ import type {
   CompiledField,
   CompiledSchema,
   EvaluationEnv,
+  FieldAccess,
   OptionItem,
   WireDeclaration,
   WireValue,
@@ -120,7 +121,7 @@ export interface RecordDetail extends RecordSummary {
 /** One field in the server's access answer for one principal. */
 export interface AccessField {
   readonly fieldId: string;
-  readonly access: string;
+  readonly access: FieldAccess;
   readonly readable: boolean;
   readonly writable: boolean;
   readonly present: boolean;
@@ -666,6 +667,18 @@ export async function loadAccessMatrix(
   return { kind: 'loaded', matrix };
 }
 
+const FIELD_ACCESS_STATES: Readonly<Record<FieldAccess, true>> = {
+  read_write: true,
+  read_only: true,
+  write_only: true,
+  masked: true,
+  hidden: true,
+};
+
+function isFieldAccess(value: unknown): value is FieldAccess {
+  return typeof value === 'string' && Object.hasOwn(FIELD_ACCESS_STATES, value);
+}
+
 /** One access field the server listed, or `undefined` when the entry is malformed. */
 function accessFieldOf(value: unknown): AccessField | undefined {
   if (!isRecord(value)) return undefined;
@@ -676,7 +689,7 @@ function accessFieldOf(value: unknown): AccessField | undefined {
   const present = value['present'];
   if (
     typeof fieldId !== 'string' ||
-    typeof access !== 'string' ||
+    !isFieldAccess(access) ||
     typeof readable !== 'boolean' ||
     typeof writable !== 'boolean' ||
     typeof present !== 'boolean'
