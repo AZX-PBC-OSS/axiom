@@ -78,15 +78,15 @@ async function redactedFields(
   );
 }
 
-async function signupVersion(): Promise<number> {
+async function artifactVersion(fixture: string): Promise<number> {
   const artifact = parseRestrictedJson(
     await readFile(
-      path.join(REPOSITORY_ROOT, 'spec/corpus/business-process/signup/artifact.json'),
+      path.join(REPOSITORY_ROOT, `spec/corpus/business-process/${fixture}/artifact.json`),
       'utf8',
     ),
   );
   if (!isRecord(artifact) || typeof artifact['schemaVersion'] !== 'number') {
-    throw new Error('signup/artifact.json states no version');
+    throw new Error(`${fixture}/artifact.json states no version`);
   }
   return artifact['schemaVersion'];
 }
@@ -146,7 +146,7 @@ describe('the served identity', () => {
       body: JSON.stringify({
         clientId: 'queued-under-withheld',
         fixture: 'signup',
-        artifactVersion: await signupVersion(),
+        artifactVersion: await artifactVersion('signup'),
         values: payload['values'],
       }),
     });
@@ -168,6 +168,8 @@ describe('the served identity', () => {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
+          clientId: `identity-referrer-write-${fieldId}`,
+          artifactVersion: await artifactVersion('access-handover'),
           values: { f_summary: 'The client needs a ramp.', [fieldId]: 'attacker-controlled' },
         }),
       });
