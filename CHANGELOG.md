@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.33](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.32...v0.0.33) (2026-12-29)
+
+
+### Fixed
+
+* **web:** close capture-after-submit race in signature gating ([#149](https://github.com/AZX-PBC-OSS/axiom/issues/149)) ([64fd405](https://github.com/AZX-PBC-OSS/axiom/commit/64fd40599f19ed8dc98de5d8a0f567cb6b727d62))
+
 ## [0.0.32](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.31...v0.0.32) (2026-12-29)
 
 
