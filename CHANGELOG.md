@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.31](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.30...v0.0.31) (2026-12-29)
+
+
+### Fixed
+
+* **web:** classify terminal session refusals and cancel session requests ([6d4b100](https://github.com/AZX-PBC-OSS/axiom/commit/6d4b100a3f0dd6c5b4444f40ee954745158edec3))
+
 ## [0.0.30](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.29...v0.0.30) (2026-12-28)
 
 
