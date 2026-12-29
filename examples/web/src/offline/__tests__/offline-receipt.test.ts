@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearDraft, writeDraft } from '../../draft';
+import { clearDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
 import { recordingQueue } from '../../__tests__/recording-queue';
 import { connectReceipts, queueLineText, submissionValuesOf } from '../receipt';
 import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
@@ -214,6 +214,54 @@ describe('a receipt the bridge reconciles', () => {
     expect(held).toHaveLength(1);
     expect(held[0]?.clientId).toBe('client-from-receipt');
     expect(minted).toBe(0);
+  });
+
+  it('does not upgrade one identical receipt when the other queue entry is accepted', async () => {
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId: reportVersion().schemaId,
+      schemaVersion: reportVersion().schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-second');
+    expect(
+      writeReceipt(NAME, offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        clientId: 'client-second',
+        text: reportText(),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const { queue } = recordingQueue();
+    const first = queued({ clientId: 'client-first', reportHash: offlineHash });
+    const second = queued({ clientId: 'client-second', reportHash: offlineHash });
+    await queue.enqueue(first);
+    await queue.enqueue(second);
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    bridge.upgrade(first, serverReport);
+    await Promise.resolve();
+
+    expect(section.querySelector('[data-report-origin]')?.getAttribute('data-report-origin')).toBe(
+      'offline',
+    );
+    expect(section.getAttribute('data-queue-client-id')).toBe('client-second');
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+
+    bridge.upgrade(second, serverReport);
+    await Promise.resolve();
+    expect(section.querySelector('[data-report-origin]')?.getAttribute('data-report-origin')).toBe(
+      'server',
+    );
+    expect(section.getAttribute('data-queue-client-id')).toBe('client-second');
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
   });
 
   it('attaches a reloaded receipt to the queue row its client id names', async () => {

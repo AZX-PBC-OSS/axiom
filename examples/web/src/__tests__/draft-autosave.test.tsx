@@ -7,7 +7,7 @@ import { readDraft, writeReceipt } from '../draft';
 import { connectReceipts } from '../offline/receipt';
 import { clearHostState, openFixture } from './open-fixture';
 import { recordingQueue } from './recording-queue';
-import { markServed, servedSignup } from './served-api';
+import { markServed, servedFixture, servedSignup } from './served-api';
 
 /**
  * An autosave that the browser refused is not a save.
@@ -201,6 +201,39 @@ describe('the web draft autosave', () => {
     await waitFor(() => {
       expect(readDraft('signup')?.values['f_full_name']).toBe(expected);
     });
+  });
+
+  it('keeps the submitted row identities when an in-flight list edit follows an ambiguous failure', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submittedValues: unknown;
+    servedFixture('request-info', (init) => {
+      if (typeof init?.body === 'string') {
+        submittedValues = (JSON.parse(init.body) as { readonly values?: unknown }).values;
+      }
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('request-info');
+    const favourites = await waitFor(() => {
+      const input = document.querySelector('[data-binding="f_favourites"] input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('no painted favourites input');
+      return input;
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    const submittedRowKeys = readDraft('request-info')?.rowKeys;
+    expect(submittedRowKeys?.['f_favourites']).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submittedValues).toBeDefined());
+    fireEvent.change(favourites, { target: { value: 'cheddar, brie' } });
+    fireEvent.blur(favourites);
+    pending.reject(new TypeError('Failed to fetch'));
+    await screen.findByTestId('report');
+
+    const persisted = readDraft('request-info');
+    expect(persisted?.values).toEqual(submittedValues);
+    expect(persisted?.rowKeys).toEqual(submittedRowKeys);
   });
 
   it('keeps the submitted values when an in-flight edit autosaves after a form tab remount', async () => {

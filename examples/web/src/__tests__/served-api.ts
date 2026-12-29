@@ -21,15 +21,15 @@ export function markServed(base = '/api'): void {
   document.head.append(marker);
 }
 
-/** The signup record, every declared field writable, as the served API answers it. */
-function servedSignupRecord(): Readonly<Record<string, unknown>> {
-  const source = FIXTURES.find((fixture) => fixture.name === 'signup');
-  if (source === undefined) throw new Error('no signup fixture');
-  const vector = readVector(source.vector, 'signup/vector.json');
-  const artifact = readArtifact(source.artifact, 'signup');
+/** One fixture record, every declared field writable, as the served API answers it. */
+function servedRecord(name: string): Readonly<Record<string, unknown>> {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const vector = readVector(source.vector, `${name}/vector.json`);
+  const artifact = readArtifact(source.artifact, `${name}/artifact.json`);
   return {
     values: vector.input.values,
-    context: {},
+    context: vector.input.context ?? {},
     env: { ...vector.env, tier: 'client' },
     overlay: {
       accessVersion: 1,
@@ -53,8 +53,11 @@ function servedSignupRecord(): Readonly<Record<string, unknown>> {
  * principal list carries two entries because the app bar lets a reader switch to the second one,
  * and a submission is then queued under the principal that sent it.
  */
-export function servedSignup(submissions: (init?: RequestInit) => Promise<Response>): void {
-  const record = servedSignupRecord();
+export function servedFixture(
+  name: string,
+  submissions: (init?: RequestInit) => Promise<Response>,
+): void {
+  const record = servedRecord(name);
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
@@ -71,4 +74,9 @@ export function servedSignup(submissions: (init?: RequestInit) => Promise<Respon
       return Promise.resolve(new Response(JSON.stringify(record)));
     }),
   );
+}
+
+/** Serves the signup journey used by the majority of workspace cases. */
+export function servedSignup(submissions: (init?: RequestInit) => Promise<Response>): void {
+  servedFixture('signup', submissions);
 }

@@ -1762,6 +1762,9 @@ export function SubmitPanel({
               }
               return;
             }
+            // The transport can settle after the reader edits again. Keep the row identities
+            // beside the values exported for this attempt, not beside that later form state.
+            const submittedRowKeys = draftRowKeysOf(form, fixture);
             const clientId = newClientId();
             const answer = await submitServed(
               fixture.name,
@@ -1786,7 +1789,7 @@ export function SubmitPanel({
                 schemaId: fixture.artifact.schemaId,
                 schemaVersion: fixture.artifact.schemaVersion,
                 values,
-                rowKeys: draftRowKeysOf(form, fixture),
+                rowKeys: submittedRowKeys,
               };
               // An edit admitted while the request was in flight may already have an autosave
               // queued. It must not replace the submitted snapshot persisted for this receipt.

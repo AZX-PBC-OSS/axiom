@@ -4,6 +4,7 @@ import {
   actAs,
   goToStep,
   goToLastStep,
+  input,
   openFixture,
   openSettings,
   submitControl,
@@ -190,6 +191,88 @@ test.describe('the offline host', () => {
     expect((body as { record?: unknown }).record).not.toBeNull();
     const after = await recordCount(page, 'request-info');
     expect(after - before).toBe(1);
+  });
+
+  test('seals an interactive submission once when its response is lost', async ({ page }) => {
+    await openFixture(page, 'signup');
+    const before = await recordCount(page, 'signup');
+    await input(page, 'f_full_name').fill('Grace Hopper');
+    await input(page, 'f_email').fill('grace@example.com');
+
+    // The interactive request reaches the server — which seals the record — and then the
+    // response is lost before the page reads it. The device must fall back to an offline
+    // receipt carrying the client id the request already sent, and the queue flush must be
+    // answered as a replay of the record the server already holds. The flush is held until the
+    // fallback has been observed, so the journey never races its own assertions.
+    let interactiveAttempts = 0;
+    let clientId: string | undefined;
+    await page.route(/\/api\/fixtures\/signup\/submissions(\?.*)?$/, async (route) => {
+      interactiveAttempts += 1;
+      const body = route.request().postDataJSON() as { clientId?: unknown };
+      clientId = typeof body['clientId'] === 'string' ? body['clientId'] : undefined;
+      const sealed = await route.fetch();
+      expect(sealed.status()).toBe(200);
+      expect(await sealed.json()).toMatchObject({ duplicate: false });
+      await route.abort('failed');
+    });
+    let flushClientId: string | undefined;
+    let release: () => void = () => undefined;
+    const flushHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/api\/queue\/submissions(\?.*)?$/, async (route) => {
+      const body = route.request().postDataJSON() as { clientId?: unknown };
+      flushClientId = typeof body['clientId'] === 'string' ? body['clientId'] : undefined;
+      await flushHeld;
+      await route.continue();
+    });
+
+    try {
+      await submitControl(page).click();
+      await expect(page.locator('[data-receipt]')).toBeVisible();
+      await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+        'data-report-origin',
+        'offline',
+      );
+      await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'queued');
+      if (typeof clientId !== 'string') {
+        throw new Error('the interactive request sent no client id');
+      }
+      await expect(page.locator('[data-receipt-client-id]')).toHaveAttribute(
+        'data-receipt-client-id',
+        clientId,
+      );
+      await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-client-id', clientId);
+    } finally {
+      // A failed fallback assertion must not leave the intercepted flush pending past teardown.
+      release();
+    }
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'server',
+    );
+    await expect(page.locator(STATUS)).toContainText('All sent');
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'sent');
+    // The retry belongs to the queue under the one minted id: the interactive route is never
+    // asked again, and the flush is not a second intent.
+    expect(interactiveAttempts).toBe(1);
+    expect(flushClientId).toBe(clientId);
+
+    expect(await recordCount(page, 'signup')).toBe(before + 1);
+    const held = await page.request.get(`/api/queue/submissions/${encodeURIComponent(clientId)}`);
+    const heldBody: unknown = await held.json();
+    if (typeof heldBody !== 'object' || heldBody === null)
+      throw new Error('the queue endpoint answered nothing');
+    expect((heldBody as { record?: unknown }).record).not.toBeNull();
+
+    // A reload after the flush opens the attested receipt and seals nothing new.
+    await page.reload();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'server',
+    );
+    expect(await recordCount(page, 'signup')).toBe(before + 1);
   });
 
   test('never serves one principal the API answer cached for another', async ({

@@ -482,6 +482,28 @@ function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
   setText(document.querySelector('[data-submit-status]'), verdictSentence(status, locale));
 }
 
+/** The queue id a receipt is associated with, before and after an upgrade. */
+function associatedClientIdOf(section: HTMLElement): string | null {
+  return (
+    section.getAttribute('data-queue-client-id') ??
+    receiptClientIdOf(section) ??
+    section.querySelector<HTMLElement>(`[${QUEUE_LINE}]`)?.getAttribute('data-queue-client-id') ??
+    null
+  );
+}
+
+/** The offline report hash a receipt carried, including one already upgraded. */
+function offlineHashOf(section: HTMLElement): string | undefined {
+  return section.getAttribute('data-offline-from') ?? receiptHashOf(section);
+}
+
+/** Whether one queue entry owns this receipt, rather than an identical receipt with another id. */
+function receiptMatchesEntry(section: HTMLElement, entry: QueuedSubmission): boolean {
+  const clientId = associatedClientIdOf(section);
+  if (clientId !== null) return clientId === entry.clientId;
+  return offlineHashOf(section) === entry.reportHash;
+}
+
 /**
  * Connects the receipt to the queue. `sync` is idempotent, because a repeated scan must not
  * enqueue the same receipt twice.
@@ -591,7 +613,11 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const codeHash = receiptHashOf(section);
       // Before an upgrade the code holds the offline hash; after it, `data-offline-from` does.
       const upgrade = upgrades.get(from ?? codeHash ?? '');
-      if (upgrade !== undefined && originOf(section) !== SERVER_ORIGIN) {
+      if (
+        upgrade !== undefined &&
+        originOf(section) !== SERVER_ORIGIN &&
+        receiptMatchesEntry(section, upgrade.entry)
+      ) {
         applyServerReceipt(section, upgrade);
       }
       if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
@@ -603,13 +629,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         continue;
       }
       const oldHash = from ?? codeHash;
-      const ownClientId =
-        section.getAttribute('data-queue-client-id') ??
-        receiptClientIdOf(section) ??
-        section
-          .querySelector<HTMLElement>(`[${QUEUE_LINE}]`)
-          ?.getAttribute('data-queue-client-id') ??
-        null;
+      const ownClientId = associatedClientIdOf(section);
       const entry =
         oldHash === undefined
           ? undefined
@@ -661,10 +681,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const upgrade = (entry: QueuedSubmission, report: string): void => {
     const facts = reportFactsOf(report);
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
-    const target = sections.find(
-      (section) =>
-        (section.getAttribute('data-offline-from') ?? receiptHashOf(section)) === entry.reportHash,
-    );
+    const target = sections.find((section) => receiptMatchesEntry(section, entry));
     if (facts === undefined) {
       deliveredHashes.add(entry.reportHash);
       markDelivered(entry.fixture, entry.reportHash);
@@ -684,7 +701,15 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     deliveredHashes.add(entry.reportHash);
     upgrades.set(entry.reportHash, resolved);
     reportsByHash.set(facts.reportHash, report);
-    persistServerReceipt(resolved);
+    // Identical submissions have the same offline hash but different client ids. Do not replace
+    // the other intent's persisted offline receipt when this entry is accepted first.
+    const conflictsWithKeyedReceipt = sections.some(
+      (section) =>
+        offlineHashOf(section) === entry.reportHash &&
+        associatedClientIdOf(section) !== null &&
+        associatedClientIdOf(section) !== entry.clientId,
+    );
+    if (target !== undefined || !conflictsWithKeyedReceipt) persistServerReceipt(resolved);
     if (target !== undefined) applyServerReceipt(target, resolved);
     scheduleSync();
   };

@@ -143,6 +143,8 @@ The process owns every decision the device may not make:
 | `GET /api/fixtures/:name`              | the readable record, its context, environment and overlay         |
 | `GET /api/fixtures/:name/access`       | the per-field decision and the raw projection                     |
 | `POST /api/fixtures/:name/submissions` | a sealed report and a stored record                               |
+| `POST /api/queue/submissions`          | a queued submission's seal, or the original record on a replay    |
+| `GET /api/queue/submissions/:clientId` | one queued submission's record, for the principal that minted it  |
 | `POST /api/fixtures/:name/report`      | the sealed report for the record as submitted, without storing it |
 | `POST /api/fixtures/:name/signature`   | a signature over the record this process holds                    |
 | `POST /api/fixtures/:name/agent`       | one field filled by a caller holding `agent_fill`                 |
@@ -177,6 +179,32 @@ sequence, and its type is confirmed from the bytes (PNG, JPEG, GIF, WebP or PDF;
 A read requires a session and answers only the owner or a principal that can read the record
 referencing it, with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Another principal's
 id answers 404, exactly as an unknown id does.
+
+### A submission is sealed once per client id
+
+Every interactive or queued submission carries a `clientId` the device mints when the reader
+submits, before the first request leaves. The same id travels with the interactive POST, the
+offline receipt, the queued row and every retry of that intent, so a lost response cannot seal a
+second record:
+
+- `POST /api/fixtures/:name/submissions` takes `{ clientId, artifactVersion, values }`, and
+  `POST /api/queue/submissions` takes the same body plus the `fixture`. `artifactVersion` is the
+  served artifact's `schemaVersion`. A new seal is refused when the version no longer matches the
+  served artifact; a request the ledger already holds is answered before that check, so a lost
+  response still recovers after the artifact moves.
+- The process keeps one in-memory ledger keyed by client id and scoped to the session's
+  principal, shared by both write routes, the record list, a record's detail and the queue-status
+  read. A replay — the same principal, id, fixture, artifact version and values — returns the
+  original sealed report and record marked `duplicate: true` and evaluates nothing again. The
+  fingerprint omits a declared signature field, because a queued retry recaptures a fresh
+  signature from the signer.
+- The same id under a different principal is refused with `409 client_id_conflict`; the same
+  principal reusing an id for a different request is refused with `409 client_id_payload_conflict`;
+  a missing or malformed id is refused with `400 invalid_client_id`. A refused attempt is
+  never recorded, so an id that has not yet sealed anything stays free for a corrected retry;
+  an id the ledger already holds answers only its exact replay.
+- The ledger holds at most 256 sealed submissions (`MAX_STORED_SUBMISSIONS`) and evicts the
+  oldest on insert; records and replays share that one window.
 
 ## Authoring and the Studio
 
@@ -229,13 +257,13 @@ uses the digest as the device's storage key; that key is not the reference a per
 The page is a client, not a record system. Everything it keeps is plaintext personal data on the
 device, and the browser profile is the security boundary.
 
-| Kept here                    | Retention                                                                                                                                                              |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A queued submission          | Until the server acknowledges it. An acknowledged entry is deleted immediately.                                                                                        |
-| A refused submission         | Until the reader removes it. A refusal is terminal, so the row stays with its values and report until **Remove from this device** deletes it.                          |
-| A row this build cannot read | Moved to quarantine with its raw bytes and the reason, and kept until the reader removes it. It is counted and named in the status line; it is never silently deleted. |
-| A draft                      | Kept until the record is submitted, the reader starts another record, or 30 days pass (the next read deletes it).                                                      |
-| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload. Older than 30 days is swept when a form opens or a new receipt is written; the named receipt is deleted on reset.         |
+| Kept here                    | Retention                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A queued submission          | Until the server acknowledges it. An acknowledged entry is deleted immediately. The id minted at submit start is what makes the flush a replay rather than a second record. |
+| A refused submission         | Until the reader removes it. A refusal is terminal, so the row stays with its values and report until **Remove from this device** deletes it.                               |
+| A row this build cannot read | Moved to quarantine with its raw bytes and the reason, and kept until the reader removes it. It is counted and named in the status line; it is never silently deleted.      |
+| A draft                      | Kept until the record is submitted, the reader starts another record, or 30 days pass (the next read deletes it).                                                           |
+| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload. Older than 30 days is swept when a form opens or a new receipt is written; the named receipt is deleted on reset.              |
 
 The status line is the remove action's home: when it reports a failed or unreadable entry it
 offers **Remove from this device**, which deletes terminal refusals and quarantined rows but never
@@ -246,6 +274,10 @@ by principal and clear them on sign-out; this demo does neither.
 
 - Server records are per process and per principal, in memory. There is no database, no login and
   no persistence across a restart.
+- Idempotency is bounded by that same window. A retry after the ledger evicted the entry, after a
+  restart, or against a different server process can seal a second record for an intent whose
+  first attempt did seal. A reload before any receipt was persisted also starts a fresh attempt
+  under a new id: the receipt on the device is what carries the key across a reload.
 - There is no offline read of a server record, and no API response is cached. The demo's offline
   path evaluates the bundled artifact; a product that needed an offline read would have to key
   its cache by principal and revoke it when a session ended, which this host does not build.
