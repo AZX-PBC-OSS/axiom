@@ -1,4 +1,4 @@
-import { servedApiBase } from '../served';
+import { queueApiBase } from '../served';
 import { clearReceipt } from '../draft';
 import { openQueueBackend } from './idb';
 import { createSubmissionQueue } from './queue';
@@ -33,20 +33,6 @@ function isOnline(): boolean {
 
 function now(): Date {
   return new Date();
-}
-
-/**
- * The API root the offline shell records, or `undefined` for a static build.
- *
- * A page served offline must not ask a server for its record, but the same origin's queue still
- * has somewhere to send once the connection returns. The worker strips the served marker and
- * writes this one in its place; `servedApiBase()` does not read it, so the page stays on the
- * device's own record while the queue keeps the address it will need.
- */
-function offlineApiBase(): string | undefined {
-  const meta = document.querySelector('meta[name="axiom-offline-api"]');
-  const content = meta?.getAttribute('content') ?? undefined;
-  return content === undefined || content === '' ? undefined : content;
 }
 
 /**
@@ -121,7 +107,7 @@ export function startOfflineSupport(): void {
         void removeFromDevice();
       },
     });
-    const apiBase = servedApiBase() ?? offlineApiBase();
+    const apiBase = queueApiBase();
     let shell: ShellState = 'pending';
     let queueState: QueueAvailability = apiBase === undefined ? 'absent' : 'pending';
     let snapshot: QueueSnapshot = {

@@ -61,7 +61,8 @@ branching questionnaire. Follow this order; each card names one thing to try.
    **Access** to see the server's per-field answer and the raw projection.
 10. **The offline path.** Switch **Simulate offline**. The page states it is offline, reloads
     the bundled seed and evaluates the record on the device; the report is labelled as the
-    device's. Drafts still save, and a submission is queued and flushed when the connection
+    device's. Drafts still save, and a submission is sealed on the device. Deliberately simulated
+    receipts stay local; receipts queued after a real connection loss flush when the connection
     returns. Switch it off to return to the server. The service worker caches the build's own
     files and never an `/api/` answer: a server record belongs to the session that read it, and
     an offline read of one is deliberately out of scope — the unmarked shell is the device's own
@@ -154,9 +155,11 @@ The process owns every decision the device may not make:
 | `GET /api/records/:id`                 | one record and its report                                         |
 
 A withheld value is absent from a response, never blanked. A request's own report, hash, gate
-verdict or projection is not read; only `values` is. A signature binds the record the process
-holds, narrowed to the targets the principal may read. Those properties are asserted by the
-workspace suite (`test/server-*.test.ts`), not only by this demo.
+verdict or projection is not read; the server derives the decision from `values` and its own
+record. `clientId` names the retry identity and `artifactVersion` checks document compatibility.
+A signature binds the record the process holds, narrowed to the targets the principal may read.
+Those properties are asserted by the workspace suite (`test/server-*.test.ts`), not only by this
+demo.
 
 ### Identity is the session, not the URL
 
@@ -169,23 +172,26 @@ the server is the only place a session becomes a principal:
   principal, so a caller cannot read an identity out of it or forge one by editing it.
 - A `mode: "bearer"` session returns the same id in the body. The offline queue uses one per
   flush, for the principal its entry was queued under, so a flush cannot inherit another tab's
-  identity; the token is not stored and does not outlive the request.
+  identity. The browser does not persist the token; like the other demo sessions, it remains in
+  server memory until the process stops.
 - A request with no session acts as the default principal, which is the demo's anonymous reader.
   A caller may ask the demo for any principal's session because there are no accounts to log in
   with; what it cannot do is name a principal on someone else's request.
 
 Media is per principal too. An upload is authenticated, named by random bytes rather than a
-sequence, and its type is confirmed from the bytes (PNG, JPEG, GIF, WebP or PDF; SVG is refused).
+sequence, and its type is confirmed from the bytes against the media allow-list; SVG is refused.
 A read requires a session and answers only the owner or a principal that can read the record
 referencing it, with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Another principal's
 id answers 404, exactly as an unknown id does.
 
 ### A submission is sealed once per client id
 
-Every interactive or queued submission carries a `clientId` the device mints when the reader
-submits, before the first request leaves. The same id travels with the interactive POST, the
-offline receipt, the queued row and every retry of that intent, so a lost response cannot seal a
-second record:
+For each new interactive or queued intent, the device mints a `clientId` when the reader submits,
+before the first request leaves. A queued offline receipt carries that id through the receipt,
+the queued row and every retry, so a lost response cannot seal a second record. Receipts created
+as local-only, and deliberately simulated receipts, do not queue and carry no key. A receipt that
+was already queued keeps its key if the queue later becomes unavailable, preserving its replay
+identity if queueing recovers:
 
 - `POST /api/fixtures/:name/submissions` takes `{ clientId, artifactVersion, values }`, and
   `POST /api/queue/submissions` takes the same body plus the `fixture`. `artifactVersion` is the

@@ -29,7 +29,7 @@ import {
 /** The principal one request will act as, carried by a session the server resolves. */
 export interface DemoSession {
   readonly principal: string;
-  /** A one-request bearer session: presented on the request and forgotten with it. */
+  /** A bearer session presented on the queue request and not persisted by the browser. */
   readonly token: string;
 }
 
@@ -111,11 +111,11 @@ export async function establishDemoPrincipal(
 }
 
 /**
- * Opens a session for one request only.
+ * Opens a bearer session for a background flush.
  *
  * A background flush may belong to a principal that is not the one this tab is working under.
- * The token is presented as a bearer session on that request and is not stored, so it cannot
- * outlive it or leak into the next request.
+ * The browser presents the token on the request and does not persist it, so it cannot leak into
+ * the next request. The demo server retains the session in memory like its cookie sessions.
  */
 export async function openBearerSession(
   principal: string | undefined,

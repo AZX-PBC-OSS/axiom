@@ -1353,7 +1353,7 @@ describe('SubmitPanel in-flight submission signature gating', () => {
           fixture={fixture}
           record={record}
           offlineMode="none"
-          online
+          queueable
           principal="default"
           locale="en"
           width="measure"

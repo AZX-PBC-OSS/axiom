@@ -517,9 +517,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // attributes or clearing the queue row after server acceptance never causes the same receipt
   // element to be enqueued a second time under a fresh `clientId`.
   const enqueuedSections = new WeakMap<HTMLElement, string>();
-  // Every client id a receipt in this page has already represented, including one whose receipt
-  // has since been replaced by "Start another". The same record submitted twice produces the
-  // same offline report hash; the hash must not make the second receipt adopt the first's row.
+  // Client ids already represented by a receipt, retained only while their queue row remains.
+  // The same record submitted twice produces the same offline report hash; the hash must not
+  // make the second receipt adopt the first's row.
   const represented = new Set<string>();
   let scheduled = false;
 
@@ -595,6 +595,12 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
 
   const sync = (): void => {
     const entries = queue.snapshot().entries;
+    const liveClientIds = new Set(entries.map((entry) => entry.clientId));
+    // A completed or discarded row no longer needs its association remembered. Keeping it here
+    // would grow this page-lifetime set on every submission even after the queue had moved on.
+    for (const clientId of represented) {
+      if (!liveClientIds.has(clientId)) represented.delete(clientId);
+    }
     const fixture = fixtureOfLocation();
     // A client id on a receipt is the association between that section and one queued record.
     // Two receipts can carry the same offline report (the same record submitted twice), so the

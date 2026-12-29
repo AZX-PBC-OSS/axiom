@@ -100,6 +100,7 @@ import type { Theme } from './theme';
 import {
   loadPrincipals,
   loadServedRecord,
+  queueApiBase,
   servedApiBase,
   servedOptionLoader,
   submitServed,
@@ -420,6 +421,7 @@ function ReadyWorkspace({
 }): ReactElement {
   const artifact = fixture.artifact;
   const online = servedApiBase() !== undefined;
+  const queueable = queueApiBase() !== undefined;
   const [tab, setTab] = useState<TabId>(initialTab);
   const [principal, setPrincipal] = useState(principalFromLocation() ?? principalProp ?? 'default');
   const [offlineMode, setOfflineMode] = useState<OfflineMode>('none');
@@ -713,7 +715,7 @@ function ReadyWorkspace({
                       successor={successor}
                       record={record}
                       offlineMode={offlineMode}
-                      online={online}
+                      queueable={queueable}
                       principal={principal}
                       locale={locale}
                       width={width}
@@ -1279,7 +1281,7 @@ function FormPanel({
   successor,
   record,
   offlineMode,
-  online,
+  queueable,
   principal,
   locale,
   width,
@@ -1296,7 +1298,7 @@ function FormPanel({
   readonly successor: AdmittedFixture | undefined;
   readonly record: ServedRecord | undefined;
   readonly offlineMode: OfflineMode;
-  readonly online: boolean;
+  readonly queueable: boolean;
   readonly principal: string;
   readonly locale: string | undefined;
   readonly width: FormWidth;
@@ -1315,7 +1317,7 @@ function FormPanel({
         fixture={fixture}
         record={record}
         offlineMode={offlineMode}
-        online={online}
+        queueable={queueable}
         principal={principal}
         locale={locale}
         width={width}
@@ -1531,7 +1533,7 @@ export function SubmitPanel({
   fixture,
   record,
   offlineMode,
-  online,
+  queueable,
   principal,
   locale,
   width,
@@ -1545,7 +1547,7 @@ export function SubmitPanel({
   readonly fixture: AdmittedFixture;
   readonly record: ServedRecord | undefined;
   readonly offlineMode: OfflineMode;
-  readonly online: boolean;
+  readonly queueable: boolean;
   readonly principal: string;
   readonly locale: string | undefined;
   readonly width: FormWidth;
@@ -1733,7 +1735,7 @@ export function SubmitPanel({
               const mode: OfflineReceiptMode | undefined =
                 offlineMode === 'simulated'
                   ? 'simulated'
-                  : online
+                  : queueable
                     ? readQueueUnavailable()
                       ? 'local-only'
                       : 'queued'

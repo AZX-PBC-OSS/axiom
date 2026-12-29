@@ -10,7 +10,7 @@ import { connectReceipts } from '../offline/receipt';
 import { mountStatusLine } from '../offline/status';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
 import { recordingQueue } from './recording-queue';
-import { markServed, servedSignup } from './served-api';
+import { markOfflineShell, markServed, servedSignup } from './served-api';
 import {
   FIXTURES,
   admitFixture,
@@ -23,6 +23,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  document.querySelector('meta[name="axiom-offline-api"]')?.remove();
   // A case that mounted the offline status line owns the element and the sheet it injects; a
   // later case in this file must not inherit either.
   document.querySelector('[data-offline-status]')?.remove();
@@ -996,6 +997,45 @@ describe('an offline-first submission', () => {
       const receiptId = new URLSearchParams(window.location.search).get('receipt');
       if (receiptId === null) throw new Error('the receipt id was not written to the URL');
       expect(readReceipt('signup', receiptId)?.clientId).toBe(clientId);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('mints and persists a client id before publishing a receipt from the offline shell', async () => {
+    markOfflineShell();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-minted',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await waitFor(() => {
+        expect(document.querySelector('[data-render-tree]')).not.toBeNull();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      const receipt = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('section[data-receipt]');
+        if (element === null) throw new Error('the page painted no receipt');
+        return element;
+      });
+      expect(receipt.getAttribute('data-offline-mode')).toBe('queued');
+      const clientId = receipt.getAttribute('data-receipt-client-id');
+      expect(clientId).toEqual(expect.any(String));
+      expect(clientId).not.toBe('client-minted');
+      const receiptId = new URLSearchParams(window.location.search).get('receipt');
+      if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+      expect(readReceipt('signup', receiptId)?.clientId).toBe(clientId);
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+      expect(held[0]?.clientId).toBe(clientId);
     } finally {
       bridge.disconnect();
     }

@@ -15,8 +15,24 @@ import { FIXTURES, readArtifact, readVector } from '@azx-pbc/example-shared/fixt
 /** Marks the loaded document as served by an API, replacing any marker an earlier case left. */
 export function markServed(base = '/api'): void {
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  document.querySelector('meta[name="axiom-offline-api"]')?.remove();
   const marker = document.createElement('meta');
   marker.setAttribute('name', 'axiom-api');
+  marker.setAttribute('content', base);
+  document.head.append(marker);
+}
+
+/**
+ * Marks the loaded document as the service worker's offline shell.
+ *
+ * The stripped shell drops the served marker so the page stays on the device's record, and
+ * keeps only the queue's API root under the second marker the worker writes.
+ */
+export function markOfflineShell(base = '/api'): void {
+  document.querySelector('meta[name="axiom-api"]')?.remove();
+  document.querySelector('meta[name="axiom-offline-api"]')?.remove();
+  const marker = document.createElement('meta');
+  marker.setAttribute('name', 'axiom-offline-api');
   marker.setAttribute('content', base);
   document.head.append(marker);
 }
