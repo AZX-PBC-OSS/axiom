@@ -182,6 +182,27 @@ describe('flushing a queued record', () => {
     expect(seen.map((request) => request.url)).toEqual(['/api/session', '/api/queue/submissions']);
   });
 
+  it('refuses the record without posting a signature or submission when the session is refused', async () => {
+    const seen = stubServer((requests) => {
+      const url = requests.at(-1)?.url ?? '';
+      if (url.endsWith('/session')) {
+        return new Response(
+          JSON.stringify({ refused: { reason: 'unknown_principal', by: 'server' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/signature')) return new Response(JSON.stringify({ signature }));
+      return new Response(JSON.stringify({ report }));
+    });
+    const outcome = await sendQueuedSubmission('/api', entry({ principal: 'retired' }));
+    expect(outcome).toEqual({
+      kind: 'refused',
+      reason: 'The server refused this submission. One of the answers was not accepted.',
+      detail: { status: 400, reason: 'unknown_principal' },
+    });
+    expect(seen.map((request) => request.url)).toEqual(['/api/session']);
+  });
+
   it('refuses the record when the signer refuses the capture', async () => {
     const refusal = { reason: 'signature_value_mismatch', fieldId: 'f_signature' };
     const seen = stubServer((requests) => {
@@ -211,6 +232,32 @@ describe('flushing a queued record', () => {
     );
     const outcome = await sendQueuedSubmission('/api', entry());
     expect(outcome.kind).toBe('retry');
+  });
+
+  it.each([408, 429, 503])(
+    'retries a session the server answered %i with, and sends nothing for the record',
+    async (status) => {
+      const seen = stubServer(() => new Response('{}', { status }));
+      const outcome = await sendQueuedSubmission('/api', entry());
+      expect(outcome).toEqual({
+        kind: 'retry',
+        reason: 'The server could not be reached. The submission will be retried.',
+      });
+      expect(seen.map((request) => request.url)).toEqual(['/api/session']);
+    },
+  );
+
+  it('retries a session answer that carries no bearer token', async () => {
+    const seen = stubServer(
+      () =>
+        new Response(JSON.stringify({ principal: 'default' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    const outcome = await sendQueuedSubmission('/api', entry());
+    expect(outcome.kind).toBe('retry');
+    expect(seen.map((request) => request.url)).toEqual(['/api/session']);
   });
 
   it('keeps a completed malformed queue answer terminal instead of retrying it', async () => {

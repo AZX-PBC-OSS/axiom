@@ -16,6 +16,14 @@ export function requestDeadline(): AbortSignal {
   return AbortSignal.timeout(REQUEST_DEADLINE_MS);
 }
 
+/** Settles a call the way the aborted request itself would have. */
+export function throwAbortOf(signal: AbortSignal): never {
+  const reason: unknown = signal.reason;
+  throw reason instanceof Error
+    ? reason
+    : new DOMException('The request was aborted', 'AbortError');
+}
+
 /**
  * Reads a JSON response body while the request's deadline signal still governs it.
  *
@@ -31,11 +39,7 @@ export async function readJsonBody(response: Response, signal: AbortSignal): Pro
     const body: unknown = await response.json();
     return body;
   } catch (error: unknown) {
-    if (signal.aborted) {
-      const reason: unknown = signal.reason;
-      if (reason instanceof Error) throw reason;
-      throw new DOMException('The request was aborted', 'AbortError');
-    }
+    if (signal.aborted) throwAbortOf(signal);
     if (error instanceof SyntaxError) return undefined;
     if (error instanceof Error) throw error;
     throw new Error('The response body could not be read', { cause: error });
@@ -54,6 +58,14 @@ export async function readRefusalBody(response: Response, signal: AbortSignal): 
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Whether one HTTP status can succeed by asking again: a server fault, a timeout, or a throttle.
+ * Any other non-OK answer is the server's decision, and asking again would only repeat it.
+ */
+export function isTransientStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
 }
 
 /** Releases a response body this caller will not read, so the stream does not stay open. */

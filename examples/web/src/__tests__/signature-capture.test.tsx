@@ -746,6 +746,145 @@ describe('the capture transport', () => {
     expect(aborted).toBe(true);
     expect(form.getValues()['f_signature']).toBeUndefined();
   });
+
+  it('aborts a stalled session request promptly when the caller cancels capture', async () => {
+    markServed();
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info fixture did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory('request-info-abort-inflight-session')}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    const form = capturedForm;
+
+    const sessionStarted = Promise.withResolvers<void>();
+    const requestedUrls: string[] = [];
+    let sessionSignal: AbortSignal | undefined;
+    let endSession: (() => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input, init) => {
+        const url = requestUrl(input);
+        requestedUrls.push(url);
+        if (url.endsWith('/session')) {
+          sessionSignal = init?.signal ?? undefined;
+          sessionStarted.resolve();
+          return new Promise<Response>((_resolve, reject) => {
+            const onAbort = (): void => {
+              reject(new DOMException('the session request was aborted', 'AbortError'));
+            };
+            if (sessionSignal?.aborted) {
+              onAbort();
+              return;
+            }
+            endSession = () => {
+              sessionSignal?.removeEventListener('abort', onAbort);
+              reject(new DOMException('the test ended the request', 'AbortError'));
+            };
+            sessionSignal?.addEventListener('abort', onAbort, { once: true });
+          });
+        }
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      }),
+    );
+
+    const controller = new AbortController();
+    const capture = signatureCaptureWith(form, fixture, 'default', async () => ({
+      id: 'm_inflight_session_1',
+    }));
+
+    const pending = capture('f_signature', { label: 'Signature', signal: controller.signal });
+    await sessionStarted.promise;
+    controller.abort();
+    const aborted = sessionSignal?.aborted === true;
+    if (!aborted) {
+      // Let a broken path settle without waiting for the 15 s request deadline.
+      endSession?.();
+    }
+
+    expect(await pending).toBeUndefined();
+    expect(sessionSignal).toBeInstanceOf(AbortSignal);
+    expect(aborted).toBe(true);
+    expect(requestedUrls).toEqual(['/api/session']);
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+
+  it('skips the signer request when the caller cancels while the session answer is resolving', async () => {
+    markServed();
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info fixture did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory('request-info-abort-session-body')}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    const form = capturedForm;
+
+    const sessionStarted = Promise.withResolvers<void>();
+    const releaseSessionBody = Promise.withResolvers<void>();
+    const requestedUrls: string[] = [];
+    let sessionSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((input, init) => {
+        const url = requestUrl(input);
+        requestedUrls.push(url);
+        if (url.endsWith('/session')) {
+          sessionSignal = init?.signal ?? undefined;
+          sessionStarted.resolve();
+          const body = new ReadableStream<Uint8Array>({
+            start(stream) {
+              void releaseSessionBody.promise.then(() => {
+                stream.enqueue(new TextEncoder().encode(JSON.stringify({ principal: 'default' })));
+                stream.close();
+              });
+            },
+          });
+          return Promise.resolve(new Response(body));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      }),
+    );
+
+    const controller = new AbortController();
+    const capture = signatureCaptureWith(form, fixture, 'default', async () => ({
+      id: 'm_after_session_1',
+    }));
+
+    const pending = capture('f_signature', { label: 'Signature', signal: controller.signal });
+    await sessionStarted.promise;
+    controller.abort();
+    releaseSessionBody.resolve();
+
+    expect(await pending).toBeUndefined();
+    expect(sessionSignal).toBeInstanceOf(AbortSignal);
+    expect(sessionSignal?.aborted).toBe(true);
+    expect(requestedUrls).toEqual(['/api/session']);
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
 });
 
 const PENDING_SIGNATURE_ARTIFACT = {

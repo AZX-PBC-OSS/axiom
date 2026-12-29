@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLAIM_LEASE_MS, createSubmissionQueue, retryDelayMs, sortEntries } from '../queue';
 import type { QueueSnapshot } from '../queue';
-import { outcomeFromResponse, queuePath, refusalText } from '../sender';
+import { outcomeFromResponse, queuePath, refusalText, sendQueuedSubmission } from '../sender';
 import { statusText } from '../status';
 import type { StatusView } from '../status';
 import type { ClaimRequest, QueueBackend, QueuedSubmission, SendOutcome } from '../types';
@@ -179,6 +179,11 @@ function harness(sender: (entry: QueuedSubmission) => Promise<SendOutcome>): {
   return { queue, state };
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe('the submit queue', () => {
   it('keeps the first record for a client id and ignores a replay', async () => {
     const { queue, state } = harness(async () => ({ kind: 'accepted', report: '{}' }));
@@ -220,6 +225,34 @@ describe('the submit queue', () => {
       leaseMs: CLAIM_LEASE_MS,
     });
     expect(reclaimed?.claimToken).toBe('b');
+  });
+
+  it('marks a session-refused submission failed and does not reschedule it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ refused: { reason: 'unknown_principal', by: 'server' } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      ),
+    );
+    const { queue, state } = harness((next) => sendQueuedSubmission('/api', next));
+    await queue.enqueue({ ...entry('client-1', '2026-09-12T10:00:00.000Z'), principal: 'retired' });
+    await queue.flush();
+
+    expect(state.sends).toHaveLength(1);
+    expect(state.backend.rows.get('client-1')?.status).toBe('failed');
+    expect(state.snapshots.at(-1)?.failed).toBe(1);
+    expect(state.snapshots.at(-1)?.pending).toBe(0);
+    expect(state.delays).toEqual([]);
+    expect(state.scheduled).toEqual([]);
+
+    state.advance(60_000);
+    await queue.flush();
+    expect(state.sends).toHaveLength(1);
   });
 
   it('marks a server refusal failed with the refusal and never sends it again', async () => {
