@@ -65,8 +65,9 @@ function requestUrl(input: RequestInfo | URL): string {
 
 interface Answers {
   principals: () => Response;
-  records: () => Response;
-  detail?: () => Response | Promise<Response>;
+  records: (signal: AbortSignal | undefined) => Response | Promise<Response>;
+  detail?: (id: string, signal: AbortSignal | undefined) => Response | Promise<Response>;
+  access?: (signal: AbortSignal | undefined) => Response | Promise<Response>;
 }
 
 /** The served API with the list and detail answers the case controls. */
@@ -74,8 +75,9 @@ function stubApi(answers: Answers): void {
   const record = signupRecord();
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+    vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
+      const signal = init?.signal ?? undefined;
       if (url.endsWith('/session')) {
         return Promise.resolve(new Response(JSON.stringify({ ok: true })));
       }
@@ -83,9 +85,13 @@ function stubApi(answers: Answers): void {
       if (url.endsWith('/fixtures/signup')) {
         return Promise.resolve(new Response(JSON.stringify(record)));
       }
-      if (url.endsWith('/records')) return Promise.resolve(answers.records());
-      if (url.endsWith('/records/rec-1') && answers.detail !== undefined) {
-        return Promise.resolve(answers.detail());
+      if (url.endsWith('/fixtures/signup/access') && answers.access !== undefined) {
+        return Promise.resolve(answers.access(signal));
+      }
+      if (url.endsWith('/records')) return Promise.resolve(answers.records(signal));
+      if (url.includes('/records/') && answers.detail !== undefined) {
+        const id = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+        return Promise.resolve(answers.detail(id, signal));
       }
       return Promise.resolve(new Response(null, { status: 404 }));
     }),
@@ -167,12 +173,16 @@ describe('a served request that stalls', () => {
     {
       name: 'a record detail load',
       run: () => loadRecord('rec-1', 'default'),
-      expected: undefined,
+      expected: { kind: 'failed', cause: 'unavailable', detail: 'The record could not be read' },
     },
     {
       name: 'an access matrix load',
       run: () => loadAccessMatrix('signup', 'default'),
-      expected: undefined,
+      expected: {
+        kind: 'failed',
+        cause: 'unavailable',
+        detail: 'The access answer could not be read',
+      },
     },
     {
       name: 'a report request',
@@ -471,6 +481,37 @@ describe('the served record list', () => {
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('report');
   });
 
+  it('cancels the record list request when the reader leaves the records view', async () => {
+    markServed();
+    const records = Promise.withResolvers<Response>();
+    let recordsSignal: AbortSignal | undefined;
+    stubApi({
+      principals: () => new Response(JSON.stringify({ principals: ['default'] })),
+      records: (signal) => {
+        recordsSignal = signal;
+        return records.promise;
+      },
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'Records' }));
+    await waitFor(() => expect(recordsSignal).toBeDefined());
+    fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+    await screen.findByRole('heading', { name: 'Compiled schema' });
+    const cancelledOnLeaving = recordsSignal?.aborted;
+
+    await act(async () => {
+      records.resolve(new Response(JSON.stringify({ records: [] })));
+      await records.promise;
+    });
+
+    expect(cancelledOnLeaving).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Compiled schema' })).toBeDefined();
+    expect(document.querySelector('[data-records-view]')).toBeNull();
+  });
+
   it('ignores a record detail that arrives after the reader leaves the records view', async () => {
     markServed();
     const summary = {
@@ -483,10 +524,14 @@ describe('the served record list', () => {
       behaviorHash: 'behavior-1',
     };
     const detail = Promise.withResolvers<Response>();
+    let detailSignal: AbortSignal | undefined;
     stubApi({
       principals: () => new Response(JSON.stringify({ principals: ['default'] })),
       records: () => new Response(JSON.stringify({ records: [summary] })),
-      detail: () => detail.promise,
+      detail: (_id, signal) => {
+        detailSignal = signal;
+        return detail.promise;
+      },
     });
 
     render(<App />);
@@ -494,14 +539,17 @@ describe('the served record list', () => {
     await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
     fireEvent.click(screen.getByRole('tab', { name: 'Records' }));
     fireEvent.click(await screen.findByRole('button', { name: /hash-1/u }));
+    await waitFor(() => expect(detailSignal).toBeDefined());
     fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
     await screen.findByRole('heading', { name: 'Compiled schema' });
+    const cancelledOnLeaving = detailSignal?.aborted;
 
     await act(async () => {
       detail.resolve(new Response(JSON.stringify({ record: { ...summary, report: '{}' } })));
       await detail.promise;
     });
 
+    expect(cancelledOnLeaving).toBe(true);
     expect(screen.getByRole('heading', { name: 'Compiled schema' })).toBeDefined();
     expect(document.querySelector('[data-report-view]')).toBeNull();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('schema');
@@ -555,7 +603,13 @@ describe('a principal list that cannot be loaded', () => {
     expect(document.querySelector('[data-principals-failure]')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Records' }));
     expect(document.querySelector('[data-records-failure]')).toBeNull();
+    expect(document.querySelector('[data-record-detail-failure]')).toBeNull();
     expect(screen.getByText(/Offline: this device evaluates the record/u)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Access' }));
+    expect(document.querySelector('[data-access-failure]')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/This is a static build/u)).toBeDefined();
   });
 });
 
@@ -597,5 +651,498 @@ describe('a submission the server refused', () => {
     expect(document.getElementById('submission-error')?.textContent).toBe(
       chromeFor('es').submitRefused,
     );
+  });
+});
+
+describe('record detail and access failure reporting', () => {
+  it('returns static for loadRecord and loadAccessMatrix when no API base is mounted', async () => {
+    await expect(loadRecord('rec-1', 'default')).resolves.toEqual({ kind: 'static' });
+    await expect(loadAccessMatrix('signup', 'default')).resolves.toEqual({ kind: 'static' });
+  });
+
+  it.each([
+    {
+      name: 'record 404 is classified as missing',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(null, { status: 404 }),
+      cause: 'missing',
+    },
+    {
+      name: 'record 401 is classified as refused',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(null, { status: 401 }),
+      cause: 'refused',
+    },
+    {
+      name: 'record 403 is classified as refused',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(null, { status: 403 }),
+      cause: 'refused',
+    },
+    {
+      name: 'record network failure is classified as unavailable',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => Promise.reject(new Error('offline')),
+      cause: 'unavailable',
+    },
+    {
+      name: 'record transient session failure is classified as unavailable',
+      load: () => loadRecord('rec-1', 'default'),
+      session: () => new Response(null, { status: 503 }),
+      answer: () => new Response(JSON.stringify({ record: {} })),
+      cause: 'unavailable',
+    },
+    {
+      name: 'record session refusal is classified as refused',
+      load: () => loadRecord('rec-1', 'default'),
+      session: () => new Response(null, { status: 403 }),
+      answer: () => new Response(JSON.stringify({ record: {} })),
+      cause: 'refused',
+    },
+    {
+      name: 'record 503 is classified as unavailable',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(null, { status: 503 }),
+      cause: 'unavailable',
+    },
+    {
+      name: 'record malformed JSON is classified as malformed',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response('not json'),
+      cause: 'malformed',
+    },
+    {
+      name: 'record missing record payload is classified as malformed',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(JSON.stringify({})),
+      cause: 'malformed',
+    },
+    {
+      name: 'record invalid summary entry is classified as malformed',
+      load: () => loadRecord('rec-1', 'default'),
+      answer: () => new Response(JSON.stringify({ record: { id: 'rec-1', report: '{}' } })),
+      cause: 'malformed',
+    },
+    {
+      name: 'access 401 is classified as refused',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () => new Response(null, { status: 401 }),
+      cause: 'refused',
+    },
+    {
+      name: 'access 403 is classified as refused',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () => new Response(null, { status: 403 }),
+      cause: 'refused',
+    },
+    {
+      name: 'access network failure is classified as unavailable',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () => Promise.reject(new Error('offline')),
+      cause: 'unavailable',
+    },
+    {
+      name: 'access transient session failure is classified as unavailable',
+      load: () => loadAccessMatrix('signup', 'default'),
+      session: () => new Response(null, { status: 503 }),
+      answer: () => new Response(JSON.stringify({})),
+      cause: 'unavailable',
+    },
+    {
+      name: 'access session refusal is classified as refused',
+      load: () => loadAccessMatrix('signup', 'default'),
+      session: () => new Response(null, { status: 403 }),
+      answer: () => new Response(JSON.stringify({})),
+      cause: 'refused',
+    },
+    {
+      name: 'access 503 is classified as unavailable',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () => new Response(null, { status: 503 }),
+      cause: 'unavailable',
+    },
+    {
+      name: 'access response missing fields fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({
+            principal: 'default',
+            projection: { values: {}, redacted: [], withheld: [] },
+          }),
+        ),
+      cause: 'malformed',
+    },
+    {
+      name: 'access response with malformed field entry fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({
+            principal: 'default',
+            fields: [
+              {
+                fieldId: 'f_email',
+                access: 'read_write',
+                readable: 'yes',
+                writable: true,
+                present: true,
+              },
+            ],
+            projection: { values: {}, redacted: [], withheld: [] },
+          }),
+        ),
+      cause: 'malformed',
+    },
+    {
+      name: 'access response missing projection values fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({
+            principal: 'default',
+            fields: [],
+            projection: { redacted: [], withheld: [] },
+          }),
+        ),
+      cause: 'malformed',
+    },
+    {
+      name: 'access malformed JSON fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () => new Response('not json'),
+      cause: 'malformed',
+    },
+    {
+      name: 'access response missing principal fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({ fields: [], projection: { values: {}, redacted: [], withheld: [] } }),
+        ),
+      cause: 'malformed',
+    },
+    {
+      name: 'access response with malformed redacted entry fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({
+            principal: 'default',
+            fields: [],
+            projection: { values: {}, redacted: [{}], withheld: [] },
+          }),
+        ),
+      cause: 'malformed',
+    },
+    {
+      name: 'access response with malformed withheld entry fails closed as malformed',
+      load: () => loadAccessMatrix('signup', 'default'),
+      answer: () =>
+        new Response(
+          JSON.stringify({
+            principal: 'default',
+            fields: [],
+            projection: { values: {}, redacted: [], withheld: [{ fieldId: 'f_x', reason: 7 }] },
+          }),
+        ),
+      cause: 'malformed',
+    },
+  ])('$name', async ({ load, answer, session, cause }) => {
+    markServed();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        if (requestUrl(input).endsWith('/session')) {
+          return Promise.resolve(session?.() ?? new Response(JSON.stringify({ ok: true })));
+        }
+        return Promise.resolve(answer());
+      }),
+    );
+
+    const outcome = await load();
+
+    expect(outcome).toEqual({
+      kind: 'failed',
+      cause,
+      detail: expect.stringMatching(/\S/u),
+    });
+  });
+
+  it('loads a well-formed record detail and access matrix', async () => {
+    markServed();
+    const summary = {
+      id: 'rec-1',
+      fixture: 'signup',
+      principal: 'default',
+      submittedAt: '2026-09-12T10:00:00.000Z',
+      status: 'PASS',
+      reportHash: 'hash-1',
+      behaviorHash: 'behavior-1',
+    };
+    const fields = [
+      {
+        fieldId: 'f_email',
+        access: 'read_write',
+        readable: true,
+        writable: true,
+        present: true,
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.includes('/access')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                principal: 'default',
+                fields,
+                projection: {
+                  values: { f_email: 'a@example.com' },
+                  redacted: [{ fieldId: 'f_secret' }],
+                  withheld: [{ fieldId: 'f_hidden', reason: 'masked' }],
+                },
+              }),
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ record: { ...summary, report: '{}' } })),
+        );
+      }),
+    );
+
+    await expect(loadRecord('rec-1', 'default')).resolves.toEqual({
+      kind: 'loaded',
+      record: { ...summary, report: '{}' },
+    });
+    await expect(loadAccessMatrix('signup', 'default')).resolves.toEqual({
+      kind: 'loaded',
+      matrix: {
+        principal: 'default',
+        fields,
+        values: { f_email: 'a@example.com' },
+        redacted: ['f_secret'],
+        withheld: [{ fieldId: 'f_hidden', reason: 'masked' }],
+      },
+    });
+  });
+
+  it('reports a localized record-detail outage with diagnostic detail and retry recovery', async () => {
+    markServed();
+    const summary = {
+      id: 'rec-1',
+      fixture: 'signup',
+      principal: 'default',
+      submittedAt: '2026-09-12T10:00:00.000Z',
+      status: 'PASS',
+      reportHash: 'hash-1',
+      behaviorHash: 'behavior-1',
+    };
+    let detail: () => Response = () => new Response(null, { status: 503 });
+    stubApi({
+      principals: () => new Response(JSON.stringify({ principals: ['default'] })),
+      records: () => new Response(JSON.stringify({ records: [summary] })),
+      detail: () => detail(),
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    const chrome = chromeFor('es');
+    const recordsTab = chrome.tabs['records'];
+    if (recordsTab === undefined) throw new Error('no localized records tab');
+    fireEvent.click(screen.getByRole('tab', { name: recordsTab }));
+    fireEvent.click(await screen.findByRole('button', { name: /hash-1/u }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('p')?.textContent).toBe(chrome.recordDetailUnavailable);
+    const failureDetail = alert.getAttribute('data-failure-detail');
+    expect(failureDetail).toEqual(expect.stringMatching(/\S/u));
+    expect(alert.textContent).not.toContain('That record could not be read by this principal.');
+    if (failureDetail !== null) expect(alert.textContent).not.toContain(failureDetail);
+
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'fr' }));
+    const french = chromeFor('fr');
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(
+      french.recordDetailUnavailable,
+    );
+
+    detail = () => new Response(JSON.stringify({ record: { ...summary, report: '{}' } }));
+    fireEvent.click(screen.getByRole('button', { name: french.retry }));
+
+    await waitFor(() => expect(document.querySelector('[data-report-view]')).not.toBeNull());
+  });
+
+  it('ignores a superseded record-detail failure', async () => {
+    markServed();
+    const summary = (id: string, reportHash: string) => ({
+      id,
+      fixture: 'signup',
+      principal: 'default',
+      submittedAt: '2026-09-12T10:00:00.000Z',
+      status: 'PASS',
+      reportHash,
+      behaviorHash: 'behavior-1',
+    });
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    stubApi({
+      principals: () => new Response(JSON.stringify({ principals: ['default'] })),
+      records: () =>
+        new Response(
+          JSON.stringify({ records: [summary('rec-1', 'hash-1'), summary('rec-2', 'hash-2')] }),
+        ),
+      detail: (id) => (id === 'rec-1' ? first.promise : second.promise),
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'Records' }));
+    fireEvent.click(await screen.findByRole('button', { name: /hash-1/u }));
+    fireEvent.click(screen.getByRole('button', { name: /hash-2/u }));
+
+    await act(async () => {
+      second.resolve(new Response(null, { status: 404 }));
+      await second.promise;
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.getAttribute('data-failure-detail')).toBe(
+      'The server holds no such record for this principal',
+    );
+    expect(alert.querySelector('p')?.textContent).toBe(chromeFor('en').recordDetailMissing);
+
+    await act(async () => {
+      first.resolve(new Response(null, { status: 503 }));
+      await first.promise;
+    });
+    expect(screen.getByRole('alert').getAttribute('data-failure-detail')).toBe(
+      'The server holds no such record for this principal',
+    );
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(
+      chromeFor('en').recordDetailMissing,
+    );
+  });
+
+  it('reports a localized access refusal with diagnostic detail and retry recovery', async () => {
+    markServed();
+    let access: () => Response = () => new Response(null, { status: 403 });
+    stubApi({
+      principals: () => new Response(JSON.stringify({ principals: ['default'] })),
+      records: () => new Response(JSON.stringify({ records: [] })),
+      access: () => access(),
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    const chrome = chromeFor('es');
+    const accessTab = chrome.tabs['access'];
+    if (accessTab === undefined) throw new Error('no localized access tab');
+    fireEvent.click(screen.getByRole('tab', { name: accessTab }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('p')?.textContent).toBe(chrome.accessRefused);
+    const failureDetail = alert.getAttribute('data-failure-detail');
+    expect(failureDetail).toEqual(expect.stringMatching(/\S/u));
+    expect(alert.textContent).not.toContain(
+      'The server did not answer. Check the connection, then ask again.',
+    );
+    if (failureDetail !== null) expect(alert.textContent).not.toContain(failureDetail);
+
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'fr' }));
+    const french = chromeFor('fr');
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(french.accessRefused);
+
+    access = () =>
+      new Response(
+        JSON.stringify({
+          principal: 'default',
+          fields: [
+            {
+              fieldId: 'f_email',
+              access: 'read_write',
+              readable: true,
+              writable: true,
+              present: true,
+            },
+          ],
+          projection: { values: { f_email: 'a@example.com' }, redacted: [], withheld: [] },
+        }),
+      );
+    fireEvent.click(screen.getByRole('button', { name: french.retry }));
+
+    await waitFor(() => expect(document.querySelector('[data-access-matrix]')).not.toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ignores a superseded access answer when the principal changes in flight', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let accessReads = 0;
+    let firstAccessSignal: AbortSignal | undefined;
+    stubApi({
+      principals: () => new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
+      records: () => new Response(JSON.stringify({ records: [] })),
+      access: (signal) => {
+        accessReads += 1;
+        if (accessReads === 1) firstAccessSignal = signal;
+        return accessReads === 1
+          ? pending.promise
+          : new Response(
+              JSON.stringify({
+                principal: 'auditor',
+                fields: [
+                  {
+                    fieldId: 'f_email',
+                    access: 'read_write',
+                    readable: true,
+                    writable: true,
+                    present: true,
+                  },
+                ],
+                projection: {
+                  values: { f_email: 'auditor@example.com' },
+                  redacted: [],
+                  withheld: [],
+                },
+              }),
+            );
+      },
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'Access' }));
+    await screen.findByText(/Reading the server/u);
+    await waitFor(() => expect(accessReads).toBe(1));
+    const select = document.getElementById('access-principal');
+    if (!(select instanceof HTMLSelectElement)) throw new Error('no access principal picker');
+    fireEvent.change(select, { target: { value: 'auditor' } });
+
+    await waitFor(() => expect(document.querySelector('[data-access-matrix]')).not.toBeNull());
+    const cancelledOnPrincipalChange = firstAccessSignal?.aborted;
+    await act(async () => {
+      pending.resolve(new Response(null, { status: 403 }));
+      await pending.promise;
+    });
+    expect(cancelledOnPrincipalChange).toBe(true);
+    expect(document.querySelector('[data-access-matrix] caption')?.textContent).toContain(
+      'auditor',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

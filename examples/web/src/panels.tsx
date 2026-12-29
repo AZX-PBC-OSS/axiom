@@ -17,11 +17,19 @@ import { expressionText, readReportView } from './inspect';
 import type { ReportView } from './inspect';
 import { labelKeysOf, liveStateOutcomeOf, offlineReportOf, visitFields } from './form-support';
 import { chromeFor } from './host-copy';
+import type { HostChrome } from './host-copy';
 import { describeRule, translatedMessage } from './rule-sentence';
 import type { RuleContext } from './rule-sentence';
 import { humanise } from './showcase';
 import { loadAccessMatrix, loadRecord, loadRecords, reportServed } from './served';
-import type { AccessMatrix, RecordDetail, RecordSummary, RecordsLoad } from './served';
+import type {
+  AccessMatrixLoad,
+  AccessMatrixLoadCause,
+  RecordDetail,
+  RecordLoadCause,
+  RecordSummary,
+  RecordsLoad,
+} from './served';
 import type { ReportOrigin, SessionFacts, ShownReport } from './view-types';
 
 /**
@@ -912,79 +920,58 @@ export function ReportPanel({
 
 /* -------------------------------------------------------------------------- access */
 
-interface AccessAnswer {
-  readonly key: string;
-  readonly matrix?: AccessMatrix;
-  readonly failure?: string;
+/** The access view's frame: the request before its answer, and the answer itself. */
+type AccessView = AccessMatrixLoad | { readonly kind: 'loading' };
+
+function accessFailureCopy(cause: AccessMatrixLoadCause, chrome: HostChrome): string {
+  switch (cause) {
+    case 'refused':
+      return chrome.accessRefused;
+    case 'unavailable':
+      return chrome.accessUnavailable;
+    case 'malformed':
+      return chrome.accessMalformed;
+    default:
+      return assertNever(cause);
+  }
 }
 
-export function AccessPanel({
-  facts,
-  principals,
+function AccessBody({
+  state,
+  chrome,
+  onRetry,
 }: {
-  readonly facts: SessionFacts;
-  readonly principals: readonly string[];
+  readonly state: AccessView;
+  readonly chrome: HostChrome;
+  readonly onRetry: () => void;
 }): ReactElement {
-  const [choice, setChoice] = useState(facts.principal);
-  const key = `${facts.online ? 'online' : 'offline'}|${facts.fixture.name}|${choice}`;
-  const [answer, setAnswer] = useState<AccessAnswer>({ key });
-  useEffect(() => {
-    if (!facts.online) return;
-    let cancelled = false;
-    void loadAccessMatrix(facts.fixture.name, choice).then((loaded) => {
-      if (cancelled) return;
-      setAnswer(
-        loaded === undefined
-          ? { key, failure: 'The server did not answer. Check the connection, then ask again.' }
-          : { key, matrix: loaded },
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [facts.online, facts.fixture.name, choice, key]);
-  const matrix = answer.key === key ? answer.matrix : undefined;
-  const failure = answer.key === key ? answer.failure : undefined;
-  const choices = principals.includes(choice) ? principals : [choice, ...principals];
-  return (
-    <section aria-labelledby="access-title" data-access-view="">
-      <h2 id="access-title">Access</h2>
-      <p className="lede">
-        The server resolves access; the device only renders the answer. A value this principal may
-        not read is absent from the payload below &mdash; not hidden by the page.
-      </p>
-      <div className="control">
-        <label htmlFor="access-principal">Principal</label>
-        <select
-          id="access-principal"
-          value={choice}
-          onChange={(event) => {
-            setChoice(event.target.value);
-          }}
-        >
-          {choices.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {!facts.online ? (
+  switch (state.kind) {
+    case 'static':
+      return (
         <p className="notice">
           This is a static build. The access matrix is the server&rsquo;s decision, so turn off
           &ldquo;Simulate offline&rdquo; on a served page to see it.
         </p>
-      ) : null}
-      {failure === undefined ? null : (
-        <p role="alert" className="notice notice--danger">
-          {failure}
-        </p>
-      )}
-      {matrix === undefined ? (
-        facts.online && failure === undefined ? (
-          <p>Reading the server&rsquo;s decision&hellip;</p>
-        ) : null
-      ) : (
+      );
+    case 'loading':
+      return <p>Reading the server&rsquo;s decision&hellip;</p>;
+    case 'failed':
+      return (
+        <div
+          role="alert"
+          className="notice notice--danger"
+          data-access-failure=""
+          data-failure-detail={state.detail}
+        >
+          <p>{accessFailureCopy(state.cause, chrome)}</p>
+          <button type="button" data-access-retry="" onClick={onRetry}>
+            {chrome.retry}
+          </button>
+        </div>
+      );
+    case 'loaded': {
+      const matrix = state.matrix;
+      return (
         <>
           <table className="matrix" data-access-matrix="">
             <caption>Fields for the {matrix.principal} principal</caption>
@@ -1039,7 +1026,87 @@ export function AccessPanel({
             )}
           </pre>
         </>
-      )}
+      );
+    }
+    default:
+      return assertNever(state);
+  }
+}
+
+export function AccessPanel({
+  facts,
+  principals,
+}: {
+  readonly facts: SessionFacts;
+  readonly principals: readonly string[];
+}): ReactElement {
+  const [choice, setChoice] = useState(facts.principal);
+  const [attempt, setAttempt] = useState(0);
+  const key = `${facts.online ? 'online' : 'offline'}|${facts.fixture.name}|${choice}|${String(attempt)}`;
+  const [answer, setAnswer] = useState<{ readonly key: string; readonly state: AccessView }>(
+    () => ({ key, state: facts.online ? { kind: 'loading' } : { kind: 'static' } }),
+  );
+  const chrome = chromeFor(facts.locale);
+  useEffect(() => {
+    if (!facts.online) return;
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      try {
+        const loaded = await loadAccessMatrix(facts.fixture.name, choice, controller.signal);
+        if (!controller.signal.aborted) setAnswer({ key, state: loaded });
+      } catch (error: unknown) {
+        if (controller.signal.aborted) return;
+        setAnswer({
+          key,
+          state: {
+            kind: 'failed',
+            cause: 'unavailable',
+            detail: error instanceof Error ? error.message : 'The access answer could not be read',
+          },
+        });
+      }
+    };
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, [facts.online, facts.fixture.name, choice, key]);
+  const stateNow: AccessView = !facts.online
+    ? { kind: 'static' }
+    : answer.key === key
+      ? answer.state
+      : { kind: 'loading' };
+  const choices = principals.includes(choice) ? principals : [choice, ...principals];
+  return (
+    <section aria-labelledby="access-title" data-access-view="">
+      <h2 id="access-title">Access</h2>
+      <p className="lede">
+        The server resolves access; the device only renders the answer. A value this principal may
+        not read is absent from the payload below &mdash; not hidden by the page.
+      </p>
+      <div className="control">
+        <label htmlFor="access-principal">Principal</label>
+        <select
+          id="access-principal"
+          value={choice}
+          onChange={(event) => {
+            setChoice(event.target.value);
+          }}
+        >
+          {choices.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <AccessBody
+        state={stateNow}
+        chrome={chrome}
+        onRetry={() => {
+          setAttempt((value) => value + 1);
+        }}
+      />
     </section>
   );
 }
@@ -1203,6 +1270,32 @@ function RecordsBody({
   }
 }
 
+/** The detail read's state: nothing open, opening one record, or a failed read to retry. */
+type RecordOpenState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'opening'; readonly recordId: string }
+  | {
+      readonly kind: 'failed';
+      readonly record: RecordSummary;
+      readonly cause: RecordLoadCause;
+      readonly detail: string;
+    };
+
+function recordDetailFailureCopy(cause: RecordLoadCause, chrome: HostChrome): string {
+  switch (cause) {
+    case 'missing':
+      return chrome.recordDetailMissing;
+    case 'refused':
+      return chrome.recordDetailRefused;
+    case 'unavailable':
+      return chrome.recordDetailUnavailable;
+    case 'malformed':
+      return chrome.recordDetailMalformed;
+    default:
+      return assertNever(cause);
+  }
+}
+
 export function RecordsPanel({
   facts,
   onOpen,
@@ -1216,21 +1309,24 @@ export function RecordsPanel({
     key,
     load: facts.online ? { kind: 'loading' } : { kind: 'static' },
   }));
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const [opening, setOpening] = useState<string | undefined>(undefined);
+  const [openState, setOpenState] = useState<RecordOpenState>({ kind: 'idle' });
   const openAttempt = useRef(0);
+  const openController = useRef<AbortController | undefined>(undefined);
   const chrome = chromeFor(facts.locale);
   useEffect(() => {
     if (!facts.online) return;
-    let cancelled = false;
-    void loadRecords(facts.principal).then((load) => {
-      if (!cancelled) setState({ key, load });
-    });
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      const loaded = await loadRecords(facts.principal, controller.signal);
+      if (!controller.signal.aborted) setState({ key, load: loaded });
+    };
+    void load();
     return () => {
-      cancelled = true;
+      controller.abort();
       // A detail answer belongs to the list and principal that asked for it. Leaving the panel
       // or changing that context supersedes it before it can navigate the workspace.
       openAttempt.current += 1;
+      openController.current?.abort();
     };
   }, [facts.online, facts.principal, key]);
   const stateNow: RecordsView = !facts.online
@@ -1239,19 +1335,37 @@ export function RecordsPanel({
       ? state.load
       : { kind: 'loading' };
   const retry = (): void => {
-    setFailure(undefined);
+    setOpenState({ kind: 'idle' });
     setAttempt((value) => value + 1);
   };
   const open = async (summary: RecordSummary): Promise<void> => {
-    const attempt = openAttempt.current + 1;
-    openAttempt.current = attempt;
-    setOpening(summary.id);
-    setFailure(undefined);
-    const detail = await loadRecord(summary.id, facts.principal);
-    if (attempt !== openAttempt.current) return;
-    setOpening(undefined);
-    if (detail === undefined) setFailure('That record could not be read by this principal.');
-    else onOpen(detail);
+    const attemptId = openAttempt.current + 1;
+    openAttempt.current = attemptId;
+    openController.current?.abort();
+    const controller = new AbortController();
+    openController.current = controller;
+    setOpenState({ kind: 'opening', recordId: summary.id });
+    const result = await loadRecord(summary.id, facts.principal, controller.signal);
+    if (attemptId !== openAttempt.current) return;
+    switch (result.kind) {
+      case 'loaded':
+        setOpenState({ kind: 'idle' });
+        onOpen(result.record);
+        return;
+      case 'static':
+        setOpenState({ kind: 'idle' });
+        return;
+      case 'failed':
+        setOpenState({
+          kind: 'failed',
+          record: summary,
+          cause: result.cause,
+          detail: result.detail,
+        });
+        return;
+      default:
+        return assertNever(result);
+    }
   };
   return (
     <section aria-labelledby="records-title" data-records-view="">
@@ -1260,14 +1374,28 @@ export function RecordsPanel({
         This list lives in the server process&rsquo;s memory. Restarting the server forgets every
         record; the report it returned is the only sealed copy.
       </p>
-      {failure === undefined ? null : (
-        <p role="alert" className="notice notice--danger">
-          {failure}
-        </p>
-      )}
+      {openState.kind === 'failed' ? (
+        <div
+          role="alert"
+          className="notice notice--danger"
+          data-record-detail-failure=""
+          data-failure-detail={openState.detail}
+        >
+          <p>{recordDetailFailureCopy(openState.cause, chrome)}</p>
+          <button
+            type="button"
+            data-record-detail-retry=""
+            onClick={() => {
+              void open(openState.record);
+            }}
+          >
+            {chrome.retry}
+          </button>
+        </div>
+      ) : null}
       <RecordsBody
         state={stateNow}
-        opening={opening}
+        opening={openState.kind === 'opening' ? openState.recordId : undefined}
         onOpen={(record) => {
           void open(record);
         }}
