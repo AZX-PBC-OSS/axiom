@@ -1,6 +1,7 @@
-import { openBearerSession } from '../demo-session';
+import { SessionRefusalError, openBearerSession } from '../demo-session';
 import {
   discardResponseBody,
+  isTransientStatus,
   readJsonBody,
   readRefusalBody,
   requestDeadline,
@@ -72,7 +73,7 @@ export function outcomeFromResponse(status: number, body: unknown): SendOutcome 
       detail: { status },
     };
   }
-  if (status >= 500 || status === 408 || status === 429) {
+  if (isTransientStatus(status)) {
     return {
       kind: 'retry',
       reason: 'The server is busy or unavailable. The submission will be retried.',
@@ -114,7 +115,7 @@ async function captureForSignature(
   } catch {
     return { kind: 'retry', reason: 'The signer did not answer. The submission will be retried.' };
   }
-  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+  if (isTransientStatus(response.status)) {
     discardResponseBody(response);
     return {
       kind: 'retry',
@@ -154,7 +155,16 @@ export async function sendQueuedSubmission(
     // One request-scoped session for the record's own principal; the browser's cookie is not
     // read and not changed by this flush.
     ({ token } = await openBearerSession(entry.principal, apiBase));
-  } catch {
+  } catch (error: unknown) {
+    if (error instanceof SessionRefusalError) {
+      // The server refused this principal's session: its decision, and terminal. Retrying would
+      // keep asking a question it has already answered.
+      return {
+        kind: 'refused',
+        reason: refusalText(),
+        detail: refusalDetailOf(error.status, error.body),
+      };
+    }
     return {
       kind: 'retry',
       reason: 'The server could not be reached. The submission will be retried.',
@@ -191,7 +201,7 @@ export async function sendQueuedSubmission(
       reason: 'The submission did not reach the server. It will be retried.',
     };
   }
-  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+  if (isTransientStatus(response.status)) {
     discardResponseBody(response);
     return outcomeFromResponse(response.status, undefined);
   }

@@ -17,13 +17,41 @@
  * deadline, so a server that never answers rejects instead of holding the caller forever.
  */
 
-import { discardResponseBody, readJsonBody, requestDeadline } from './request-deadline';
+import {
+  discardResponseBody,
+  isTransientStatus,
+  readJsonBody,
+  readRefusalBody,
+  requestDeadline,
+  throwAbortOf,
+} from './request-deadline';
 
 /** The principal one request will act as, carried by a session the server resolves. */
 export interface DemoSession {
   readonly principal: string;
   /** A one-request bearer session: presented on the request and forgotten with it. */
   readonly token: string;
+}
+
+/**
+ * A session the server refused for a reason asking again cannot repair.
+ *
+ * The status and the refusal answer stay attached, so a caller can report the refusal as the
+ * server's decision instead of a transport fault; every other failure from this module is
+ * transient and says so by being an ordinary `Error`.
+ */
+export class SessionRefusalError extends Error {
+  /** The HTTP status of the refusal answer. */
+  readonly status: number;
+  /** The refusal answer's body, when it stated one, for the caller's own vocabulary. */
+  readonly body: unknown;
+
+  constructor(status: number, body: unknown) {
+    super(`the demo session was refused (${String(status)})`);
+    this.name = 'SessionRefusalError';
+    this.status = status;
+    this.body = body;
+  }
 }
 
 function baseOf(apiBase: string): string {
@@ -34,20 +62,33 @@ async function issue(
   principal: string | undefined,
   apiBase: string,
   mode: 'cookie' | 'bearer',
+  signal?: AbortSignal,
 ): Promise<Readonly<Record<string, unknown>>> {
   const wanted = principal ?? 'default';
-  const signal = requestDeadline();
+  // A caller that already cancelled owns no request: settle before allocating the deadline timer
+  // or starting the fetch.
+  if (signal?.aborted) throwAbortOf(signal);
+  const deadline =
+    signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
   const response = await fetch(`${baseOf(apiBase)}/session`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ principal: wanted, mode }),
-    signal,
+    signal: deadline,
   });
   if (!response.ok) {
-    discardResponseBody(response);
-    throw new Error(`the demo session was refused (${String(response.status)})`);
+    if (isTransientStatus(response.status)) {
+      discardResponseBody(response);
+      throw new Error(`the demo session was refused (${String(response.status)})`);
+    }
+    // A non-transient refusal is the server's decision. Its structured answer travels with the
+    // error, so a caller that can stop asking does not have to parse it again.
+    const body = await readRefusalBody(response, deadline);
+    // Best-effort detail must not recast the caller's cancellation as the server's refusal.
+    if (signal?.aborted) throwAbortOf(signal);
+    throw new SessionRefusalError(response.status, body);
   }
-  const body: unknown = await readJsonBody(response, signal);
+  const body: unknown = await readJsonBody(response, deadline);
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new Error('the demo session answered no object');
   }
@@ -64,8 +105,9 @@ async function issue(
 export async function establishDemoPrincipal(
   principal: string | undefined,
   apiBase: string,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await issue(principal, apiBase, 'cookie');
+  await issue(principal, apiBase, 'cookie', signal);
 }
 
 /**
@@ -78,8 +120,9 @@ export async function establishDemoPrincipal(
 export async function openBearerSession(
   principal: string | undefined,
   apiBase: string,
+  signal?: AbortSignal,
 ): Promise<DemoSession> {
-  const body = await issue(principal, apiBase, 'bearer');
+  const body = await issue(principal, apiBase, 'bearer', signal);
   const wanted = principal ?? 'default';
   const token = body['token'];
   if (typeof token !== 'string' || token === '') {

@@ -19,6 +19,7 @@ import { establishDemoPrincipal } from './demo-session';
 import { chromeFor } from './host-copy';
 import {
   discardResponseBody,
+  isTransientStatus,
   readJsonBody,
   readRefusalBody,
   requestDeadline,
@@ -162,10 +163,10 @@ export function apiPath(route: string): string {
 }
 
 /** Establishes the signed demo session for the principal this page is acting as. */
-async function establish(principal: string | undefined): Promise<void> {
+async function establish(principal: string | undefined, signal?: AbortSignal): Promise<void> {
   const base = servedApiBase();
   if (base === undefined) return;
-  await establishDemoPrincipal(principal, base);
+  await establishDemoPrincipal(principal, base, signal);
 }
 
 /** Whether this origin serves the fixture API, and the record it serves for one fixture. */
@@ -296,10 +297,12 @@ export async function captureServedSignature(
   const chrome = chromeFor(locale);
   if (signal?.aborted) return { kind: 'failed', detail: chrome.signatureUnreachable };
   try {
-    await establish(principal);
+    await establish(principal, signal);
   } catch {
     return { kind: 'failed', detail: chrome.signatureUnreachable };
   }
+  // A cancellation racing the session's completion must not start a signature request over it.
+  if (signal?.aborted) return { kind: 'failed', detail: chrome.signatureUnreachable };
   const deadline =
     signal === undefined ? requestDeadline() : AbortSignal.any([signal, requestDeadline()]);
   let response: Response;
@@ -318,7 +321,7 @@ export async function captureServedSignature(
   }
   if (!response.ok) {
     discardResponseBody(response);
-    if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    if (isTransientStatus(response.status)) {
       return { kind: 'failed', detail: chrome.signatureUnavailable };
     }
     if (response.status === 401 || response.status === 403) {
