@@ -161,6 +161,10 @@ export interface HostChrome {
   readonly signatureUndeclaredField: string;
   readonly signatureWriteRefused: string;
   readonly signatureInvalidPayload: string;
+  /** The refusal when the reader asks to sign while a submission is already in flight. */
+  readonly signatureWhileSubmitting: string;
+  /** The refusal when a submission starts or seals while a signature capture is under way. */
+  readonly signatureSubmissionStarted: string;
   /** Stale and refused artifact admission chrome. */
   readonly staleTitle: string;
   readonly staleArtifactHash: (expected: string, actual: string) => string;
@@ -877,6 +881,9 @@ const EN: HostChrome = {
   signatureUndeclaredField: 'This page does not declare the field the signature belongs to.',
   signatureWriteRefused: 'The form did not accept this signature.',
   signatureInvalidPayload: 'The host returned something that is not a signature.',
+  signatureWhileSubmitting: 'The record is being submitted. Wait for it to finish before signing.',
+  signatureSubmissionStarted:
+    'The record was submitted while the signature was being captured. No signature was added.',
   staleTitle: 'This form cannot be opened offline',
   staleArtifactHash: (expected, actual) =>
     `The artifact is not the one this build was pinned to (expected ${expected}, found ${actual}).`,
@@ -1073,6 +1080,9 @@ const ES: HostChrome = {
   signatureUndeclaredField: 'Esta página no declara el campo al que pertenece la firma.',
   signatureWriteRefused: 'El formulario no aceptó esta firma.',
   signatureInvalidPayload: 'El anfitrión devolvió un valor que no es una firma.',
+  signatureWhileSubmitting: 'El registro se está enviando. Espera a que termine antes de firmar.',
+  signatureSubmissionStarted:
+    'El registro se envió mientras se capturaba la firma. No se añadió ninguna firma.',
   staleTitle: 'Este formulario no se puede abrir sin conexión',
   staleArtifactHash: (expected, actual) =>
     `El artefacto no corresponde al fijado en esta compilación (se esperaba ${expected}, se encontró ${actual}).`,
@@ -1271,6 +1281,9 @@ const PT: HostChrome = {
   signatureUndeclaredField: 'Esta página não declara o campo ao qual a assinatura pertence.',
   signatureWriteRefused: 'O formulário não aceitou esta assinatura.',
   signatureInvalidPayload: 'O anfitrião devolveu um valor que não é uma assinatura.',
+  signatureWhileSubmitting: 'O registo está a ser enviado. Espera que termine antes de assinar.',
+  signatureSubmissionStarted:
+    'O registo foi enviado enquanto a assinatura era capturada. Nenhuma assinatura foi adicionada.',
   staleTitle: 'Este formulário não pode ser aberto sem ligação',
   staleArtifactHash: (expected, actual) =>
     `O artefacto não é o fixado nesta compilação (esperado ${expected}, encontrado ${actual}).`,
@@ -1468,6 +1481,10 @@ const FR: HostChrome = {
   signatureUndeclaredField: 'Cette page ne déclare pas le champ auquel appartient la signature.',
   signatureWriteRefused: 'Le formulaire n’a pas accepté cette signature.',
   signatureInvalidPayload: 'L’hôte a renvoyé une valeur qui n’est pas une signature.',
+  signatureWhileSubmitting:
+    'L’enregistrement est en cours d’envoi. Attendez la fin avant de signer.',
+  signatureSubmissionStarted:
+    'L’enregistrement a été envoyé pendant la capture de la signature. Aucune signature n’a été ajoutée.',
   staleTitle: 'Ce formulaire ne peut pas être ouvert hors ligne',
   staleArtifactHash: (expected, actual) =>
     `L’artefact ne correspond pas à celui épinglé par cette version (attendu ${expected}, trouvé ${actual}).`,
@@ -1656,6 +1673,8 @@ const AR: HostChrome = {
   signatureUndeclaredField: 'لا تعلن هذه الصفحة عن الحقل الذي ينتمي إليه التوقيع.',
   signatureWriteRefused: 'لم يقبل النموذج هذا التوقيع.',
   signatureInvalidPayload: 'أعاد المضيف قيمة لا تمثّل توقيعاً.',
+  signatureWhileSubmitting: 'جارٍ إرسال السجل. انتظر انتهاء الإرسال قبل التوقيع.',
+  signatureSubmissionStarted: 'أُرسل السجل أثناء التقاط التوقيع، لذلك لم يُضَف أي توقيع.',
   staleTitle: 'لا يمكن فتح هذا النموذج دون اتصال',
   staleArtifactHash: (expected, actual) =>
     `الملف المترجم لا يطابق النسخة المثبّتة في هذا البناء (المتوقع ${expected}، والموجود ${actual}).`,
@@ -1872,6 +1891,10 @@ const DE: HostChrome = {
   signatureUndeclaredField: 'Diese Seite deklariert das Feld für die Unterschrift nicht.',
   signatureWriteRefused: 'Das Formular hat diese Unterschrift nicht angenommen.',
   signatureInvalidPayload: 'Der Host hat einen Wert zurückgegeben, der keine Unterschrift ist.',
+  signatureWhileSubmitting:
+    'Der Datensatz wird gerade gesendet. Warten Sie auf das Ende, bevor Sie unterschreiben.',
+  signatureSubmissionStarted:
+    'Der Datensatz wurde gesendet, während die Unterschrift erfasst wurde. Es wurde keine Unterschrift hinzugefügt.',
   staleTitle: 'Dieses Formular kann offline nicht geöffnet werden',
   staleArtifactHash: (expected, actual) =>
     `Das Artefakt entspricht nicht dem für diesen Build festgelegten Stand (erwartet ${expected}, gefunden ${actual}).`,
@@ -2088,6 +2111,9 @@ const IT: HostChrome = {
   signatureUndeclaredField: 'Questa pagina non dichiara il campo a cui appartiene la firma.',
   signatureWriteRefused: 'Il modulo non ha accettato questa firma.',
   signatureInvalidPayload: 'L’host ha restituito un valore che non è una firma.',
+  signatureWhileSubmitting: 'Il record è in corso di invio. Attendi che termini prima di firmare.',
+  signatureSubmissionStarted:
+    'Il record è stato inviato durante l’acquisizione della firma. Non è stata aggiunta nessuna firma.',
   staleTitle: 'Questo modulo non può essere aperto senza connessione',
   staleArtifactHash: (expected, actual) =>
     `L’artefatto non corrisponde a quello fissato in questa build (atteso ${expected}, trovato ${actual}).`,
@@ -2303,6 +2329,9 @@ const RU: HostChrome = {
   signatureUndeclaredField: 'На этой странице не объявлено поле, к которому относится подпись.',
   signatureWriteRefused: 'Форма не приняла эту подпись.',
   signatureInvalidPayload: 'Хост вернул значение, которое не является подписью.',
+  signatureWhileSubmitting: 'Запись отправляется. Подождите завершения, прежде чем подписывать.',
+  signatureSubmissionStarted:
+    'Запись была отправлена во время создания подписи, поэтому подпись не добавлена.',
   staleTitle: 'Эту форму нельзя открыть без сети',
   staleArtifactHash: (expected, actual) =>
     `Артефакт не совпадает с закреплённым в этой сборке (ожидалось ${expected}, получено ${actual}).`,
@@ -2489,6 +2518,8 @@ const ZH: HostChrome = {
   signatureUndeclaredField: '此页面未声明该签名所属的字段。',
   signatureWriteRefused: '表单未接受此签名。',
   signatureInvalidPayload: '宿主返回的内容不是有效的签名。',
+  signatureWhileSubmitting: '记录正在提交中。请等待完成后再签名。',
+  signatureSubmissionStarted: '签名采集期间记录已提交，因此未添加签名。',
   staleTitle: '无法离线打开此表单',
   staleArtifactHash: (expected, actual) =>
     `该产物与当前构建固定的版本不一致（预期 ${expected}，实际 ${actual}）。`,

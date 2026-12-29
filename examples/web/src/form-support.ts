@@ -136,6 +136,10 @@ export function visibleValuesOf(
  * what the page shows. A capture the reader cancels resolves `undefined` and writes nothing. A
  * page that could not read a value has none to send, and one whose writes the session refuses
  * reports the refusal rather than showing a signature the record does not carry.
+ *
+ * `canApply` is the caller's submission lifecycle, re-read at every await boundary and once more
+ * immediately before the write, so a submission that starts or seals mid-capture can never take
+ * a signature the sealed record does not carry.
  */
 export function signatureCaptureWith(
   form: FormHandle,
@@ -146,12 +150,15 @@ export function signatureCaptureWith(
     request?: SignatureCaptureRequest,
   ) => Promise<WireRecord | undefined>,
   locale?: string,
+  canApply?: () => boolean,
 ): (fieldId: string, request?: SignatureCaptureRequest) => Promise<string | undefined> {
   return async (fieldId, request) => {
     if (request?.signal?.aborted) return undefined;
     const chrome = chromeFor(locale);
+    if (canApply !== undefined && !canApply()) return chrome.signatureWhileSubmitting;
     const image = await captureImage(fieldId, request);
     if (image === undefined || request?.signal?.aborted) return undefined;
+    if (canApply !== undefined && !canApply()) return chrome.signatureSubmissionStarted;
     const mediaRefId = typeof image['id'] === 'string' ? image['id'] : undefined;
     if (mediaRefId === undefined) return chrome.signatureMissingReference;
     const values = visibleValuesOf(form, fixture);
@@ -164,6 +171,7 @@ export function signatureCaptureWith(
       request?.signal,
     );
     if (request?.signal?.aborted) return undefined;
+    if (canApply !== undefined && !canApply()) return chrome.signatureSubmissionStarted;
     if (outcome.kind === 'failed') return outcome.detail;
     // A response signed over an earlier record is stale. Never adopt it over a later edit.
     if (!sameWireValue(values, visibleValuesOf(form, fixture))) {
@@ -174,6 +182,7 @@ export function signatureCaptureWith(
       return chrome.signatureUndeclaredField;
     }
     try {
+      if (canApply !== undefined && !canApply()) return chrome.signatureSubmissionStarted;
       // A signature is the host's ceremony, not a user write: `[ACCESS-1.2.4]` refuses the
       // `user` origin on a `signature_ref` whatever the overlay says, so the capture is the
       // `system` origin the runtime reserves for it.

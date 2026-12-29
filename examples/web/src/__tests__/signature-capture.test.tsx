@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HostActionsContext } from '@azx-pbc/axiom-web';
-import { admitFixture } from '@azx-pbc/example-shared/fixtures';
+import { admitFixture, evaluateAdmitted } from '@azx-pbc/example-shared/fixtures';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import type { FixtureSource } from '@azx-pbc/example-shared/fixtures';
@@ -15,6 +15,7 @@ import type {
   CompiledSchema,
   FieldAccess,
 } from '@azx-pbc/axiom-runtime';
+import { readDraft } from '../draft';
 import { signatureCaptureWith, visitFields } from '../form-support';
 import { chromeFor } from '../host-copy';
 import { captureServedSignature } from '../served';
@@ -887,6 +888,97 @@ describe('the capture transport', () => {
   });
 });
 
+describe('the capture submission lifecycle guard', () => {
+  function mountSignableForm(seed: string): {
+    readonly form: FormHandle;
+    readonly fixture: Extract<ReturnType<typeof admitFixture>, { kind: 'ready' }>;
+  } {
+    const fixture = requestInfo();
+    if (fixture.kind !== 'ready') throw new Error('request-info did not admit');
+    let capturedForm: FormHandle | undefined;
+    function CaptureHandle(): null {
+      capturedForm = useForm();
+      return null;
+    }
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_visit_rating: 5 }}
+        idFactory={seededIdFactory(seed)}
+        access={accessOf(fixture.artifact.fields)}
+      >
+        <CaptureHandle />
+      </FormProvider>,
+    );
+    if (capturedForm === undefined) throw new Error('form handle not mounted');
+    return { form: capturedForm, fixture };
+  }
+
+  it('declines capture before the image when the record is already submitting', async () => {
+    const { form, fixture } = mountSignableForm('request-info-guard-entry');
+    let imageCalls = 0;
+    const capture = signatureCaptureWith(
+      form,
+      fixture,
+      'default',
+      async () => {
+        imageCalls += 1;
+        return { id: 'm_guard_entry' };
+      },
+      'en',
+      () => false,
+    );
+    expect(await capture('f_signature')).toBe(chromeFor('en').signatureWhileSubmitting);
+    expect(imageCalls).toBe(0);
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+
+  it('drops the captured image and skips the signer when a submission starts mid-capture', async () => {
+    const { form, fixture } = mountSignableForm('request-info-guard-image');
+    let editable = true;
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const capture = signatureCaptureWith(
+      form,
+      fixture,
+      'default',
+      async () => {
+        editable = false;
+        return { id: 'm_guard_image' };
+      },
+      'en',
+      () => editable,
+    );
+    expect(await capture('f_signature')).toBe(chromeFor('en').signatureSubmissionStarted);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+
+  it('never writes the signature when the record seals while the signer answers', async () => {
+    const { form, fixture } = mountSignableForm('request-info-guard-write');
+    let editable = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => {
+        editable = false;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      }),
+    );
+    const capture = signatureCaptureWith(
+      form,
+      fixture,
+      'default',
+      async () => ({ id: 'm_guard_write' }),
+      'en',
+      () => editable,
+    );
+    expect(await capture('f_signature')).toBe(chromeFor('en').signatureSubmissionStarted);
+    expect(form.getValues()['f_signature']).toBeUndefined();
+  });
+});
+
 const PENDING_SIGNATURE_ARTIFACT = {
   schemaId: 's_pending_signatures',
   schemaVersion: 1,
@@ -972,6 +1064,7 @@ function servedPendingRecord(): Readonly<Record<string, unknown>> {
 
 function workspaceFetch(
   signer: (call: number, init?: RequestInit) => Promise<Response>,
+  submissions?: (init?: RequestInit) => Promise<Response>,
 ): typeof fetch {
   const record = servedPendingRecord();
   let signerCalls = 0;
@@ -989,6 +1082,9 @@ function workspaceFetch(
     if (url.endsWith('/fixtures/pending-signatures/signature')) {
       signerCalls += 1;
       return signer(signerCalls, init);
+    }
+    if (url.endsWith('/fixtures/pending-signatures/submissions') && submissions !== undefined) {
+      return submissions(init);
     }
     if (url.endsWith('/fixtures/pending-signatures')) {
       return Promise.resolve(new Response(JSON.stringify(record)));
@@ -1166,5 +1262,354 @@ describe('SubmitPanel pending-signature gating', () => {
     second.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
     await expectSubmitEnabled();
     expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).toBeNull();
+  });
+});
+
+describe('SubmitPanel in-flight submission signature gating', () => {
+  it('declines signature capture while a served submission is in flight and keeps the sealed receipt free of late writes', async () => {
+    const admitted = admitFixture(PENDING_SIGNATURE_SOURCE);
+    if (admitted.kind !== 'ready') throw new Error('pending-signatures fixture was refused');
+    const report = evaluateAdmitted(admitted, {});
+
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    let postedBody: unknown;
+    let mediaRequests = 0;
+    let signatureRequests = 0;
+
+    const transport = workspaceFetch(
+      () => {
+        signatureRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      },
+      (init) => {
+        postedBody = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+        submissionStarted.resolve();
+        return submission.promise;
+      },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/media')) mediaRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    mountWorkspace();
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+
+    let resolved = false;
+    try {
+      fireEvent.click(signButton);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('No signature was captured.');
+      expect(alert.textContent).toContain(chromeFor('en').signatureWhileSubmitting);
+      expect(mediaRequests).toBe(0);
+      expect(signatureRequests).toBe(0);
+
+      resolved = true;
+      submission.resolve(new Response(JSON.stringify({ report })));
+
+      await waitFor(() => {
+        const sealed = document.querySelector('[data-sealed]');
+        expect(sealed).not.toBeNull();
+        expect(sealed?.hasAttribute('inert')).toBe(true);
+      });
+      await waitFor(() => {
+        expect(
+          document.querySelector('[data-receipt] [data-report-origin="server"]'),
+        ).not.toBeNull();
+      });
+      expect(postedBody).toEqual({ values: {} });
+      expect(mediaRequests).toBe(0);
+      expect(signatureRequests).toBe(0);
+      expect(screen.queryByText(/Signed/)).toBeNull();
+    } finally {
+      if (!resolved) submission.resolve(new Response(JSON.stringify({ report })));
+    }
+  });
+
+  it('declines signature capture while a submission that falls back offline on 503 is in flight', async () => {
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    let mediaRequests = 0;
+    let signatureRequests = 0;
+
+    const transport = workspaceFetch(
+      () => {
+        signatureRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      },
+      () => {
+        submissionStarted.resolve();
+        return submission.promise;
+      },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/media')) mediaRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    mountWorkspace();
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+
+    let resolved = false;
+    try {
+      fireEvent.click(signButton);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('No signature was captured.');
+      expect(alert.textContent).toContain(chromeFor('en').signatureWhileSubmitting);
+      expect(mediaRequests).toBe(0);
+      expect(signatureRequests).toBe(0);
+
+      resolved = true;
+      submission.resolve(new Response(null, { status: 503 }));
+
+      await waitFor(() => {
+        const sealed = document.querySelector('[data-sealed]');
+        expect(sealed).not.toBeNull();
+        expect(sealed?.hasAttribute('inert')).toBe(true);
+      });
+      await waitFor(() => {
+        expect(
+          document.querySelector('[data-receipt] [data-report-origin="offline"]'),
+        ).not.toBeNull();
+      });
+      const saved = readDraft('pending-signatures');
+      expect(saved).toBeDefined();
+      expect(saved?.values).toEqual({});
+      expect(mediaRequests).toBe(0);
+      expect(signatureRequests).toBe(0);
+    } finally {
+      if (!resolved) submission.resolve(new Response(null, { status: 503 }));
+    }
+  });
+
+  it('declines capture after the form tab remounts during a submission', async () => {
+    const admitted = admitFixture(PENDING_SIGNATURE_SOURCE);
+    if (admitted.kind !== 'ready') throw new Error('pending-signatures fixture was refused');
+    const report = evaluateAdmitted(admitted, {});
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    let mediaRequests = 0;
+    let signatureRequests = 0;
+    const transport = workspaceFetch(
+      () => {
+        signatureRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE })));
+      },
+      () => {
+        submissionStarted.resolve();
+        return submission.promise;
+      },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/media')) mediaRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+
+    let resolved = false;
+    try {
+      fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+      expect(screen.queryByRole('button', { name: 'Sign field.signature_a' })).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+      const remountedSign = await screen.findByRole('button', {
+        name: 'Sign field.signature_a',
+      });
+
+      fireEvent.click(remountedSign);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const refusal = await screen.findByText(chromeFor('en').signatureWhileSubmitting);
+      expect(refusal.parentElement?.textContent).toContain('No signature was captured.');
+      expect(mediaRequests).toBe(0);
+      expect(signatureRequests).toBe(0);
+
+      resolved = true;
+      submission.resolve(new Response(JSON.stringify({ report })));
+      await waitFor(() => {
+        expect(
+          document.querySelector('[data-receipt] [data-report-origin="server"]'),
+        ).not.toBeNull();
+      });
+      expect(screen.queryByText(/Signed/)).toBeNull();
+    } finally {
+      if (!resolved) submission.resolve(new Response(JSON.stringify({ report })));
+    }
+  });
+
+  it('re-opens capture when a submission spanning a form tab remount is refused', async () => {
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionStarted.resolve();
+          return submission.promise;
+        },
+      ),
+    );
+
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+
+    let resolved = false;
+    try {
+      fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+      const remountedSign = await screen.findByRole('button', {
+        name: 'Sign field.signature_a',
+      });
+      fireEvent.click(remountedSign);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await screen.findByText(chromeFor('en').signatureWhileSubmitting);
+
+      resolved = true;
+      submission.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+      await expectSubmitEnabled();
+      fireEvent.click(remountedSign);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.getAttribute('data-capture-dialog')).toBe('signature');
+    } finally {
+      if (!resolved)
+        submission.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+    }
+  });
+
+  it('blocks a submission admitted in the same turn as a signature capture', async () => {
+    const admitted = admitFixture(PENDING_SIGNATURE_SOURCE);
+    if (admitted.kind !== 'ready') throw new Error('pending-signatures fixture was refused');
+    const report = evaluateAdmitted(admitted, {});
+    let sessionRequests = 0;
+    let submissionRequests = 0;
+    const transport = workspaceFetch(
+      () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+      () => {
+        submissionRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ report })));
+      },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/session')) sessionRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    mountWorkspace();
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+    const form = submitButton().closest('form');
+    if (form === null) throw new Error('the workspace did not render a form');
+    const beforeSubmit = sessionRequests;
+
+    act(() => {
+      signButton.click();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.getAttribute('data-capture-dialog')).toBe('signature');
+    expect(sessionRequests).toBe(beforeSubmit);
+    expect(submissionRequests).toBe(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('declines a capture admitted in the same turn as a submission', async () => {
+    let submissionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionRequests += 1;
+          return Promise.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+        },
+      ),
+    );
+
+    mountWorkspace();
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    act(() => {
+      submitButton().click();
+      signButton.click();
+    });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const refusal = await screen.findByText(chromeFor('en').signatureWhileSubmitting);
+    expect(refusal.parentElement?.textContent).toContain('No signature was captured.');
+    await screen.findByText(chromeFor('en').submitRefused);
+    expect(submissionRequests).toBe(1);
+  });
+
+  it('re-opens the record for signing when a submission exits without a receipt', async () => {
+    const submission = Promise.withResolvers<Response>();
+    const submissionStarted = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionStarted.resolve();
+          return submission.promise;
+        },
+      ),
+    );
+
+    mountWorkspace();
+    const signButton = await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    fireEvent.click(submitButton());
+    await submissionStarted.promise;
+
+    let resolved = false;
+    try {
+      fireEvent.click(signButton);
+      await screen.findByRole('alert');
+
+      // The server refused the record, so nothing was sealed: signing is the normal forward
+      // capture again, and the refusal must not have latched the record shut.
+      resolved = true;
+      submission.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+      await screen.findByText(chromeFor('en').submitRefused);
+      fireEvent.click(signButton);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.getAttribute('data-capture-dialog')).toBe('signature');
+    } finally {
+      if (!resolved)
+        submission.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+    }
   });
 });
