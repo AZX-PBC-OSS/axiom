@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.32](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.31...v0.0.32) (2026-12-29)
+
+
+### Fixed
+
+* **web:** report record-detail and access failures with localized retry ([17a8b81](https://github.com/AZX-PBC-OSS/axiom/commit/17a8b81650ac240a95370dfe7100432c8ff8d0fa))
+
 ## [0.0.31](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.30...v0.0.31) (2026-12-29)
 
 
