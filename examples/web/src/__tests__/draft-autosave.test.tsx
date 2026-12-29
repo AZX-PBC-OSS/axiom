@@ -2,8 +2,15 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  FIXTURES,
+  admitFixture,
+  evaluateAdmitted,
+  readArtifact,
+  readVector,
+} from '@azx-pbc/example-shared/fixtures';
 import { App } from '../App';
-import { readDraft, writeReceipt } from '../draft';
+import { readDraft, readReceipt, writeReceipt } from '../draft';
 import { connectReceipts } from '../offline/receipt';
 import { clearHostState, openFixture } from './open-fixture';
 import { recordingQueue } from './recording-queue';
@@ -32,6 +39,10 @@ function emailInput(): HTMLInputElement {
   const input = document.querySelector('[data-binding="f_email"] input');
   if (!(input instanceof HTMLInputElement)) throw new Error('no painted email input');
   return input;
+}
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 describe('the web draft autosave', () => {
@@ -167,6 +178,131 @@ describe('the web draft autosave', () => {
     });
 
     expect(readDraft('signup')?.values).toEqual(submittedValues);
+  });
+
+  it('keeps a readable read-only value in the draft sealed after an ambiguous failure', async () => {
+    markServed();
+    const source = FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (source === undefined) throw new Error('no signup fixture');
+    const vector = readVector(source.vector, 'signup/vector.json');
+    const artifact = readArtifact(source.artifact, 'signup/artifact.json');
+    const admitted = admitFixture(source);
+    if (admitted.kind !== 'ready') throw new Error('signup was not admitted');
+    const record = {
+      values: vector.input.values,
+      context: {},
+      env: { ...vector.env, tier: 'client' },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_only',
+        rules: artifact.fields.map((field) => ({
+          kind: 'exact',
+          match: field.fieldId,
+          access: field.fieldId === 'f_full_name' ? 'read_only' : 'read_write',
+        })),
+      },
+      redacted: [],
+      withheld: [],
+    };
+    const pending = Promise.withResolvers<Response>();
+    let postedValues: Readonly<Record<string, unknown>> | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.endsWith('/principals')) {
+          return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
+        }
+        if (url.includes('/submissions')) {
+          if (typeof init?.body === 'string') {
+            const parsed: unknown = JSON.parse(init.body);
+            if (isPlainRecord(parsed) && isPlainRecord(parsed['values'])) {
+              postedValues = parsed['values'];
+            }
+          }
+          return pending.promise;
+        }
+        return Promise.resolve(new Response(JSON.stringify(record)));
+      }),
+    );
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-read-only',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+      const email = document.querySelector('[data-binding="f_email"] input');
+      if (!(email instanceof HTMLInputElement)) throw new Error('no email input');
+      fireEvent.change(email, { target: { value: 'ada2@example.com' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(() => {
+        expect(postedValues).toBeDefined();
+      });
+
+      // An edit typed while the request is in flight must not replace the submitted snapshot.
+      fireEvent.change(email, { target: { value: 'edited@example.com' } });
+      pending.reject(new TypeError('Failed to fetch'));
+      await screen.findByTestId('report');
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 0);
+        });
+      });
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+
+      const persisted = readDraft('signup');
+      if (persisted === undefined) throw new Error('the submitted draft was not persisted');
+      expect(persisted.values['f_full_name']).toBe('Ada Lovelace');
+      expect(persisted.values['f_email']).toBe('ada2@example.com');
+
+      const submitted = postedValues;
+      if (submitted === undefined) throw new Error('the submission body was not posted');
+      expect(Object.hasOwn(submitted, 'f_full_name')).toBe(false);
+      expect(Object.hasOwn(persisted.values, 'f_full_name')).toBe(true);
+
+      const expectedReport = evaluateAdmitted(admitted, persisted.values);
+      expect(screen.getByTestId('report').textContent).toBe(expectedReport);
+
+      const queued = held[0];
+      if (queued === undefined) throw new Error('the offline receipt was not queued');
+      expect(queued.values).toEqual(submitted);
+      expect(Object.hasOwn(queued.values, 'f_full_name')).toBe(false);
+      expect(queued.reportText).toBe(expectedReport);
+      const receiptId = new URLSearchParams(window.location.search).get('receipt');
+      if (receiptId === null) throw new Error('the receipt id was not written to the URL');
+      const receipt = readReceipt('signup', receiptId);
+      expect(receipt?.origin).toBe('offline');
+      expect(receipt?.text).toBe(expectedReport);
+
+      // A fresh workspace restores the sealed draft, so the readable read-only value is still
+      // shown after a reload rather than blanked by a writable-only snapshot.
+      bridge.disconnect();
+      cleanup();
+      render(<App />);
+      await screen.findByTestId('report');
+      await waitFor(() => {
+        const binding = document.querySelector('[data-binding="f_full_name"]');
+        if (binding === null) throw new Error('the full name binding painted no control');
+        const input = binding.querySelector('input');
+        const output = binding.querySelector('output');
+        const shown = input instanceof HTMLInputElement ? input.value : (output?.textContent ?? '');
+        expect(shown).toContain('Ada Lovelace');
+      });
+    } finally {
+      bridge.disconnect();
+    }
   });
 
   it.each([

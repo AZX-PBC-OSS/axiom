@@ -867,5 +867,19 @@ describe('submission idempotency', () => {
     const heldNewest = await queueRecordOf(running, newestClientId);
     if (heldNewest === null) throw new Error('the newest submission left the ledger');
     expect(recordIdOf(heldNewest)).toBe(newestId);
+
+    // Reusing the evicted key after eviction is a fresh submission, not a duplicate: the old
+    // record is gone, so the ledger seals a new record and still holds exactly the cap.
+    const reposted = await postJson(running, `/api/fixtures/${fixture}/submissions`, {
+      clientId: oldestClientId,
+      artifactVersion: version,
+      values,
+    });
+    expect(reposted.status).toBe(200);
+    const resealed = sealedOf(reposted.body);
+    expect(resealed.duplicate).toBe(false);
+    const freshId = recordIdOf(resealed.record);
+    expect(freshId).not.toBe(oldestId);
+    expect(await recordIds(running, {}, fixture)).toHaveLength(MAX_STORED_SUBMISSIONS);
   }, 15_000);
 });

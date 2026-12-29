@@ -1285,7 +1285,6 @@ interface StoredRecord {
 interface SealedSubmission {
   readonly principal: string;
   readonly fixture: string;
-  readonly artifactVersion: number;
   readonly fingerprint: string;
   readonly report: string;
   readonly record: StoredRecord;
@@ -1797,7 +1796,6 @@ export async function createServedServer(options: {
     const sealed: SealedSubmission = {
       principal: principal.name,
       fixture: fixture.name,
-      artifactVersion,
       fingerprint,
       report: decision.report,
       record: stored,

@@ -74,7 +74,6 @@ import {
 import type { SavedDraft } from './draft';
 import {
   declarationIn,
-  draftRowKeysOf,
   draftSignature,
   editableAccess,
   initialValuesOf,
@@ -1764,9 +1763,11 @@ export function SubmitPanel({
               }
               return;
             }
-            // The transport can settle after the reader edits again. Keep the row identities
-            // beside the values exported for this attempt, not beside that later form state.
-            const submittedRowKeys = draftRowKeysOf(form, fixture);
+            // The full snapshot is captured before the request leaves: it includes readable
+            // read-only values and every row identity, so a local seal and its receipt agree even
+            // if the form moves while the transport is in flight. The exported `values` stay
+            // writable-only for the wire body and the queued record.
+            const submittedDraft = savedDraftOf(form, fixture);
             const clientId = newClientId();
             const answer = await submitServed(
               fixture.name,
@@ -1783,24 +1784,18 @@ export function SubmitPanel({
             } else {
               // The record is served, but the network did not carry the submission (or the
               // server could not answer). Seal the same record on this device and queue it when
-              // browser queueing is available, using the exact submitted values and the same
-              // idempotency key so a retry cannot seal a second record. Remember the submitted
+              // browser queueing is available, using the submit-start snapshot and the same
+              // idempotency key so a retry cannot seal a second record. Remember the writable
               // values in memory too so a refused draft write never causes the queue to
               // substitute the fixture seed.
-              const draft: SavedDraft = {
-                schemaId: fixture.artifact.schemaId,
-                schemaVersion: fixture.artifact.schemaVersion,
-                values,
-                rowKeys: submittedRowKeys,
-              };
               // An edit admitted while the request was in flight may already have an autosave
               // queued. It must not replace the submitted snapshot persisted for this receipt.
               if (saveTimer.current !== undefined) {
                 window.clearTimeout(saveTimer.current);
                 saveTimer.current = undefined;
               }
-              const draftPersisted = writeDraft(fixture.name, draft);
-              const offline = offlineReportOf(fixture, values);
+              const draftPersisted = writeDraft(fixture.name, submittedDraft);
+              const offline = offlineReportOf(fixture, submittedDraft.values);
               if (offline.kind === 'text') {
                 const mode: OfflineReceiptMode = readQueueUnavailable() ? 'local-only' : 'queued';
                 const shown = shownReportOf(

@@ -35,8 +35,10 @@ export interface QueuedSubmission {
    */
   readonly payloadVersion: typeof QUEUED_SUBMISSION_VERSION;
   /**
-   * Minted once by the device at submit start and shared with the interactive POST, the offline
-   * receipt and every retry: the idempotency key the server dedupes a retried attempt on.
+   * The idempotency key the server dedupes a retried attempt on. Minted by the device at submit
+   * start for interactive and offline-first queued submissions, reused across the interactive
+   * POST when there is one, the offline receipt, this queued row and every retry. A legacy or
+   * unkeyed receipt gets a key from the receipt bridge when it is enqueued.
    */
   readonly clientId: string;
   /** The fixture whose record this is. */
