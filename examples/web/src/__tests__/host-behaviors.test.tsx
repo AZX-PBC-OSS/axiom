@@ -138,6 +138,16 @@ describe('nine-locale host chrome parity', () => {
         en.signatureUnavailable,
       );
       expect(chrome.signatureRefused, `${locale}.signatureRefused`).not.toBe(en.signatureRefused);
+      expect(chrome.signatureWhileSubmitting, `${locale}.signatureWhileSubmitting`).not.toBe(
+        en.signatureWhileSubmitting,
+      );
+      expect(chrome.signatureSubmissionStarted, `${locale}.signatureSubmissionStarted`).not.toBe(
+        en.signatureSubmissionStarted,
+      );
+      expect(
+        chrome.signatureWhileSubmitting,
+        `${locale}.signatureWhileSubmitting != signatureSubmissionStarted`,
+      ).not.toBe(chrome.signatureSubmissionStarted);
       expect(chrome.staleTitle, `${locale}.staleTitle`).not.toBe(en.staleTitle);
       expect(chrome.loadFailedTitle, `${locale}.loadFailedTitle`).not.toBe(en.loadFailedTitle);
       expect(chrome.openBundledOffline, `${locale}.openBundledOffline`).not.toBe(

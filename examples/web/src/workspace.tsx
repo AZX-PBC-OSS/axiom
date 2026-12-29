@@ -54,13 +54,13 @@ import {
   useHostCopy,
   useIssueList,
 } from '@azx-pbc/axiom-web';
-import type { HostActions, HostCopy } from '@azx-pbc/axiom-web';
+import type { HostActions, HostCopy, SignatureCaptureRequest } from '@azx-pbc/axiom-web';
 import { AppBar, AppFooter, STUDIO_URL, useMediaQuery } from './app-bar';
 import { captureBrowserPosition } from './browser-position';
 import { useCaptureHost } from './capture-host';
 import { isMediaRecord, mediaUrlOf } from './media-store';
 import type { FormWidth } from './app-bar';
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   clearDraft,
@@ -1487,8 +1487,34 @@ function ActionBar({
   );
 }
 
+/** Where the submission lifecycle stands, read synchronously by the capture and submit guards. */
+type SubmissionPhase = 'editing' | 'submitting' | 'sealed';
+
+/** Follows the shared session's submission slot without subscribing the whole workspace panel. */
+function SubmissionPhaseSync({
+  submitted,
+  submissionPhaseRef,
+}: {
+  readonly submitted: boolean;
+  readonly submissionPhaseRef: RefObject<SubmissionPhase>;
+}): null {
+  const summary = useFormState();
+  useLayoutEffect(() => {
+    // A refusal can settle while a different panel instance is mounted after a tab round-trip.
+    // Only the submitting arm reopens here: the session's final false publish may arrive before
+    // the receipt render, and must not undo publish's synchronous seal in that gap.
+    if (submitted) return;
+    if (summary.isSubmitting) {
+      submissionPhaseRef.current = 'submitting';
+    } else if (submissionPhaseRef.current === 'submitting') {
+      submissionPhaseRef.current = 'editing';
+    }
+  }, [summary.isSubmitting, submitted, submissionPhaseRef]);
+  return null;
+}
+
 /** The form body, the submit action and the receipt it produces. */
-function SubmitPanel({
+export function SubmitPanel({
   stage,
   fixture,
   record,
@@ -1549,11 +1575,25 @@ function SubmitPanel({
   // How many host signature captures are still committing. A count keeps another field's
   // in-flight capture visible while this one settles, and every settle path clears its own.
   const [pendingSignatures, setPendingSignatures] = useState(0);
+  const submitted = report !== undefined;
+  // The synchronous twins of the two states above: React state lands on the next render, but a
+  // submission and a capture admission can fire in one turn, so the guards below read these refs
+  // to share that turn without a check-then-act gap.
+  const pendingSignatureCount = useRef(0);
+  const submissionPhase = useRef<SubmissionPhase>(submitted ? 'sealed' : 'editing');
+  useLayoutEffect(() => {
+    // publish seals synchronously; this keeps the ref honest for every other route into and out
+    // of the receipt (reopening one, or starting another record).
+    if (submitted) {
+      submissionPhase.current = 'sealed';
+    } else if (submissionPhase.current === 'sealed') {
+      submissionPhase.current = 'editing';
+    }
+  }, [submitted]);
   const submitFailure =
     submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
   const saveTimer = useRef<number | undefined>(undefined);
   const queueUnavailable = useQueueUnavailable();
-  const submitted = report !== undefined;
   const effectiveReport: ShownReport | undefined =
     report !== undefined && report.offlineMode === 'queued' && queueUnavailable
       ? { ...report, offlineMode: 'local-only' }
@@ -1574,6 +1614,8 @@ function SubmitPanel({
    * receipt is the only thing that can bring the page back to the same record.
    */
   const publish = (next: ShownReport): void => {
+    // Sealing is synchronous so a capture admitted in the same turn reads the new phase at once.
+    submissionPhase.current = 'sealed';
     const view = readReportView(next.text);
     const receiptId = view?.reportHash ?? sha256Hex(next.text);
     const persisted: ShownReport = next.principal === undefined ? { ...next, principal } : next;
@@ -1608,27 +1650,48 @@ function SubmitPanel({
       persist(draft);
     }, 0);
   };
+  // The capture checkpoints read the same synchronous phase the submission guard writes: a
+  // signature is admitted while the record is being edited and refused the moment it is not.
+  const canSign = useCallback(() => submissionPhase.current === 'editing', []);
+  const captureSignatureAction = useCallback(
+    async (fieldId: string, request?: SignatureCaptureRequest): Promise<string | undefined> => {
+      // A served submission seals the record between this turn's check and the next render, so
+      // the refusal here reads the same synchronous phase the submission guard writes.
+      if (submissionPhase.current !== 'editing') {
+        return chromeFor(locale).signatureWhileSubmitting;
+      }
+      const captureAction = signatureCaptureWith(
+        form,
+        fixture,
+        principal,
+        captureSignature,
+        locale,
+        canSign,
+      );
+      pendingSignatureCount.current += 1;
+      setPendingSignatures((count) => count + 1);
+      try {
+        return await captureAction(fieldId, request);
+      } finally {
+        pendingSignatureCount.current -= 1;
+        setPendingSignatures((count) => count - 1);
+      }
+    },
+    [form, fixture, principal, captureSignature, locale, canSign],
+  );
   const actions = useMemo<HostActions>(() => {
     const base: HostActions = {
       scanBarcode: (fieldId, request) => scanBarcode(fieldId, request),
       capturePosition: (_fieldId, request) => captureBrowserPosition(request),
     };
     if (record === undefined) return base;
-    const captureAction = signatureCaptureWith(form, fixture, principal, captureSignature, locale);
     return {
       ...base,
-      captureSignature: async (fieldId, request) => {
-        setPendingSignatures((count) => count + 1);
-        try {
-          return await captureAction(fieldId, request);
-        } finally {
-          setPendingSignatures((count) => count - 1);
-        }
-      },
+      captureSignature: captureSignatureAction,
       captureMedia: (fieldId, request) => captureMedia(fieldId, request),
       mediaSrc: mediaUrlOf,
     };
-  }, [record, form, fixture, principal, captureMedia, captureSignature, scanBarcode, locale]);
+  }, [record, captureMedia, scanBarcode, captureSignatureAction]);
   return (
     <form
       onInput={scheduleAutosave}
@@ -1636,7 +1699,10 @@ function SubmitPanel({
       onBlur={scheduleAutosave}
       onSubmit={(event) => {
         event.preventDefault();
-        if (submitted || pendingSignatures > 0) return;
+        // The phase ref, not the `submitted` state, is the gate: a capture and a submission can
+        // fire in one turn, and the state would not have landed yet for either guard.
+        if (submissionPhase.current !== 'editing' || pendingSignatureCount.current > 0) return;
+        submissionPhase.current = 'submitting';
         onReport(undefined);
         setSubmissionError(undefined);
         void form
@@ -1714,9 +1780,16 @@ function SubmitPanel({
                 ? { kind: 'failed', detail: error.message }
                 : { kind: 'failed' },
             );
+          })
+          .finally(() => {
+            // Every path that published a receipt sealed the phase in `publish`; a submission
+            // that exits without one (served refusal, transport failure, failed evaluation)
+            // reopens the record for editing and for signing.
+            if (submissionPhase.current === 'submitting') submissionPhase.current = 'editing';
           });
       }}
     >
+      <SubmissionPhaseSync submitted={submitted} submissionPhaseRef={submissionPhase} />
       <HostActionsContext.Provider value={actions}>
         {/* A sealed record is finished: the receipt owns the page, and the form below it is
             inert so a stray click cannot edit a record the server has already closed. */}
