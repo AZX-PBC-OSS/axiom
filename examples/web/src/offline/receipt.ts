@@ -349,6 +349,8 @@ interface Upgrade {
   readonly status: string;
 }
 
+type TerminalQueueMessage = 'queueStorageRefused' | 'queueUnreadableReceipt';
+
 export interface ReceiptBridge {
   /** Repaints every receipt from the queue's current records. */
   readonly sync: () => void;
@@ -535,6 +537,14 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // attributes or clearing the queue row after server acceptance never causes the same receipt
   // element to be enqueued a second time under a fresh `clientId`.
   const enqueuedSections = new WeakMap<HTMLElement, string>();
+  // A terminal message painted by the bridge has no queue row to derive it from. Remember its
+  // copy key so a language change can repaint it, and so a stale claim cannot paint over it.
+  const terminalQueueMessages = new WeakMap<HTMLElement, TerminalQueueMessage>();
+  const paintTerminalQueueMessage = (section: HTMLElement, key: TerminalQueueMessage): void => {
+    terminalQueueMessages.set(section, key);
+    section.setAttribute(QUEUE_LINE, 'failed');
+    section.setAttribute('data-queue-message', chromeFor(sectionLocale(section))[key]);
+  };
   // Client ids already represented by a receipt, retained only while their queue row remains.
   // The same record submitted twice produces the same offline report hash; the hash must not
   // make the second receipt adopt the first's row.
@@ -542,6 +552,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   let scheduled = false;
 
   const enqueue = async (section: HTMLElement, oldHash: string): Promise<void> => {
+    terminalQueueMessages.delete(section);
     section.setAttribute(OBSERVED, 'queued');
     enqueuedSections.set(section, oldHash);
     try {
@@ -567,11 +578,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       });
       if (submitted === undefined) {
         section.setAttribute(OBSERVED, 'unreadable');
-        if (!draftPersisted) {
-          const locale = sectionLocale(section);
-          section.setAttribute(QUEUE_LINE, 'failed');
-          section.setAttribute('data-queue-message', chromeFor(locale).queueStorageRefused);
-        }
+        if (!draftPersisted) paintTerminalQueueMessage(section, 'queueStorageRefused');
         enqueuedSections.delete(section);
         return;
       }
@@ -603,11 +610,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       // timer from `nextAttemptAt`.
       if (onlineNow) void queue.flush();
     } catch {
-      const locale = sectionLocale(section);
       enqueuedSections.delete(section);
       section.setAttribute(OBSERVED, 'refused');
-      section.setAttribute(QUEUE_LINE, 'failed');
-      section.setAttribute('data-queue-message', chromeFor(locale).queueStorageRefused);
+      paintTerminalQueueMessage(section, 'queueStorageRefused');
     }
   };
 
@@ -642,6 +647,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         originOf(section) !== SERVER_ORIGIN &&
         receiptMatchesEntry(section, upgrade.entry)
       ) {
+        terminalQueueMessages.delete(section);
         applyServerReceipt(section, upgrade);
       }
       if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
@@ -666,7 +672,16 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
             );
       if (entry !== undefined) {
         represented.add(entry.clientId);
+        // An enqueue can commit its row and then fail while refreshing. A visible row supersedes
+        // that storage refusal; only an unreadable accepted report outranks a stale claim.
+        if (terminalQueueMessages.get(section) === 'queueStorageRefused') {
+          terminalQueueMessages.delete(section);
+        }
         paintQueueLine(section, entry, isOnline());
+      }
+      const terminalMessage = terminalQueueMessages.get(section);
+      if (terminalMessage !== undefined) {
+        paintTerminalQueueMessage(section, terminalMessage);
       }
       if (originOf(section) === OFFLINE_ORIGIN && oldHash !== undefined) {
         const observed = section.getAttribute(OBSERVED);
@@ -709,11 +724,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     if (facts === undefined) {
       deliveredHashes.add(entry.reportHash);
       markDelivered(entry.fixture, entry.reportHash);
-      if (target !== undefined) {
-        const locale = sectionLocale(target);
-        target.setAttribute(QUEUE_LINE, 'failed');
-        target.setAttribute('data-queue-message', chromeFor(locale).queueUnreadableReceipt);
-      }
+      if (target !== undefined) paintTerminalQueueMessage(target, 'queueUnreadableReceipt');
       return;
     }
     const resolved: Upgrade = {
@@ -734,7 +745,10 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         associatedClientIdOf(section) !== entry.clientId,
     );
     if (target !== undefined || !conflictsWithKeyedReceipt) persistServerReceipt(resolved);
-    if (target !== undefined) applyServerReceipt(target, resolved);
+    if (target !== undefined) {
+      terminalQueueMessages.delete(target);
+      applyServerReceipt(target, resolved);
+    }
     scheduleSync();
   };
 

@@ -436,4 +436,75 @@ describe('a receipt the bridge reconciles', () => {
     section.setAttribute('lang', 'es');
     await vi.waitFor(() => expectFailureCopy('es'));
   });
+
+  it('keeps a storage-refusal queue line localized when the language changes', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue } = recordingQueue();
+    const refusingQueue: SubmissionQueue = {
+      ...queue,
+      enqueue: () => Promise.reject(new Error('the browser refused the queue write')),
+    };
+    connected(bridgeOptions(refusingQueue, () => false)).sync();
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueStorageRefused);
+    });
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('fr').queueStorageRefused);
+    });
+  });
+
+  it('lets a persisted queue row recover the line after an ambiguous enqueue failure', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const ambiguousQueue: SubmissionQueue = {
+      ...queue,
+      enqueue: (entry) => {
+        held.push(entry);
+        return Promise.reject(new Error('the queue refresh failed after the write'));
+      },
+    };
+    const bridge = connected(bridgeOptions(ambiguousQueue, () => false));
+    bridge.sync();
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-offline-observed')).toBe('refused');
+    });
+    bridge.sync();
+
+    expect(section.getAttribute('data-queue-receipt')).toBe('queued');
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueWillSendOffline);
+  });
+
+  it('keeps an unreadable server receipt message localized when the language changes', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-unreadable');
+    const { queue, held } = recordingQueue();
+    const entry = queued({ clientId: 'client-unreadable', reportHash: 'a'.repeat(64) });
+    await queue.enqueue(entry);
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    bridge.upgrade(entry, 'not a report');
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueUnreadableReceipt);
+    // A stale queue snapshot cannot repaint over the terminal outcome.
+    bridge.sync();
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueUnreadableReceipt);
+    // The queue completes an accepted send even when its report cannot be read.
+    held.length = 0;
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(
+        chromeFor('fr').queueUnreadableReceipt,
+      );
+    });
+  });
 });

@@ -40,6 +40,29 @@ import { markServed } from './served-api';
  */
 const captureBridgeFailure = vi.hoisted(() => ({ current: undefined as unknown }));
 
+/**
+ * A producer that throws before returning its capture promise, held for the one case that needs the
+ * action invocation itself to fail synchronously. The production producer is async, so a rejecting
+ * promise is already covered above; this pins the settlement against a future producer that throws.
+ */
+const captureInvocationFailure = vi.hoisted(() => ({ current: undefined as Error | undefined }));
+
+vi.mock('../form-support', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../form-support')>();
+  return {
+    ...actual,
+    signatureCaptureWith: (...args: Parameters<typeof actual.signatureCaptureWith>) => {
+      const capture = actual.signatureCaptureWith(...args);
+      return (...captureArgs: Parameters<typeof capture>): ReturnType<typeof capture> => {
+        if (captureInvocationFailure.current !== undefined) {
+          throw captureInvocationFailure.current;
+        }
+        return capture(...captureArgs);
+      };
+    },
+  };
+});
+
 vi.mock('../capture-host', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../capture-host')>();
   return {
@@ -120,6 +143,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   captureBridgeFailure.current = undefined;
+  captureInvocationFailure.current = undefined;
   document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState(['pending-signatures']);
   restoreOwnProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
@@ -1263,6 +1287,34 @@ describe('SubmitPanel pending-signature gating', () => {
 
     // The synchronous twin of the pending state cleared with it, so the next submission reaches
     // the server instead of being dropped the way one during a pending capture is.
+    fireEvent.click(submitButton());
+    await screen.findByText(chromeFor('en').submitRefused);
+    expect(submissionRequests).toBe(1);
+  });
+
+  it('re-enables Submit and reports the failure when the capture action throws before returning a promise', async () => {
+    let submissionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionRequests += 1;
+          return Promise.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+        },
+      ),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    captureInvocationFailure.current = new Error('the capture action failed before returning');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign field.signature_a' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('the capture action failed before returning');
+    await expectSubmitEnabled();
+    captureInvocationFailure.current = undefined;
+
     fireEvent.click(submitButton());
     await screen.findByText(chromeFor('en').submitRefused);
     expect(submissionRequests).toBe(1);
