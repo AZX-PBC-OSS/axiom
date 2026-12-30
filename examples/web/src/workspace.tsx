@@ -1692,12 +1692,13 @@ export function SubmitPanel({
       );
       pendingSignatureCount.current += 1;
       setPendingSignatures((count) => count + 1);
-      try {
-        return await captureAction(fieldId, request);
-      } finally {
+      // The release rides the capture promise itself: `finally` settles the count on resolution
+      // and rejection alike, and hands a rejection on to the control that reports it. The
+      // compiler cannot lower a `try/finally` here, so the count must not be settled in one.
+      return captureAction(fieldId, request).finally(() => {
         pendingSignatureCount.current -= 1;
         setPendingSignatures((count) => count - 1);
-      }
+      });
     },
     [form, fixture, principal, captureSignature, locale, canSign],
   );

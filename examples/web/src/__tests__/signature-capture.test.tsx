@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
+import { transformSync } from '@babel/core';
+import reactCompiler from 'babel-plugin-react-compiler';
+import type { LoggerEvent } from 'babel-plugin-react-compiler';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HostActionsContext } from '@azx-pbc/axiom-web';
@@ -27,6 +32,32 @@ import type { ShownReport } from '../view-types';
 import { SubmitPanel, Workspace } from '../workspace';
 import { clearHostState } from './open-fixture';
 import { markServed } from './served-api';
+
+/**
+ * The capture bridge's refusal, held for the one case that needs the host action itself to
+ * reject. The served flow maps every transport fault to a tagged answer, so a rejecting capture
+ * promise is reachable in a test only at the bridge, whose contract is a plain promise.
+ */
+const captureBridgeFailure = vi.hoisted(() => ({ current: undefined as unknown }));
+
+vi.mock('../capture-host', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../capture-host')>();
+  return {
+    ...actual,
+    useCaptureHost(
+      ...args: Parameters<typeof actual.useCaptureHost>
+    ): ReturnType<typeof actual.useCaptureHost> {
+      const host = actual.useCaptureHost(...args);
+      return {
+        ...host,
+        signature: (...bridge: Parameters<typeof host.signature>) =>
+          captureBridgeFailure.current !== undefined
+            ? Promise.reject(captureBridgeFailure.current)
+            : host.signature(...bridge),
+      };
+    },
+  };
+});
 
 /**
  * The host's sign action, where a browser can see it and where it can be refused.
@@ -88,6 +119,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  captureBridgeFailure.current = undefined;
   document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState(['pending-signatures']);
   restoreOwnProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
@@ -1203,6 +1235,39 @@ describe('SubmitPanel pending-signature gating', () => {
     await expectSubmitEnabled();
   });
 
+  it('re-enables Submit and reports the failure when the capture promise rejects', async () => {
+    let submissionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      workspaceFetch(
+        () => Promise.resolve(new Response(JSON.stringify({ signature: SIGNATURE }))),
+        () => {
+          submissionRequests += 1;
+          return Promise.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+        },
+      ),
+    );
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    // The served transport maps every fault it can produce to a tagged answer, so the bridge
+    // itself rejects: the one outcome the host action contract still allows, and the one whose
+    // settlement a success-only release would drop.
+    captureBridgeFailure.current = new Error('the capture device failed');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign field.signature_a' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('the capture device failed');
+    await expectSubmitEnabled();
+    captureBridgeFailure.current = undefined;
+
+    // The synchronous twin of the pending state cleared with it, so the next submission reaches
+    // the server instead of being dropped the way one during a pending capture is.
+    fireEvent.click(submitButton());
+    await screen.findByText(chromeFor('en').submitRefused);
+    expect(submissionRequests).toBe(1);
+  });
+
   it('re-enables Submit without an alert when the reader cancels a pending capture', async () => {
     let signatureRequests = 0;
     vi.stubGlobal(
@@ -1763,4 +1828,75 @@ describe('SubmitPanel in-flight submission signature gating', () => {
         submission.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
     }
   });
+});
+
+describe('the React Compiler compiles the workspace', () => {
+  /** One logged compiler event, kept from the logger the plugin reports through. */
+  type CompilerEvent = {
+    readonly fnName: string;
+    readonly kind: LoggerEvent['kind'];
+    readonly reason: string | undefined;
+  };
+
+  /** The compiler's own explanation, carried by the failure kinds that report one. */
+  const reasonOf = (event: LoggerEvent): string | undefined => {
+    switch (event.kind) {
+      case 'CompileError':
+      case 'CompileDiagnostic':
+        return event.detail.reason;
+      case 'CompileSkip':
+        return event.reason;
+      case 'PipelineError':
+        return event.data;
+      default:
+        return undefined;
+    }
+  };
+
+  /** The events that mean the compiler did not compile something it looked at. */
+  const isBailout = (event: CompilerEvent): boolean =>
+    event.kind !== 'CompileSuccess' &&
+    event.kind !== 'Timing' &&
+    event.kind !== 'AutoDepsDecorations' &&
+    event.kind !== 'AutoDepsEligible';
+
+  // Compiling the whole module is CPU-bound (seconds, not milliseconds), so an explicit ceiling
+  // keeps full-suite CPU contention from tripping the default 5 s case guard, the same way the
+  // library's own compiler gate bounds its sweep.
+  it('compiles SubmitPanel and reports no bailouts in the module', () => {
+    // The Vite build runs the compiler over this module, and a bailout there is silent: the
+    // component ships unoptimised while every gate stays green. Running the plugin itself, with
+    // its logger attached the way the library's own compiler gate does, turns a bailout into a
+    // failure that names the function.
+    const logged: CompilerEvent[] = [];
+    transformSync(readFileSync(path.resolve(import.meta.dirname, '../workspace.tsx'), 'utf8'), {
+      filename: 'workspace.tsx',
+      babelrc: false,
+      configFile: false,
+      parserOpts: { sourceType: 'module', plugins: ['typescript', 'jsx'] },
+      plugins: [
+        [
+          reactCompiler,
+          {
+            // `none` keeps the logger authoritative: the plugin reports the bailout and falls
+            // back instead of throwing, so one run names every failure in the module.
+            panicThreshold: 'none',
+            logger: {
+              logEvent: (_filename: string | null, event: LoggerEvent): void => {
+                logged.push({
+                  fnName: 'fnName' in event && event.fnName !== null ? event.fnName : '<anonymous>',
+                  kind: event.kind,
+                  reason: reasonOf(event),
+                });
+              },
+            },
+          },
+        ],
+      ],
+    });
+    expect(logged.filter(isBailout)).toEqual([]);
+    expect(
+      logged.some((event) => event.kind === 'CompileSuccess' && event.fnName === 'SubmitPanel'),
+    ).toBe(true);
+  }, 30_000);
 });
