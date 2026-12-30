@@ -1,6 +1,7 @@
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { CompiledField } from '@azx-pbc/axiom-runtime';
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
-import { clearDraft, clearReceipt, readDraft, writeReceipt } from '../draft';
+import { clearDraft, clearReceipt, readDraft, readReceipt, writeReceipt } from '../draft';
 import { chromeFor } from '../host-copy';
 import { replaceQuery } from '../query';
 import { retryDelayMs } from './queue';
@@ -48,12 +49,17 @@ function rememberedKey(fixture: string, reportHash: string): string {
   return `${fixture}\0${reportHash}`;
 }
 
-/** Records exported submission values for an offline receipt so storage refusals never substitute the seed. */
+/**
+ * Records exported submission values for an offline receipt so storage refusals never substitute
+ * the seed. Sealing this report is deliberate new intent, so it also releases any delivered
+ * marker inherited from an earlier identical record.
+ */
 export function rememberOfflineSubmission(
   fixture: string,
   reportHash: string,
   submission: RememberedSubmission,
 ): void {
+  clearDeliveredMarker(fixture, reportHash);
   rememberedSubmissions.set(rememberedKey(fixture, reportHash), submission);
 }
 
@@ -83,6 +89,18 @@ function sectionLocale(section: HTMLElement): string | undefined {
 
 function deliveredKey(fixture: string, reportHash: string): string {
   return `${DELIVERED_PREFIX}${fixture}.${reportHash}`;
+}
+
+/** Allows a deliberate new submission without weakening reload protection before it is sealed. */
+function clearDeliveredMarker(fixture: string, reportHash: string): void {
+  const key = deliveredKey(fixture, reportHash);
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      window[name].removeItem(key);
+    } catch {
+      // Storage unavailable.
+    }
+  }
 }
 
 /**
@@ -143,8 +161,19 @@ function clearDeliveredForFixture(fixture: string): void {
   }
 }
 
-/** Connected bridge release hooks, so a record reset releases page-lifetime receipt state. */
-const receiptReleases = new Set<(retiredClientId: string | null) => void>();
+/** What a fixture-level release means for the bridge's pending sends. */
+type ReceiptRelease =
+  | { readonly kind: 'reset'; readonly retiredClientId: string | null }
+  | { readonly kind: 'navigate' };
+
+/** Connected bridge release hooks, so leaving or resetting a record releases its state. */
+const receiptReleases = new Set<(action: ReceiptRelease) => void>();
+
+function resetFixtureStorage(fixture: string | undefined): void {
+  if (fixture === undefined) return;
+  clearDeliveredForFixture(fixture);
+  forgetOfflineSubmission(fixture);
+}
 
 /**
  * Releases the page-lifetime report bodies and delivered markers for a reset record.
@@ -158,11 +187,22 @@ export function forgetReceiptReports(
   fixture: string | undefined,
   retiredClientId: string | null = null,
 ): void {
-  if (fixture !== undefined) {
-    clearDeliveredForFixture(fixture);
-    forgetOfflineSubmission(fixture);
-  }
-  for (const release of receiptReleases) release(retiredClientId);
+  resetFixtureStorage(fixture);
+  for (const release of receiptReleases) release({ kind: 'reset', retiredClientId });
+}
+
+/**
+ * Releases the page-lifetime receipt state when the reader leaves a fixture workspace.
+ *
+ * Unlike a record reset, navigation neither retires a pending send nor clears the durable
+ * delivered marker that protects an accepted receipt on reload. Report bodies, in-memory
+ * upgrades and remembered submission values leave with the view. Pending attachments stay so
+ * a history return cannot duplicate a send, and a deliberate new submission releases the
+ * delivered marker when it seals.
+ */
+export function releaseReceiptState(fixture: string | undefined): void {
+  if (fixture !== undefined) forgetOfflineSubmission(fixture);
+  for (const release of receiptReleases) release({ kind: 'navigate' });
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -236,6 +276,11 @@ function receiptClientIdOf(section: HTMLElement): string | undefined {
 function receiptIdOfLocation(): string | undefined {
   const id = new URLSearchParams(window.location.search).get('receipt');
   return id === null || id === '' ? undefined : id;
+}
+
+/** Whether the current URL addresses this queued record's offline receipt. */
+function locationAddressesEntry(entry: QueuedSubmission): boolean {
+  return fixtureOfLocation() === entry.fixture && receiptIdOfLocation() === entry.reportHash;
 }
 
 /** A stable id across retries, minted by the device. */
@@ -467,7 +512,7 @@ function verdictSentence(status: string, locale?: string): string {
  * the stale offline receipt is still removed and the write is retried once space is freed. If
  * the server copy still cannot be persisted, the draft is preserved rather than discarded and
  * the offline hash is marked delivered so a later offline load never re-enqueues the accepted
- * record under a fresh `clientId`.
+ * record under a fresh `clientId`. A deliberate new submission clears that marker when it seals.
  */
 function persistServerReceipt(upgrade: Upgrade): boolean {
   const { entry, report, newHash } = upgrade;
@@ -482,8 +527,6 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
     recordId: newHash.slice(0, 8),
   } as const;
   let stored = writeReceipt(entry.fixture, newHash, payload);
-  const id = receiptIdOfLocation();
-  if (id !== undefined && id !== newHash) clearReceipt(entry.fixture, id);
   if (entry.reportHash !== newHash) clearReceipt(entry.fixture, entry.reportHash);
   if (!stored) {
     stored = writeReceipt(entry.fixture, newHash, payload);
@@ -491,7 +534,7 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
   if (stored) {
     clearDraft(entry.fixture);
     forgetOfflineSubmission(entry.fixture, entry.reportHash);
-    if (new URLSearchParams(window.location.search).get('receipt') !== newHash) {
+    if (newHash !== entry.reportHash && locationAddressesEntry(entry)) {
       replaceQuery((query) => query.set('receipt', newHash));
     }
     return true;
@@ -620,30 +663,47 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       attachedSubmissions.get(`hash:${entry.reportHash}`) !== entry.clientId
     );
   };
-  const release = (retiredClientId: string | null): void => {
-    if (retiredClientId !== null) {
-      retire(retiredClientId);
-    } else {
-      // A legacy receipt has no persisted client id for the workspace to pass. The attachment
-      // remembers the id its queue row acquired, including while the receipt sits on another tab.
-      const receiptHash = receiptIdOfLocation();
-      const attached =
-        receiptHash === undefined ? undefined : attachedSubmissions.get(`hash:${receiptHash}`);
-      if (attached !== undefined) {
-        retire(attached);
-      } else if (receiptHash !== undefined) {
-        retiredReportHashes.add(receiptHash);
-        visibleRetiredReportHashes.delete(receiptHash);
-        // A visible row can be retired immediately; an empty initial snapshot is covered by the
-        // hash marker until its persisted row arrives.
-        const queued = queue.snapshot().entries.find((entry) => entry.reportHash === receiptHash);
-        if (queued !== undefined) retire(queued.clientId);
+  let active = true;
+  const release = (action: ReceiptRelease): void => {
+    switch (action.kind) {
+      case 'reset': {
+        const retiredClientId = action.retiredClientId;
+        if (retiredClientId !== null) {
+          retire(retiredClientId);
+        } else {
+          // A legacy receipt has no persisted client id for the workspace to pass. The attachment
+          // remembers the id its queue row acquired, including while the receipt sits on another
+          // tab.
+          const receiptHash = receiptIdOfLocation();
+          const attached =
+            receiptHash === undefined ? undefined : attachedSubmissions.get(`hash:${receiptHash}`);
+          if (attached !== undefined) {
+            retire(attached);
+          } else if (receiptHash !== undefined) {
+            retiredReportHashes.add(receiptHash);
+            visibleRetiredReportHashes.delete(receiptHash);
+            // A visible row can be retired immediately; an empty initial snapshot is covered by
+            // the hash marker until its persisted row arrives.
+            const queued = queue
+              .snapshot()
+              .entries.find((entry) => entry.reportHash === receiptHash);
+            if (queued !== undefined) retire(queued.clientId);
+          }
+        }
+        break;
       }
+      case 'navigate':
+        // A history return can restore a legacy receipt whose only queue association is this
+        // map, including while IndexedDB has yet to publish its first row. Acceptance releases
+        // the attachment; navigation must not.
+        break;
+      default:
+        assertNever(action);
     }
     deliveredHashes.clear();
     upgrades.clear();
     reportsByHash.clear();
-    attachedSubmissions.clear();
+    if (action.kind === 'reset') attachedSubmissions.clear();
   };
   let scheduled = false;
 
@@ -708,6 +768,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       };
       attachedSubmissions.set(pendingAttachment.key, pendingAttachment.clientId);
       const held = await queue.enqueue(entry);
+      if (!active) return;
       represented.add(held.clientId);
       paintQueueLine(section, held, onlineNow);
       // When a submission failed while the browser still reports itself online, no future
@@ -715,6 +776,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       // timer from `nextAttemptAt`.
       if (onlineNow) void queue.flush();
     } catch {
+      if (!active) return;
       if (
         pendingAttachment !== undefined &&
         attachedSubmissions.get(pendingAttachment.key) === pendingAttachment.clientId
@@ -728,6 +790,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   };
 
   const sync = (): void => {
+    if (!active) return;
     const entries = queue.snapshot().entries;
     const liveClientIds = new Set(entries.map((entry) => entry.clientId));
     // A completed or discarded row no longer needs its association remembered. Keeping it here
@@ -856,15 +919,17 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   };
 
   const scheduleSync = (): void => {
-    if (scheduled) return;
+    if (!active || scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
+      if (!active) return;
       sync();
     });
   };
 
   const upgrade = (entry: QueuedSubmission, report: string): void => {
+    if (!active) return;
     if (isRetiredEntry(entry)) {
       retire(entry.clientId);
       return;
@@ -872,8 +937,33 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     const facts = reportFactsOf(report);
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
     const target = sections.find((section) => receiptMatchesEntry(section, entry));
+    // Identical submissions have the same offline hash but different client ids. Do not replace
+    // the other intent's persisted offline receipt when this entry is accepted first. On another
+    // tab the stored receipt carries the identity that the unmounted section cannot supply.
+    const addressesEntry = locationAddressesEntry(entry);
+    const storedClientId = addressesEntry
+      ? readReceipt(entry.fixture, entry.reportHash)?.clientId
+      : undefined;
+    const conflictsWithKeyedReceipt =
+      sections.some(
+        (section) =>
+          offlineHashOf(section) === entry.reportHash &&
+          associatedClientIdOf(section) !== null &&
+          associatedClientIdOf(section) !== entry.clientId,
+      ) ||
+      (storedClientId !== undefined && storedClientId !== entry.clientId);
+    // A page that neither mounts this receipt nor addresses it is an off-page acceptance: its
+    // persisted server copy is still written, but the page-lifetime maps must not remember it as
+    // this view's upgrade or suppress a later deliberate repeat submission on the fixture.
+    const onViewedReceipt = target !== undefined || (!conflictsWithKeyedReceipt && addressesEntry);
+    // Acceptance ends the pending association. The viewed upgrade, persisted server copy or
+    // delivered marker now owns reload protection, while a conflicting identical receipt keeps
+    // its own client-id association.
+    for (const [key, clientId] of attachedSubmissions) {
+      if (clientId === entry.clientId) attachedSubmissions.delete(key);
+    }
     if (facts === undefined) {
-      deliveredHashes.add(entry.reportHash);
+      if (onViewedReceipt) deliveredHashes.add(entry.reportHash);
       markDelivered(entry.fixture, entry.reportHash);
       if (target !== undefined) paintTerminalQueueMessage(target, 'queueUnreadableReceipt');
       return;
@@ -884,18 +974,15 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       newHash: facts.reportHash,
       status: facts.status,
     };
-    deliveredHashes.add(entry.reportHash);
-    upgrades.set(entry.reportHash, resolved);
-    reportsByHash.set(facts.reportHash, report);
-    // Identical submissions have the same offline hash but different client ids. Do not replace
-    // the other intent's persisted offline receipt when this entry is accepted first.
-    const conflictsWithKeyedReceipt = sections.some(
-      (section) =>
-        offlineHashOf(section) === entry.reportHash &&
-        associatedClientIdOf(section) !== null &&
-        associatedClientIdOf(section) !== entry.clientId,
-    );
-    if (target !== undefined || !conflictsWithKeyedReceipt) persistServerReceipt(resolved);
+    if (onViewedReceipt) {
+      deliveredHashes.add(entry.reportHash);
+      upgrades.set(entry.reportHash, resolved);
+      reportsByHash.set(facts.reportHash, report);
+    }
+    if (target !== undefined || !conflictsWithKeyedReceipt) {
+      const stored = persistServerReceipt(resolved);
+      if (!stored) markDelivered(entry.fixture, entry.reportHash);
+    }
     if (target !== undefined) {
       terminalQueueMessages.delete(target);
       applyServerReceipt(target, resolved);
@@ -964,6 +1051,8 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   document.addEventListener('click', onDocumentClick, true);
 
   const disconnect = (): void => {
+    if (!active) return;
+    active = false;
     observer.disconnect();
     document.removeEventListener('click', onDocumentClick, true);
     receiptReleases.delete(release);

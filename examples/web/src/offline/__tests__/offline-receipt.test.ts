@@ -15,6 +15,7 @@ import {
   connectReceipts,
   forgetReceiptReports,
   queueLineText,
+  releaseReceiptState,
   rememberOfflineSubmission,
   submissionValuesOf,
 } from '../receipt';
@@ -311,6 +312,46 @@ describe('a receipt the bridge reconciles', () => {
     expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
   });
 
+  it('does not upgrade a tab-hidden identical receipt when the other queue entry is accepted', async () => {
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId: reportVersion().schemaId,
+      schemaVersion: reportVersion().schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&tab=schema&receipt=${offlineHash}`);
+    expect(
+      writeReceipt(NAME, offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        clientId: 'client-second',
+        text: reportText(),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const { queue } = recordingQueue();
+    const first = queued({ clientId: 'client-first', reportHash: offlineHash });
+    const second = queued({ clientId: 'client-second', reportHash: offlineHash });
+    await queue.enqueue(first);
+    await queue.enqueue(second);
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(first, serverReport);
+    await Promise.resolve();
+
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+
+    bridge.upgrade(second, serverReport);
+    await Promise.resolve();
+
+    expect(readReceipt(NAME, serverHash)?.clientId).toBe('client-second');
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(serverHash);
+  });
+
   it('attaches a reloaded receipt to the queue row its client id names', async () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     const section = mountReceipt(reportText(), 'queued');
@@ -404,6 +445,412 @@ describe('a receipt the bridge reconciles', () => {
     });
 
     expect(held).toHaveLength(0);
+  });
+
+  it('ignores an awaiting enqueue resolution after disconnect', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue: recording, flushes } = recordingQueue();
+    const pending = Promise.withResolvers<QueuedSubmission>();
+    let started: QueuedSubmission | undefined;
+    const queue: SubmissionQueue = {
+      ...recording,
+      enqueue: (entry) => {
+        started = entry;
+        return pending.promise;
+      },
+    };
+    const bridge = connected(bridgeOptions(queue, () => true));
+    bridge.sync();
+    if (started === undefined) throw new Error('expected the offline submission to start enqueue');
+
+    bridge.disconnect();
+    pending.resolve(started);
+    await settle();
+
+    expect(section.getAttribute('data-queue-receipt')).toBeNull();
+    expect(section.getAttribute('data-queue-client-id')).toBeNull();
+    expect(section.getAttribute('data-queue-message')).toBeNull();
+    expect(flushes()).toBe(0);
+  });
+
+  it('ignores an awaiting enqueue rejection after disconnect', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue: recording, flushes } = recordingQueue();
+    const pending = Promise.withResolvers<QueuedSubmission>();
+    let started: QueuedSubmission | undefined;
+    const queue: SubmissionQueue = {
+      ...recording,
+      enqueue: (entry) => {
+        started = entry;
+        return pending.promise;
+      },
+    };
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    if (started === undefined) throw new Error('expected the offline submission to start enqueue');
+
+    bridge.disconnect();
+    pending.reject(new Error('storage refused after disconnect'));
+    await settle();
+
+    expect(section.getAttribute('data-offline-observed')).toBe('queued');
+    expect(section.getAttribute('data-queue-receipt')).toBeNull();
+    expect(section.getAttribute('data-queue-message')).toBeNull();
+    expect(flushes()).toBe(0);
+  });
+
+  it('skips a queued sync microtask after disconnect', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    const serverReport = JSON.stringify({
+      schemaId: reportVersion().schemaId,
+      schemaVersion: reportVersion().schemaVersion,
+      reportHash: 'b'.repeat(64),
+      status: 'PASS',
+    });
+
+    // upgrade queues a microtask via scheduleSync; disconnect before that microtask runs must
+    // keep the bridge from scanning or enqueuing receipts afterward.
+    bridge.upgrade(queued({ clientId: 'client-other', reportHash: 'c'.repeat(64) }), serverReport);
+    mountReceipt(reportText(), 'queued');
+    bridge.disconnect();
+    await settle();
+
+    expect(held).toHaveLength(0);
+  });
+
+  it('does not re-enqueue a pending legacy receipt when navigation restores its view', async () => {
+    const offlineHash = 'a'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    await settle();
+    expect(held).toHaveLength(1);
+
+    releaseReceiptState(NAME);
+    window.history.replaceState({}, '', '/');
+    document.body.replaceChildren();
+
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(1);
+  });
+
+  it('does not re-enqueue a legacy receipt whose first queue write is pending across navigation', async () => {
+    const offlineHash = 'a'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    const { queue: recording, held } = recordingQueue();
+    const visible: QueuedSubmission[] = [];
+    const pending = Promise.withResolvers<QueuedSubmission>();
+    const queue: SubmissionQueue = {
+      ...recording,
+      enqueue: (entry) => {
+        held.push(entry);
+        return pending.promise;
+      },
+      snapshot: () => ({ ...recording.snapshot(), entries: visible }),
+    };
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    const first = held[0];
+    if (first === undefined) throw new Error('expected the offline queue write to start');
+
+    releaseReceiptState(NAME);
+    window.history.replaceState({}, '', '/');
+    document.body.replaceChildren();
+
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(1);
+    visible.push(first);
+    pending.resolve(first);
+    await settle();
+    expect(held).toHaveLength(1);
+  });
+
+  it('does not re-enqueue an unreadable accepted receipt after later navigation', async () => {
+    const offlineHash = 'a'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    await settle();
+    const first = held[0];
+    if (first === undefined) throw new Error('expected the offline submission to be queued');
+
+    bridge.upgrade(first, 'not a report');
+    held.length = 0;
+    releaseReceiptState(NAME);
+    window.history.replaceState({}, '', '/');
+    document.body.replaceChildren();
+
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    mountReceipt(reportText(), 'queued');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(0);
+  });
+
+  it('persists an upgraded receipt for another fixture without changing the viewed URL or receipt', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const viewedHash = 'c'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'off-page-draft' },
+      rowKeys: {},
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-other-fixture',
+      text: reportText(),
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeReceipt('signup', viewedHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-signup',
+      text: '{}',
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: viewedHash.slice(0, 8),
+    });
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${viewedHash}`);
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-other-fixture', fixture: NAME, reportHash: offlineHash }),
+      serverReport,
+    );
+
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)).toBeUndefined();
+    expect(readDraft(NAME)).toBeUndefined();
+    expect(readReceipt('signup', viewedHash)?.origin).toBe('offline');
+    const query = new URLSearchParams(window.location.search);
+    expect(query.get('fixture')).toBe('signup');
+    expect(query.get('receipt')).toBe(viewedHash);
+  });
+
+  it('persists an upgraded receipt for the same fixture without touching a different viewed receipt', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const viewedHash = 'c'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-older',
+      text: reportText(),
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeReceipt(NAME, viewedHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-viewed',
+      text: reportText(),
+      recordedAt: '2026-09-12T10:01:00.000Z',
+      recordId: viewedHash.slice(0, 8),
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${viewedHash}`);
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-older', fixture: NAME, reportHash: offlineHash }),
+      serverReport,
+    );
+
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)).toBeUndefined();
+    expect(readReceipt(NAME, viewedHash)?.origin).toBe('offline');
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(viewedHash);
+  });
+
+  it.each([
+    { label: 'an unreadable server report', readable: false },
+    { label: 'a refused server-receipt write', readable: true },
+  ])(
+    'allows a deliberate repeat after an off-page acceptance with $label',
+    async ({ readable }) => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}`);
+      mountReceipt(reportText(), 'queued');
+      const { queue, held } = recordingQueue();
+      let nextClientId = 0;
+      const bridge = connected(
+        bridgeOptions(
+          queue,
+          () => false,
+          () => {
+            nextClientId += 1;
+            return `client-${String(nextClientId)}`;
+          },
+        ),
+      );
+      bridge.sync();
+      await settle();
+      const first = held[0];
+      if (first === undefined) throw new Error('expected the offline submission to be queued');
+
+      releaseReceiptState(NAME);
+      window.history.replaceState({}, '', '/');
+      document.body.replaceChildren();
+      held.length = 0;
+      const originalSetItem = Storage.prototype.setItem;
+      const refusal = readable
+        ? vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+            this: Storage,
+            key: string,
+            value: string,
+          ) {
+            if (this === window.localStorage) {
+              throw new DOMException('Quota exceeded', 'QuotaExceededError');
+            }
+            originalSetItem.call(this, key, value);
+          })
+        : undefined;
+      try {
+        bridge.upgrade(
+          first,
+          readable
+            ? JSON.stringify({
+                schemaId: reportVersion().schemaId,
+                schemaVersion: reportVersion().schemaVersion,
+                reportHash: 'b'.repeat(64),
+                status: 'PASS',
+              })
+            : 'not a report',
+        );
+      } finally {
+        refusal?.mockRestore();
+      }
+
+      if (!readable) {
+        window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${first.reportHash}`);
+        const reopened = mountReceipt(reportText(), 'queued');
+        reopened.setAttribute('data-receipt-client-id', first.clientId);
+        bridge.sync();
+        await settle();
+        expect(held).toHaveLength(0);
+      }
+
+      rememberOfflineSubmission(NAME, first.reportHash, {
+        schemaId: first.schemaId,
+        schemaVersion: first.artifactVersion,
+        values: first.values,
+      });
+      window.history.replaceState({}, '', `/?fixture=${NAME}`);
+      mountReceipt(reportText(), 'queued');
+      bridge.sync();
+      await settle();
+
+      expect(held).toHaveLength(1);
+      expect(held[0]?.clientId).not.toBe(first.clientId);
+    },
+  );
+
+  it('rewrites the URL receipt query when the viewed offline receipt upgrades', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-live',
+      text: reportText(),
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-live');
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-live', fixture: NAME, reportHash: offlineHash }),
+      serverReport,
+    );
+
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)).toBeUndefined();
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(serverHash);
+  });
+
+  it('upgrades a receipt remounted after an upgrade arrived while the reader was on another tab', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-hidden',
+      text: reportText(),
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&tab=schema&receipt=${offlineHash}`);
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-hidden', fixture: NAME, reportHash: offlineHash }),
+      serverReport,
+    );
+
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)).toBeUndefined();
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(serverHash);
+
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-hidden');
+    bridge.sync();
+
+    expect(section.getAttribute('data-receipt-upgraded')).toBe('server');
+    expect(section.querySelector('[data-receipt-hash]')?.textContent).toBe(serverHash);
   });
 
   it('refuses to enqueue the fixture seed when the draft was not persisted', () => {
