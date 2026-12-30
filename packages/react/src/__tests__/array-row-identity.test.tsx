@@ -1277,8 +1277,8 @@ describe('a compound batch', () => {
       handle.setValue('f_rows', { f_row_key: 'moved', f_row_value: 'ok' }, 'r1');
     });
     expect(listOf(log).rows.map((row) => String(row.rowKey))).toEqual(['r0', 'moved', 'r2']);
-    // The runtime keeps a whole-row write's provenance at the key it was issued for, so the
-    // session does not fabricate a migrated identity for the row it became.
+    // A whole-row write replaces the record wholesale rather than editing the key control in
+    // place, so the session does not fabricate a migrated identity for the row it became.
     expect(rowRef(log, 'moved').renderKey).not.toBe(before.renderKey);
   });
 });

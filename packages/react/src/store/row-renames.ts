@@ -231,8 +231,8 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
         const renamed = renamedBy(facts, ref.fieldId, ref.rowKey, operation.value);
         if (renamed === undefined) continue;
         if (isWholeNaturalRecord(facts, ref.fieldId)) {
-          // The runtime keeps a whole-row write's provenance at the key it was issued for, so a
-          // migrated identity here would contradict it. A fresh row is the honest answer.
+          // A whole-row write replaces the record wholesale rather than editing the key control
+          // in place, so a mounted row does not migrate to the new key.
           kill(arrayFieldId, ref.rowKey);
           lineageAt(arrayFieldId, renamed, true);
           continue;
@@ -551,7 +551,10 @@ function renamedBy(
 }
 
 /** Whether a row-scoped value write replaces a whole natural-key record. */
-function isWholeNaturalRecord(facts: ReadonlyMap<string, FieldFacts>, fieldId: string): boolean {
+export function isWholeNaturalRecord(
+  facts: ReadonlyMap<string, FieldFacts>,
+  fieldId: string,
+): boolean {
   const declaration = facts.get(fieldId)?.field;
   return declaration?.primitive === 'array' && declaration.rowKey?.mode === 'natural';
 }

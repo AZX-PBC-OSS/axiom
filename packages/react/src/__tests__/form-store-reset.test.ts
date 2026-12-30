@@ -9,6 +9,7 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
+import type { SessionWriteSnapshot } from '../form-store.js';
 import { fieldFacts } from '../store/fields.js';
 import { seededIdFactory } from '../store/ids.js';
 import { resolveSessionInputs } from '../store/inputs.js';
@@ -891,9 +892,10 @@ describe('FormStore.reset', () => {
     expect(store.optionState('f_choice').domainComplete).toBe(true);
     expect(store.optionState('f_choice').offered).toHaveLength(1);
 
-    // Malformed sessionWrites throws inside open() and must leave the active session's option
-    // pages and domains intact.
-    expect(() => store.handle().reset(undefined, undefined, [{ fieldId: '' }])).toThrow();
+    // An unrecognised sessionWrites snapshot is refused before opening a replacement and must
+    // leave the active session's option pages and domains intact.
+    const handBuilt = [{ fieldId: 'f_kind' }] as unknown as SessionWriteSnapshot;
+    expect(() => store.handle().reset(undefined, undefined, handBuilt)).toThrow(AxiomError);
     expect(store.optionState('f_choice').domainComplete).toBe(true);
     expect(store.optionState('f_choice').offered).toHaveLength(1);
 

@@ -6,6 +6,7 @@ import {
   gateInputHash,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  AccessEntry,
   AccessOverlay,
   CompiledField,
   CompiledRule,
@@ -72,6 +73,30 @@ const COMPILED: CompiledSchema = {
 };
 
 const OPEN: AccessOverlay = { accessVersion: 1, defaultAccess: 'read_write', rules: [] };
+
+const NATURAL_ROW_SECRET_SCHEMA: CompiledSchema = {
+  schemaId: 'test_engine_whole_row_natural_rekey',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+      ],
+    },
+  ],
+  rules: [],
+};
+
+const NATURAL_ROW_SECRET_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_rows', access: 'read_write' },
+  { fieldId: 'f_row_key', access: 'read_write' },
+  { fieldId: 'f_row_secret', access: 'write_only' },
+];
 
 function engine(values: Readonly<Record<string, unknown>> = { f_qty: 1, f_note: 'ok' }) {
   return createEngine(COMPILED, { input: { values, overlay: OPEN }, ports: {} });
@@ -722,6 +747,60 @@ describe('the session lifecycle', () => {
     ]);
   });
 
+  it('moves session write unlocks to the new natural key on a whole-row rewrite', () => {
+    const session = createEngine(NATURAL_ROW_SECRET_SCHEMA, {
+      input: {
+        values: { f_rows: [{ f_row_key: 'r0', f_row_secret: 'stored-secret' }] },
+        access: NATURAL_ROW_SECRET_ACCESS,
+      },
+      ports: {},
+    });
+
+    const renamed = session.setValue(
+      { fieldId: 'f_rows', rowKey: 'r0' },
+      { f_row_key: 'r1', f_row_secret: 'typed-secret' },
+      'user',
+    );
+    expect(renamed.outcome).toBe('committed');
+    expect(session.getField('f_row_secret', 'r1').value).toEqual({
+      kind: 'value',
+      value: 'typed-secret',
+    });
+    expect(session.sessionWrites()).toContainEqual({ fieldId: 'f_rows', rowKey: 'r1' });
+    expect(session.sessionWrites()).toContainEqual({ fieldId: 'f_row_secret', rowKey: 'r1' });
+    expect(session.sessionWrites().filter((ref) => ref.rowKey === 'r0')).toEqual([]);
+  });
+
+  it('keeps a sibling row withheld when it takes the vacated key after a whole-row rewrite', () => {
+    const session = createEngine(NATURAL_ROW_SECRET_SCHEMA, {
+      input: {
+        values: {
+          f_rows: [
+            { f_row_key: 'r0', f_row_secret: 'stored-zero' },
+            { f_row_key: 'r2', f_row_secret: 'stored-two' },
+          ],
+        },
+        access: NATURAL_ROW_SECRET_ACCESS,
+      },
+      ports: {},
+    });
+
+    expect(
+      session.setValue(
+        { fieldId: 'f_rows', rowKey: 'r0' },
+        { f_row_key: 'r1', f_row_secret: 'typed-secret' },
+        'user',
+      ).outcome,
+    ).toBe('committed');
+    expect(session.setValue({ fieldId: 'f_row_key', rowKey: 'r2' }, 'r0', 'user').outcome).toBe(
+      'committed',
+    );
+    expect(session.getField('f_row_secret', 'r0').value).toEqual({
+      kind: 'withheld',
+      reason: 'write_only',
+    });
+  });
+
   it('refreshes the report access when a whole-array replacement swaps same-cardinality writes', () => {
     const compiled: CompiledSchema = {
       schemaId: 'test_engine_array_container_report_access',
@@ -788,6 +867,61 @@ describe('the session lifecycle', () => {
     ).toBe('committed');
     expect(session.sessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
     expect(session.report().access).toContainEqual({ fieldId: 'f_rows', access: 'hidden' });
+  });
+
+  it('refreshes the report on a same-cardinality write swap and reuses it when unchanged', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_engine_report_session_write_identity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_row_value', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      rules: [],
+    };
+    const session = createEngine(compiled, {
+      input: {
+        values: { f_rows: [{ f_row_key: 'r0', f_row_value: 'stored' }] },
+        access: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_row_value', access: 'read_write' },
+        ],
+      },
+      ports: {},
+    });
+
+    expect(
+      session.setValue(
+        { fieldId: 'f_rows', rowKey: 'r0' },
+        { f_row_key: 'r0', f_row_value: 'typed' },
+        'user',
+      ).outcome,
+    ).toBe('committed');
+    expect(session.sessionWrites()).toHaveLength(1);
+    const afterFirstWrite = session.report();
+
+    expect(
+      session.setValue({ fieldId: 'f_rows' }, [{ f_row_key: 'r0', f_row_value: 'fresh' }], 'user')
+        .outcome,
+    ).toBe('committed');
+    expect(session.sessionWrites()).toHaveLength(1);
+    const afterSwap = session.report();
+    expect(afterSwap).not.toBe(afterFirstWrite);
+
+    expect(
+      session.setValue({ fieldId: 'f_rows' }, [{ f_row_key: 'r0', f_row_value: 'fresh' }], 'user')
+        .outcome,
+    ).toBe('committed');
+    expect(session.report()).toBe(afterSwap);
   });
 
   it.each(['append', 'insert'] as const)(

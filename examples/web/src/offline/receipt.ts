@@ -122,7 +122,14 @@ function isDelivered(fixture: string, reportHash: string): boolean {
 /** Clears delivered markers for a fixture when the reader deliberately starts a fresh record. */
 function clearDeliveredForFixture(fixture: string): void {
   const prefix = `${DELIVERED_PREFIX}${fixture}.`;
-  for (const storage of [window.localStorage, window.sessionStorage]) {
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    let storage: Storage;
+    try {
+      // A privacy policy can refuse the window property itself, before any Storage method runs.
+      storage = window[name];
+    } catch {
+      continue;
+    }
     try {
       const keys: string[] = [];
       for (let index = 0; index < storage.length; index += 1) {

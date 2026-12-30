@@ -11,7 +11,7 @@ import {
   useIdPrefix,
   useWizard,
 } from '@azx-pbc/axiom-react';
-import type { FormHandle, FormSummary } from '@azx-pbc/axiom-react';
+import type { FormHandle, FormSummary, SessionWriteSnapshot } from '@azx-pbc/axiom-react';
 import {
   assertNever,
   canonicalizeRestricted,
@@ -25,7 +25,6 @@ import type {
   CompiledField,
   CompiledSchema,
   EvaluationEnv,
-  FieldRef,
   SchemaCatalogue,
   Upcasters,
   WireValue,
@@ -171,7 +170,7 @@ function resetPublishedSnapshot(
   form: FormHandle,
   fixture: AdmittedFixture,
   draft: SavedSnapshot,
-  sessionWrites: readonly FieldRef[],
+  sessionWrites: SessionWriteSnapshot,
 ): void {
   try {
     form.reset(draft.values, rowManifestOf(fixture.artifact, draft), sessionWrites);
@@ -1556,8 +1555,9 @@ function SubmissionPhaseSync({
     if (submissionPhaseRef.current === 'submitting') {
       submissionPhaseRef.current = 'editing';
     }
-    // This panel owns the timer after a remount, so it also owns the write deferred by the
-    // submitting phase. A sealed receipt returns above and never admits that write.
+    // The lifecycle scope owns the autosave timer above the Form/Schema tab remount boundary,
+    // so this effect resumes any autosave deferred by the submitting phase once the session
+    // returns to editing. A sealed receipt returns above and never admits that write.
     if (autosaveTimer.current !== undefined) resumeAutosave();
   }, [summary.isSubmitting, submitted, submissionPhaseRef, autosaveTimer, resumeAutosave]);
   return null;
@@ -1567,16 +1567,20 @@ function SubmissionPhaseSync({
 interface SubmissionLifecycleState {
   readonly submissionError: SubmitFailure | undefined;
   readonly setSubmissionError: (error: SubmitFailure | undefined) => void;
-  readonly submissionPhase: RefObject<SubmissionPhase>;
   readonly isEditingSubmission: () => boolean;
   readonly isLifecycleActive: () => boolean;
   readonly beginSubmission: () => void;
   readonly sealSubmission: () => void;
   readonly settleSubmission: () => void;
-  readonly saveTimer: RefObject<number | undefined>;
   readonly scheduleAutosave: () => void;
   readonly cancelAutosave: () => void;
   readonly persist: (draft: SavedDraft) => boolean;
+}
+
+interface SubmissionLifecycle {
+  readonly state: SubmissionLifecycleState;
+  readonly submissionPhase: RefObject<SubmissionPhase>;
+  readonly saveTimer: RefObject<number | undefined>;
 }
 
 const SubmissionLifecycleContext = createContext<SubmissionLifecycleState | undefined>(undefined);
@@ -1589,7 +1593,7 @@ function useSubmissionLifecycle({
   readonly fixture: AdmittedFixture;
   readonly onSave: (draft: SavedDraft) => boolean;
   readonly submitted: boolean;
-}): SubmissionLifecycleState {
+}): SubmissionLifecycle {
   const form = useForm();
   const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
   const submissionPhase = useRef<SubmissionPhase>(submitted ? 'sealed' : 'editing');
@@ -1670,18 +1674,20 @@ function useSubmissionLifecycle({
     }, 0);
   }, [submitted, form, fixture, persist]);
   return {
-    submissionError,
-    setSubmissionError,
+    state: {
+      submissionError,
+      setSubmissionError,
+      isEditingSubmission,
+      isLifecycleActive,
+      beginSubmission,
+      sealSubmission,
+      settleSubmission,
+      scheduleAutosave,
+      cancelAutosave,
+      persist,
+    },
     submissionPhase,
-    isEditingSubmission,
-    isLifecycleActive,
-    beginSubmission,
-    sealSubmission,
-    settleSubmission,
     saveTimer,
-    scheduleAutosave,
-    cancelAutosave,
-    persist,
   };
 }
 
@@ -1696,14 +1702,18 @@ function SubmissionLifecycleScope({
   readonly submitted: boolean;
   readonly children: ReactNode;
 }): ReactElement {
-  const lifecycle = useSubmissionLifecycle({ fixture, onSave, submitted });
+  const { state, submissionPhase, saveTimer } = useSubmissionLifecycle({
+    fixture,
+    onSave,
+    submitted,
+  });
   return (
-    <SubmissionLifecycleContext.Provider value={lifecycle}>
+    <SubmissionLifecycleContext.Provider value={state}>
       <SubmissionPhaseSync
         submitted={submitted}
-        submissionPhaseRef={lifecycle.submissionPhase}
-        autosaveTimer={lifecycle.saveTimer}
-        resumeAutosave={lifecycle.scheduleAutosave}
+        submissionPhaseRef={submissionPhase}
+        autosaveTimer={saveTimer}
+        resumeAutosave={state.scheduleAutosave}
       />
       {children}
     </SubmissionLifecycleContext.Provider>
@@ -1838,7 +1848,7 @@ function SubmitPanelBody({
     onReport(persisted, receiptId);
   };
   /** Aligns the inert form with the snapshot sealed by the receipt without changing row ids. */
-  const reconcileSnapshot = (draft: SavedSnapshot, sessionWrites: readonly FieldRef[]): void => {
+  const reconcileSnapshot = (draft: SavedSnapshot, sessionWrites: SessionWriteSnapshot): void => {
     const current = trySavedDraftOf(form, fixture);
     if (current !== undefined && draftSignature(current) === draftSignature(draft)) return;
     resetPublishedSnapshot(form, fixture, draft, sessionWrites);

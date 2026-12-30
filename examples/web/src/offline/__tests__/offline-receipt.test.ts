@@ -524,6 +524,21 @@ describe('a receipt the bridge reconciles', () => {
     expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueWillSendOffline);
   });
 
+  it('continues a record reset when browser storage getters refuse access', () => {
+    const local = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage is disabled', 'SecurityError');
+    });
+    const session = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage is disabled', 'SecurityError');
+    });
+    try {
+      expect(() => forgetReceiptReports(NAME)).not.toThrow();
+    } finally {
+      local.mockRestore();
+      session.mockRestore();
+    }
+  });
+
   /** jsdom has no object URL store; the capture records the bytes a download click hands over. */
   function captureObjectUrls(): { readonly blobs: Blob[]; readonly restore: () => void } {
     const blobs: Blob[] = [];

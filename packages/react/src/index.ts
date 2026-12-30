@@ -216,6 +216,7 @@ export type {
   Proposal,
   PublishTrace,
   SessionPublish,
+  SessionWriteSnapshot,
   SubmitOptions,
   WriteProposal,
 } from './form-store.js';

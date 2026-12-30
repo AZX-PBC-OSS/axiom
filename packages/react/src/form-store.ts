@@ -3,6 +3,7 @@ import {
   assertNever,
   checkWrite,
   createCancellationPort,
+  isRecord,
   rowKeyToken,
   toAccessOverlay,
   toContextRootKey,
@@ -10,6 +11,7 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
+  CompiledField,
   EngineFieldDeps,
   EngineFieldState,
   EngineOperation,
@@ -67,6 +69,7 @@ import {
   bindingMoves,
   foldRowTransitions,
   groupRenames,
+  isWholeNaturalRecord,
   membersByArrayOf,
   migrateSet,
   rowKeysIn,
@@ -162,6 +165,24 @@ export interface SubmitOptions {
   readonly onExportRefused?: ((error: AxiomError) => void) | undefined;
 }
 
+declare const sessionWriteSnapshotBrand: unique symbol;
+
+/**
+ * One capture of a session's write references and the ownership that travelled with them.
+ *
+ * `getSessionWrites()` returns this per-capture value, and `reset()` accepts only a snapshot from
+ * the same live session: a copied or hand-built array has no captured provenance, so refusing it
+ * is clearer than silently replaying it as a host-only claim or current-session ownership.
+ */
+export type SessionWriteSnapshot = readonly FieldRef[] & {
+  readonly [sessionWriteSnapshotBrand]: 'SessionWriteSnapshot';
+};
+
+/** The only constructor for the brand: a fresh frozen array whose identity belongs to this capture. */
+function sessionWriteSnapshotOf(writes: readonly FieldRef[]): SessionWriteSnapshot {
+  return Object.freeze([...writes]) as SessionWriteSnapshot;
+}
+
 /** The imperative surface a form handle exposes, one stable object per session. */
 export interface FormHandle {
   /**
@@ -219,13 +240,15 @@ export interface FormHandle {
    * Re-baselines the session from `values`, or from the record it opened with.
    *
    * Pass `rowManifest` with a persisted record's assigned row identities to replay them instead
-   * of minting fresh ids for the new record. A sealed in-place snapshot also passes its
-   * `sessionWrites` so a `write_only` value written in this session remains readable.
+   * of minting fresh ids for the new record. A sealed in-place snapshot also passes the
+   * `SessionWriteSnapshot` returned by `getSessionWrites()` on this session so a `write_only`
+   * value written in this session remains readable; a copied or hand-built array, or one from
+   * another session, is refused with `AxiomError` before any session state changes.
    */
   reset(
     values?: Readonly<Record<string, WireValue>>,
     rowManifest?: Readonly<Record<string, readonly string[]>>,
-    sessionWrites?: readonly FieldRef[],
+    sessionWrites?: SessionWriteSnapshot,
   ): void;
   /**
    * The `onHide: "exclude"` projection of committed state.
@@ -259,11 +282,13 @@ export interface FormHandle {
    */
   getValues(): Readonly<Record<string, WireValue>>;
   /**
-   * Returns the session-write references in force, including host declarations and writes
-   * committed in this session. Pass them with a sealed snapshot's values and row manifest when
-   * re-baselining in place so its `write_only` values stay readable.
+   * Captures the session-write references in force, including host declarations and writes
+   * committed in this session. Pass the returned `SessionWriteSnapshot` untouched with a sealed
+   * snapshot's values and row manifest when re-baselining in place so its `write_only` values stay
+   * readable. Each call returns a fresh frozen array carrying this session's ownership at capture
+   * time, so a later write cannot alter an earlier snapshot and it stays replayable across resets.
    */
-  getSessionWrites(): readonly FieldRef[];
+  getSessionWrites(): SessionWriteSnapshot;
   /**
    * Returns a defensive copy of the current committed session's assigned-row identity manifest,
    * keyed by array `fieldId`. The record is `{}` when no assigned arrays are declared,
@@ -605,10 +630,14 @@ export class FormStore {
     | { readonly writes: readonly FieldRef[]; readonly keys: ReadonlySet<string> }
     | undefined;
   /**
-   * The session-owned keys each captured session-write array held at capture time. Weak keys let
-   * an abandoned snapshot and its ownership set be collected together.
+   * The session-owned keys each captured session-write snapshot held at capture time. Weak keys
+   * let an abandoned snapshot and its ownership set be collected together, and the map lives for
+   * the store's lifetime so a captured snapshot stays replayable across earlier resets.
    */
-  private writeOwnershipSnapshots = new WeakMap<readonly FieldRef[], ReadonlySet<string>>();
+  private readonly writeOwnershipSnapshots = new WeakMap<
+    SessionWriteSnapshot,
+    ReadonlySet<string>
+  >();
   /** The addressable-row index, memoised by the committed form object `publish` saw. */
   private rowIndex:
     | { readonly form: SessionFormState; readonly rows: ReadonlyMap<string, ReadonlySet<string>> }
@@ -1225,18 +1254,31 @@ export class FormStore {
    * supplied manifest (or afresh when none is supplied), and the touched set, dirty baselines
    * and submit count are cleared. Session writes are cleared too unless the caller explicitly
    * replays a sealed snapshot's references, so an ordinary reset cannot disclose a `write_only`
-   * value typed before it.
+   * value typed before it. A supplied snapshot must come from `getSessionWrites()` on this
+   * session: an unrecognised array is refused before any state changes rather than inheriting
+   * current-session ownership.
    */
   reset(
     values?: Readonly<Record<string, WireValue>>,
     rowManifest?: Readonly<Record<string, readonly string[]>>,
-    sessionWrites?: readonly FieldRef[],
+    sessionWrites?: SessionWriteSnapshot,
   ): void {
     const next = validateInitialValues(this.facts, values ?? this.initialValues);
     const writes = sessionWrites ?? [];
     // Ownership belongs to the captured snapshot, not to whatever later edits retired or claimed.
+    // An unrecognised snapshot has no captured ownership: fail closed and visibly, before opening
+    // a replacement, so reset stays atomic and never promotes a host claim to session authority.
     const previousSessionOwned =
-      this.writeOwnershipSnapshots.get(writes) ?? new Set(this.sessionOwnedWrites);
+      sessionWrites === undefined
+        ? new Set<string>()
+        : this.writeOwnershipSnapshots.get(sessionWrites);
+    if (previousSessionOwned === undefined) {
+      throw new AxiomError(
+        'ENGINE_ERROR',
+        'sessionWrites must be captured from this session via getSessionWrites()',
+        '$.sessionWrites',
+      );
+    }
     const inputs: SessionInputs = {
       ...this.session.inputs,
       sessionWrites: writes,
@@ -1293,7 +1335,6 @@ export class FormStore {
     this.visibility.clear();
     this.publishedVisible.clear();
     this.writeKeyCache = undefined;
-    this.writeOwnershipSnapshots = new WeakMap();
     this.chrome.clearDerived();
     this.warningsChannel.clearDerived();
   }
@@ -1812,7 +1853,9 @@ export class FormStore {
       tryExportSubmission: (options) => this.tryExportSubmission(options),
       getValues: () => this.session.engine.values(),
       getSessionWrites: () => {
-        const writes = this.session.engine.sessionWrites();
+        // A fresh frozen array per capture gives each snapshot its own identity, so a later
+        // capture over the same engine write set cannot overwrite this snapshot's ownership.
+        const writes = sessionWriteSnapshotOf(this.session.engine.sessionWrites());
         // Ownership is snapshot state too: an interim write can retire it before reset replays
         // these references, and the engine's reference array cannot reconstruct who wrote them.
         this.writeOwnershipSnapshots.set(writes, new Set(this.sessionOwnedWrites));
@@ -2307,7 +2350,7 @@ export class FormStore {
     previousWrites: readonly FieldRef[],
   ): CommittedWrite {
     const transitions = this.moveRows(operations, userWrites, priorRows);
-    this.recordSessionWriteProvenance(previousWrites, operations, transitions);
+    this.recordSessionWriteProvenance(previousWrites, operations, transitions, priorRows);
     // Index the retained pre-commit form only when a write cannot reuse its direct pre-read,
     // including a moved lineage that must resolve its original row and key.
     let priorIndex: FormStateIndex | undefined;
@@ -3380,17 +3423,18 @@ export class FormStore {
    * Records which unlocked references the session itself produced.
    *
    * A user or system operation names its target even when a host claim already unlocked that
-   * binding, so that write takes ownership; references the engine adds beside the named target,
-   * such as a carried container member or a new row, show up as keys the commit newly unlocked.
+   * binding, so that write takes ownership. A record value names its present members for the same
+   * reason, whether the engine newly unlocked them or a host claim already had. Other references
+   * the engine adds, such as a new row's bindings, show up as keys the commit newly unlocked.
    * Rows that moved or left carry or drop their keys alongside the bindings that track them.
    */
   private recordSessionWriteProvenance(
     previousWrites: readonly FieldRef[],
     operations: readonly EngineOperation[],
     transitions?: RowTransitions,
+    priorRows?: ReadonlyMap<string, readonly (string | number)[]>,
   ): void {
     const currentWrites = this.session.engine.sessionWrites();
-    const live = this.writeKeysOf(currentWrites);
     const produced = new Set<string>();
     for (const operation of operations) {
       if (
@@ -3398,6 +3442,12 @@ export class FormStore {
         (operation.origin === 'user' || operation.origin === 'system')
       ) {
         produced.add(writeKey(operation.ref));
+        if (operation.kind !== 'value') continue;
+        const field = this.facts.get(operation.ref.fieldId)?.field;
+        if (field === undefined) continue;
+        for (const ref of carriedMemberRefs(field, operation.value, operation.ref.rowKey)) {
+          produced.add(writeKey(ref));
+        }
       }
     }
     if (transitions !== undefined) {
@@ -3405,14 +3455,10 @@ export class FormStore {
       // move before the old operation reference is compared with the committed engine's keys.
       this.carryWriteKeys(produced, transitions);
     }
-    if (currentWrites === previousWrites) {
-      // The engine's write set did not move, so nothing new can be owned except a binding an
-      // explicit user or system operation just named over a host claim.
-      for (const key of produced) {
-        if (live.has(key)) this.sessionOwnedWrites.add(key);
-      }
-      return;
-    }
+    // Read the seated previous array before caching its replacement evicts it, so the carried set
+    // costs no second scan and the cache stays seated on the committed array.
+    const previousKeys = this.writeKeysOf(previousWrites);
+    const live = this.writeKeysOf(currentWrites);
     const retired = new Set<string>();
     if (transitions !== undefined) {
       for (const row of transitions.retired) {
@@ -3429,7 +3475,34 @@ export class FormStore {
         }
       }
     }
+    const foldedAssignedArrays = new Set<string>();
     for (const operation of operations) {
+      if (
+        operation.kind === 'value' &&
+        operation.ref.rowKey !== undefined &&
+        (operation.origin === 'user' || operation.origin === 'system') &&
+        isWholeNaturalRecord(this.facts, operation.ref.fieldId)
+      ) {
+        // A whole-row natural-key rewrite retires the old key's writes and records the new one,
+        // so a batch that also removed the target key still owns the row it just wrote there.
+        const rowKey = appendedRowKey(this.facts, operation.ref.fieldId, operation.value);
+        if (rowKey !== undefined) {
+          // The destination may already carry a host-only claim for a row that did not exist.
+          // Name the written row and its carried members at that key explicitly, so the claim
+          // cannot absorb this write's provenance when the host later retracts it.
+          produced.add(writeKey({ fieldId: operation.ref.fieldId, rowKey }));
+          const field = this.facts.get(operation.ref.fieldId)?.field;
+          if (field !== undefined) {
+            for (const ref of carriedMemberRefs(field, operation.value, rowKey)) {
+              produced.add(writeKey(ref));
+            }
+          }
+          for (const fieldId of this.rowBindingIds(operation.ref.fieldId)) {
+            reintroduced.add(bindingKey(fieldId, rowKey));
+          }
+        }
+        continue;
+      }
       if (
         (operation.kind === 'append' || operation.kind === 'insert') &&
         (operation.origin === 'user' || operation.origin === 'system')
@@ -3437,23 +3510,49 @@ export class FormStore {
         const rowKey = appendedRowKey(this.facts, operation.fieldId, operation.value);
         if (rowKey !== undefined) {
           for (const fieldId of this.rowBindingIds(operation.fieldId)) {
-            reintroduced.add(bindingKey(fieldId, rowKey));
+            const key = bindingKey(fieldId, rowKey);
+            produced.add(key);
+            reintroduced.add(key);
           }
           continue;
         }
-        // An assigned id is minted by the engine rather than carried by the row value. A retired
-        // key that is live again after this append or insert names the replacement row; the
-        // runtime has already removed every other retired row's writes.
-        for (const row of transitions?.retired ?? []) {
-          if (row.arrayFieldId !== operation.fieldId) continue;
-          for (const fieldId of this.rowBindingIds(row.arrayFieldId)) {
-            const key = bindingKey(fieldId, row.rowKey);
-            if (live.has(key)) reintroduced.add(key);
+        if (foldedAssignedArrays.has(operation.fieldId)) continue;
+        // Assigned ids come from the committed manifest, not the row value. Only user/system
+        // structural operations can introduce rows, so one fold per array owns every new id
+        // without rescanning the manifest for each append. A removed id reintroduced is new too.
+        const previousRowKeys = new Set(
+          (priorRows?.get(operation.fieldId) ?? []).map((key) => rowKeyToken(key)),
+        );
+        const retiredRowKeys = new Set(
+          (transitions?.retired ?? [])
+            .filter((row) => row.arrayFieldId === operation.fieldId)
+            .map((row) => rowKeyToken(row.rowKey)),
+        );
+        const introduced = (this.session.engine.rowManifest()[operation.fieldId] ?? []).filter(
+          (key) => {
+            const token = rowKeyToken(key);
+            return !previousRowKeys.has(token) || retiredRowKeys.has(token);
+          },
+        );
+        foldedAssignedArrays.add(operation.fieldId);
+        for (const rowKey of introduced) {
+          for (const fieldId of this.rowBindingIds(operation.fieldId)) {
+            const key = bindingKey(fieldId, rowKey);
+            produced.add(key);
+            reintroduced.add(key);
           }
         }
       }
     }
-    const carried = new Set(this.writeKeysOf(previousWrites));
+    if (currentWrites === previousWrites) {
+      // The engine's write set did not move, so nothing new can be owned except bindings an
+      // explicit operation or its record value just named over a host claim.
+      for (const key of produced) {
+        if (live.has(key)) this.sessionOwnedWrites.add(key);
+      }
+      return;
+    }
+    const carried = new Set(previousKeys);
     if (transitions !== undefined) this.carryWriteKeys(carried, transitions);
     for (const key of produced) {
       if (live.has(key)) this.sessionOwnedWrites.add(key);
@@ -3531,6 +3630,36 @@ function valueAfter(engine: SessionEngine, ref: FieldRef): ValueState | undefine
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The member references a record value writes beside its container.
+ *
+ * A host claim may already unlock one of these members, so the engine's write-map identity does
+ * not necessarily move. The session still wrote the member and must own it when that claim is
+ * later retracted. Record members recurse; an array is not a record, so a whole-list write cannot
+ * accidentally claim bindings in rows it does not address.
+ */
+function carriedMemberRefs(
+  field: CompiledField,
+  value: unknown,
+  rowKey: string | number | undefined,
+): readonly FieldRef[] {
+  const refs: FieldRef[] = [];
+  const visit = (fields: readonly CompiledField[], held: unknown): void => {
+    if (!isRecord(held)) return;
+    for (const member of fields) {
+      if (!Object.hasOwn(held, member.fieldId)) continue;
+      const memberValue = held[member.fieldId];
+      if (memberValue === undefined) continue;
+      refs.push(
+        rowKey === undefined ? { fieldId: member.fieldId } : { fieldId: member.fieldId, rowKey },
+      );
+      if (member.fields !== undefined) visit(member.fields, memberValue);
+    }
+  };
+  visit(field.fields ?? [], value);
+  return refs;
 }
 
 /** The binding key one session write names, so a host claim and an engine write can be matched. */
