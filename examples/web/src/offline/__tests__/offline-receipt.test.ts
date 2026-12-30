@@ -588,7 +588,7 @@ describe('a receipt the bridge reconciles', () => {
         reportHash: 'b'.repeat(64),
         status: 'PASS',
       });
-      mountReceipt(reportText());
+      const section = mountReceipt(reportText());
       const { queue, held } = recordingQueue();
       let minted = 0;
       const bridge = connected(
@@ -608,7 +608,7 @@ describe('a receipt the bridge reconciles', () => {
 
       const startAnother = document.createElement('button');
       startAnother.setAttribute('data-start-another', '');
-      document.body.append(startAnother);
+      section.append(startAnother);
       startAnother.click();
 
       // The old send was already in flight when the reader started another record. Its answer
@@ -621,6 +621,37 @@ describe('a receipt the bridge reconciles', () => {
       expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
       expect(held).toHaveLength(2);
       expect(held[1]?.clientId).not.toBe(first.clientId);
+    });
+
+    it('continues upgrading other queued records after the reader starts another record', async () => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}`);
+      const section = mountReceipt(reportText(), 'queued');
+      section.setAttribute('data-receipt-client-id', 'client-current');
+      const { queue } = recordingQueue();
+      const current = queued({ clientId: 'client-current', reportHash: 'a'.repeat(64) });
+      const other = queued({ clientId: 'client-other', reportHash: 'c'.repeat(64) });
+      await queue.enqueue(current);
+      await queue.enqueue(other);
+      const bridge = connected(bridgeOptions(queue, () => false));
+      bridge.sync();
+
+      const startAnother = document.createElement('button');
+      startAnother.setAttribute('data-start-another', '');
+      section.append(startAnother);
+      startAnother.click();
+
+      const serverHash = 'd'.repeat(64);
+      bridge.upgrade(
+        other,
+        JSON.stringify({
+          schemaId: reportVersion().schemaId,
+          schemaVersion: reportVersion().schemaVersion,
+          reportHash: serverHash,
+          status: 'PASS',
+        }),
+      );
+
+      expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
     });
 
     it('releases the upgrade and report entries when the reader starts another record', async () => {

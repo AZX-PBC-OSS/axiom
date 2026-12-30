@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
@@ -431,5 +432,181 @@ test.describe('the offline host', () => {
       'server',
     );
     expect(await recordCount(page, 'site-visit')).toBe(after);
+  });
+
+  test('keeps a queued row single and a refusal terminal across an offline reload', async ({
+    page,
+    context,
+  }) => {
+    await openFixture(page, 'signup');
+    const before = await recordCount(page, 'request-info');
+    await context.setOffline(true);
+    await openRequestInfoOffline(page);
+    await submitControl(page).click();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'queued');
+    const firstClientId = await page.locator(QUEUE_LINE).getAttribute('data-queue-client-id');
+    if (firstClientId === null) throw new Error('the queued receipt states no client id');
+
+    // Reload while still offline: the receipt mounts from storage without a served-record gate,
+    // possibly before the queue has loaded its snapshot.
+    await page.reload();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator(STATUS)).toContainText('Offline · 1 waiting to send');
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-client-id', firstClientId);
+
+    // Let the queue refuse the flush terminally, then reload offline again on the failed row.
+    let attempts = 0;
+    await page.route(/\/api\/queue\/submissions(\?.*)?$/, async (route) => {
+      attempts += 1;
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ refused: { reason: 'invalid_values', by: 'server' } }),
+      });
+    });
+    await context.setOffline(false);
+    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    expect(attempts).toBe(1);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    await context.setOffline(false);
+    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    expect(attempts).toBe(1);
+    expect(await recordCount(page, 'request-info')).toBe(before);
+  });
+
+  test('removes a reloaded refusal from the device without sending it again', async ({
+    page,
+    context,
+  }) => {
+    await openFixture(page, 'signup');
+    await context.setOffline(true);
+    await openRequestInfoOffline(page);
+    await submitControl(page).click();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'queued');
+
+    // The server refuses the flush outright: a terminal refusal the device keeps.
+    let attempts = 0;
+    await page.route(/\/api\/queue\/submissions(\?.*)?$/, async (route) => {
+      attempts += 1;
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ refused: { reason: 'invalid_values', by: 'server' } }),
+      });
+    });
+    await context.setOffline(false);
+    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    expect(attempts).toBe(1);
+
+    // A reload reattaches the failed row and the offline receipt from the device's own storage.
+    await page.reload();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'offline',
+    );
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'failed');
+    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+
+    // Removing the row works on this page: the discard repaints the line and syncs the receipt
+    // bridge while the receipt stays mounted. A re-enqueue here would send the refused record
+    // again under a fresh client id, which is exactly the failure this journey pins.
+    await page.locator('[data-offline-remove]').click();
+    await expect(page.locator(STATUS)).toContainText('All sent');
+    await expect(page.locator('[data-offline-remove]')).toBeHidden();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'offline',
+    );
+
+    // The bridge's own production sync paths run again on the same page: going offline refreshes
+    // the queue, and coming back online lets a flush reach the wire if any row were waiting.
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(page.locator(STATUS)).not.toContainText('failed to send');
+    expect(attempts).toBe(1);
+
+    // The removal persisted: after a reload no row returns, the wire is never asked again, and
+    // the removed record's receipt is gone from the device even though the URL still names it.
+    await page.reload();
+    await expect(page.locator(STATUS)).toContainText('All sent');
+    await expect(page.locator('[data-receipt]')).toHaveCount(0);
+    expect(attempts).toBe(1);
+  });
+
+  test('downloads the attested report bytes and starts a clean record offline', async ({
+    page,
+    context,
+  }) => {
+    await openFixture(page, 'signup');
+    await context.setOffline(true);
+    await openRequestInfoOffline(page);
+    await submitControl(page).click();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'queued');
+    const firstClientId = await page.locator(QUEUE_LINE).getAttribute('data-queue-client-id');
+    if (firstClientId === null) throw new Error('the queued receipt states no client id');
+
+    // Hold on to the body the server attests when the flush lands, so the download can be
+    // compared against the server's own bytes rather than the page's claim about them.
+    let attestedReport: string | undefined;
+    await page.route(/\/api\/queue\/submissions(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { report?: unknown };
+      if (typeof body['report'] === 'string') attestedReport = body['report'];
+      await route.fulfill({ response });
+    });
+
+    await context.setOffline(false);
+    await expect(page.locator('[data-receipt]')).toHaveAttribute('data-receipt-upgraded', 'server');
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'server',
+    );
+    if (attestedReport === undefined) throw new Error('the flush never answered with a report');
+    const shown = await page.getByTestId('report').textContent();
+    expect(shown).toBe(attestedReport);
+    const hash = await page.locator('[data-receipt-hash]').textContent();
+    if (hash === null || hash === '') throw new Error('the attested receipt states no hash');
+
+    // The download action lives behind the proof disclosure, so the proof is opened first.
+    const proof = page.locator('[data-receipt] details').first();
+    if ((await proof.getAttribute('open')) === null) {
+      await proof.locator('summary').first().click();
+    }
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-download-report]').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`axiom-server-${hash.slice(0, 12)}.json`);
+    const saved = await download.path();
+    if (saved === null) throw new Error('the download never reached the disk');
+    expect(await readFile(saved, 'utf8')).toBe(attestedReport);
+
+    // Starting another record releases the previous submission's page state: the next offline
+    // submission is a clean intent under its own client id, even though the record's values
+    // (and so its report hash) match the one just attested.
+    await page.locator('[data-start-another]').click();
+    await expect(page.locator('[data-render-tree]')).toBeVisible();
+
+    await context.setOffline(true);
+    await submitControl(page).click();
+    await expect(page.locator('[data-receipt]')).toBeVisible();
+    await expect(page.locator('[data-report-origin]')).toHaveAttribute(
+      'data-report-origin',
+      'offline',
+    );
+    await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'queued');
+    const secondClientId = await page.locator(QUEUE_LINE).getAttribute('data-queue-client-id');
+    if (secondClientId === null) throw new Error('the new queued receipt states no client id');
+    expect(secondClientId).not.toBe(firstClientId);
+    await expect(page.locator(STATUS)).toContainText('Offline · 1 waiting to send');
   });
 });

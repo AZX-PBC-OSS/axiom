@@ -556,8 +556,8 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // The same record submitted twice produces the same offline report hash; the hash must not
   // make the second receipt adopt the first's row.
   const represented = new Set<string>();
-  // Queue rows retired by Start another. Their sends may still settle, but those answers belong
-  // to the old record and must not repopulate the released upgrade and report maps.
+  // Queue rows retired by Start another clicks. Their sends may still settle, but those answers
+  // belong to the closed records and must not repopulate the released upgrade and report maps.
   const retiredClientIds = new Set<string>();
   // Submissions the bridge has already attached to their queue row. Once a row has been presented
   // on a receipt, a later sync that no longer finds it must stand down instead of presenting
@@ -825,8 +825,11 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const onDocumentClick = (event: MouseEvent): void => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest('[data-start-another]') !== null) {
-      for (const entry of queue.snapshot().entries) retiredClientIds.add(entry.clientId);
+    const startAnother = target.closest('[data-start-another]');
+    if (startAnother !== null) {
+      const section = startAnother.closest('section[data-receipt]');
+      const clientId = section instanceof HTMLElement ? associatedClientIdOf(section) : null;
+      if (clientId !== null) retiredClientIds.add(clientId);
       deliveredHashes.clear();
       upgrades.clear();
       reportsByHash.clear();
