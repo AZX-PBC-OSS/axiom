@@ -46,7 +46,7 @@ match the pinned lockfile and CI toolchain.
   to `read_only` for every field.
 - **Initial values and remounting:** `FormProvider` requires `initialValues` (pass `{}` for a blank
   form). Because the provider owns session state from mount, pass a new React `key` to start a new
-  record or call `reset(values)` from `useForm`.
+  record or call `reset(values, rowManifest?, sessionWrites?)` from `useForm`.
 - **Withheld values vs. omitted values:** Omitting a field from `values` evaluates to `UNKNOWN`. Any
   field withheld by your server must also be listed in `redacted` so it evaluates to `DEFERRED`
   instead of triggering missing-value errors. Every field ID in `redacted`, `sessionWrites`, and

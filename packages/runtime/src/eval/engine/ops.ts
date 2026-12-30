@@ -1241,7 +1241,7 @@ function withoutSessionArray(
   return new Map(retained.map((ref) => [fieldKey(ref), ref] as const));
 }
 
-/** Re-keys the write unlocks when a natural member or a value-identified item changes identity. */
+/** Re-keys the write unlocks when a row's identity changes, and retires them when it is lost. */
 function sessionWritesAfterValue(
   compiled: CompiledSchema,
   writes: ReadonlyMap<string, FieldRef>,
@@ -1256,13 +1256,23 @@ function sessionWritesAfterValue(
     declaration.arrayFieldId ?? (elementOfArray ? declaration.field.fieldId : undefined);
   if (arrayFieldId === undefined) return writes;
   const array = declarationsOf(compiled).get(arrayFieldId)?.field;
+  const naturalKeyFieldId = array?.rowKey?.mode === 'natural' ? array.rowKey.fieldId : undefined;
   const changesNaturalKey =
-    array?.rowKey?.mode === 'natural' && array.rowKey.fieldId === declaration.field.fieldId;
+    naturalKeyFieldId !== undefined && naturalKeyFieldId === declaration.field.fieldId;
+  const replacesNaturalRow = elementOfArray && naturalKeyFieldId !== undefined;
   const changesValueIdentity = elementOfArray && array?.rowKey === undefined;
-  if (!changesNaturalKey && !changesValueIdentity) return writes;
-  const nextKey = rowKeyValue(nextValue);
-  // Identity validation has already refused a write whose new value is not a row key.
-  if (nextKey === undefined) return writes;
+  if (!changesNaturalKey && !replacesNaturalRow && !changesValueIdentity) return writes;
+  const candidate =
+    replacesNaturalRow && naturalKeyFieldId !== undefined && nextValue !== undefined
+      ? wireMembers(nextValue)?.[naturalKeyFieldId]
+      : nextValue;
+  const nextKey = rowKeyValue(candidate);
+  // Identity validation has already refused a write whose new value is not a row key. Losing a
+  // valid key on any re-keying path still retires the old row's unlocks instead of leaving stale
+  // references that could unlock whatever row later takes the vacated key.
+  if (nextKey === undefined) {
+    return withoutSessionRow(compiled, writes, arrayFieldId, ref.rowKey);
+  }
   return rekeySessionWrites(compiled, writes, arrayFieldId, ref.rowKey, nextKey);
 }
 
@@ -1490,9 +1500,11 @@ export function applyOperation(
         ref,
         nextValue,
       );
-      if (declaration.arrayFieldId === undefined && field.primitive === 'record') {
-        // There is no positional reconciliation for a replacement container. Retire the old rows'
-        // unlocks rather than letting a removed row's key unlock the value now occupying that key.
+      if (declaration.arrayFieldId === undefined && ref.rowKey === undefined) {
+        // A whole container has no positional reconciliation: a record replacement or a whole-array
+        // write may drop, reorder or re-key rows. Retire the old rows' unlocks rather than letting
+        // a removed row's key unlock the value now occupying that key. A row-keyed element write
+        // names one element, so it keeps its siblings' unlocks.
         for (const arrayFieldId of writtenArrays) {
           rekeyedWrites = withoutSessionArray(compiled, rekeyedWrites, arrayFieldId);
         }

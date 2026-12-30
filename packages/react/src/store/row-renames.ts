@@ -231,8 +231,8 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
         const renamed = renamedBy(facts, ref.fieldId, ref.rowKey, operation.value);
         if (renamed === undefined) continue;
         if (isWholeNaturalRecord(facts, ref.fieldId)) {
-          // The runtime keeps a whole-row write's provenance at the key it was issued for, so a
-          // migrated identity here would contradict it. A fresh row is the honest answer.
+          // A whole-row write replaces the record wholesale rather than editing the key control
+          // in place, so a mounted row does not migrate to the new key.
           kill(arrayFieldId, ref.rowKey);
           lineageAt(arrayFieldId, renamed, true);
           continue;
@@ -253,7 +253,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       }
       case 'append':
       case 'insert': {
-        const appended = appendedKey(facts, operation.fieldId, operation.value);
+        const appended = appendedRowKey(facts, operation.fieldId, operation.value);
         if (appended !== undefined) lineageAt(operation.fieldId, appended, true);
         else unkeyedIntroduced.add(operation.fieldId);
         continue;
@@ -450,7 +450,7 @@ export function rowKeysIn(
   if (facts.get(array.fieldId)?.field.rowKey?.mode === 'assigned') return undefined;
   const rows = new Map<string, string | number>();
   for (const element of current) {
-    const key = appendedKey(facts, array.fieldId, element);
+    const key = appendedRowKey(facts, array.fieldId, element);
     if (key !== undefined) rows.set(rowKeyToken(key), key);
   }
   return rows;
@@ -546,18 +546,21 @@ function renamedBy(
   }
   const declaration = facts.get(fieldId)?.field;
   if (declaration?.primitive !== 'array') return undefined;
-  const keyed = appendedKey(facts, fieldId, value);
+  const keyed = appendedRowKey(facts, fieldId, value);
   return keyed === undefined || rowKeyToken(keyed) === rowKeyToken(rowKey) ? undefined : keyed;
 }
 
 /** Whether a row-scoped value write replaces a whole natural-key record. */
-function isWholeNaturalRecord(facts: ReadonlyMap<string, FieldFacts>, fieldId: string): boolean {
+export function isWholeNaturalRecord(
+  facts: ReadonlyMap<string, FieldFacts>,
+  fieldId: string,
+): boolean {
   const declaration = facts.get(fieldId)?.field;
   return declaration?.primitive === 'array' && declaration.rowKey?.mode === 'natural';
 }
 
 /** The key an appended, inserted or whole-written element states, when its value carries one. */
-function appendedKey(
+export function appendedRowKey(
   facts: ReadonlyMap<string, FieldFacts>,
   fieldId: string,
   value: unknown,

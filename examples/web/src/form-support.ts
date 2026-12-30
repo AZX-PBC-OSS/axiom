@@ -239,12 +239,37 @@ export function draftRowKeysOf(
   return rowKeys;
 }
 
+/** A draft captured from the live session, whose values are already wire-validated. */
+export interface SavedSnapshot extends SavedDraft {
+  readonly values: WireRecord;
+}
+
 /** The values this page shows, and the identity each row of every repeating record holds. */
-export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedDraft {
+export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedSnapshot {
   return {
     schemaId: fixture.artifact.schemaId,
     schemaVersion: fixture.artifact.schemaVersion,
     values: form.exportSubmission(),
+    rowKeys: draftRowKeysOf(form, fixture),
+  };
+}
+
+/**
+ * The same snapshot, or `undefined` when the current projection cannot be exported.
+ *
+ * Live autosave and post-publish reconciliation read a record the user may still be editing,
+ * so a signature-coverage refusal is an ordinary outcome for them rather than a failure.
+ */
+export function trySavedDraftOf(
+  form: FormHandle,
+  fixture: AdmittedFixture,
+): SavedSnapshot | undefined {
+  const exported = form.tryExportSubmission();
+  if (!exported.ok) return undefined;
+  return {
+    schemaId: fixture.artifact.schemaId,
+    schemaVersion: fixture.artifact.schemaVersion,
+    values: exported.values,
     rowKeys: draftRowKeysOf(form, fixture),
   };
 }

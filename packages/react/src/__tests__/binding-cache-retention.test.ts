@@ -119,7 +119,8 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       const during = store.retainedBindings();
       expect(during.touched).toBe(2);
       expect(during.changed).toBe(2);
-      expect(during.written).toBe(2);
+      // Each appended row unlocks its container and both member bindings for this session.
+      expect(during.written).toBe(6);
       for (const key of keys) array.remove(key);
     }
 
@@ -236,4 +237,27 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       });
     },
   );
+
+  it('drops a retired row write from retained provenance after whole-array replacement', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: {
+          f_rows: [{ f_row_key: 'r0', f_row_value: 'stored' }],
+        } satisfies Readonly<Record<string, WireValue>>,
+        access: ACCESS,
+      },
+      'test',
+    );
+    const handle = store.handle();
+
+    expect(handle.setValue('f_row_value', 'typed', 'r0').outcome).toBe('committed');
+    expect(store.retainedBindings().written).toBe(1);
+
+    expect(handle.setValue('f_rows', []).outcome).toBe('committed');
+    store.configure({ access: ACCESS });
+
+    expect(store.retainedBindings().written).toBe(1);
+    expect(handle.getSessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+  });
 });

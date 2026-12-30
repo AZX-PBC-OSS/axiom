@@ -907,7 +907,7 @@ describe('a structural write', () => {
     expect(confirmed.handle().applyProposal(proposal).outcome).toBe('committed');
 
     expect(confirmed.handle().getValues()).toEqual(direct.handle().getValues());
-    expect(direct.retainedBindings().written).toBe(1);
+    expect(direct.retainedBindings().written).toBe(2);
     expect(confirmed.retainedBindings().written).toBe(direct.retainedBindings().written);
     expect(direct.handle().getState().touchedFields).toEqual(['f_rows']);
     expect(confirmed.handle().getState().touchedFields).toEqual(
@@ -933,7 +933,7 @@ describe('a structural write', () => {
     expect(confirmed.handle().applyProposal(rebuilt).outcome).toBe('committed');
 
     expect(confirmed.handle().getValues()).toEqual(direct.handle().getValues());
-    expect(direct.retainedBindings().written).toBe(1);
+    expect(direct.retainedBindings().written).toBe(2);
     expect(confirmed.retainedBindings().written).toBe(direct.retainedBindings().written);
     expect(confirmed.handle().getState().dirtyFields).toEqual(
       direct.handle().getState().dirtyFields,
@@ -976,7 +976,7 @@ describe('a structural write', () => {
     expect(new Set(store.handle().getState().touchedFields)).toEqual(
       new Set(['f_rows', 'f_other']),
     );
-    expect(store.retainedBindings().written).toBe(2);
+    expect(store.retainedBindings().written).toBe(3);
   });
 
   it('keeps a combined row write aligned with its lineage when inherited provenance precedes it', () => {
@@ -1063,7 +1063,7 @@ describe('a structural write', () => {
     expect(store.getFieldProps('f_row_key', 'moved').value).toBe('moved');
     expect(store.handle().getState().touchedFields).toContain('f_row_key@string:moved');
     expect(store.handle().getState().touchedFields).toContain('f_assigned');
-    expect(store.retainedBindings().written).toBe(2);
+    expect(store.retainedBindings().written).toBe(3);
   });
 
   it('repaints the assigned container field when its staged replacement is declined', () => {
