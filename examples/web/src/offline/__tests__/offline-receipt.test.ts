@@ -13,6 +13,7 @@ import { chromeFor } from '../../host-copy';
 import { recordingQueue } from '../../__tests__/recording-queue';
 import {
   connectReceipts,
+  forgetOfflineSubmission,
   forgetReceiptReports,
   queueLineText,
   releaseReceiptState,
@@ -80,6 +81,7 @@ afterEach(() => {
   document.body.replaceChildren();
   document.documentElement.removeAttribute('lang');
   clearDraft(NAME);
+  forgetOfflineSubmission(NAME);
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, '', '/');
@@ -350,6 +352,243 @@ describe('a receipt the bridge reconciles', () => {
 
     expect(readReceipt(NAME, serverHash)?.clientId).toBe('client-second');
     expect(new URLSearchParams(window.location.search).get('receipt')).toBe(serverHash);
+  });
+
+  it('preserves another pending client’s offline receipt and draft on an off-page conflict', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const text = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-second',
+      text,
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'pending-answer' },
+      rowKeys: {},
+    });
+    rememberOfflineSubmission(NAME, offlineHash, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'remembered-answer' },
+    });
+    window.history.replaceState({}, '', '/');
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-first', reportHash: offlineHash, reportText: text }),
+      serverReport,
+    );
+
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+    expect(readDraft(NAME)?.values['f_response_ref']).toBe('pending-answer');
+    expect(
+      submissionValuesOf(NAME, schemaId, schemaVersion, {
+        reportHash: offlineHash,
+        allowStorageFallback: false,
+        allowSeedFallback: false,
+      })?.values['f_response_ref'],
+    ).toBe('remembered-answer');
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBeNull();
+  });
+
+  it('keeps a conflicting pending receipt and writes no delivered marker when the server copy is refused', async () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const text = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-second',
+      text,
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'pending-answer' },
+      rowKeys: {},
+    });
+    window.history.replaceState({}, '', '/');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    const originalSetItem = Storage.prototype.setItem;
+    const refusal = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === window.localStorage) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      bridge.upgrade(
+        queued({ clientId: 'client-first', reportHash: offlineHash, reportText: text }),
+        serverReport,
+      );
+    } finally {
+      refusal.mockRestore();
+    }
+
+    const deliveredKey = `axiom.example.web.delivered.${NAME}.${offlineHash}`;
+    expect(window.localStorage.getItem(deliveredKey)).toBeNull();
+    expect(window.sessionStorage.getItem(deliveredKey)).toBeNull();
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+    expect(readDraft(NAME)?.values['f_response_ref']).toBe('pending-answer');
+
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    const section = mountReceipt(text, 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-second');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-second');
+  });
+
+  it('keeps a mounted conflicting receipt from clearing another client’s stored receipt', async () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const text = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-second',
+      text,
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'pending-answer' },
+      rowKeys: {},
+    });
+    rememberOfflineSubmission(NAME, offlineHash, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'remembered-answer' },
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    const section = mountReceipt(text, 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-first');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-first', reportHash: offlineHash, reportText: text }),
+      serverReport,
+    );
+
+    const deliveredKey = `axiom.example.web.delivered.${NAME}.${offlineHash}`;
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+    expect(readDraft(NAME)?.values['f_response_ref']).toBe('pending-answer');
+    expect(
+      submissionValuesOf(NAME, schemaId, schemaVersion, {
+        reportHash: offlineHash,
+        allowStorageFallback: false,
+        allowSeedFallback: false,
+      })?.values['f_response_ref'],
+    ).toBe('remembered-answer');
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+    expect(window.localStorage.getItem(deliveredKey)).toBeNull();
+    expect(window.sessionStorage.getItem(deliveredKey)).toBeNull();
+
+    const other = mountReceipt(text, 'queued');
+    other.setAttribute('data-receipt-client-id', 'client-second');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-second');
+  });
+
+  it('does not mark an unreadable conflicting acceptance delivered or suppress the other client', async () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const text = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-second',
+      text,
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    window.history.replaceState({}, '', '/');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-first', reportHash: offlineHash, reportText: text }),
+      'not a report',
+    );
+
+    const deliveredKey = `axiom.example.web.delivered.${NAME}.${offlineHash}`;
+    expect(window.localStorage.getItem(deliveredKey)).toBeNull();
+    expect(window.sessionStorage.getItem(deliveredKey)).toBeNull();
+    expect(readReceipt(NAME, offlineHash)?.clientId).toBe('client-second');
+
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${offlineHash}`);
+    const section = mountReceipt(text, 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-second');
+    bridge.sync();
+    await settle();
+
+    expect(held).toHaveLength(1);
+    expect(held[0]?.clientId).toBe('client-second');
   });
 
   it('attaches a reloaded receipt to the queue row its client id names', async () => {

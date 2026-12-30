@@ -505,18 +505,9 @@ function verdictSentence(status: string, locale?: string): string {
   }
 }
 
-/**
- * Persists the server's attested receipt and cleans up the superseded offline copy.
- *
- * When `writeReceipt` fails (for example, `localStorage` quota exceeded or a refusing store),
- * the stale offline receipt is still removed and the write is retried once space is freed. If
- * the server copy still cannot be persisted, the draft is preserved rather than discarded and
- * the offline hash is marked delivered so a later offline load never re-enqueues the accepted
- * record under a fresh `clientId`. A deliberate new submission clears that marker when it seals.
- */
-function persistServerReceipt(upgrade: Upgrade): boolean {
+function serverReceiptPayload(upgrade: Upgrade): Parameters<typeof writeReceipt>[2] {
   const { entry, report, newHash } = upgrade;
-  const payload = {
+  return {
     origin: SERVER_ORIGIN,
     principal: entry.principal,
     clientId: entry.clientId,
@@ -525,7 +516,22 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
     // This upgrade path has the server's report bytes but not its record summary; the digest's
     // prefix is the short id the receipt can quote.
     recordId: newHash.slice(0, 8),
-  } as const;
+  };
+}
+
+/**
+ * Persists the server's attested receipt and cleans up the superseded offline copy.
+ *
+ * Called only when no other client holds a pending receipt under the same offline hash. When
+ * `writeReceipt` fails (for example, `localStorage` quota exceeded or a refusing store), the
+ * stale offline receipt is still removed and the write is retried once space is freed. If the
+ * server copy still cannot be persisted, the draft is preserved rather than discarded and the
+ * offline hash is marked delivered so a later offline load never re-enqueues the accepted record
+ * under a fresh `clientId`. A deliberate new submission clears that marker when it seals.
+ */
+function persistServerReceipt(upgrade: Upgrade): boolean {
+  const { entry, newHash } = upgrade;
+  const payload = serverReceiptPayload(upgrade);
   let stored = writeReceipt(entry.fixture, newHash, payload);
   if (entry.reportHash !== newHash) clearReceipt(entry.fixture, entry.reportHash);
   if (!stored) {
@@ -543,6 +549,18 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
   // offline hash as delivered so a reload cannot re-enqueue an already-accepted submission.
   markDelivered(entry.fixture, entry.reportHash);
   return false;
+}
+
+/**
+ * Stores the server's accepted receipt without replacing another client's pending offline
+ * receipt, draft, or remembered values, and without a shared-hash delivered marker.
+ */
+function storeConflictingServerReceipt(upgrade: Upgrade): void {
+  const { entry, newHash } = upgrade;
+  // Writing under the offline hash would replace the other client's receipt, so there is no safe
+  // key for the server copy.
+  if (newHash === entry.reportHash) return;
+  writeReceipt(entry.fixture, newHash, serverReceiptPayload(upgrade));
 }
 
 function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
@@ -938,12 +956,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
     const target = sections.find((section) => receiptMatchesEntry(section, entry));
     // Identical submissions have the same offline hash but different client ids. Do not replace
-    // the other intent's persisted offline receipt when this entry is accepted first. On another
-    // tab the stored receipt carries the identity that the unmounted section cannot supply.
-    const addressesEntry = locationAddressesEntry(entry);
-    const storedClientId = addressesEntry
-      ? readReceipt(entry.fixture, entry.reportHash)?.clientId
-      : undefined;
+    // the other intent's persisted offline receipt when this entry is accepted first. The stored
+    // receipt carries that identity whether or not the current URL addresses it.
+    const storedClientId = readReceipt(entry.fixture, entry.reportHash)?.clientId;
     const conflictsWithKeyedReceipt =
       sections.some(
         (section) =>
@@ -952,10 +967,11 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
           associatedClientIdOf(section) !== entry.clientId,
       ) ||
       (storedClientId !== undefined && storedClientId !== entry.clientId);
-    // A page that neither mounts this receipt nor addresses it is an off-page acceptance: its
-    // persisted server copy is still written, but the page-lifetime maps must not remember it as
-    // this view's upgrade or suppress a later deliberate repeat submission on the fixture.
-    const onViewedReceipt = target !== undefined || (!conflictsWithKeyedReceipt && addressesEntry);
+    // A conflicting client keeps ownership of the shared offline hash, so acceptance must not
+    // retain delivered or upgrade state under that hash. An off-page acceptance with no conflict
+    // also keeps its maps out of this view so a deliberate repeat submission is not suppressed.
+    const onViewedReceipt =
+      !conflictsWithKeyedReceipt && (target !== undefined || locationAddressesEntry(entry));
     // Acceptance ends the pending association. The viewed upgrade, persisted server copy or
     // delivered marker now owns reload protection, while a conflicting identical receipt keeps
     // its own client-id association.
@@ -964,7 +980,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     }
     if (facts === undefined) {
       if (onViewedReceipt) deliveredHashes.add(entry.reportHash);
-      markDelivered(entry.fixture, entry.reportHash);
+      if (!conflictsWithKeyedReceipt) markDelivered(entry.fixture, entry.reportHash);
       if (target !== undefined) paintTerminalQueueMessage(target, 'queueUnreadableReceipt');
       return;
     }
@@ -978,10 +994,13 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       deliveredHashes.add(entry.reportHash);
       upgrades.set(entry.reportHash, resolved);
       reportsByHash.set(facts.reportHash, report);
+    } else if (target !== undefined) {
+      reportsByHash.set(facts.reportHash, report);
     }
-    if (target !== undefined || !conflictsWithKeyedReceipt) {
-      const stored = persistServerReceipt(resolved);
-      if (!stored) markDelivered(entry.fixture, entry.reportHash);
+    if (conflictsWithKeyedReceipt) {
+      storeConflictingServerReceipt(resolved);
+    } else {
+      persistServerReceipt(resolved);
     }
     if (target !== undefined) {
       terminalQueueMessages.delete(target);

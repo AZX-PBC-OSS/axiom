@@ -1208,6 +1208,60 @@ describe('leaving a workspace with receipt state', () => {
     }
   });
 
+  it('keeps the delivered marker when returning to the gallery so no queue row is enqueued', async () => {
+    markOfflineShell();
+    const offlineHash = 'a'.repeat(64);
+    const admitted = admittedFixture('signup');
+    expect(
+      writeReceipt('signup', offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        text: JSON.stringify({
+          schemaId: admitted.artifact.schemaId,
+          schemaVersion: admitted.artifact.schemaVersion,
+          reportHash: offlineHash,
+          status: 'PASS',
+          rules: [],
+          diagnostics: [],
+        }),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const deliveredKey = `axiom.example.web.delivered.signup.${offlineHash}`;
+    window.localStorage.setItem(deliveredKey, '1');
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${offlineHash}`);
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-leave-marker',
+    });
+    try {
+      render(<App />);
+      await waitFor(() => expect(document.querySelector('section[data-receipt]')).not.toBeNull());
+      bridge.sync();
+      await flushAutosaveTimer();
+      expect(held).toHaveLength(0);
+
+      const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+      if (back === null) throw new Error('the workspace painted no back control');
+      fireEvent.click(back);
+      await waitFor(() =>
+        expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+      );
+      bridge.sync();
+      await flushAutosaveTimer();
+
+      expect(window.localStorage.getItem(deliveredKey)).toBe('1');
+      expect(held).toHaveLength(0);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
   it('keeps the open receipt and its delivered marker when StrictMode remounts the initial fixture', async () => {
     markOfflineShell();
     const offlineHash = 'a'.repeat(64);
