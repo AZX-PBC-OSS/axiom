@@ -8,8 +8,7 @@ own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
 ### Fixed
 
-* **web,react,runtime:** close offline receipt lifecycle and session-write retention gaps ([3e889b8](https://github.com/AZX-PBC-OSS/axiom/commit/3e889b8a12764f13f02fb0f7c2e9b67dcbe20788))
-* **web,react,runtime:** close offline receipt lifecycle and session-write retention gaps ([3e889b8](https://github.com/AZX-PBC-OSS/axiom/commit/3e889b8a12764f13f02fb0f7c2e9b67dcbe20788)), refs [#152](https://github.com/AZX-PBC-OSS/axiom/issues/152) [#157](https://github.com/AZX-PBC-OSS/axiom/issues/157)
+* **web,react,runtime:** close offline receipt lifecycle and session-write retention gaps ([#161](https://github.com/AZX-PBC-OSS/axiom/pull/161)) ([3e889b8](https://github.com/AZX-PBC-OSS/axiom/commit/3e889b8a12764f13f02fb0f7c2e9b67dcbe20788)), refs [#152](https://github.com/AZX-PBC-OSS/axiom/issues/152) [#157](https://github.com/AZX-PBC-OSS/axiom/issues/157)
 
 ## [0.0.35](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.34...v0.0.35) (2026-12-30)
 
