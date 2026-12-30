@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearDraft, readDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
+import {
+  clearDraft,
+  clearReceipt,
+  readDraft,
+  readReceipt,
+  writeDraft,
+  writeReceipt,
+} from '../../draft';
+import { chromeFor } from '../../host-copy';
 import { connectReceipts, forgetOfflineSubmission } from '../receipt';
 import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
 import type { QueueSnapshot, SubmissionQueue } from '../queue';
+import { REFUSAL_REASON } from '../sender';
+import { QUEUED_SUBMISSION_VERSION } from '../types';
 import type { QueuedSubmission } from '../types';
 
 /**
@@ -126,6 +136,138 @@ afterEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, '', '/');
+});
+
+/** The failed row a reload finds on the device, refused by the server on its last send. */
+function failedRow(clientId: string): QueuedSubmission {
+  const { schemaId, schemaVersion } = fixtureVersion();
+  return {
+    payloadVersion: QUEUED_SUBMISSION_VERSION,
+    clientId,
+    fixture: NAME,
+    schemaId,
+    artifactVersion: schemaVersion,
+    principal: 'default',
+    values: {},
+    signatureFieldId: null,
+    reportHash: OFFLINE_HASH,
+    reportText: '{}',
+    queuedAt: '2026-09-12T10:00:00.000Z',
+    status: 'failed',
+    attempts: 3,
+    nextAttemptAt: null,
+    claimToken: null,
+    claimedAt: null,
+    failure: REFUSAL_REASON,
+  };
+}
+
+describe('a failed row the bridge attaches after a reload', () => {
+  it('never re-enqueues the receipt when its keyed failed row is removed from the device', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${OFFLINE_HASH}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = offlineReceipt();
+    section.setAttribute('data-receipt-client-id', 'client-reloaded');
+    const { queue, enqueued, entries } = queueStub();
+    const bridge = connected({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => {
+        nextClientId += 1;
+        return `client-${String(nextClientId)}`;
+      },
+    });
+    entries.push(failedRow('client-reloaded'));
+
+    // The reload finds the failed row and paints its refusal on the receipt.
+    bridge.sync();
+    expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+
+    // The reader discards the refused row from the device; the receipt stays mounted.
+    entries.length = 0;
+    clearReceipt(NAME, OFFLINE_HASH);
+    bridge.sync();
+    await settle();
+    expect(enqueued).toHaveLength(0);
+
+    // The painted refusal still follows the reader's language after the row is gone.
+    document.documentElement.setAttribute('lang', 'fr');
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('fr').queueRefused);
+    });
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('never re-enqueues a legacy receipt when its failed row is removed from the device', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${OFFLINE_HASH}`);
+    const section = offlineReceipt();
+    const { queue, enqueued, entries } = queueStub();
+    let minted = 0;
+    const bridge = connected({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => {
+        minted += 1;
+        return `client-${String(minted)}`;
+      },
+    });
+    entries.push(failedRow('client-from-reload'));
+
+    bridge.sync();
+    expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+
+    entries.length = 0;
+    bridge.sync();
+    await settle();
+    // A legacy receipt has no client id to name its row, so the bridge attached it by hash and
+    // must still remember the attachment when the row disappears.
+    expect(enqueued).toHaveLength(0);
+    expect(minted).toBe(0);
+  });
+
+  it.each([
+    { label: 'keyed', clientId: 'client-reloaded' },
+    { label: 'legacy', clientId: undefined },
+  ] as const)(
+    'never re-enqueues a $label receipt remounted after its failed row is removed',
+    async ({ clientId }) => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${OFFLINE_HASH}`);
+      const firstSection = offlineReceipt();
+      if (clientId !== undefined) {
+        firstSection.setAttribute('data-receipt-client-id', clientId);
+      }
+      const { queue, enqueued, entries } = queueStub();
+      const bridge = connected({
+        queue,
+        apiBase: '/api',
+        isOnline: () => false,
+        now: () => new Date('2026-09-12T10:00:00.000Z'),
+        createClientId: () => 'client-fresh',
+      });
+      entries.push(failedRow(clientId ?? 'client-from-reload'));
+      bridge.sync();
+      expect(firstSection.getAttribute('data-queue-receipt')).toBe('failed');
+
+      // The status line remains available on the Schema tab while React unmounts the receipt.
+      firstSection.remove();
+      entries.length = 0;
+      clearReceipt(NAME, OFFLINE_HASH);
+
+      // Returning to the Form tab remounts the stored receipt without the bridge's DOM state.
+      const remountedSection = offlineReceipt();
+      if (clientId !== undefined) {
+        remountedSection.setAttribute('data-receipt-client-id', clientId);
+      }
+      bridge.sync();
+      await settle();
+
+      expect(enqueued).toHaveLength(0);
+    },
+  );
 });
 
 describe('a receipt whose record was accepted while its upgrade could not be stored', () => {

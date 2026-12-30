@@ -556,6 +556,18 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // The same record submitted twice produces the same offline report hash; the hash must not
   // make the second receipt adopt the first's row.
   const represented = new Set<string>();
+  // Queue rows retired by Start another. Their sends may still settle, but those answers belong
+  // to the old record and must not repopulate the released upgrade and report maps.
+  const retiredClientIds = new Set<string>();
+  // Submissions the bridge has already attached to their queue row. Once a row has been presented
+  // on a receipt, a later sync that no longer finds it must stand down instead of presenting
+  // the same record again: the row was completed or removed, not lost. Persisted client ids and
+  // legacy report hashes survive the Form/Schema remount that replaces the receipt element.
+  const attachedSubmissions = new Set<string>();
+  const attachmentKeyOf = (section: HTMLElement, reportHash: string): string => {
+    const clientId = receiptClientIdOf(section);
+    return clientId === undefined ? `hash:${reportHash}` : `client:${clientId}`;
+  };
   let scheduled = false;
 
   const enqueue = async (section: HTMLElement, oldHash: string): Promise<void> => {
@@ -632,6 +644,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     for (const clientId of represented) {
       if (!liveClientIds.has(clientId)) represented.delete(clientId);
     }
+    for (const clientId of retiredClientIds) {
+      if (!liveClientIds.has(clientId)) retiredClientIds.delete(clientId);
+    }
     const fixture = fixtureOfLocation();
     // A client id on a receipt is the association between that section and one queued record.
     // Two receipts can carry the same offline report (the same record submitted twice), so the
@@ -687,6 +702,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
           terminalQueueMessages.delete(section);
         }
         paintQueueLine(section, entry, isOnline());
+        attachedSubmissions.add(attachmentKeyOf(section, entry.reportHash));
       }
       const terminalMessage = terminalQueueMessages.get(section);
       if (terminalMessage !== undefined) {
@@ -702,7 +718,13 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       }
       if (originOf(section) === OFFLINE_ORIGIN && oldHash !== undefined) {
         const observed = section.getAttribute(OBSERVED);
-        if (observed !== null || entry !== undefined) continue;
+        if (
+          observed !== null ||
+          entry !== undefined ||
+          attachedSubmissions.has(attachmentKeyOf(section, oldHash))
+        ) {
+          continue;
+        }
         if (
           enqueuedSections.get(section) === oldHash ||
           deliveredHashes.has(oldHash) ||
@@ -735,6 +757,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   };
 
   const upgrade = (entry: QueuedSubmission, report: string): void => {
+    if (retiredClientIds.has(entry.clientId)) return;
     const facts = reportFactsOf(report);
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
     const target = sections.find((section) => receiptMatchesEntry(section, entry));
@@ -796,13 +819,18 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // The receipt's Download action is a React closure over the offline report it painted. Once
   // the server's report is the one on screen, the closure would download the weaker copy; this
   // capture-phase handler answers with the attested bytes instead, before React's delegated
-  // listener sees the click. Starting another record clears delivered markers so a deliberate
-  // repeat submission is enqueued under its own fresh clientId.
+  // listener sees the click. Starting another record releases the page-lifetime maps and the
+  // delivered markers, so a deliberate repeat submission is enqueued under its own fresh
+  // clientId and can neither adopt the previous submission's upgrade nor download its bytes.
   const onDocumentClick = (event: MouseEvent): void => {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.closest('[data-start-another]') !== null) {
+      for (const entry of queue.snapshot().entries) retiredClientIds.add(entry.clientId);
       deliveredHashes.clear();
+      upgrades.clear();
+      reportsByHash.clear();
+      attachedSubmissions.clear();
       const fixture = fixtureOfLocation();
       if (fixture !== undefined) {
         clearDeliveredForFixture(fixture);
@@ -833,6 +861,14 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const disconnect = (): void => {
     observer.disconnect();
     document.removeEventListener('click', onDocumentClick, true);
+    // The report bodies these maps hold are too large to leave reachable after the bridge has
+    // stopped observing; nothing else holds them, so releasing here ends their lifetime.
+    upgrades.clear();
+    reportsByHash.clear();
+    deliveredHashes.clear();
+    represented.clear();
+    attachedSubmissions.clear();
+    retiredClientIds.clear();
   };
 
   return { sync, upgrade, disconnect };
