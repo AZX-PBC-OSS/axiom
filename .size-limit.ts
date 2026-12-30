@@ -194,11 +194,10 @@ const checks = [
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
     gzip: true,
-    // Measured at 216.96 kB gzip with the fixed-offset timeslot projector on the React root,
-    // which the umbrella re-exports. The strict UTF-8 decoder ticket raised the ceiling to
-    // 216 kB at 215.26 kB measured; about 726 B of the growth beyond that predates the
-    // fixed-offset helper, from earlier tickets in the same batch. The ceiling is 217.5 kB.
-    limit: '217.5 kB',
+    // Measured at 218.26 kB gzip after the session-write snapshot provenance and
+    // record-reset lifecycle landed on the React root and runtime graph that the
+    // umbrella re-exports. Earlier work brought it to 216.96 kB. The ceiling is 219 kB.
+    limit: '219 kB',
   },
   {
     name: 'native-root',
