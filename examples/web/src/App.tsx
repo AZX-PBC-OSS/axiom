@@ -1,9 +1,10 @@
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import type { ReactElement } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormWidth } from './app-bar';
 import { Landing } from './landing';
 import type { LandingAction } from './landing';
+import { releaseReceiptState } from './offline/receipt';
 import { queryAddress, replaceQuery } from './query';
 import { showcaseOf } from './showcase';
 import { useTheme } from './theme';
@@ -87,6 +88,18 @@ export function App({ principal }: { readonly principal?: string } = {}): ReactE
   const { theme, setTheme } = useTheme();
   const routeRef = useRef(route);
   const firstPaint = useRef(true);
+  const source =
+    route === undefined ? undefined : FIXTURES.find((fixture) => fixture.name === route.name);
+  const activeFixture = source?.name;
+  const previousFixtureRef = useRef(activeFixture);
+  useLayoutEffect(() => {
+    // Leaving a workspace releases its page-lifetime receipt state. The layout effect commits
+    // before any observer microtask can attach the destination, and a StrictMode remount sees
+    // the same fixture so it does not release the record that is still open.
+    const previous = previousFixtureRef.current;
+    previousFixtureRef.current = activeFixture;
+    if (previous !== undefined && previous !== activeFixture) releaseReceiptState(previous);
+  }, [activeFixture]);
   useEffect(() => {
     // The browser's own scroll restoration lands on the *document* offset of the page you left,
     // which is the workspace's, not the gallery's. This page restores the gallery deliberately.
@@ -189,7 +202,6 @@ export function App({ principal }: { readonly principal?: string } = {}): ReactE
     return (
       <Landing onOpen={open} theme={theme} onTheme={setTheme} width={width} onWidth={changeWidth} />
     );
-  const source = FIXTURES.find((fixture) => fixture.name === route.name);
   if (source === undefined)
     return (
       <Landing onOpen={open} theme={theme} onTheme={setTheme} width={width} onWidth={changeWidth} />

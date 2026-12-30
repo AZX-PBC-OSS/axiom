@@ -1572,6 +1572,10 @@ interface SubmissionLifecycleState {
   readonly beginSubmission: () => void;
   readonly sealSubmission: () => void;
   readonly settleSubmission: () => void;
+  readonly signaturePending: boolean;
+  readonly hasPendingSignature: () => boolean;
+  readonly beginSignatureCapture: () => void;
+  readonly finishSignatureCapture: () => void;
   readonly scheduleAutosave: () => void;
   readonly cancelAutosave: () => void;
   readonly persist: (draft: SavedDraft) => boolean;
@@ -1609,6 +1613,20 @@ function useSubmissionLifecycle({
   const isEditingSubmission = useCallback((): boolean => submissionPhase.current === 'editing', []);
   const active = useRef(true);
   const isLifecycleActive = useCallback((): boolean => active.current, []);
+  // How many host signature captures are still committing, held above the Form/Schema remount
+  // boundary so a tab round-trip cannot show Submit as ready while a capture is in flight.
+  const [pendingSignatures, setPendingSignatures] = useState(0);
+  const pendingSignatureCount = useRef(0);
+  const hasPendingSignature = useCallback((): boolean => pendingSignatureCount.current > 0, []);
+  const beginSignatureCapture = useCallback((): void => {
+    pendingSignatureCount.current += 1;
+    setPendingSignatures((count) => count + 1);
+  }, []);
+  const finishSignatureCapture = useCallback((): void => {
+    if (!active.current) return;
+    pendingSignatureCount.current -= 1;
+    setPendingSignatures((count) => count - 1);
+  }, []);
   const beginSubmission = useCallback((): void => {
     submissionPhase.current = 'submitting';
   }, []);
@@ -1685,6 +1703,10 @@ function useSubmissionLifecycle({
       beginSubmission,
       sealSubmission,
       settleSubmission,
+      signaturePending: pendingSignatures > 0,
+      hasPendingSignature,
+      beginSignatureCapture,
+      finishSignatureCapture,
       scheduleAutosave,
       cancelAutosave,
       persist,
@@ -1813,18 +1835,15 @@ function SubmitPanelBody({
     beginSubmission,
     sealSubmission,
     settleSubmission,
+    signaturePending,
+    hasPendingSignature,
+    beginSignatureCapture,
+    finishSignatureCapture,
     cancelAutosave,
     scheduleAutosave,
     persist,
   } = useSubmissionLifecycleState();
-  // How many host signature captures are still committing. A count keeps another field's
-  // in-flight capture visible while this one settles, and every settle path clears its own.
-  const [pendingSignatures, setPendingSignatures] = useState(0);
   const submitted = report !== undefined;
-  // The synchronous twin of the pending-capture count: React state lands on the next render, but
-  // a submission and a capture admission can fire in one turn, so the guard below reads this ref
-  // to share that turn without a check-then-act gap.
-  const pendingSignatureCount = useRef(0);
   const submitFailure =
     submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
   const queueUnavailable = useQueueUnavailable();
@@ -1858,7 +1877,10 @@ function SubmitPanelBody({
   };
   // The capture checkpoints read the same synchronous phase the submission guard writes: a
   // signature is admitted while the record is being edited and refused the moment it is not.
-  const canSign = useCallback(() => isEditingSubmission(), [isEditingSubmission]);
+  const canSign = useCallback(
+    () => isLifecycleActive() && isEditingSubmission(),
+    [isLifecycleActive, isEditingSubmission],
+  );
   const captureSignatureAction = useCallback(
     async (fieldId: string, request?: SignatureCaptureRequest): Promise<string | undefined> => {
       // A served submission seals the record between this turn's check and the next render, so
@@ -1874,8 +1896,7 @@ function SubmitPanelBody({
         locale,
         canSign,
       );
-      pendingSignatureCount.current += 1;
-      setPendingSignatures((count) => count + 1);
+      beginSignatureCapture();
       // The release rides the capture promise itself: `finally` settles the count on resolution
       // and rejection alike, and hands a rejection on to the control that reports it. A producer
       // that throws before returning its promise is released before the throw is rethrown. The
@@ -1884,16 +1905,22 @@ function SubmitPanelBody({
       try {
         capture = captureAction(fieldId, request);
       } catch (error) {
-        pendingSignatureCount.current -= 1;
-        setPendingSignatures((count) => count - 1);
+        finishSignatureCapture();
         throw error;
       }
-      return capture.finally(() => {
-        pendingSignatureCount.current -= 1;
-        setPendingSignatures((count) => count - 1);
-      });
+      return capture.finally(finishSignatureCapture);
     },
-    [form, fixture, principal, captureSignature, locale, canSign, isEditingSubmission],
+    [
+      form,
+      fixture,
+      principal,
+      captureSignature,
+      locale,
+      canSign,
+      isEditingSubmission,
+      beginSignatureCapture,
+      finishSignatureCapture,
+    ],
   );
   const actions = useMemo<HostActions>(() => {
     const base: HostActions = {
@@ -1917,7 +1944,7 @@ function SubmitPanelBody({
         event.preventDefault();
         // The phase ref, not the `submitted` state, is the gate: a capture and a submission can
         // fire in one turn, and the state would not have landed yet for either guard.
-        if (!isEditingSubmission() || pendingSignatureCount.current > 0) return;
+        if (!isEditingSubmission() || hasPendingSignature()) return;
         beginSubmission();
         onReport(undefined);
         setSubmissionError(undefined);
@@ -2088,7 +2115,7 @@ function SubmitPanelBody({
             form={form}
             onSave={persist}
             submitted={submitted}
-            signaturePending={pendingSignatures > 0}
+            signaturePending={signaturePending}
             onNext={nextStep}
             onPrevious={previousStep}
           />

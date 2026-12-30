@@ -1412,6 +1412,65 @@ describe('SubmitPanel pending-signature gating', () => {
     await expectSubmitEnabled();
     expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).toBeNull();
   });
+
+  it('keeps Submit busy and blocks submission across a Form-to-Schema tab round-trip while a signature capture is pending', async () => {
+    const signer = Promise.withResolvers<Response>();
+    const signerHit = Promise.withResolvers<void>();
+    let submissionRequests = 0;
+    const transport = workspaceFetch(
+      () => {
+        signerHit.resolve();
+        return signer.promise;
+      },
+      () => {
+        submissionRequests += 1;
+        return Promise.resolve(new Response(JSON.stringify({ refused: {} }), { status: 422 }));
+      },
+    );
+    let sessionRequests = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        if (requestUrl(input).endsWith('/session')) sessionRequests += 1;
+        return transport(input, init);
+      }),
+    );
+
+    mountWorkspace();
+    await screen.findByRole('button', { name: 'Sign field.signature_a' });
+    await expectSubmitEnabled();
+
+    await typeAndUseSignature('field.signature_a');
+    await signerHit.promise;
+    await waitFor(() => expectSubmitPending());
+    expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).not.toBeNull();
+
+    let resolved = false;
+    try {
+      fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+      expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+      await screen.findByRole('button', { name: 'Submit' });
+
+      expectSubmitPending();
+      expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).not.toBeNull();
+
+      const form = submitButton().closest('form');
+      if (form === null) throw new Error('the workspace did not render a form');
+      const beforeSubmit = sessionRequests;
+      fireEvent.submit(form);
+      expect(sessionRequests).toBe(beforeSubmit);
+      expect(submissionRequests).toBe(0);
+
+      resolved = true;
+      signer.resolve(new Response(null, { status: 503 }));
+      await expectSubmitEnabled();
+      expect(screen.queryByText(chromeFor('en').submitApplyingSignature)).toBeNull();
+    } finally {
+      if (!resolved) signer.resolve(new Response(null, { status: 503 }));
+    }
+  });
 });
 
 describe('SubmitPanel in-flight submission signature gating', () => {

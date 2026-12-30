@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -1043,6 +1044,267 @@ describe('a receipt reset from the settings control', () => {
       await waitFor(() => expect(held).toHaveLength(1));
       expect(held[0]?.clientId).not.toBe(first.clientId);
       expect(held[0]?.values['f_full_name']).toBe('Reset Accepted');
+    } finally {
+      bridge.disconnect();
+    }
+  });
+});
+
+describe('leaving a workspace with receipt state', () => {
+  const leaveActions: readonly {
+    readonly label: string;
+    readonly leave: () => Promise<void>;
+  }[] = [
+    {
+      label: 'returning to the gallery',
+      leave: async () => {
+        const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+        if (back === null) throw new Error('the workspace painted no back control');
+        fireEvent.click(back);
+        await waitFor(() =>
+          expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+        );
+      },
+    },
+    {
+      label: 'switching fixtures from settings',
+      leave: async () => {
+        openSettings();
+        const select = document.getElementById('fixture-select');
+        if (!(select instanceof HTMLSelectElement)) throw new Error('no fixture picker painted');
+        fireEvent.change(select, { target: { value: 'request-info' } });
+        await waitFor(() =>
+          expect(document.querySelector('main[data-fixture="request-info"]')).not.toBeNull(),
+        );
+      },
+    },
+    {
+      label: 'navigating back through browser history',
+      leave: async () => {
+        window.history.back();
+        await waitFor(() =>
+          expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+        );
+      },
+    },
+  ];
+
+  it.each(leaveActions)(
+    'releases accepted receipt state when $label so reopening and submitting identical values queues fresh',
+    async ({ leave }) => {
+      markOfflineShell();
+      const { queue, held } = recordingQueue();
+      const bridge = connectReceipts({
+        queue,
+        apiBase: '/api',
+        isOnline: () => false,
+        now: () => new Date('2026-09-12T10:00:00.000Z'),
+        createClientId: () => 'client-navigate-fallback',
+      });
+      try {
+        render(<App />);
+        openFixture('signup');
+        await screen.findAllByText('Budget');
+
+        fireEvent.change(shownNameInput(), { target: { value: 'Navigate Accepted' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+        await waitFor(receiptSection);
+        await waitFor(() => expect(held).toHaveLength(1));
+        const first = held[0];
+        if (first === undefined) throw new Error('the offline receipt was not queued');
+        const admitted = admittedFixture('signup');
+        bridge.upgrade(
+          first,
+          JSON.stringify({
+            schemaId: admitted.artifact.schemaId,
+            schemaVersion: admitted.artifact.schemaVersion,
+            reportHash: 'b'.repeat(64),
+            status: 'PASS',
+          }),
+        );
+        expect(receiptSection().getAttribute('data-receipt-upgraded')).toBe('server');
+        held.length = 0;
+        await flushAutosaveTimer();
+
+        await leave();
+
+        openFixture('signup');
+        await screen.findAllByText('Budget');
+        fireEvent.change(shownNameInput(), { target: { value: 'Navigate Accepted' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+        await waitFor(receiptSection);
+        bridge.sync();
+        await flushAutosaveTimer();
+
+        expect(held).toHaveLength(1);
+        expect(held[0]?.clientId).not.toBe(first.clientId);
+        expect(held[0]?.values['f_full_name']).toBe('Navigate Accepted');
+      } finally {
+        bridge.disconnect();
+      }
+    },
+  );
+
+  it('keeps a pending send alive after leaving and allows a later repeat submission after off-page acceptance', async () => {
+    markOfflineShell();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-pending-fallback',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      fireEvent.change(shownNameInput(), { target: { value: 'Pending Navigate' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(receiptSection);
+      await waitFor(() => expect(held).toHaveLength(1));
+      const first = held[0];
+      if (first === undefined) throw new Error('the offline receipt was not queued');
+
+      const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+      if (back === null) throw new Error('the workspace painted no back control');
+      fireEvent.click(back);
+      await waitFor(() =>
+        expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+      );
+
+      const admitted = admittedFixture('signup');
+      const serverHash = 'b'.repeat(64);
+      bridge.upgrade(
+        first,
+        JSON.stringify({
+          schemaId: admitted.artifact.schemaId,
+          schemaVersion: admitted.artifact.schemaVersion,
+          reportHash: serverHash,
+          status: 'PASS',
+        }),
+      );
+      held.length = 0;
+      await flushAutosaveTimer();
+
+      expect(readReceipt('signup', serverHash)?.origin).toBe('server');
+      expect(readDraft('signup')).toBeUndefined();
+      expect(new URLSearchParams(window.location.search).get('receipt')).toBeNull();
+
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+      fireEvent.change(shownNameInput(), { target: { value: 'Pending Navigate' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(receiptSection);
+      bridge.sync();
+      await flushAutosaveTimer();
+
+      expect(held).toHaveLength(1);
+      expect(held[0]?.clientId).not.toBe(first.clientId);
+      expect(held[0]?.values['f_full_name']).toBe('Pending Navigate');
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('keeps the delivered marker when returning to the gallery so no queue row is enqueued', async () => {
+    markOfflineShell();
+    const offlineHash = 'a'.repeat(64);
+    const admitted = admittedFixture('signup');
+    expect(
+      writeReceipt('signup', offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        text: JSON.stringify({
+          schemaId: admitted.artifact.schemaId,
+          schemaVersion: admitted.artifact.schemaVersion,
+          reportHash: offlineHash,
+          status: 'PASS',
+          rules: [],
+          diagnostics: [],
+        }),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const deliveredKey = `axiom.example.web.delivered.signup.${offlineHash}`;
+    window.localStorage.setItem(deliveredKey, '1');
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${offlineHash}`);
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-leave-marker',
+    });
+    try {
+      render(<App />);
+      await waitFor(() => expect(document.querySelector('section[data-receipt]')).not.toBeNull());
+      bridge.sync();
+      await flushAutosaveTimer();
+      expect(held).toHaveLength(0);
+
+      const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+      if (back === null) throw new Error('the workspace painted no back control');
+      fireEvent.click(back);
+      await waitFor(() =>
+        expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+      );
+      bridge.sync();
+      await flushAutosaveTimer();
+
+      expect(window.localStorage.getItem(deliveredKey)).toBe('1');
+      expect(held).toHaveLength(0);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('keeps the open receipt and its delivered marker when StrictMode remounts the initial fixture', async () => {
+    markOfflineShell();
+    const offlineHash = 'a'.repeat(64);
+    const admitted = admittedFixture('signup');
+    expect(
+      writeReceipt('signup', offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        text: JSON.stringify({
+          schemaId: admitted.artifact.schemaId,
+          schemaVersion: admitted.artifact.schemaVersion,
+          reportHash: offlineHash,
+          status: 'PASS',
+          rules: [],
+          diagnostics: [],
+        }),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const deliveredKey = `axiom.example.web.delivered.signup.${offlineHash}`;
+    window.localStorage.setItem(deliveredKey, '1');
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${offlineHash}`);
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-strict-fallback',
+    });
+    try {
+      render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+      await waitFor(() => expect(document.querySelector('section[data-receipt]')).not.toBeNull());
+      bridge.sync();
+      await flushAutosaveTimer();
+
+      expect(window.localStorage.getItem(deliveredKey)).toBe('1');
+      expect(held).toHaveLength(0);
     } finally {
       bridge.disconnect();
     }
