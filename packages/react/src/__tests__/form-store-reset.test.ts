@@ -10,6 +10,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
 import { fieldFacts } from '../store/fields.js';
+import { seededIdFactory } from '../store/ids.js';
 import { resolveSessionInputs } from '../store/inputs.js';
 import { basisMatcherFor, formBasisMatcher } from '../store/option-lifecycle.js';
 import { OptionPages } from '../store/option-pages.js';
@@ -850,5 +851,71 @@ describe('FormStore.reset', () => {
         basis: { ...dummyBasis, rowKey: 'r0' },
       }),
     ).toThrow(AxiomError);
+  });
+
+  it('keeps loaded option pages and domains intact when reset refuses malformed inputs', async () => {
+    const assignedSchema: CompiledSchema = {
+      ...ADVANCED_SCHEMA,
+      schemaId: 'react_form_store_reset_atomic_options',
+      fields: [
+        ...ADVANCED_SCHEMA.fields,
+        {
+          fieldId: 'f_assigned_tags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          rowKey: { mode: 'assigned' },
+        },
+      ],
+    };
+    const store = new FormStore(
+      {
+        compiled: assignedSchema,
+        initialValues: { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a', f_assigned_tags: [] },
+        access: [...ADVANCED_ACCESS, { fieldId: 'f_assigned_tags', access: 'read_write' }],
+        idFactory: seededIdFactory('reset'),
+        optionSources: {
+          s_choice: (request) =>
+            Promise.resolve({
+              items: [{ value: `c-${String(request.dependsOn['f_kind'])}`, labelKey: 'option.a' }],
+              nextCursor: null,
+            }),
+        },
+      },
+      'test',
+    );
+    const release = store.retainOptions('f_choice');
+    store.ensureOptions('f_choice', undefined, 20);
+    for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+
+    expect(store.optionState('f_choice').domainComplete).toBe(true);
+    expect(store.optionState('f_choice').offered).toHaveLength(1);
+
+    // Malformed sessionWrites throws inside open() and must leave the active session's option
+    // pages and domains intact.
+    expect(() => store.handle().reset(undefined, undefined, [{ fieldId: '' }])).toThrow();
+    expect(store.optionState('f_choice').domainComplete).toBe(true);
+    expect(store.optionState('f_choice').offered).toHaveLength(1);
+
+    // Malformed rowManifest (duplicate id for an assigned array) also throws inside open() and
+    // must not clear loaded option state.
+    expect(() =>
+      store
+        .handle()
+        .reset(
+          { ...ADVANCED_VALUES, f_kind: 'a', f_choice: 'c-a', f_assigned_tags: ['one', 'two'] },
+          { f_assigned_tags: ['dup', 'dup'] },
+        ),
+    ).toThrow();
+    expect(store.optionState('f_choice').domainComplete).toBe(true);
+    expect(store.optionState('f_choice').offered).toHaveLength(1);
+
+    // Active domain validation must still reflect the loaded domain after refused resets.
+    expect(store.handle().setValue('f_choice', 'c-b').outcome).toBe('committed');
+    expect(
+      store.getFormSummary().errors.filter((error) => error.kind === 'invalid-value'),
+    ).toHaveLength(1);
+
+    release();
   });
 });

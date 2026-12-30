@@ -584,6 +584,10 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // A reset can race the initial IndexedDB write. Keep the retirement until its row has been
   // published and then removed; an early sync with no row must not forget it.
   const visibleRetiredClientIds = new Set<string>();
+  // A legacy reset can precede the queue's first non-empty snapshot. Retire its report hash until
+  // the persisted row has been seen and removed, so its late answer cannot enter the fresh record.
+  const retiredReportHashes = new Set<string>();
+  const visibleRetiredReportHashes = new Set<string>();
   const retire = (clientId: string): void => {
     retiredClientIds.add(clientId);
     visibleRetiredClientIds.delete(clientId);
@@ -598,6 +602,16 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     const clientId = receiptClientIdOf(section);
     return clientId === undefined ? `hash:${reportHash}` : `client:${clientId}`;
   };
+  const isRetiredEntry = (entry: QueuedSubmission): boolean => {
+    if (retiredClientIds.has(entry.clientId)) return true;
+    if (!retiredReportHashes.has(entry.reportHash)) return false;
+    // An attachment recorded after the reset is a deliberate new intent, including a fresh
+    // submission of identical values. Older rows with that hash remain retired.
+    return (
+      attachedSubmissions.get(`client:${entry.clientId}`) !== entry.clientId &&
+      attachedSubmissions.get(`hash:${entry.reportHash}`) !== entry.clientId
+    );
+  };
   const release = (retiredClientId: string | null): void => {
     if (retiredClientId !== null) {
       retire(retiredClientId);
@@ -607,7 +621,16 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const receiptHash = receiptIdOfLocation();
       const attached =
         receiptHash === undefined ? undefined : attachedSubmissions.get(`hash:${receiptHash}`);
-      if (attached !== undefined) retire(attached);
+      if (attached !== undefined) {
+        retire(attached);
+      } else if (receiptHash !== undefined) {
+        retiredReportHashes.add(receiptHash);
+        visibleRetiredReportHashes.delete(receiptHash);
+        // A visible row can be retired immediately; an empty initial snapshot is covered by the
+        // hash marker until its persisted row arrives.
+        const queued = queue.snapshot().entries.find((entry) => entry.reportHash === receiptHash);
+        if (queued !== undefined) retire(queued.clientId);
+      }
     }
     deliveredHashes.clear();
     upgrades.clear();
@@ -711,6 +734,18 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         retiredClientIds.delete(clientId);
       }
     }
+    const liveRetiredHashes = new Set<string>();
+    for (const entry of entries) {
+      if (!retiredReportHashes.has(entry.reportHash) || !isRetiredEntry(entry)) continue;
+      retire(entry.clientId);
+      liveRetiredHashes.add(entry.reportHash);
+    }
+    for (const reportHash of liveRetiredHashes) visibleRetiredReportHashes.add(reportHash);
+    for (const reportHash of retiredReportHashes) {
+      if (!liveRetiredHashes.has(reportHash) && visibleRetiredReportHashes.delete(reportHash)) {
+        retiredReportHashes.delete(reportHash);
+      }
+    }
     const fixture = fixtureOfLocation();
     // A client id on a receipt is the association between that section and one queued record.
     // Two receipts can carry the same offline report (the same record submitted twice), so the
@@ -754,7 +789,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
           : entries.find(
               (held) =>
                 held.reportHash === oldHash &&
-                !retiredClientIds.has(held.clientId) &&
+                !isRetiredEntry(held) &&
                 (ownClientId === null
                   ? !attached.has(held.clientId)
                   : held.clientId === ownClientId),
@@ -822,7 +857,10 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   };
 
   const upgrade = (entry: QueuedSubmission, report: string): void => {
-    if (retiredClientIds.has(entry.clientId)) return;
+    if (isRetiredEntry(entry)) {
+      retire(entry.clientId);
+      return;
+    }
     const facts = reportFactsOf(report);
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
     const target = sections.find((section) => receiptMatchesEntry(section, entry));
@@ -930,6 +968,8 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     attachedSubmissions.clear();
     retiredClientIds.clear();
     visibleRetiredClientIds.clear();
+    retiredReportHashes.clear();
+    visibleRetiredReportHashes.clear();
   };
 
   receiptReleases.add(release);

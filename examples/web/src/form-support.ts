@@ -255,6 +255,26 @@ export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedS
 }
 
 /**
+ * The same snapshot, or `undefined` when the current projection cannot be exported.
+ *
+ * Live autosave and post-publish reconciliation read a record the user may still be editing,
+ * so a signature-coverage refusal is an ordinary outcome for them rather than a failure.
+ */
+export function trySavedDraftOf(
+  form: FormHandle,
+  fixture: AdmittedFixture,
+): SavedSnapshot | undefined {
+  const exported = form.tryExportSubmission();
+  if (!exported.ok) return undefined;
+  return {
+    schemaId: fixture.artifact.schemaId,
+    schemaVersion: fixture.artifact.schemaVersion,
+    values: exported.values,
+    rowKeys: draftRowKeysOf(form, fixture),
+  };
+}
+
+/**
  * One draft's committed content, as a single string two drafts can be compared by.
  *
  * The values come out of the session in declaration order and the row-key lists in the same

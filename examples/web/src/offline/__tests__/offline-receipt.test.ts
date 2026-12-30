@@ -668,6 +668,34 @@ describe('a receipt the bridge reconciles', () => {
       expect(held[1]?.clientId).not.toBe(first.clientId);
     });
 
+    it('ignores an upgrade when a legacy reset precedes the first reloaded queue sync', () => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${'a'.repeat(64)}`);
+      const serverReport = JSON.stringify({
+        schemaId: reportVersion().schemaId,
+        schemaVersion: reportVersion().schemaVersion,
+        reportHash: 'b'.repeat(64),
+        status: 'PASS',
+      });
+      mountReceipt(reportText());
+      const { queue: recording } = recordingQueue();
+      const entries: QueuedSubmission[] = [];
+      const queue: SubmissionQueue = {
+        ...recording,
+        snapshot: () => ({ ...recording.snapshot(), entries }),
+      };
+      const entry = queued({ clientId: 'client-reloaded', reportHash: 'a'.repeat(64) });
+      const bridge = connected(bridgeOptions(queue, () => false));
+
+      // The initial snapshot is still empty when the reader resets. The persisted row and its
+      // answer arrive afterwards, before any attachment could name its client id.
+      forgetReceiptReports(NAME);
+      const freshSection = mountReceipt(reportText());
+      entries.push(entry);
+      bridge.upgrade(entry, serverReport);
+
+      expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
+    });
+
     it('ignores an upgrade when a legacy reset races the initial queue write', async () => {
       window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${'a'.repeat(64)}`);
       const serverReport = JSON.stringify({

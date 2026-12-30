@@ -253,7 +253,7 @@ export function foldRowTransitions(input: RowTransitionInput): RowTransitions {
       }
       case 'append':
       case 'insert': {
-        const appended = appendedKey(facts, operation.fieldId, operation.value);
+        const appended = appendedRowKey(facts, operation.fieldId, operation.value);
         if (appended !== undefined) lineageAt(operation.fieldId, appended, true);
         else unkeyedIntroduced.add(operation.fieldId);
         continue;
@@ -450,7 +450,7 @@ export function rowKeysIn(
   if (facts.get(array.fieldId)?.field.rowKey?.mode === 'assigned') return undefined;
   const rows = new Map<string, string | number>();
   for (const element of current) {
-    const key = appendedKey(facts, array.fieldId, element);
+    const key = appendedRowKey(facts, array.fieldId, element);
     if (key !== undefined) rows.set(rowKeyToken(key), key);
   }
   return rows;
@@ -546,7 +546,7 @@ function renamedBy(
   }
   const declaration = facts.get(fieldId)?.field;
   if (declaration?.primitive !== 'array') return undefined;
-  const keyed = appendedKey(facts, fieldId, value);
+  const keyed = appendedRowKey(facts, fieldId, value);
   return keyed === undefined || rowKeyToken(keyed) === rowKeyToken(rowKey) ? undefined : keyed;
 }
 
@@ -557,7 +557,7 @@ function isWholeNaturalRecord(facts: ReadonlyMap<string, FieldFacts>, fieldId: s
 }
 
 /** The key an appended, inserted or whole-written element states, when its value carries one. */
-function appendedKey(
+export function appendedRowKey(
   facts: ReadonlyMap<string, FieldFacts>,
   fieldId: string,
   value: unknown,

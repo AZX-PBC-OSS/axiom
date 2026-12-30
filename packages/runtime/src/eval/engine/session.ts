@@ -545,9 +545,14 @@ function carryUndecided(
   return carried;
 }
 
-/** Whether this commit unlocked a session-written `write_only` reference, which the report states. */
+/**
+ * Whether this commit changed the session-written references the report states.
+ *
+ * Identity, not size: a whole-container replacement can retire one row unlock while recording
+ * the container write, leaving the same number of references with a different set.
+ */
 function wroteSession(working: WorkingState, base: SessionState): boolean {
-  return working.sessionWrites.size !== base.working.sessionWrites.size;
+  return working.sessionWrites !== base.working.sessionWrites;
 }
 
 /**

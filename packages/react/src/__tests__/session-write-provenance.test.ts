@@ -60,6 +60,24 @@ const ROW_VALUES: Readonly<Record<string, WireValue>> = {
   f_rows: [{ f_row_key: 'r0', f_row_secret: 'stored-secret' }],
 };
 
+const ASSIGNED_ROW_SCHEMA: CompiledSchema = {
+  schemaId: 'react_session_write_provenance_assigned_row',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'assigned' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+      ],
+    },
+  ],
+  rules: [],
+};
+
 describe('a host claim the user then writes at', () => {
   it('keeps the typed value when the host stops declaring the session write', () => {
     const store = new FormStore(
@@ -291,4 +309,153 @@ describe('a host claim the user then writes at', () => {
     // A reset is the one retirement path: the new session never wrote this value.
     expect(store.getFieldProps('f_secret').value).toBeUndefined();
   });
+
+  it('retires a row write across whole-array replacement and keeps a reused natural key withheld', () => {
+    const store = rowStore();
+    const handle = store.handle();
+
+    expect(handle.setValue('f_row_secret', TYPED, 'r0').outcome).toBe('committed');
+    expect(handle.setValue('f_rows', []).outcome).toBe('committed');
+    store.configure({ access: ROW_ACCESS });
+
+    expect(handle.getSessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+
+    expect(
+      handle.setValue('f_rows', [{ f_row_key: 'r0', f_row_secret: 'fresh-stored' }]).outcome,
+    ).toBe('committed');
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({
+      kind: 'withheld',
+      reason: 'write_only',
+    });
+  });
+
+  it.each(['null', 'remove'] as const)(
+    'retires a row write across whole-array %s and keeps a reused natural key withheld',
+    (operation) => {
+      const store = rowStore();
+      const handle = store.handle();
+
+      expect(handle.setValue('f_row_secret', TYPED, 'r0').outcome).toBe('committed');
+      const outcome =
+        operation === 'null' ? handle.setNull('f_rows') : handle.removeValue('f_rows');
+      expect(outcome.outcome).toBe('committed');
+      store.configure({ access: ROW_ACCESS });
+
+      expect(handle.getSessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+
+      expect(
+        handle.setValue('f_rows', [{ f_row_key: 'r0', f_row_secret: 'fresh-stored' }]).outcome,
+      ).toBe('committed');
+      expect(handle.getField('f_row_secret', 'r0').value).toEqual({
+        kind: 'withheld',
+        reason: 'write_only',
+      });
+    },
+  );
+
+  it('retires a row write when a single-step whole-array write reuses the natural key', () => {
+    const store = rowStore();
+    const handle = store.handle();
+
+    expect(handle.setValue('f_row_secret', TYPED, 'r0').outcome).toBe('committed');
+    expect(
+      handle.setValue('f_rows', [{ f_row_key: 'r0', f_row_secret: 'fresh-stored' }]).outcome,
+    ).toBe('committed');
+    store.configure({ access: ROW_ACCESS });
+
+    expect(handle.getSessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({
+      kind: 'withheld',
+      reason: 'write_only',
+    });
+  });
+
+  it('keeps snapshot writes session-owned when an interim replacement retires them', () => {
+    const store = rowStore();
+    const handle = store.handle();
+
+    expect(handle.setValue('f_row_secret', TYPED, 'r0').outcome).toBe('committed');
+    const savedValues = handle.getValues();
+    const savedWrites = handle.getSessionWrites();
+    expect(handle.setValue('f_rows', []).outcome).toBe('committed');
+
+    handle.reset(savedValues, undefined, savedWrites);
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({
+      kind: 'value',
+      value: TYPED,
+    });
+    store.configure({ access: ROW_ACCESS });
+
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({
+      kind: 'value',
+      value: TYPED,
+    });
+  });
+
+  it('owns the new row when one batch removes and re-appends its natural key', () => {
+    const store = rowStore();
+    const handle = store.handle();
+
+    const outcome = handle.batch([
+      { kind: 'removeRow', fieldId: 'f_rows', rowKey: 'r0', origin: 'user' },
+      {
+        kind: 'append',
+        fieldId: 'f_rows',
+        value: { f_row_key: 'r0', f_row_secret: TYPED },
+        origin: 'user',
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({ kind: 'value', value: TYPED });
+
+    store.configure({ access: ROW_ACCESS });
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({ kind: 'value', value: TYPED });
+  });
+
+  it('owns a new assigned row when one batch removes and re-appends its id', () => {
+    const store = new FormStore(
+      {
+        compiled: ASSIGNED_ROW_SCHEMA,
+        initialValues: ROW_VALUES,
+        access: ROW_ACCESS,
+        rowManifest: { f_rows: ['r0'] },
+        idFactory: () => 'r0',
+      },
+      'test',
+    );
+    const handle = store.handle();
+
+    const outcome = handle.batch([
+      { kind: 'removeRow', fieldId: 'f_rows', rowKey: 'r0', origin: 'user' },
+      {
+        kind: 'append',
+        fieldId: 'f_rows',
+        value: { f_row_key: 'replacement', f_row_secret: TYPED },
+        origin: 'user',
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({ kind: 'value', value: TYPED });
+
+    const writes = handle.getSessionWrites();
+    expect(writes).toEqual([
+      { fieldId: 'f_rows', rowKey: 'r0' },
+      { fieldId: 'f_row_key', rowKey: 'r0' },
+      { fieldId: 'f_row_secret', rowKey: 'r0' },
+    ]);
+    store.configure({ access: ROW_ACCESS, sessionWrites: writes });
+    store.configure({ access: ROW_ACCESS });
+    expect(handle.getField('f_row_secret', 'r0').value).toEqual({ kind: 'value', value: TYPED });
+  });
+
+  function rowStore(): FormStore {
+    return new FormStore(
+      {
+        compiled: ROW_SCHEMA,
+        initialValues: ROW_VALUES,
+        access: ROW_ACCESS,
+      },
+      'test',
+    );
+  }
 });

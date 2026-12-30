@@ -62,6 +62,7 @@ import type { GateView } from './store/gates.js';
 import { ArrayBindings, ArrayWriters } from './store/array-bindings.js';
 import type { FieldArrayControls, FieldArrayView } from './store/array-bindings.js';
 import {
+  appendedRowKey,
   arrayDeclarationsOf,
   bindingMoves,
   foldRowTransitions,
@@ -591,9 +592,23 @@ export class FormStore {
    * The engine reports one reference per unlocked binding but not who unlocked it, so a host claim
    * and a session write look alike there. This is the session-produced provenance: a host claim
    * the session never wrote is dropped with the prop that declared it, while a write the user or
-   * runtime made stays replayed — subtracting it would blank a value the session owns.
+   * runtime made stays replayed, because subtracting it would blank a value the session owns.
    */
   private readonly sessionOwnedWrites = new Set<string>();
+  /**
+   * The binding keys derived from the latest engine session-write array, by array identity.
+   *
+   * The engine returns one frozen array per distinct write map, so keeping the matching key set
+   * beside that array lets a commit with unchanged writes skip scanning the whole history.
+   */
+  private writeKeyCache:
+    | { readonly writes: readonly FieldRef[]; readonly keys: ReadonlySet<string> }
+    | undefined;
+  /**
+   * The session-owned keys each captured session-write array held at capture time. Weak keys let
+   * an abandoned snapshot and its ownership set be collected together.
+   */
+  private writeOwnershipSnapshots = new WeakMap<readonly FieldRef[], ReadonlySet<string>>();
   /** The addressable-row index, memoised by the committed form object `publish` saw. */
   private rowIndex:
     | { readonly form: SessionFormState; readonly rows: ReadonlyMap<string, ReadonlySet<string>> }
@@ -1218,15 +1233,19 @@ export class FormStore {
     sessionWrites?: readonly FieldRef[],
   ): void {
     const next = validateInitialValues(this.facts, values ?? this.initialValues);
-    const previousSessionOwned = new Set(this.sessionOwnedWrites);
-    this.optionLifecycle.resetSession();
     const writes = sessionWrites ?? [];
+    // Ownership belongs to the captured snapshot, not to whatever later edits retired or claimed.
+    const previousSessionOwned =
+      this.writeOwnershipSnapshots.get(writes) ?? new Set(this.sessionOwnedWrites);
     const inputs: SessionInputs = {
       ...this.session.inputs,
       sessionWrites: writes,
-      optionDomains: this.optionLifecycle.domains(),
+      optionDomains: undefined,
     };
+    // Validate and open the replacement before touching option state, so a refused reset leaves
+    // the active session and its loaded option pages untouched.
     const engine = this.open(inputs, next, writes, rowManifest);
+    this.optionLifecycle.resetSession();
     this.session = this.newSession(
       engine,
       inputs,
@@ -1273,6 +1292,8 @@ export class FormStore {
     this.arrays.clear();
     this.visibility.clear();
     this.publishedVisible.clear();
+    this.writeKeyCache = undefined;
+    this.writeOwnershipSnapshots = new WeakMap();
     this.chrome.clearDerived();
     this.warningsChannel.clearDerived();
   }
@@ -1600,7 +1621,7 @@ export class FormStore {
 
   /** Issues one structural write the engine expresses as a call rather than as an operation. */
   private attemptStructuralRun(run: (engine: SessionEngine) => EngineOutcome): AttemptedStructural {
-    const previousWrites = this.engineWriteKeys();
+    const previousWrites = this.session.engine.sessionWrites();
     const outcome = run(this.session.engine);
     if (outcome.outcome !== 'committed') return { outcome };
     this.committedEngineMutation += 1;
@@ -1790,7 +1811,13 @@ export class FormStore {
       exportSubmission: (options) => this.exportSubmission(options),
       tryExportSubmission: (options) => this.tryExportSubmission(options),
       getValues: () => this.session.engine.values(),
-      getSessionWrites: () => this.session.engine.sessionWrites(),
+      getSessionWrites: () => {
+        const writes = this.session.engine.sessionWrites();
+        // Ownership is snapshot state too: an interim write can retire it before reset replays
+        // these references, and the engine's reference array cannot reconstruct who wrote them.
+        this.writeOwnershipSnapshots.set(writes, new Set(this.sessionOwnedWrites));
+        return writes;
+      },
       getRowManifest: (options) => this.getRowManifest(options),
       getRowIdentity: (options) => this.getRowIdentity(options),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
@@ -1970,7 +1997,7 @@ export class FormStore {
     const priorRows = this.priorRowAddresses(this.affectedArrays(candidate.operations));
     const priorForm = this.session.engine.getFormState();
     const before = this.valuesBefore(userWrites);
-    const previousWrites = this.engineWriteKeys();
+    const previousWrites = this.session.engine.sessionWrites();
     const committed = this.optionLifecycle.commitCandidate(
       candidate,
       this.session.engine,
@@ -2251,7 +2278,7 @@ export class FormStore {
     const priorRows = this.priorRowAddresses(this.affectedArrays(operations));
     const priorForm = this.session.engine.getFormState();
     const before = this.valuesBefore(userWrites);
-    const previousWrites = this.engineWriteKeys();
+    const previousWrites = this.session.engine.sessionWrites();
     const outcome = this.session.engine.batch(operations);
     if (outcome.outcome !== 'committed') {
       return { outcome, staged: false, userWrites, before: [] };
@@ -2277,7 +2304,7 @@ export class FormStore {
     priorRows: ReadonlyMap<string, readonly (string | number)[]>,
     priorForm: SessionFormState,
     before: readonly (ValueState | undefined)[],
-    previousWrites: ReadonlySet<string>,
+    previousWrites: readonly FieldRef[],
   ): CommittedWrite {
     const transitions = this.moveRows(operations, userWrites, priorRows);
     this.recordSessionWriteProvenance(previousWrites, operations, transitions);
@@ -3323,7 +3350,7 @@ export class FormStore {
    */
   private writesFor(inputs: SessionInputs): readonly FieldRef[] {
     const engineWrites = this.session.engine.sessionWrites();
-    const live = new Set(engineWrites.map(writeKey));
+    const live = this.writeKeysOf(engineWrites);
     for (const key of this.sessionOwnedWrites) {
       // A binding the engine no longer reports was removed with its row: its entry would only
       // grow the set without ever matching a claim again.
@@ -3340,9 +3367,13 @@ export class FormStore {
     return [...writes.values()];
   }
 
-  /** The binding keys the committed engine currently reports as session writes. */
-  private engineWriteKeys(): ReadonlySet<string> {
-    return new Set(this.session.engine.sessionWrites().map(writeKey));
+  /** The binding keys one engine session-write array names, memoised by its identity. */
+  private writeKeysOf(writes: readonly FieldRef[]): ReadonlySet<string> {
+    const cached = this.writeKeyCache;
+    if (cached !== undefined && cached.writes === writes) return cached.keys;
+    const keys: ReadonlySet<string> = new Set(writes.map(writeKey));
+    this.writeKeyCache = { writes, keys };
+    return keys;
   }
 
   /**
@@ -3354,12 +3385,12 @@ export class FormStore {
    * Rows that moved or left carry or drop their keys alongside the bindings that track them.
    */
   private recordSessionWriteProvenance(
-    previous: ReadonlySet<string>,
+    previousWrites: readonly FieldRef[],
     operations: readonly EngineOperation[],
     transitions?: RowTransitions,
   ): void {
-    const current = this.session.engine.sessionWrites();
-    const live = new Set(current.map(writeKey));
+    const currentWrites = this.session.engine.sessionWrites();
+    const live = this.writeKeysOf(currentWrites);
     const produced = new Set<string>();
     for (const operation of operations) {
       if (
@@ -3369,19 +3400,70 @@ export class FormStore {
         produced.add(writeKey(operation.ref));
       }
     }
-    const carried = new Set(previous);
     if (transitions !== undefined) {
       // An atomic batch can write a member and then rename its row. Both sets must follow that
       // move before the old operation reference is compared with the committed engine's keys.
       this.carryWriteKeys(produced, transitions);
-      this.carryWriteKeys(carried, transitions);
     }
+    if (currentWrites === previousWrites) {
+      // The engine's write set did not move, so nothing new can be owned except a binding an
+      // explicit user or system operation just named over a host claim.
+      for (const key of produced) {
+        if (live.has(key)) this.sessionOwnedWrites.add(key);
+      }
+      return;
+    }
+    const retired = new Set<string>();
+    if (transitions !== undefined) {
+      for (const row of transitions.retired) {
+        for (const fieldId of this.rowBindingIds(row.arrayFieldId)) {
+          retired.add(bindingKey(fieldId, row.rowKey));
+        }
+      }
+    }
+    const reintroduced = new Set<string>(produced);
+    if (transitions !== undefined) {
+      for (const rename of transitions.renames) {
+        for (const fieldId of this.rowBindingIds(rename.arrayFieldId)) {
+          reintroduced.add(bindingKey(fieldId, rename.toRowKey));
+        }
+      }
+    }
+    for (const operation of operations) {
+      if (
+        (operation.kind === 'append' || operation.kind === 'insert') &&
+        (operation.origin === 'user' || operation.origin === 'system')
+      ) {
+        const rowKey = appendedRowKey(this.facts, operation.fieldId, operation.value);
+        if (rowKey !== undefined) {
+          for (const fieldId of this.rowBindingIds(operation.fieldId)) {
+            reintroduced.add(bindingKey(fieldId, rowKey));
+          }
+          continue;
+        }
+        // An assigned id is minted by the engine rather than carried by the row value. A retired
+        // key that is live again after this append or insert names the replacement row; the
+        // runtime has already removed every other retired row's writes.
+        for (const row of transitions?.retired ?? []) {
+          if (row.arrayFieldId !== operation.fieldId) continue;
+          for (const fieldId of this.rowBindingIds(row.arrayFieldId)) {
+            const key = bindingKey(fieldId, row.rowKey);
+            if (live.has(key)) reintroduced.add(key);
+          }
+        }
+      }
+    }
+    const carried = new Set(this.writeKeysOf(previousWrites));
+    if (transitions !== undefined) this.carryWriteKeys(carried, transitions);
     for (const key of produced) {
       if (live.has(key)) this.sessionOwnedWrites.add(key);
     }
-    for (const ref of current) {
-      const key = writeKey(ref);
-      if (!carried.has(key)) this.sessionOwnedWrites.add(key);
+    for (const key of live) {
+      if (carried.has(key)) continue;
+      // A retired row's keys stay retired unless the same batch introduced a row at that key or
+      // wrote it explicitly; a stale reference left behind is not a new session-owned write.
+      if (retired.has(key) && !reintroduced.has(key)) continue;
+      this.sessionOwnedWrites.add(key);
     }
     for (const key of this.sessionOwnedWrites) {
       if (!live.has(key)) this.sessionOwnedWrites.delete(key);

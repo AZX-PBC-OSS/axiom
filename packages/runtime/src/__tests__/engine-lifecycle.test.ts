@@ -621,6 +621,175 @@ describe('the session lifecycle', () => {
     expect(session.getField('f_tags').value).toEqual({ kind: 'value', value: ['a', 'bee'] });
   });
 
+  it.each(['replace', 'null', 'remove'] as const)(
+    'retires row session writes when an array container is %s',
+    (operation) => {
+      const compiled: CompiledSchema = {
+        schemaId: 'test_engine_array_container_retires_writes',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+            fields: [
+              { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+              { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+            ],
+          },
+        ],
+        rules: [],
+      };
+      const session = createEngine(compiled, {
+        input: {
+          values: { f_rows: [{ f_row_key: 'r0', f_row_secret: 'stored-secret' }] },
+          access: [
+            { fieldId: 'f_rows', access: 'read_write' },
+            { fieldId: 'f_row_key', access: 'read_write' },
+            { fieldId: 'f_row_secret', access: 'write_only' },
+          ],
+        },
+        ports: {},
+      });
+
+      expect(
+        session.setValue({ fieldId: 'f_row_secret', rowKey: 'r0' }, 'typed', 'user').outcome,
+      ).toBe('committed');
+      expect(session.getField('f_row_secret', 'r0').value).toEqual({
+        kind: 'value',
+        value: 'typed',
+      });
+
+      const containerOutcome =
+        operation === 'replace'
+          ? session.setValue({ fieldId: 'f_rows' }, [], 'user')
+          : operation === 'null'
+            ? session.setNull({ fieldId: 'f_rows' }, 'user')
+            : session.removeValue({ fieldId: 'f_rows' }, 'user');
+      expect(containerOutcome.outcome).toBe('committed');
+      expect(session.sessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+
+      expect(
+        session.setValue(
+          { fieldId: 'f_rows' },
+          [{ f_row_key: 'r0', f_row_secret: 'fresh-stored' }],
+          'user',
+        ).outcome,
+      ).toBe('committed');
+      expect(session.getField('f_row_secret', 'r0').value).toEqual({
+        kind: 'withheld',
+        reason: 'write_only',
+      });
+    },
+  );
+
+  it('keeps sibling element unlocks when one element of an array is written', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_engine_array_element_keeps_siblings',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          rowKey: { mode: 'assigned' },
+        },
+      ],
+      rules: [],
+    };
+    const session = createEngine(compiled, {
+      input: {
+        values: { f_tags: ['a', 'b'] },
+        access: [{ fieldId: 'f_tags', access: 'read_write' }],
+      },
+      identity: { f_tags: ['e1', 'e2'] },
+      ports: { idFactory: () => 'unused' },
+    });
+
+    expect(session.setValue({ fieldId: 'f_tags', rowKey: 'e1' }, 'A', 'user').outcome).toBe(
+      'committed',
+    );
+    expect(session.setValue({ fieldId: 'f_tags', rowKey: 'e2' }, 'B', 'user').outcome).toBe(
+      'committed',
+    );
+    expect(session.getField('f_tags').value).toEqual({ kind: 'value', value: ['A', 'B'] });
+    expect(session.sessionWrites()).toEqual([
+      { fieldId: 'f_tags', rowKey: 'e1' },
+      { fieldId: 'f_tags', rowKey: 'e2' },
+    ]);
+  });
+
+  it('refreshes the report access when a whole-array replacement swaps same-cardinality writes', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 'test_engine_array_container_report_access',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+            { fieldId: 'f_row_secret', primitive: 'string', control: 'text' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_rows_present',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_rows',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'validate.rows',
+          expr: {
+            kind: 'compare',
+            op: '>=',
+            args: [
+              { kind: 'call', op: 'len', args: [{ kind: 'path', path: 'f_rows' }] },
+              { kind: 'literal', domain: 'integer', value: 1 },
+            ],
+          },
+        },
+      ],
+    };
+    const session = createEngine(compiled, {
+      input: {
+        values: { f_rows: [{ f_row_key: 'r0', f_row_secret: 'stored' }] },
+        access: [
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_rows', rowKey: 'r0', access: 'write_only' },
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_row_secret', access: 'read_write' },
+        ],
+      },
+      ports: {},
+    });
+    expect(session.report().access).toContainEqual({ fieldId: 'f_rows', access: 'hidden' });
+
+    expect(
+      session.setValue(
+        { fieldId: 'f_rows', rowKey: 'r0' },
+        { f_row_key: 'r0', f_row_secret: 'typed' },
+        'user',
+      ).outcome,
+    ).toBe('committed');
+    expect(session.sessionWrites()).toEqual([{ fieldId: 'f_rows', rowKey: 'r0' }]);
+    expect(session.report().access).toContainEqual({ fieldId: 'f_rows', access: 'read_write' });
+
+    expect(
+      session.setValue({ fieldId: 'f_rows' }, [{ f_row_key: 'r0', f_row_secret: 'fresh' }], 'user')
+        .outcome,
+    ).toBe('committed');
+    expect(session.sessionWrites()).toEqual([{ fieldId: 'f_rows' }]);
+    expect(session.report().access).toContainEqual({ fieldId: 'f_rows', access: 'hidden' });
+  });
+
   it.each(['append', 'insert'] as const)(
     'owns the record supplied to %s after the caller mutates it',
     (operation) => {

@@ -1490,9 +1490,11 @@ export function applyOperation(
         ref,
         nextValue,
       );
-      if (declaration.arrayFieldId === undefined && field.primitive === 'record') {
-        // There is no positional reconciliation for a replacement container. Retire the old rows'
-        // unlocks rather than letting a removed row's key unlock the value now occupying that key.
+      if (declaration.arrayFieldId === undefined && ref.rowKey === undefined) {
+        // A whole container has no positional reconciliation: a record replacement or a whole-array
+        // write may drop, reorder or re-key rows. Retire the old rows' unlocks rather than letting
+        // a removed row's key unlock the value now occupying that key. A row-keyed element write
+        // names one element, so it keeps its siblings' unlocks.
         for (const arrayFieldId of writtenArrays) {
           rekeyedWrites = withoutSessionArray(compiled, rekeyedWrites, arrayFieldId);
         }

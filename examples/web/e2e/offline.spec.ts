@@ -47,6 +47,66 @@ async function recordCount(page: Page, fixture: string): Promise<number> {
   return (body as { records: readonly unknown[] }).records.length;
 }
 
+interface StoredQueueRow {
+  readonly clientId: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly claimToken: string | null;
+}
+
+interface StoredQueue {
+  readonly submissions: readonly StoredQueueRow[];
+  readonly quarantine: readonly unknown[];
+}
+
+/** Reads the device's durable queue directly, past any stale status-line paint. */
+async function readStoredQueue(page: Page): Promise<StoredQueue> {
+  return page.evaluate(async () => {
+    const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('axiom.example.web.offline');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('offline queue open failed'));
+    });
+    try {
+      const names = database.objectStoreNames;
+      if (!names.contains('submissions')) return { submissions: [], quarantine: [] };
+      const stores = names.contains('quarantine') ? ['submissions', 'quarantine'] : ['submissions'];
+      const transaction = database.transaction(stores, 'readonly');
+      const getAll = (storeName: string): Promise<unknown[]> =>
+        new Promise((resolve, reject) => {
+          if (!names.contains(storeName)) {
+            resolve([]);
+            return;
+          }
+          const request = transaction.objectStore(storeName).getAll();
+          request.onsuccess = () => {
+            resolve(Array.isArray(request.result) ? request.result : []);
+          };
+          request.onerror = () => reject(request.error ?? new Error('offline queue read failed'));
+        });
+      const [rawSubmissions, quarantine] = await Promise.all([
+        getAll('submissions'),
+        getAll('quarantine'),
+      ]);
+      const submissions = rawSubmissions.map((row) => {
+        const entry = isRecord(row) && isRecord(row['entry']) ? row['entry'] : {};
+        const claimToken = entry['claimToken'];
+        return {
+          clientId: typeof entry['clientId'] === 'string' ? entry['clientId'] : '',
+          status: typeof entry['status'] === 'string' ? entry['status'] : '',
+          attempts: typeof entry['attempts'] === 'number' ? entry['attempts'] : -1,
+          claimToken: claimToken === null ? null : typeof claimToken === 'string' ? claimToken : '',
+        };
+      });
+      return { submissions, quarantine };
+    } finally {
+      database.close();
+    }
+  });
+}
+
 test.describe('the offline host', () => {
   test('reloads the app offline and finds the form and its draft', async ({ page, context }) => {
     await openFixture(page, 'signup');
@@ -439,6 +499,7 @@ test.describe('the offline host', () => {
     context,
   }) => {
     await openFixture(page, 'signup');
+    await shellReady(page);
     const before = await recordCount(page, 'request-info');
     await context.setOffline(true);
     await openRequestInfoOffline(page);
@@ -466,14 +527,30 @@ test.describe('the offline host', () => {
       });
     });
     await context.setOffline(false);
-    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
+    await expect(page.locator(STATUS)).not.toContainText('Offline');
+    await expect
+      .poll(async () => (await readStoredQueue(page)).submissions)
+      .toEqual([{ clientId: firstClientId, status: 'failed', attempts: 0, claimToken: null }]);
+    await expect(page.locator(STATUS)).toHaveAttribute('data-failed', '1');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-pending', '0');
     expect(attempts).toBe(1);
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('[data-receipt]')).toBeVisible();
     await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    await expect
+      .poll(async () => (await readStoredQueue(page)).submissions)
+      .toEqual([{ clientId: firstClientId, status: 'failed', attempts: 0, claimToken: null }]);
     await context.setOffline(false);
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
+    await expect(page.locator(STATUS)).not.toContainText('Offline');
     await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    await expect
+      .poll(async () => (await readStoredQueue(page)).submissions)
+      .toEqual([{ clientId: firstClientId, status: 'failed', attempts: 0, claimToken: null }]);
     expect(attempts).toBe(1);
     expect(await recordCount(page, 'request-info')).toBe(before);
   });
@@ -500,7 +577,14 @@ test.describe('the offline host', () => {
       });
     });
     await context.setOffline(false);
-    await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
+    await expect(page.locator(STATUS)).not.toContainText('Offline');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-failed', '1');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-pending', '0');
+    await expect
+      .poll(async () => (await readStoredQueue(page)).submissions)
+      .toEqual([expect.objectContaining({ status: 'failed', attempts: 0, claimToken: null })]);
     expect(attempts).toBe(1);
 
     // A reload reattaches the failed row and the offline receipt from the device's own storage.
@@ -524,19 +608,38 @@ test.describe('the offline host', () => {
       'data-report-origin',
       'offline',
     );
+    await expect
+      .poll(async () => await readStoredQueue(page))
+      .toEqual({
+        submissions: [],
+        quarantine: [],
+      });
 
     // The bridge's own production sync paths run again on the same page: going offline refreshes
     // the queue, and coming back online lets a flush reach the wire if any row were waiting.
     await context.setOffline(true);
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'false');
     await context.setOffline(false);
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
     await expect(page.locator(STATUS)).not.toContainText('failed to send');
+    await expect
+      .poll(async () => await readStoredQueue(page))
+      .toEqual({
+        submissions: [],
+        quarantine: [],
+      });
     expect(attempts).toBe(1);
 
     // The removal persisted: after a reload no row returns, the wire is never asked again, and
     // the removed record's receipt is gone from the device even though the URL still names it.
     await page.reload();
+    await expect(page.locator('[data-render-tree]')).toBeVisible();
+    await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
+    await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
     await expect(page.locator(STATUS)).toContainText('All sent');
     await expect(page.locator('[data-receipt]')).toHaveCount(0);
+    expect(await readStoredQueue(page)).toEqual({ submissions: [], quarantine: [] });
     expect(attempts).toBe(1);
   });
 

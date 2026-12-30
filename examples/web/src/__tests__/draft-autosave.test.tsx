@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FIXTURES,
@@ -9,11 +10,13 @@ import {
   readArtifact,
   readVector,
 } from '@azx-pbc/example-shared/fixtures';
+import type { FixtureSource } from '@azx-pbc/example-shared/fixtures';
 import { App } from '../App';
 import { readDraft, readReceipt, writeReceipt } from '../draft';
 import { chromeFor } from '../host-copy';
-import { connectReceipts } from '../offline/receipt';
+import { connectReceipts, forgetOfflineSubmission } from '../offline/receipt';
 import { mountStatusLine } from '../offline/status';
+import { Workspace } from '../workspace';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
 import { recordingQueue } from './recording-queue';
 import { markOfflineShell, markServed, servedFixture, servedSignup } from './served-api';
@@ -37,8 +40,100 @@ afterEach(() => {
   document.querySelector('meta[name="axiom-offline-api"]')?.remove();
   document.querySelector('[data-offline-status]')?.remove();
   document.getElementById('axiom-offline-status-style')?.remove();
+  forgetOfflineSubmission(ASSIGNED_ROWS_SOURCE.name);
   clearHostState();
 });
+
+const ASSIGNED_ROWS_ARTIFACT = {
+  schemaId: 's_assigned_rows',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      labelKey: 'field.rows',
+      fields: [
+        {
+          fieldId: 'f_row_label',
+          primitive: 'string',
+          control: 'text',
+          labelKey: 'field.row_label',
+        },
+      ],
+      rowKey: { mode: 'assigned' },
+    },
+  ],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'form.title',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+    },
+  ],
+} as const;
+
+const ASSIGNED_ROWS_SOURCE: FixtureSource = {
+  name: 'assigned-rows',
+  artifact: ASSIGNED_ROWS_ARTIFACT,
+  pin: {
+    name: 'assigned-rows',
+    artifactCanonicalSha256: canonicalHash(ASSIGNED_ROWS_ARTIFACT),
+    datasets: [],
+  },
+  vector: {
+    input: { values: { f_rows: [{ f_row_label: 'first' }, { f_row_label: 'second' }] } },
+    env: { tier: 'client' },
+    expectedReport: {},
+  },
+  tables: undefined,
+};
+
+function servedAssignedRows(submissions: (init?: RequestInit) => Promise<Response>): void {
+  const record = {
+    values: { f_rows: [{ f_row_label: 'first' }, { f_row_label: 'second' }] },
+    context: {},
+    env: { tier: 'client' },
+    overlay: {
+      accessVersion: 1,
+      defaultAccess: 'read_only',
+      rules: [
+        { kind: 'exact', match: 'f_rows', access: 'read_write' },
+        { kind: 'exact', match: 'f_row_label', access: 'read_write' },
+      ],
+    },
+    redacted: [],
+    withheld: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/session')) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+      }
+      if (url.endsWith('/principals')) {
+        return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
+      }
+      if (url.endsWith('/fixtures/assigned-rows/submissions')) return submissions(init);
+      if (url.endsWith('/fixtures/assigned-rows')) {
+        return Promise.resolve(new Response(JSON.stringify(record)));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }),
+  );
+}
+
+async function flushAutosaveTimer(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 0);
+    });
+  });
+}
 
 function emailInput(): HTMLInputElement {
   const input = document.querySelector('[data-binding="f_email"] input');
@@ -549,6 +644,161 @@ describe('the web draft autosave', () => {
 
     expect(readDraft('signup')?.values).toEqual(submittedValues);
   });
+
+  it('reconciles an accepted record when an in-flight edit hides a signature-covered target', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submitted = false;
+    servedFixture('request-info', () => {
+      submitted = true;
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('request-info');
+    const petControl = await waitFor(() => {
+      const control = document.querySelector(
+        '[data-binding="f_has_pet"] input, [data-binding="f_has_pet"] [role="switch"]',
+      );
+      if (!(control instanceof HTMLElement)) throw new Error('no pet control');
+      return control;
+    });
+    const petChecked = (): boolean =>
+      petControl instanceof HTMLInputElement
+        ? petControl.checked
+        : petControl.getAttribute('aria-checked') === 'true';
+    expect(petChecked()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitted).toBe(true));
+
+    // Turning the pet branch off while the request is in flight excludes f_pet_name, which the
+    // captured signature covers.
+    fireEvent.click(petControl);
+    expect(petChecked()).toBe(false);
+
+    pending.resolve(
+      new Response(
+        JSON.stringify({
+          report: JSON.stringify({
+            schemaId: 's_request_info',
+            schemaVersion: 1,
+            status: 'PASS',
+            reportHash: 'c'.repeat(64),
+          }),
+          record: {
+            id: 'rec_1',
+            fixture: 'request-info',
+            principal: 'default',
+            submittedAt: '2026-09-12T10:00:00.000Z',
+            status: 'PASS',
+            reportHash: 'c'.repeat(64),
+            behaviorHash: 'd'.repeat(64),
+          },
+        }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await screen.findByTestId('report');
+
+    expect(document.getElementById('submission-error')).toBeNull();
+    expect(petChecked()).toBe(true);
+  });
+
+  it('reconciles an ambiguous failure when an in-flight edit hides a signature-covered target', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submitted = false;
+    servedFixture('request-info', () => {
+      submitted = true;
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('request-info');
+    const petControl = await waitFor(() => {
+      const control = document.querySelector(
+        '[data-binding="f_has_pet"] input, [data-binding="f_has_pet"] [role="switch"]',
+      );
+      if (!(control instanceof HTMLElement)) throw new Error('no pet control');
+      return control;
+    });
+    const petChecked = (): boolean =>
+      petControl instanceof HTMLInputElement
+        ? petControl.checked
+        : petControl.getAttribute('aria-checked') === 'true';
+    expect(petChecked()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitted).toBe(true));
+
+    fireEvent.click(petControl);
+    expect(petChecked()).toBe(false);
+
+    pending.reject(new TypeError('Failed to fetch'));
+    await screen.findByTestId('report');
+
+    expect(document.getElementById('submission-error')).toBeNull();
+    expect(petChecked()).toBe(true);
+    expect(readDraft('request-info')?.values['f_has_pet']).toBe(true);
+  });
+
+  it('skips autosave without throwing when an edit hides a signature-covered target', async () => {
+    render(<App />);
+    openFixture('request-info');
+    const petControl = await waitFor(() => {
+      const control = document.querySelector(
+        '[data-binding="f_has_pet"] input, [data-binding="f_has_pet"] [role="switch"]',
+      );
+      if (!(control instanceof HTMLElement)) throw new Error('no pet control');
+      return control;
+    });
+
+    // Toggling the pet branch off excludes f_pet_name while f_signature still covers it.
+    fireEvent.click(petControl);
+    await flushAutosaveTimer();
+
+    expect(readDraft('request-info')).toBeUndefined();
+  });
+
+  it('restores the submitted row identities on the live form after an ambiguous failure', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let submitted = false;
+    servedAssignedRows(() => {
+      submitted = true;
+      return pending.promise;
+    });
+    render(
+      <Workspace
+        source={ASSIGNED_ROWS_SOURCE}
+        initialTab="form"
+        principal={undefined}
+        fixtureNames={['assigned-rows']}
+        theme={{ scheme: 'light', density: 'comfortable' }}
+        onTheme={() => {}}
+        width="measure"
+        onWidth={() => {}}
+        onBack={() => {}}
+        onSwitchFixture={() => {}}
+      />,
+    );
+    const paintedRowKeys = (): string[] =>
+      [...document.querySelectorAll<HTMLElement>('[data-records="f_rows"] [data-row]')].map(
+        (row) => row.getAttribute('data-row') ?? '',
+      );
+    await waitFor(() => expect(paintedRowKeys()).toHaveLength(2));
+    const submittedRowKeys = paintedRowKeys();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitted).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    await waitFor(() => expect(paintedRowKeys()).toHaveLength(3));
+    expect(paintedRowKeys()).not.toEqual(submittedRowKeys);
+
+    pending.reject(new TypeError('Failed to fetch'));
+    await screen.findByTestId('report');
+    await waitFor(() => expect(paintedRowKeys()).toEqual(submittedRowKeys));
+    expect(document.getElementById('submission-error')).toBeNull();
+  });
 });
 
 describe('offline-first receipt draft persistence', () => {
@@ -563,6 +813,7 @@ describe('offline-first receipt draft persistence', () => {
     expect(receipt.getAttribute('data-offline-mode')).toBeNull();
     expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
     expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    await flushAutosaveTimer();
     expect(readDraft('signup')).toBeUndefined();
   });
 
@@ -583,6 +834,7 @@ describe('offline-first receipt draft persistence', () => {
     expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
     expect(shownNameInput().value).toBe('Simulated Offline');
     expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    await flushAutosaveTimer();
     expect(readDraft('signup')).toBeUndefined();
   });
 
@@ -608,6 +860,7 @@ describe('offline-first receipt draft persistence', () => {
     expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
     expect(receipt.getAttribute('data-receipt-client-id')).toBeNull();
     expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    await flushAutosaveTimer();
     expect(readDraft('signup')).toBeUndefined();
   });
 
@@ -675,6 +928,7 @@ describe('offline-first receipt draft persistence', () => {
       expect(receipt.getAttribute('data-offline-mode')).toBe('queued');
       expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
       expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+      await flushAutosaveTimer();
       expect(readDraft('signup')).toBeUndefined();
       const clientId = receipt.getAttribute('data-receipt-client-id');
       expect(clientId).toEqual(expect.any(String));

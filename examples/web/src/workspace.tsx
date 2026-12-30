@@ -93,6 +93,7 @@ import {
   rowManifestOf,
   savedDraftOf,
   signatureCaptureWith,
+  trySavedDraftOf,
   visitFields,
   withPreviewLayout,
 } from './form-support';
@@ -158,6 +159,25 @@ function maxAuthoredColumns(layout: unknown): number {
   };
   visit(layout);
   return max;
+}
+
+/**
+ * Aligns the inert form with a published receipt.
+ *
+ * `publish` runs before reconciliation, so a reset failure here must not travel back through the
+ * submit handler and paint a submission-failure alert beside the receipt that is already stated.
+ */
+function resetPublishedSnapshot(
+  form: FormHandle,
+  fixture: AdmittedFixture,
+  draft: SavedSnapshot,
+  sessionWrites: readonly FieldRef[],
+): void {
+  try {
+    form.reset(draft.values, rowManifestOf(fixture.artifact, draft), sessionWrites);
+  } catch {
+    // The published receipt is the authority; reconciliation is best-effort alignment.
+  }
 }
 
 export function Workspace({
@@ -1487,7 +1507,8 @@ function ActionBar({
           type="button"
           data-save-draft=""
           onClick={() => {
-            onSave(savedDraftOf(form, fixture));
+            const draft = trySavedDraftOf(form, fixture);
+            if (draft !== undefined) onSave(draft);
           }}
         >
           {chrome.saveDraft}
@@ -1602,7 +1623,10 @@ function useSubmissionLifecycle({
    * a draft written on that event would claim a change the record never took. The signature is
    * read from committed state, so the write happens exactly when that state moved.
    */
-  const [autosaveBaseline] = useState(() => draftSignature(savedDraftOf(form, fixture)));
+  const [autosaveBaseline] = useState<string | undefined>(() => {
+    const draft = trySavedDraftOf(form, fixture);
+    return draft === undefined ? undefined : draftSignature(draft);
+  });
   const autosaved = useRef(autosaveBaseline);
   useLayoutEffect(() => {
     active.current = true;
@@ -1637,7 +1661,8 @@ function useSubmissionLifecycle({
       // The event that scheduled this timer may precede a submit, a tab switch, or the
       // receipt's synchronous seal. Re-read the phase so none of those admits a late write.
       if (submissionPhase.current !== 'editing') return;
-      const draft = savedDraftOf(form, fixture);
+      const draft = trySavedDraftOf(form, fixture);
+      if (draft === undefined) return;
       if (draftSignature(draft) === autosaved.current) return;
       // The explicit Save button and the autosave share one path, so a refused write paints the
       // same note in both places and the next successful write takes it away.
@@ -1814,8 +1839,9 @@ function SubmitPanelBody({
   };
   /** Aligns the inert form with the snapshot sealed by the receipt without changing row ids. */
   const reconcileSnapshot = (draft: SavedSnapshot, sessionWrites: readonly FieldRef[]): void => {
-    if (draftSignature(savedDraftOf(form, fixture)) === draftSignature(draft)) return;
-    form.reset(draft.values, rowManifestOf(fixture.artifact, draft), sessionWrites);
+    const current = trySavedDraftOf(form, fixture);
+    if (current !== undefined && draftSignature(current) === draftSignature(draft)) return;
+    resetPublishedSnapshot(form, fixture, draft, sessionWrites);
   };
   // The capture checkpoints read the same synchronous phase the submission guard writes: a
   // signature is admitted while the record is being edited and refused the moment it is not.
