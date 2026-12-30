@@ -3,6 +3,14 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.36](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.35...v0.0.36) (2026-12-30)
+
+
+### Fixed
+
+* **web,react,runtime:** close offline receipt lifecycle and session-write retention gaps ([3e889b8](https://github.com/AZX-PBC-OSS/axiom/commit/3e889b8a12764f13f02fb0f7c2e9b67dcbe20788))
+* **web,react,runtime:** close offline receipt lifecycle and session-write retention gaps ([3e889b8](https://github.com/AZX-PBC-OSS/axiom/commit/3e889b8a12764f13f02fb0f7c2e9b67dcbe20788)), refs [#152](https://github.com/AZX-PBC-OSS/axiom/issues/152) [#157](https://github.com/AZX-PBC-OSS/axiom/issues/157)
+
 ## [0.0.35](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.34...v0.0.35) (2026-12-30)
 
 
