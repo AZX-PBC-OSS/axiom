@@ -99,6 +99,50 @@ const ASSIGNED_ROW_SCHEMA: CompiledSchema = {
   rules: [],
 };
 
+const TAGS_SCHEMA: CompiledSchema = {
+  schemaId: 'react_session_write_provenance_tags',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_tags',
+      primitive: 'array',
+      control: 'tags',
+      items: { primitive: 'string' },
+      rowKey: { mode: 'assigned' },
+    },
+  ],
+  rules: [],
+};
+
+const TAGS_ACCESS: readonly AccessEntry[] = [{ fieldId: 'f_tags', access: 'write_only' }];
+
+const REWRITE_ROW_SCHEMA: CompiledSchema = {
+  schemaId: 'react_session_write_provenance_rewrite_row',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_rows',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+      fields: [
+        { fieldId: 'f_row_key', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_written', primitive: 'string', control: 'text' },
+        { fieldId: 'f_row_omitted', primitive: 'string', control: 'text' },
+      ],
+    },
+  ],
+  rules: [],
+};
+
+const REWRITE_ROW_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_rows', access: 'read_write' },
+  { fieldId: 'f_row_key', access: 'read_write' },
+  { fieldId: 'f_row_written', access: 'write_only' },
+  { fieldId: 'f_row_omitted', access: 'write_only' },
+];
+
 describe('a host claim the user then writes at', () => {
   it('keeps the typed value when the host stops declaring the session write', () => {
     const store = new FormStore(
@@ -706,6 +750,104 @@ describe('a host claim the user then writes at', () => {
     store.configure({ access: ROW_ACCESS, sessionWrites: writes });
     store.configure({ access: ROW_ACCESS });
     expect(handle.getField('f_row_secret', 'r0').value).toEqual({ kind: 'value', value: TYPED });
+  });
+
+  it.each(['user', 'system'] as const)(
+    'keeps a %s append into an empty write_only container readable after the host claim is retracted',
+    (origin) => {
+      const store = new FormStore(
+        {
+          compiled: TAGS_SCHEMA,
+          initialValues: { f_tags: [] },
+          access: TAGS_ACCESS,
+          idFactory: () => 'e1',
+          sessionWrites: [{ fieldId: 'f_tags' }],
+        },
+        'test',
+      );
+      const handle = store.handle();
+      const outcome =
+        origin === 'user'
+          ? store.arrayControls('f_tags').tryAppend('a').outcome
+          : handle.batch([{ kind: 'append', fieldId: 'f_tags', value: 'a', origin: 'system' }])
+              .outcome;
+      expect(outcome).toBe('committed');
+
+      store.configure({ access: TAGS_ACCESS });
+      expect(handle.getField('f_tags').value).toEqual({ kind: 'value', value: ['a'] });
+    },
+  );
+
+  it('does not unlock a non-empty write_only container from an append', () => {
+    const store = new FormStore(
+      {
+        compiled: TAGS_SCHEMA,
+        initialValues: { f_tags: ['existing'] },
+        access: TAGS_ACCESS,
+        rowManifest: { f_tags: ['e0'] },
+        idFactory: () => 'e1',
+        sessionWrites: [{ fieldId: 'f_tags' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    expect(store.arrayControls('f_tags').tryAppend('a').outcome).toBe('committed');
+
+    store.configure({ access: TAGS_ACCESS });
+    expect(handle.getField('f_tags').value).toEqual({ kind: 'withheld', reason: 'write_only' });
+    expect(handle.getSessionWrites()).not.toContainEqual({ fieldId: 'f_tags' });
+  });
+
+  it('does not unlock a redacted container from an append', () => {
+    const access: readonly AccessEntry[] = [{ fieldId: 'f_tags', access: 'read_write' }];
+    const redacted = [{ fieldId: 'f_tags' }];
+    const store = new FormStore(
+      {
+        compiled: TAGS_SCHEMA,
+        initialValues: { f_tags: [] },
+        access,
+        redacted,
+        idFactory: () => 'e1',
+        sessionWrites: [{ fieldId: 'f_tags' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    expect(store.arrayControls('f_tags').tryAppend('a').outcome).toBe('committed');
+
+    store.configure({ access, redacted });
+    expect(handle.getField('f_tags').value).toEqual({ kind: 'withheld', reason: 'redacted' });
+    expect(handle.getSessionWrites()).not.toContainEqual({ fieldId: 'f_tags' });
+  });
+
+  it('does not take ownership of a host-only member omitted by a whole-row natural-key rewrite', () => {
+    const store = new FormStore(
+      {
+        compiled: REWRITE_ROW_SCHEMA,
+        initialValues: {
+          f_rows: [
+            { f_row_key: 'r0', f_row_written: 'stored-written', f_row_omitted: 'stored-omitted' },
+          ],
+        },
+        access: REWRITE_ROW_ACCESS,
+        sessionWrites: [{ fieldId: 'f_row_omitted', rowKey: 'r0' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    expect(
+      handle.setValue('f_rows', { f_row_key: 'r1', f_row_written: 'written' }, 'r0').outcome,
+    ).toBe('committed');
+
+    store.configure({ access: REWRITE_ROW_ACCESS });
+    const writes = handle.getSessionWrites();
+    expect(writes).toContainEqual({ fieldId: 'f_row_written', rowKey: 'r1' });
+    expect(writes).not.toContainEqual({ fieldId: 'f_row_omitted', rowKey: 'r1' });
+    expect(handle.getField('f_row_written', 'r1').value).toEqual({
+      kind: 'value',
+      value: 'written',
+    });
+    expect(handle.getField('f_row_omitted', 'r1').value).toEqual({ kind: 'absent' });
   });
 
   function rowStore(): FormStore {

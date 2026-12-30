@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
+import {
+  clearDraft,
+  clearReceipt,
+  readDraft,
+  readReceipt,
+  writeDraft,
+  writeReceipt,
+} from '../../draft';
 import { chromeFor } from '../../host-copy';
 import { recordingQueue } from '../../__tests__/recording-queue';
 import {
   connectReceipts,
   forgetReceiptReports,
   queueLineText,
+  rememberOfflineSubmission,
   submissionValuesOf,
 } from '../receipt';
 import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
@@ -524,7 +532,77 @@ describe('a receipt the bridge reconciles', () => {
     expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueWillSendOffline);
   });
 
-  it('continues a record reset when browser storage getters refuse access', () => {
+  it('releases markers, remembered submissions, and the retired row when one storage getter refuses access', async () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const deliveredKey = `axiom.example.web.delivered.${NAME}.${offlineHash}`;
+    window.sessionStorage.setItem(deliveredKey, '1');
+    rememberOfflineSubmission(NAME, offlineHash, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'remembered-answer' },
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-retired');
+    const { queue } = recordingQueue();
+    const retired = queued({
+      clientId: 'client-retired',
+      reportHash: offlineHash,
+      reportText: reportText(),
+    });
+    await queue.enqueue(retired);
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    const submission = {
+      reportHash: offlineHash,
+      allowStorageFallback: false,
+      allowSeedFallback: false,
+    } as const;
+    expect(
+      submissionValuesOf(NAME, schemaId, schemaVersion, submission)?.values['f_response_ref'],
+    ).toBe('remembered-answer');
+
+    const local = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage is disabled', 'SecurityError');
+    });
+    try {
+      forgetReceiptReports(NAME, retired.clientId);
+    } finally {
+      local.mockRestore();
+    }
+
+    expect(window.sessionStorage.getItem(deliveredKey)).toBeNull();
+    expect(submissionValuesOf(NAME, schemaId, schemaVersion, submission)).toBeUndefined();
+
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    bridge.upgrade(retired, serverReport);
+    expect(readReceipt(NAME, serverHash)).toBeUndefined();
+    expect(section.getAttribute('data-receipt-upgraded')).toBeNull();
+  });
+
+  it('continues a record reset when both browser storage getters refuse access', async () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-retired');
+    const { queue } = recordingQueue();
+    const retired = queued({
+      clientId: 'client-retired',
+      reportHash: offlineHash,
+      reportText: reportText(),
+    });
+    await queue.enqueue(retired);
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
     const local = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
       throw new DOMException('Storage is disabled', 'SecurityError');
     });
@@ -532,11 +610,21 @@ describe('a receipt the bridge reconciles', () => {
       throw new DOMException('Storage is disabled', 'SecurityError');
     });
     try {
-      expect(() => forgetReceiptReports(NAME)).not.toThrow();
+      expect(() => forgetReceiptReports(NAME, retired.clientId)).not.toThrow();
     } finally {
       local.mockRestore();
       session.mockRestore();
     }
+
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    bridge.upgrade(retired, serverReport);
+    expect(readReceipt(NAME, serverHash)).toBeUndefined();
+    expect(section.getAttribute('data-receipt-upgraded')).toBeNull();
   });
 
   /** jsdom has no object URL store; the capture records the bytes a download click hands over. */
@@ -889,6 +977,78 @@ describe('a receipt the bridge reconciles', () => {
         }
       },
     );
+  });
+
+  it('retires a pending offline row after a reloaded server receipt resets', async () => {
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const { schemaId, schemaVersion } = reportVersion();
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    await settle();
+    const pending = held[0];
+    if (pending === undefined) throw new Error('expected the offline submission to be queued');
+    expect(pending.reportHash).toBe(offlineHash);
+
+    bridge.upgrade(pending, serverReport);
+    await settle();
+    expect(readReceipt(NAME, serverHash)?.clientId).toBe(pending.clientId);
+    bridge.disconnect();
+
+    // Simulate a reload: the persisted server receipt reopens while the offline row is still
+    // pending, and a fresh bridge observes the page.
+    document.body.replaceChildren();
+    const reopened = readReceipt(NAME, serverHash);
+    if (reopened === undefined) throw new Error('the server receipt was not persisted');
+    const section = document.createElement('section');
+    section.setAttribute('data-receipt', '');
+    if (reopened.clientId !== undefined) {
+      section.setAttribute('data-receipt-client-id', reopened.clientId);
+    }
+    const origin = document.createElement('p');
+    origin.setAttribute('data-report-origin', 'server');
+    const hash = document.createElement('code');
+    hash.setAttribute('data-receipt-hash', '');
+    hash.textContent = serverHash;
+    const body = document.createElement('pre');
+    body.setAttribute('data-testid', 'report');
+    body.textContent = serverReport;
+    const startAnother = document.createElement('button');
+    startAnother.setAttribute('data-start-another', '');
+    section.append(origin, hash, body, startAnother);
+    document.body.append(section);
+    const reloaded = connected(bridgeOptions(queue, () => false));
+    reloaded.sync();
+    await settle();
+
+    // The receipt's start-another control releases the replayed client id and the workspace
+    // restores a fresh record.
+    startAnother.click();
+    clearReceipt(NAME, serverHash);
+    clearDraft(NAME);
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.body.replaceChildren();
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'fresh-answer' },
+      rowKeys: {},
+    });
+
+    reloaded.upgrade(pending, serverReport);
+
+    expect.soft(readReceipt(NAME, serverHash)).toBeUndefined();
+    expect.soft(readDraft(NAME)?.values['f_response_ref']).toBe('fresh-answer');
+    expect.soft(new URLSearchParams(window.location.search).get('receipt')).toBeNull();
   });
 
   it('keeps an unreadable server receipt message localized when the language changes', async () => {

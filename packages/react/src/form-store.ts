@@ -75,7 +75,7 @@ import {
   rowKeysIn,
   sealedArrayIds,
 } from './store/row-renames.js';
-import type { ArrayDeclaration, RowTransitions } from './store/row-renames.js';
+import type { ArrayDeclaration, RowRename, RowTransitions } from './store/row-renames.js';
 import type { LayoutSlice } from './store/layout.js';
 import { createFormStateIndex } from './store/form-state-index.js';
 import type { FormStateIndex } from './store/form-state-index.js';
@@ -3476,6 +3476,7 @@ export class FormStore {
       }
     }
     const foldedAssignedArrays = new Set<string>();
+    const naturalRowRekeys: RowRename[] = [];
     for (const operation of operations) {
       if (
         operation.kind === 'value' &&
@@ -3487,6 +3488,13 @@ export class FormStore {
         // so a batch that also removed the target key still owns the row it just wrote there.
         const rowKey = appendedRowKey(this.facts, operation.ref.fieldId, operation.value);
         if (rowKey !== undefined) {
+          if (rowKeyToken(operation.ref.rowKey) !== rowKeyToken(rowKey)) {
+            naturalRowRekeys.push({
+              arrayFieldId: operation.ref.fieldId,
+              fromRowKey: operation.ref.rowKey,
+              toRowKey: rowKey,
+            });
+          }
           // The destination may already carry a host-only claim for a row that did not exist.
           // Name the written row and its carried members at that key explicitly, so the claim
           // cannot absorb this write's provenance when the host later retracts it.
@@ -3507,6 +3515,12 @@ export class FormStore {
         (operation.kind === 'append' || operation.kind === 'insert') &&
         (operation.origin === 'user' || operation.origin === 'system')
       ) {
+        if (
+          (priorRows?.get(operation.fieldId) ?? []).length === 0 &&
+          !this.isRedactedDeclaration(operation.fieldId)
+        ) {
+          produced.add(bindingKey(operation.fieldId, undefined));
+        }
         const rowKey = appendedRowKey(this.facts, operation.fieldId, operation.value);
         if (rowKey !== undefined) {
           for (const fieldId of this.rowBindingIds(operation.fieldId)) {
@@ -3553,6 +3567,9 @@ export class FormStore {
       return;
     }
     const carried = new Set(previousKeys);
+    for (const rename of naturalRowRekeys) {
+      migrateSet(carried, bindingMoves(this.rowBindingIds(rename.arrayFieldId), [rename]));
+    }
     if (transitions !== undefined) this.carryWriteKeys(carried, transitions);
     for (const key of produced) {
       if (live.has(key)) this.sessionOwnedWrites.add(key);
@@ -3567,6 +3584,14 @@ export class FormStore {
     for (const key of this.sessionOwnedWrites) {
       if (!live.has(key)) this.sessionOwnedWrites.delete(key);
     }
+  }
+
+  /** Whether the host redacted one declaration or an enclosing container, before session writes lift it. */
+  private isRedactedDeclaration(fieldId: string): boolean {
+    const redacted = this.session.inputs.redacted;
+    if (redacted === undefined || redacted.length === 0) return false;
+    const path = this.facts.get(fieldId)?.path ?? [fieldId];
+    return redacted.some((ref) => path.includes(ref.fieldId));
   }
 
   /** Carries a set of binding keys across the rows one commit retired and renamed. */

@@ -474,6 +474,7 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
   const payload = {
     origin: SERVER_ORIGIN,
     principal: entry.principal,
+    clientId: entry.clientId,
     text: report,
     recordedAt: new Date().toISOString(),
     // This upgrade path has the server's report bytes but not its record summary; the digest's

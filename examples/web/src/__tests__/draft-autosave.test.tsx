@@ -368,6 +368,56 @@ describe('the web draft autosave', () => {
     expect(emailInput().value).toBe('katherine@example.com');
   });
 
+  it('does not reschedule an autosave after a settled write and a refused submission', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let started = false;
+    servedSignup(() => {
+      started = true;
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.change(shownNameInput(), { target: { value: 'Settled Autosave' } });
+      await act(async () => {
+        vi.runOnlyPendingTimers();
+        await Promise.resolve();
+      });
+      expect(readDraft('signup')?.values['f_full_name']).toBe('Settled Autosave');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      for (let attempt = 0; attempt < 5 && !started; attempt += 1) {
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+      expect(started).toBe(true);
+
+      await act(async () => {
+        pending.resolve(
+          new Response(JSON.stringify({ refused: { reason: 'write_forbidden' } }), {
+            status: 403,
+          }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(document.getElementById('submission-error')).not.toBeNull();
+      const scheduledTimers = vi.getTimerCount();
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      expect(vi.getTimerCount()).toBe(scheduledTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the submitted values when an in-flight edit autosaves after an ambiguous failure', async () => {
     markServed();
     const pending = Promise.withResolvers<Response>();

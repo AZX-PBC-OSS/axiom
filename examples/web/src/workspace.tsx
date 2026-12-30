@@ -1665,6 +1665,9 @@ function useSubmissionLifecycle({
       // The event that scheduled this timer may precede a submit, a tab switch, or the
       // receipt's synchronous seal. Re-read the phase so none of those admits a late write.
       if (submissionPhase.current !== 'editing') return;
+      // A settled timer is no deferred work; only the submitting-phase return keeps the
+      // marker so the phase sync resumes this autosave.
+      saveTimer.current = undefined;
       const draft = trySavedDraftOf(form, fixture);
       if (draft === undefined) return;
       if (draftSignature(draft) === autosaved.current) return;
