@@ -19,8 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * The seven transitive overrides that cross a major line, checked against the call shape each
- * parent actually makes except `glob`, whose overridden manifest is checked through the
- * `minimatch` edge it depends on, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
+ * parent actually makes, plus the scoped `semver` 7.x override for `@cyclonedx/cdxgen`.
  *
  * `tar`, `minimatch`, and `css-what` are pinned by `overrides` in `pnpm-workspace.yaml` because
  * the 7.x, 10.x, and 6.x lines carry HIGH and moderate advisories. An override crosses a major
@@ -35,6 +34,12 @@ import { describe, expect, it } from 'vitest';
  * The minimatch override floor tracks GHSA-p9q2-3w37-w9wr (CVE-2026-162207), a superlinear
  * compile-time CPU DoS in mergeRows patched in 11.0.25, and the case below pins that floor on
  * every workspace consumer.
+ *
+ * The glob override floor tracks GHSA-c2rc-mfgr-7g6v (CVE-2026-162274),
+ * GHSA-hp5p-9wvv-f553 (CVE-2026-162277), and GHSA-ph72-6qx5-m2gq. The first two are patched in
+ * 14.0.9, while the third affects glob through 15.0.4 and no 14.x release carries the fix. The
+ * cases below pin the resolved glob version and its minimatch edge through `@cyclonedx/cdxgen`
+ * and exercise the map-workspaces consumer path against glob 15.
  *
  * `css-what` 8.x is ESM-only (`engines.node >= 20.19.0`), keeps `parse` / `stringify` /
  * `isTraversal` / `SelectorType` / `AttributeAction`, and hardens selector parsing against raw
@@ -83,7 +88,7 @@ import { describe, expect, it } from 'vitest';
  *
  * What this does not cover: the daemon's own image export needs a reachable Docker socket, so the
  * two `input`-shape sites are pinned here as tar's documented contract rather than executed
- * through `exportImage`. The minimatch, css-what, domutils, plist, parse5, and semver cases
+ * through `exportImage`. The glob, minimatch, css-what, domutils, plist, parse5, and semver cases
  * execute their real parent paths; end-to-end Expo native builds and non-pnpm cdxgen invocations
  * remain tool-level lanes.
  */
@@ -154,6 +159,7 @@ async function tarFromCdxgen(): Promise<TarModule> {
   return (await import(tarModule)) as TarModule;
 }
 
+const GLOB_MINIMUM_VERSION = '15.0.5';
 const MINIMATCH_MINIMUM_VERSION = '11.0.25';
 const CSS_WHAT_MINIMUM_VERSION = '8.1.0';
 const DOMUTILS_MINIMUM_VERSION = '4.1.2';
@@ -652,7 +658,17 @@ describe('the transitive security overrides', () => {
     expect(matcher.matches(path.join(ROOT, 'README.md'))).toBe(false);
   });
 
-  it('resolves minimatch >= 11.0.25 for every workspace consumer', () => {
+  it('resolves glob >= 15.0.5 and minimatch >= 11.0.25 for every workspace consumer', () => {
+    const globVersion = dependencyVersionFrom(cdxgenManifest(), 'glob');
+    expect(
+      semver.valid(globVersion),
+      `@cyclonedx/cdxgen resolved invalid glob version ${globVersion}`,
+    ).toBeTruthy();
+    expect(
+      semver.gte(globVersion, GLOB_MINIMUM_VERSION),
+      `@cyclonedx/cdxgen resolved glob@${globVersion}, expected >= ${GLOB_MINIMUM_VERSION}`,
+    ).toBe(true);
+
     const requireFromCdxgen = createRequire(cdxgenManifest());
     const mapWorkspacesManifest = requireFromCdxgen.resolve('@npmcli/map-workspaces/package.json');
     const globManifest = requireFromCdxgen.resolve('glob/package.json');
