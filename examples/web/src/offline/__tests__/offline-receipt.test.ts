@@ -437,6 +437,36 @@ describe('a receipt the bridge reconciles', () => {
     await vi.waitFor(() => expectFailureCopy('es'));
   });
 
+  it('repaints a failed queue line after its row was removed from the device', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-failed');
+    section.setAttribute('data-offline-observed', 'queued');
+    const { queue, held } = recordingQueue();
+    await queue.enqueue(
+      queued({
+        clientId: 'client-failed',
+        reportHash: 'a'.repeat(64),
+        status: 'failed',
+        failure: REFUSAL_REASON,
+      }),
+    );
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueRefused);
+
+    // The status line's remove action discards the failed row while the receipt stays mounted.
+    held.length = 0;
+    bridge.sync();
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('fr').queueRefused);
+    });
+    expect(held).toHaveLength(0);
+  });
+
   it('keeps a storage-refusal queue line localized when the language changes', async () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     document.documentElement.setAttribute('lang', 'en');

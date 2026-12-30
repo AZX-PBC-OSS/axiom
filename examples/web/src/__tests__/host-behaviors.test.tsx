@@ -181,6 +181,8 @@ describe('nine-locale host chrome parity', () => {
     ] as const;
     for (const locale of ALL_LOCALES) {
       const chrome = chromeFor(locale);
+      const failureCopy = keys.map((key) => chrome[key]);
+      expect(new Set(failureCopy).size, `${locale}.failedQueue`).toBe(keys.length);
       for (const key of keys) {
         expect(chrome[key].trim(), `${locale}.${key}`).not.toBe('');
         if (locale !== 'en') {

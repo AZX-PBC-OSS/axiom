@@ -369,6 +369,10 @@ export interface ReceiptBridgeOptions {
   readonly createClientId: () => string;
 }
 
+// The last queue row painted on a receipt section. A row removed from the device can leave a
+// mounted receipt's line behind; remembering the row lets a language change repaint it in place.
+const paintedQueueEntries = new WeakMap<HTMLElement, QueuedSubmission>();
+
 /**
  * Writes the receipt's queue state as attributes on the receipt itself.
  *
@@ -380,6 +384,7 @@ export interface ReceiptBridgeOptions {
  */
 function paintQueueLine(section: HTMLElement, entry: QueuedSubmission, online: boolean): void {
   const locale = sectionLocale(section);
+  paintedQueueEntries.set(section, entry);
   section.setAttribute(QUEUE_LINE, entry.status);
   section.setAttribute('data-queue-client-id', entry.clientId);
   section.setAttribute('data-queue-report-hash', entry.reportHash);
@@ -493,6 +498,7 @@ function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
     setText(verdict.querySelector('strong'), verdictWord(status, locale));
   }
   setText(section.querySelector('[data-testid="report"]'), report);
+  paintedQueueEntries.delete(section);
   section.setAttribute(QUEUE_LINE, 'sent');
   section.setAttribute('data-queue-client-id', entry.clientId);
   section.setAttribute('data-queue-report-hash', entry.reportHash);
@@ -542,6 +548,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const terminalQueueMessages = new WeakMap<HTMLElement, TerminalQueueMessage>();
   const paintTerminalQueueMessage = (section: HTMLElement, key: TerminalQueueMessage): void => {
     terminalQueueMessages.set(section, key);
+    paintedQueueEntries.delete(section);
     section.setAttribute(QUEUE_LINE, 'failed');
     section.setAttribute('data-queue-message', chromeFor(sectionLocale(section))[key]);
   };
@@ -553,6 +560,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
 
   const enqueue = async (section: HTMLElement, oldHash: string): Promise<void> => {
     terminalQueueMessages.delete(section);
+    paintedQueueEntries.delete(section);
     section.setAttribute(OBSERVED, 'queued');
     enqueuedSections.set(section, oldHash);
     try {
@@ -653,6 +661,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
         // The queue's snapshot may still name the claim for one refresh; the receipt has already
         // been answered by the server, so the line must not fall back to "Sending".
+        paintedQueueEntries.delete(section);
         const locale = sectionLocale(section);
         section.setAttribute(QUEUE_LINE, 'sent');
         section.setAttribute('data-queue-message', chromeFor(locale).queueSentToServer);
@@ -682,6 +691,14 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const terminalMessage = terminalQueueMessages.get(section);
       if (terminalMessage !== undefined) {
         paintTerminalQueueMessage(section, terminalMessage);
+      }
+      if (
+        entry === undefined &&
+        terminalMessage === undefined &&
+        originOf(section) === OFFLINE_ORIGIN
+      ) {
+        const paintedEntry = paintedQueueEntries.get(section);
+        if (paintedEntry !== undefined) paintQueueLine(section, paintedEntry, isOnline());
       }
       if (originOf(section) === OFFLINE_ORIGIN && oldHash !== undefined) {
         const observed = section.getAttribute(OBSERVED);
