@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.34](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.33...v0.0.34) (2026-12-30)
+
+
+### Fixed
+
+* **web:** make interactive submissions idempotent across the offline fallback ([#153](https://github.com/AZX-PBC-OSS/axiom/issues/153)) ([8f93ca3](https://github.com/AZX-PBC-OSS/axiom/commit/8f93ca3e0eda82d34a2b57139d677e3c52f9d9a1))
+
 ## [0.0.33](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.32...v0.0.33) (2026-12-29)
 
 
