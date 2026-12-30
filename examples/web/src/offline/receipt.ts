@@ -28,6 +28,7 @@ const OFFLINE_MODE = 'data-offline-mode';
 const SIMULATED_MODE = 'simulated';
 const LOCAL_ONLY_MODE = 'local-only';
 const RECEIPT_PRINCIPAL = 'data-receipt-principal';
+const RECEIPT_CLIENT_ID = 'data-receipt-client-id';
 const DRAFT_PERSISTED = 'data-draft-persisted';
 const QUEUE_LINE = 'data-queue-receipt';
 const OBSERVED = 'data-offline-observed';
@@ -189,6 +190,11 @@ function principalOf(section: HTMLElement): string {
   const fromSection = section.getAttribute(RECEIPT_PRINCIPAL)?.trim();
   if (fromSection !== undefined && fromSection !== '') return fromSection;
   return principalOfLocation();
+}
+
+function receiptClientIdOf(section: HTMLElement): string | undefined {
+  const id = section.getAttribute(RECEIPT_CLIENT_ID)?.trim();
+  return id === undefined || id === '' ? undefined : id;
 }
 
 function receiptIdOfLocation(): string | undefined {
@@ -476,6 +482,28 @@ function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
   setText(document.querySelector('[data-submit-status]'), verdictSentence(status, locale));
 }
 
+/** The queue id a receipt is associated with, before and after an upgrade. */
+function associatedClientIdOf(section: HTMLElement): string | null {
+  return (
+    section.getAttribute('data-queue-client-id') ??
+    receiptClientIdOf(section) ??
+    section.querySelector<HTMLElement>(`[${QUEUE_LINE}]`)?.getAttribute('data-queue-client-id') ??
+    null
+  );
+}
+
+/** The offline report hash a receipt carried, including one already upgraded. */
+function offlineHashOf(section: HTMLElement): string | undefined {
+  return section.getAttribute('data-offline-from') ?? receiptHashOf(section);
+}
+
+/** Whether one queue entry owns this receipt, rather than an identical receipt with another id. */
+function receiptMatchesEntry(section: HTMLElement, entry: QueuedSubmission): boolean {
+  const clientId = associatedClientIdOf(section);
+  if (clientId !== null) return clientId === entry.clientId;
+  return offlineHashOf(section) === entry.reportHash;
+}
+
 /**
  * Connects the receipt to the queue. `sync` is idempotent, because a repeated scan must not
  * enqueue the same receipt twice.
@@ -489,9 +517,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // attributes or clearing the queue row after server acceptance never causes the same receipt
   // element to be enqueued a second time under a fresh `clientId`.
   const enqueuedSections = new WeakMap<HTMLElement, string>();
-  // Every client id a receipt in this page has already represented, including one whose receipt
-  // has since been replaced by "Start another". The same record submitted twice produces the
-  // same offline report hash; the hash must not make the second receipt adopt the first's row.
+  // Client ids already represented by a receipt, retained only while their queue row remains.
+  // The same record submitted twice produces the same offline report hash; the hash must not
+  // make the second receipt adopt the first's row.
   const represented = new Set<string>();
   let scheduled = false;
 
@@ -532,7 +560,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       const onlineNow = isOnline();
       const entry: QueuedSubmission = {
         payloadVersion: 1,
-        clientId: createClientId(),
+        clientId: receiptClientIdOf(section) ?? createClientId(),
         fixture,
         schemaId: submitted.schemaId,
         artifactVersion: submitted.artifactVersion,
@@ -567,6 +595,12 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
 
   const sync = (): void => {
     const entries = queue.snapshot().entries;
+    const liveClientIds = new Set(entries.map((entry) => entry.clientId));
+    // A completed or discarded row no longer needs its association remembered. Keeping it here
+    // would grow this page-lifetime set on every submission even after the queue had moved on.
+    for (const clientId of represented) {
+      if (!liveClientIds.has(clientId)) represented.delete(clientId);
+    }
     const fixture = fixtureOfLocation();
     // A client id on a receipt is the association between that section and one queued record.
     // Two receipts can carry the same offline report (the same record submitted twice), so the
@@ -576,13 +610,20 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       ...[...document.querySelectorAll<HTMLElement>(`[${QUEUE_LINE}][data-queue-client-id]`)]
         .map((line) => line.getAttribute('data-queue-client-id'))
         .filter((id): id is string => id !== null),
+      ...[...document.querySelectorAll<HTMLElement>(`section[data-receipt][${RECEIPT_CLIENT_ID}]`)]
+        .map((section) => receiptClientIdOf(section))
+        .filter((id): id is string => id !== undefined),
     ]);
     for (const section of document.querySelectorAll<HTMLElement>('section[data-receipt]')) {
       const from = section.getAttribute('data-offline-from');
       const codeHash = receiptHashOf(section);
       // Before an upgrade the code holds the offline hash; after it, `data-offline-from` does.
       const upgrade = upgrades.get(from ?? codeHash ?? '');
-      if (upgrade !== undefined && originOf(section) !== SERVER_ORIGIN) {
+      if (
+        upgrade !== undefined &&
+        originOf(section) !== SERVER_ORIGIN &&
+        receiptMatchesEntry(section, upgrade.entry)
+      ) {
         applyServerReceipt(section, upgrade);
       }
       if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
@@ -594,12 +635,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         continue;
       }
       const oldHash = from ?? codeHash;
-      const ownClientId =
-        section.getAttribute('data-queue-client-id') ??
-        section
-          .querySelector<HTMLElement>(`[${QUEUE_LINE}]`)
-          ?.getAttribute('data-queue-client-id') ??
-        null;
+      const ownClientId = associatedClientIdOf(section);
       const entry =
         oldHash === undefined
           ? undefined
@@ -651,10 +687,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const upgrade = (entry: QueuedSubmission, report: string): void => {
     const facts = reportFactsOf(report);
     const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
-    const target = sections.find(
-      (section) =>
-        (section.getAttribute('data-offline-from') ?? receiptHashOf(section)) === entry.reportHash,
-    );
+    const target = sections.find((section) => receiptMatchesEntry(section, entry));
     if (facts === undefined) {
       deliveredHashes.add(entry.reportHash);
       markDelivered(entry.fixture, entry.reportHash);
@@ -674,7 +707,15 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     deliveredHashes.add(entry.reportHash);
     upgrades.set(entry.reportHash, resolved);
     reportsByHash.set(facts.reportHash, report);
-    persistServerReceipt(resolved);
+    // Identical submissions have the same offline hash but different client ids. Do not replace
+    // the other intent's persisted offline receipt when this entry is accepted first.
+    const conflictsWithKeyedReceipt = sections.some(
+      (section) =>
+        offlineHashOf(section) === entry.reportHash &&
+        associatedClientIdOf(section) !== null &&
+        associatedClientIdOf(section) !== entry.clientId,
+    );
+    if (target !== undefined || !conflictsWithKeyedReceipt) persistServerReceipt(resolved);
     if (target !== undefined) applyServerReceipt(target, resolved);
     scheduleSync();
   };
@@ -689,6 +730,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       'data-receipt-hash',
       'data-receipt-verdict',
       'data-receipt-principal',
+      'data-receipt-client-id',
       'data-draft-persisted',
       'data-offline-observed',
       'data-offline-mode',

@@ -192,6 +192,7 @@ export function writeReceipt(
     readonly offlineMode?: 'queued' | 'local-only' | 'simulated';
     readonly draftPersisted?: boolean;
     readonly principal?: string;
+    readonly clientId?: string;
     readonly text: string;
     readonly recordedAt: string;
     readonly recordId: string;
@@ -232,6 +233,7 @@ export function readReceipt(
       readonly offlineMode?: 'queued' | 'local-only' | 'simulated';
       readonly draftPersisted?: boolean;
       readonly principal?: string;
+      readonly clientId?: string;
       readonly text: string;
       readonly recordedAt: string;
       readonly recordId: string;
@@ -270,6 +272,10 @@ export function readReceipt(
     typeof parsed['principal'] === 'string' && parsed['principal'].length > 0
       ? parsed['principal']
       : undefined;
+  const clientId =
+    typeof parsed['clientId'] === 'string' && parsed['clientId'].length > 0
+      ? parsed['clientId']
+      : undefined;
   // A receipt written before the record id and time were part of the stored shape still has the
   // report and the moment this device stored it. The digest's prefix is the id it can quote.
   const recordedAt =
@@ -287,6 +293,7 @@ export function readReceipt(
     ...(offlineMode === undefined ? {} : { offlineMode }),
     ...(draftPersisted === undefined ? {} : { draftPersisted }),
     ...(principal === undefined ? {} : { principal }),
+    ...(clientId === undefined ? {} : { clientId }),
     text,
     recordedAt,
     recordId,

@@ -118,6 +118,68 @@ afterEach(() => {
 });
 
 describe('flushing a queued record', () => {
+  it("posts the row's client id, fixture, artifact version and values", async () => {
+    const seen = stubServer((requests) => {
+      const url = requests.at(-1)?.url ?? '';
+      if (url.endsWith('/session')) return session('default');
+      return new Response(JSON.stringify({ report }));
+    });
+    const outcome = await sendQueuedSubmission(
+      '/api',
+      entry({
+        clientId: 'client-shared-7',
+        fixture: 'signup',
+        artifactVersion: 3,
+        values: { f_email: 'a@example.com' },
+        signatureFieldId: null,
+      }),
+    );
+    expect(outcome).toEqual({ kind: 'accepted', report });
+    const posted = seen.at(-1);
+    expect(posted?.body).toEqual({
+      clientId: 'client-shared-7',
+      fixture: 'signup',
+      artifactVersion: 3,
+      values: { f_email: 'a@example.com' },
+    });
+  });
+
+  it('accepts a replayed answer that carries duplicate: true', async () => {
+    const seen = stubServer((requests) => {
+      const url = requests.at(-1)?.url ?? '';
+      if (url.endsWith('/session')) return session('default');
+      return new Response(JSON.stringify({ report, duplicate: true }));
+    });
+    const outcome = await sendQueuedSubmission(
+      '/api',
+      entry({ clientId: 'client-replayed', signatureFieldId: null }),
+    );
+    expect(outcome).toEqual({ kind: 'accepted', report });
+    const posted = seen.at(-1);
+    expect(posted?.body).toMatchObject({ clientId: 'client-replayed' });
+  });
+
+  it.each(['client_id_conflict', 'client_id_payload_conflict'])(
+    'treats a 409 %s as a terminal refusal without retrying the queue request',
+    async (reason) => {
+      const seen = stubServer((requests) => {
+        const url = requests.at(-1)?.url ?? '';
+        if (url.endsWith('/session')) return session('default');
+        return new Response(JSON.stringify({ refused: { reason, by: 'server' } }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        });
+      });
+      const outcome = await sendQueuedSubmission('/api', entry({ signatureFieldId: null }));
+      expect(outcome).toEqual({
+        kind: 'refused',
+        reason: 'The server refused this submission. One of the answers was not accepted.',
+        detail: { status: 409, reason },
+      });
+      expect(seen.filter((request) => request.url.endsWith('/queue/submissions'))).toHaveLength(1);
+    },
+  );
+
   it('takes a fresh signature before presenting a record that carries one', async () => {
     const seen = stubServer((requests) => {
       const url = requests.at(-1)?.url ?? '';

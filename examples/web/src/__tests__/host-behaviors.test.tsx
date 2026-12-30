@@ -85,7 +85,7 @@ describe('served API base resolution', () => {
 
     await loadPrincipals();
     await loadServedRecord('signup', 'default');
-    await submitServed('signup', {}, 'default');
+    await submitServed('signup', {}, 'client-1', 1, 'default');
     await captureServedSignature('signup', {}, 'default');
     await loadRecords('default');
     await loadRecord('rec_1', 'default');

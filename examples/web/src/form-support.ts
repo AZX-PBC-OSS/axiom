@@ -226,18 +226,26 @@ export function labelKeysOf(fields: readonly CompiledField[]): ReadonlyMap<strin
   return labels;
 }
 
-/** The values this page shows, and the identity each row of every repeating record holds. */
-export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedDraft {
+/** The identity each row of every repeating record holds in the form's current state. */
+export function draftRowKeysOf(
+  form: FormHandle,
+  fixture: AdmittedFixture,
+): Readonly<Record<string, readonly (string | number)[]>> {
   const rowKeys: Record<string, readonly (string | number)[]> = {};
   for (const field of fixture.artifact.fields) {
     if (field.primitive !== 'array') continue;
     rowKeys[field.fieldId] = (form.getField(field.fieldId).rows ?? []).map((row) => row.rowKey);
   }
+  return rowKeys;
+}
+
+/** The values this page shows, and the identity each row of every repeating record holds. */
+export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedDraft {
   return {
     schemaId: fixture.artifact.schemaId,
     schemaVersion: fixture.artifact.schemaVersion,
     values: form.exportSubmission(),
-    rowKeys,
+    rowKeys: draftRowKeysOf(form, fixture),
   };
 }
 

@@ -29,9 +29,10 @@ import {
 /**
  * The served client's half of the boundary: what the server says, and nothing it does not.
  *
- * The device sends values and reads answers. It never sends an access decision, a report, a gate
- * verdict or a projection, and it never treats a value it holds as authorisation — the server
- * redacts on read and refuses on write, and this module is only the transport.
+ * The device sends its values, the artifact version they were evaluated under and the idempotency
+ * key of the submission intent, and reads answers. It never sends an access decision, a report, a
+ * gate verdict or a projection, and it never treats a value it holds as authorisation: the
+ * server redacts on read and refuses on write, and this module is only the transport.
  */
 
 /**
@@ -164,6 +165,14 @@ function withheldEntriesOf(
     : [];
 }
 
+/** One shell meta marker's content, or `undefined` when it is absent, empty, or there is no document. */
+function markerContent(name: string): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const meta = document.querySelector(`meta[name="${name}"]`);
+  const content = meta?.getAttribute('content') ?? undefined;
+  return content === undefined || content === '' ? undefined : content;
+}
+
 /**
  * The API base this page was served with, or `undefined` for a static build.
  *
@@ -172,10 +181,21 @@ function withheldEntriesOf(
  * (evaluate offline). A fetch cannot answer that question before the first render.
  */
 export function servedApiBase(): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const meta = document.querySelector('meta[name="axiom-api"]');
-  const content = meta?.getAttribute('content') ?? undefined;
-  return content === undefined || content === '' ? undefined : content;
+  return markerContent('axiom-api');
+}
+
+/**
+ * Where the receipt queue on this page can send, or `undefined` when nothing can be queued.
+ *
+ * A served page carries the served marker; the service worker's offline shell strips it so the
+ * page evaluates its bundled record, and writes `axiom-offline-api` so the queue keeps the
+ * address it will need when the connection returns. Both have a queue target even though only
+ * the served page asks the server for its record. The workspace mints a queued receipt's client
+ * id before publishing and the receipt bridge decides whether to queue from this same answer,
+ * so the two cannot disagree about when an offline receipt carries a key.
+ */
+export function queueApiBase(): string | undefined {
+  return servedApiBase() ?? markerContent('axiom-offline-api');
 }
 
 /**
@@ -249,10 +269,18 @@ export async function loadServedRecord(name: string, principal?: string): Promis
   }
 }
 
-/** Submits values — and only values — and returns the server's answer. */
+/**
+ * Submits one intent's values and returns the server's answer.
+ *
+ * `clientId` is the idempotency key minted before the first attempt and shared with any offline
+ * receipt and queued retry of the same intent; `artifactVersion` names the document the values
+ * were evaluated under. The server owns the decision and the record.
+ */
 export async function submitServed(
   name: string,
   values: Readonly<Record<string, unknown>>,
+  clientId: string,
+  artifactVersion: number,
   principal?: string,
 ): Promise<SubmitOutcome> {
   try {
@@ -266,7 +294,7 @@ export async function submitServed(
     response = await fetch(apiPath(`/fixtures/${encodeURIComponent(name)}/submissions`), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ clientId, artifactVersion, values }),
       signal,
     });
   } catch {

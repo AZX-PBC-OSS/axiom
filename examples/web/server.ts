@@ -4,9 +4,9 @@
  * It is the only place the two halves of the trust boundary can be executed. The device is
  * untrusted (`[ACCESS-7.1.1]`): this process decides which values a principal may read, which
  * fields it may write, and what its report says. The client receives a projection with the
- * withheld values *absent* — not hidden by CSS — it submits values only, and every answer it
- * renders comes from this process. A client that sends its own report hash, gate verdict or
- * submission projection is ignored: none of those members is read.
+ * withheld values *absent*, not hidden by CSS, and it submits values with an artifact version and
+ * idempotency key, and every answer it renders comes from this process. A client that sends its
+ * own report hash, gate verdict or submission projection is ignored: none of those members is read.
  *
  * It serves the built `dist`, never a dev server, so what the browser runs is what was built.
  * Run it with `pnpm --dir examples/web run serve`; `pnpm e2e` starts it through Playwright.
@@ -1252,16 +1252,42 @@ function submittedValues(
   return { kind: 'values', values };
 }
 
-/** One record this process sealed, held only in memory. */
+/** Maximum number of sealed submissions retained in memory, evicting the oldest first. */
+const MAX_STORED_SUBMISSIONS = 256;
+
+/** The allow-list one client id must satisfy on both write routes and queue status reads. */
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
+
+function isClientId(value: unknown): value is string {
+  return typeof value === 'string' && CLIENT_ID_PATTERN.test(value);
+}
+
+/** Decodes one status-route segment; malformed escapes are invalid ids, not server failures. */
+function clientIdFromPath(segment: string | undefined): string | undefined {
+  if (segment === undefined) return undefined;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+}
+
+/** One sealed record's process-named facts, held only in memory. */
 interface StoredRecord {
   readonly id: string;
-  readonly fixture: string;
-  readonly principal: string;
   readonly submittedAt: string;
   readonly status: string;
   readonly reportHash: string;
   readonly behaviorHash: string;
+}
+
+/** One sealed submission in the shared bounded ledger, keyed by the device's client id. */
+interface SealedSubmission {
+  readonly principal: string;
+  readonly fixture: string;
+  readonly fingerprint: string;
   readonly report: string;
+  readonly record: StoredRecord;
 }
 
 /** The record facts a client may read without the report. */
@@ -1275,16 +1301,53 @@ interface PublicRecord {
   readonly behaviorHash: string;
 }
 
-function publicRecordOf(record: StoredRecord): PublicRecord {
+function publicRecordOf(sealed: SealedSubmission): PublicRecord {
   return {
-    id: record.id,
-    fixture: record.fixture,
-    principal: record.principal,
-    submittedAt: record.submittedAt,
-    status: record.status,
-    reportHash: record.reportHash,
-    behaviorHash: record.behaviorHash,
+    id: sealed.record.id,
+    fixture: sealed.fixture,
+    principal: sealed.principal,
+    submittedAt: sealed.record.submittedAt,
+    status: sealed.record.status,
+    reportHash: sealed.record.reportHash,
+    behaviorHash: sealed.record.behaviorHash,
   };
+}
+
+/** Inserts one sealed submission, evicting the oldest entry when the cap is reached. */
+function rememberSubmission(
+  ledger: Map<string, SealedSubmission>,
+  clientId: string,
+  sealed: SealedSubmission,
+): void {
+  if (ledger.size >= MAX_STORED_SUBMISSIONS) {
+    const oldest = ledger.keys().next().value;
+    if (oldest !== undefined) ledger.delete(oldest);
+  }
+  ledger.set(clientId, sealed);
+}
+
+/**
+ * The stable identity of one submission intent: fixture, artifact version and values with the
+ * declared signature field omitted, because a queued retry recaptures the signature the signer
+ * issues on every attempt.
+ */
+function submissionFingerprint(
+  fixture: ServedFixture,
+  artifactVersion: unknown,
+  values: Readonly<Record<string, unknown>>,
+): string {
+  const signatureFieldId = signatureFieldOf(fixture.artifact)?.fieldId;
+  const fingerprinted = Object.fromEntries(
+    Object.entries(values).filter(([fieldId]) => fieldId !== signatureFieldId),
+  );
+  const text = canonicalizeRestricted({
+    fixture: fixture.name,
+    // An absent version has no restricted-JSON form; null keeps the fingerprint total and the
+    // fresh-key version check still refuses the request.
+    artifactVersion: artifactVersion ?? null,
+    values: fingerprinted,
+  });
+  return sha256HexOfBytes(Buffer.from(text, 'utf8'));
 }
 
 /** The verdict and the two hashes a sealed report states, or the fallbacks it could not. */
@@ -1559,10 +1622,14 @@ export async function createServedServer(options: {
     captures.set(key, held);
   };
 
-  /** The records this process has sealed: memory only, and gone when the process stops. */
-  const records: StoredRecord[] = [];
-  /** Queue submissions by the device's client id: the idempotency ledger for a retried flush. */
-  const queueRecords = new Map<string, StoredRecord>();
+  /**
+   * The sealed submissions this process holds, keyed by the device's client id.
+   *
+   * One insertion-ordered map is the idempotency ledger, the records list, the record detail and
+   * the queue status at once: memory only, gone when the process stops, and bounded so it cannot
+   * grow without limit. The oldest entry is evicted first; refusals never enter it.
+   */
+  const ledger = new Map<string, SealedSubmission>();
   /**
    * Photo bytes for this process only; the wire carries the reference, never the file.
    *
@@ -1576,26 +1643,17 @@ export async function createServedServer(options: {
   >();
   let recordSequence = 0;
 
-  /** Seals one evaluated report into the record list, and names it this process's own id. */
-  const sealRecord = (
-    fixture: ServedFixture,
-    principal: Principal,
-    report: string,
-  ): StoredRecord => {
+  /** Seals one evaluated report into a record this process names, without storing it yet. */
+  const sealRecord = (report: string): StoredRecord => {
     recordSequence += 1;
     const facts = reportFactsOf(report);
-    const stored: StoredRecord = {
+    return {
       id: `rec_${String(recordSequence)}`,
-      fixture: fixture.name,
-      principal: principal.name,
       submittedAt: new Date().toISOString(),
       status: facts.status,
       reportHash: facts.reportHash,
       behaviorHash: facts.behaviorHash,
-      report,
     };
-    records.push(stored);
-    return stored;
   };
 
   /**
@@ -1656,6 +1714,102 @@ export async function createServedServer(options: {
   });
 
   /**
+   * Decides one submission posted to either write route.
+   *
+   * Both routes share this path so a retried intent sees one ledger and one set of conflicts,
+   * whatever route carried its first attempt. The body has already been read through restricted
+   * JSON; from here through the ledger insert there is no `await`, so the first request with a
+   * key inserts before yielding and a concurrent request with the same key replays that entry.
+   */
+  const handleSubmission = (
+    response: ServerResponse,
+    principal: Principal,
+    fixtureName: unknown,
+    body: Readonly<Record<string, unknown>>,
+  ): void => {
+    const clientId = body['clientId'];
+    if (!isClientId(clientId)) {
+      json(response, 400, { refused: { reason: 'invalid_client_id', by: 'server' } });
+      return;
+    }
+    const values = body['values'];
+    if (!isRecord(values)) {
+      json(response, 400, {
+        refused: { reason: 'invalid_body', detail: 'values must be an object', by: 'server' },
+      });
+      return;
+    }
+    const fixture = typeof fixtureName === 'string' ? fixtures.get(fixtureName) : undefined;
+    if (fixture === undefined) {
+      json(response, 404, { refused: { reason: 'unknown_fixture', by: 'server' } });
+      return;
+    }
+    const artifactVersion = body['artifactVersion'];
+    const fingerprint = submissionFingerprint(fixture, artifactVersion, values);
+    const held = ledger.get(clientId);
+    if (held !== undefined) {
+      if (held.principal !== principal.name) {
+        json(response, 409, { refused: { reason: 'client_id_conflict', by: 'server' } });
+        return;
+      }
+      if (held.fingerprint !== fingerprint) {
+        json(response, 409, { refused: { reason: 'client_id_payload_conflict', by: 'server' } });
+        return;
+      }
+      json(response, 200, {
+        report: held.report,
+        by: 'server',
+        record: publicRecordOf(held),
+        duplicate: true,
+      });
+      return;
+    }
+    if (
+      typeof artifactVersion !== 'number' ||
+      !Number.isInteger(artifactVersion) ||
+      artifactVersion !== fixture.artifact.schemaVersion
+    ) {
+      json(response, 409, {
+        refused: {
+          reason: 'artifact_version_mismatch',
+          expected: fixture.artifact.schemaVersion,
+          offered: typeof artifactVersion === 'number' ? artifactVersion : 'absent',
+          by: 'server',
+        },
+      });
+      return;
+    }
+    const heldValues = currentValues(fixture, principal);
+    const decision = decideSubmission(
+      fixture,
+      principal,
+      heldValues,
+      { values },
+      signaturesFor(fixture, principal, heldValues),
+      'store',
+    );
+    if (decision.kind === 'refused') {
+      json(response, decision.status, decision.body);
+      return;
+    }
+    const stored = sealRecord(decision.report);
+    const sealed: SealedSubmission = {
+      principal: principal.name,
+      fixture: fixture.name,
+      fingerprint,
+      report: decision.report,
+      record: stored,
+    };
+    rememberSubmission(ledger, clientId, sealed);
+    json(response, 200, {
+      report: decision.report,
+      by: 'server',
+      record: publicRecordOf(sealed),
+      duplicate: false,
+    });
+  };
+
+  /**
    * Whether these bytes are reachable for this principal.
    *
    * The uploader may see its own capture before the record that references it exists. Everyone
@@ -1683,6 +1837,10 @@ export async function createServedServer(options: {
   const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = new URL(request.url ?? '/', 'http://served');
     const segments = url.pathname.split('/').filter((segment) => segment !== '');
+    // URL pathname parsing normalizes `.` and `..`, both valid opaque client ids. Queue routing
+    // reads the raw request target so those ids reach the same validator instead of disappearing.
+    const queuePath = request.url?.split('?', 1)[0] ?? '/';
+    const queueSegments = queuePath.split('/').filter((segment) => segment !== '');
 
     if (url.pathname === '/api/fixtures' && request.method === 'GET') {
       json(response, 200, { fixtures: [...fixtures.keys()] });
@@ -1852,12 +2010,14 @@ export async function createServedServer(options: {
     if (url.pathname === '/api/records' && request.method === 'GET') {
       const principal = principalOf(request);
       const fixture = url.searchParams.get('fixture');
-      const visible = records.filter(
-        (record) =>
-          record.principal === principal.name && (fixture === null || record.fixture === fixture),
-      );
+      const visible = [...ledger.values()]
+        .reverse()
+        .filter(
+          (sealed) =>
+            sealed.principal === principal.name && (fixture === null || sealed.fixture === fixture),
+        );
       // Newest first: the record view opens on the submission the user just made.
-      json(response, 200, { records: [...visible].reverse().map(publicRecordOf) });
+      json(response, 200, { records: visible.map(publicRecordOf) });
       return;
     }
     if (segments[0] === 'api' && segments[1] === 'records' && segments[2] !== undefined) {
@@ -1866,29 +2026,35 @@ export async function createServedServer(options: {
         return;
       }
       const principal = principalOf(request);
-      const record = records.find((entry) => entry.id === segments[2]);
+      const entry = [...ledger.values()].find(
+        (sealed) => sealed.record.id === segments[2] && sealed.principal === principal.name,
+      );
       // A record belongs to the principal that submitted it. Another principal's id is answered
       // as one this process does not hold, rather than as a report it may read.
-      if (record === undefined || record.principal !== principal.name) {
+      if (entry === undefined) {
         json(response, 404, { error: 'no such record' });
         return;
       }
-      json(response, 200, { record: { ...publicRecordOf(record), report: record.report } });
+      json(response, 200, { record: { ...publicRecordOf(entry), report: entry.report } });
       return;
     }
-    if (segments[0] === 'api' && segments[1] === 'queue' && segments[2] === 'submissions') {
+    if (
+      queueSegments[0] === 'api' &&
+      queueSegments[1] === 'queue' &&
+      queueSegments[2] === 'submissions'
+    ) {
       if (request.method !== 'POST' && request.method !== 'GET') {
         json(response, 405, { error: 'method not allowed' });
         return;
       }
       const principal = principalOf(request);
       if (request.method === 'GET') {
-        const clientId = segments[3];
-        if (clientId === undefined) {
-          json(response, 400, { error: 'a client id is required' });
+        const clientId = clientIdFromPath(queueSegments[3]);
+        if (!isClientId(clientId)) {
+          json(response, 400, { refused: { reason: 'invalid_client_id', by: 'server' } });
           return;
         }
-        const held = queueRecords.get(clientId);
+        const held = ledger.get(clientId);
         json(response, 200, {
           clientId,
           // A client id belongs to the principal that minted it; another principal's id is
@@ -1898,7 +2064,7 @@ export async function createServedServer(options: {
         });
         return;
       }
-      if (segments[3] !== undefined) {
+      if (queueSegments[3] !== undefined) {
         json(response, 404, { error: 'no such queue endpoint' });
         return;
       }
@@ -1909,89 +2075,27 @@ export async function createServedServer(options: {
         });
         return;
       }
-      const clientId = parsed.body['clientId'];
-      const fixtureName = parsed.body['fixture'];
-      const artifactVersion = parsed.body['artifactVersion'];
-      const values = parsed.body['values'];
-      if (typeof clientId !== 'string' || clientId === '' || clientId.length > 200) {
-        json(response, 400, {
-          refused: { reason: 'invalid_client_id', by: 'server' },
-        });
-        return;
-      }
-      // The client id is the idempotency key. A replayed attempt that already sealed a record
-      // answers with that same record and writes nothing; that is what makes a lost response
-      // safe to retry rather than a second record.
-      const held = queueRecords.get(clientId);
-      if (held !== undefined) {
-        if (held.principal !== principal.name) {
-          json(response, 409, {
-            refused: { reason: 'client_id_conflict', by: 'server' },
-          });
-          return;
-        }
-        json(response, 200, {
-          report: held.report,
-          by: 'server',
-          record: publicRecordOf(held),
-          duplicate: true,
-        });
-        return;
-      }
-      if (typeof fixtureName !== 'string' || !fixtures.has(fixtureName)) {
-        json(response, 404, {
-          refused: { reason: 'unknown_fixture', by: 'server' },
-        });
-        return;
-      }
-      const fixture = fixtureOf(fixtureName);
-      if (
-        typeof artifactVersion !== 'number' ||
-        !Number.isInteger(artifactVersion) ||
-        artifactVersion !== fixture.artifact.schemaVersion
-      ) {
-        json(response, 409, {
-          refused: {
-            reason: 'artifact_version_mismatch',
-            expected: fixture.artifact.schemaVersion,
-            offered: typeof artifactVersion === 'number' ? artifactVersion : 'absent',
-            by: 'server',
-          },
-        });
-        return;
-      }
-      if (!isRecord(values)) {
-        json(response, 400, {
-          refused: { reason: 'invalid_body', detail: 'values must be an object', by: 'server' },
-        });
-        return;
-      }
-      const decision = decideSubmission(
-        fixture,
-        principal,
-        currentValues(fixture, principal),
-        { values },
-        signaturesFor(fixture, principal, currentValues(fixture, principal)),
-        'store',
-      );
-      if (decision.kind === 'refused') {
-        json(response, decision.status, decision.body);
-        return;
-      }
-      const stored = sealRecord(fixture, principal, decision.report);
-      queueRecords.set(clientId, stored);
-      json(response, 200, {
-        report: decision.report,
-        by: 'server',
-        record: publicRecordOf(stored),
-        duplicate: false,
-      });
+      handleSubmission(response, principal, parsed.body['fixture'], parsed.body);
       return;
     }
     if (segments[0] === 'api' && segments[1] === 'fixtures' && segments[2] !== undefined) {
-      const fixture = fixtureOf(segments[2]);
+      const fixtureName = segments[2];
       const principal = principalOf(request);
       const action = segments[3] ?? '';
+
+      if (action === 'submissions' && request.method === 'POST') {
+        const parsed = await readJsonBody(request);
+        if (parsed.kind === 'refused') {
+          json(response, 400, {
+            refused: { reason: 'invalid_body', detail: parsed.detail, by: 'server' },
+          });
+          return;
+        }
+        handleSubmission(response, principal, fixtureName, parsed.body);
+        return;
+      }
+
+      const fixture = fixtureOf(fixtureName);
 
       if (action === '' && request.method === 'GET') {
         const { values, redacted, withheld } = readableValues(
@@ -2061,35 +2165,6 @@ export async function createServedServer(options: {
           return;
         }
         json(response, 200, { report: decision.report, by: 'server' });
-        return;
-      }
-
-      if (action === 'submissions' && request.method === 'POST') {
-        const parsed = await readJsonBody(request);
-        if (parsed.kind === 'refused') {
-          json(response, 400, {
-            refused: { reason: 'invalid_body', detail: parsed.detail, by: 'server' },
-          });
-          return;
-        }
-        const decision = decideSubmission(
-          fixture,
-          principal,
-          currentValues(fixture, principal),
-          parsed.body,
-          signaturesFor(fixture, principal, currentValues(fixture, principal)),
-          'store',
-        );
-        if (decision.kind === 'refused') {
-          json(response, decision.status, decision.body);
-          return;
-        }
-        const stored = sealRecord(fixture, principal, decision.report);
-        json(response, 200, {
-          report: decision.report,
-          by: 'server',
-          record: publicRecordOf(stored),
-        });
         return;
       }
 

@@ -1353,7 +1353,7 @@ describe('SubmitPanel in-flight submission signature gating', () => {
           fixture={fixture}
           record={record}
           offlineMode="none"
-          online
+          queueable
           principal="default"
           locale="en"
           width="measure"
@@ -1473,7 +1473,11 @@ describe('SubmitPanel in-flight submission signature gating', () => {
           document.querySelector('[data-receipt] [data-report-origin="server"]'),
         ).not.toBeNull();
       });
-      expect(postedBody).toEqual({ values: {} });
+      expect(postedBody).toEqual({
+        clientId: expect.any(String),
+        artifactVersion: expect.any(Number),
+        values: {},
+      });
       expect(mediaRequests).toBe(0);
       expect(signatureRequests).toBe(0);
       expect(screen.queryByText(/Signed/)).toBeNull();

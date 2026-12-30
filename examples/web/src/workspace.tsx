@@ -99,6 +99,7 @@ import type { Theme } from './theme';
 import {
   loadPrincipals,
   loadServedRecord,
+  queueApiBase,
   servedApiBase,
   servedOptionLoader,
   submitServed,
@@ -121,7 +122,7 @@ import {
 } from './panels';
 import { TAB_LABELS, TAB_ORDER } from './view-types';
 import type { OfflineReceiptMode, SessionFacts, ShownReport, TabId } from './view-types';
-import { forgetOfflineSubmission, rememberOfflineSubmission } from './offline/receipt';
+import { forgetOfflineSubmission, newClientId, rememberOfflineSubmission } from './offline/receipt';
 
 /**
  * One fixture, opened as a workspace: the form plus the artifact, the rules, the decision, the
@@ -419,6 +420,7 @@ function ReadyWorkspace({
 }): ReactElement {
   const artifact = fixture.artifact;
   const online = servedApiBase() !== undefined;
+  const queueable = queueApiBase() !== undefined;
   const [tab, setTab] = useState<TabId>(initialTab);
   const [principal, setPrincipal] = useState(principalFromLocation() ?? principalProp ?? 'default');
   const [offlineMode, setOfflineMode] = useState<OfflineMode>('none');
@@ -712,7 +714,7 @@ function ReadyWorkspace({
                       successor={successor}
                       record={record}
                       offlineMode={offlineMode}
-                      online={online}
+                      queueable={queueable}
                       principal={principal}
                       locale={locale}
                       width={width}
@@ -1000,6 +1002,7 @@ function shownReportOf(
   record?: RecordSummary,
   offlineMode?: OfflineReceiptMode,
   draftPersisted?: boolean,
+  clientId?: string,
 ): ShownReport {
   const view = readReportView(text);
   const digest = view?.reportHash ?? sha256Hex(text);
@@ -1007,6 +1010,7 @@ function shownReportOf(
     origin,
     ...(offlineMode === undefined ? {} : { offlineMode }),
     ...(draftPersisted === undefined ? {} : { draftPersisted }),
+    ...(clientId === undefined ? {} : { clientId }),
     text,
     recordedAt: record?.submittedAt ?? new Date().toISOString(),
     recordId: record?.id ?? digest.slice(0, 8),
@@ -1276,7 +1280,7 @@ function FormPanel({
   successor,
   record,
   offlineMode,
-  online,
+  queueable,
   principal,
   locale,
   width,
@@ -1293,7 +1297,7 @@ function FormPanel({
   readonly successor: AdmittedFixture | undefined;
   readonly record: ServedRecord | undefined;
   readonly offlineMode: OfflineMode;
-  readonly online: boolean;
+  readonly queueable: boolean;
   readonly principal: string;
   readonly locale: string | undefined;
   readonly width: FormWidth;
@@ -1312,7 +1316,7 @@ function FormPanel({
         fixture={fixture}
         record={record}
         offlineMode={offlineMode}
-        online={online}
+        queueable={queueable}
         principal={principal}
         locale={locale}
         width={width}
@@ -1494,9 +1498,13 @@ type SubmissionPhase = 'editing' | 'submitting' | 'sealed';
 function SubmissionPhaseSync({
   submitted,
   submissionPhaseRef,
+  autosaveTimer,
+  resumeAutosave,
 }: {
   readonly submitted: boolean;
   readonly submissionPhaseRef: RefObject<SubmissionPhase>;
+  readonly autosaveTimer: RefObject<number | undefined>;
+  readonly resumeAutosave: () => void;
 }): null {
   const summary = useFormState();
   useLayoutEffect(() => {
@@ -1506,10 +1514,15 @@ function SubmissionPhaseSync({
     if (submitted) return;
     if (summary.isSubmitting) {
       submissionPhaseRef.current = 'submitting';
-    } else if (submissionPhaseRef.current === 'submitting') {
+      return;
+    }
+    if (submissionPhaseRef.current === 'submitting') {
       submissionPhaseRef.current = 'editing';
     }
-  }, [summary.isSubmitting, submitted, submissionPhaseRef]);
+    // This panel owns the timer after a remount, so it also owns the write deferred by the
+    // submitting phase. A sealed receipt returns above and never admits that write.
+    if (autosaveTimer.current !== undefined) resumeAutosave();
+  }, [summary.isSubmitting, submitted, submissionPhaseRef, autosaveTimer, resumeAutosave]);
   return null;
 }
 
@@ -1519,7 +1532,7 @@ export function SubmitPanel({
   fixture,
   record,
   offlineMode,
-  online,
+  queueable,
   principal,
   locale,
   width,
@@ -1533,7 +1546,7 @@ export function SubmitPanel({
   readonly fixture: AdmittedFixture;
   readonly record: ServedRecord | undefined;
   readonly offlineMode: OfflineMode;
-  readonly online: boolean;
+  readonly queueable: boolean;
   readonly principal: string;
   readonly locale: string | undefined;
   readonly width: FormWidth;
@@ -1602,7 +1615,10 @@ export function SubmitPanel({
     effectiveReport !== undefined ? readReportView(effectiveReport.text) : undefined;
   useEffect(
     () => () => {
-      if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
+      if (saveTimer.current !== undefined) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = undefined;
+      }
     },
     [],
   );
@@ -1633,23 +1649,29 @@ export function SubmitPanel({
   const [autosaveBaseline] = useState(() => draftSignature(savedDraftOf(form, fixture)));
   const autosaved = useRef(autosaveBaseline);
   /** Stores one draft and records the baseline only when storage accepted it. */
-  const persist = (draft: SavedDraft): boolean => {
-    const kept = onSave(draft);
-    if (kept) autosaved.current = draftSignature(draft);
-    return kept;
-  };
-  const scheduleAutosave = (): void => {
+  const persist = useCallback(
+    (draft: SavedDraft): boolean => {
+      const kept = onSave(draft);
+      if (kept) autosaved.current = draftSignature(draft);
+      return kept;
+    },
+    [onSave],
+  );
+  const scheduleAutosave = useCallback((): void => {
     // A sealed record is finished: nothing typed afterwards is a draft of it.
     if (submitted) return;
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
+      // The event that scheduled this timer may precede a submit, a remount, or the receipt's
+      // synchronous seal. Re-read the phase so none of those admits a late draft overwrite.
+      if (submissionPhase.current !== 'editing') return;
       const draft = savedDraftOf(form, fixture);
       if (draftSignature(draft) === autosaved.current) return;
       // The explicit Save button and the autosave share one path, so a refused write paints the
       // same note in both places and the next successful write takes it away.
       persist(draft);
     }, 0);
-  };
+  }, [submitted, form, fixture, persist]);
   // The capture checkpoints read the same synchronous phase the submission guard writes: a
   // signature is admitted while the record is being edited and refused the moment it is not.
   const canSign = useCallback(() => submissionPhase.current === 'editing', []);
@@ -1712,7 +1734,7 @@ export function SubmitPanel({
               const mode: OfflineReceiptMode | undefined =
                 offlineMode === 'simulated'
                   ? 'simulated'
-                  : online
+                  : queueable
                     ? readQueueUnavailable()
                       ? 'local-only'
                       : 'queued'
@@ -1720,12 +1742,14 @@ export function SubmitPanel({
               if (outcome.kind === 'text') {
                 const draft = savedDraftOf(form, fixture);
                 const draftPersisted = mode === 'queued' ? writeDraft(fixture.name, draft) : true;
+                const clientId = mode === 'queued' ? newClientId() : undefined;
                 const shown = shownReportOf(
                   'offline',
                   outcome.text,
                   undefined,
                   mode,
                   draftPersisted,
+                  clientId,
                 );
                 const receiptId = readReportView(shown.text)?.reportHash ?? sha256Hex(shown.text);
                 rememberOfflineSubmission(fixture.name, receiptId, {
@@ -1739,7 +1763,19 @@ export function SubmitPanel({
               }
               return;
             }
-            const answer = await submitServed(fixture.name, values, principal);
+            // The full snapshot is captured before the request leaves: it includes readable
+            // read-only values and every row identity, so a local seal and its receipt agree even
+            // if the form moves while the transport is in flight. The exported `values` stay
+            // writable-only for the wire body and the queued record.
+            const submittedDraft = savedDraftOf(form, fixture);
+            const clientId = newClientId();
+            const answer = await submitServed(
+              fixture.name,
+              values,
+              clientId,
+              fixture.artifact.schemaVersion,
+              principal,
+            );
             if (answer.kind === 'accepted') {
               publish(shownReportOf('server', answer.report, answer.record));
               clearDraft(fixture.name);
@@ -1748,11 +1784,18 @@ export function SubmitPanel({
             } else {
               // The record is served, but the network did not carry the submission (or the
               // server could not answer). Seal the same record on this device and queue it when
-              // browser queueing is available. Remember the exported values in memory too so a
-              // refused draft write never causes the queue to substitute the fixture seed.
-              const draft = savedDraftOf(form, fixture);
-              const draftPersisted = writeDraft(fixture.name, draft);
-              const offline = offlineReportOf(fixture, draft.values);
+              // browser queueing is available, using the submit-start snapshot and the same
+              // idempotency key so a retry cannot seal a second record. Remember the writable
+              // values in memory too so a refused draft write never causes the queue to
+              // substitute the fixture seed.
+              // An edit admitted while the request was in flight may already have an autosave
+              // queued. It must not replace the submitted snapshot persisted for this receipt.
+              if (saveTimer.current !== undefined) {
+                window.clearTimeout(saveTimer.current);
+                saveTimer.current = undefined;
+              }
+              const draftPersisted = writeDraft(fixture.name, submittedDraft);
+              const offline = offlineReportOf(fixture, submittedDraft.values);
               if (offline.kind === 'text') {
                 const mode: OfflineReceiptMode = readQueueUnavailable() ? 'local-only' : 'queued';
                 const shown = shownReportOf(
@@ -1761,12 +1804,13 @@ export function SubmitPanel({
                   undefined,
                   mode,
                   draftPersisted,
+                  mode === 'queued' ? clientId : undefined,
                 );
                 const receiptId = readReportView(shown.text)?.reportHash ?? sha256Hex(shown.text);
                 rememberOfflineSubmission(fixture.name, receiptId, {
                   schemaId: fixture.artifact.schemaId,
                   schemaVersion: fixture.artifact.schemaVersion,
-                  values: draft.values,
+                  values,
                 });
                 publish(shown);
               } else {
@@ -1789,7 +1833,12 @@ export function SubmitPanel({
           });
       }}
     >
-      <SubmissionPhaseSync submitted={submitted} submissionPhaseRef={submissionPhase} />
+      <SubmissionPhaseSync
+        submitted={submitted}
+        submissionPhaseRef={submissionPhase}
+        autosaveTimer={saveTimer}
+        resumeAutosave={scheduleAutosave}
+      />
       <HostActionsContext.Provider value={actions}>
         {/* A sealed record is finished: the receipt owns the page, and the form below it is
             inert so a stray click cannot edit a record the server has already closed. */}
@@ -1945,6 +1994,7 @@ function Receipt({
       className="receipt"
       data-receipt=""
       data-receipt-principal={report.principal ?? principal}
+      {...(report.clientId === undefined ? {} : { 'data-receipt-client-id': report.clientId })}
       {...(report.draftPersisted === false ? { 'data-draft-persisted': 'false' } : {})}
       {...(report.offlineMode === undefined ? {} : { 'data-offline-mode': report.offlineMode })}
       aria-labelledby="receipt-title"
