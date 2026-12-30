@@ -25,6 +25,7 @@ import type {
   CompiledField,
   CompiledSchema,
   EvaluationEnv,
+  FieldRef,
   SchemaCatalogue,
   Upcasters,
   WireValue,
@@ -61,7 +62,16 @@ import { useCaptureHost } from './capture-host';
 import { isMediaRecord, mediaUrlOf } from './media-store';
 import type { FormWidth } from './app-bar';
 import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   clearDraft,
   clearReceipt,
@@ -86,7 +96,7 @@ import {
   visitFields,
   withPreviewLayout,
 } from './form-support';
-import type { EvaluationBase } from './form-support';
+import type { EvaluationBase, SavedSnapshot } from './form-support';
 import { CapabilitiesPanel } from './capabilities';
 import { chromeFor, formatInstantValue, hostCopyWithDisplay, submitFailureCopy } from './host-copy';
 import type { SubmitFailure } from './host-copy';
@@ -673,97 +683,106 @@ function ReadyWorkspace({
         onWriteProposed={stage.onWriteProposed}
         showErrors="touched"
       >
-        <main
-          className="workspace"
-          id="main-content"
-          tabIndex={-1}
-          data-offline={offline}
-          data-fixture={fixture.name}
-          data-width={width}
+        <SubmissionLifecycleScope
+          fixture={fixture}
+          onSave={onSave}
+          submitted={report !== undefined}
         >
-          <header className="workspace__header">
-            <p className="eyebrow">
-              {chrome.fixture} <code>{fixture.name}</code>
-            </p>
-            <div className="workspace__title-row">
-              <WorkspaceHeading artifact={artifact} locale={locale} fallback={showcase.title} />
-              {/* A sealed record is no longer "Ready": the receipt states the outcome, and a
+          <main
+            className="workspace"
+            id="main-content"
+            tabIndex={-1}
+            data-offline={offline}
+            data-fixture={fixture.name}
+            data-width={width}
+          >
+            <header className="workspace__header">
+              <p className="eyebrow">
+                {chrome.fixture} <code>{fixture.name}</code>
+              </p>
+              <div className="workspace__title-row">
+                <WorkspaceHeading artifact={artifact} locale={locale} fallback={showcase.title} />
+                {/* A sealed record is no longer "Ready": the receipt states the outcome, and a
                   readiness chip beside the title would contradict it. */}
-              {report === undefined ? <FormStatus fixture={fixture} locale={locale} /> : null}
-            </div>
-            <p className="lede">{showcase.summary}</p>
-            {/* On a phone the draft notice belongs after the form, not between the reader and
-                the first question. It is the same sentence, rendered once. */}
-            {phone ? null : <DraftNotice chrome={chrome} stored={stored} />}
-            {tab === 'form' && !wide ? <WorkspaceIssues fixture={fixture} locale={locale} /> : null}
-          </header>
-          <TabList active={tab} onSelect={selectTab} chrome={chrome} locale={locale} />
-          <div className="workspace__body">
-            <section className="workspace__main" aria-label={chrome.settings}>
-              <div
-                role="tabpanel"
-                id={`panel-${tab}`}
-                aria-labelledby={`tab-${tab}`}
-                className="tab-panel"
-              >
-                {tab === 'form' ? (
-                  <LocaleShell locale={locale}>
-                    <FormPanel
-                      stage={stage}
-                      fixture={fixture}
-                      successor={successor}
-                      record={record}
-                      offlineMode={offlineMode}
-                      queueable={queueable}
-                      principal={principal}
-                      locale={locale}
-                      width={width}
-                      stored={stored}
-                      onSave={onSave}
-                      env={env}
-                      context={context}
-                      report={report}
-                      onReport={showReport}
-                      onStartAnother={startAnother}
-                    />
-                  </LocaleShell>
-                ) : null}
-                {tab === 'capabilities' ? <CapabilitiesPanel locale={locale} /> : null}
-                {tab === 'schema' ? <SchemaPanel facts={facts} /> : null}
-                {tab === 'rules' ? (
-                  <>
-                    <RulesPanel facts={facts} />
-                    {branchDemo === undefined ? null : (
-                      <BranchTryIt fixture={fixture} locale={locale} demo={branchDemo} />
-                    )}
-                  </>
-                ) : null}
-                {tab === 'validation' ? <ValidationPanel facts={facts} /> : null}
-                {tab === 'report' ? (
-                  <ReportPanel facts={facts} sessionReport={report} selected={selected} />
-                ) : null}
-                {tab === 'access' ? (
-                  <AccessPanel key={principal} facts={facts} principals={principals} />
-                ) : null}
-                {tab === 'builder' ? <BuilderPanel facts={facts} /> : null}
-                {tab === 'records' ? (
-                  <RecordsPanel
-                    key={principal}
-                    facts={facts}
-                    onOpen={(detail) => {
-                      setSelected(detail);
-                      selectTab('report');
-                    }}
-                  />
-                ) : null}
+                {report === undefined ? <FormStatus fixture={fixture} locale={locale} /> : null}
               </div>
-              {phone ? <DraftNotice chrome={chrome} stored={stored} /> : null}
-            </section>
-            {tab === 'form' ? <ContextRail fixture={fixture} locale={locale} wide={wide} /> : null}
-          </div>
-          {tab === 'form' ? <IssuesButton fixture={fixture} locale={locale} /> : null}
-        </main>
-        <AppFooter />
+              <p className="lede">{showcase.summary}</p>
+              {/* On a phone the draft notice belongs after the form, not between the reader and
+                the first question. It is the same sentence, rendered once. */}
+              {phone ? null : <DraftNotice chrome={chrome} stored={stored} />}
+              {tab === 'form' && !wide ? (
+                <WorkspaceIssues fixture={fixture} locale={locale} />
+              ) : null}
+            </header>
+            <TabList active={tab} onSelect={selectTab} chrome={chrome} locale={locale} />
+            <div className="workspace__body">
+              <section className="workspace__main" aria-label={chrome.settings}>
+                <div
+                  role="tabpanel"
+                  id={`panel-${tab}`}
+                  aria-labelledby={`tab-${tab}`}
+                  className="tab-panel"
+                >
+                  {tab === 'form' ? (
+                    <LocaleShell locale={locale}>
+                      <FormPanel
+                        stage={stage}
+                        fixture={fixture}
+                        successor={successor}
+                        record={record}
+                        offlineMode={offlineMode}
+                        queueable={queueable}
+                        principal={principal}
+                        locale={locale}
+                        width={width}
+                        stored={stored}
+                        env={env}
+                        context={context}
+                        report={report}
+                        onReport={showReport}
+                        onStartAnother={startAnother}
+                      />
+                    </LocaleShell>
+                  ) : null}
+                  {tab === 'capabilities' ? <CapabilitiesPanel locale={locale} /> : null}
+                  {tab === 'schema' ? <SchemaPanel facts={facts} /> : null}
+                  {tab === 'rules' ? (
+                    <>
+                      <RulesPanel facts={facts} />
+                      {branchDemo === undefined ? null : (
+                        <BranchTryIt fixture={fixture} locale={locale} demo={branchDemo} />
+                      )}
+                    </>
+                  ) : null}
+                  {tab === 'validation' ? <ValidationPanel facts={facts} /> : null}
+                  {tab === 'report' ? (
+                    <ReportPanel facts={facts} sessionReport={report} selected={selected} />
+                  ) : null}
+                  {tab === 'access' ? (
+                    <AccessPanel key={principal} facts={facts} principals={principals} />
+                  ) : null}
+                  {tab === 'builder' ? <BuilderPanel facts={facts} /> : null}
+                  {tab === 'records' ? (
+                    <RecordsPanel
+                      key={principal}
+                      facts={facts}
+                      onOpen={(detail) => {
+                        setSelected(detail);
+                        selectTab('report');
+                      }}
+                    />
+                  ) : null}
+                </div>
+                {phone ? <DraftNotice chrome={chrome} stored={stored} /> : null}
+              </section>
+              {tab === 'form' ? (
+                <ContextRail fixture={fixture} locale={locale} wide={wide} />
+              ) : null}
+            </div>
+            {tab === 'form' ? <IssuesButton fixture={fixture} locale={locale} /> : null}
+          </main>
+          <AppFooter />
+        </SubmissionLifecycleScope>
       </FormProvider>
     </FormCopyContext.Provider>
   );
@@ -1285,7 +1304,6 @@ function FormPanel({
   locale,
   width,
   stored,
-  onSave,
   env,
   context,
   report,
@@ -1302,7 +1320,6 @@ function FormPanel({
   readonly locale: string | undefined;
   readonly width: FormWidth;
   readonly stored: DraftState | undefined;
-  readonly onSave: (draft: SavedDraft) => boolean;
   readonly env: EvaluationEnv;
   readonly context: Readonly<Record<string, unknown>>;
   readonly report: ShownReport | undefined;
@@ -1311,7 +1328,7 @@ function FormPanel({
 }): ReactElement {
   return (
     <>
-      <SubmitPanel
+      <SubmitPanelBody
         stage={stage}
         fixture={fixture}
         record={record}
@@ -1320,7 +1337,6 @@ function FormPanel({
         principal={principal}
         locale={locale}
         width={width}
-        onSave={onSave}
         report={report}
         onReport={onReport}
         onStartAnother={onStartAnother}
@@ -1336,7 +1352,7 @@ function FormPanel({
             context={context}
           />
         )}
-      </SubmitPanel>
+      </SubmitPanelBody>
     </>
   );
 }
@@ -1526,22 +1542,158 @@ function SubmissionPhaseSync({
   return null;
 }
 
-/** The form body, the submit action and the receipt it produces. */
-export function SubmitPanel({
-  stage,
+/** The submission lifecycle owned above the Form/Schema tab remount boundary. */
+interface SubmissionLifecycleState {
+  readonly submissionError: SubmitFailure | undefined;
+  readonly setSubmissionError: (error: SubmitFailure | undefined) => void;
+  readonly submissionPhase: RefObject<SubmissionPhase>;
+  readonly isEditingSubmission: () => boolean;
+  readonly isLifecycleActive: () => boolean;
+  readonly beginSubmission: () => void;
+  readonly sealSubmission: () => void;
+  readonly settleSubmission: () => void;
+  readonly saveTimer: RefObject<number | undefined>;
+  readonly scheduleAutosave: () => void;
+  readonly cancelAutosave: () => void;
+  readonly persist: (draft: SavedDraft) => boolean;
+}
+
+const SubmissionLifecycleContext = createContext<SubmissionLifecycleState | undefined>(undefined);
+
+function useSubmissionLifecycle({
   fixture,
-  record,
-  offlineMode,
-  queueable,
-  principal,
-  locale,
-  width,
   onSave,
-  report,
-  onReport,
-  onStartAnother,
+  submitted,
+}: {
+  readonly fixture: AdmittedFixture;
+  readonly onSave: (draft: SavedDraft) => boolean;
+  readonly submitted: boolean;
+}): SubmissionLifecycleState {
+  const form = useForm();
+  const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
+  const submissionPhase = useRef<SubmissionPhase>(submitted ? 'sealed' : 'editing');
+  useLayoutEffect(() => {
+    // publish seals synchronously; this keeps the ref honest for every other route into and out
+    // of the receipt (reopening one, or starting another record).
+    if (submitted) {
+      submissionPhase.current = 'sealed';
+    } else if (submissionPhase.current === 'sealed') {
+      submissionPhase.current = 'editing';
+    }
+  }, [submitted]);
+  const isEditingSubmission = useCallback((): boolean => submissionPhase.current === 'editing', []);
+  const active = useRef(true);
+  const isLifecycleActive = useCallback((): boolean => active.current, []);
+  const beginSubmission = useCallback((): void => {
+    submissionPhase.current = 'submitting';
+  }, []);
+  const sealSubmission = useCallback((): void => {
+    submissionPhase.current = 'sealed';
+  }, []);
+  const settleSubmission = useCallback((): void => {
+    if (submissionPhase.current === 'submitting') submissionPhase.current = 'editing';
+  }, []);
+  const saveTimer = useRef<number | undefined>(undefined);
+  /**
+   * The committed record this page last persisted, so a repaint is not mistaken for an edit.
+   *
+   * The DOM events that drive autosave fire for every control interaction, including one the
+   * session staged for confirmation: a selection of an unavailable option commits nothing, and
+   * a draft written on that event would claim a change the record never took. The signature is
+   * read from committed state, so the write happens exactly when that state moved.
+   */
+  const [autosaveBaseline] = useState(() => draftSignature(savedDraftOf(form, fixture)));
+  const autosaved = useRef(autosaveBaseline);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      if (saveTimer.current !== undefined) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = undefined;
+      }
+    };
+  }, []);
+  /** Stores one draft and records the baseline only when storage accepted it. */
+  const persist = useCallback(
+    (draft: SavedDraft): boolean => {
+      const kept = onSave(draft);
+      if (kept) autosaved.current = draftSignature(draft);
+      return kept;
+    },
+    [onSave],
+  );
+  const cancelAutosave = useCallback((): void => {
+    if (saveTimer.current !== undefined) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = undefined;
+    }
+  }, []);
+  const scheduleAutosave = useCallback((): void => {
+    // A sealed record is finished: nothing typed afterwards is a draft of it.
+    if (submitted) return;
+    if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      // The event that scheduled this timer may precede a submit, a tab switch, or the
+      // receipt's synchronous seal. Re-read the phase so none of those admits a late write.
+      if (submissionPhase.current !== 'editing') return;
+      const draft = savedDraftOf(form, fixture);
+      if (draftSignature(draft) === autosaved.current) return;
+      // The explicit Save button and the autosave share one path, so a refused write paints the
+      // same note in both places and the next successful write takes it away.
+      persist(draft);
+    }, 0);
+  }, [submitted, form, fixture, persist]);
+  return {
+    submissionError,
+    setSubmissionError,
+    submissionPhase,
+    isEditingSubmission,
+    isLifecycleActive,
+    beginSubmission,
+    sealSubmission,
+    settleSubmission,
+    saveTimer,
+    scheduleAutosave,
+    cancelAutosave,
+    persist,
+  };
+}
+
+function SubmissionLifecycleScope({
+  fixture,
+  onSave,
+  submitted,
   children,
 }: {
+  readonly fixture: AdmittedFixture;
+  readonly onSave: (draft: SavedDraft) => boolean;
+  readonly submitted: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  const lifecycle = useSubmissionLifecycle({ fixture, onSave, submitted });
+  return (
+    <SubmissionLifecycleContext.Provider value={lifecycle}>
+      <SubmissionPhaseSync
+        submitted={submitted}
+        submissionPhaseRef={lifecycle.submissionPhase}
+        autosaveTimer={lifecycle.saveTimer}
+        resumeAutosave={lifecycle.scheduleAutosave}
+      />
+      {children}
+    </SubmissionLifecycleContext.Provider>
+  );
+}
+
+function useSubmissionLifecycleState(): SubmissionLifecycleState {
+  const lifecycle = useContext(SubmissionLifecycleContext);
+  if (lifecycle === undefined) {
+    throw new Error('SubmitPanel requires a submission lifecycle scope');
+  }
+  return lifecycle;
+}
+
+interface SubmitPanelBodyProps {
   readonly stage: ConfirmationStage;
   readonly fixture: AdmittedFixture;
   readonly record: ServedRecord | undefined;
@@ -1550,12 +1702,43 @@ export function SubmitPanel({
   readonly principal: string;
   readonly locale: string | undefined;
   readonly width: FormWidth;
-  readonly onSave: (draft: SavedDraft) => boolean;
   readonly report: ShownReport | undefined;
   readonly onReport: (report: ShownReport | undefined, receiptId?: string) => void;
   readonly onStartAnother: () => void;
   readonly children?: ReactNode;
-}): ReactElement {
+}
+
+interface SubmitPanelProps extends SubmitPanelBodyProps {
+  readonly onSave: (draft: SavedDraft) => boolean;
+}
+
+/** The form body, the submit action and the receipt it produces, with a lifecycle of its own. */
+export function SubmitPanel({ onSave, ...body }: SubmitPanelProps): ReactElement {
+  return (
+    <SubmissionLifecycleScope
+      fixture={body.fixture}
+      onSave={onSave}
+      submitted={body.report !== undefined}
+    >
+      <SubmitPanelBody {...body} />
+    </SubmissionLifecycleScope>
+  );
+}
+
+function SubmitPanelBody({
+  stage,
+  fixture,
+  record,
+  offlineMode,
+  queueable,
+  principal,
+  locale,
+  width,
+  report,
+  onReport,
+  onStartAnother,
+  children,
+}: SubmitPanelBodyProps): ReactElement {
   const translate = useFormatMessage(locale);
   const chrome = chromeFor(locale);
   const copy = useHostCopy();
@@ -1584,28 +1767,28 @@ export function SubmitPanel({
   const previousStep = (): void => {
     wizard.previous();
   };
-  const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
+  const {
+    submissionError,
+    setSubmissionError,
+    isEditingSubmission,
+    isLifecycleActive,
+    beginSubmission,
+    sealSubmission,
+    settleSubmission,
+    cancelAutosave,
+    scheduleAutosave,
+    persist,
+  } = useSubmissionLifecycleState();
   // How many host signature captures are still committing. A count keeps another field's
   // in-flight capture visible while this one settles, and every settle path clears its own.
   const [pendingSignatures, setPendingSignatures] = useState(0);
   const submitted = report !== undefined;
-  // The synchronous twins of the two states above: React state lands on the next render, but a
-  // submission and a capture admission can fire in one turn, so the guards below read these refs
+  // The synchronous twin of the pending-capture count: React state lands on the next render, but
+  // a submission and a capture admission can fire in one turn, so the guard below reads this ref
   // to share that turn without a check-then-act gap.
   const pendingSignatureCount = useRef(0);
-  const submissionPhase = useRef<SubmissionPhase>(submitted ? 'sealed' : 'editing');
-  useLayoutEffect(() => {
-    // publish seals synchronously; this keeps the ref honest for every other route into and out
-    // of the receipt (reopening one, or starting another record).
-    if (submitted) {
-      submissionPhase.current = 'sealed';
-    } else if (submissionPhase.current === 'sealed') {
-      submissionPhase.current = 'editing';
-    }
-  }, [submitted]);
   const submitFailure =
     submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
-  const saveTimer = useRef<number | undefined>(undefined);
   const queueUnavailable = useQueueUnavailable();
   const effectiveReport: ShownReport | undefined =
     report !== undefined && report.offlineMode === 'queued' && queueUnavailable
@@ -1613,15 +1796,6 @@ export function SubmitPanel({
       : report;
   const reportView =
     effectiveReport !== undefined ? readReportView(effectiveReport.text) : undefined;
-  useEffect(
-    () => () => {
-      if (saveTimer.current !== undefined) {
-        window.clearTimeout(saveTimer.current);
-        saveTimer.current = undefined;
-      }
-    },
-    [],
-  );
   /**
    * Stores and announces one sealed report.
    *
@@ -1631,55 +1805,26 @@ export function SubmitPanel({
    */
   const publish = (next: ShownReport): void => {
     // Sealing is synchronous so a capture admitted in the same turn reads the new phase at once.
-    submissionPhase.current = 'sealed';
+    sealSubmission();
     const view = readReportView(next.text);
     const receiptId = view?.reportHash ?? sha256Hex(next.text);
     const persisted: ShownReport = next.principal === undefined ? { ...next, principal } : next;
     writeReceipt(fixture.name, receiptId, persisted);
     onReport(persisted, receiptId);
   };
-  /**
-   * The committed record this page last persisted, so a repaint is not mistaken for an edit.
-   *
-   * The DOM events that drive autosave fire for every control interaction, including one the
-   * session staged for confirmation: a selection of an unavailable option commits nothing, and
-   * a draft written on that event would claim a change the record never took. The signature is
-   * read from committed state, so the write happens exactly when that state moved.
-   */
-  const [autosaveBaseline] = useState(() => draftSignature(savedDraftOf(form, fixture)));
-  const autosaved = useRef(autosaveBaseline);
-  /** Stores one draft and records the baseline only when storage accepted it. */
-  const persist = useCallback(
-    (draft: SavedDraft): boolean => {
-      const kept = onSave(draft);
-      if (kept) autosaved.current = draftSignature(draft);
-      return kept;
-    },
-    [onSave],
-  );
-  const scheduleAutosave = useCallback((): void => {
-    // A sealed record is finished: nothing typed afterwards is a draft of it.
-    if (submitted) return;
-    if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      // The event that scheduled this timer may precede a submit, a remount, or the receipt's
-      // synchronous seal. Re-read the phase so none of those admits a late draft overwrite.
-      if (submissionPhase.current !== 'editing') return;
-      const draft = savedDraftOf(form, fixture);
-      if (draftSignature(draft) === autosaved.current) return;
-      // The explicit Save button and the autosave share one path, so a refused write paints the
-      // same note in both places and the next successful write takes it away.
-      persist(draft);
-    }, 0);
-  }, [submitted, form, fixture, persist]);
+  /** Aligns the inert form with the snapshot sealed by the receipt without changing row ids. */
+  const reconcileSnapshot = (draft: SavedSnapshot, sessionWrites: readonly FieldRef[]): void => {
+    if (draftSignature(savedDraftOf(form, fixture)) === draftSignature(draft)) return;
+    form.reset(draft.values, rowManifestOf(fixture.artifact, draft), sessionWrites);
+  };
   // The capture checkpoints read the same synchronous phase the submission guard writes: a
   // signature is admitted while the record is being edited and refused the moment it is not.
-  const canSign = useCallback(() => submissionPhase.current === 'editing', []);
+  const canSign = useCallback(() => isEditingSubmission(), [isEditingSubmission]);
   const captureSignatureAction = useCallback(
     async (fieldId: string, request?: SignatureCaptureRequest): Promise<string | undefined> => {
       // A served submission seals the record between this turn's check and the next render, so
       // the refusal here reads the same synchronous phase the submission guard writes.
-      if (submissionPhase.current !== 'editing') {
+      if (!isEditingSubmission()) {
         return chromeFor(locale).signatureWhileSubmitting;
       }
       const captureAction = signatureCaptureWith(
@@ -1709,7 +1854,7 @@ export function SubmitPanel({
         setPendingSignatures((count) => count - 1);
       });
     },
-    [form, fixture, principal, captureSignature, locale, canSign],
+    [form, fixture, principal, captureSignature, locale, canSign, isEditingSubmission],
   );
   const actions = useMemo<HostActions>(() => {
     const base: HostActions = {
@@ -1733,8 +1878,8 @@ export function SubmitPanel({
         event.preventDefault();
         // The phase ref, not the `submitted` state, is the gate: a capture and a submission can
         // fire in one turn, and the state would not have landed yet for either guard.
-        if (submissionPhase.current !== 'editing' || pendingSignatureCount.current > 0) return;
-        submissionPhase.current = 'submitting';
+        if (!isEditingSubmission() || pendingSignatureCount.current > 0) return;
+        beginSubmission();
         onReport(undefined);
         setSubmissionError(undefined);
         void form
@@ -1751,7 +1896,7 @@ export function SubmitPanel({
                     : undefined;
               if (outcome.kind === 'text') {
                 const draft = savedDraftOf(form, fixture);
-                const draftPersisted = mode === 'queued' ? writeDraft(fixture.name, draft) : true;
+                const draftPersisted = mode === 'queued' ? writeDraft(fixture.name, draft) : false;
                 const clientId = mode === 'queued' ? newClientId() : undefined;
                 const shown = shownReportOf(
                   'offline',
@@ -1778,6 +1923,7 @@ export function SubmitPanel({
             // if the form moves while the transport is in flight. The exported `values` stay
             // writable-only for the wire body and the queued record.
             const submittedDraft = savedDraftOf(form, fixture);
+            const submittedSessionWrites = form.getSessionWrites();
             const clientId = newClientId();
             const answer = await submitServed(
               fixture.name,
@@ -1786,9 +1932,13 @@ export function SubmitPanel({
               fixture.artifact.schemaVersion,
               principal,
             );
+            // Resetting or closing the workspace retires this scope. The old record's answer
+            // must not write storage or publish a receipt into its replacement.
+            if (!isLifecycleActive()) return;
             if (answer.kind === 'accepted') {
               publish(shownReportOf('server', answer.report, answer.record));
               clearDraft(fixture.name);
+              reconcileSnapshot(submittedDraft, submittedSessionWrites);
             } else if (answer.kind === 'refused') {
               setSubmissionError({ kind: 'refused' });
             } else {
@@ -1800,10 +1950,7 @@ export function SubmitPanel({
               // substitute the fixture seed.
               // An edit admitted while the request was in flight may already have an autosave
               // queued. It must not replace the submitted snapshot persisted for this receipt.
-              if (saveTimer.current !== undefined) {
-                window.clearTimeout(saveTimer.current);
-                saveTimer.current = undefined;
-              }
+              cancelAutosave();
               const draftPersisted = writeDraft(fixture.name, submittedDraft);
               const offline = offlineReportOf(fixture, submittedDraft.values);
               if (offline.kind === 'text') {
@@ -1823,6 +1970,7 @@ export function SubmitPanel({
                   values,
                 });
                 publish(shown);
+                reconcileSnapshot(submittedDraft, submittedSessionWrites);
               } else {
                 setSubmissionError({ kind: 'failed', detail: answer.detail });
               }
@@ -1839,16 +1987,10 @@ export function SubmitPanel({
             // Every path that published a receipt sealed the phase in `publish`; a submission
             // that exits without one (served refusal, transport failure, failed evaluation)
             // reopens the record for editing and for signing.
-            if (submissionPhase.current === 'submitting') submissionPhase.current = 'editing';
+            settleSubmission();
           });
       }}
     >
-      <SubmissionPhaseSync
-        submitted={submitted}
-        submissionPhaseRef={submissionPhase}
-        autosaveTimer={saveTimer}
-        resumeAutosave={scheduleAutosave}
-      />
       <HostActionsContext.Provider value={actions}>
         {/* A sealed record is finished: the receipt owns the page, and the form below it is
             inert so a stray click cannot edit a record the server has already closed. */}

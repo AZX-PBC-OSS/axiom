@@ -11,10 +11,12 @@ import {
 } from '@azx-pbc/example-shared/fixtures';
 import { App } from '../App';
 import { readDraft, readReceipt, writeReceipt } from '../draft';
+import { chromeFor } from '../host-copy';
 import { connectReceipts } from '../offline/receipt';
-import { clearHostState, openFixture } from './open-fixture';
+import { mountStatusLine } from '../offline/status';
+import { clearHostState, openFixture, openSettings } from './open-fixture';
 import { recordingQueue } from './recording-queue';
-import { markServed, servedFixture, servedSignup } from './served-api';
+import { markOfflineShell, markServed, servedFixture, servedSignup } from './served-api';
 
 /**
  * An autosave that the browser refused is not a save.
@@ -32,6 +34,9 @@ afterEach(() => {
   // static-build cases must not inherit either.
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  document.querySelector('meta[name="axiom-offline-api"]')?.remove();
+  document.querySelector('[data-offline-status]')?.remove();
+  document.getElementById('axiom-offline-status-style')?.remove();
   clearHostState();
 });
 
@@ -43,6 +48,32 @@ function emailInput(): HTMLInputElement {
 
 function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function admittedFixture(name: string) {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const admitted = admitFixture(source);
+  if (admitted.kind !== 'ready') throw new Error(`${name} was not admitted`);
+  return admitted;
+}
+
+function receiptSection(): HTMLElement {
+  const section = document.querySelector<HTMLElement>('section[data-receipt]');
+  if (section === null) throw new Error('the page painted no receipt');
+  return section;
+}
+
+function storedReceipt(name: string) {
+  const id = new URLSearchParams(window.location.search).get('receipt');
+  if (id === null) throw new Error('the receipt id was not written to the URL');
+  return readReceipt(name, id);
+}
+
+function shownNameInput(): HTMLInputElement {
+  const input = screen.getByLabelText(/Full name/u);
+  if (!(input instanceof HTMLInputElement)) throw new Error('no painted name input');
+  return input;
 }
 
 describe('the web draft autosave', () => {
@@ -76,6 +107,100 @@ describe('the web draft autosave', () => {
     expect(screen.getByRole('option', { name: '16 GB' }).getAttribute('aria-selected')).toBe(
       'true',
     );
+  });
+
+  it('persists an edit made immediately before switching away from the form tab', async () => {
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    fireEvent.change(shownNameInput(), { target: { value: 'Grace Hopper' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+    expect(screen.queryByLabelText(/Full name/u)).toBeNull();
+
+    await waitFor(() => {
+      expect(readDraft('signup')?.values['f_full_name']).toBe('Grace Hopper');
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+    expect(shownNameInput().value).toBe('Grace Hopper');
+  });
+
+  it('paints a refusal that settles while the form tab is unmounted', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let started = false;
+    servedSignup(() => {
+      started = true;
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    const name = shownNameInput();
+    fireEvent.change(name, { target: { value: 'Refused Away' } });
+    fireEvent.blur(name);
+    await waitFor(() => {
+      expect(readDraft('signup')?.values['f_full_name']).toBe('Refused Away');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(started).toBe(true));
+    fireEvent.click(screen.getByRole('tab', { name: 'Schema' }));
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+
+    pending.resolve(
+      new Response(JSON.stringify({ refused: { reason: 'write_forbidden' } }), { status: 403 }),
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Form' }));
+
+    const alert = await waitFor(() => {
+      const node = document.getElementById('submission-error');
+      if (node === null) throw new Error('the page painted no submission failure');
+      return node;
+    });
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toBe(chromeFor('en').submitRefused);
+    expect(shownNameInput().value).toBe('Refused Away');
+    expect(readDraft('signup')?.values['f_full_name']).toBe('Refused Away');
+  });
+
+  it('ignores an ambiguous result that settles after the record resets', async () => {
+    markServed();
+    const pending = Promise.withResolvers<Response>();
+    let started = false;
+    servedSignup(() => {
+      started = true;
+      return pending.promise;
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    fireEvent.change(shownNameInput(), { target: { value: 'Before Reset' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(started).toBe(true));
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: chromeFor('en').resetRecord }));
+    expect(shownNameInput().value).toBe('Ada Lovelace');
+
+    pending.reject(new TypeError('Failed to fetch'));
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
+
+    expect(document.querySelector('section[data-receipt]')).toBeNull();
+    expect(readDraft('signup')).toBeUndefined();
+    fireEvent.change(shownNameInput(), { target: { value: 'Fresh Session' } });
+    await waitFor(() => {
+      expect(readDraft('signup')?.values['f_full_name']).toBe('Fresh Session');
+    });
   });
 
   it('persists the committed record after the reader accepts an alternative', async () => {
@@ -152,16 +277,21 @@ describe('the web draft autosave', () => {
     markServed();
     const pending = Promise.withResolvers<Response>();
     let submittedValues: unknown;
+    let submittedClientId: unknown;
     servedSignup((init) => {
       if (typeof init?.body === 'string') {
-        submittedValues = (JSON.parse(init.body) as { readonly values?: unknown }).values;
+        const parsed: unknown = JSON.parse(init.body);
+        if (isPlainRecord(parsed)) {
+          submittedValues = parsed['values'];
+          submittedClientId = parsed['clientId'];
+        }
       }
       return pending.promise;
     });
     render(<App />);
     openFixture('signup');
     await screen.findAllByText('Budget');
-    const name = screen.getByLabelText(/Full name/u);
+    const name = shownNameInput();
     fireEvent.change(name, { target: { value: 'Submitted Applicant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(submittedValues).toBeDefined());
@@ -177,10 +307,17 @@ describe('the web draft autosave', () => {
       });
     });
 
-    expect(readDraft('signup')?.values).toEqual(submittedValues);
+    const persisted = readDraft('signup');
+    if (persisted === undefined) throw new Error('the submitted draft was not persisted');
+    expect(persisted.values).toEqual(submittedValues);
+    expect(shownNameInput().value).toBe('Submitted Applicant');
+    expect(receiptSection().getAttribute('data-receipt-client-id')).toBe(submittedClientId);
+    expect(screen.getByTestId('report').textContent).toBe(
+      evaluateAdmitted(admittedFixture('signup'), persisted.values),
+    );
   });
 
-  it('keeps a readable read-only value in the draft sealed after an ambiguous failure', async () => {
+  it('keeps read-only and session-written write-only values visible beside the sealed draft', async () => {
     markServed();
     const source = FIXTURES.find((fixture) => fixture.name === 'signup');
     if (source === undefined) throw new Error('no signup fixture');
@@ -198,7 +335,12 @@ describe('the web draft autosave', () => {
         rules: artifact.fields.map((field) => ({
           kind: 'exact',
           match: field.fieldId,
-          access: field.fieldId === 'f_full_name' ? 'read_only' : 'read_write',
+          access:
+            field.fieldId === 'f_full_name'
+              ? 'read_only'
+              : field.fieldId === 'f_email'
+                ? 'write_only'
+                : 'read_write',
         })),
       },
       redacted: [],
@@ -262,6 +404,7 @@ describe('the web draft autosave', () => {
         expect(held).toHaveLength(1);
       });
 
+      expect(emailInput().value).toBe('ada2@example.com');
       const persisted = readDraft('signup');
       if (persisted === undefined) throw new Error('the submitted draft was not persisted');
       expect(persisted.values['f_full_name']).toBe('Ada Lovelace');
@@ -362,11 +505,13 @@ describe('the web draft autosave', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(submittedValues).toBeDefined());
-    fireEvent.change(favourites, { target: { value: 'cheddar, brie' } });
+    fireEvent.change(favourites, { target: { value: 'cheddar, gouda, manchego' } });
     fireEvent.blur(favourites);
+    expect(favourites.value).toBe('cheddar, gouda, manchego');
     pending.reject(new TypeError('Failed to fetch'));
     await screen.findByTestId('report');
 
+    expect(favourites.value).toBe('cheddar, brie, manchego');
     const persisted = readDraft('request-info');
     expect(persisted?.values).toEqual(submittedValues);
     expect(persisted?.rowKeys).toEqual(submittedRowKeys);
@@ -403,6 +548,143 @@ describe('the web draft autosave', () => {
     });
 
     expect(readDraft('signup')?.values).toEqual(submittedValues);
+  });
+});
+
+describe('offline-first receipt draft persistence', () => {
+  it('reports no persisted draft for a static-build receipt', async () => {
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    fireEvent.change(shownNameInput(), { target: { value: 'Static Build' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const receipt = await waitFor(receiptSection);
+    expect(receipt.getAttribute('data-offline-mode')).toBeNull();
+    expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
+    expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    expect(readDraft('signup')).toBeUndefined();
+  });
+
+  it('reports no persisted draft for a simulated offline receipt', async () => {
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    openSettings();
+    fireEvent.click(screen.getByLabelText(chromeFor('en').simulateOffline));
+    await waitFor(() => {
+      expect(document.querySelector('main[data-offline="true"]')).not.toBeNull();
+    });
+
+    fireEvent.change(shownNameInput(), { target: { value: 'Simulated Offline' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const receipt = await waitFor(receiptSection);
+    expect(receipt.getAttribute('data-offline-mode')).toBe('simulated');
+    expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
+    expect(shownNameInput().value).toBe('Simulated Offline');
+    expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    expect(readDraft('signup')).toBeUndefined();
+  });
+
+  it('reports no persisted draft for a local-only receipt', async () => {
+    markOfflineShell();
+    const statusLine = mountStatusLine();
+    statusLine.update({
+      online: false,
+      pending: 0,
+      failed: 0,
+      unreadable: 0,
+      shell: 'ready',
+      queue: 'unavailable',
+    });
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+
+    fireEvent.change(shownNameInput(), { target: { value: 'Local Only' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const receipt = await waitFor(receiptSection);
+    expect(receipt.getAttribute('data-offline-mode')).toBe('local-only');
+    expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
+    expect(receipt.getAttribute('data-receipt-client-id')).toBeNull();
+    expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+    expect(readDraft('signup')).toBeUndefined();
+  });
+
+  it('reports a persisted draft when a queued receipt stores it', async () => {
+    markOfflineShell();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-queued-store',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      fireEvent.change(shownNameInput(), { target: { value: 'Queued Stored' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      const receipt = await waitFor(receiptSection);
+      expect(receipt.getAttribute('data-offline-mode')).toBe('queued');
+      expect(receipt.getAttribute('data-draft-persisted')).toBeNull();
+      expect(storedReceipt('signup')?.draftPersisted).toBe(true);
+      expect(readDraft('signup')?.values['f_full_name']).toBe('Queued Stored');
+      const clientId = receipt.getAttribute('data-receipt-client-id');
+      expect(clientId).toEqual(expect.any(String));
+      await waitFor(() => expect(held).toHaveLength(1));
+      expect(held[0]?.clientId).toBe(clientId);
+      expect(held[0]?.values['f_full_name']).toBe('Queued Stored');
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('reports a refused queued draft write and keeps the typed answers queued', async () => {
+    markOfflineShell();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-queued-refused',
+    });
+    const originalSetItem = Storage.prototype.setItem;
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === window.localStorage && key.startsWith('axiom.example.web.draft.')) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      fireEvent.change(shownNameInput(), { target: { value: 'Queued Refused' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      const receipt = await waitFor(receiptSection);
+      expect(receipt.getAttribute('data-offline-mode')).toBe('queued');
+      expect(receipt.getAttribute('data-draft-persisted')).toBe('false');
+      expect(storedReceipt('signup')?.draftPersisted).toBe(false);
+      expect(readDraft('signup')).toBeUndefined();
+      const clientId = receipt.getAttribute('data-receipt-client-id');
+      expect(clientId).toEqual(expect.any(String));
+      await waitFor(() => expect(held).toHaveLength(1));
+      expect(held[0]?.clientId).toBe(clientId);
+      expect(held[0]?.values['f_full_name']).toBe('Queued Refused');
+    } finally {
+      setItemSpy.mockRestore();
+      bridge.disconnect();
+    }
   });
 });
 

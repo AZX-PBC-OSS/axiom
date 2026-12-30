@@ -375,6 +375,34 @@ const SECRET_ACCESS = [
 ] as const;
 
 describe('a resumed record that carries its session writes', () => {
+  it('replays a sealed snapshot’s session writes when re-baselining in place', () => {
+    const store = new FormStore(
+      {
+        compiled: SECRET_SCHEMA,
+        initialValues: { f_rows: [{ f_qty: 1, f_secret: 'stored' }] },
+        access: SECRET_ACCESS,
+        idFactory: seededIdFactory('draft-9'),
+        rowManifest: { f_rows: ['replayed-1'] },
+      },
+      'test',
+    );
+    const handle = store.handle();
+    handle.setValue('f_secret', 'typed', 'replayed-1');
+    const savedValues = handle.getValues();
+    const savedManifest = handle.getRowManifest();
+    const savedWrites = handle.getSessionWrites();
+    expect(savedWrites).toEqual([{ fieldId: 'f_secret', rowKey: 'replayed-1' }]);
+
+    handle.reset(savedValues, savedManifest, savedWrites);
+    store.configure({ access: SECRET_ACCESS });
+
+    expect(handle.getField('f_secret', 'replayed-1').value).toEqual({
+      kind: 'value',
+      value: 'typed',
+    });
+    expect(handle.getSessionWrites()).toEqual(savedWrites);
+  });
+
   it('keeps a write_only row readable when the identity is replayed', () => {
     const openSecret = (sessionWrites: readonly { fieldId: string; rowKey: string }[] = []) =>
       new FormStore(
@@ -586,6 +614,45 @@ describe('FormHandle.getRowManifest()', () => {
     expect(formHandleOf(resumed).getRowManifest()).toEqual({
       f_rows: ['session_a_2', 'session_a_3', 'session_b_1'],
     });
+  });
+
+  it('re-baselines a session from a saved record and its row manifest without minting new ids', () => {
+    const log = createProviderLog();
+    render(
+      createElement(
+        FormProvider,
+        {
+          compiled: SCHEMA,
+          initialValues: VALUES,
+          access: ACCESS,
+          idFactory: seededIdFactory('reset-manifest'),
+        },
+        createElement(ArraySessionReader, { log }),
+      ),
+    );
+    const handle = formHandleOf(log);
+    act(() => {
+      arrayOf(log).append({ f_qty: 3 });
+    });
+    const savedValues = handle.getValues();
+    const savedManifest = handle.getRowManifest();
+    expect(savedManifest).toEqual({
+      f_rows: ['reset_manifest_1', 'reset_manifest_2', 'reset_manifest_3'],
+    });
+
+    act(() => {
+      arrayOf(log).remove('reset_manifest_1');
+    });
+    expect(handle.getRowManifest()).toEqual({
+      f_rows: ['reset_manifest_2', 'reset_manifest_3'],
+    });
+
+    act(() => {
+      handle.reset(savedValues, savedManifest);
+    });
+    expect(handle.getValues()).toEqual(savedValues);
+    expect(handle.getRowManifest()).toEqual(savedManifest);
+    expect(handle.getField('f_rows').addressableRows).toEqual(savedManifest['f_rows']);
   });
 
   it.each(['hidden', 'masked', 'write_only'] as const)(

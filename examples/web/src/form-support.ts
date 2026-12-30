@@ -239,8 +239,13 @@ export function draftRowKeysOf(
   return rowKeys;
 }
 
+/** A draft captured from the live session, whose values are already wire-validated. */
+export interface SavedSnapshot extends SavedDraft {
+  readonly values: WireRecord;
+}
+
 /** The values this page shows, and the identity each row of every repeating record holds. */
-export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedDraft {
+export function savedDraftOf(form: FormHandle, fixture: AdmittedFixture): SavedSnapshot {
   return {
     schemaId: fixture.artifact.schemaId,
     schemaVersion: fixture.artifact.schemaVersion,

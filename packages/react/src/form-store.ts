@@ -214,8 +214,18 @@ export interface FormHandle {
       | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
     options?: SubmitOptions,
   ): () => Promise<void>;
-  /** Re-baselines the session from `values`, or from the record it opened with. */
-  reset(values?: Readonly<Record<string, WireValue>>): void;
+  /**
+   * Re-baselines the session from `values`, or from the record it opened with.
+   *
+   * Pass `rowManifest` with a persisted record's assigned row identities to replay them instead
+   * of minting fresh ids for the new record. A sealed in-place snapshot also passes its
+   * `sessionWrites` so a `write_only` value written in this session remains readable.
+   */
+  reset(
+    values?: Readonly<Record<string, WireValue>>,
+    rowManifest?: Readonly<Record<string, readonly string[]>>,
+    sessionWrites?: readonly FieldRef[],
+  ): void;
   /**
    * The `onHide: "exclude"` projection of committed state.
    *
@@ -247,6 +257,11 @@ export interface FormHandle {
    * a value in a `signature_ref`. Use `exportSubmission()` for the projection to send.
    */
   getValues(): Readonly<Record<string, WireValue>>;
+  /**
+   * Returns the references written in this session. Pass them with a sealed snapshot's values
+   * and row manifest when re-baselining in place so its `write_only` values stay readable.
+   */
+  getSessionWrites(): readonly FieldRef[];
   /**
    * Returns a defensive copy of the current committed session's assigned-row identity manifest,
    * keyed by array `fieldId`. The record is `{}` when no assigned arrays are declared,
@@ -1190,19 +1205,26 @@ export class FormStore {
   /**
    * Re-baselines the session from `values`, or from the record it opened with.
    *
-   * The new record crosses the wire contract, the engine derives its row identity afresh, and
-   * the touched set, the dirty baselines, the submit count and every session write are cleared
-   * — so a `write_only` value typed before a reset is no longer readable in the new session.
+   * The new record crosses the wire contract, the engine derives its row identity from the
+   * supplied manifest (or afresh when none is supplied), and the touched set, dirty baselines
+   * and submit count are cleared. Session writes are cleared too unless the caller explicitly
+   * replays a sealed snapshot's references, so an ordinary reset cannot disclose a `write_only`
+   * value typed before it.
    */
-  reset(values?: Readonly<Record<string, WireValue>>): void {
+  reset(
+    values?: Readonly<Record<string, WireValue>>,
+    rowManifest?: Readonly<Record<string, readonly string[]>>,
+    sessionWrites?: readonly FieldRef[],
+  ): void {
     const next = validateInitialValues(this.facts, values ?? this.initialValues);
     this.optionLifecycle.resetSession();
+    const writes = sessionWrites ?? [];
     const inputs: SessionInputs = {
       ...this.session.inputs,
-      sessionWrites: [],
+      sessionWrites: writes,
       optionDomains: this.optionLifecycle.domains(),
     };
-    const engine = this.open(inputs, next, [], undefined);
+    const engine = this.open(inputs, next, writes, rowManifest);
     this.session = this.newSession(
       engine,
       inputs,
@@ -1212,9 +1234,11 @@ export class FormStore {
     );
     this.committedEngineMutation += 1;
     this.captureBaseline(engine);
-    // A reset is the one retirement path for a session write: the facts that said the user
-    // typed a `write_only` value belong to the session that opened before this one.
+    // An ordinary reset retires the session's write provenance. An explicit snapshot replay
+    // restores exactly the references that snapshot carried, so a later input re-open keeps
+    // their `write_only` values readable too.
     this.userWrites.clear();
+    for (const ref of writes) this.userWrites.add(bindingKey(ref.fieldId, ref.rowKey));
     this.clearCaches();
     // The record a refusal was about is gone, so the announcement is too. The sequence keeps
     // counting: the next refused submit of the new record must still read as a fresh one.
@@ -1755,10 +1779,11 @@ export class FormStore {
       // oxlint-disable-next-line typescript/no-deprecated
       submitHandler: (onValid, onInvalid, options) => () =>
         this.submit(onValid, onInvalid, options),
-      reset: (values) => this.reset(values),
+      reset: (values, rowManifest, sessionWrites) => this.reset(values, rowManifest, sessionWrites),
       exportSubmission: (options) => this.exportSubmission(options),
       tryExportSubmission: (options) => this.tryExportSubmission(options),
       getValues: () => this.session.engine.values(),
+      getSessionWrites: () => this.session.engine.sessionWrites(),
       getRowManifest: (options) => this.getRowManifest(options),
       getRowIdentity: (options) => this.getRowIdentity(options),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
