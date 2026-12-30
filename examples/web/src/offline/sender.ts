@@ -35,15 +35,28 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /**
+ * The terminal failure sentences the sender stores on a queue row.
+ *
+ * The queue row keeps the sentence it was failed with, so a stored row from an older build still
+ * carries the English wording. The receipt bridge maps these exact values to localized chrome
+ * while keeping the raw sentence as the row's diagnostic attribute.
+ */
+export const REFUSAL_REASON =
+  'The server refused this submission. One of the answers was not accepted.';
+export const NO_SEALED_REPORT_REASON = 'The server answered without a sealed report.';
+export const NO_SIGNATURE_REASON =
+  'The signer answered without a signature. The submission was not sent.';
+
+/**
  * The refusal's words, as a sentence a person can read.
  *
  * The status number, the server's reason code and the field id are the engine's vocabulary for
- * the refusal, not the reader's. The queue stores this sentence and paints it in a live region,
- * so the codes stay out of it; the same answer also carries them as structured detail for the
- * operator inspecting the row.
+ * the refusal, not the reader's. The queue stores this sentence as its diagnostic and the receipt
+ * paints the localized equivalent, so the codes stay out of the reader's text; the same answer
+ * also carries them as structured detail for the operator inspecting the row.
  */
 export function refusalText(): string {
-  return 'The server refused this submission. One of the answers was not accepted.';
+  return REFUSAL_REASON;
 }
 
 /** The status, reason code and field id one refusal answer states, when it states them. */
@@ -72,7 +85,7 @@ export function outcomeFromResponse(status: number, body: unknown): SendOutcome 
     if (typeof report === 'string') return { kind: 'accepted', report };
     return {
       kind: 'refused',
-      reason: 'The server answered without a sealed report.',
+      reason: NO_SEALED_REPORT_REASON,
       detail: { status },
     };
   }
@@ -140,7 +153,7 @@ async function captureForSignature(
     }
     return {
       kind: 'refused',
-      reason: 'The signer answered without a signature. The submission was not sent.',
+      reason: NO_SIGNATURE_REASON,
       detail: { status: response.status },
     };
   }

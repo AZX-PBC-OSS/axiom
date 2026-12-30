@@ -212,6 +212,9 @@ export interface HostChrome {
   readonly queueSentToServer: string;
   readonly queueStorageRefused: string;
   readonly queueUnreadableReceipt: string;
+  readonly queueRefused: string;
+  readonly queueNoSealedReport: string;
+  readonly queueNoSignature: string;
   readonly verdictAcceptedWord: string;
   readonly verdictRefusedWord: string;
   readonly verdictUndeterminedWord: string;
@@ -932,6 +935,9 @@ const EN: HostChrome = {
   queueSentToServer: 'Sent to the server.',
   queueStorageRefused: 'This browser refused to keep the submission.',
   queueUnreadableReceipt: "Sent, but the server's receipt could not be read on this device.",
+  queueRefused: 'The server refused this submission. One of the answers was not accepted.',
+  queueNoSealedReport: 'The server answered without a sealed report.',
+  queueNoSignature: 'The signer answered without a signature. The submission was not sent.',
   verdictAcceptedWord: 'Accepted',
   verdictRefusedWord: 'Refused',
   verdictUndeterminedWord: 'Not decided',
@@ -1132,6 +1138,9 @@ const ES: HostChrome = {
   queueStorageRefused: 'Este navegador rechazó conservar el envío.',
   queueUnreadableReceipt:
     'Enviado, pero no se pudo leer el comprobante del servidor en este dispositivo.',
+  queueRefused: 'El servidor rechazó este envío. Una de las respuestas no fue aceptada.',
+  queueNoSealedReport: 'El servidor respondió sin un informe sellado.',
+  queueNoSignature: 'El servicio de firma respondió sin una firma. El envío no se realizó.',
   verdictAcceptedWord: 'Aceptado',
   verdictRefusedWord: 'Rechazado',
   verdictUndeterminedWord: 'Sin decidir',
@@ -1331,6 +1340,10 @@ const PT: HostChrome = {
   queueSentToServer: 'Enviado para o servidor.',
   queueStorageRefused: 'Este navegador recusou guardar o envio.',
   queueUnreadableReceipt: 'Enviado, mas o recibo do servidor não pôde ser lido neste dispositivo.',
+  queueRefused: 'O servidor recusou este envio. Uma das respostas não foi aceite.',
+  queueNoSealedReport: 'O servidor respondeu sem um relatório selado.',
+  queueNoSignature:
+    'O serviço de assinatura respondeu sem uma assinatura. O envio não foi efetuado.',
   verdictAcceptedWord: 'Aceite',
   verdictRefusedWord: 'Recusado',
   verdictUndeterminedWord: 'Indeterminado',
@@ -1535,6 +1548,10 @@ const FR: HostChrome = {
   queueSentToServer: 'Envoyé au serveur.',
   queueStorageRefused: 'Ce navigateur a refusé de conserver l’envoi.',
   queueUnreadableReceipt: 'Envoyé, mais le reçu du serveur n’a pas pu être lu sur cet appareil.',
+  queueRefused: 'Le serveur a refusé cet envoi. Une des réponses n’a pas été acceptée.',
+  queueNoSealedReport: 'Le serveur a répondu sans rapport scellé.',
+  queueNoSignature:
+    'Le service de signature a répondu sans signature. L’envoi n’a pas été effectué.',
   verdictAcceptedWord: 'Accepté',
   verdictRefusedWord: 'Refusé',
   verdictUndeterminedWord: 'Indéterminé',
@@ -1721,6 +1738,9 @@ const AR: HostChrome = {
   queueSentToServer: 'تم الإرسال إلى الخادم.',
   queueStorageRefused: 'رفض هذا المتصفح حفظ الإرسال.',
   queueUnreadableReceipt: 'تم الإرسال، لكن تعذرت قراءة إيصال الخادم على هذا الجهاز.',
+  queueRefused: 'رفض الخادم هذا الإرسال. لم تُقبل إحدى الإجابات.',
+  queueNoSealedReport: 'أجاب الخادم دون تقرير مختوم.',
+  queueNoSignature: 'أعادت خدمة التوقيع رداً من دون توقيع. لم يتم إرسال النموذج.',
   verdictAcceptedWord: 'مقبول',
   verdictRefusedWord: 'مرفوض',
   verdictUndeterminedWord: 'غير محسوم',
@@ -1945,6 +1965,11 @@ const DE: HostChrome = {
   queueStorageRefused: 'Dieser Browser hat abgelehnt, die Übermittlung zu speichern.',
   queueUnreadableReceipt:
     'Gesendet, aber die Empfangsbestätigung des Servers konnte auf diesem Gerät nicht gelesen werden.',
+  queueRefused:
+    'Der Server hat diese Übermittlung abgelehnt. Eine der Antworten wurde nicht angenommen.',
+  queueNoSealedReport: 'Der Server hat ohne versiegelten Bericht geantwortet.',
+  queueNoSignature:
+    'Der Signaturdienst hat ohne Signatur geantwortet. Die Übermittlung wurde nicht gesendet.',
   verdictAcceptedWord: 'Angenommen',
   verdictRefusedWord: 'Abgelehnt',
   verdictUndeterminedWord: 'Unentschieden',
@@ -2164,6 +2189,10 @@ const IT: HostChrome = {
   queueStorageRefused: 'Questo browser ha rifiutato di conservare l’invio.',
   queueUnreadableReceipt:
     'Inviato, ma la ricevuta del server non può essere letta su questo dispositivo.',
+  queueRefused: 'Il server ha rifiutato questo invio. Una delle risposte non è stata accettata.',
+  queueNoSealedReport: 'Il server ha risposto senza un rapporto siglato.',
+  queueNoSignature:
+    'Il servizio di firma ha risposto senza una firma. L’invio non è stato effettuato.',
   verdictAcceptedWord: 'Accettato',
   verdictRefusedWord: 'Rifiutato',
   verdictUndeterminedWord: 'Indeterminato',
@@ -2380,6 +2409,9 @@ const RU: HostChrome = {
   queueSentToServer: 'Отправлено на сервер.',
   queueStorageRefused: 'Этот браузер отказался сохранить отправку.',
   queueUnreadableReceipt: 'Отправлено, но ответ сервера не удалось прочитать на этом устройстве.',
+  queueRefused: 'Сервер отклонил эту отправку. Один из ответов не был принят.',
+  queueNoSealedReport: 'Сервер ответил без заверенного отчёта.',
+  queueNoSignature: 'Служба подписи ответила без подписи. Запись не отправлена.',
   verdictAcceptedWord: 'Принято',
   verdictRefusedWord: 'Отклонено',
   verdictUndeterminedWord: 'Не определено',
@@ -2565,6 +2597,9 @@ const ZH: HostChrome = {
   queueSentToServer: '已发送到服务器。',
   queueStorageRefused: '浏览器拒绝保存此提交。',
   queueUnreadableReceipt: '已发送，但此设备无法读取服务器的回执。',
+  queueRefused: '服务器拒绝了此提交。有一个回答未被接受。',
+  queueNoSealedReport: '服务器回复时未附上封存的报告。',
+  queueNoSignature: '签名服务未返回签名。此提交尚未发送。',
   verdictAcceptedWord: '已接受',
   verdictRefusedWord: '已拒绝',
   verdictUndeterminedWord: '未判定',

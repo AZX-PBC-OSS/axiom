@@ -5,6 +5,7 @@ import { chromeFor } from '../host-copy';
 import { replaceQuery } from '../query';
 import { retryDelayMs } from './queue';
 import type { SubmissionQueue } from './queue';
+import { NO_SEALED_REPORT_REASON, NO_SIGNATURE_REASON, REFUSAL_REASON } from './sender';
 import type { QueuedSubmission } from './types';
 
 /**
@@ -72,6 +73,12 @@ function documentLocale(): string | undefined {
   if (typeof document === 'undefined') return undefined;
   const lang = document.documentElement.getAttribute('lang');
   return lang === null || lang === '' ? undefined : lang;
+}
+
+/** The language a receipt section names, or the document's when the section names none. */
+function sectionLocale(section: HTMLElement): string | undefined {
+  const lang = section.getAttribute('lang');
+  return lang === null || lang === '' ? documentLocale() : lang;
 }
 
 function deliveredKey(fixture: string, reportHash: string): string {
@@ -313,7 +320,18 @@ export function submissionValuesOf(
 export function queueLineText(entry: QueuedSubmission, online: boolean, locale?: string): string {
   const chrome = chromeFor(locale);
   if (entry.status === 'failed') {
-    return entry.failure ?? chrome.queueNotSent;
+    // The row keeps the sender's English sentence as its persisted failure; the reader sees the
+    // locale's own sentence for the cause, and falls back to the neutral one for legacy rows.
+    switch (entry.failure) {
+      case REFUSAL_REASON:
+        return chrome.queueRefused;
+      case NO_SEALED_REPORT_REASON:
+        return chrome.queueNoSealedReport;
+      case NO_SIGNATURE_REASON:
+        return chrome.queueNoSignature;
+      default:
+        return chrome.queueNotSent;
+    }
   }
   if (entry.status === 'claimed') {
     return online ? chrome.queueSendingToServer : chrome.queueWaitingForConnection;
@@ -359,7 +377,7 @@ export interface ReceiptBridgeOptions {
  * the only statement.
  */
 function paintQueueLine(section: HTMLElement, entry: QueuedSubmission, online: boolean): void {
-  const locale = section.getAttribute('lang') ?? documentLocale();
+  const locale = sectionLocale(section);
   section.setAttribute(QUEUE_LINE, entry.status);
   section.setAttribute('data-queue-client-id', entry.clientId);
   section.setAttribute('data-queue-report-hash', entry.reportHash);
@@ -449,7 +467,7 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
 
 function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
   const { entry, report, newHash, status } = upgrade;
-  const locale = section.getAttribute('lang') ?? documentLocale();
+  const locale = sectionLocale(section);
   const chrome = chromeFor(locale);
   section.setAttribute('data-receipt-upgraded', SERVER_ORIGIN);
   section.setAttribute('data-offline-from', entry.reportHash);
@@ -550,7 +568,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       if (submitted === undefined) {
         section.setAttribute(OBSERVED, 'unreadable');
         if (!draftPersisted) {
-          const locale = section.getAttribute('lang') ?? documentLocale();
+          const locale = sectionLocale(section);
           section.setAttribute(QUEUE_LINE, 'failed');
           section.setAttribute('data-queue-message', chromeFor(locale).queueStorageRefused);
         }
@@ -585,7 +603,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       // timer from `nextAttemptAt`.
       if (onlineNow) void queue.flush();
     } catch {
-      const locale = section.getAttribute('lang') ?? documentLocale();
+      const locale = sectionLocale(section);
       enqueuedSections.delete(section);
       section.setAttribute(OBSERVED, 'refused');
       section.setAttribute(QUEUE_LINE, 'failed');
@@ -629,7 +647,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
         // The queue's snapshot may still name the claim for one refresh; the receipt has already
         // been answered by the server, so the line must not fall back to "Sending".
-        const locale = section.getAttribute('lang') ?? documentLocale();
+        const locale = sectionLocale(section);
         section.setAttribute(QUEUE_LINE, 'sent');
         section.setAttribute('data-queue-message', chromeFor(locale).queueSentToServer);
         continue;
@@ -692,7 +710,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       deliveredHashes.add(entry.reportHash);
       markDelivered(entry.fixture, entry.reportHash);
       if (target !== undefined) {
-        const locale = target.getAttribute('lang') ?? documentLocale();
+        const locale = sectionLocale(target);
         target.setAttribute(QUEUE_LINE, 'failed');
         target.setAttribute('data-queue-message', chromeFor(locale).queueUnreadableReceipt);
       }
@@ -734,7 +752,14 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       'data-draft-persisted',
       'data-offline-observed',
       'data-offline-mode',
+      'lang',
     ],
+  });
+  // `LocaleShell` writes the page language on the root, outside the body subtree, so the
+  // receipt's localized queue line must also follow that attribute.
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['lang'],
   });
 
   // The receipt's Download action is a React closure over the offline report it painted. Once

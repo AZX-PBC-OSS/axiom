@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCancellationPort } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
@@ -171,6 +171,25 @@ describe('nine-locale host chrome parity', () => {
     }
   });
 
+  it('localizes every failed queue row copy across all nine locales', () => {
+    const en = chromeFor('en');
+    const keys = [
+      'queueNotSent',
+      'queueRefused',
+      'queueNoSealedReport',
+      'queueNoSignature',
+    ] as const;
+    for (const locale of ALL_LOCALES) {
+      const chrome = chromeFor(locale);
+      for (const key of keys) {
+        expect(chrome[key].trim(), `${locale}.${key}`).not.toBe('');
+        if (locale !== 'en') {
+          expect(chrome[key], `${locale}.${key}`).not.toBe(en[key]);
+        }
+      }
+    }
+  });
+
   it('gives every record-detail and access failure cause its own localized copy', () => {
     const en = chromeFor('en');
     const recordDetailKeys = [
@@ -229,9 +248,11 @@ describe('nine-locale host chrome parity', () => {
     expect(container.getAttribute('lang')).toBe('ar');
     expect(container.getAttribute('dir')).toBe('rtl');
     expect(container.textContent).toContain(chromeFor('ar').statusOffline);
-    expect(container.querySelector('[data-offline-remove]')?.textContent).toBe(
-      chromeFor('ar').statusRemoveFromDevice,
-    );
+    expect(within(container).getByRole('status').getAttribute('aria-live')).toBe('polite');
+    const arabicRemove = within(container).getByRole('button', {
+      name: chromeFor('ar').statusRemoveFailedLabel,
+    });
+    expect(arabicRemove.textContent).toBe(chromeFor('ar').statusRemoveFromDevice);
 
     // Switching the document language repaints the mounted status line in the new locale.
     document.documentElement.setAttribute('lang', 'fr');
@@ -240,9 +261,10 @@ describe('nine-locale host chrome parity', () => {
     });
     expect(container.getAttribute('dir')).toBe('ltr');
     expect(container.textContent).toContain(chromeFor('fr').statusOffline);
-    expect(container.querySelector('[data-offline-remove]')?.textContent).toBe(
-      chromeFor('fr').statusRemoveFromDevice,
-    );
+    const frenchRemove = within(container).getByRole('button', {
+      name: chromeFor('fr').statusRemoveFailedLabel,
+    });
+    expect(frenchRemove.textContent).toBe(chromeFor('fr').statusRemoveFromDevice);
   });
 });
 
