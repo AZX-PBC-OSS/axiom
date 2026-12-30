@@ -32,6 +32,10 @@ import { describe, expect, it } from 'vitest';
  * its three call sites to the `file` / `input` form the tar 8 migration names, so the archive
  * extraction below is the consumer's real path, not a stand-in for it.
  *
+ * The minimatch override floor tracks GHSA-p9q2-3w37-w9wr (CVE-2026-162207), a superlinear
+ * compile-time CPU DoS in mergeRows patched in 11.0.25, and the case below pins that floor on
+ * every workspace consumer.
+ *
  * `css-what` 8.x is ESM-only (`engines.node >= 20.19.0`), keeps `parse` / `stringify` /
  * `isTraversal` / `SelectorType` / `AttributeAction`, and hardens selector parsing against raw
  * structural delimiters and unbounded recursion. `@cyclonedx/cdxgen` imports `load` from
@@ -150,7 +154,7 @@ async function tarFromCdxgen(): Promise<TarModule> {
   return (await import(tarModule)) as TarModule;
 }
 
-const MINIMATCH_MINIMUM_VERSION = '11.0.10';
+const MINIMATCH_MINIMUM_VERSION = '11.0.25';
 const CSS_WHAT_MINIMUM_VERSION = '8.1.0';
 const DOMUTILS_MINIMUM_VERSION = '4.1.2';
 const PLIST_MINIMUM_VERSION = '5.0.1';
@@ -648,7 +652,7 @@ describe('the transitive security overrides', () => {
     expect(matcher.matches(path.join(ROOT, 'README.md'))).toBe(false);
   });
 
-  it('resolves minimatch >= 11.0.10 for every workspace consumer', () => {
+  it('resolves minimatch >= 11.0.25 for every workspace consumer', () => {
     const requireFromCdxgen = createRequire(cdxgenManifest());
     const mapWorkspacesManifest = requireFromCdxgen.resolve('@npmcli/map-workspaces/package.json');
     const globManifest = requireFromCdxgen.resolve('glob/package.json');
