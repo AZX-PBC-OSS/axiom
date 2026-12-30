@@ -1692,12 +1692,22 @@ export function SubmitPanel({
       );
       pendingSignatureCount.current += 1;
       setPendingSignatures((count) => count + 1);
+      // The release rides the capture promise itself: `finally` settles the count on resolution
+      // and rejection alike, and hands a rejection on to the control that reports it. A producer
+      // that throws before returning its promise is released before the throw is rethrown. The
+      // compiler cannot lower a `try/finally` here, so the count must not be settled in one.
+      let capture: Promise<string | undefined>;
       try {
-        return await captureAction(fieldId, request);
-      } finally {
+        capture = captureAction(fieldId, request);
+      } catch (error) {
         pendingSignatureCount.current -= 1;
         setPendingSignatures((count) => count - 1);
+        throw error;
       }
+      return capture.finally(() => {
+        pendingSignatureCount.current -= 1;
+        setPendingSignatures((count) => count - 1);
+      });
     },
     [form, fixture, principal, captureSignature, locale, canSign],
   );

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
+import { chromeFor } from '../../host-copy';
 import { recordingQueue } from '../../__tests__/recording-queue';
 import { connectReceipts, queueLineText, submissionValuesOf } from '../receipt';
 import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
 import type { SubmissionQueue } from '../queue';
+import { NO_SEALED_REPORT_REASON, NO_SIGNATURE_REASON, REFUSAL_REASON } from '../sender';
 import { QUEUED_SUBMISSION_VERSION } from '../types';
 import type { QueuedSubmission } from '../types';
 
@@ -55,11 +57,14 @@ function queued(overrides: Partial<QueuedSubmission> = {}): QueuedSubmission {
   };
 }
 
+const LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
+
 afterEach(() => {
   // Disconnect before the DOM moves: the observer watches `document.body`, so removing the
   // receipt below would otherwise schedule one last `sync()` against a dead queue.
   for (const bridge of bridges.splice(0)) bridge.disconnect();
   document.body.replaceChildren();
+  document.documentElement.removeAttribute('lang');
   clearDraft(NAME);
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -107,20 +112,42 @@ describe('the record the queue sends', () => {
 
 describe('the receipt queue line', () => {
   it.each([
-    [queued(), false, 'The submission will be sent when the connection returns.'],
-    [queued({ status: 'claimed' }), true, 'Sending the submission to the server…'],
+    [queued(), false, chromeFor('en').queueWillSendOffline],
+    [queued({ status: 'claimed' }), true, chromeFor('en').queueSendingToServer],
     [
       queued({ nextAttemptAt: '2026-09-12T10:00:01.000Z' }),
       true,
-      'The connection was interrupted. The submission will be retried.',
+      chromeFor('en').queueWillRetryOnline,
     ],
     [
       queued({ status: 'failed', failure: 'The server refused this submission.' }),
       true,
-      'The server refused this submission.',
+      chromeFor('en').queueNotSent,
     ],
   ] as const)('states the queue state honestly', (record, online, expected) => {
     expect(queueLineText(record, online)).toBe(expected);
+  });
+
+  it.each([
+    ['refusal', REFUSAL_REASON, 'queueRefused'],
+    ['missing sealed report', NO_SEALED_REPORT_REASON, 'queueNoSealedReport'],
+    ['missing signature', NO_SIGNATURE_REASON, 'queueNoSignature'],
+  ] as const)('localizes a %s failure in every shipped locale', (_cause, failure, key) => {
+    for (const locale of LOCALES) {
+      const text = queueLineText(queued({ status: 'failed', failure }), true, locale);
+      expect(text, locale).toBe(chromeFor(locale)[key]);
+      if (locale !== 'en') expect(text, locale).not.toBe(failure);
+    }
+  });
+
+  it('uses the localized not-sent copy for missing or legacy failures', () => {
+    for (const failure of [null, 'The server refused this submission.'] as const) {
+      for (const locale of LOCALES) {
+        expect(queueLineText(queued({ status: 'failed', failure }), true, locale), locale).toBe(
+          chromeFor(locale).queueNotSent,
+        );
+      }
+    }
   });
 });
 
@@ -370,5 +397,144 @@ describe('a receipt the bridge reconciles', () => {
     // The queue would otherwise send a record the reader never wrote.
     expect(held).toHaveLength(0);
     expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+  });
+
+  it('paints a failed queued row in the active locale and updates when the language changes', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'fr');
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-failed');
+    section.setAttribute('aria-labelledby', 'receipt-title');
+    const heading = document.createElement('h2');
+    heading.id = 'receipt-title';
+    heading.textContent = 'Receipt';
+    section.prepend(heading);
+    const { queue } = recordingQueue();
+    await queue.enqueue(
+      queued({
+        clientId: 'client-failed',
+        reportHash: 'a'.repeat(64),
+        status: 'failed',
+        failure: NO_SIGNATURE_REASON,
+      }),
+    );
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+
+    const expectFailureCopy = (locale: string): void => {
+      expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor(locale).queueNoSignature);
+      expect(section.getAttribute('data-queue-message')).not.toBe(NO_SIGNATURE_REASON);
+      expect(section.getAttribute('data-queue-failure')).toBe(NO_SIGNATURE_REASON);
+      expect(section.getAttribute('aria-labelledby')).toBe('receipt-title');
+      expect(document.getElementById('receipt-title')?.textContent?.trim()).not.toBe('');
+    };
+
+    expectFailureCopy('fr');
+    document.documentElement.setAttribute('lang', 'ar');
+    await vi.waitFor(() => expectFailureCopy('ar'));
+    section.setAttribute('lang', 'es');
+    await vi.waitFor(() => expectFailureCopy('es'));
+  });
+
+  it('repaints a failed queue line after its row was removed from the device', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-failed');
+    section.setAttribute('data-offline-observed', 'queued');
+    const { queue, held } = recordingQueue();
+    await queue.enqueue(
+      queued({
+        clientId: 'client-failed',
+        reportHash: 'a'.repeat(64),
+        status: 'failed',
+        failure: REFUSAL_REASON,
+      }),
+    );
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueRefused);
+
+    // The status line's remove action discards the failed row while the receipt stays mounted.
+    held.length = 0;
+    bridge.sync();
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('fr').queueRefused);
+    });
+    expect(held).toHaveLength(0);
+  });
+
+  it('keeps a storage-refusal queue line localized when the language changes', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue } = recordingQueue();
+    const refusingQueue: SubmissionQueue = {
+      ...queue,
+      enqueue: () => Promise.reject(new Error('the browser refused the queue write')),
+    };
+    connected(bridgeOptions(refusingQueue, () => false)).sync();
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-receipt')).toBe('failed');
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueStorageRefused);
+    });
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(chromeFor('fr').queueStorageRefused);
+    });
+  });
+
+  it('lets a persisted queue row recover the line after an ambiguous enqueue failure', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    const section = mountReceipt(reportText(), 'queued');
+    const { queue, held } = recordingQueue();
+    const ambiguousQueue: SubmissionQueue = {
+      ...queue,
+      enqueue: (entry) => {
+        held.push(entry);
+        return Promise.reject(new Error('the queue refresh failed after the write'));
+      },
+    };
+    const bridge = connected(bridgeOptions(ambiguousQueue, () => false));
+    bridge.sync();
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-offline-observed')).toBe('refused');
+    });
+    bridge.sync();
+
+    expect(section.getAttribute('data-queue-receipt')).toBe('queued');
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueWillSendOffline);
+  });
+
+  it('keeps an unreadable server receipt message localized when the language changes', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    document.documentElement.setAttribute('lang', 'en');
+    const section = mountReceipt(reportText(), 'queued');
+    section.setAttribute('data-receipt-client-id', 'client-unreadable');
+    const { queue, held } = recordingQueue();
+    const entry = queued({ clientId: 'client-unreadable', reportHash: 'a'.repeat(64) });
+    await queue.enqueue(entry);
+    const bridge = connected(bridgeOptions(queue, () => false));
+    bridge.sync();
+    bridge.upgrade(entry, 'not a report');
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueUnreadableReceipt);
+    // A stale queue snapshot cannot repaint over the terminal outcome.
+    bridge.sync();
+    expect(section.getAttribute('data-queue-message')).toBe(chromeFor('en').queueUnreadableReceipt);
+    // The queue completes an accepted send even when its report cannot be read.
+    held.length = 0;
+    document.documentElement.setAttribute('lang', 'fr');
+
+    await vi.waitFor(() => {
+      expect(section.getAttribute('data-queue-message')).toBe(
+        chromeFor('fr').queueUnreadableReceipt,
+      );
+    });
   });
 });

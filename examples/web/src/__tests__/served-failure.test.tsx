@@ -412,6 +412,77 @@ describe('server-owned list failures', () => {
   );
 });
 
+describe('a served record with a malformed handoff', () => {
+  const base = signupRecord();
+  const cases: readonly {
+    readonly name: string;
+    readonly payload: Record<string, unknown>;
+  }[] = [
+    { name: 'a missing redacted list', payload: { ...base, redacted: undefined } },
+    { name: 'a non-array redacted list', payload: { ...base, redacted: 'f_full_name' } },
+    {
+      name: 'a malformed redacted entry',
+      payload: { ...base, redacted: [{ fieldId: 'f_full_name' }, { reason: 'no field id' }] },
+    },
+    { name: 'a missing withheld list', payload: { ...base, withheld: undefined } },
+    { name: 'a non-array withheld list', payload: { ...base, withheld: { fieldId: 'f_budget' } } },
+    {
+      name: 'a malformed withheld entry',
+      payload: {
+        ...base,
+        withheld: [{ fieldId: 'f_budget', reason: 'masked' }, { fieldId: 'f_budget' }],
+      },
+    },
+  ];
+
+  it.each(cases)('$name fails the load instead of dropping markers', async ({ payload }) => {
+    markServed();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        if (requestUrl(input).endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        return Promise.resolve(new Response(JSON.stringify(payload)));
+      }),
+    );
+
+    await expect(loadServedRecord('signup', 'default')).resolves.toEqual({
+      kind: 'failed',
+      detail: 'the server sent an invalid record decision',
+    });
+  });
+
+  it('surfaces every entry of a valid handoff intact', async () => {
+    markServed();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        if (requestUrl(input).endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ...base,
+              redacted: [{ fieldId: 'f_full_name' }],
+              withheld: [{ fieldId: 'f_budget', reason: 'masked' }],
+            }),
+          ),
+        );
+      }),
+    );
+
+    await expect(loadServedRecord('signup', 'default')).resolves.toEqual({
+      kind: 'served',
+      record: expect.objectContaining({
+        redacted: ['f_full_name'],
+        withheld: [{ fieldId: 'f_budget', reason: 'masked' }],
+      }),
+    });
+  });
+});
+
 describe('a request cancelled at the session boundary', () => {
   const loaders: readonly {
     readonly name: string;

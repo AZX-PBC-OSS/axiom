@@ -141,30 +141,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The field ids a projection's handoff list names, ignoring a malformed entry. */
-function fieldIdsOf(value: unknown): readonly string[] {
-  return Array.isArray(value)
-    ? value.flatMap((entry) =>
-        isRecord(entry) && typeof entry['fieldId'] === 'string' ? [entry['fieldId']] : [],
-      )
-    : [];
-}
-
-/** The reasons a projection's overlay-withheld list states, ignoring a malformed entry. */
-function withheldEntriesOf(
-  value: unknown,
-): readonly { readonly fieldId: string; readonly reason: string }[] {
-  return Array.isArray(value)
-    ? value.flatMap((entry) =>
-        isRecord(entry) &&
-        typeof entry['fieldId'] === 'string' &&
-        typeof entry['reason'] === 'string'
-          ? [{ fieldId: entry['fieldId'], reason: entry['reason'] }]
-          : [],
-      )
-    : [];
-}
-
 /** One shell meta marker's content, or `undefined` when it is absent, empty, or there is no document. */
 function markerContent(name: string): string | undefined {
   if (typeof document === 'undefined') return undefined;
@@ -216,7 +192,13 @@ async function establish(principal: string | undefined, signal?: AbortSignal): P
   await establishDemoPrincipal(principal, base, signal);
 }
 
-/** Whether this origin serves the fixture API, and the record it serves for one fixture. */
+/**
+ * Whether this origin serves the fixture API, and the record it serves for one fixture.
+ *
+ * The answer is parsed strictly, as the access answer is: a missing or malformed handoff list is
+ * a malformed answer, never a partial one that paints the record as having nothing redacted or
+ * withheld.
+ */
 export async function loadServedRecord(name: string, principal?: string): Promise<ServedLoad> {
   if (servedApiBase() === undefined) return { kind: 'offline' };
   try {
@@ -253,6 +235,11 @@ export async function loadServedRecord(name: string, principal?: string): Promis
     return { kind: 'failed', detail: 'the server sent no decision with the record' };
   }
   try {
+    const redacted = requiredFieldIdsOf(body['redacted']);
+    const withheld = requiredWithheldEntriesOf(body['withheld']);
+    if (redacted === undefined || withheld === undefined) {
+      return { kind: 'failed', detail: 'the server sent an invalid record decision' };
+    }
     return {
       kind: 'served',
       record: {
@@ -260,8 +247,8 @@ export async function loadServedRecord(name: string, principal?: string): Promis
         context: isRecord(body['context']) ? body['context'] : {},
         env: toEvaluationEnv(body['env']),
         overlay: toAccessOverlay(body['overlay']),
-        redacted: fieldIdsOf(body['redacted']),
-        withheld: withheldEntriesOf(body['withheld']),
+        redacted,
+        withheld,
       },
     };
   } catch {
