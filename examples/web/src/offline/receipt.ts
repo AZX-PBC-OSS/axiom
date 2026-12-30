@@ -136,6 +136,28 @@ function clearDeliveredForFixture(fixture: string): void {
   }
 }
 
+/** Connected bridge release hooks, so a record reset releases page-lifetime receipt state. */
+const receiptReleases = new Set<(retiredClientId: string | null) => void>();
+
+/**
+ * Releases the page-lifetime report bodies and delivered markers for a reset record.
+ *
+ * The receipt's Start another action, the settings reset control, a principal switch, and an
+ * offline toggle all return the workspace to a fresh record. Releasing the bridge's maps here
+ * keeps accepted report bodies from accumulating across repeated resets, and clears the
+ * delivered markers so a deliberate new submission is not mistaken for the reset record.
+ */
+export function forgetReceiptReports(
+  fixture: string | undefined,
+  retiredClientId: string | null = null,
+): void {
+  if (fixture !== undefined) {
+    clearDeliveredForFixture(fixture);
+    forgetOfflineSubmission(fixture);
+  }
+  for (const release of receiptReleases) release(retiredClientId);
+}
+
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -556,21 +578,46 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   // The same record submitted twice produces the same offline report hash; the hash must not
   // make the second receipt adopt the first's row.
   const represented = new Set<string>();
-  // Queue rows retired by Start another clicks. Their sends may still settle, but those answers
-  // belong to the closed records and must not repopulate the released upgrade and report maps.
+  // Queue rows retired by record resets. Their sends may still settle, but those answers belong
+  // to the closed records and must not repopulate the released upgrade and report maps.
   const retiredClientIds = new Set<string>();
+  // A reset can race the initial IndexedDB write. Keep the retirement until its row has been
+  // published and then removed; an early sync with no row must not forget it.
+  const visibleRetiredClientIds = new Set<string>();
+  const retire = (clientId: string): void => {
+    retiredClientIds.add(clientId);
+    visibleRetiredClientIds.delete(clientId);
+  };
   // Submissions the bridge has already attached to their queue row. Once a row has been presented
   // on a receipt, a later sync that no longer finds it must stand down instead of presenting
   // the same record again: the row was completed or removed, not lost. Persisted client ids and
-  // legacy report hashes survive the Form/Schema remount that replaces the receipt element.
-  const attachedSubmissions = new Set<string>();
+  // legacy report hashes survive the Form/Schema remount that replaces the receipt element. The
+  // value is the attached row's client id, which a legacy receipt cannot supply from storage.
+  const attachedSubmissions = new Map<string, string>();
   const attachmentKeyOf = (section: HTMLElement, reportHash: string): string => {
     const clientId = receiptClientIdOf(section);
     return clientId === undefined ? `hash:${reportHash}` : `client:${clientId}`;
   };
+  const release = (retiredClientId: string | null): void => {
+    if (retiredClientId !== null) {
+      retire(retiredClientId);
+    } else {
+      // A legacy receipt has no persisted client id for the workspace to pass. The attachment
+      // remembers the id its queue row acquired, including while the receipt sits on another tab.
+      const receiptHash = receiptIdOfLocation();
+      const attached =
+        receiptHash === undefined ? undefined : attachedSubmissions.get(`hash:${receiptHash}`);
+      if (attached !== undefined) retire(attached);
+    }
+    deliveredHashes.clear();
+    upgrades.clear();
+    reportsByHash.clear();
+    attachedSubmissions.clear();
+  };
   let scheduled = false;
 
   const enqueue = async (section: HTMLElement, oldHash: string): Promise<void> => {
+    let pendingAttachment: { readonly key: string; readonly clientId: string } | undefined;
     terminalQueueMessages.delete(section);
     paintedQueueEntries.delete(section);
     section.setAttribute(OBSERVED, 'queued');
@@ -622,6 +669,13 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         claimedAt: null,
         failure: null,
       };
+      // Record the association before IndexedDB yields. A legacy reset during that write still
+      // has to retire this send, even though no queue snapshot has presented the row yet.
+      pendingAttachment = {
+        key: attachmentKeyOf(section, reportHash),
+        clientId: entry.clientId,
+      };
+      attachedSubmissions.set(pendingAttachment.key, pendingAttachment.clientId);
       const held = await queue.enqueue(entry);
       represented.add(held.clientId);
       paintQueueLine(section, held, onlineNow);
@@ -630,6 +684,12 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       // timer from `nextAttemptAt`.
       if (onlineNow) void queue.flush();
     } catch {
+      if (
+        pendingAttachment !== undefined &&
+        attachedSubmissions.get(pendingAttachment.key) === pendingAttachment.clientId
+      ) {
+        attachedSubmissions.delete(pendingAttachment.key);
+      }
       enqueuedSections.delete(section);
       section.setAttribute(OBSERVED, 'refused');
       paintTerminalQueueMessage(section, 'queueStorageRefused');
@@ -645,7 +705,11 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       if (!liveClientIds.has(clientId)) represented.delete(clientId);
     }
     for (const clientId of retiredClientIds) {
-      if (!liveClientIds.has(clientId)) retiredClientIds.delete(clientId);
+      if (liveClientIds.has(clientId)) {
+        visibleRetiredClientIds.add(clientId);
+      } else if (visibleRetiredClientIds.delete(clientId)) {
+        retiredClientIds.delete(clientId);
+      }
     }
     const fixture = fixtureOfLocation();
     // A client id on a receipt is the association between that section and one queued record.
@@ -690,6 +754,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
           : entries.find(
               (held) =>
                 held.reportHash === oldHash &&
+                !retiredClientIds.has(held.clientId) &&
                 (ownClientId === null
                   ? !attached.has(held.clientId)
                   : held.clientId === ownClientId),
@@ -702,7 +767,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
           terminalQueueMessages.delete(section);
         }
         paintQueueLine(section, entry, isOnline());
-        attachedSubmissions.add(attachmentKeyOf(section, entry.reportHash));
+        attachedSubmissions.set(attachmentKeyOf(section, entry.reportHash), entry.clientId);
       }
       const terminalMessage = terminalQueueMessages.get(section);
       if (terminalMessage !== undefined) {
@@ -829,16 +894,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     if (startAnother !== null) {
       const section = startAnother.closest('section[data-receipt]');
       const clientId = section instanceof HTMLElement ? associatedClientIdOf(section) : null;
-      if (clientId !== null) retiredClientIds.add(clientId);
-      deliveredHashes.clear();
-      upgrades.clear();
-      reportsByHash.clear();
-      attachedSubmissions.clear();
-      const fixture = fixtureOfLocation();
-      if (fixture !== undefined) {
-        clearDeliveredForFixture(fixture);
-        forgetOfflineSubmission(fixture);
-      }
+      forgetReceiptReports(fixtureOfLocation(), clientId);
       return;
     }
     const button = target.closest('[data-download-report]');
@@ -864,6 +920,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
   const disconnect = (): void => {
     observer.disconnect();
     document.removeEventListener('click', onDocumentClick, true);
+    receiptReleases.delete(release);
     // The report bodies these maps hold are too large to leave reachable after the bridge has
     // stopped observing; nothing else holds them, so releasing here ends their lifetime.
     upgrades.clear();
@@ -872,7 +929,9 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
     represented.clear();
     attachedSubmissions.clear();
     retiredClientIds.clear();
+    visibleRetiredClientIds.clear();
   };
 
+  receiptReleases.add(release);
   return { sync, upgrade, disconnect };
 }

@@ -8,7 +8,7 @@ import { FormStore } from '../form-store.js';
  * The engine reports one reference per written binding. A re-open replays those references
  * beside the host's current `sessionWrites`, and subtracting a host claim wholesale re-withholds
  * a value the user typed at that same binding — the control blanks mid-edit. The store records
- * its own writes, so only a claim the user never wrote is retired with the prop.
+ * its own user and system writes, so only a claim the session never wrote is retired with the prop.
  */
 
 const SCHEMA: CompiledSchema = {
@@ -100,6 +100,96 @@ describe('a host claim the user then writes at', () => {
     expect(store.getFieldProps('f_secret').value).toBeUndefined();
   });
 
+  it('does not turn a host claim into a user write when replaying a snapshot', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: VALUES,
+        access: ACCESS,
+        sessionWrites: [{ fieldId: 'f_secret' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    const savedValues = handle.getValues();
+    const savedWrites = handle.getSessionWrites();
+
+    handle.reset(savedValues, undefined, savedWrites);
+    expect(store.getFieldProps('f_secret').value).toBe('stored-secret');
+    store.configure({ access: ACCESS });
+
+    // Replaying the visible snapshot does not make its host-only claim a user's own write.
+    expect(store.getFieldProps('f_secret').value).toBeUndefined();
+  });
+
+  it('retires a host claim retracted before a snapshot replay', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: VALUES,
+        access: ACCESS,
+        sessionWrites: [{ fieldId: 'f_secret' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    const savedValues = handle.getValues();
+    const savedWrites = handle.getSessionWrites();
+    store.configure({ access: ACCESS });
+    expect(store.getFieldProps('f_secret').value).toBeUndefined();
+
+    handle.reset(savedValues, undefined, savedWrites);
+    expect(store.getFieldProps('f_secret').value).toBe('stored-secret');
+    store.configure({ access: ACCESS });
+
+    expect(store.getFieldProps('f_secret').value).toBeUndefined();
+  });
+
+  it('keeps a system write session-owned when replaying a snapshot', () => {
+    const store = new FormStore(
+      { compiled: SCHEMA, initialValues: VALUES, access: ACCESS },
+      'test',
+    );
+    const handle = store.handle();
+    const outcome = handle.batch([
+      { kind: 'value', ref: { fieldId: 'f_secret' }, value: TYPED, origin: 'system' },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    const savedValues = handle.getValues();
+    const savedWrites = handle.getSessionWrites();
+
+    handle.reset(savedValues, undefined, savedWrites);
+    store.configure({ access: ACCESS });
+
+    expect(store.getFieldProps('f_secret').value).toBe(TYPED);
+  });
+
+  it('keeps a system write when the host claim over the same binding is retracted', () => {
+    const store = new FormStore(
+      {
+        compiled: SCHEMA,
+        initialValues: VALUES,
+        access: ACCESS,
+        sessionWrites: [{ fieldId: 'f_secret' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+    const outcome = handle.batch([
+      { kind: 'value', ref: { fieldId: 'f_secret' }, value: TYPED, origin: 'system' },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    const savedValues = handle.getValues();
+    const savedWrites = handle.getSessionWrites();
+
+    store.configure({ access: ACCESS });
+    expect(store.getFieldProps('f_secret').value).toBe(TYPED);
+
+    handle.reset(savedValues, undefined, savedWrites);
+    store.configure({ access: ACCESS });
+    expect(store.getFieldProps('f_secret').value).toBe(TYPED);
+  });
+
   it('keeps a value written through an atomic batch', () => {
     const store = new FormStore(
       {
@@ -120,6 +210,39 @@ describe('a host claim the user then writes at', () => {
     expect(store.getFieldProps('f_secret').value).toBe(TYPED);
   });
 
+  it('keeps an atomic row write session-owned when the same batch renames its row', () => {
+    const store = new FormStore(
+      {
+        compiled: ROW_SCHEMA,
+        initialValues: ROW_VALUES,
+        access: ROW_ACCESS,
+        sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'r0' }],
+      },
+      'test',
+    );
+    const handle = store.handle();
+
+    const outcome = handle.batch([
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_row_secret', rowKey: 'r0' },
+        value: TYPED,
+        origin: 'user',
+      },
+      {
+        kind: 'value',
+        ref: { fieldId: 'f_row_key', rowKey: 'r0' },
+        value: 'renamed',
+        origin: 'user',
+      },
+    ]);
+    expect(outcome.outcome).toBe('committed');
+    expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
+
+    store.configure({ access: ROW_ACCESS });
+    expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
+  });
+
   it('keeps a user write after the row it belongs to is renamed and the host claim retracted', () => {
     const store = new FormStore(
       {
@@ -138,16 +261,14 @@ describe('a host claim the user then writes at', () => {
     // write has to move with it, or the re-open below re-withholds a value the user typed.
     expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
 
-    // The host re-declares its claim at the address the row now holds. `writesFor` weighs the
-    // engine's replayed writes against the claims the session held before this render, so the
-    // claim has to name the new address before retracting it can drop anything.
+    // Re-declare at the renamed address, then retract below. The session's own write must survive
+    // both the row move and the host claim's lifecycle.
     store.configure({
       access: ROW_ACCESS,
       sessionWrites: [{ fieldId: 'f_row_secret', rowKey: 'renamed' }],
     });
     expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
 
-    // Retracting that claim retires what the host declared, not what the user wrote.
     store.configure({ access: ROW_ACCESS });
     expect(store.getFieldProps('f_row_secret', 'renamed').value).toBe(TYPED);
   });

@@ -688,6 +688,63 @@ describe('offline-first receipt draft persistence', () => {
   });
 });
 
+describe('a receipt reset from the settings control', () => {
+  it('releases the accepted receipt and queues the next deliberate submission', async () => {
+    markOfflineShell();
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-reset-fallback',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      fireEvent.change(shownNameInput(), { target: { value: 'Reset Accepted' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(receiptSection);
+      await waitFor(() => expect(held).toHaveLength(1));
+      const first = held[0];
+      if (first === undefined) throw new Error('the offline receipt was not queued');
+      const admitted = admittedFixture('signup');
+      const serverHash = 'b'.repeat(64);
+      bridge.upgrade(
+        first,
+        JSON.stringify({
+          schemaId: admitted.artifact.schemaId,
+          schemaVersion: admitted.artifact.schemaVersion,
+          reportHash: serverHash,
+          status: 'PASS',
+        }),
+      );
+      expect(receiptSection().getAttribute('data-receipt-upgraded')).toBe('server');
+      // The accepted row completes in production, so the queue no longer holds it.
+      held.length = 0;
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 0);
+        });
+      });
+
+      openSettings();
+      fireEvent.click(screen.getByRole('button', { name: chromeFor('en').resetRecord }));
+      await waitFor(() => expect(document.querySelector('section[data-receipt]')).toBeNull());
+
+      fireEvent.change(shownNameInput(), { target: { value: 'Reset Accepted' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(() => expect(held).toHaveLength(1));
+      expect(held[0]?.clientId).not.toBe(first.clientId);
+      expect(held[0]?.values['f_full_name']).toBe('Reset Accepted');
+    } finally {
+      bridge.disconnect();
+    }
+  });
+});
+
 describe('a draft the browser refused to store', () => {
   it('queues the answers the reader typed rather than the fixture seed', async () => {
     markServed();

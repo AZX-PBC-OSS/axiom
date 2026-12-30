@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
 import { chromeFor } from '../../host-copy';
 import { recordingQueue } from '../../__tests__/recording-queue';
-import { connectReceipts, queueLineText, submissionValuesOf } from '../receipt';
+import {
+  connectReceipts,
+  forgetReceiptReports,
+  queueLineText,
+  submissionValuesOf,
+} from '../receipt';
 import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
 import type { SubmissionQueue } from '../queue';
 import { NO_SEALED_REPORT_REASON, NO_SIGNATURE_REASON, REFUSAL_REASON } from '../sender';
@@ -623,6 +628,110 @@ describe('a receipt the bridge reconciles', () => {
       expect(held[1]?.clientId).not.toBe(first.clientId);
     });
 
+    it('ignores an upgrade that settles after a legacy record resets', async () => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${'a'.repeat(64)}`);
+      const serverReport = JSON.stringify({
+        schemaId: reportVersion().schemaId,
+        schemaVersion: reportVersion().schemaVersion,
+        reportHash: 'b'.repeat(64),
+        status: 'PASS',
+      });
+      const section = mountReceipt(reportText());
+      const { queue, held } = recordingQueue();
+      let minted = 0;
+      const bridge = connected(
+        bridgeOptions(
+          queue,
+          () => false,
+          () => {
+            minted += 1;
+            return `client-minted-${String(minted)}`;
+          },
+        ),
+      );
+      bridge.sync();
+      await settle();
+      const first = held[0];
+      if (first === undefined) throw new Error('expected the legacy submission to be queued');
+
+      // The settings reset has no persisted client id on a legacy receipt. With the receipt on
+      // another tab, the bridge's attachment is the only association with the send to retire.
+      section.remove();
+      forgetReceiptReports(NAME);
+      const freshSection = mountReceipt(reportText());
+      bridge.upgrade(first, serverReport);
+      bridge.sync();
+      await settle();
+
+      expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
+      expect(held).toHaveLength(2);
+      expect(held[1]?.clientId).not.toBe(first.clientId);
+    });
+
+    it('ignores an upgrade when a legacy reset races the initial queue write', async () => {
+      window.history.replaceState({}, '', `/?fixture=${NAME}&receipt=${'a'.repeat(64)}`);
+      const serverReport = JSON.stringify({
+        schemaId: reportVersion().schemaId,
+        schemaVersion: reportVersion().schemaVersion,
+        reportHash: 'b'.repeat(64),
+        status: 'PASS',
+      });
+      mountReceipt(reportText());
+      const { queue: recording, held } = recordingQueue();
+      const firstWrite = Promise.withResolvers<QueuedSubmission>();
+      const secondWrite = Promise.withResolvers<QueuedSubmission>();
+      let first: QueuedSubmission | undefined;
+      let second: QueuedSubmission | undefined;
+      let writes = 0;
+      const queue: SubmissionQueue = {
+        ...recording,
+        enqueue: (entry) => {
+          writes += 1;
+          if (writes === 1) {
+            first = entry;
+            return firstWrite.promise;
+          }
+          second = entry;
+          return secondWrite.promise.then((heldEntry) => recording.enqueue(heldEntry));
+        },
+      };
+      let minted = 0;
+      const bridge = connected(
+        bridgeOptions(
+          queue,
+          () => false,
+          () => {
+            minted += 1;
+            return `client-minted-${String(minted)}`;
+          },
+        ),
+      );
+      bridge.sync();
+      if (first === undefined) throw new Error('expected the legacy queue write to start');
+
+      // IndexedDB has not published the first row when the reset and its receipt sync run.
+      forgetReceiptReports(NAME);
+      const freshSection = mountReceipt(reportText());
+      expect(held).toHaveLength(0);
+      bridge.sync();
+      if (second === undefined) throw new Error('expected the fresh queue write to start');
+
+      // The old row can become visible before either enqueue promise returns to the bridge.
+      // Its retired identity must survive this sync, not only the first sync that sees it live.
+      held.push(first);
+      bridge.sync();
+      bridge.upgrade(first, serverReport);
+      firstWrite.resolve(first);
+      secondWrite.resolve(second);
+      await settle();
+
+      expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
+      expect(held).toHaveLength(2);
+      expect(held.map((entry) => entry.clientId)).toEqual(
+        expect.arrayContaining([first.clientId, second.clientId]),
+      );
+    });
+
     it('continues upgrading other queued records after the reader starts another record', async () => {
       window.history.replaceState({}, '', `/?fixture=${NAME}`);
       const section = mountReceipt(reportText(), 'queued');
@@ -654,71 +763,89 @@ describe('a receipt the bridge reconciles', () => {
       expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
     });
 
-    it('releases the upgrade and report entries when the reader starts another record', async () => {
-      window.history.replaceState({}, '', `/?fixture=${NAME}`);
-      const serverHash = 'b'.repeat(64);
-      const serverReport = JSON.stringify({
-        schemaId: reportVersion().schemaId,
-        schemaVersion: reportVersion().schemaVersion,
-        reportHash: serverHash,
-        status: 'PASS',
-      });
-      const upgradedSection = mountReceipt(reportText());
-      const { queue, held } = recordingQueue();
-      let minted = 0;
-      const bridge = connected(
-        bridgeOptions(
-          queue,
-          () => false,
-          () => {
-            minted += 1;
-            return `client-minted-${String(minted)}`;
-          },
-        ),
-      );
-      bridge.sync();
-      expect(held).toHaveLength(1);
-      const first = held[0];
-      if (first === undefined) throw new Error('expected the offline submission to be queued');
-      await settle();
-      bridge.upgrade(first, serverReport);
-      await settle();
-      expect(upgradedSection.getAttribute('data-receipt-upgraded')).toBe('server');
-      // The flush completed the accepted record: the queue no longer holds the old row.
-      held.length = 0;
-      await settle();
+    const releaseActions: readonly { readonly label: string; readonly release: () => void }[] = [
+      {
+        label: 'the reader starts another record',
+        release: () => {
+          const startAnother = document.createElement('button');
+          startAnother.setAttribute('data-start-another', '');
+          document.body.append(startAnother);
+          startAnother.click();
+        },
+      },
+      {
+        label: 'the record resets',
+        release: () => {
+          forgetReceiptReports(NAME);
+        },
+      },
+    ];
 
-      const download = captureObjectUrls();
-      try {
-        const startAnother = document.createElement('button');
-        startAnother.setAttribute('data-start-another', '');
-        document.body.append(startAnother);
-        startAnother.click();
-
-        // A legacy receipt carrying the same offline hash, without a client id of its own, must
-        // not adopt the released upgrade: it is a deliberate new submission, enqueued fresh.
-        const freshSection = mountReceipt(reportText());
+    it.each(releaseActions)(
+      'releases the upgrade and report entries when $label',
+      async ({ release }) => {
+        window.history.replaceState({}, '', `/?fixture=${NAME}`);
+        const serverHash = 'b'.repeat(64);
+        const serverReport = JSON.stringify({
+          schemaId: reportVersion().schemaId,
+          schemaVersion: reportVersion().schemaVersion,
+          reportHash: serverHash,
+          status: 'PASS',
+        });
+        const upgradedSection = mountReceipt(reportText());
+        const { queue, held } = recordingQueue();
+        let minted = 0;
+        const bridge = connected(
+          bridgeOptions(
+            queue,
+            () => false,
+            () => {
+              minted += 1;
+              return `client-minted-${String(minted)}`;
+            },
+          ),
+        );
         bridge.sync();
-        expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
-        // The completed row is gone, so the only entry is the deliberate new submission.
         expect(held).toHaveLength(1);
-        expect(held[0]?.clientId).not.toBe(first.clientId);
+        const first = held[0];
+        if (first === undefined) throw new Error('expected the offline submission to be queued');
+        await settle();
+        bridge.upgrade(first, serverReport);
+        await settle();
+        expect(upgradedSection.getAttribute('data-receipt-upgraded')).toBe('server');
+        // The flush completed the accepted record: the queue no longer holds the old row.
+        held.length = 0;
+        await settle();
 
-        // A download for the old server hash finds no attested bytes to answer with.
-        const staleSection = mountReceipt(reportText());
-        staleSection.setAttribute('data-receipt-upgraded', 'server');
-        const hash = staleSection.querySelector<HTMLElement>('[data-receipt-hash]');
-        if (hash === null) throw new Error('the receipt section carries no hash line');
-        hash.textContent = serverHash;
-        const staleClicks = buttonClicks(staleSection);
-        staleSection.querySelector<HTMLButtonElement>('[data-download-report]')?.click();
-        expect(staleClicks.events).toHaveLength(1);
-        expect(staleClicks.events[0]?.defaultPrevented).toBe(false);
-        expect(download.blobs).toHaveLength(0);
-      } finally {
-        download.restore();
-      }
-    });
+        const download = captureObjectUrls();
+        try {
+          release();
+
+          // A legacy receipt carrying the same offline hash, without a client id of its own, must
+          // not adopt the released upgrade: it is a deliberate new submission, enqueued fresh.
+          const freshSection = mountReceipt(reportText());
+          bridge.sync();
+          expect(freshSection.getAttribute('data-receipt-upgraded')).toBeNull();
+          // The completed row is gone, so the only entry is the deliberate new submission.
+          expect(held).toHaveLength(1);
+          expect(held[0]?.clientId).not.toBe(first.clientId);
+
+          // A download for the old server hash finds no attested bytes to answer with.
+          const staleSection = mountReceipt(reportText());
+          staleSection.setAttribute('data-receipt-upgraded', 'server');
+          const hash = staleSection.querySelector<HTMLElement>('[data-receipt-hash]');
+          if (hash === null) throw new Error('the receipt section carries no hash line');
+          hash.textContent = serverHash;
+          const staleClicks = buttonClicks(staleSection);
+          staleSection.querySelector<HTMLButtonElement>('[data-download-report]')?.click();
+          expect(staleClicks.events).toHaveLength(1);
+          expect(staleClicks.events[0]?.defaultPrevented).toBe(false);
+          expect(download.blobs).toHaveLength(0);
+        } finally {
+          download.restore();
+        }
+      },
+    );
   });
 
   it('keeps an unreadable server receipt message localized when the language changes', async () => {

@@ -119,7 +119,8 @@ describe('the per-binding caches after many append/render/remove cycles', () => 
       const during = store.retainedBindings();
       expect(during.touched).toBe(2);
       expect(during.changed).toBe(2);
-      expect(during.written).toBe(2);
+      // Each appended row unlocks its container and both member bindings for this session.
+      expect(during.written).toBe(6);
       for (const key of keys) array.remove(key);
     }
 

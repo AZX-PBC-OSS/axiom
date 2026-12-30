@@ -132,7 +132,7 @@ import {
 } from './panels';
 import { TAB_LABELS, TAB_ORDER } from './view-types';
 import type { OfflineReceiptMode, SessionFacts, ShownReport, TabId } from './view-types';
-import { forgetOfflineSubmission, newClientId, rememberOfflineSubmission } from './offline/receipt';
+import { forgetReceiptReports, newClientId, rememberOfflineSubmission } from './offline/receipt';
 
 /**
  * One fixture, opened as a workspace: the form plus the artifact, the rules, the decision, the
@@ -611,7 +611,7 @@ function ReadyWorkspace({
   const resetRecord = (): void => {
     forgetReceipt();
     clearDraft(fixture.name);
-    forgetOfflineSubmission(fixture.name);
+    forgetReceiptReports(fixture.name, report?.clientId ?? null);
     setStored(undefined);
     setReport(undefined);
     setSelected(undefined);
