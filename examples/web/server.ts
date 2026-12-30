@@ -4,7 +4,7 @@
  * It is the only place the two halves of the trust boundary can be executed. The device is
  * untrusted (`[ACCESS-7.1.1]`): this process decides which values a principal may read, which
  * fields it may write, and what its report says. The client receives a projection with the
- * withheld values *absent* — not hidden by CSS — it submits values with an artifact version and
+ * withheld values *absent*, not hidden by CSS, and it submits values with an artifact version and
  * idempotency key, and every answer it renders comes from this process. A client that sends its
  * own report hash, gate verdict or submission projection is ignored: none of those members is read.
  *

@@ -200,7 +200,7 @@ identity if queueing recovers:
   response still recovers after the artifact moves.
 - The process keeps one in-memory ledger keyed by client id and scoped to the session's
   principal, shared by both write routes, the record list, a record's detail and the queue-status
-  read. A replay — the same principal, id, fixture, artifact version and values — returns the
+  read. A replay (the same principal, id, fixture, artifact version and values) returns the
   original sealed report and record marked `duplicate: true` and evaluates nothing again. The
   fingerprint omits a declared signature field, because a queued retry recaptures a fresh
   signature from the signer.

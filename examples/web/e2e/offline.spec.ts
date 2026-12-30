@@ -199,7 +199,7 @@ test.describe('the offline host', () => {
     await input(page, 'f_full_name').fill('Grace Hopper');
     await input(page, 'f_email').fill('grace@example.com');
 
-    // The interactive request reaches the server — which seals the record — and then the
+    // The interactive request reaches the server, which seals the record, and then the
     // response is lost before the page reads it. The device must fall back to an offline
     // receipt carrying the client id the request already sent, and the queue flush must be
     // answered as a replay of the record the server already holds. The flush is held until the

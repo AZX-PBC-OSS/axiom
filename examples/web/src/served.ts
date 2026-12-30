@@ -31,7 +31,7 @@ import {
  *
  * The device sends its values, the artifact version they were evaluated under and the idempotency
  * key of the submission intent, and reads answers. It never sends an access decision, a report, a
- * gate verdict or a projection, and it never treats a value it holds as authorisation — the
+ * gate verdict or a projection, and it never treats a value it holds as authorisation: the
  * server redacts on read and refuses on write, and this module is only the transport.
  */
 

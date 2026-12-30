@@ -16,8 +16,8 @@ import type { QueuedSubmission, RefusalDetail, SendOutcome } from './types';
  * submissions and reused across the interactive POST (when there is one), the offline receipt,
  * this queued row and every retry. A legacy or unkeyed receipt gets a key from the receipt bridge
  * at enqueue time. The server still makes every decision about the values. The classification is
- * a pure function so the rule the queue depends on — a refusal is terminal, a server fault is
- * transient — is testable without a network.
+ * a pure function so the rule the queue depends on (a refusal is terminal, a server fault is
+ * transient) is testable without a network.
  *
  * A record carrying a signature needs one more step. A signature belongs to the signer, and the
  * signer is the server, so a record sealed with no network cannot arrive with a signature the
