@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.37](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.36...v0.0.37) (2026-12-30)
+
+
+### Fixed
+
+* **web:** fence offline receipt teardown and preserve navigation state ([c95b0f7](https://github.com/AZX-PBC-OSS/axiom/commit/c95b0f7584acb3db12e33c07c41f211723d9387f)), refs [#160](https://github.com/AZX-PBC-OSS/axiom/issues/160)
+
 ## [0.0.36](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.35...v0.0.36) (2026-12-30)
 
 
