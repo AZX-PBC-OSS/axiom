@@ -15,6 +15,7 @@ import type { FormHandle, FormSummary, SessionWriteSnapshot } from '@azx-pbc/axi
 import {
   assertNever,
   canonicalizeRestricted,
+  directionOf,
   fieldKey,
   sha256Hex,
   selectEffectiveSchema,
@@ -877,8 +878,9 @@ function Frame({
   readonly onBack: () => void;
   readonly children: ReactElement;
 }): ReactElement {
+  const direction = locale === undefined ? undefined : directionOf(locale);
   return (
-    <main className="workspace" id="main-content" tabIndex={-1} lang={locale}>
+    <main className="workspace" id="main-content" tabIndex={-1} lang={locale} dir={direction}>
       <header className="workspace__header">
         <button type="button" className="back" data-back-to-fixtures="" onClick={onBack}>
           {`← ${chrome.allFixtures}`}

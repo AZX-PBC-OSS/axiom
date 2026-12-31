@@ -249,6 +249,8 @@ artifact this page actually admitted.
   keeps the same selected locale inside the localised subtree. On terminal screens for an
   admitted fixture, the heading uses the artifact's title only for a declared non-default
   locale and otherwise keeps the showcase title; a refused fixture keeps the showcase title.
+  Terminal screens carry the active locale's direction as well as its language on their `main`
+  element.
 - Reduced motion is respected; every control has a visible focus ring; status is always stated
   in text as well as colour.
 

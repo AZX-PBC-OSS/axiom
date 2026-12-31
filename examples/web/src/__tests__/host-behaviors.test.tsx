@@ -238,9 +238,14 @@ describe('nine-locale host chrome parity', () => {
   });
 
   it.each([
-    { label: 'an RTL locale', lang: 'ar', title: 'التسجيل' },
-    { label: 'a regional tag resolving to a declared locale', lang: 'es-MX', title: 'Registro' },
-  ])('renders the admitted title on a retired receipt for $label', ({ lang, title }) => {
+    { label: 'an RTL locale', lang: 'ar', title: 'التسجيل', dir: 'rtl' },
+    {
+      label: 'a regional tag resolving to a declared locale',
+      lang: 'es-MX',
+      title: 'Registro',
+      dir: 'ltr',
+    },
+  ])('renders the admitted title on a retired receipt for $label', ({ lang, title, dir }) => {
     const hash = '3'.repeat(64);
     window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
     document.documentElement.setAttribute('lang', lang);
@@ -249,17 +254,30 @@ describe('nine-locale host chrome parity', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeDefined();
     expect(screen.getByRole('main').getAttribute('lang')).toBe(lang);
+    expect(screen.getByRole('main').getAttribute('dir')).toBe(dir);
     expect(
       screen.getByRole('status', { name: chromeFor(lang).receiptRetiredAcceptedTitle }),
     ).toBeDefined();
   });
 
+  it('omits lang and dir on a retired receipt when the document states no language', () => {
+    const hash = '6'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
+    expect(screen.getByRole('main').getAttribute('lang')).toBeNull();
+    expect(screen.getByRole('main').getAttribute('dir')).toBeNull();
+    expect(document.documentElement.getAttribute('dir')).toBeNull();
+  });
+
   it.each([
-    { label: 'the default locale', lang: 'en' },
-    { label: 'a regional tag resolving to the default locale', lang: 'en-US' },
-    { label: 'an undeclared locale', lang: 'de' },
-    { label: 'an invalid language tag', lang: 'not a locale' },
-  ])('keeps the showcase title on a retired receipt for $label', ({ lang }) => {
+    { label: 'the default locale', lang: 'en', dir: 'ltr' },
+    { label: 'a regional tag resolving to the default locale', lang: 'en-US', dir: 'ltr' },
+    { label: 'an undeclared locale', lang: 'de', dir: 'ltr' },
+    { label: 'an invalid language tag', lang: 'not a locale', dir: 'ltr' },
+  ])('keeps the showcase title on a retired receipt for $label', ({ lang, dir }) => {
     const hash = '4'.repeat(64);
     window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
     document.documentElement.setAttribute('lang', lang);
@@ -268,6 +286,7 @@ describe('nine-locale host chrome parity', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
     expect(screen.getByRole('main').getAttribute('lang')).toBe(lang);
+    expect(screen.getByRole('main').getAttribute('dir')).toBe(dir);
   });
 
   it('keeps the showcase title on a retired receipt for a single-locale fixture', () => {
