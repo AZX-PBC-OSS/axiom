@@ -596,6 +596,9 @@ test.describe('the offline host', () => {
     );
     await expect(page.locator(QUEUE_LINE)).toHaveAttribute('data-queue-receipt', 'failed');
     await expect(page.locator(STATUS)).toContainText('1 failed to send');
+    const receiptId = await page.locator('[data-receipt-hash]').textContent();
+    if (receiptId === null || receiptId === '')
+      throw new Error('the failed receipt states no hash');
 
     // Removing the row works on this page: the discard repaints the line and syncs the receipt
     // bridge while the receipt stays mounted. A re-enqueue here would send the refused record
@@ -631,15 +634,41 @@ test.describe('the offline host', () => {
       });
     expect(attempts).toBe(1);
 
-    // The removal persisted: after a reload no row returns, the wire is never asked again, and
-    // the removed record's receipt is gone from the device even though the URL still names it.
+    // The removal persisted: after a reload naming the same receipt the terminal unavailable
+    // screen replaces the form, no row returns, the wire is never asked again, and the removed
+    // receipt is gone from the device even though the URL still names it.
     await page.reload();
-    await expect(page.locator('[data-render-tree]')).toBeVisible();
+    const unavailable = page.getByRole('status', {
+      name: 'This receipt is no longer available',
+    });
+    await expect(unavailable).toBeVisible();
+    await expect(unavailable).toHaveAttribute('data-receipt-retired', 'unavailable');
+    await expect(
+      unavailable.getByRole('heading', { level: 2, name: 'This receipt is no longer available' }),
+    ).toBeVisible();
+    await expect(unavailable).toContainText(
+      'This device no longer holds the receipt this page names; it may have expired or been cleared. Starting another record begins a fresh submission.',
+    );
+    await expect(page.getByRole('button', { name: '← All fixtures', exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('fixture')).toBe('request-info');
+    expect(new URL(page.url()).searchParams.get('receipt')).toBe(receiptId);
+    await expect(page.locator('[data-render-tree]')).toHaveCount(0);
+    await expect(page.locator('[data-receipt]')).toHaveCount(0);
     await expect(page.locator(STATUS)).toHaveAttribute('data-queue', 'ready');
     await expect(page.locator(STATUS)).toHaveAttribute('data-online', 'true');
     await expect(page.locator(STATUS)).toContainText('All sent');
-    await expect(page.locator('[data-receipt]')).toHaveCount(0);
     expect(await readStoredQueue(page)).toEqual({ submissions: [], quarantine: [] });
+    const lingeringStorage = await page.evaluate((id) => {
+      const keys: string[] = [];
+      for (const storage of [window.localStorage, window.sessionStorage]) {
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index);
+          if (key !== null && key.includes(id)) keys.push(key);
+        }
+      }
+      return keys;
+    }, receiptId);
+    expect(lingeringStorage).toEqual([]);
     expect(attempts).toBe(1);
   });
 
