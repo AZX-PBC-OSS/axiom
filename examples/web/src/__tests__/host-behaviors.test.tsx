@@ -150,6 +150,19 @@ describe('nine-locale host chrome parity', () => {
       ).not.toBe(chrome.signatureSubmissionStarted);
       expect(chrome.staleTitle, `${locale}.staleTitle`).not.toBe(en.staleTitle);
       expect(chrome.loadFailedTitle, `${locale}.loadFailedTitle`).not.toBe(en.loadFailedTitle);
+      expect(chrome.receiptRetiredAcceptedTitle, `${locale}.receiptRetiredAcceptedTitle`).not.toBe(
+        en.receiptRetiredAcceptedTitle,
+      );
+      expect(chrome.receiptRetiredAccepted, `${locale}.receiptRetiredAccepted`).not.toBe(
+        en.receiptRetiredAccepted,
+      );
+      expect(
+        chrome.receiptRetiredUnavailableTitle,
+        `${locale}.receiptRetiredUnavailableTitle`,
+      ).not.toBe(en.receiptRetiredUnavailableTitle);
+      expect(chrome.receiptRetiredUnavailable, `${locale}.receiptRetiredUnavailable`).not.toBe(
+        en.receiptRetiredUnavailable,
+      );
       expect(chrome.openBundledOffline, `${locale}.openBundledOffline`).not.toBe(
         en.openBundledOffline,
       );

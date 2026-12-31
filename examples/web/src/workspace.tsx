@@ -132,7 +132,13 @@ import {
 } from './panels';
 import { TAB_LABELS, TAB_ORDER } from './view-types';
 import type { OfflineReceiptMode, SessionFacts, ShownReport, TabId } from './view-types';
-import { forgetReceiptReports, newClientId, rememberOfflineSubmission } from './offline/receipt';
+import {
+  forgetReceiptReports,
+  isReceiptDelivered,
+  newClientId,
+  RECEIPT_UPGRADED_EVENT,
+  rememberOfflineSubmission,
+} from './offline/receipt';
 
 /**
  * One fixture, opened as a workspace: the form plus the artifact, the rules, the decision, the
@@ -211,8 +217,26 @@ export function Workspace({
   useEffect(() => {
     sweepExpiredReceipts();
   }, []);
+  // A later re-render (width, theme, principal) must never unmount a live receipt the reader
+  // just sealed but storage refused to hold. Only the named receipt's server answer re-reads it.
+  const [retiredReceipt, setRetiredReceipt] = useState(() => retiredReceiptOf(admission));
+  useEffect(() => {
+    const reopen = (): void => {
+      if (retiredReceipt === undefined) return;
+      const next = retiredReceiptOf(admission);
+      // The viewed answer is itself delivered evidence when both storage areas refuse the marker.
+      setRetiredReceipt(next === 'unavailable' ? 'accepted' : next);
+    };
+    window.addEventListener(RECEIPT_UPGRADED_EVENT, reopen);
+    return () => {
+      window.removeEventListener(RECEIPT_UPGRADED_EVENT, reopen);
+    };
+  }, [admission, retiredReceipt]);
   if (admission.kind === 'refused') {
     return <StaleScreen admission={admission} onBack={onBack} />;
+  }
+  if (retiredReceipt !== undefined) {
+    return <RetiredReceiptScreen fixture={admission} outcome={retiredReceipt} onBack={onBack} />;
   }
   return (
     <ReadyWorkspace
@@ -1022,8 +1046,27 @@ function reopenedDraft(fixture: AdmittedFixture): DraftState | undefined {
  */
 function reopenedReceipt(fixture: AdmittedFixture): ShownReport | undefined {
   const id = new URLSearchParams(window.location.search).get('receipt');
-  if (id === null) return undefined;
+  if (id === null || id === '') return undefined;
   return readReceipt(fixture.name, id);
+}
+
+/** Why the receipt the address bar names cannot be shown. */
+type RetiredReceipt = 'accepted' | 'unavailable';
+
+/**
+ * Why the receipt the address bar names is gone, or `undefined` when it can still be shown.
+ *
+ * An accepted record retires its offline receipt hash, so a history entry or reload that names
+ * it finds no stored receipt. The delivered marker says the record was accepted; its absence
+ * says the receipt was swept, expired, or never belonged to this device. A receipt this device
+ * still holds is never retired, so a pending receipt under another client's id still opens.
+ */
+function retiredReceiptOf(admission: FixtureAdmission): RetiredReceipt | undefined {
+  if (admission.kind === 'refused') return undefined;
+  const id = new URLSearchParams(window.location.search).get('receipt');
+  if (id === null || id === '') return undefined;
+  if (readReceipt(admission.name, id) !== undefined) return undefined;
+  return isReceiptDelivered(admission.name, id) ? 'accepted' : 'unavailable';
 }
 
 /**
@@ -3118,6 +3161,45 @@ function VersionPanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/* ------------------------------------------------------------- retired receipt screen */
+
+/**
+ * The terminal screen a history entry or reload naming a retired receipt shows.
+ *
+ * An accepted record's offline receipt hash is retired on acceptance, and a receipt this device
+ * cannot vouch for is never mounted over a live form. The record's end is stated instead, the
+ * named receipt stays in the address bar so a reload lands here again, and Back to fixtures
+ * remains the way out.
+ */
+function RetiredReceiptScreen({
+  fixture,
+  outcome,
+  onBack,
+}: {
+  readonly fixture: AdmittedFixture;
+  readonly outcome: RetiredReceipt;
+  readonly onBack: () => void;
+}): ReactElement {
+  const locale = documentLocale();
+  const chrome = chromeFor(locale);
+  return (
+    <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <section role="status" data-receipt-retired={outcome} aria-labelledby="receipt-retired-title">
+        <h2 id="receipt-retired-title">
+          {outcome === 'accepted'
+            ? chrome.receiptRetiredAcceptedTitle
+            : chrome.receiptRetiredUnavailableTitle}
+        </h2>
+        <p>
+          {outcome === 'accepted'
+            ? chrome.receiptRetiredAccepted
+            : chrome.receiptRetiredUnavailable}
+        </p>
+      </section>
+    </Frame>
   );
 }
 

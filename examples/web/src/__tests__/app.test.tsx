@@ -1162,3 +1162,286 @@ describe('a reloaded receipt with a persisted client id', () => {
     }
   });
 });
+
+describe('a URL naming a missing receipt', () => {
+  it('renders an accepted terminal screen instead of the seed form when the receipt hash is marked delivered', async () => {
+    const hash = 'c'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+
+    render(<App />);
+
+    expect(document.querySelector('[data-render-tree]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+    expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(hash);
+
+    const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+    if (back === null) throw new Error('the terminal screen painted no back control');
+    fireEvent.click(back);
+    await waitFor(() => {
+      expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
+    });
+  });
+
+  it('renders an unavailable terminal screen instead of the seed form when no receipt or delivered marker exists', async () => {
+    const hash = 'd'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+
+    render(<App />);
+
+    expect(document.querySelector('[data-render-tree]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+    expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBe(hash);
+
+    const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
+    if (back === null) throw new Error('the terminal screen painted no back control');
+    fireEvent.click(back);
+    await waitFor(() => {
+      expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
+    });
+  });
+
+  async function queuedOfflineSubmission(clientId: string) {
+    const admitted = admittedFixture('signup');
+    const offlineHash = 'e'.repeat(64);
+    const serverHash = 'f'.repeat(64);
+    const offlineReport = JSON.stringify({
+      schemaId: admitted.artifact.schemaId,
+      schemaVersion: admitted.artifact.schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    const serverReport = JSON.stringify({
+      schemaId: admitted.artifact.schemaId,
+      schemaVersion: admitted.artifact.schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${offlineHash}`);
+    const { queue, held } = recordingQueue();
+    await queue.enqueue({
+      payloadVersion: 1,
+      clientId,
+      fixture: 'signup',
+      schemaId: admitted.artifact.schemaId,
+      artifactVersion: admitted.artifact.schemaVersion,
+      principal: 'default',
+      values: {},
+      signatureFieldId: null,
+      reportHash: offlineHash,
+      reportText: offlineReport,
+      queuedAt: '2026-09-12T10:00:00.000Z',
+      status: 'queued',
+      attempts: 0,
+      nextAttemptAt: null,
+      claimToken: null,
+      claimedAt: null,
+      failure: null,
+    });
+    const entry = held[0];
+    if (entry === undefined) throw new Error('the offline submission was not queued');
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-unused',
+    });
+    return { bridge, entry, offlineHash, serverHash, serverReport };
+  }
+
+  it('states the accepted end when the server answer on a missing receipt is unreadable', async () => {
+    const { bridge, entry, offlineHash } = await queuedOfflineSubmission(
+      'client-unreadable-missing-receipt',
+    );
+    try {
+      render(<App />);
+      expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+
+      bridge.upgrade(entry, 'not a report');
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+      });
+      expect(document.querySelector('[data-receipt-retired="unavailable"]')).toBeNull();
+      expect(document.querySelector('[data-render-tree]')).toBeNull();
+      expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
+  it('states the accepted end when the server receipt cannot be stored', async () => {
+    const { bridge, entry, offlineHash, serverHash, serverReport } = await queuedOfflineSubmission(
+      'client-unstored-missing-receipt',
+    );
+    const originalSetItem = Storage.prototype.setItem;
+    const refusal = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === window.localStorage) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      render(<App />);
+      expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+
+      bridge.upgrade(entry, serverReport);
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+      });
+      expect(readReceipt('signup', serverHash)).toBeUndefined();
+      expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+    } finally {
+      refusal.mockRestore();
+      bridge.disconnect();
+    }
+  });
+
+  it('states the accepted end when every browser storage area refuses the delivered marker', async () => {
+    const { bridge, entry, offlineHash, serverReport } = await queuedOfflineSubmission(
+      'client-storage-refused-missing-receipt',
+    );
+    const refusal = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage is refused', 'SecurityError');
+    });
+    try {
+      render(<App />);
+      expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+
+      bridge.upgrade(entry, serverReport);
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+      });
+      expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+    } finally {
+      refusal.mockRestore();
+      bridge.disconnect();
+    }
+  });
+
+  it('keeps the viewed server receipt when its storage write is refused', async () => {
+    const { bridge, entry, offlineHash, serverReport } = await queuedOfflineSubmission(
+      'client-live-unstored-receipt',
+    );
+    expect(
+      writeReceipt('signup', offlineHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        clientId: entry.clientId,
+        text: entry.reportText,
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: offlineHash.slice(0, 8),
+      }),
+    ).toBe(true);
+    const originalSetItem = Storage.prototype.setItem;
+    const refusal = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === window.localStorage) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      render(<App />);
+      await waitFor(() => {
+        expect(document.querySelector('section[data-receipt]')).not.toBeNull();
+      });
+
+      bridge.upgrade(entry, serverReport);
+
+      await waitFor(() => {
+        expect(
+          document.querySelector('section[data-receipt]')?.getAttribute('data-receipt-upgraded'),
+        ).toBe('server');
+      });
+      expect(document.querySelector('[data-receipt-retired]')).toBeNull();
+    } finally {
+      refusal.mockRestore();
+      bridge.disconnect();
+    }
+  });
+
+  it('opens the server receipt when a queued submission settles on the missing offline hash', async () => {
+    const { bridge, entry, serverHash, serverReport } =
+      await queuedOfflineSubmission('client-missing-receipt');
+    try {
+      render(<App />);
+      expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+
+      bridge.upgrade(entry, serverReport);
+
+      await waitFor(() => {
+        expect(new URLSearchParams(window.location.search).get('receipt')).toBe(serverHash);
+        expect(document.querySelector('section[data-receipt]')).not.toBeNull();
+      });
+      expect(document.querySelector('[data-receipt-retired]')).toBeNull();
+      expect(screen.getByTestId('report').textContent).toBe(serverReport);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+});
+
+describe('the gallery a form was opened from', () => {
+  function waitForGallery(): Promise<void> {
+    return waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 1, name: 'Sign-up' })).toBeNull();
+      expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
+    });
+  }
+
+  it('restores the saved scroll offset when the reader returns to the gallery', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findByRole('heading', { level: 1, name: 'Sign-up' });
+      // jsdom has no layout, so the reader's offset is seeded here in place of the value the
+      // open above just saved (its `0` in this environment).
+      window.sessionStorage.setItem('axiom.example.gallery-scroll', '120');
+
+      window.history.back();
+      await waitForGallery();
+
+      await waitFor(() => {
+        expect(scrollTo).toHaveBeenLastCalledWith(0, 120);
+      });
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
+  it('falls back to the top without throwing when storage refuses the saved offset', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const refusal = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Storage is refused', 'SecurityError');
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findByRole('heading', { level: 1, name: 'Sign-up' });
+
+      window.history.back();
+      await waitForGallery();
+
+      await waitFor(() => {
+        expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+      });
+    } finally {
+      refusal.mockRestore();
+      scrollTo.mockRestore();
+    }
+  });
+});
