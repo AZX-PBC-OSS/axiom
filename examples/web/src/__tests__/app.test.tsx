@@ -1488,11 +1488,15 @@ describe('the gallery a form was opened from', () => {
       // opens another form; the route change must cancel that one too rather than let the
       // gallery's offset land on the new form.
       frames.step();
+      scrollTo.mockClear();
       openFixture('bug-report');
       await screen.findByRole('heading', { level: 1, name: 'Bug report' });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
 
       frames.flush();
       expect(scrollTo).not.toHaveBeenCalledWith(0, 120);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
       expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
     } finally {
       frames.restore();
