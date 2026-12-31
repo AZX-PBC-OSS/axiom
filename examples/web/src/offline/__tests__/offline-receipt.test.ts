@@ -15,6 +15,7 @@ import {
   connectReceipts,
   forgetOfflineSubmission,
   forgetReceiptReports,
+  isReceiptDelivered,
   queueLineText,
   releaseReceiptState,
   rememberOfflineSubmission,
@@ -409,6 +410,63 @@ describe('a receipt the bridge reconciles', () => {
       })?.values['f_response_ref'],
     ).toBe('remembered-answer');
     expect(new URLSearchParams(window.location.search).get('receipt')).toBeNull();
+  });
+
+  it('marks the retired offline hash delivered after a non-conflicting off-page acceptance', () => {
+    const { schemaId, schemaVersion } = reportVersion();
+    const offlineHash = 'a'.repeat(64);
+    const serverHash = 'b'.repeat(64);
+    const text = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: offlineHash,
+      status: 'PASS',
+    });
+    const serverReport = JSON.stringify({
+      schemaId,
+      schemaVersion,
+      reportHash: serverHash,
+      status: 'PASS',
+    });
+    writeReceipt(NAME, offlineHash, {
+      origin: 'offline',
+      offlineMode: 'queued',
+      clientId: 'client-offpage',
+      text,
+      recordedAt: '2026-09-12T10:00:00.000Z',
+      recordId: offlineHash.slice(0, 8),
+    });
+    writeDraft(NAME, {
+      schemaId,
+      schemaVersion,
+      values: { f_response_ref: 'offpage-answer' },
+      rowKeys: {},
+    });
+    window.history.replaceState({}, '', '/');
+    const { queue } = recordingQueue();
+    const bridge = connected(bridgeOptions(queue, () => false));
+
+    bridge.upgrade(
+      queued({ clientId: 'client-offpage', reportHash: offlineHash, reportText: text }),
+      serverReport,
+    );
+
+    const deliveredKey = `axiom.example.web.delivered.${NAME}.${offlineHash}`;
+    expect(readReceipt(NAME, serverHash)?.origin).toBe('server');
+    expect(readReceipt(NAME, offlineHash)).toBeUndefined();
+    expect(readDraft(NAME)).toBeUndefined();
+    expect(new URLSearchParams(window.location.search).get('receipt')).toBeNull();
+    expect(window.localStorage.getItem(deliveredKey)).toBe('1');
+  });
+
+  it('reports whether a retired offline hash is marked delivered', () => {
+    const hash = 'a'.repeat(64);
+    expect(isReceiptDelivered(NAME, hash)).toBe(false);
+
+    window.localStorage.setItem(`axiom.example.web.delivered.${NAME}.${hash}`, '1');
+
+    expect(isReceiptDelivered(NAME, hash)).toBe(true);
+    expect(isReceiptDelivered(NAME, 'b'.repeat(64))).toBe(false);
   });
 
   it('keeps a conflicting pending receipt and writes no delivered marker when the server copy is refused', async () => {

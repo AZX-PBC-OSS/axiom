@@ -168,6 +168,12 @@ export interface HostChrome {
   /** Stale and refused artifact admission chrome. */
   readonly staleTitle: string;
   readonly staleArtifactHash: (expected: string, actual: string) => string;
+  /** The terminal screen a history entry naming an accepted record's retired receipt shows. */
+  readonly receiptRetiredAcceptedTitle: string;
+  readonly receiptRetiredAccepted: string;
+  /** The terminal screen for a history entry naming a receipt this device cannot show. */
+  readonly receiptRetiredUnavailableTitle: string;
+  readonly receiptRetiredUnavailable: string;
   readonly staleNoRecordDate: (tables: string) => string;
   readonly staleTableDigestMissing: (tables: string) => string;
   readonly staleTableDigestMismatch: (
@@ -898,6 +904,12 @@ const EN: HostChrome = {
     `${tableId} v${String(version)} (expected ${expected}, found ${actual})`,
   staleTableMissing: (missing) => `This device is missing ${missing}.`,
   staleTableStale: (stale) => `${stale} does not cover this record's date.`,
+  receiptRetiredAcceptedTitle: 'This record was already accepted',
+  receiptRetiredAccepted:
+    'The server accepted this submission, and its receipt was retired with it. Starting another record begins a fresh submission.',
+  receiptRetiredUnavailableTitle: 'This receipt is no longer available',
+  receiptRetiredUnavailable:
+    'This device no longer holds the receipt this page names; it may have expired or been cleared. Starting another record begins a fresh submission.',
   versionTitle: 'Artifact versions',
   versionRecordedNote: (version) => `This draft was recorded under version ${String(version)}.`,
   versionAdoptLabel: (version) => `Adopt the in-flight draft onto version ${String(version)}`,
@@ -1100,6 +1112,12 @@ const ES: HostChrome = {
     `${tableId} v${String(version)} (se esperaba ${expected}, se encontró ${actual})`,
   staleTableMissing: (missing) => `A este dispositivo le falta ${missing}.`,
   staleTableStale: (stale) => `${stale} no cubre la fecha de este registro.`,
+  receiptRetiredAcceptedTitle: 'Este registro ya fue aceptado',
+  receiptRetiredAccepted:
+    'El servidor aceptó este envío y su recibo se retiró con él. Iniciar otro registro comienza uno nuevo.',
+  receiptRetiredUnavailableTitle: 'Este recibo ya no está disponible',
+  receiptRetiredUnavailable:
+    'Este dispositivo ya no conserva el recibo que nombra esta página; puede haber caducado o haberse borrado. Iniciar otro registro comienza uno nuevo.',
   versionTitle: 'Versiones del artefacto',
   versionRecordedNote: (version) => `Este borrador se registró con la versión ${String(version)}.`,
   versionAdoptLabel: (version) => `Adoptar el borrador en curso a la versión ${String(version)}`,
@@ -1304,6 +1322,12 @@ const PT: HostChrome = {
     `${tableId} v${String(version)} (esperado ${expected}, encontrado ${actual})`,
   staleTableMissing: (missing) => `Falta neste dispositivo: ${missing}.`,
   staleTableStale: (stale) => `${stale} não cobre a data deste registo.`,
+  receiptRetiredAcceptedTitle: 'Este registo já foi aceite',
+  receiptRetiredAccepted:
+    'O servidor aceitou este envio e o seu recibo foi retirado com ele. Iniciar outro registo começa um novo.',
+  receiptRetiredUnavailableTitle: 'Este recibo já não está disponível',
+  receiptRetiredUnavailable:
+    'Este dispositivo já não guarda o recibo que esta página indica; pode ter expirado ou sido apagado. Iniciar outro registo começa um novo.',
   versionTitle: 'Versões do artefacto',
   versionRecordedNote: (version) => `Este rascunho foi registado na versão ${String(version)}.`,
   versionAdoptLabel: (version) => `Adotar o rascunho em curso na versão ${String(version)}`,
@@ -1509,6 +1533,12 @@ const FR: HostChrome = {
     `${tableId} v${String(version)} (attendu ${expected}, trouvé ${actual})`,
   staleTableMissing: (missing) => `Il manque sur cet appareil : ${missing}.`,
   staleTableStale: (stale) => `${stale} ne couvre pas la date de cet enregistrement.`,
+  receiptRetiredAcceptedTitle: 'Cet enregistrement a déjà été accepté',
+  receiptRetiredAccepted:
+    'Le serveur a accepté cet envoi et son reçu a été retiré avec lui. Commencer un autre enregistrement lance une nouvelle soumission.',
+  receiptRetiredUnavailableTitle: 'Ce reçu n’est plus disponible',
+  receiptRetiredUnavailable:
+    'Cet appareil ne conserve plus le reçu que cette page désigne ; il a peut-être expiré ou été effacé. Commencer un autre enregistrement lance une nouvelle soumission.',
   versionTitle: 'Versions de l’artefact',
   versionRecordedNote: (version) =>
     `Ce brouillon a été enregistré sous la version ${String(version)}.`,
@@ -1703,6 +1733,11 @@ const AR: HostChrome = {
     `${tableId} v${String(version)} (المتوقع ${expected}، والموجود ${actual})`,
   staleTableMissing: (missing) => `ينقص هذا الجهاز: ${missing}.`,
   staleTableStale: (stale) => `${stale} لا يغطي تاريخ هذا السجل.`,
+  receiptRetiredAcceptedTitle: 'تم قبول هذا السجل مسبقًا',
+  receiptRetiredAccepted: 'قبل الخادم هذا الإرسال وسُحب إيصاله معه. بدء سجل آخر يبدأ إرسالًا جديدًا.',
+  receiptRetiredUnavailableTitle: 'هذا الإيصال لم يعد متوفرًا',
+  receiptRetiredUnavailable:
+    'لم يعد هذا الجهاز يحتفظ بالإيصال الذي تسميه هذه الصفحة؛ فقد انتهت صلاحيته أو حُذف. بدء سجل آخر يبدأ إرسالًا جديدًا.',
   versionTitle: 'إصدارات المخطط',
   versionRecordedNote: (version) => `سُجّلت هذه المسودة على الإصدار ${String(version)}.`,
   versionAdoptLabel: (version) => `ترقية المسودة الحالية إلى الإصدار ${String(version)}`,
@@ -1926,6 +1961,12 @@ const DE: HostChrome = {
     `${tableId} v${String(version)} (erwartet ${expected}, gefunden ${actual})`,
   staleTableMissing: (missing) => `Auf diesem Gerät fehlt ${missing}.`,
   staleTableStale: (stale) => `${stale} deckt das Datum dieses Datensatzes nicht ab.`,
+  receiptRetiredAcceptedTitle: 'Dieser Datensatz wurde bereits angenommen',
+  receiptRetiredAccepted:
+    'Der Server hat diese Übermittlung angenommen, und ihr Beleg wurde damit zurückgezogen. Ein neuer Datensatz beginnt eine neue Übermittlung.',
+  receiptRetiredUnavailableTitle: 'Dieser Beleg ist nicht mehr verfügbar',
+  receiptRetiredUnavailable:
+    'Dieses Gerät bewahrt den Beleg nicht mehr auf, den diese Seite nennt; er ist vielleicht abgelaufen oder gelöscht worden. Ein neuer Datensatz beginnt eine neue Übermittlung.',
   versionTitle: 'Artefaktversionen',
   versionRecordedNote: (version) =>
     `Dieser Entwurf wurde unter Version ${String(version)} erfasst.`,
@@ -2150,6 +2191,12 @@ const IT: HostChrome = {
     `${tableId} v${String(version)} (atteso ${expected}, trovato ${actual})`,
   staleTableMissing: (missing) => `Su questo dispositivo manca ${missing}.`,
   staleTableStale: (stale) => `${stale} non copre la data di questa registrazione.`,
+  receiptRetiredAcceptedTitle: 'Questo record è già stato accettato',
+  receiptRetiredAccepted:
+    'Il server ha accettato questo invio e la sua ricevuta è stata ritirata con esso. Iniziare un altro record avvia un nuovo invio.',
+  receiptRetiredUnavailableTitle: 'Questa ricevuta non è più disponibile',
+  receiptRetiredUnavailable:
+    'Questo dispositivo non conserva più la ricevuta che questa pagina nomina; potrebbe essere scaduta o essere stata cancellata. Iniziare un altro record avvia un nuovo invio.',
   versionTitle: 'Versioni dell’artefatto',
   versionRecordedNote: (version) =>
     `Questa bozza è stata registrata con la versione ${String(version)}.`,
@@ -2372,6 +2419,12 @@ const RU: HostChrome = {
     `${tableId} v${String(version)} (ожидалось ${expected}, получено ${actual})`,
   staleTableMissing: (missing) => `На этом устройстве отсутствует ${missing}.`,
   staleTableStale: (stale) => `${stale} не покрывает дату этой записи.`,
+  receiptRetiredAcceptedTitle: 'Эта запись уже принята',
+  receiptRetiredAccepted:
+    'Сервер принял эту отправку, и её квитанция отозвана вместе с ней. Начать новую запись значит начать новую отправку.',
+  receiptRetiredUnavailableTitle: 'Эта квитанция больше недоступна',
+  receiptRetiredUnavailable:
+    'Это устройство больше не хранит квитанцию, которую называет эта страница; возможно, её срок истёк или она была удалена. Начать новую запись значит начать новую отправку.',
   versionTitle: 'Версии артефакта',
   versionRecordedNote: (version) => `Этот черновик записан в версии ${String(version)}.`,
   versionAdoptLabel: (version) => `Перенести текущий черновик на версию ${String(version)}`,
@@ -2562,6 +2615,11 @@ const ZH: HostChrome = {
     `${tableId} v${String(version)}（预期 ${expected}，实际 ${actual}）`,
   staleTableMissing: (missing) => `此设备缺少 ${missing}。`,
   staleTableStale: (stale) => `${stale} 未覆盖此记录的日期。`,
+  receiptRetiredAcceptedTitle: '此记录已被接受',
+  receiptRetiredAccepted: '服务器已接受此次提交，其回执也一并撤销。开始另一条记录即开始新的提交。',
+  receiptRetiredUnavailableTitle: '此回执已不可用',
+  receiptRetiredUnavailable:
+    '此设备不再保存本页所指的回执，它可能已过期或被清除。开始另一条记录即开始新的提交。',
   versionTitle: '产物版本',
   versionRecordedNote: (version) => `此草稿是在版本 ${String(version)} 下保存的。`,
   versionAdoptLabel: (version) => `将当前草稿升级到版本 ${String(version)}`,

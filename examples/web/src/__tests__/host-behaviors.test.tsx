@@ -150,6 +150,19 @@ describe('nine-locale host chrome parity', () => {
       ).not.toBe(chrome.signatureSubmissionStarted);
       expect(chrome.staleTitle, `${locale}.staleTitle`).not.toBe(en.staleTitle);
       expect(chrome.loadFailedTitle, `${locale}.loadFailedTitle`).not.toBe(en.loadFailedTitle);
+      expect(chrome.receiptRetiredAcceptedTitle, `${locale}.receiptRetiredAcceptedTitle`).not.toBe(
+        en.receiptRetiredAcceptedTitle,
+      );
+      expect(chrome.receiptRetiredAccepted, `${locale}.receiptRetiredAccepted`).not.toBe(
+        en.receiptRetiredAccepted,
+      );
+      expect(
+        chrome.receiptRetiredUnavailableTitle,
+        `${locale}.receiptRetiredUnavailableTitle`,
+      ).not.toBe(en.receiptRetiredUnavailableTitle);
+      expect(chrome.receiptRetiredUnavailable, `${locale}.receiptRetiredUnavailable`).not.toBe(
+        en.receiptRetiredUnavailable,
+      );
       expect(chrome.openBundledOffline, `${locale}.openBundledOffline`).not.toBe(
         en.openBundledOffline,
       );
@@ -169,6 +182,57 @@ describe('nine-locale host chrome parity', () => {
       );
       expect(statusText(sampleView, locale), `${locale}.statusText`).not.toBe(enStatus);
     }
+  });
+
+  it('names accepted and unavailable retired-receipt screens distinctly in all nine locales', () => {
+    const keys = [
+      'receiptRetiredAcceptedTitle',
+      'receiptRetiredAccepted',
+      'receiptRetiredUnavailableTitle',
+      'receiptRetiredUnavailable',
+    ] as const;
+    for (const locale of ALL_LOCALES) {
+      const chrome = chromeFor(locale);
+      for (const key of keys) {
+        expect(chrome[key].trim(), `${locale}.${key}`).not.toBe('');
+      }
+      expect(
+        chrome.receiptRetiredAcceptedTitle,
+        `${locale}.receiptRetiredAcceptedTitle != receiptRetiredUnavailableTitle`,
+      ).not.toBe(chrome.receiptRetiredUnavailableTitle);
+      expect(
+        chrome.receiptRetiredAccepted,
+        `${locale}.receiptRetiredAccepted != receiptRetiredUnavailable`,
+      ).not.toBe(chrome.receiptRetiredUnavailable);
+    }
+  });
+
+  it('renders accepted and unavailable retired-receipt screens in a non-English locale', () => {
+    const locale = 'es';
+    const chrome = chromeFor(locale);
+    const acceptedHash = '1'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.signup.${acceptedHash}`, '1');
+    document.documentElement.setAttribute('lang', locale);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${acceptedHash}`);
+    render(<App />);
+
+    const accepted = screen.getByRole('status', { name: chrome.receiptRetiredAcceptedTitle });
+    expect(within(accepted).getByText(chrome.receiptRetiredAccepted)).toBeDefined();
+    expect(screen.getByRole('button', { name: `← ${chrome.allFixtures}` })).toBeDefined();
+    expect(
+      screen.queryByRole('status', { name: chromeFor('en').receiptRetiredAcceptedTitle }),
+    ).toBeNull();
+
+    cleanup();
+    const unavailableHash = '2'.repeat(64);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${unavailableHash}`);
+    render(<App />);
+
+    const unavailable = screen.getByRole('status', {
+      name: chrome.receiptRetiredUnavailableTitle,
+    });
+    expect(within(unavailable).getByText(chrome.receiptRetiredUnavailable)).toBeDefined();
+    expect(screen.getByRole('button', { name: `← ${chrome.allFixtures}` })).toBeDefined();
   });
 
   it('localizes every failed queue row copy across all nine locales', () => {

@@ -36,6 +36,9 @@ const QUEUE_LINE = 'data-queue-receipt';
 const OBSERVED = 'data-offline-observed';
 const DELIVERED_PREFIX = 'axiom.example.web.delivered.';
 
+/** Lets a workspace re-read a named receipt after its server answer settles. */
+export const RECEIPT_UPGRADED_EVENT = 'axiom:receipt-upgraded';
+
 /** In-memory submission values carried from the workspace submit handler to the queue bridge. */
 export interface RememberedSubmission {
   readonly schemaId: string;
@@ -120,6 +123,16 @@ function markDelivered(fixture: string, reportHash: string): void {
   } catch {
     // Both browser storage areas refused; in-memory tracking still guards this page.
   }
+}
+
+/**
+ * Whether an offline receipt hash is already recorded as accepted by the server.
+ *
+ * A history entry or reload naming a hash the device no longer holds reads this to state the
+ * record's accepted end rather than mounting a live form over a retired receipt.
+ */
+export function isReceiptDelivered(fixture: string, reportHash: string): boolean {
+  return isDelivered(fixture, reportHash);
 }
 
 function isDelivered(fixture: string, reportHash: string): boolean {
@@ -528,6 +541,10 @@ function serverReceiptPayload(upgrade: Upgrade): Parameters<typeof writeReceipt>
  * server copy still cannot be persisted, the draft is preserved rather than discarded and the
  * offline hash is marked delivered so a later offline load never re-enqueues the accepted record
  * under a fresh `clientId`. A deliberate new submission clears that marker when it seals.
+ *
+ * When the acceptance happened off-page, the URL still names the now-retired offline hash and no
+ * view is present to rewrite it, so the retired hash is marked delivered too: a history return
+ * or reload then states the record's accepted end instead of mounting a live form.
  */
 function persistServerReceipt(upgrade: Upgrade): boolean {
   const { entry, newHash } = upgrade;
@@ -540,8 +557,13 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
   if (stored) {
     clearDraft(entry.fixture);
     forgetOfflineSubmission(entry.fixture, entry.reportHash);
-    if (newHash !== entry.reportHash && locationAddressesEntry(entry)) {
-      replaceQuery((query) => query.set('receipt', newHash));
+    const viewed = locationAddressesEntry(entry);
+    if (newHash !== entry.reportHash) {
+      if (viewed) {
+        replaceQuery((query) => query.set('receipt', newHash));
+      } else {
+        markDelivered(entry.fixture, entry.reportHash);
+      }
     }
     return true;
   }
@@ -982,6 +1004,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       if (onViewedReceipt) deliveredHashes.add(entry.reportHash);
       if (!conflictsWithKeyedReceipt) markDelivered(entry.fixture, entry.reportHash);
       if (target !== undefined) paintTerminalQueueMessage(target, 'queueUnreadableReceipt');
+      if (onViewedReceipt) window.dispatchEvent(new Event(RECEIPT_UPGRADED_EVENT));
       return;
     }
     const resolved: Upgrade = {
@@ -1006,6 +1029,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
       terminalQueueMessages.delete(target);
       applyServerReceipt(target, resolved);
     }
+    if (onViewedReceipt) window.dispatchEvent(new Event(RECEIPT_UPGRADED_EVENT));
     scheduleSync();
   };
 

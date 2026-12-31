@@ -256,7 +256,10 @@ The receipt's confirmation names the form, the time the record was recorded, and
 **Record id**. On a server-sealed record that id is the server's own `rec_N`; on a record this
 device sealed it is the first eight characters of the report digest, labelled as an id. The full
 `reportHash` and the canonical JSON stay behind **Show the full record**. `?receipt=<hash>` still
-uses the digest as the device's storage key; that key is not the reference a person reads.
+uses the digest as the device's storage key; that key is not the reference a person reads. A
+history entry or reload naming a receipt this device no longer holds states the record's end
+instead of reopening the form: the accepted screen when the server took the record, an
+unavailable screen otherwise.
 
 ## What this device keeps, and for how long
 

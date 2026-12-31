@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1207,6 +1207,84 @@ describe('leaving a workspace with receipt state', () => {
       bridge.disconnect();
     }
   });
+
+  it.each(leaveActions.slice(0, 2))(
+    'renders an accepted terminal state instead of the seed form after off-page acceptance and browser Back ($label)',
+    async ({ leave }) => {
+      markOfflineShell();
+      const { queue, held } = recordingQueue();
+      const bridge = connectReceipts({
+        queue,
+        apiBase: '/api',
+        isOnline: () => false,
+        now: () => new Date('2026-09-12T10:00:00.000Z'),
+        createClientId: () => 'client-history-return',
+      });
+      try {
+        render(<App />);
+        openFixture('signup');
+        await screen.findAllByText('Budget');
+
+        fireEvent.change(shownNameInput(), { target: { value: 'History Return' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+        await waitFor(receiptSection);
+        await waitFor(() => expect(held).toHaveLength(1));
+        const first = held[0];
+        if (first === undefined) throw new Error('the offline receipt was not queued');
+        const offlineHash = new URLSearchParams(window.location.search).get('receipt');
+        if (offlineHash === null) throw new Error('the receipt id was not written to the URL');
+
+        await leave();
+
+        const admitted = admittedFixture('signup');
+        const serverHash = 'b'.repeat(64);
+        bridge.upgrade(
+          first,
+          JSON.stringify({
+            schemaId: admitted.artifact.schemaId,
+            schemaVersion: admitted.artifact.schemaVersion,
+            reportHash: serverHash,
+            status: 'PASS',
+          }),
+        );
+        held.length = 0;
+        await flushAutosaveTimer();
+
+        window.history.back();
+        await waitFor(() => {
+          const query = new URLSearchParams(window.location.search);
+          expect(query.get('fixture')).toBe('signup');
+          expect(query.get('receipt')).toBe(offlineHash);
+          expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
+        });
+
+        expect(document.querySelector('[data-render-tree]')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+        expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+        const chrome = chromeFor('en');
+        const status = screen.getByRole('status', {
+          name: chrome.receiptRetiredAcceptedTitle,
+        });
+        expect(status.getAttribute('data-receipt-retired')).toBe('accepted');
+        expect(
+          within(status).getByRole('heading', {
+            level: 2,
+            name: chrome.receiptRetiredAcceptedTitle,
+          }),
+        ).toBeDefined();
+        expect(within(status).getByText(chrome.receiptRetiredAccepted)).toBeDefined();
+        expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
+
+        const back = screen.getByRole('button', { name: `← ${chrome.allFixtures}` });
+        fireEvent.click(back);
+        await waitFor(() =>
+          expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),
+        );
+      } finally {
+        bridge.disconnect();
+      }
+    },
+  );
 
   it('keeps the delivered marker when returning to the gallery so no queue row is enqueued', async () => {
     markOfflineShell();

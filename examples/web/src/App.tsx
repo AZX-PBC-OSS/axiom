@@ -74,6 +74,22 @@ function tabOf(action: LandingAction): TabId {
 }
 
 /**
+ * The gallery offset saved before a form opened, or `0` when storage refuses.
+ *
+ * Read outside the component so the route effect holds no fallible expression: the React
+ * Compiler cannot compile a value block inside a `try` statement, and this read is the only one
+ * the effect needs. A browser that refuses storage costs the reader their place, not the
+ * navigation.
+ */
+function savedGalleryScroll(): number {
+  try {
+    return Number(window.sessionStorage.getItem(GALLERY_SCROLL_KEY) ?? '0');
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * The example application: a landing page over the committed corpus, and one workspace per
  * fixture.
  *
@@ -144,12 +160,7 @@ export function App({ principal }: { readonly principal?: string } = {}): ReactE
     const main = document.getElementById('main-content');
     main?.focus({ preventScroll: true });
     if (route === undefined) {
-      let saved = 0;
-      try {
-        saved = Number(window.sessionStorage.getItem(GALLERY_SCROLL_KEY) ?? '0');
-      } catch {
-        saved = 0;
-      }
+      const saved = savedGalleryScroll();
       window.requestAnimationFrame(() => {
         // Two frames: the gallery's cards have been committed by the first, and the second is
         // after their layout, so the document is tall enough for the saved offset.

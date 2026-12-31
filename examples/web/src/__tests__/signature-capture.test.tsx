@@ -1941,7 +1941,7 @@ describe('SubmitPanel in-flight submission signature gating', () => {
   });
 });
 
-describe('the React Compiler compiles the workspace', () => {
+describe('the React Compiler compiles the workspace and App', () => {
   /** One logged compiler event, kept from the logger the plugin reports through. */
   type CompilerEvent = {
     readonly fnName: string;
@@ -1971,17 +1971,10 @@ describe('the React Compiler compiles the workspace', () => {
     event.kind !== 'AutoDepsDecorations' &&
     event.kind !== 'AutoDepsEligible';
 
-  // Compiling the whole module is CPU-bound (seconds, not milliseconds), so an explicit ceiling
-  // keeps full-suite CPU contention from tripping the default 5 s case guard, the same way the
-  // library's own compiler gate bounds its sweep.
-  it('compiles SubmitPanel and reports no bailouts in the module', () => {
-    // The Vite build runs the compiler over this module, and a bailout there is silent: the
-    // component ships unoptimised while every gate stays green. Running the plugin itself, with
-    // its logger attached the way the library's own compiler gate does, turns a bailout into a
-    // failure that names the function.
+  const compileModule = (filename: string): readonly CompilerEvent[] => {
     const logged: CompilerEvent[] = [];
-    transformSync(readFileSync(path.resolve(import.meta.dirname, '../workspace.tsx'), 'utf8'), {
-      filename: 'workspace.tsx',
+    transformSync(readFileSync(path.resolve(import.meta.dirname, '..', filename), 'utf8'), {
+      filename,
       babelrc: false,
       configFile: false,
       parserOpts: { sourceType: 'module', plugins: ['typescript', 'jsx'] },
@@ -2005,9 +1998,29 @@ describe('the React Compiler compiles the workspace', () => {
         ],
       ],
     });
+    return logged;
+  };
+
+  // Compiling the whole module is CPU-bound (seconds, not milliseconds), so an explicit ceiling
+  // keeps full-suite CPU contention from tripping the default 5 s case guard, the same way the
+  // library's own compiler gate bounds its sweep.
+  it('compiles SubmitPanel and reports no bailouts in the module', () => {
+    // The Vite build runs the compiler over this module, and a bailout there is silent: the
+    // component ships unoptimised while every gate stays green. Running the plugin itself, with
+    // its logger attached the way the library's own compiler gate does, turns a bailout into a
+    // failure that names the function.
+    const logged = compileModule('workspace.tsx');
     expect(logged.filter(isBailout)).toEqual([]);
     expect(
       logged.some((event) => event.kind === 'CompileSuccess' && event.fnName === 'SubmitPanel'),
     ).toBe(true);
+  }, 30_000);
+
+  it('compiles App and reports no bailouts in the module', () => {
+    const logged = compileModule('App.tsx');
+    expect(logged.filter(isBailout)).toEqual([]);
+    expect(logged.some((event) => event.kind === 'CompileSuccess' && event.fnName === 'App')).toBe(
+      true,
+    );
   }, 30_000);
 });
