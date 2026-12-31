@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.38](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.37...v0.0.38) (2026-12-31)
+
+
+### Fixed
+
+* **web:** state a retired receipt's end on history return instead of reopening the form ([7173c2c](https://github.com/AZX-PBC-OSS/axiom/commit/7173c2cf5a4f66ccf1f63355c453f0b58bc02c79)), refs [#166](https://github.com/AZX-PBC-OSS/axiom/issues/166) [#167](https://github.com/AZX-PBC-OSS/axiom/issues/167)
+
 ## [0.0.37](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.36...v0.0.37) (2026-12-30)
 
 
