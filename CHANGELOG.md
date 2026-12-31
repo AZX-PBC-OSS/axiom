@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.40](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.39...v0.0.40) (2026-12-31)
+
+
+### Fixed
+
+* **web:** set terminal frame text direction for RTL locales ([3f9361e](https://github.com/AZX-PBC-OSS/axiom/commit/3f9361e629630afd406234f8fc0ec8559b32a40d)), refs [#174](https://github.com/AZX-PBC-OSS/axiom/issues/174)
+
 ## [0.0.39](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.38...v0.0.39) (2026-12-31)
 
 

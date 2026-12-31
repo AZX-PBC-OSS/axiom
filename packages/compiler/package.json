@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-compiler",
-  "version": "0.0.39",
+  "version": "0.0.40",
   "description": "A browser-safe schema compiler: closed metaschema validation, compiled-artifact emission and the axiom-cli command.",
   "license": "MIT",
   "author": "AZX, PBC",
