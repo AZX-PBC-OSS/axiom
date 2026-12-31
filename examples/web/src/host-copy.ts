@@ -1734,7 +1734,7 @@ const AR: HostChrome = {
   staleTableMissing: (missing) => `ينقص هذا الجهاز: ${missing}.`,
   staleTableStale: (stale) => `${stale} لا يغطي تاريخ هذا السجل.`,
   receiptRetiredAcceptedTitle: 'تم قبول هذا السجل مسبقًا',
-  receiptRetiredAccepted: 'قبل الخادم هذا الإرسال وجُمع إيصاله معه. بدء سجل آخر يبدأ إرسالًا جديدًا.',
+  receiptRetiredAccepted: 'قبل الخادم هذا الإرسال وسُحب إيصاله معه. بدء سجل آخر يبدأ إرسالًا جديدًا.',
   receiptRetiredUnavailableTitle: 'هذا الإيصال لم يعد متوفرًا',
   receiptRetiredUnavailable:
     'لم يعد هذا الجهاز يحتفظ بالإيصال الذي تسميه هذه الصفحة؛ فقد انتهت صلاحيته أو حُذف. بدء سجل آخر يبدأ إرسالًا جديدًا.',

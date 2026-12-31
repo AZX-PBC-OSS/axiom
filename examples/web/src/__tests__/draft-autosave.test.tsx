@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1261,10 +1261,21 @@ describe('leaving a workspace with receipt state', () => {
         expect(document.querySelector('[data-render-tree]')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
         expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+        const chrome = chromeFor('en');
+        const status = screen.getByRole('status', {
+          name: chrome.receiptRetiredAcceptedTitle,
+        });
+        expect(status.getAttribute('data-receipt-retired')).toBe('accepted');
+        expect(
+          within(status).getByRole('heading', {
+            level: 2,
+            name: chrome.receiptRetiredAcceptedTitle,
+          }),
+        ).toBeDefined();
+        expect(within(status).getByText(chrome.receiptRetiredAccepted)).toBeDefined();
         expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
 
-        const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
-        if (back === null) throw new Error('the terminal screen painted no back control');
+        const back = screen.getByRole('button', { name: `← ${chrome.allFixtures}` });
         fireEvent.click(back);
         await waitFor(() =>
           expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull(),

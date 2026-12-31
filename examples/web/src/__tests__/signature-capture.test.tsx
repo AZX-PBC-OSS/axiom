@@ -1941,7 +1941,7 @@ describe('SubmitPanel in-flight submission signature gating', () => {
   });
 });
 
-describe('the React Compiler compiles the workspace', () => {
+describe('the React Compiler compiles the workspace and App', () => {
   /** One logged compiler event, kept from the logger the plugin reports through. */
   type CompilerEvent = {
     readonly fnName: string;

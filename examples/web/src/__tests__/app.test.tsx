@@ -1164,6 +1164,25 @@ describe('a reloaded receipt with a persisted client id', () => {
 });
 
 describe('a URL naming a missing receipt', () => {
+  const chrome = chromeFor('en');
+
+  function retiredStatus(outcome: 'accepted' | 'unavailable'): HTMLElement {
+    const heading =
+      outcome === 'accepted'
+        ? chrome.receiptRetiredAcceptedTitle
+        : chrome.receiptRetiredUnavailableTitle;
+    const body =
+      outcome === 'accepted' ? chrome.receiptRetiredAccepted : chrome.receiptRetiredUnavailable;
+    const status = screen.getByRole('status', { name: heading });
+    expect(within(status).getByRole('heading', { level: 2, name: heading })).toBeDefined();
+    expect(within(status).getByText(body)).toBeDefined();
+    return status;
+  }
+
+  function retiredBack(): HTMLElement {
+    return screen.getByRole('button', { name: `← ${chrome.allFixtures}` });
+  }
+
   it('renders an accepted terminal screen instead of the seed form when the receipt hash is marked delivered', async () => {
     const hash = 'c'.repeat(64);
     window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
@@ -1174,11 +1193,10 @@ describe('a URL naming a missing receipt', () => {
     expect(document.querySelector('[data-render-tree]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
     expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+    expect(retiredStatus('accepted').getAttribute('data-receipt-retired')).toBe('accepted');
     expect(new URLSearchParams(window.location.search).get('receipt')).toBe(hash);
 
-    const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
-    if (back === null) throw new Error('the terminal screen painted no back control');
-    fireEvent.click(back);
+    fireEvent.click(retiredBack());
     await waitFor(() => {
       expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
     });
@@ -1193,11 +1211,10 @@ describe('a URL naming a missing receipt', () => {
     expect(document.querySelector('[data-render-tree]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
     expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+    expect(retiredStatus('unavailable').getAttribute('data-receipt-retired')).toBe('unavailable');
     expect(new URLSearchParams(window.location.search).get('receipt')).toBe(hash);
 
-    const back = document.querySelector<HTMLElement>('[data-back-to-fixtures]');
-    if (back === null) throw new Error('the terminal screen painted no back control');
-    fireEvent.click(back);
+    fireEvent.click(retiredBack());
     await waitFor(() => {
       expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
     });
@@ -1259,11 +1276,13 @@ describe('a URL naming a missing receipt', () => {
     try {
       render(<App />);
       expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+      expect(retiredStatus('unavailable').getAttribute('data-receipt-retired')).toBe('unavailable');
 
       bridge.upgrade(entry, 'not a report');
 
       await waitFor(() => {
         expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+        expect(retiredStatus('accepted').getAttribute('data-receipt-retired')).toBe('accepted');
       });
       expect(document.querySelector('[data-receipt-retired="unavailable"]')).toBeNull();
       expect(document.querySelector('[data-render-tree]')).toBeNull();
@@ -1291,11 +1310,13 @@ describe('a URL naming a missing receipt', () => {
     try {
       render(<App />);
       expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+      expect(retiredStatus('unavailable').getAttribute('data-receipt-retired')).toBe('unavailable');
 
       bridge.upgrade(entry, serverReport);
 
       await waitFor(() => {
         expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+        expect(retiredStatus('accepted').getAttribute('data-receipt-retired')).toBe('accepted');
       });
       expect(readReceipt('signup', serverHash)).toBeUndefined();
       expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
@@ -1315,11 +1336,13 @@ describe('a URL naming a missing receipt', () => {
     try {
       render(<App />);
       expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+      expect(retiredStatus('unavailable').getAttribute('data-receipt-retired')).toBe('unavailable');
 
       bridge.upgrade(entry, serverReport);
 
       await waitFor(() => {
         expect(document.querySelector('[data-receipt-retired="accepted"]')).not.toBeNull();
+        expect(retiredStatus('accepted').getAttribute('data-receipt-retired')).toBe('accepted');
       });
       expect(new URLSearchParams(window.location.search).get('receipt')).toBe(offlineHash);
     } finally {
@@ -1379,6 +1402,7 @@ describe('a URL naming a missing receipt', () => {
     try {
       render(<App />);
       expect(document.querySelector('[data-receipt-retired="unavailable"]')).not.toBeNull();
+      expect(retiredStatus('unavailable').getAttribute('data-receipt-retired')).toBe('unavailable');
 
       bridge.upgrade(entry, serverReport);
 
@@ -1432,12 +1456,24 @@ describe('the gallery a form was opened from', () => {
       render(<App />);
       openFixture('signup');
       await screen.findByRole('heading', { level: 1, name: 'Sign-up' });
+      // Opening the fixture already requested a scroll to the form's top; clear that call so
+      // only the restored gallery route can satisfy the assertion after Back.
+      scrollTo.mockClear();
 
       window.history.back();
       await waitForGallery();
 
       await waitFor(() => {
+        expect(scrollTo).toHaveBeenCalledTimes(1);
         expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+      });
+      // Unmount and let queued animation frames drain while the spy still replaces jsdom's
+      // unimplemented scrollTo, so a late frame cannot reach the real host method.
+      cleanup();
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => resolve());
+        });
       });
     } finally {
       refusal.mockRestore();
