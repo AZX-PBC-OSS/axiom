@@ -114,6 +114,8 @@ describe('stale screen localization', () => {
       'Este formulario no se puede abrir sin conexión',
     );
     expect(refused.textContent ?? '').not.toContain('This form cannot be opened offline');
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
+    expect(document.getElementById('main-content')?.getAttribute('lang')).toBe('es');
     expect(document.querySelector('[data-back-to-fixtures]')?.textContent).toContain(
       'Todos los formularios',
     );

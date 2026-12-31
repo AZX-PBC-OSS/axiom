@@ -218,6 +218,7 @@ describe('nine-locale host chrome parity', () => {
 
     const accepted = screen.getByRole('status', { name: chrome.receiptRetiredAcceptedTitle });
     expect(within(accepted).getByText(chrome.receiptRetiredAccepted)).toBeDefined();
+    expect(screen.getByRole('heading', { level: 1, name: 'Registro' })).toBeDefined();
     expect(screen.getByRole('button', { name: `← ${chrome.allFixtures}` })).toBeDefined();
     expect(
       screen.queryByRole('status', { name: chromeFor('en').receiptRetiredAcceptedTitle }),
@@ -232,7 +233,51 @@ describe('nine-locale host chrome parity', () => {
       name: chrome.receiptRetiredUnavailableTitle,
     });
     expect(within(unavailable).getByText(chrome.receiptRetiredUnavailable)).toBeDefined();
+    expect(screen.getByRole('heading', { level: 1, name: 'Registro' })).toBeDefined();
     expect(screen.getByRole('button', { name: `← ${chrome.allFixtures}` })).toBeDefined();
+  });
+
+  it.each([
+    { label: 'an RTL locale', lang: 'ar', title: 'التسجيل' },
+    { label: 'a regional tag resolving to a declared locale', lang: 'es-MX', title: 'Registro' },
+  ])('renders the admitted title on a retired receipt for $label', ({ lang, title }) => {
+    const hash = '3'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
+    document.documentElement.setAttribute('lang', lang);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeDefined();
+    expect(screen.getByRole('main').getAttribute('lang')).toBe(lang);
+    expect(
+      screen.getByRole('status', { name: chromeFor(lang).receiptRetiredAcceptedTitle }),
+    ).toBeDefined();
+  });
+
+  it.each([
+    { label: 'the default locale', lang: 'en' },
+    { label: 'a regional tag resolving to the default locale', lang: 'en-US' },
+    { label: 'an undeclared locale', lang: 'de' },
+    { label: 'an invalid language tag', lang: 'not a locale' },
+  ])('keeps the showcase title on a retired receipt for $label', ({ lang }) => {
+    const hash = '4'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.signup.${hash}`, '1');
+    document.documentElement.setAttribute('lang', lang);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${hash}`);
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
+    expect(screen.getByRole('main').getAttribute('lang')).toBe(lang);
+  });
+
+  it('keeps the showcase title on a retired receipt for a single-locale fixture', () => {
+    const hash = '5'.repeat(64);
+    window.localStorage.setItem(`axiom.example.web.delivered.scheduling.${hash}`, '1');
+    document.documentElement.setAttribute('lang', 'es');
+    window.history.replaceState({}, '', `/?fixture=scheduling&receipt=${hash}`);
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Service visit' })).toBeDefined();
   });
 
   it('localizes every failed queue row copy across all nine locales', () => {

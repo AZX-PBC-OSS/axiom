@@ -246,7 +246,9 @@ artifact this page actually admitted.
   field-level blocker list per step, so the host derives the page's blockers from `useLayout()`
   and the session summary.
 - Host chrome comes from the selected locale's `chromeFor` table, and the artifact's own text
-  keeps the same selected locale inside the localised subtree.
+  keeps the same selected locale inside the localised subtree. On terminal screens for an
+  admitted fixture, the heading uses the artifact's title only for a declared non-default
+  locale and otherwise keeps the showcase title; a refused fixture keeps the showcase title.
 - Reduced motion is respected; every control has a visible focus ring; status is always stated
   in text as well as colour.
 

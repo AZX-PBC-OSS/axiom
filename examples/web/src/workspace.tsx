@@ -98,7 +98,13 @@ import {
 } from './form-support';
 import type { EvaluationBase, SavedSnapshot } from './form-support';
 import { CapabilitiesPanel } from './capabilities';
-import { chromeFor, formatInstantValue, hostCopyWithDisplay, submitFailureCopy } from './host-copy';
+import {
+  artifactHeading,
+  chromeFor,
+  formatInstantValue,
+  hostCopyWithDisplay,
+  submitFailureCopy,
+} from './host-copy';
 import type { SubmitFailure } from './host-copy';
 import { readReportView } from './inspect';
 import { LocaleShell } from './locale-shell';
@@ -571,16 +577,17 @@ function ReadyWorkspace({
     [fixture.name],
   );
 
+  const terminalTitle = artifactHeading(artifact, locale, showcaseOf(fixture.name).title);
   if (served.kind === 'loading') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <p data-served="loading">{chrome.loadingRecord}</p>
       </Frame>
     );
   }
   if (served.kind === 'failed') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <section role="alert" data-served="failed" data-failure-detail={served.detail}>
           <h2>{chrome.loadFailedTitle}</h2>
           <p>{chrome.loadFailedHint}</p>
@@ -607,7 +614,7 @@ function ReadyWorkspace({
   );
   if (starting.kind === 'refused') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <section role="alert" data-served="failed" data-failure-detail={starting.detail}>
           <h2>{chrome.recordMismatchTitle}</h2>
           <p>{chrome.recordMismatchHint}</p>
@@ -3185,8 +3192,9 @@ function RetiredReceiptScreen({
 }): ReactElement {
   const locale = documentLocale();
   const chrome = chromeFor(locale);
+  const title = artifactHeading(fixture.artifact, locale, showcaseOf(fixture.name).title);
   return (
-    <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+    <Frame title={title} chrome={chrome} locale={locale} onBack={onBack}>
       <section role="status" data-receipt-retired={outcome} aria-labelledby="receipt-retired-title">
         <h2 id="receipt-retired-title">
           {outcome === 'accepted'
@@ -3216,6 +3224,7 @@ function StaleScreen({
   const locale = documentLocale();
   const chrome = chromeFor(locale);
   const refusal = admission.refusal;
+  // A refused fixture carries no admitted artifact, so its heading keeps the showcase copy.
   return (
     <Frame title={showcaseOf(admission.name).title} chrome={chrome} locale={locale} onBack={onBack}>
       <section role="alert" data-readiness="refused" aria-labelledby="stale-title">

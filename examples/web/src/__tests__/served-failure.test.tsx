@@ -623,6 +623,7 @@ describe('a served record that cannot be loaded', () => {
 
     const failure = await screen.findByText('The form could not be opened');
     expect(failure.closest('[data-served="failed"]')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign-up' })).toBeDefined();
     expect(document.querySelectorAll('[data-render-tree]')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
 
@@ -678,6 +679,8 @@ describe('a served record that cannot be loaded', () => {
     const failure = title.closest('[data-served="failed"]');
     const detail = malformed ? '$.values.f_full_name' : 'the server answered 503';
     expect(failure).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Registro' })).toBeDefined();
+    expect(document.getElementById('main-content')?.getAttribute('lang')).toBe('es');
     expect(failure?.textContent).toContain(
       malformed ? chrome.recordMismatchHint : chrome.loadFailedHint,
     );
@@ -685,6 +688,54 @@ describe('a served record that cannot be loaded', () => {
     // developer debugging the served arm, which is what stops this repair from deleting it.
     expect(failure?.textContent).not.toContain(detail);
     expect(failure?.getAttribute('data-failure-detail')).toContain(detail);
+  });
+
+  it('localizes the loading frame heading while the record reloads in another locale', async () => {
+    markServed();
+    const record = signupRecord();
+    const reload = Promise.withResolvers<Response>();
+    let fixtureReads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.endsWith('/principals')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
+          );
+        }
+        if (url.endsWith('/fixtures/signup')) {
+          fixtureReads += 1;
+          return Promise.resolve(
+            fixtureReads === 1 ? new Response(JSON.stringify(record)) : reload.promise,
+          );
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    const chrome = chromeFor('es');
+    fireEvent.change(screen.getByLabelText(chrome.principal), { target: { value: 'auditor' } });
+
+    const loading = await waitFor(() => {
+      const element = document.querySelector('[data-served="loading"]');
+      if (element === null) throw new Error('the reload painted no loading frame');
+      return element;
+    });
+    expect(loading.textContent).toContain(chrome.loadingRecord);
+    expect(screen.getByRole('heading', { level: 1, name: 'Registro' })).toBeDefined();
+    expect(loading.closest('main')?.getAttribute('lang')).toBe('es');
+
+    reload.resolve(new Response(JSON.stringify(record)));
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
   });
 });
 
