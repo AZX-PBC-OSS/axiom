@@ -274,16 +274,23 @@ describe('the served application', () => {
     render(<App />);
     openFixture('signup');
     openSettings();
-    for (const [locale, heading] of [
-      ['es', 'Tus datos'],
-      ['pt', 'Os seus dados'],
-      ['fr', 'Vos coordonnées'],
-      ['ar', 'بياناتك'],
-      ['en', 'Your details'],
+    for (const [locale, heading, title] of [
+      ['es', 'Tus datos', 'Registro'],
+      ['pt', 'Os seus dados', 'Inscrição'],
+      ['fr', 'Vos coordonnées', 'Inscription'],
+      ['ar', 'بياناتك', 'التسجيل'],
+      ['en', 'Your details', 'Sign-up'],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: locale }));
       expect(screen.getByRole('region', { name: heading })).toBeDefined();
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeDefined();
     }
+  });
+
+  it('keeps the showcase heading for a single-locale artifact', () => {
+    render(<App />);
+    openFixture('scheduling');
+    expect(screen.getByRole('heading', { level: 1, name: 'Service visit' })).toBeDefined();
   });
 
   it('keeps a required-field failure in the selected locale', async () => {
@@ -1425,6 +1432,106 @@ describe('the gallery a form was opened from', () => {
       expect(document.querySelector('[data-fixture-open="signup"]')).not.toBeNull();
     });
   }
+
+  /**
+   * Animation frames this test drains by hand, so the two-step gallery restoration cannot fire
+   * while the navigation under test is still being arranged. A frame App's cleanup cancels is
+   * observably absent from the drain; a frame nothing cancels runs and may queue the next one.
+   */
+  function handDrivenFrames(): { flush: () => void; restore: () => void; step: () => void } {
+    const queue: { readonly id: number; readonly run: () => void }[] = [];
+    const cancelled = new Set<number>();
+    let nextId = 1;
+    const schedule = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback): number => {
+        const id = nextId;
+        nextId += 1;
+        queue.push({ id, run: () => callback(id) });
+        return id;
+      });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => {
+      cancelled.add(id);
+    });
+    /** Runs exactly the next frame nothing cancelled, so a test can stop between the two. */
+    const step = (): void => {
+      while (queue.length > 0) {
+        const frame = queue.shift();
+        if (frame !== undefined && !cancelled.has(frame.id)) {
+          frame.run();
+          return;
+        }
+      }
+    };
+    return {
+      flush: (): void => {
+        while (queue.length > 0) {
+          step();
+        }
+      },
+      restore: (): void => {
+        schedule.mockRestore();
+        cancel.mockRestore();
+      },
+      step,
+    };
+  }
+
+  it('cancels the pending restoration frames when another form opens before they drain', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const frames = handDrivenFrames();
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findByRole('heading', { level: 1, name: 'Sign-up' });
+      // jsdom has no layout, so the reader's offset is seeded here in place of the value the
+      // open above just saved (its `0` in this environment).
+      window.sessionStorage.setItem('axiom.example.gallery-scroll', '120');
+
+      window.history.back();
+      await waitForGallery();
+
+      // The outer frame has fired, so only the inner one is still pending when the reader
+      // opens another form; the route change must cancel that one too rather than let the
+      // gallery's offset land on the new form.
+      frames.step();
+      scrollTo.mockClear();
+      openFixture('bug-report');
+      await screen.findByRole('heading', { level: 1, name: 'Bug report' });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+
+      frames.flush();
+      expect(scrollTo).not.toHaveBeenCalledWith(0, 120);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+    } finally {
+      frames.restore();
+      scrollTo.mockRestore();
+    }
+  });
+
+  it('cancels the pending restoration frames when App unmounts', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const frames = handDrivenFrames();
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findByRole('heading', { level: 1, name: 'Sign-up' });
+      window.sessionStorage.setItem('axiom.example.gallery-scroll', '120');
+
+      window.history.back();
+      await waitForGallery();
+
+      scrollTo.mockClear();
+      cleanup();
+      frames.flush();
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      frames.restore();
+      scrollTo.mockRestore();
+    }
+  });
 
   it('restores the saved scroll offset when the reader returns to the gallery', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});

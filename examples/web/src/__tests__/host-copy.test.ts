@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formCopy } from '@azx-pbc/axiom-web';
-import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { chromeFor, hostCopyWithDisplay, submitFailureCopy } from '../host-copy';
+import type { CompiledMessageEntry, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { artifactHeading, chromeFor, hostCopyWithDisplay, submitFailureCopy } from '../host-copy';
 
 /**
  * The host chrome selects its plural branch from the vendored CLDR registry.
@@ -239,6 +239,73 @@ const COLOR_ARTIFACT: CompiledSchema = {
     },
   },
 };
+
+const TITLE_MESSAGES = {
+  en: { source: 'Sign up', locale: 'en', nodes: [{ kind: 'content', value: 'Sign up' }] },
+  fr: { source: 'Inscription', locale: 'fr', nodes: [{ kind: 'content', value: 'Inscription' }] },
+} satisfies Readonly<Record<string, CompiledMessageEntry>>;
+
+const TITLE_ARTIFACT: CompiledSchema = {
+  schemaId: 'host_copy_title',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en', 'fr'],
+  defaultLocale: 'en',
+  titleKey: 'form.title',
+  fields: [],
+  messages: { 'form.title': TITLE_MESSAGES },
+};
+
+const SINGLE_LOCALE_TITLE_ARTIFACT: CompiledSchema = {
+  schemaId: 'host_copy_single_title',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['es'],
+  defaultLocale: 'es',
+  titleKey: 'form.title',
+  fields: [],
+  messages: {
+    'form.title': {
+      es: { source: 'Registro', locale: 'es', nodes: [{ kind: 'content', value: 'Registro' }] },
+    },
+  },
+};
+
+describe('the artifact heading', () => {
+  it('uses the declared non-default locale title and falls back otherwise', () => {
+    expect(artifactHeading(TITLE_ARTIFACT, 'fr-CA', 'Sign-up')).toBe('Inscription');
+    expect(artifactHeading(TITLE_ARTIFACT, 'en', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(TITLE_ARTIFACT, undefined, 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(TITLE_ARTIFACT, 'de', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(TITLE_ARTIFACT, 'not a locale', 'Sign-up')).toBe('Sign-up');
+  });
+
+  it('falls back for a single-locale artifact whatever locale is requested', () => {
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'es', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'es-MX', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'fr', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, undefined, 'Sign-up')).toBe('Sign-up');
+  });
+
+  it('falls back when the artifact carries no title key or usable catalogue entry', () => {
+    expect(artifactHeading(DISPLAY_ARTIFACT, 'fr', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading({ ...TITLE_ARTIFACT, messages: {} }, 'fr', 'Sign-up')).toBe('Sign-up');
+    expect(
+      artifactHeading(
+        { ...TITLE_ARTIFACT, messages: { 'form.title': { en: TITLE_MESSAGES.en } } },
+        'fr',
+        'Sign-up',
+      ),
+    ).toBe('Sign-up');
+    expect(
+      artifactHeading(
+        { ...TITLE_ARTIFACT, messages: { 'form.title': { fr: 'Inscription' } } },
+        'fr',
+        'Sign-up',
+      ),
+    ).toBe('Sign-up');
+  });
+});
 
 describe('resolving an option label', () => {
   it('reads the entry the request resolves to, not the requested spelling', () => {

@@ -10,7 +10,7 @@ import {
 import type { Locale } from '@azx-pbc/axiom-web/format';
 import { resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, CompiledMessageEntry, CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
+import { cardinalCategory, formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
 import { isServiceDay, serviceClockMinutes } from './service-zone';
@@ -2829,4 +2829,32 @@ export function hostCopyWithDisplay(
 ): HostCopy {
   const base = formCopy(resolveLocale(locale).language);
   return { ...base, display: displayFor(locale, artifact) };
+}
+
+/**
+ * The localized title of an admitted artifact, without a form session.
+ *
+ * The artifact's own title is shown only when the requested locale resolves to one of its
+ * declared non-default locales. A default, undeclared, invalid or single-locale request, or a
+ * missing catalogue entry, keeps the host's showcase title instead of throwing during render.
+ */
+export function artifactHeading(
+  artifact: CompiledSchema,
+  locale: string | undefined,
+  fallback: string,
+): string {
+  const key = artifact.titleKey;
+  if (key === undefined) return fallback;
+  const resolution = resolveSchemaLocale(artifact, locale);
+  if (!resolution.ok) return fallback;
+  if (
+    resolution.match === 'default' ||
+    resolution.match === 'single' ||
+    resolution.locale === artifact.defaultLocale
+  ) {
+    return fallback;
+  }
+  const entry = artifact.messages?.[key]?.[resolution.locale];
+  if (entry === undefined || typeof entry === 'string') return fallback;
+  return formatCatalogueMessage(artifact, key, resolution.locale);
 }

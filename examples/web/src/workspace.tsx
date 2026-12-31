@@ -23,7 +23,6 @@ import {
 import type {
   AccessSource,
   CompiledField,
-  CompiledSchema,
   EvaluationEnv,
   SchemaCatalogue,
   Upcasters,
@@ -98,7 +97,13 @@ import {
 } from './form-support';
 import type { EvaluationBase, SavedSnapshot } from './form-support';
 import { CapabilitiesPanel } from './capabilities';
-import { chromeFor, formatInstantValue, hostCopyWithDisplay, submitFailureCopy } from './host-copy';
+import {
+  artifactHeading,
+  chromeFor,
+  formatInstantValue,
+  hostCopyWithDisplay,
+  submitFailureCopy,
+} from './host-copy';
 import type { SubmitFailure } from './host-copy';
 import { readReportView } from './inspect';
 import { LocaleShell } from './locale-shell';
@@ -571,16 +576,17 @@ function ReadyWorkspace({
     [fixture.name],
   );
 
+  const terminalTitle = artifactHeading(artifact, locale, showcaseOf(fixture.name).title);
   if (served.kind === 'loading') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <p data-served="loading">{chrome.loadingRecord}</p>
       </Frame>
     );
   }
   if (served.kind === 'failed') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <section role="alert" data-served="failed" data-failure-detail={served.detail}>
           <h2>{chrome.loadFailedTitle}</h2>
           <p>{chrome.loadFailedHint}</p>
@@ -607,7 +613,7 @@ function ReadyWorkspace({
   );
   if (starting.kind === 'refused') {
     return (
-      <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+      <Frame title={terminalTitle} chrome={chrome} locale={locale} onBack={onBack}>
         <section role="alert" data-served="failed" data-failure-detail={starting.detail}>
           <h2>{chrome.recordMismatchTitle}</h2>
           <p>{chrome.recordMismatchHint}</p>
@@ -744,7 +750,7 @@ function ReadyWorkspace({
                 {chrome.fixture} <code>{fixture.name}</code>
               </p>
               <div className="workspace__title-row">
-                <WorkspaceHeading artifact={artifact} locale={locale} fallback={showcase.title} />
+                <h1>{artifactHeading(artifact, locale, showcase.title)}</h1>
                 {/* A sealed record is no longer "Ready": the receipt states the outcome, and a
                   readiness chip beside the title would contradict it. */}
                 {report === undefined ? <FormStatus fixture={fixture} locale={locale} /> : null}
@@ -832,32 +838,6 @@ function ReadyWorkspace({
 }
 
 /** The draft notice: where a draft lives, and whether this visit reopened or stored one. */
-/**
- * The page heading: the artifact's own localised title when the reader has chosen a declared
- * non-default language, and the showcase's host copy otherwise. It sits under the form provider
- * because the message formatter is the session's, not a second catalogue lookup.
- */
-function WorkspaceHeading({
-  artifact,
-  locale,
-  fallback,
-}: {
-  readonly artifact: CompiledSchema;
-  readonly locale: string | undefined;
-  readonly fallback: string;
-}): ReactElement {
-  const translate = useFormatMessage(locale);
-  if (
-    artifact.titleKey === undefined ||
-    locale === undefined ||
-    locale === artifact.defaultLocale
-  ) {
-    return <h1>{fallback}</h1>;
-  }
-  const translated = translate(artifact.titleKey);
-  return <h1>{translated === artifact.titleKey ? fallback : translated}</h1>;
-}
-
 function DraftNotice({
   chrome,
   stored,
@@ -3185,8 +3165,9 @@ function RetiredReceiptScreen({
 }): ReactElement {
   const locale = documentLocale();
   const chrome = chromeFor(locale);
+  const title = artifactHeading(fixture.artifact, locale, showcaseOf(fixture.name).title);
   return (
-    <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
+    <Frame title={title} chrome={chrome} locale={locale} onBack={onBack}>
       <section role="status" data-receipt-retired={outcome} aria-labelledby="receipt-retired-title">
         <h2 id="receipt-retired-title">
           {outcome === 'accepted'
@@ -3216,6 +3197,7 @@ function StaleScreen({
   const locale = documentLocale();
   const chrome = chromeFor(locale);
   const refusal = admission.refusal;
+  // A refused fixture carries no admitted artifact, so its heading keeps the showcase copy.
   return (
     <Frame title={showcaseOf(admission.name).title} chrome={chrome} locale={locale} onBack={onBack}>
       <section role="alert" data-readiness="refused" aria-labelledby="stale-title">
