@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.39](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.38...v0.0.39) (2026-12-31)
+
+
+### Fixed
+
+* **web:** cancel stale gallery scroll frames and localize terminal headings ([4174673](https://github.com/AZX-PBC-OSS/axiom/commit/41746731fee24bc93f199b3e6c070042202e1692)), refs [#170](https://github.com/AZX-PBC-OSS/axiom/issues/170) [#171](https://github.com/AZX-PBC-OSS/axiom/issues/171)
+
 ## [0.0.38](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.37...v0.0.38) (2026-12-31)
 
 
