@@ -159,19 +159,30 @@ export function App({ principal }: { readonly principal?: string } = {}): ReactE
       route === undefined ? GALLERY_TITLE : `${showcaseOf(route.name).title} — Axiom example`;
     const main = document.getElementById('main-content');
     main?.focus({ preventScroll: true });
+    let cancelRestore: (() => void) | undefined;
     if (route === undefined) {
       const saved = savedGalleryScroll();
-      window.requestAnimationFrame(() => {
+      let inner = 0;
+      const outer = window.requestAnimationFrame(() => {
         // Two frames: the gallery's cards have been committed by the first, and the second is
         // after their layout, so the document is tall enough for the saved offset.
-        window.requestAnimationFrame(() => {
+        inner = window.requestAnimationFrame(() => {
           window.scrollTo(0, Number.isFinite(saved) ? Math.max(0, saved) : 0);
         });
       });
-      return;
+      // The saved offset belongs to the gallery. Leaving it again before both frames drain
+      // would land it on whatever form opens next, so the cleanup cancels whichever of the
+      // two frames is still pending; `inner` is 0 until the outer frame schedules it, and
+      // cancelling frame 0 is a no-op.
+      cancelRestore = () => {
+        window.cancelAnimationFrame(outer);
+        window.cancelAnimationFrame(inner);
+      };
+    } else if (previous === undefined) {
+      // A form always opens at its own top, not at the offset the gallery was read at.
+      window.scrollTo(0, 0);
     }
-    // A form always opens at its own top, not at the offset the gallery was read at.
-    if (previous === undefined) window.scrollTo(0, 0);
+    return cancelRestore;
   }, [route]);
   const go = (next: Route | undefined): void => {
     if (route === undefined && next !== undefined) {
