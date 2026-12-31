@@ -23,7 +23,6 @@ import {
 import type {
   AccessSource,
   CompiledField,
-  CompiledSchema,
   EvaluationEnv,
   SchemaCatalogue,
   Upcasters,
@@ -751,7 +750,7 @@ function ReadyWorkspace({
                 {chrome.fixture} <code>{fixture.name}</code>
               </p>
               <div className="workspace__title-row">
-                <WorkspaceHeading artifact={artifact} locale={locale} fallback={showcase.title} />
+                <h1>{artifactHeading(artifact, locale, showcase.title)}</h1>
                 {/* A sealed record is no longer "Ready": the receipt states the outcome, and a
                   readiness chip beside the title would contradict it. */}
                 {report === undefined ? <FormStatus fixture={fixture} locale={locale} /> : null}
@@ -839,32 +838,6 @@ function ReadyWorkspace({
 }
 
 /** The draft notice: where a draft lives, and whether this visit reopened or stored one. */
-/**
- * The page heading: the artifact's own localised title when the reader has chosen a declared
- * non-default language, and the showcase's host copy otherwise. It sits under the form provider
- * because the message formatter is the session's, not a second catalogue lookup.
- */
-function WorkspaceHeading({
-  artifact,
-  locale,
-  fallback,
-}: {
-  readonly artifact: CompiledSchema;
-  readonly locale: string | undefined;
-  readonly fallback: string;
-}): ReactElement {
-  const translate = useFormatMessage(locale);
-  if (
-    artifact.titleKey === undefined ||
-    locale === undefined ||
-    locale === artifact.defaultLocale
-  ) {
-    return <h1>{fallback}</h1>;
-  }
-  const translated = translate(artifact.titleKey);
-  return <h1>{translated === artifact.titleKey ? fallback : translated}</h1>;
-}
-
 function DraftNotice({
   chrome,
   stored,

@@ -274,16 +274,23 @@ describe('the served application', () => {
     render(<App />);
     openFixture('signup');
     openSettings();
-    for (const [locale, heading] of [
-      ['es', 'Tus datos'],
-      ['pt', 'Os seus dados'],
-      ['fr', 'Vos coordonnées'],
-      ['ar', 'بياناتك'],
-      ['en', 'Your details'],
+    for (const [locale, heading, title] of [
+      ['es', 'Tus datos', 'Registro'],
+      ['pt', 'Os seus dados', 'Inscrição'],
+      ['fr', 'Vos coordonnées', 'Inscription'],
+      ['ar', 'بياناتك', 'التسجيل'],
+      ['en', 'Your details', 'Sign-up'],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: locale }));
       expect(screen.getByRole('region', { name: heading })).toBeDefined();
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeDefined();
     }
+  });
+
+  it('keeps the showcase heading for a single-locale artifact', () => {
+    render(<App />);
+    openFixture('scheduling');
+    expect(screen.getByRole('heading', { level: 1, name: 'Service visit' })).toBeDefined();
   });
 
   it('keeps a required-field failure in the selected locale', async () => {

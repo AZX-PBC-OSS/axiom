@@ -256,12 +256,35 @@ const TITLE_ARTIFACT: CompiledSchema = {
   messages: { 'form.title': TITLE_MESSAGES },
 };
 
+const SINGLE_LOCALE_TITLE_ARTIFACT: CompiledSchema = {
+  schemaId: 'host_copy_single_title',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['es'],
+  defaultLocale: 'es',
+  titleKey: 'form.title',
+  fields: [],
+  messages: {
+    'form.title': {
+      es: { source: 'Registro', locale: 'es', nodes: [{ kind: 'content', value: 'Registro' }] },
+    },
+  },
+};
+
 describe('the artifact heading', () => {
   it('uses the declared non-default locale title and falls back otherwise', () => {
     expect(artifactHeading(TITLE_ARTIFACT, 'fr-CA', 'Sign-up')).toBe('Inscription');
     expect(artifactHeading(TITLE_ARTIFACT, 'en', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(TITLE_ARTIFACT, undefined, 'Sign-up')).toBe('Sign-up');
     expect(artifactHeading(TITLE_ARTIFACT, 'de', 'Sign-up')).toBe('Sign-up');
     expect(artifactHeading(TITLE_ARTIFACT, 'not a locale', 'Sign-up')).toBe('Sign-up');
+  });
+
+  it('falls back for a single-locale artifact whatever locale is requested', () => {
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'es', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'es-MX', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, 'fr', 'Sign-up')).toBe('Sign-up');
+    expect(artifactHeading(SINGLE_LOCALE_TITLE_ARTIFACT, undefined, 'Sign-up')).toBe('Sign-up');
   });
 
   it('falls back when the artifact carries no title key or usable catalogue entry', () => {
