@@ -354,22 +354,31 @@ describe('a signature binding', () => {
     const trigger = screen.getByRole('button', { name: /Sign/ });
     const other = screen.getByRole('button', { name: 'Other control' });
 
-    // First ceremony: disabling drops focus to document.body; settling restores focus to trigger.
+    // First ceremony: focus strands on the page itself while the trigger is disabled, and settling
+    // returns it to the trigger. Browsers drop focus when a focused button is disabled; jsdom does
+    // not, so blur the trigger the way `unavailable-options.test.tsx` does to strand it.
     trigger.focus();
     fireEvent.click(trigger);
     expect(trigger).toHaveProperty('disabled', true);
-    document.body.focus();
-    first.resolve(undefined);
-    await waitFor(() => expect(trigger).toHaveProperty('disabled', false));
-    expect(document.activeElement).toBe(trigger);
+    trigger.blur();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      first.resolve(undefined);
+      await first.promise;
+    });
+    expect(trigger).toHaveProperty('disabled', false);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
 
-    // Second ceremony: reader moves focus elsewhere while pending; settling must not steal it.
+    // Second ceremony: the reader moves focus elsewhere while pending; settling must not steal it.
     fireEvent.click(trigger);
     expect(trigger).toHaveProperty('disabled', true);
     other.focus();
     expect(document.activeElement).toBe(other);
-    second.resolve(undefined);
-    await waitFor(() => expect(trigger).toHaveProperty('disabled', false));
+    await act(async () => {
+      second.resolve(undefined);
+      await second.promise;
+    });
+    expect(trigger).toHaveProperty('disabled', false);
     expect(document.activeElement).toBe(other);
   });
 });
